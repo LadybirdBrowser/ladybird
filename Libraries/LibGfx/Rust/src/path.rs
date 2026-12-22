@@ -415,7 +415,7 @@ impl Path {
                 if run.font.is_invisible() || run.glyphs.is_empty() {
                     continue;
                 }
-                let ascent = run.font.facts().ascent;
+                let ascent = run.font.facts().metrics.ascent;
                 let font_id = run.font.id().0;
                 populate_missing_glyph_outlines(cache, &run.font, &run.glyphs);
                 for placed in run.glyphs.placed() {
@@ -457,7 +457,7 @@ impl Path {
             if run.font.is_invisible() {
                 continue;
             }
-            let ascent = run.font.facts().ascent;
+            let ascent = run.font.facts().metrics.ascent;
             let mut glyphs = Vec::with_capacity(run.glyphs.len());
             let mut transforms = Vec::with_capacity(run.glyphs.len());
             for placed in run.glyphs.placed() {

@@ -96,10 +96,10 @@ static sk_sp<SkTypeface> make_installed_bitmap_font_skia_typeface(Gfx::Typeface 
     auto postscript_name = typeface.postscript_name();
     if (!postscript_name.has_value())
         return nullptr;
-    auto installed_typeface = Gfx::TypefaceCoreText::try_load_postscript_name(*postscript_name);
+    auto installed_typeface = Gfx::try_load_core_text_typeface(*postscript_name);
     if (installed_typeface.is_error())
         return nullptr;
-    return SkMakeTypefaceFromCTFont(installed_typeface.value()->core_text_font());
+    return SkMakeTypefaceFromCTFont(Gfx::core_text_font_of(installed_typeface.value()));
 }
 #endif
 
@@ -151,8 +151,8 @@ static SkFontMgr& freetype_font_manager()
 sk_sp<SkTypeface> make_skia_typeface(Gfx::Typeface const& typeface)
 {
 #ifdef AK_OS_MACOS
-    if (auto const* core_text_typeface = as_if<Gfx::TypefaceCoreText>(typeface))
-        return SkMakeTypefaceFromCTFont(core_text_typeface->core_text_font());
+    if (auto core_text_font = Gfx::core_text_font_of(typeface))
+        return SkMakeTypefaceFromCTFont(core_text_font);
 #endif
     auto data = skia_font_data(typeface);
     if (!data)

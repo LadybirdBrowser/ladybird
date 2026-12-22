@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Atomic.h>
 #include <AK/Concepts.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
@@ -22,6 +23,22 @@ class RasterizerData {
 public:
     virtual ~RasterizerData() = default;
 };
+
+// The data in a slot that Rust owns, which is null until a rasterizer first asks for it. Threads that ask at once can each
+// make the data, and then all of them get what one of them published.
+template<typename T, typename Callback>
+T& ensure_rasterizer_data(void* const& slot, Callback make)
+requires(SameAs<decltype(make()), NonnullOwnPtr<T>>)
+{
+    auto** writable_slot = const_cast<void**>(&slot);
+    auto* data = AK::atomic_load(writable_slot, AK::memory_order_acquire);
+    if (!data) {
+        NonnullOwnPtr<RasterizerData> made = make();
+        if (AK::atomic_compare_exchange_strong(writable_slot, data, static_cast<void*>(made.ptr()), AK::memory_order_acq_rel))
+            data = made.leak_ptr();
+    }
+    return static_cast<T&>(*static_cast<RasterizerData*>(data));
+}
 
 // The rasterizer defines T. LibGfx can destroy it through RasterizerData while T is incomplete.
 template<typename T>

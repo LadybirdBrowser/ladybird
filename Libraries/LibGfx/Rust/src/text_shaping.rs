@@ -416,7 +416,7 @@ pub(crate) fn shape_text(
     vertical_forms: bool,
     language: ShapingLanguage,
 ) -> Shape {
-    let ascent = font.facts().ascent;
+    let ascent = font.facts().metrics.ascent;
     let (buffer, case_mapped_text_offsets) = shape_into_buffer(
         ShapingFont::from(font),
         text,

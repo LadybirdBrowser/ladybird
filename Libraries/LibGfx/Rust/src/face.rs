@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The face of a typeface: its HarfBuzz face, and what its tables say about it.
+//! The HarfBuzz face of a typeface, and how to read what its tables say about it.
 
 use crate::font::{BoundingBoxInFontUnits, FfiVariationAxis};
-use crate::harfbuzz::{self, HarfBuzzFont, HbBlob, HbFace, HbOtNameEntry, HbOtVarAxisInfo, tag};
+use crate::harfbuzz::{self, HarfBuzzFont, HbBlob, HbFace, HbOtNameEntry, HbOtVarAxisInfo, HbVariation, tag};
 use crate::sfnt;
-use ak::{Utf16FlyString, Utf16String};
-use std::ffi::{CStr, c_uint, c_void};
+use crate::text_shaping::TEXT_SHAPING_RESOLUTION;
+use ak::Utf16String;
+use std::ffi::{CStr, c_int, c_uint, c_void};
 use std::mem::ManuallyDrop;
 use std::ptr::{self, NonNull};
 
@@ -84,7 +85,7 @@ impl FontTable {
 }
 
 /// A reference to an immutable HarfBuzz face, which any number of threads can read at once.
-struct HarfBuzzFace(NonNull<HbFace>);
+pub(crate) struct HarfBuzzFace(NonNull<HbFace>);
 
 impl Drop for HarfBuzzFace {
     fn drop(&mut self) {
@@ -103,17 +104,17 @@ impl HarfBuzzFace {
     ///
     /// `face` must be a live face with a reference that the caller gives up, and the font data that it reads must outlive
     /// the result.
-    unsafe fn adopt(face: *mut HbFace) -> Self {
+    pub(crate) unsafe fn adopt(face: *mut HbFace) -> Self {
         Self(NonNull::new(face).expect("HarfBuzz gives an empty face rather than null"))
     }
 
     /// The face index. The upper 16 bits select a named instance, counting from 1.
-    fn index(&self) -> u32 {
+    pub(crate) fn index(&self) -> u32 {
         // SAFETY: See above.
         unsafe { harfbuzz::hb_face_get_index(self.0.as_ptr()) }
     }
 
-    fn table(&self, tag: u32) -> FontTable {
+    pub(crate) fn table(&self, tag: u32) -> FontTable {
         // SAFETY: See above.
         let blob = unsafe { Blob::adopt(harfbuzz::hb_face_reference_blob(self.0.as_ptr())) };
         let data = blob.bytes();
@@ -130,7 +131,7 @@ impl HarfBuzzFace {
     }
 
     /// Whether the face has a table, by the same rules as `table`, without reading the table.
-    fn has_table(&self, tag: u32) -> bool {
+    pub(crate) fn has_table(&self, tag: u32) -> bool {
         let face = self.0.as_ptr();
         // SAFETY: See above.
         let blob = unsafe { Blob::adopt(harfbuzz::hb_face_reference_blob(face)) };
@@ -146,6 +147,38 @@ impl HarfBuzzFace {
             harfbuzz::hb_face_get_table_tags(face, 0, &raw mut tag_count, tags.as_mut_ptr());
             tags.contains(&tag)
         }
+    }
+
+    /// An immutable font of the face. The slant is that of a synthetic oblique, or 0.
+    pub(crate) fn font(&self, pixel_size: f32, variations: &[FfiVariationAxis], synthetic_slant: f32) -> HarfBuzzFont {
+        // NB: The conversion stops at the ends of the range, and makes a NaN 0.
+        let scale = (f64::from(pixel_size) * f64::from(TEXT_SHAPING_RESOLUTION)) as c_int;
+        let variations: Vec<_> = variations
+            .iter()
+            .map(|axis| HbVariation {
+                tag: tag(axis.tag),
+                value: axis.value,
+            })
+            .collect();
+        // SAFETY: See above. Nothing else has the font yet.
+        unsafe {
+            let font = HarfBuzzFont::adopt(harfbuzz::hb_font_create(self.as_ptr()));
+            harfbuzz::hb_font_set_scale(font.as_ptr(), scale, scale);
+            // HarfBuzz uses ptem for AAT 'trak' table lookup; use CSS pixels instead of physical points here.
+            harfbuzz::hb_font_set_ptem(font.as_ptr(), pixel_size);
+            if !variations.is_empty() {
+                harfbuzz::hb_font_set_variations(font.as_ptr(), variations.as_ptr(), variations.len() as c_uint);
+            }
+            if synthetic_slant != 0.0 {
+                harfbuzz::hb_font_set_synthetic_slant(font.as_ptr(), synthetic_slant);
+            }
+            harfbuzz::hb_font_make_immutable(font.as_ptr());
+            font
+        }
+    }
+
+    pub(crate) fn as_ptr(&self) -> *mut HbFace {
+        self.0.as_ptr()
     }
 
     fn reference_table(&self, tag: u32) -> Blob {
@@ -220,7 +253,7 @@ impl HarfBuzzFace {
     /// no named instances.
     ///
     /// https://learn.microsoft.com/en-us/typography/opentype/spec/fvar#instancerecord
-    fn named_instance_count(&self) -> u32 {
+    pub(crate) fn named_instance_count(&self) -> u32 {
         let has_table = |name| self.has_table(tag(name));
         if has_table(*b"CFF ") && !has_table(*b"glyf") && !has_table(*b"CFF2") {
             return 0;
@@ -285,7 +318,7 @@ fn unicode_platform_name(table: TableReader, name_id: u32) -> Option<Vec<u16>> {
 }
 
 /// https://learn.microsoft.com/en-us/typography/opentype/spec/name#name-ids
-fn read_family(face: &HarfBuzzFace) -> Option<Vec<u16>> {
+pub(crate) fn read_family(face: &HarfBuzzFace) -> Option<Vec<u16>> {
     // A face has a WWS family name only if its typographic family also differs in styles other than weight, width and
     // slope, such as optical size. CSS tells the faces of a family apart only by weight, width and slope, so such a
     // face is in a family of its own.
@@ -303,7 +336,7 @@ fn read_family(face: &HarfBuzzFace) -> Option<Vec<u16>> {
 }
 
 /// https://learn.microsoft.com/en-us/typography/opentype/spec/cmap#windows-platform-platform-id--3
-fn has_windows_symbol_encoding(cmap: TableReader) -> bool {
+pub(crate) fn has_windows_symbol_encoding(cmap: TableReader) -> bool {
     const WINDOWS_PLATFORM_ID: u16 = 3;
     const SYMBOL_ENCODING_ID: u16 = 0;
 
@@ -335,7 +368,7 @@ pub struct FfiFaceStyle {
     pub slope: u8,
 }
 
-fn read_declared_style(head: TableReader, os2: TableReader) -> FfiFaceStyle {
+pub(crate) fn read_declared_style(head: TableReader, os2: TableReader) -> FfiFaceStyle {
     let mut style = FfiFaceStyle {
         weight: 400,
         width: 5,
@@ -376,7 +409,7 @@ pub struct FfiFaceVerticalMetrics {
 
 /// The ascender, the descender, the line gap and the x-height at the default coordinates. A font adds the deltas of its
 /// variations.
-fn read_vertical_metrics(face: &HarfBuzzFace, os2: TableReader) -> FfiFaceVerticalMetrics {
+pub(crate) fn read_vertical_metrics(face: &HarfBuzzFace, os2: TableReader) -> FfiFaceVerticalMetrics {
     // A new font has the scale of the face, so positions are in font units.
     // SAFETY: The face is live, and the font is this function's own.
     let font = unsafe {
@@ -414,8 +447,8 @@ fn read_vertical_metrics(face: &HarfBuzzFace, os2: TableReader) -> FfiFaceVertic
     metrics
 }
 
-struct VariationAxis {
-    tag: u32,
+pub(crate) struct VariationAxis {
+    pub(crate) tag: u32,
     minimum: f32,
     /// The default value, or the value of the named instance that the face index selects.
     face_value: f32,
@@ -423,7 +456,7 @@ struct VariationAxis {
 }
 
 /// https://learn.microsoft.com/en-us/typography/opentype/spec/fvar
-fn read_axes(face: &HarfBuzzFace) -> Box<[VariationAxis]> {
+pub(crate) fn read_axes(face: &HarfBuzzFace) -> Box<[VariationAxis]> {
     let infos = face.axis_infos();
 
     // The upper 16 bits of the face index select a named instance, counting from 1, and the face starts at its
@@ -461,7 +494,7 @@ fn width_class_for_percentage(percentage: f32) -> u16 {
     nearest as u16 + 1
 }
 
-fn style_for_variations(
+pub(crate) fn style_for_variations(
     declared_style: FfiFaceStyle,
     axes: &[VariationAxis],
     variations: &[FfiVariationAxis],
@@ -508,7 +541,7 @@ fn style_for_variations(
 
 /// The union of all glyph bounding boxes as the `head` table records it, or an empty box if the face has no usable
 /// `head` table, as bitmap-only faces do.
-fn read_bounding_box(face: &HarfBuzzFace, units_per_em: u16) -> BoundingBoxInFontUnits {
+pub(crate) fn read_bounding_box(face: &HarfBuzzFace, units_per_em: u16) -> BoundingBoxInFontUnits {
     let blob = face.reference_table(tag(*b"head"));
     let head = TableReader(blob.bytes());
 
@@ -527,138 +560,15 @@ fn read_bounding_box(face: &HarfBuzzFace, units_per_em: u16) -> BoundingBoxInFon
     }
 }
 
-/// What the tables of a face say about it.
-#[repr(C)]
-pub struct FfiFaceFacts {
-    /// The immutable `hb_face_t`, which the face owns.
-    pub harfbuzz_face: *mut c_void,
-    /// The word of an `AK::Utf16FlyString`, which the face owns. The name is empty if the face has none.
-    pub family: usize,
-    pub vertical_metrics: FfiFaceVerticalMetrics,
-    pub glyph_count: u32,
-    pub units_per_em: u16,
-    pub bounding_box: BoundingBoxInFontUnits,
-    pub style: FfiFaceStyle,
-    /// Whether the face has a cmap subtable of the Windows symbol encoding, which marks a font of symbols rather than of
-    /// text, even where its other subtables map letters (to ornaments, e.g.).
-    pub is_symbol_font: bool,
-    pub has_weight_axis: bool,
-    /// Whether the face has an axis that makes it italic or slanted.
-    pub has_slope_axis: bool,
-    /// Whether the face has hvgl outlines, which only CoreText draws.
-    pub has_hvgl_table: bool,
-}
-
-/// A face and everything that is read from its tables, which never changes.
-pub struct Face {
-    facts: FfiFaceFacts,
-    /// The style that the OS/2 and head tables give, which the axes of a variable face can change.
-    declared_style: FfiFaceStyle,
-    axes: Box<[VariationAxis]>,
-    family_contains_emoji: bool,
-    // NB: The facts lend these to C++.
-    _family: Utf16FlyString,
-    harfbuzz_face: HarfBuzzFace,
-}
-
-impl Face {
-    fn read(face: HarfBuzzFace) -> Self {
-        let harfbuzz_face = face.0.as_ptr();
-        // SAFETY: The face is live.
-        let (units_per_em, glyph_count) = unsafe {
-            harfbuzz::hb_face_make_immutable(harfbuzz_face);
-            (
-                harfbuzz::hb_face_get_upem(harfbuzz_face) as u16,
-                harfbuzz::hb_face_get_glyph_count(harfbuzz_face),
-            )
-        };
-        let family = read_family(&face).unwrap_or_default();
-        let family_contains_emoji = family
-            .windows(5)
-            .any(|name| name.iter().copied().eq("emoji".encode_utf16()));
-        let family = Utf16FlyString::from_utf16(&family);
-        let os2 = face.table(tag(*b"OS/2"));
-        let declared_style = read_declared_style(face.table(tag(*b"head")).reader(), os2.reader());
-        let axes = read_axes(&face);
-        let has_axis = |tag| axes.iter().any(|axis| axis.tag == tag);
-        Self {
-            facts: FfiFaceFacts {
-                harfbuzz_face: harfbuzz_face.cast(),
-                family: family.raw_identity(),
-                vertical_metrics: read_vertical_metrics(&face, os2.reader()),
-                glyph_count,
-                units_per_em,
-                bounding_box: read_bounding_box(&face, units_per_em),
-                style: style_for_variations(declared_style, &axes, &[]),
-                is_symbol_font: has_windows_symbol_encoding(face.table(tag(*b"cmap")).reader()),
-                has_weight_axis: has_axis(harfbuzz::OT_TAG_VAR_AXIS_WEIGHT),
-                has_slope_axis: has_axis(harfbuzz::OT_TAG_VAR_AXIS_ITALIC) || has_axis(harfbuzz::OT_TAG_VAR_AXIS_SLANT),
-                has_hvgl_table: face.has_table(tag(*b"hvgl")),
-            },
-            declared_style,
-            axes,
-            family_contains_emoji,
-            _family: family,
-            harfbuzz_face: face,
-        }
-    }
-}
-
-// SAFETY: A face never changes after `read`, and HarfBuzz lets any number of threads read an immutable `hb_face_t` at
-//         once.
-unsafe impl Send for Face {}
-// SAFETY: See the Send implementation above.
-unsafe impl Sync for Face {}
-
-impl Face {
-    pub(crate) fn facts(&self) -> &FfiFaceFacts {
-        &self.facts
-    }
-
-    pub(crate) fn harfbuzz_face(&self) -> *mut HbFace {
-        self.harfbuzz_face.0.as_ptr()
-    }
-
-    pub(crate) fn table(&self, tag: u32) -> FontTable {
-        self.harfbuzz_face.table(tag)
-    }
-
-    pub(crate) fn has_table(&self, tag: u32) -> bool {
-        self.harfbuzz_face.has_table(tag)
-    }
-
-    /// NOTE: This is a heuristic approach to determine if a font is an emoji font.
-    ///       AFAIK there is no definitive way to know this from the font data itself.
-    pub(crate) fn is_emoji_font(&self, font: &HarfBuzzFont) -> bool {
-        // 1. If the family name contains "emoji", it's probably an emoji font.
-
-        // 2. Check for color font tables and absence of regular text glyphs.
-        let has_glyph = |character: char| font.nominal_glyph(character.into()).is_some();
-        let looks_like_text = has_glyph('A') && has_glyph('a');
-
-        // NB: HarfBuzz validates the entire COLR table when asked about layers or paints.
-        //     Checking the table directory avoids paging in megabytes of glyph data during font fallback.
-        let has_color_tables = || {
-            let has_table = |name| self.has_table(tag(name));
-            has_table(*b"COLR")
-                || has_table(*b"SVG ")
-                || has_table(*b"sbix")
-                || (has_table(*b"CBDT") && has_table(*b"CBLC"))
-        };
-
-        !looks_like_text && (self.family_contains_emoji || has_color_tables())
-    }
-}
-
-/// Checks that font data has a face that FreeType loads as an SFNT font and that HarfBuzz reads. `sfnt::validate_face`
+/// The face of font data that FreeType loads as an SFNT font and that HarfBuzz reads. `sfnt::validate_face`
 /// has the rules by which FreeType loads the tables of a face, and HarfBuzz tells which faces and named instances it
 /// reads. The upper 16 bits of the index select a named instance, from 1.
-fn validate(data: &[u8], index: u32) -> Result<(), &'static str> {
+pub(crate) fn load(data: &'static [u8], index: u32) -> Result<HarfBuzzFace, &'static str> {
     let face_index = index & 0xFFFF;
     sfnt::validate_face(data, face_index)?;
 
-    // SAFETY: The blob reads `data`, and both it and the face are gone before this returns. Data that is not too large
-    //         for `sfnt::validate_face` has a length that a `c_uint` holds.
+    // SAFETY: The blob reads `data`, which lives forever. Data that is not too large for
+    //         `sfnt::validate_face` has a length that a `c_uint` holds.
     let face = unsafe {
         let blob = Blob::adopt(harfbuzz::hb_blob_create(
             data.as_ptr().cast(),
@@ -675,77 +585,7 @@ fn validate(data: &[u8], index: u32) -> Result<(), &'static str> {
     if (index >> 16) > face.named_instance_count() {
         return Err("Font face has no such named instance");
     }
-    Ok(())
-}
-
-/// Checks that font data has a face that loads, as `validate` does. Returns null if it does, or else why it does not,
-/// which is `error_length` bytes long.
-///
-/// # Safety
-/// `data` must be valid for `length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn face_rust_validate(
-    data: *const u8,
-    length: usize,
-    index: u32,
-    error_length: &mut usize,
-) -> *const u8 {
-    // SAFETY: The caller guarantees that `data` is valid for `length` bytes.
-    let data = unsafe { ak::slice_from_raw_parts(data, length) };
-    crate::woff::report(validate(data, index), error_length)
-}
-
-/// Reads an `hb_face_t`, and takes over the caller's reference to it.
-///
-/// # Safety
-/// `harfbuzz_face` must be a live `hb_face_t` with a reference that the caller gives up, and the font data that it reads
-/// must outlive the result, which `face_rust_destroy` must destroy.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn face_rust_create(harfbuzz_face: *mut c_void) -> *mut Face {
-    // SAFETY: Guaranteed by the caller.
-    let face = unsafe { HarfBuzzFace::adopt(harfbuzz_face.cast()) };
-    Box::into_raw(Box::new(Face::read(face)))
-}
-
-/// # Safety
-/// `face` must be a face from `face_rust_create` that nothing uses any more.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn face_rust_destroy(face: *mut Face) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Box::from_raw(face) });
-}
-
-/// What the tables of the face say, for as long as the face lives.
-#[unsafe(no_mangle)]
-pub extern "C" fn face_rust_facts(face: &Face) -> &FfiFaceFacts {
-    &face.facts
-}
-
-/// Writes the style of the face with these variations applied to `style`.
-///
-/// # Safety
-/// `variations` must be valid for `variation_count` axes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn face_rust_style_for_variations(
-    face: &Face,
-    variations: *const FfiVariationAxis,
-    variation_count: usize,
-    style: &mut FfiFaceStyle,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let variations = unsafe { ak::slice_from_raw_parts(variations, variation_count) };
-    *style = style_for_variations(face.declared_style, &face.axes, variations);
-}
-
-/// Whether a font of the face is an emoji font.
-///
-/// # Safety
-/// `harfbuzz_font` must be a live `hb_font_t` of the face.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn face_rust_is_emoji_font(face: &Face, harfbuzz_font: *mut c_void) -> bool {
-    // SAFETY: Guaranteed by the caller, whose reference this does not release.
-    let font = ManuallyDrop::new(unsafe { HarfBuzzFont::adopt(harfbuzz_font.cast()) });
-    face.is_emoji_font(&font)
+    Ok(face)
 }
 
 /// A name of an `hb_face_t` from its name table, in US English, or else in the first language that the face has it in.

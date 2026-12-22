@@ -4,20 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::face::Face;
+use crate::face::FfiFaceStyle;
 use crate::font_capitals::{self, SmallCapsSynthesis, SmallCapsVariant};
-use crate::harfbuzz::{self, HarfBuzzFont, HbFont};
+use crate::font_metrics::{self, FfiFontPixelMetrics};
+use crate::harfbuzz::{HarfBuzzFont, HbFont};
 use crate::math_table::MathData;
+use crate::typeface::{RasterizerData, Typeface};
+use ak::{FastHasher, Span};
 use std::borrow::Cow;
 use std::ffi::c_void;
-use std::mem::ManuallyDrop;
+use std::hash::Hasher;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
 unsafe extern "C" {
-    fn ladybird_gfx_font_snapshot(font: *const c_void, out_snapshot: *mut FfiFontSnapshot);
-    fn ladybird_gfx_font_ref(font: *const c_void);
-    fn ladybird_gfx_font_unref(font: *const c_void);
     fn ladybird_gfx_emoji_presentation_for_code_point(
         code_point: u32,
         next_code_point: u32,
@@ -39,108 +39,286 @@ pub struct BoundingBoxInFontUnits {
     pub units_per_em: u16,
 }
 
-/// What shaping needs of a `Gfx::Font`, which the font lends for as long as it lives.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct FfiShapingFont {
-    /// The font's `hb_font_t`, which is immutable.
-    pub harfbuzz_font: *mut c_void,
-    pub features: *const FfiShapeFeature,
-    pub feature_count: usize,
-    /// A `Gfx::SmallCapsVariant`: the case mapping the font shapes text with, as a [`CaseMapping`].
-    pub case_mapping: u8,
-    /// A `Gfx::CaseLanguage`: the language of that case mapping, as a [`CaseLanguage`].
-    pub case_language: u8,
+impl BoundingBoxInFontUnits {
+    fn is_empty(&self) -> bool {
+        self.x_min >= self.x_max || self.y_min >= self.y_max || self.units_per_em == 0
+    }
 }
 
-impl Default for FfiShapingFont {
+/// A `Gfx::FontSynthesis`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct FfiFontSynthesis {
+    pub bold: bool,
+    pub oblique_angle: f32,
+    /// A `Gfx::SmallCapsVariant`: the case mapping the font shapes text with, as a [`CaseMapping`].
+    pub small_caps: u8,
+    /// A `Gfx::CaseLanguage`: the language of that case mapping, as a [`CaseLanguage`].
+    pub case_language: u8,
+    /// Whether the font may synthesize small capitals that font-variant-caps asks for and its face lacks.
+    pub allows_small_caps: bool,
+}
+
+impl Default for FfiFontSynthesis {
     fn default() -> Self {
         Self {
-            harfbuzz_font: std::ptr::null_mut(),
-            features: std::ptr::null(),
-            feature_count: 0,
-            case_mapping: 0,
+            bold: false,
+            oblique_angle: 0.0,
+            small_caps: 0,
             case_language: 0,
+            allows_small_caps: true,
         }
     }
 }
 
+/// The metrics that a font has in place of those of its face, as fractions of its size. NaN leaves a metric as it is.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FfiFontSnapshot {
-    pub id: u64,
-    pub shaping: FfiShapingFont,
+#[derive(Clone, Copy, Debug)]
+pub struct FfiFontMetricsOverrides {
     pub ascent: f32,
     pub descent: f32,
     pub line_gap: f32,
-    pub x_height: f32,
-    pub cap_height: f32,
-    pub alphabetic_baseline: f32,
-    pub zero_advance: f32,
-    pub average_character_advance: f32,
-    pub maximum_character_advance: f32,
-    pub pixel_size: f32,
+}
+
+/// A `Gfx::FontPaletteOverride`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct FfiFontPaletteOverride {
+    pub index: u16,
+    pub color: u32,
+}
+
+/// What a font is asked of its typeface with. Every font keeps its own, whose lists it owns.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfiFontRequest<'a> {
     pub point_size: f32,
-    pub has_bounding_box_of_all_glyphs: bool,
-    pub bounding_box_of_all_glyphs: BoundingBoxInFontUnits,
-    pub synthetic_slant: f32,
-    pub has_synthetic_bold: bool,
-    /// Whether the font may synthesize small capitals that font-variant-caps asks for and its face lacks.
-    pub allows_small_caps_synthesis: bool,
     /// Whether the font stands in for one that is still loading, whose glyphs draw nothing.
     pub is_invisible: bool,
-    pub glyph_count: u32,
-    /// The [`Face`] of the font, which the font keeps for as long as it lives. Null for the fonts of unit tests.
-    pub face: Option<NonNull<c_void>>,
+    pub palette_index: u16,
+    pub synthesis: FfiFontSynthesis,
+    pub metrics_overrides: FfiFontMetricsOverrides,
+    /// Sorted by tag.
+    pub variations: Span<'a, FfiVariationAxis>,
+    pub features: Span<'a, FfiShapeFeature>,
+    pub palette_overrides: Span<'a, FfiFontPaletteOverride>,
+}
+
+impl FfiFontRequest<'_> {
+    /// The request for the font that draws the emphasis marks of text at half its size, or none where that is the same
+    /// request, as half of zero is zero.
+    fn for_emphasis_marks(&self) -> Option<Self> {
+        let point_size = self.point_size / 2.0;
+        (point_size.to_bits() != self.point_size.to_bits()).then_some(Self { point_size, ..*self })
+    }
+
+    /// Everything that tells the cached fonts of a typeface apart. Sizes and values go by their bits, so that a request
+    /// with a NaN finds its font again.
+    fn cache_key(&self) -> impl Iterator<Item = u32> {
+        let (synthesis, overrides) = (&self.synthesis, &self.metrics_overrides);
+        let (variations, features) = (self.variations.as_slice(), self.features.as_slice());
+        [
+            self.point_size.to_bits(),
+            self.palette_index.into(),
+            u32::from_ne_bytes([
+                synthesis.bold.into(),
+                synthesis.small_caps,
+                synthesis.case_language,
+                synthesis.allows_small_caps.into(),
+            ]),
+            synthesis.oblique_angle.to_bits(),
+            overrides.ascent.to_bits(),
+            overrides.descent.to_bits(),
+            overrides.line_gap.to_bits(),
+            variations.len() as u32,
+            features.len() as u32,
+        ]
+        .into_iter()
+        .chain(
+            variations
+                .iter()
+                .flat_map(|axis| [u32::from_ne_bytes(axis.tag), axis.value.to_bits()]),
+        )
+        .chain(features.iter().flat_map(|feature| {
+            let flags =
+                u32::from(feature.set_by_feature_settings) | u32::from(feature.requested_by_font_variant_caps) << 1;
+            [u32::from_ne_bytes(feature.tag), feature.value, flags]
+        }))
+        .chain(
+            self.palette_overrides
+                .as_slice()
+                .iter()
+                .flat_map(|palette_override| [palette_override.index.into(), palette_override.color]),
+        )
+    }
+
+    // NB: Another copy of this crate can look the font up, so the hash must not depend on a seed of this copy.
+    pub(crate) fn cache_hash(&self) -> u64 {
+        let mut hasher = FastHasher::default();
+        self.cache_key().for_each(|word| hasher.write_u32(word));
+        hasher.finish()
+    }
+
+    pub(crate) fn is_same_cached_font(&self, other: &FfiFontRequest) -> bool {
+        self.cache_key().eq(other.cache_key())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(transparent)]
 pub struct FontId(pub u64);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FontFacts {
-    pub ascent: f32,
-    pub descent: f32,
-    pub line_gap: f32,
-    pub x_height: f32,
-    pub cap_height: f32,
-    /// How far the font's alphabetic baseline sits above the baseline its glyphs are drawn on, in pixels.
-    pub alphabetic_baseline: f32,
-    pub zero_advance: f32,
-    /// The average and maximum horizontal advances in pixels. A missing metric is zero.
-    pub character_advances: (f32, f32),
+/// What a font answers about itself, which C++ reads in place. Only the data of the rasterizer ever changes.
+#[repr(C)]
+pub struct FontFacts<'a> {
+    pub id: FontId,
+    pub typeface: *const Typeface,
+    /// The immutable `hb_font_t`, which the font owns.
+    pub harfbuzz_font: *mut c_void,
+    pub request: FfiFontRequest<'a>,
+    pub metrics: FfiFontPixelMetrics,
     pub pixel_size: f32,
-    pub point_size: f32,
-    /// None where the face records no box or an empty one, as bitmap-only faces do.
-    pub bounding_box_of_all_glyphs: Option<BoundingBoxInFontUnits>,
+    /// The style of the face with the variations of the font.
+    pub style: FfiFaceStyle,
     /// How far a synthetic oblique moves each point of a glyph along the line, per unit of its height above the
     /// baseline. Zero for a font that is not slanted synthetically.
     pub synthetic_slant: f32,
-    pub has_synthetic_bold: bool,
+    pub rasterizer_data: RasterizerData,
 }
 
-// NB: Layout threads read every entry while they count references to it. The alignment puts the reference counts in
-//     front of the entry on a cache line of their own, so counting does not evict what the readers read.
-#[repr(align(128))]
-struct FontEntry {
-    id: FontId,
-    raw: NonNull<c_void>,
-    facts: FontFacts,
-    shaping: FfiShapingFont,
-    is_invisible: bool,
-    glyph_count: u32,
+/// A font, which is always in an `Arc`. A pointer to one is a `Gfx::Font` of C++.
+// NB: Layout threads read every font while they count references to it. The alignment puts the reference counts in
+//     front of the font on a cache line of their own, so counting does not evict what the readers read.
+/// cbindgen:no-export
+#[repr(C, align(128))]
+pub struct Font {
+    /// The lists of the request are boxes of the font, which it frees when it goes away.
+    facts: FontFacts<'static>,
     math_data: std::sync::OnceLock<Box<MathData>>,
     // What the font answers about itself that text chunking asks for every character: whether it is an emoji font,
     // and whether it has a glyph for U+0020 SPACE. Each is unknown until first asked.
     is_emoji_font: LazyVerdict,
     contains_space_glyph: LazyVerdict,
     small_caps_synthesis: SmallCapsSynthesis,
-    face: Option<NonNull<Face>>,
     /// The fonts that draw the letters of `small_caps_synthesis`, one for the case mapping of each language, each made
     /// on first use.
-    synthetic_small_caps_variants: [std::sync::OnceLock<FontHandle>; CaseLanguage::COUNT],
-    /// The font that draws the emphasis marks of text in this font, made on first use.
-    emphasis_mark_variant: std::sync::OnceLock<FontHandle>,
+    synthetic_small_caps_variants: std::sync::OnceLock<Box<[std::sync::OnceLock<FontHandle>; CaseLanguage::COUNT]>>,
+    /// The font that draws the emphasis marks of text in this font, made on first use. None where that is this font,
+    /// which must not keep itself alive.
+    emphasis_mark_variant: std::sync::OnceLock<Option<FontHandle>>,
+    harfbuzz_font: HarfBuzzFont,
+    typeface: Arc<Typeface>,
+}
+
+impl Font {
+    /// A new font of the typeface, which answers the request.
+    pub(crate) fn new(typeface: Arc<Typeface>, request: &FfiFontRequest) -> Arc<Self> {
+        const POINTS_PER_INCH: f32 = 72.0;
+        const DEFAULT_DPI: f32 = 96.0;
+
+        let variations = request.variations.as_slice();
+        let features = request.features.as_slice();
+        let synthesis = request.synthesis;
+        let pixel_size = request.point_size * (DEFAULT_DPI / POINTS_PER_INCH);
+        // NB: HarfBuzz slants the glyph outlines and extents it reports, so that text is measured as it's drawn.
+        let synthetic_slant = if synthesis.oblique_angle != 0.0 {
+            ak::math::tan(synthesis.oblique_angle * std::f32::consts::PI / 180.0)
+        } else {
+            0.0
+        };
+        let harfbuzz_font = typeface.face().font(pixel_size, variations, synthetic_slant);
+
+        let mut metrics = font_metrics::pixel_metrics(&typeface, &harfbuzz_font, pixel_size);
+        let overrides = &request.metrics_overrides;
+        for (metric, override_) in [
+            (&mut metrics.ascent, overrides.ascent),
+            (&mut metrics.descent, overrides.descent),
+            (&mut metrics.line_gap, overrides.line_gap),
+        ] {
+            if !override_.is_nan() {
+                *metric = override_ * pixel_size;
+            }
+        }
+
+        let small_caps_synthesis = if CaseMapping::from_raw(synthesis.small_caps) == CaseMapping::None {
+            font_capitals::small_caps_synthesis(&typeface, features, synthesis.allows_small_caps)
+        } else {
+            SmallCapsSynthesis::None
+        };
+        Arc::new(Self {
+            facts: FontFacts {
+                id: FontId(ladybird_gfx_process_next_font_id()),
+                typeface: Arc::as_ptr(&typeface),
+                harfbuzz_font: harfbuzz_font.as_ptr().cast(),
+                request: FfiFontRequest {
+                    variations: Span::from_box(variations.into()),
+                    features: Span::from_box(features.into()),
+                    palette_overrides: Span::from_box(request.palette_overrides.as_slice().into()),
+                    ..*request
+                },
+                metrics,
+                pixel_size,
+                style: typeface.style_for_variations(variations),
+                synthetic_slant,
+                rasterizer_data: RasterizerData::default(),
+            },
+            math_data: Default::default(),
+            is_emoji_font: LazyVerdict::default(),
+            contains_space_glyph: LazyVerdict::default(),
+            small_caps_synthesis,
+            synthetic_small_caps_variants: Default::default(),
+            emphasis_mark_variant: Default::default(),
+            harfbuzz_font,
+            typeface,
+        })
+    }
+
+    /// The facts, whose lists are lent no longer than the font is.
+    pub(crate) fn facts(&self) -> &FontFacts<'_> {
+        &self.facts
+    }
+
+    fn is_emoji_font(&self) -> bool {
+        self.is_emoji_font
+            .get(|| self.typeface.is_emoji_font(&self.harfbuzz_font))
+    }
+}
+
+impl Drop for Font {
+    fn drop(&mut self) {
+        if !self.facts.request.is_invisible {
+            self.typeface.forget_font(self);
+        }
+        let request = &self.facts.request;
+        // SAFETY: `new` made these spans from boxes, and nothing reads them after this.
+        unsafe {
+            drop(request.variations.into_box());
+            drop(request.features.into_box());
+            drop(request.palette_overrides.into_box());
+        }
+    }
+}
+
+/// Whether the font is an emoji font.
+#[unsafe(no_mangle)]
+pub extern "C" fn font_rust_is_emoji_font(font: &Font) -> bool {
+    font.is_emoji_font()
+}
+
+/// # Safety
+/// `font` must be a live font.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn font_rust_ref(font: *const Font) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Arc::increment_strong_count(font) };
+}
+
+/// # Safety
+/// The caller must give up a reference to the font.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn font_rust_unref(font: *const Font) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Arc::decrement_strong_count(font) };
 }
 
 /// Mirrors `Gfx::SmallCapsVariant`: how a font maps the case of the text it shapes.
@@ -274,86 +452,30 @@ impl LazyVerdict {
     }
 }
 
-// SAFETY: Gfx::Font is atomically reference counted, and the retained reference this entry owns
-// keeps it live. Everything the entry answers with is fixed at construction: the snapshot it
-// copied, and the font tables that the glyph queries read through HarfBuzz. The font's lazily
-// filled members are each internally synchronized - the emoji verdict and the hinting memo behind
-// an atomic word. The HarfBuzz font and the features the entry lends for
-// shaping are made before the font is shared and never change: the font made its hb_font_t
-// immutable, and HarfBuzz lets any number of threads shape with, measure and draw from an
-// immutable font at once, since it loads the tables and shaping data it keeps on first use with
-// atomic operations.
-unsafe impl Send for FontEntry {}
+// SAFETY: Everything the font answers with is fixed at construction: its facts, and the font tables that the glyph
+// queries read through HarfBuzz. The font's lazily filled members are each internally synchronized, and C++ publishes the
+// data of the rasterizer atomically. The HarfBuzz font is immutable before the font is shared, and HarfBuzz lets any
+// number of threads shape with, measure and draw from an immutable font at once, since it loads the tables and shaping
+// data it keeps on first use with atomic operations.
+unsafe impl Send for Font {}
 // SAFETY: See the Send implementation above.
-unsafe impl Sync for FontEntry {}
-
-impl Drop for FontEntry {
-    fn drop(&mut self) {
-        // SAFETY: FontHandle::intern took the reference this releases.
-        unsafe { ladybird_gfx_font_unref(self.raw.as_ptr()) };
-    }
-}
+unsafe impl Sync for Font {}
 
 #[derive(Clone)]
-pub struct FontHandle(Arc<FontEntry>);
+pub struct FontHandle(Arc<Font>);
 
 impl FontHandle {
+    /// A handle with a reference of its own.
+    ///
     /// # Safety
     ///
     /// `raw` must point to a live `Gfx::Font`.
-    pub unsafe fn intern(raw: *const c_void) -> Self {
-        let raw = NonNull::new(raw.cast_mut()).expect("Gfx::Font pointer must not be null");
-        let mut snapshot = FfiFontSnapshot::default();
-        // SAFETY: The caller guarantees the font is live, and the out-pointer
-        // addresses a local.
-        unsafe { ladybird_gfx_font_snapshot(raw.as_ptr(), &raw mut snapshot) };
-        // SAFETY: The caller guarantees the font is live; the reference taken
-        // here keeps it that way until the entry drops.
-        unsafe { ladybird_gfx_font_ref(raw.as_ptr()) };
-        // SAFETY: The font keeps its face and lends its features for as long as it lives.
-        let (face, features) = unsafe {
-            (
-                snapshot.face.map(|face| face.cast::<Face>().as_ref()),
-                ak::slice_from_raw_parts(snapshot.shaping.features, snapshot.shaping.feature_count),
-            )
-        };
-        let small_caps_synthesis = match face {
-            Some(face) if CaseMapping::from_raw(snapshot.shaping.case_mapping) == CaseMapping::None => {
-                font_capitals::small_caps_synthesis(face, features, snapshot.allows_small_caps_synthesis)
-            }
-            _ => SmallCapsSynthesis::None,
-        };
-        Self(Arc::new(FontEntry {
-            id: FontId(snapshot.id),
-            raw,
-            facts: FontFacts {
-                ascent: snapshot.ascent,
-                descent: snapshot.descent,
-                line_gap: snapshot.line_gap,
-                x_height: snapshot.x_height,
-                cap_height: snapshot.cap_height,
-                alphabetic_baseline: snapshot.alphabetic_baseline,
-                zero_advance: snapshot.zero_advance,
-                character_advances: (snapshot.average_character_advance, snapshot.maximum_character_advance),
-                pixel_size: snapshot.pixel_size,
-                point_size: snapshot.point_size,
-                bounding_box_of_all_glyphs: snapshot
-                    .has_bounding_box_of_all_glyphs
-                    .then_some(snapshot.bounding_box_of_all_glyphs),
-                synthetic_slant: snapshot.synthetic_slant,
-                has_synthetic_bold: snapshot.has_synthetic_bold,
-            },
-            shaping: snapshot.shaping,
-            is_invisible: snapshot.is_invisible,
-            glyph_count: snapshot.glyph_count,
-            math_data: std::sync::OnceLock::new(),
-            is_emoji_font: LazyVerdict::default(),
-            contains_space_glyph: LazyVerdict::default(),
-            small_caps_synthesis,
-            face: snapshot.face.map(NonNull::cast),
-            synthetic_small_caps_variants: Default::default(),
-            emphasis_mark_variant: Default::default(),
-        }))
+    pub unsafe fn retain(raw: *const c_void) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        unsafe {
+            Arc::increment_strong_count(raw.cast::<Font>());
+            Self::adopt(raw)
+        }
     }
 
     /// # Safety
@@ -361,48 +483,39 @@ impl FontHandle {
     /// `raw` must point to a live `Gfx::Font` carrying one reference the caller gives up to the
     /// handle.
     pub unsafe fn adopt(raw: *const c_void) -> Self {
-        // SAFETY: Guaranteed by the caller; interning takes a reference of its own.
-        let handle = unsafe { Self::intern(raw) };
-        // SAFETY: The reference the caller gave up, which the handle no longer needs.
-        unsafe { ladybird_gfx_font_unref(raw) };
-        handle
+        assert!(!raw.is_null(), "Gfx::Font pointer must not be null");
+        // SAFETY: Guaranteed by the caller.
+        Self(unsafe { Arc::from_raw(raw.cast()) })
     }
 
     #[inline]
     pub fn id(&self) -> FontId {
-        self.0.id
+        self.0.facts.id
     }
 
     #[inline]
-    pub fn facts(&self) -> &FontFacts {
-        &self.0.facts
+    pub fn facts(&self) -> &FontFacts<'_> {
+        self.0.facts()
+    }
+
+    /// None where the face records no box or an empty one, as bitmap-only faces do.
+    pub fn bounding_box_of_all_glyphs(&self) -> Option<BoundingBoxInFontUnits> {
+        Some(self.0.typeface.facts().bounding_box).filter(|bounding_box| !bounding_box.is_empty())
     }
 
     #[inline]
     pub fn as_raw(&self) -> *const c_void {
-        self.0.raw.as_ptr()
-    }
-
-    fn face(&self) -> &Face {
-        let face = self.0.face.expect("a font of a page has a face");
-        // SAFETY: The font keeps its face for as long as it lives, which the entry's retained reference makes at least
-        //         as long as the handle.
-        unsafe { face.as_ref() }
+        Arc::as_ptr(&self.0).cast()
     }
 
     pub fn is_emoji_font(&self) -> bool {
-        self.0.is_emoji_font.get(|| {
-            // SAFETY: The entry's retained reference keeps the font live, and with it its HarfBuzz font, whose
-            //         reference this does not release.
-            let harfbuzz_font = ManuallyDrop::new(unsafe { HarfBuzzFont::adopt(self.harfbuzz_font()) });
-            self.face().is_emoji_font(&harfbuzz_font)
-        })
+        self.0.is_emoji_font()
     }
 
     /// Whether the font stands in for one that is still loading, whose glyphs draw nothing.
     #[inline]
     pub fn is_invisible(&self) -> bool {
-        self.0.is_invisible
+        self.0.facts.request.is_invisible
     }
 
     pub fn glyph_width(&self, code_point: u32) -> f32 {
@@ -424,16 +537,12 @@ impl FontHandle {
 
     /// The glyph that the font has for a code point, or zero if it has none.
     pub fn glyph_id_for_code_point(&self, code_point: u32) -> u32 {
-        let mut glyph_id = 0;
-        // SAFETY: The handle keeps its immutable HarfBuzz font live, and the out-pointer addresses a local.
-        let found =
-            unsafe { harfbuzz::hb_font_get_nominal_glyph(self.harfbuzz_font(), code_point, &raw mut glyph_id) } != 0;
         // A cmap can name a glyph that the face does not have. Such a code point has no glyph.
-        if found && glyph_id < self.0.glyph_count {
-            glyph_id
-        } else {
-            0
-        }
+        self.0
+            .harfbuzz_font
+            .nominal_glyph(code_point)
+            .filter(|&glyph_id| glyph_id < self.0.typeface.facts().glyph_count)
+            .unwrap_or(0)
     }
 
     pub fn contains_glyph(&self, code_point: u32) -> bool {
@@ -466,45 +575,58 @@ impl FontHandle {
         if !self.draws_as_synthetic_small_capital(code_point) {
             return None;
         }
-        Some(self.0.synthetic_small_caps_variants[language as usize].get_or_init(|| {
-            let variant = SmallCapsVariant::of(self.face(), self.shape_features());
-            // SAFETY: The handle keeps the font live, and the variant arrives with one reference this handle takes
-            //         over.
-            unsafe {
-                FontHandle::adopt(ladybird_gfx_font_small_caps_variant(
-                    self.as_raw(),
-                    self.facts().point_size * variant.font_size_multiplier,
-                    variant.features.as_ptr(),
-                    variant.features.len(),
-                    variant.case_mapping as u8,
-                    language as u8,
-                ))
-            }
+        let variants = self.0.synthetic_small_caps_variants.get_or_init(Default::default);
+        Some(variants[language as usize].get_or_init(|| {
+            let request: FfiFontRequest = self.facts().request;
+            let variant = SmallCapsVariant::of(&self.0.typeface, self.shape_features());
+            FontHandle(self.0.typeface.font(&FfiFontRequest {
+                point_size: request.point_size * variant.font_size_multiplier,
+                features: Span::new(&variant.features),
+                synthesis: FfiFontSynthesis {
+                    small_caps: variant.case_mapping as u8,
+                    case_language: language as u8,
+                    ..request.synthesis
+                },
+                ..request
+            }))
         }))
     }
 
-    /// This font at the size of the emphasis marks of text in it, which is half its own.
+    /// https://drafts.csswg.org/css-text-decor-4/#text-emphasis-style-property
+    /// The font that draws the emphasis marks of text in this font.
+    // NB: The marks of a text are drawn at half its font size.
     pub fn emphasis_mark_variant(&self) -> &FontHandle {
-        self.0.emphasis_mark_variant.get_or_init(|| {
-            // SAFETY: The handle keeps the font live, and the variant arrives with one reference this handle takes
-            //         over.
-            unsafe { FontHandle::adopt(ladybird_gfx_font_emphasis_mark_variant(self.as_raw())) }
-        })
+        let make = || {
+            Some(FontHandle(
+                self.0.typeface.font(&self.facts().request.for_emphasis_marks()?),
+            ))
+        };
+        self.0.emphasis_mark_variant.get_or_init(make).as_ref().unwrap_or(self)
+    }
+
+    /// https://drafts.csswg.org/css-fonts-4/#invisible-fallback
+    /// An anonymous face with the selected face's metrics and no ink.
+    fn invisible_variant(&self) -> FontHandle {
+        FontHandle(self.0.typeface.font(&FfiFontRequest {
+            is_invisible: true,
+            ..self.facts().request
+        }))
     }
 
     /// The case mapping the font shapes text with, as a small caps variant does, and the language of that mapping.
     #[inline]
     pub(crate) fn case_mapping(&self) -> (CaseMapping, CaseLanguage) {
+        let synthesis = &self.facts().request.synthesis;
         (
-            CaseMapping::from_raw(self.0.shaping.case_mapping),
-            CaseLanguage::from_raw(self.0.shaping.case_language),
+            CaseMapping::from_raw(synthesis.small_caps),
+            CaseLanguage::from_raw(synthesis.case_language),
         )
     }
 
     /// The font's immutable HarfBuzz font, which lives as long as the handle.
     #[inline]
     pub(crate) fn harfbuzz_font(&self) -> *mut HbFont {
-        self.0.shaping.harfbuzz_font.cast()
+        self.0.harfbuzz_font.as_ptr()
     }
 
     #[inline]
@@ -515,15 +637,13 @@ impl FontHandle {
     /// The OpenType features the font is shaped with.
     #[inline]
     pub(crate) fn shape_features(&self) -> &[FfiShapeFeature] {
-        // SAFETY: The font lends its features for as long as it lives, which the entry's retained reference makes at
-        //         least as long as the handle, and never changes them.
-        unsafe { ak::slice_from_raw_parts(self.0.shaping.features, self.0.shaping.feature_count) }
+        self.facts().request.features.as_slice()
     }
 }
 
 impl PartialEq for FontHandle {
     fn eq(&self, other: &Self) -> bool {
-        self.0.id == other.0.id
+        self.id() == other.id()
     }
 }
 
@@ -531,13 +651,13 @@ impl Eq for FontHandle {}
 
 impl std::hash::Hash for FontHandle {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.id.hash(state);
+        self.id().hash(state);
     }
 }
 
 impl std::fmt::Debug for FontHandle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_tuple("FontHandle").field(&self.0.id).finish()
+        formatter.debug_tuple("FontHandle").field(&self.id()).finish()
     }
 }
 
@@ -610,18 +730,9 @@ unsafe extern "C" {
         variation_count: usize,
         synthesis: FfiFallbackSynthesis,
     ) -> *const c_void;
-    fn ladybird_gfx_font_invisible_variant(font: *const c_void) -> *const c_void;
-    fn ladybird_gfx_font_small_caps_variant(
-        font: *const c_void,
-        point_size: f32,
-        features: *const FfiShapeFeature,
-        feature_count: usize,
-        variant: u8,
-        case_language: u8,
-    ) -> *const c_void;
-    fn ladybird_gfx_font_emphasis_mark_variant(font: *const c_void) -> *const c_void;
 
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
+    safe fn ladybird_gfx_process_next_font_id() -> u64;
     fn ladybird_gfx_process_note_wanted_pending_face(face_id: u64);
     fn ladybird_gfx_process_requeue_wanted_pending_face(face_id: u64);
     fn ladybird_gfx_process_take_wanted_pending_faces(
@@ -1247,7 +1358,7 @@ impl FrozenFontList {
         };
         let last_resort = (!snapshot.last_resort_font.is_null()).then(|| {
             // SAFETY: The caller guarantees that the fonts are live.
-            unsafe { FontHandle::intern(snapshot.last_resort_font) }
+            unsafe { FontHandle::retain(snapshot.last_resort_font) }
         });
 
         let convert_ranges = |ffi: &[FfiCascadeSnapshotRange]| -> Box<[UnicodeRange]> {
@@ -1267,7 +1378,7 @@ impl FrozenFontList {
                 .map(|entry| {
                     let font = (!entry.font.is_null()).then(|| {
                         // SAFETY: The caller guarantees that the fonts are live.
-                        let handle = unsafe { FontHandle::intern(entry.font) };
+                        let handle = unsafe { FontHandle::retain(entry.font) };
                         fonts.push(handle.clone());
                         handle
                     });
@@ -1393,11 +1504,7 @@ impl FrozenFontList {
             .unwrap_or_else(|error| error.into_inner());
         variants
             .entry(font.id())
-            .or_insert_with(|| {
-                // SAFETY: The handle keeps the visible font live, and the variant arrives with one
-                // reference this handle takes over.
-                unsafe { FontHandle::adopt(ladybird_gfx_font_invisible_variant(font.as_raw())) }
-            })
+            .or_insert_with(|| font.invisible_variant())
             .clone()
     }
 
@@ -2118,6 +2225,40 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_font_for_code_point(
     };
     // The frozen list owns every font it can answer with, so the borrowed pointer stays live.
     font.as_raw()
+}
+
+#[cfg(test)]
+mod emphasis_mark_request_tests {
+    use super::{FfiFontMetricsOverrides, FfiFontRequest};
+    use ak::Span;
+
+    #[test]
+    fn a_font_whose_marks_are_as_large_as_its_text_is_not_asked_for_again() {
+        let point_size_of_marks = |point_size| {
+            let request = FfiFontRequest {
+                point_size,
+                is_invisible: false,
+                palette_index: 0,
+                synthesis: Default::default(),
+                metrics_overrides: FfiFontMetricsOverrides {
+                    ascent: f32::NAN,
+                    descent: f32::NAN,
+                    line_gap: f32::NAN,
+                },
+                variations: Span::default(),
+                features: Span::default(),
+                palette_overrides: Span::default(),
+            };
+            let marks = request.for_emphasis_marks()?;
+            assert!(!marks.is_same_cached_font(&request));
+            Some(marks.point_size)
+        };
+        assert_eq!(point_size_of_marks(12.0), Some(6.0));
+        assert_eq!(point_size_of_marks(f32::from_bits(1)), Some(0.0));
+        for point_size in [0.0, -0.0, f32::INFINITY, f32::NAN] {
+            assert_eq!(point_size_of_marks(point_size), None);
+        }
+    }
 }
 
 #[cfg(test)]

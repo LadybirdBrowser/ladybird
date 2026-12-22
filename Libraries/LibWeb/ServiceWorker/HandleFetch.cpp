@@ -6,6 +6,7 @@
 
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/QuickSort.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>

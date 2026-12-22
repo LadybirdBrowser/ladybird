@@ -3028,10 +3028,10 @@ impl TextLayoutBounds {
                 .is_none_or(|first_available| font.as_raw() != first_available.as_raw())
         {
             let facts = font.facts();
-            let normal_line_height = font_metric_in_whole_pixels(facts.ascent)
-                + font_metric_in_whole_pixels(facts.descent)
-                + font_metric_in_whole_pixels(facts.line_gap);
-            let font_bounds = Self::with_leading(facts.ascent, facts.descent, normal_line_height);
+            let normal_line_height = font_metric_in_whole_pixels(facts.metrics.ascent)
+                + font_metric_in_whole_pixels(facts.metrics.descent)
+                + font_metric_in_whole_pixels(facts.metrics.line_gap);
+            let font_bounds = Self::with_leading(facts.metrics.ascent, facts.metrics.descent, normal_line_height);
             bounds.ascent = bounds.ascent.max(font_bounds.ascent);
             bounds.descent = bounds.descent.max(font_bounds.descent);
         }
@@ -3079,7 +3079,7 @@ fn text_box_edge_metrics(style: StyleValues) -> (CssPixels, CssPixels) {
     };
     let under = match style.text_box_edge_under() {
         text_box_edge_under::ALPHABETIC => {
-            -CssPixels::nearest_value_for_f32(style.first_available_font().facts().alphabetic_baseline)
+            -CssPixels::nearest_value_for_f32(style.first_available_font().facts().metrics.alphabetic_baseline)
         }
         _ => font_metric_in_whole_pixels(style.font_descent()),
     };

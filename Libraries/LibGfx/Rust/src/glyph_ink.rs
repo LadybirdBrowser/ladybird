@@ -93,7 +93,7 @@ pub(crate) fn ink_bounding_box(font: &FontHandle, glyphs: impl Iterator<Item = P
             continue;
         };
         let origin_x = glyph.x * scale;
-        let origin_y = (glyph.y + facts.ascent) * scale;
+        let origin_y = (glyph.y + facts.metrics.ascent) * scale;
         // HarfBuzz extents have y pointing up, so `height` is negative for ink above the baseline.
         bounds.unite(Rect {
             x: origin_x + extents.x_bearing as f32 * units_to_pixels_x,
@@ -418,7 +418,7 @@ pub(crate) fn glyph_intercepts(
     let facts = font.facts();
     let units_to_pixels_x = f64::from(facts.pixel_size) * f64::from(scale) / f64::from(x_scale);
     let units_to_pixels_y = f64::from(facts.pixel_size) * f64::from(scale) / f64::from(y_scale);
-    let font_ascent = facts.ascent;
+    let font_ascent = facts.metrics.ascent;
 
     let mut intervals = Vec::new();
     for glyph in glyphs {

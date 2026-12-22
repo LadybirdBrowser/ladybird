@@ -6,30 +6,32 @@
 
 //! The metrics of a face at the size and the variations of a font.
 
-use crate::face::Face;
 use crate::harfbuzz::{self, HarfBuzzFont, tag};
 use crate::text_shaping::TEXT_SHAPING_RESOLUTION;
-use std::ffi::c_void;
-use std::mem::ManuallyDrop;
+use crate::typeface::Typeface;
 
-/// The metrics of a font in pixels, as a `Gfx::FontPixelMetrics`.
+/// The metrics of a font in pixels. A metric that the font does not give is zero.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FfiFontPixelMetrics {
     pub x_height: f32,
     pub cap_height: f32,
     pub advance_of_ascii_zero: f32,
+    /// How far the font's alphabetic baseline sits above the baseline its glyphs are drawn on.
     pub alphabetic_baseline: f32,
+    /// How far the font extends above and below the baseline.
     pub ascent: f32,
     pub descent: f32,
+    /// The extra spacing that the font recommends between lines.
     pub line_gap: f32,
+    /// The average and maximum horizontal advances.
     pub average_character_advance: f32,
     pub maximum_character_advance: f32,
 }
 
-fn pixel_metrics(face: &Face, font: &HarfBuzzFont, pixel_size: f32, is_system_font: bool) -> FfiFontPixelMetrics {
-    let vertical_metrics = &face.facts().vertical_metrics;
-    let units_per_em = f32::from(face.facts().units_per_em);
+pub(crate) fn pixel_metrics(typeface: &Typeface, font: &HarfBuzzFont, pixel_size: f32) -> FfiFontPixelMetrics {
+    let vertical_metrics = &typeface.facts().vertical_metrics;
+    let units_per_em = f32::from(typeface.facts().units_per_em);
     let font_units_to_pixels = |units: f32| units / units_per_em * pixel_size;
     // A metric in font units at the default coordinates, moved by the variations of the font.
     let metric = |value: i32, metrics_tag| font_units_to_pixels(value as f32 + font.metric_variation(metrics_tag));
@@ -44,11 +46,11 @@ fn pixel_metrics(face: &Face, font: &HarfBuzzFont, pixel_size: f32, is_system_fo
         ..Default::default()
     };
 
-    let os2 = face.table(tag(*b"OS/2"));
+    let os2 = typeface.face().table(tag(*b"OS/2"));
     let os2 = os2.reader();
-    let hhea = face.table(tag(*b"hhea"));
+    let hhea = typeface.face().table(tag(*b"hhea"));
     let hhea = hhea.reader();
-    if cfg!(target_os = "linux") && is_system_font {
+    if cfg!(target_os = "linux") && typeface.facts().has_system_font_identifier {
         // INTEROP: Use FreeType's enclosing pixel sizes for Linux system fonts with legacy horizontal metrics.
         // https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fsselection
         const USE_TYPO_METRICS: u16 = 1 << 7;
@@ -113,21 +115,4 @@ fn pixel_metrics(face: &Face, font: &HarfBuzzFont, pixel_size: f32, is_system_fo
         metrics.maximum_character_advance = f32::from(hhea.u16_at(10)) * design_units_to_pixels;
     }
     metrics
-}
-
-/// Writes the metrics of a font of the face at a size in pixels to `metrics`.
-///
-/// # Safety
-/// `harfbuzz_font` must be a live `hb_font_t` of the face.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_rust_pixel_metrics(
-    face: &Face,
-    harfbuzz_font: *mut c_void,
-    pixel_size: f32,
-    is_system_font: bool,
-    metrics: &mut FfiFontPixelMetrics,
-) {
-    // SAFETY: Guaranteed by the caller, whose reference this does not release.
-    let font = ManuallyDrop::new(unsafe { HarfBuzzFont::adopt(harfbuzz_font.cast()) });
-    *metrics = pixel_metrics(face, &font, pixel_size, is_system_font);
 }

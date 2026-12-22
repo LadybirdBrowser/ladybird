@@ -165,7 +165,7 @@ TEST_CASE(font_service_opens_a_font_with_a_non_utf8_filename)
     if (!source)
         return;
     auto mapping = TRY_OR_FAIL(Core::MappedFile::map_from_handle(source->file.take_handle(), "brokered font"sv));
-    auto face = TRY_OR_FAIL(Gfx::Typeface::try_load_from_mapped_file(move(mapping), source->ttc_index));
+    auto face = TRY_OR_FAIL(Gfx::Typeface::try_load_from_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(move(mapping)), source->ttc_index));
     EXPECT_EQ(face->family(), "SerenitySans"_utf16_fly_string);
     EXPECT(face->font(12)->horizontal_advance_of_code_point('A').value_or(0) > 0);
 }

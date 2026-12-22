@@ -313,8 +313,8 @@ pub(crate) fn decoration_sets_for_span(
             set.text_is_sideways =
                 decorating_style.text_orientation() == crate::css::css_enums::text_orientation::SIDEWAYS;
             set.decorating_font_pixel_size = decorating_font.facts().pixel_size;
-            set.decorating_font_descent = decorating_font.facts().descent;
-            set.decorating_font_point_size = decorating_font.facts().point_size as i32;
+            set.decorating_font_descent = decorating_font.facts().metrics.descent;
+            set.decorating_font_point_size = decorating_font.facts().request.point_size as i32;
             set.text_font_pixel_size = text_font.facts().pixel_size;
             match highlight_metrics {
                 Some(metrics) => {

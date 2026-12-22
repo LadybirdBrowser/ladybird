@@ -106,9 +106,9 @@ pub(crate) fn font_metrics_of(font: Option<&ResolvedFont>) -> CanvasFontMetrics 
             let facts = font.cascade.live_first_available_font().facts();
             CanvasFontMetrics {
                 font_size: font.font_size,
-                x_height: facts.x_height,
-                cap_height: facts.cap_height,
-                zero_advance: facts.zero_advance,
+                x_height: facts.metrics.x_height,
+                cap_height: facts.metrics.cap_height,
+                zero_advance: facts.metrics.advance_of_ascii_zero,
             }
         }
         None => {

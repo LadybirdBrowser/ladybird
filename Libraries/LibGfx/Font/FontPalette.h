@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <AK/HashFunctions.h>
-#include <AK/Traits.h>
 #include <AK/Vector.h>
 #include <LibGfx/Color.h>
 
@@ -30,14 +28,6 @@ struct FontPalette {
 
     bool is_default() const { return index == 0 && overrides.is_empty(); }
     bool operator==(FontPalette const&) const = default;
-
-    unsigned hash() const
-    {
-        auto hash = u32_hash(index);
-        for (auto const& override : overrides)
-            hash = pair_int_hash(hash, pair_int_hash(override.index, override.color.value()));
-        return hash;
-    }
 };
 
 }

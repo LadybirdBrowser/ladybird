@@ -24,7 +24,7 @@ static u8* allocate_sfnt(void* context, size_t size)
     return sfnt.is_error() ? nullptr : sfnt.value().data<u8>();
 }
 
-ErrorOr<NonnullRefPtr<Gfx::Typeface>> try_load_from_bytes(ReadonlyBytes bytes, unsigned index)
+ErrorOr<NonnullRefPtr<Gfx::Typeface>> try_load_from_bytes(ReadonlyBytes bytes, unsigned index, Optional<Gfx::SystemFontIdentifier> system_font_identifier)
 {
     ErrorOr<Core::AnonymousBuffer> sfnt = Core::AnonymousBuffer {};
     size_t error_length = 0;
@@ -33,7 +33,7 @@ ErrorOr<NonnullRefPtr<Gfx::Typeface>> try_load_from_bytes(ReadonlyBytes bytes, u
             return sfnt.release_error();
         return Error::from_string_view(StringView { error, error_length });
     }
-    return Gfx::Typeface::try_load_from_anonymous_buffer(sfnt.release_value(), index);
+    return Gfx::Typeface::try_load_from_anonymous_buffer(sfnt.release_value(), index, system_font_identifier);
 }
 
 }

@@ -402,7 +402,7 @@ impl ClusterExtent {
 // FIXME: Use the vertical origins of the font's glyphs, where it has them.
 pub(crate) fn baseline_in_upright_em(font: &libgfx_rust::font::FontHandle) -> f32 {
     let facts = font.facts();
-    ((facts.pixel_size + facts.ascent - facts.descent) / 2.0).round_ties_even()
+    ((facts.pixel_size + facts.metrics.ascent - facts.metrics.descent) / 2.0).round_ties_even()
 }
 
 impl ClusterGeometry {
@@ -762,8 +762,12 @@ impl InlineContent {
                     bounding_box.x *= glyph_data.horizontal_scale;
                     bounding_box.width *= glyph_data.horizontal_scale;
                     std::sync::Arc::new(GlyphRunRecord {
-                        ascent: super::line_builder::font_metric_in_whole_pixels(glyph_data.font.facts().ascent),
-                        descent: super::line_builder::font_metric_in_whole_pixels(glyph_data.font.facts().descent),
+                        ascent: super::line_builder::font_metric_in_whole_pixels(
+                            glyph_data.font.facts().metrics.ascent,
+                        ),
+                        descent: super::line_builder::font_metric_in_whole_pixels(
+                            glyph_data.font.facts().metrics.descent,
+                        ),
                         glyphs: glyph_data.glyphs,
                         font: glyph_data.font,
                         is_upright: glyph_data.is_upright,

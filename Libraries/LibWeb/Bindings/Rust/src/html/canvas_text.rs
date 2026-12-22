@@ -227,8 +227,8 @@ impl<K: CanvasKind> RenderingContext2D<K> {
 
         // FIXME: Use the font that was used to create the glyphs of the runs.
         let first_font = font.cascade.first();
-        let ascent = first_font.facts().ascent;
-        let descent = first_font.facts().descent;
+        let ascent = first_font.facts().metrics.ascent;
+        let descent = first_font.facts().metrics.descent;
         let hanging_baseline = ascent * 0.8;
         let text_baseline: CanvasTextBaseline = self.drawing_state().text_baseline;
         let baseline_offset = baseline_offset(text_baseline, first_font);

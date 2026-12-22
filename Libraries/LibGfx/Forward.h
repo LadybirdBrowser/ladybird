@@ -17,7 +17,6 @@ class Color;
 class Emoji;
 class Font;
 class ImageDecoder;
-struct FontPixelMetrics;
 
 class Palette;
 class YUVData;
@@ -27,6 +26,7 @@ class SharedImage;
 class SharedImageBuffer;
 class ShareableBitmap;
 struct SystemTheme;
+class Typeface;
 
 template<typename T>
 class Point;
@@ -45,6 +45,12 @@ using FloatPoint = Point<float>;
 
 using IntSize = Size<int>;
 using FloatSize = Size<float>;
+
+namespace FFI {
+
+struct FfiFontPixelMetrics;
+
+}
 
 enum class BitmapFormat;
 enum class ColorRole;

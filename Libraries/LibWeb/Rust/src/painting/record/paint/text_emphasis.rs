@@ -235,7 +235,7 @@ fn centers_of_marked_characters(
         // NB: Each upright glyph takes one em of the vertical line, however wide it is.
         let em = run.font.facts().pixel_size;
         // NB: The position of a glyph is that of the top of its font's ascent.
-        let ascent = run.font.facts().ascent;
+        let ascent = run.font.facts().metrics.ascent;
         let first_baseline = fragment.baseline.to_float();
         let mut upright_glyphs: Vec<(usize, f32)> = Vec::new();
         if run.is_upright {

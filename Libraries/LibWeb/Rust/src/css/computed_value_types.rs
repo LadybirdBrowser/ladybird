@@ -826,9 +826,9 @@ impl FontValues {
         if is_normal && let Some(font) = self.first_available_font() {
             let facts = font.facts();
             return crate::css::css_pixels::CssPixels::from_integer(
-                i64::from(facts.ascent.round_ties_even() as i32)
-                    + i64::from(facts.descent.round_ties_even() as i32)
-                    + i64::from(facts.line_gap.round_ties_even() as i32),
+                i64::from(facts.metrics.ascent.round_ties_even() as i32)
+                    + i64::from(facts.metrics.descent.round_ties_even() as i32)
+                    + i64::from(facts.metrics.line_gap.round_ties_even() as i32),
             );
         }
         self.resolved_line_height_used
@@ -840,11 +840,11 @@ impl FontValues {
             Some(font) => {
                 let facts = font.facts();
                 FirstAvailableFontMetrics {
-                    ascent: facts.ascent,
-                    descent: facts.descent,
-                    x_height: facts.x_height,
-                    cap_height: facts.cap_height,
-                    zero_advance: facts.zero_advance,
+                    ascent: facts.metrics.ascent,
+                    descent: facts.metrics.descent,
+                    x_height: facts.metrics.x_height,
+                    cap_height: facts.metrics.cap_height,
+                    zero_advance: facts.metrics.advance_of_ascii_zero,
                 }
             }
             None => FirstAvailableFontMetrics {

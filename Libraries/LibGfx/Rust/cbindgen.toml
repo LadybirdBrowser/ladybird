@@ -11,6 +11,7 @@ tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
 usize_is_size_t = true
+includes = ["AK/Span.h", "AK/Utf16FlyString.h", "LibGfx/Forward.h"]
 namespaces = ["Gfx", "FFI"]
 
 # The byte layout the filter codec writes is defined by these enums, and the C++ reader that
@@ -32,7 +33,16 @@ include = [
     "HbAatLayoutFeatureSelectorInfo",
     "HbOtNameEntry",
     "HbOtVarAxisInfo",
+    "HbVariation",
+    "FontFacts",
+    "TypefaceFacts",
+    "FrozenFontListRef",
 ]
+
+# NB: The spans and strings that Rust lends or borrows have the layout of AK's.
+[export.rename]
+"Span" = "AK::ReadonlySpan"
+"Utf16FlyString" = "AK::Utf16FlyString"
 
 [parse]
 parse_deps = false

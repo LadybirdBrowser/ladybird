@@ -127,10 +127,10 @@ impl ReplacedContentStyle {
         let (average_advance, maximum_advance) = match input {
             ReplacedContentInput::Input {
                 is_text_entry: true, ..
-            } => style
-                .font()
-                .first_available_font()
-                .map_or((0.0, 0.0), |font| font.facts().character_advances),
+            } => style.font().first_available_font().map_or((0.0, 0.0), |font| {
+                let metrics = &font.facts().metrics;
+                (metrics.average_character_advance, metrics.maximum_character_advance)
+            }),
             _ => (0.0, 0.0),
         };
         Self {

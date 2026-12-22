@@ -6,9 +6,9 @@
 
 //! The small capitals that a font draws where its face lacks the forms that font-variant-caps asks for.
 
-use crate::face::Face;
 use crate::font::{CaseMapping, FfiShapeFeature};
 use crate::harfbuzz::{self, HbAatLayoutFeatureSelectorInfo, tag};
+use crate::typeface::Typeface;
 use std::ffi::c_uint;
 
 /// Which letters a font hands to its small caps variant: those that font-variant-caps asks small capitals of, where the
@@ -42,12 +42,12 @@ fn any_in_parts<T: Copy + Default, const N: usize>(
     }
 }
 
-fn aat_feature_has_selector(face: &Face, feature_type: u32, selector: u32) -> bool {
+fn aat_feature_has_selector(typeface: &Typeface, feature_type: u32, selector: u32) -> bool {
     any_in_parts::<HbAatLayoutFeatureSelectorInfo, 16>(
         // SAFETY: The face is live, and the buffer has space for `count` elements.
         |start_offset, count, selectors| unsafe {
             harfbuzz::hb_aat_layout_feature_type_get_selector_infos(
-                face.harfbuzz_face(),
+                typeface.face().as_ptr(),
                 feature_type,
                 start_offset,
                 count,
@@ -59,11 +59,11 @@ fn aat_feature_has_selector(face: &Face, feature_type: u32, selector: u32) -> bo
     )
 }
 
-fn face_has_aat_feature_type(face: &Face, feature_type: u32) -> bool {
+fn face_has_aat_feature_type(typeface: &Typeface, feature_type: u32) -> bool {
     any_in_parts::<u32, 32>(
         // SAFETY: The face is live, and the buffer has space for `count` elements.
         |start_offset, count, types| unsafe {
-            harfbuzz::hb_aat_layout_get_feature_types(face.harfbuzz_face(), start_offset, count, types);
+            harfbuzz::hb_aat_layout_get_feature_types(typeface.face().as_ptr(), start_offset, count, types);
         },
         |&found| found == feature_type,
     )
@@ -71,14 +71,14 @@ fn face_has_aat_feature_type(face: &Face, feature_type: u32) -> bool {
 
 /// Whether the face substitutes glyphs for the OpenType feature, which HarfBuzz maps to the AAT features of a face that
 /// has a morx table rather than a GSUB table.
-fn face_supports_caps_feature(face: &Face, feature: &[u8; 4]) -> bool {
+fn face_supports_caps_feature(typeface: &Typeface, feature: &[u8; 4]) -> bool {
     // SAFETY: The face is live.
-    if unsafe { harfbuzz::hb_ot_layout_has_substitution(face.harfbuzz_face()) } != 0 {
+    if unsafe { harfbuzz::hb_ot_layout_has_substitution(typeface.face().as_ptr()) } != 0 {
         return any_in_parts::<u32, 64>(
             // SAFETY: The face is live, and the buffer has space for `count` elements.
             |start_offset, count, tags| unsafe {
                 harfbuzz::hb_ot_layout_table_get_feature_tags(
-                    face.harfbuzz_face(),
+                    typeface.face().as_ptr(),
                     tag(*b"GSUB"),
                     start_offset,
                     count,
@@ -88,11 +88,11 @@ fn face_supports_caps_feature(face: &Face, feature: &[u8; 4]) -> bool {
             |&found| found == tag(*feature),
         );
     }
-    if !face.has_table(tag(*b"morx")) {
+    if !typeface.face().has_table(tag(*b"morx")) {
         return false;
     }
     let has_selector = |feature_type, selector| {
-        face_has_aat_feature_type(face, feature_type) && aat_feature_has_selector(face, feature_type, selector)
+        face_has_aat_feature_type(typeface, feature_type) && aat_feature_has_selector(typeface, feature_type, selector)
     };
     match feature {
         b"smcp" => {
@@ -115,7 +115,7 @@ fn face_supports_caps_feature(face: &Face, feature: &[u8; 4]) -> bool {
 /// The small caps synthesis of a font of the face with these features, which is not a small caps variant itself.
 /// https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
 pub(crate) fn small_caps_synthesis(
-    face: &Face,
+    typeface: &Typeface,
     features: &[FfiShapeFeature],
     allows_synthesis: bool,
 ) -> SmallCapsSynthesis {
@@ -139,7 +139,7 @@ pub(crate) fn small_caps_synthesis(
     }
     let wants_all_letters = is_requested(b"c2sc") || is_requested(b"c2pc");
 
-    let supports = |tag| face_supports_caps_feature(face, tag);
+    let supports = |tag| face_supports_caps_feature(typeface, tag);
 
     // NB: A face that has small capitals draws them for the letters it lacks other forms for, from its small caps
     //     variant, which is no synthesis. A face without them synthesizes them, where font-synthesis-small-caps allows.
@@ -200,7 +200,7 @@ pub(crate) struct SmallCapsVariant {
 impl SmallCapsVariant {
     /// The variant of a font of the face with these features: the face's own small capitals where it has them, and
     /// synthesized ones otherwise.
-    pub fn of(face: &Face, features: &[FfiShapeFeature]) -> Self {
+    pub fn of(typeface: &Typeface, features: &[FfiShapeFeature]) -> Self {
         // NB: The variant leaves out the features that font-variant-caps turns on to substitute the face's own small,
         //     petite or unicase capitals for the letters it draws, so that it draws each letter as a small capital once.
         //     Those that font-feature-settings sets stay, as it applies last.
@@ -213,7 +213,7 @@ impl SmallCapsVariant {
             .collect();
 
         // NB: A face that has small capitals draws its letters in lowercase with them.
-        if face_supports_caps_feature(face, b"smcp") {
+        if face_supports_caps_feature(typeface, b"smcp") {
             if !features.iter().any(|feature| feature.tag == *b"smcp") {
                 features.push(FfiShapeFeature {
                     tag: *b"smcp",

@@ -11,11 +11,10 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/NumericLimits.h>
 #include <AK/ScopeGuard.h>
-#include <AK/TypeCasts.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/TypefaceCoreText.h>
-#include <LibGfx/RustFFI.h>
 #include <LibIPC/Encoder.h>
 
 #include <harfbuzz/hb-coretext.h>
@@ -23,6 +22,37 @@
 #include <math.h>
 
 namespace Gfx {
+
+namespace {
+
+// The CoreText fonts that a typeface without font data reads its tables from.
+struct CoreTextSource final : public Typeface::Source {
+    // What another process makes the same typeface from.
+    using Identity = Variant<SystemUIFontStyle, String>;
+
+    CoreTextSource(CTFontRef core_text_font, CGFontRef graphics_font, Identity identity)
+        : core_text_font(core_text_font)
+        , graphics_font(graphics_font)
+        , identity(move(identity))
+    {
+        CFRetain(core_text_font);
+        CFRetain(graphics_font);
+    }
+
+    virtual ~CoreTextSource() override
+    {
+        CFRelease(graphics_font);
+        CFRelease(core_text_font);
+    }
+
+    virtual void encode_for_ipc(IPC::Encoder&, u32 ttc_index) const override;
+
+    CTFontRef core_text_font { nullptr };
+    CGFontRef graphics_font { nullptr };
+    Identity identity;
+};
+
+}
 
 // NB: These are the CoreText string values behind the public AppKit NSFontDescriptorSystemDesign constants.
 // Keeping them here avoids pulling Objective-C headers into this C++ file.
@@ -89,10 +119,18 @@ static CTFontRef create_system_ui_font(SystemUIFontKind kind, u8 slope)
     return font;
 }
 
-RefPtr<TypefaceCoreText> TypefaceCoreText::system_ui(SystemUIFontStyle style)
+CTFontRef core_text_font_of(Typeface const& typeface)
+{
+    // NB: Only CoreText gives typefaces without font data.
+    if (!typeface.font_data().is_empty())
+        return nullptr;
+    return static_cast<CoreTextSource const*>(static_cast<Typeface::Source const*>(typeface.facts().source))->core_text_font;
+}
+
+RefPtr<Typeface> system_ui_typeface(SystemUIFontStyle style)
 {
     static NeverDestroyed<Mutex> mutex;
-    static NeverDestroyed<HashMap<u64, NonnullRefPtr<TypefaceCoreText>>> typefaces;
+    static NeverDestroyed<HashMap<u64, NonnullRefPtr<Typeface>>> typefaces;
 
     u64 key = (static_cast<u64>(style.kind) << 40) | (static_cast<u64>(style.weight) << 24) | (static_cast<u64>(style.width) << 8) | style.slope;
     MutexLocker locker(*mutex);
@@ -108,12 +146,15 @@ RefPtr<TypefaceCoreText> TypefaceCoreText::system_ui(SystemUIFontStyle style)
         return nullptr;
     ScopeGuard release_graphics_font = [&] { CFRelease(graphics_font); };
 
-    auto typeface = adopt_ref(*new TypefaceCoreText(core_text_font, graphics_font, style));
+    // One variable face of a system UI font serves every style, so the typeface answers with the style that it was
+    // asked for.
+    auto source = make_ref_counted<CoreTextSource>(core_text_font, graphics_font, style);
+    auto typeface = Typeface::create_without_font_data(move(source), hb_coretext_face_create(graphics_font), FaceStyle { .weight = style.weight, .width = style.width, .slope = style.slope }, {});
     typefaces->set(key, typeface);
     return typeface;
 }
 
-ErrorOr<NonnullRefPtr<TypefaceCoreText>> TypefaceCoreText::try_load_postscript_name(String const& postscript_name)
+ErrorOr<NonnullRefPtr<Typeface>> try_load_core_text_typeface(String const& postscript_name, Optional<SystemFontIdentifier> system_font_identifier)
 {
     auto name_bytes = postscript_name.bytes();
     auto name = CFStringCreateWithBytes(kCFAllocatorDefault, name_bytes.data(), static_cast<CFIndex>(name_bytes.size()), kCFStringEncodingUTF8, false);
@@ -140,7 +181,16 @@ ErrorOr<NonnullRefPtr<TypefaceCoreText>> TypefaceCoreText::try_load_postscript_n
         return Error::from_string_literal("Failed to get graphics font from CoreText font");
     ScopeGuard release_graphics_font = [&] { CFRelease(graphics_font); };
 
-    return adopt_ref(*new TypefaceCoreText(core_text_font, graphics_font, postscript_name));
+    auto* face = hb_coretext_face_create(graphics_font);
+    // A font that CoreText opens by the PostScript name of a named instance has the coordinates of that instance. The
+    // upper 16 bits of the face index select the instance, so the fonts and the description of the face start from
+    // the same coordinates as CoreText.
+    if (auto variation = CTFontCopyVariation(core_text_font)) {
+        if (auto instance = named_instance_with_variation(face, variation); instance.has_value())
+            hb_face_set_index(face, (*instance + 1) << 16);
+        CFRelease(variation);
+    }
+    return Typeface::create_without_font_data(make_ref_counted<CoreTextSource>(core_text_font, graphics_font, postscript_name), face, {}, system_font_identifier);
 }
 
 CTFontRef create_core_text_font_with_variations(CTFontRef font, CGFloat size, ReadonlySpan<FontVariationAxis> coordinates)
@@ -416,67 +466,17 @@ bool core_text_accepts_font_data(NonnullRefPtr<Typeface::FontDataBacking> backin
     return checker.accepts(move(backing), ttc_index);
 }
 
-TypefaceCoreText::TypefaceCoreText(CTFontRef core_text_font, CGFontRef graphics_font, Identity identity)
-    : m_core_text_font(core_text_font)
-    , m_graphics_font(graphics_font)
-    , m_identity(move(identity))
+void CoreTextSource::encode_for_ipc(IPC::Encoder& encoder, u32) const
 {
-    CFRetain(m_core_text_font);
-    CFRetain(m_graphics_font);
-}
-
-TypefaceCoreText::~TypefaceCoreText()
-{
-    CFRelease(m_graphics_font);
-    CFRelease(m_core_text_font);
-}
-
-bool TypefaceCoreText::has_outlines_that_only_core_text_draws() const
-{
-    return face_facts().has_hvgl_table;
-}
-
-hb_face_t* TypefaceCoreText::create_harfbuzz_face() const
-{
-    auto* face = hb_coretext_face_create(m_graphics_font);
-    // A font that CoreText opens by the PostScript name of a named instance has the coordinates of that instance. The
-    // upper 16 bits of the face index select the instance, so the fonts and the description of the face start from
-    // the same coordinates as CoreText.
-    if (m_identity.has<String>()) {
-        if (auto variation = CTFontCopyVariation(m_core_text_font)) {
-            if (auto instance = named_instance_with_variation(face, variation); instance.has_value())
-                hb_face_set_index(face, (*instance + 1) << 16);
-            CFRelease(variation);
-        }
-    }
-    return face;
-}
-
-void TypefaceCoreText::encode_font_data_for_ipc(IPC::Encoder& encoder) const
-{
-    if (system_font_identifier().has_value()) {
-        Typeface::encode_font_data_for_ipc(encoder);
-        return;
-    }
-
-    m_identity.visit(
+    identity.visit(
         [&](SystemUIFontStyle const& style) {
-            MUST(encoder.encode(FontDataFormat::SystemUIFont));
+            MUST(encoder.encode(Typeface::FontDataFormat::SystemUIFont));
             MUST(encoder.encode(style));
         },
         [&](String const& postscript_name) {
-            MUST(encoder.encode(FontDataFormat::PlatformFontName));
+            MUST(encoder.encode(Typeface::FontDataFormat::PlatformFontName));
             MUST(encoder.encode(postscript_name));
         });
-}
-
-Optional<FaceStyle> TypefaceCoreText::fixed_style() const
-{
-    // One variable face of a system UI font serves every style, so the typeface answers with the style that it was
-    // asked for.
-    if (auto const* style = m_identity.get_pointer<SystemUIFontStyle>())
-        return FaceStyle { .weight = style->weight, .width = style->width, .slope = style->slope };
-    return {};
 }
 
 }
@@ -493,10 +493,11 @@ bool ladybird_gfx_font_core_text_glyph_paths(void const* font, CGGlyph const* gl
 extern "C" bool ladybird_gfx_font_core_text_glyph_paths(void const* raw_font, CGGlyph const* glyph_ids, size_t glyph_count, CGPathRef* out_paths)
 {
     auto const& font = *static_cast<Gfx::Font const*>(raw_font);
-    auto const* typeface = as_if<Gfx::TypefaceCoreText>(font.typeface());
-    if (!typeface || !typeface->has_outlines_that_only_core_text_draws())
+    // HarfBuzz cannot draw the outlines of some fonts that CoreText gives, such as the hvgl outlines of PingFang.
+    auto typeface_font = Gfx::core_text_font_of(font.typeface());
+    if (!typeface_font || !font.typeface().facts().has_hvgl_table)
         return false;
-    auto core_text_font = Gfx::create_core_text_font_with_variations(typeface->core_text_font(), font.pixel_size(), font.variation_settings().axes);
+    auto core_text_font = Gfx::create_core_text_font_with_variations(typeface_font, font.pixel_size(), font.variation_settings().axes);
     if (!core_text_font)
         return false;
     ScopeGuard release_core_text_font = [&] { CFRelease(core_text_font); };

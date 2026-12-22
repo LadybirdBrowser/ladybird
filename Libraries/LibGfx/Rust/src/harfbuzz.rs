@@ -348,6 +348,14 @@ impl ImmutableDrawFuncs {
     }
 }
 
+/// `hb_variation_t`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HbVariation {
+    pub tag: u32,
+    pub value: f32,
+}
+
 /// A reference to a HarfBuzz font.
 pub struct HarfBuzzFont(NonNull<HbFont>);
 
@@ -501,6 +509,11 @@ mod ffi {
         pub fn hb_font_create(face: *mut HbFace) -> *mut HbFont;
         pub fn hb_font_destroy(font: *mut HbFont);
         pub fn hb_font_set_var_coords_normalized(font: *mut HbFont, coords: *const c_int, coords_length: c_uint);
+        pub fn hb_font_make_immutable(font: *mut HbFont);
+        pub fn hb_font_set_scale(font: *mut HbFont, x_scale: c_int, y_scale: c_int);
+        pub fn hb_font_set_ptem(font: *mut HbFont, ptem: f32);
+        pub fn hb_font_set_variations(font: *mut HbFont, variations: *const HbVariation, variations_length: c_uint);
+        pub fn hb_font_set_synthetic_slant(font: *mut HbFont, slant: f32);
         pub fn hb_font_get_face(font: *mut HbFont) -> *mut HbFace;
         pub fn hb_font_get_scale(font: *mut HbFont, x_scale: *mut c_int, y_scale: *mut c_int);
         pub fn hb_font_get_nominal_glyph(font: *mut HbFont, code_point: u32, glyph: *mut u32) -> c_int;

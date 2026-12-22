@@ -153,6 +153,13 @@ static_assert(offsetof(Gfx::FFI::HbOtVarAxisInfo, min_value) == offsetof(hb_ot_v
 static_assert(offsetof(Gfx::FFI::HbOtVarAxisInfo, default_value) == offsetof(hb_ot_var_axis_info_t, default_value));
 static_assert(offsetof(Gfx::FFI::HbOtVarAxisInfo, max_value) == offsetof(hb_ot_var_axis_info_t, max_value));
 
+static_assert(sizeof(Gfx::FFI::HbVariation) == sizeof(hb_variation_t));
+static_assert(alignof(Gfx::FFI::HbVariation) == alignof(hb_variation_t));
+static_assert(IsSame<decltype(Gfx::FFI::HbVariation::tag), decltype(hb_variation_t::tag)>);
+static_assert(IsSame<decltype(Gfx::FFI::HbVariation::value), decltype(hb_variation_t::value)>);
+static_assert(offsetof(Gfx::FFI::HbVariation, tag) == offsetof(hb_variation_t, tag));
+static_assert(offsetof(Gfx::FFI::HbVariation, value) == offsetof(hb_variation_t, value));
+
 static_assert(sizeof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo) == sizeof(hb_aat_layout_feature_selector_info_t));
 static_assert(alignof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo) == alignof(hb_aat_layout_feature_selector_info_t));
 static_assert(offsetof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo, name_id) == offsetof(hb_aat_layout_feature_selector_info_t, name_id));
