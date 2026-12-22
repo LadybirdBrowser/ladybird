@@ -6,6 +6,7 @@
 
 use crate::connection_from_client::ClientConnection;
 use crate::ipc_types::media_client::messages;
+use crate::ipc_types::media_server::messages::{RemoveSourceBufferCodedFramesResponse, RunSourceBufferAppendResponse};
 use crate::live_audio_source::{AudioPlayback, LiveAudioSource};
 use crate::live_demuxer::LiveDemuxer;
 use crate::media_source_extensions::byte_stream_parser::ByteStreamParser;
@@ -21,6 +22,7 @@ use libaudio_rust::output_session::OutputSession;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
+use libipc_rust::Reply;
 use libipc_rust::wire::{EndpointMessage, Misbehavior, Utf16String};
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
@@ -60,7 +62,7 @@ enum TrackAdditionOutcome {
 struct HeldMessage {
     // Messages that report an append are dropped if that append fails.
     append_generation: Option<u64>,
-    send: Box<dyn FnOnce()>,
+    send: Box<dyn FnOnce(Option<PublishedState>)>,
 }
 
 struct SourceBuffer {
@@ -667,24 +669,26 @@ impl PlaybackSession {
                 // The segment's tracks cannot be played, so the append that delivered it fails, and nothing it produced
                 // is reported. The renderer's append error algorithm resets the parser.
                 let failed_append_generation = source_buffer.first_initialization_segment_append_generation;
-                held_messages.retain(|message| message.append_generation != Some(failed_append_generation));
-                self.post(messages::SourceBufferAppendFailed {
-                    session_id: self.id,
-                    source_buffer_id,
-                    append_generation: failed_append_generation,
-                    state: self.published_state_for_renderer(source_buffer),
-                });
+                for message in held_messages.extract_if(.., |message| {
+                    message.append_generation == Some(failed_append_generation)
+                }) {
+                    (message.send)(Some(self.published_state_for_renderer(source_buffer)));
+                }
             }
             held_messages
         };
         for message in held_messages {
-            (message.send)();
+            (message.send)(None);
         }
     }
 
-    fn send_or_hold(source_buffer: &mut SourceBuffer, append_generation: Option<u64>, send: Box<dyn FnOnce()>) {
+    fn send_or_hold(
+        source_buffer: &mut SourceBuffer,
+        append_generation: Option<u64>,
+        send: Box<dyn FnOnce(Option<PublishedState>)>,
+    ) {
         if !source_buffer.is_adding_tracks {
-            send();
+            send(None);
             return;
         }
         source_buffer.held_messages.push(HeldMessage {
@@ -730,7 +734,10 @@ impl PlaybackSession {
         Self::send_or_hold(
             source_buffer,
             Some(append_generation),
-            Box::new(move || {
+            Box::new(move |failure| {
+                if failure.is_some() {
+                    return;
+                }
                 let _ = connection.post(messages::SourceBufferFirstInitializationSegmentReceived {
                     session_id,
                     source_buffer_id,
@@ -797,7 +804,10 @@ impl PlaybackSession {
                 Self::send_or_hold(
                     source_buffer,
                     Some(append_generation),
-                    Box::new(move || {
+                    Box::new(move |failure| {
+                        if failure.is_some() {
+                            return;
+                        }
                         let _ = connection.post(messages::SourceBufferCodedFramesProcessed {
                             session_id,
                             source_buffer_id,
@@ -896,7 +906,11 @@ impl PlaybackSession {
         }
     }
 
-    pub fn run_source_buffer_append(&self, source_buffer_id: u64, append_generation: u64) -> Result<(), Misbehavior> {
+    pub fn run_source_buffer_append(
+        &self,
+        source_buffer_id: u64,
+        reply: Reply<RunSourceBufferAppendResponse>,
+    ) -> Result<(), Misbehavior> {
         let (processor, data) = {
             let mut source_buffers = self.source_buffers.borrow_mut();
             let Some(source_buffer) = source_buffers.get_mut(&source_buffer_id) else {
@@ -908,7 +922,7 @@ impl PlaybackSession {
             let data = std::mem::take(&mut source_buffer.pending_append_data);
 
             source_buffer.append_outcome = AppendOutcome::Pending;
-            source_buffer.append_generation = append_generation;
+            source_buffer.append_generation = source_buffer.append_generation.wrapping_add(1);
             (source_buffer.processor.clone(), data)
         };
         processor
@@ -924,43 +938,32 @@ impl PlaybackSession {
             return Ok(());
         };
         let state = self.published_state_for_renderer(source_buffer);
-        let connection = self.connection.clone();
-        let session_id = self.id;
-        match source_buffer.append_outcome {
-            AppendOutcome::Completed => {
-                Self::send_or_hold(
-                    source_buffer,
-                    Some(append_generation),
-                    Box::new(move || {
-                        let _ = connection.post(messages::SourceBufferAppendCompleted {
-                            session_id,
-                            source_buffer_id,
-                            append_generation,
-                            state,
-                        });
-                    }),
-                );
-            }
-            AppendOutcome::Failed => {
-                Self::send_or_hold(
-                    source_buffer,
-                    Some(append_generation),
-                    Box::new(move || {
-                        let _ = connection.post(messages::SourceBufferAppendFailed {
-                            session_id,
-                            source_buffer_id,
-                            append_generation,
-                            state,
-                        });
-                    }),
-                );
-            }
+        let succeeded = match source_buffer.append_outcome {
+            AppendOutcome::Completed => true,
+            AppendOutcome::Failed => false,
             AppendOutcome::Pending => unreachable!(),
-        }
+        };
+        let generation = source_buffer.append_generation;
+        Self::send_or_hold(
+            source_buffer,
+            Some(generation),
+            Box::new(move |failure| {
+                reply.send(RunSourceBufferAppendResponse {
+                    succeeded: succeeded && failure.is_none(),
+                    state: failure.unwrap_or(state),
+                });
+            }),
+        );
         Ok(())
     }
 
-    pub fn remove_source_buffer_coded_frames(&self, source_buffer_id: u64, start: Duration, end: Duration) {
+    pub fn remove_source_buffer_coded_frames(
+        &self,
+        source_buffer_id: u64,
+        start: Duration,
+        end: Duration,
+        reply: Reply<RemoveSourceBufferCodedFramesResponse>,
+    ) {
         let Some(processor) = self.source_buffer_processor(source_buffer_id) else {
             return;
         };
@@ -972,17 +975,11 @@ impl PlaybackSession {
             return;
         };
         let state = self.published_state_for_renderer(source_buffer);
-        let connection = self.connection.clone();
-        let session_id = self.id;
         Self::send_or_hold(
             source_buffer,
             None,
-            Box::new(move || {
-                let _ = connection.post(messages::SourceBufferRemovalCompleted {
-                    session_id,
-                    source_buffer_id,
-                    state,
-                });
+            Box::new(move |_| {
+                reply.send(RemoveSourceBufferCodedFramesResponse { state });
             }),
         );
     }

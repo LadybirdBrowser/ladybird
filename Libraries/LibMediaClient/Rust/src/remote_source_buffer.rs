@@ -11,6 +11,7 @@ use crate::event_loop::current_event_loop;
 use crate::ipc_types::media_server;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::time::Duration;
+use libcore_rust::event_loop_handle::ThreadBound;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::media_source_extensions::source_buffer_processor::{AppendMode, AppendState, PublishedState};
 use libmedia_rust::track::Track;
@@ -206,6 +207,7 @@ impl RemoteSourceBuffer {
     }
 
     pub fn abandon_append(&self) {
+        self.append_generation_awaiting_outcome.set(None);
         *self.pending_append.borrow_mut() = None;
     }
 
@@ -213,17 +215,11 @@ impl RemoteSourceBuffer {
         let Some(data) = self.pending_append.borrow_mut().take() else {
             return;
         };
-        if !self.can_send() {
-            // The server is gone, so the append fails the way one it had started would.
-            let source_buffer = Rc::clone(self);
-            current_event_loop().deferred_invoke_local(move || {
-                if let Some(on_append_failed) = source_buffer.on_append_failed.get() {
-                    on_append_failed(append_generation);
-                }
-            });
-            return;
-        }
         self.append_generation_awaiting_outcome.set(Some(append_generation));
+        let Some(client) = self.client.as_ref().filter(|client| client.is_open()) else {
+            self.defer_append_failure(append_generation);
+            return;
+        };
         for piece in data.chunks(MAX_CODED_BYTES_PER_MESSAGE) {
             self.send(media_server::messages::AddToSourceBufferInput {
                 session_id: self.session_id,
@@ -231,14 +227,47 @@ impl RemoteSourceBuffer {
                 data: piece.to_vec(),
             });
         }
-        self.send(media_server::messages::RunSourceBufferAppend {
+        let buffer = ThreadBound::new(Rc::downgrade(self));
+        let request = media_server::messages::RunSourceBufferAppend {
             session_id: self.session_id,
             source_buffer_id: self.id,
-            append_generation,
-        });
+        };
+        if client
+            .connection
+            .call(request, move |result| {
+                let Some(buffer) = buffer.into_inner().upgrade() else {
+                    return;
+                };
+                if buffer.append_generation_awaiting_outcome.get() != Some(append_generation) {
+                    // An append that was aborted can still have added frames.
+                    if let Ok(mut response) = result {
+                        response.state.append_state = buffer.published_state.borrow().append_state;
+                        buffer.set_published_state(response.state);
+                    }
+                    return;
+                }
+                match result {
+                    Ok(response) if response.succeeded => buffer.append_completed(append_generation, response.state),
+                    Ok(response) => {
+                        buffer.set_published_state(response.state);
+                        buffer.fail_append(append_generation);
+                    }
+                    Err(_) => buffer.fail_append(append_generation),
+                }
+            })
+            .is_err()
+        {
+            self.defer_append_failure(append_generation);
+        }
+    }
+
+    fn defer_append_failure(self: &Rc<Self>, generation: u64) {
+        let buffer = self.clone();
+        current_event_loop().deferred_invoke_local(move || buffer.fail_append(generation));
     }
 
     pub fn reset_parser_state(&self) {
+        self.append_generation_awaiting_outcome.set(None);
         self.published_state.borrow_mut().append_state = AppendState::WaitingForSegment;
         if self.can_send() {
             self.send(media_server::messages::ResetSourceBufferParser {
@@ -248,15 +277,31 @@ impl RemoteSourceBuffer {
         }
     }
 
-    pub fn remove_coded_frames(&self, start: Duration, end: Duration) {
-        if self.can_send() {
-            self.send(media_server::messages::RemoveSourceBufferCodedFrames {
-                session_id: self.session_id,
-                source_buffer_id: self.id,
-                start,
-                end,
-            });
+    pub fn remove_coded_frames(self: &Rc<Self>, start: Duration, end: Duration) {
+        let request = media_server::messages::RemoveSourceBufferCodedFrames {
+            session_id: self.session_id,
+            source_buffer_id: self.id,
+            start,
+            end,
+        };
+        let buffer = ThreadBound::new(Rc::downgrade(self));
+        if let Some(client) = &self.client
+            && client
+                .connection
+                .call(request, move |result| {
+                    if let Some(buffer) = buffer.into_inner().upgrade() {
+                        if let Ok(response) = result {
+                            buffer.set_published_state(response.state);
+                        }
+                        buffer.removal_completed();
+                    }
+                })
+                .is_ok()
+        {
+            return;
         }
+        let buffer = self.clone();
+        current_event_loop().deferred_invoke_local(move || buffer.removal_completed());
     }
 
     pub fn run_coded_frame_eviction_known_to_make_room(&self, new_data_size: usize) {
@@ -392,26 +437,24 @@ impl RemoteSourceBuffer {
         }
     }
 
-    pub(crate) fn append_failed(&self, append_generation: u64, state: PublishedState) {
+    fn fail_append(&self, generation: u64) {
+        if self.append_generation_awaiting_outcome.get() != Some(generation) {
+            return;
+        }
         self.append_generation_awaiting_outcome.set(None);
-        self.set_published_state(state);
         if let Some(on_append_failed) = self.on_append_failed.get() {
-            on_append_failed(append_generation);
+            on_append_failed(generation);
         }
     }
 
     pub(crate) fn connection_lost(&self) {
         *self.pending_append.borrow_mut() = None;
-        if let Some(append_generation) = self.append_generation_awaiting_outcome.get() {
-            self.append_generation_awaiting_outcome.set(None);
-            if let Some(on_append_failed) = self.on_append_failed.get() {
-                on_append_failed(append_generation);
-            }
+        if let Some(generation) = self.append_generation_awaiting_outcome.get() {
+            self.fail_append(generation);
         }
     }
 
-    pub(crate) fn removal_completed(&self, state: PublishedState) {
-        self.set_published_state(state);
+    fn removal_completed(&self) {
         if let Some(on_removal_completed) = self.on_removal_completed.get() {
             on_removal_completed();
         }

@@ -146,7 +146,7 @@ fn demuxed_video_frames_from_reply(
 }
 
 pub struct Client {
-    connection: Arc<ServerConnection>,
+    pub(crate) connection: Arc<ServerConnection>,
     dispatcher: ServerDispatcherSlot,
     has_died: Cell<bool>,
     creation_event_loop: EventLoopHandle,
@@ -922,44 +922,6 @@ impl media_client::Handler for MessagesFromServer {
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager
                 .source_buffer_coded_frames_processed(message.source_buffer_id, message.group_end_timestamp);
-        }
-        Ok(())
-    }
-
-    fn source_buffer_append_completed(
-        &mut self,
-        message: media_client::messages::SourceBufferAppendCompleted,
-    ) -> Result<(), Misbehavior> {
-        if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
-            playback_manager.source_buffer_append_completed(
-                message.source_buffer_id,
-                message.append_generation,
-                message.state,
-            );
-        }
-        Ok(())
-    }
-
-    fn source_buffer_append_failed(
-        &mut self,
-        message: media_client::messages::SourceBufferAppendFailed,
-    ) -> Result<(), Misbehavior> {
-        if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
-            playback_manager.source_buffer_append_failed(
-                message.source_buffer_id,
-                message.append_generation,
-                message.state,
-            );
-        }
-        Ok(())
-    }
-
-    fn source_buffer_removal_completed(
-        &mut self,
-        message: media_client::messages::SourceBufferRemovalCompleted,
-    ) -> Result<(), Misbehavior> {
-        if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
-            playback_manager.source_buffer_removal_completed(message.source_buffer_id, message.state);
         }
         Ok(())
     }
