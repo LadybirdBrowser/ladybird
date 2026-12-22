@@ -23,7 +23,6 @@
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 
 // Defined in Bindings/Rust/src/html/html_canvas_element.rs.

@@ -258,6 +258,7 @@ pub struct RetainedState {
     /// Latest document-wide scalar computation facts, copied at the transaction boundary. The host
     /// publishes them with every transaction, before it asks for any row.
     document_style_computation_inputs: bridge::FfiDocumentStyleComputationInputs,
+    document_fonts: pipeline::compute::DocumentFonts,
     /// The base URLs a `url()` resolves against, copied at the transaction boundary with the inputs.
     document_resource_contexts: resource_contexts::DocumentResourceContexts,
     /// The document's media features, copied from each transaction's inputs.
@@ -331,9 +332,9 @@ pub struct RetainedState {
     position_try_rules: crate::fork::ForkShared<position_try::PositionTryRules>,
     /// The animation effects the host holds for each element, described for sampling.
     animation_effect_descriptions: crate::fork::ForkShared<effect_descriptions::AnimationEffectDescriptions>,
-    /// The font metrics of the record the host holds for the document element, which a `rem` the
-    /// host resolves reads, once it holds one.
-    held_root_font_inputs: Option<pipeline::compute::RootFontInputs>,
+    /// The document element, once the host holds a record for it, and the font inputs of that record as the host took
+    /// it. A load that fills a face in moves the font of a held record.
+    held_root_font: Option<(StyleNodeID, pipeline::compute::RootFontInputs)>,
     /// The random base value each random caching key has been given, for the random functions the
     /// document's styles hold.
     random_base_values: random_bases::RandomBaseValues,

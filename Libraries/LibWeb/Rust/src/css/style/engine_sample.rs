@@ -9,6 +9,7 @@
 
 use super::bridge::element_adjustment_fact;
 use super::computed::{StyleRecordView, ViewLonghands};
+use super::pipeline::compute::RootFontInputs;
 use super::tree::{StyleNodeID, TreeScopeID};
 use super::{RetainedState, bridge};
 use crate::css::animated_overlay::AnimatedOverlay;
@@ -86,25 +87,27 @@ impl RetainedState {
         Some((length, color_scheme))
     }
 
-    /// https://drafts.csswg.org/css-viewport/#effective-zoom
-    /// The effective zoom of the document element, which the font a `rem` resolves against is zoomed by.
-    fn root_effective_zoom(&self) -> f64 {
-        self.held_root_font_inputs
-            .unwrap_or_else(|| {
-                super::pipeline::compute::RootFontInputs::from_document(&self.document_style_computation_inputs)
+    /// What a `rem` resolves against: the font of the record the host holds for the document element as it is now,
+    /// which the document's fonts only describe as of the last transaction.
+    pub(super) fn root_font(&self) -> RootFontInputs {
+        self.held_root_font
+            .map_or(self.document_fonts.root, |(document_element, held)| {
+                self.held_record(document_element).map_or(held, |record| {
+                    let view = StyleRecordView::of_host_record(record);
+                    RootFontInputs::from_payloads(view.payloads, view.dependency_flags)
+                })
             })
-            .effective_zoom()
     }
 
-    /// The font a `rem` resolves against, and whether it reads the viewport: the font of the record
-    /// the host holds for the document element, which the document inputs only describe as of the
-    /// transaction they were published with.
+    /// https://drafts.csswg.org/css-viewport/#effective-zoom
+    /// The effective zoom of the document element, which the font a `rem` resolves against is zoomed by.
+    pub(crate) fn root_effective_zoom(&self) -> f64 {
+        self.root_font().effective_zoom()
+    }
+
+    /// The metrics of the font a `rem` resolves against, and whether it reads the viewport.
     fn root_font_metrics(&self) -> (FfiFontMetrics, bool) {
-        self.held_root_font_inputs
-            .unwrap_or_else(|| {
-                super::pipeline::compute::RootFontInputs::from_document(&self.document_style_computation_inputs)
-            })
-            .font_metrics()
+        self.root_font().font_metrics()
     }
 
     /// The three length-resolution contexts a sample of an element's animations computes keyframe
@@ -123,7 +126,11 @@ impl RetainedState {
         let inputs = &self.document_style_computation_inputs;
         let host_basis = working_set_font.is_some();
         let own = working_set_font.unwrap_or_else(|| RecordFont::of(&super::StyleRecordView::of_host_record(record)));
-        let initial_line_height = if host_basis { inputs.initial_line_height } else { 0.0 };
+        let initial_line_height = if host_basis {
+            self.document_fonts.initial.line_height
+        } else {
+            0.0
+        };
         // A pseudo-element inherits from its originating element.
         let parent = match pseudo_kind {
             Some(_) => Some(node),
@@ -145,7 +152,7 @@ impl RetainedState {
         let initial = (
             FfiFontMetrics {
                 line_height: initial_line_height,
-                ..inputs.initial_font_metrics()
+                ..self.document_fonts.initial
             },
             false,
         );
@@ -675,7 +682,7 @@ impl super::StyleEngine {
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
             initial_font_size_raw: inputs.initial_font_size_raw,
             default_font_size_raw: inputs.default_font_size_raw,
-            root_effective_zoom: self.root_effective_zoom(),
+            root_effective_zoom: 0.0,
         };
         let input = AnimationSampleInput {
             record_dependencies: true,

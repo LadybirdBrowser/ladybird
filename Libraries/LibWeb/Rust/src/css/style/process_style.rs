@@ -50,7 +50,6 @@ pub(crate) struct ProcessStyle {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct InitialGroupsInputs {
     device_pixels_per_css_pixel: u64,
-    initial_font_metrics: [u64; 5],
     initial_font_size_raw: i32,
     default_font_size_raw: i32,
     effective_color_scheme: u8,
@@ -60,14 +59,6 @@ impl InitialGroupsInputs {
     pub(super) fn of(inputs: &bridge::FfiDocumentStyleComputationInputs) -> Self {
         Self {
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel.to_bits(),
-            initial_font_metrics: [
-                inputs.initial_font_size,
-                inputs.initial_font_x_height,
-                inputs.initial_font_cap_height,
-                inputs.initial_font_zero_advance,
-                inputs.initial_line_height,
-            ]
-            .map(f64::to_bits),
             initial_font_size_raw: inputs.initial_font_size_raw,
             default_font_size_raw: inputs.default_font_size_raw,
             effective_color_scheme: crate::css::style_compute::resolve_effective_color_scheme(

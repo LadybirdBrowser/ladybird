@@ -6,34 +6,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NonnullOwnPtr.h>
-#include <AK/Variant.h>
-#include <LibGC/Cell.h>
-#include <LibGfx/Font/Font.h>
-#include <LibGfx/Rect.h>
-#include <LibWeb/CSS/ComputedStyleWorkingSet.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/DOM/AbstractElement.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
-#include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Window.h>
-#include <LibWeb/Layout/Node.h>
+#include <LibWeb/CSS/Serialize.h>
 
 namespace Web::CSS {
-
-Length::FontMetrics::FontMetrics(double font_size, Gfx::FFI::FfiFontPixelMetrics const& pixel_metrics, CSSPixels line_height)
-    : font_size(font_size)
-    , x_height(pixel_metrics.x_height)
-    , cap_height(pixel_metrics.cap_height)
-    , zero_advance(pixel_metrics.advance_of_ascii_zero)
-    , line_height(line_height)
-{
-}
 
 void Length::serialize(StringBuilder& builder, SerializationMode serialization_mode) const
 {

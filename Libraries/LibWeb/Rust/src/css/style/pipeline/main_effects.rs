@@ -14,6 +14,7 @@ use super::super::bridge::{
 use super::super::computed::StyleRecordView;
 use super::super::publication::pseudo_kind::MARKER;
 use super::super::*;
+use super::compute::RootFontInputs;
 use crate::css::computed_value_types::AnimationValues;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{overflow, scroll_snap_strictness};
@@ -380,7 +381,11 @@ impl RetainedState {
             )
             .with(
                 MainEffects::ROOT_FONT_METRICS,
-                adjustment_facts & element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0,
+                adjustment_facts & element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0
+                    && old.is_some()
+                    && self.held_root_font.is_none_or(|(_, held)| {
+                        held != RootFontInputs::from_payloads(new.payloads, new.dependency_flags)
+                    }),
             )
             .with(
                 MainEffects::REVEAL_WAITING,
@@ -505,6 +510,47 @@ mod tests {
         run_style_update(&mut engine, nodes[0]);
         assert_live_matches_cold(&mut engine, nodes[0]);
         assert!(installation_rebuilds(&mut engine, nodes[2]));
+    }
+
+    /// The main thread hears that the font of the document element moved only where a root-relative length may move.
+    #[test]
+    fn only_a_move_of_the_root_font_moves_root_font_metrics() {
+        let (mut engine, nodes) = linear_document();
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(
+            &mut engine,
+            sheet,
+            ".colored { color: rgb(255, 0, 0); } .large { font-size: 40px; }",
+        );
+        let moves_root_font = |engine: &mut crate::css::style::StyleEngine, node| {
+            let installation = engine.take_installation();
+            let effects = installation.effects_of(node).expect("the element moved").effects;
+            let state = &mut engine.retained;
+            let record = state.computed_group_sets.assigned_style_record(node);
+            let held = record.and_then(|record| state.computed_group_sets.host_record(record.raw()).cloned());
+            state.set_held_style_record(node, held);
+            effects.intersects(MainEffects::ROOT_FONT_METRICS)
+        };
+        start_live(&mut engine, nodes[0]);
+        run_style_update(&mut engine, nodes[0]);
+        let _ = engine.take_installation();
+        for &node in &nodes {
+            let record = engine.retained.computed_group_sets.assigned_style_record(node);
+            let held = record.and_then(|record| engine.retained.computed_group_sets.host_record(record.raw()).cloned());
+            engine.retained.set_held_style_record(node, held);
+        }
+
+        add_class(&mut engine, nodes[0], "colored");
+        run_style_update(&mut engine, nodes[0]);
+        assert!(!moves_root_font(&mut engine, nodes[0]));
+
+        add_class(&mut engine, nodes[1], "large");
+        run_style_update(&mut engine, nodes[0]);
+        assert!(!moves_root_font(&mut engine, nodes[1]));
+
+        add_class(&mut engine, nodes[0], "large");
+        run_style_update(&mut engine, nodes[0]);
+        assert!(moves_root_font(&mut engine, nodes[0]));
     }
 
     /// An element entering display:none has the main thread clear the styles of its descendants, which the render

@@ -228,22 +228,6 @@ pub struct FfiDocumentStyleComputationInputs {
     pub in_quirks_mode: bool,
     pub viewport_width: f64,
     pub viewport_height: f64,
-    pub root_font_size: f64,
-    pub root_font_x_height: f64,
-    pub root_font_cap_height: f64,
-    pub root_font_zero_advance: f64,
-    pub root_line_height: f64,
-    pub root_font_metrics_depend_on_viewport_metrics: bool,
-    /// https://drafts.csswg.org/css-viewport/#effective-zoom
-    /// The effective zoom of the document element, which its font metrics above are zoomed by.
-    pub root_effective_zoom: f64,
-    /// The metrics of the document's initial font, which the document element's own font
-    /// resolves against.
-    pub initial_font_size: f64,
-    pub initial_font_x_height: f64,
-    pub initial_font_cap_height: f64,
-    pub initial_font_zero_advance: f64,
-    pub initial_line_height: f64,
     pub initial_font_size_raw: i32,
     pub default_font_size_raw: i32,
     pub device_pixels_per_css_pixel: f64,
@@ -312,30 +296,6 @@ impl FfiDocumentStyleComputationInputs {
         (self.viewport_width, self.viewport_height)
     }
 
-    pub(super) fn initial_font_metrics(&self) -> FfiFontMetrics {
-        FfiFontMetrics {
-            font_size: self.initial_font_size,
-            x_height: self.initial_font_x_height,
-            cap_height: self.initial_font_cap_height,
-            zero_advance: self.initial_font_zero_advance,
-            line_height: self.initial_line_height,
-        }
-    }
-
-    /// The metrics of the document element's font, and whether they depend on the viewport.
-    pub(super) fn root_font_metrics(&self) -> (FfiFontMetrics, bool) {
-        (
-            FfiFontMetrics {
-                font_size: self.root_font_size,
-                x_height: self.root_font_x_height,
-                cap_height: self.root_font_cap_height,
-                zero_advance: self.root_font_zero_advance,
-                line_height: self.root_line_height,
-            },
-            self.root_font_metrics_depend_on_viewport_metrics,
-        )
-    }
-
     /// The document's custom-property registry. Every document publishes the one it creates with
     /// itself, so inputs naming none are a test's, for a document that registers nothing.
     pub(crate) fn custom_property_registry(&self) -> &CustomPropertyRegistry {
@@ -357,18 +317,6 @@ impl Default for FfiDocumentStyleComputationInputs {
             in_quirks_mode: false,
             viewport_width: 0.0,
             viewport_height: 0.0,
-            root_font_size: 0.0,
-            root_font_x_height: 0.0,
-            root_font_cap_height: 0.0,
-            root_font_zero_advance: 0.0,
-            root_line_height: 0.0,
-            root_effective_zoom: 1.0,
-            root_font_metrics_depend_on_viewport_metrics: false,
-            initial_font_size: 0.0,
-            initial_font_x_height: 0.0,
-            initial_font_cap_height: 0.0,
-            initial_font_zero_advance: 0.0,
-            initial_line_height: 0.0,
             initial_font_size_raw: 0,
             default_font_size_raw: 0,
             device_pixels_per_css_pixel: 0.0,
@@ -1747,6 +1695,7 @@ pub(super) unsafe fn run_style_update(
         )
     };
     engine.document_style_computation_inputs = computation_inputs;
+    engine.document_fonts.root = engine.root_font();
     StyleUpdateOutput {
         rows: engine.run_style_update(root),
         reclaimed_style_atoms: std::mem::take(&mut engine.host.reclaimed_style_atoms),

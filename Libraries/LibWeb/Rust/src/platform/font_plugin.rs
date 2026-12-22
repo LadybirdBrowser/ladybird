@@ -266,12 +266,6 @@ pub extern "C" fn font_plugin_default_font(point_size: f32) -> *const c_void {
     FontPlugin::the().default_font(point_size).into_raw()
 }
 
-/// The font of the initial values, as a `Gfx::Font` that lives as long as the process.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_plugin_initial_font() -> *const c_void {
-    FontPlugin::the().initial_font().as_raw()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn font_plugin_set_system_font_family(family: &Utf16FlyString) {
     let mut generic_fonts = FontPlugin::the().generic_fonts();
