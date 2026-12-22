@@ -1855,6 +1855,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_console_assert(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_is_extensible(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_array_push(instruction)? {
                     return Ok(Some(flow));
                 }

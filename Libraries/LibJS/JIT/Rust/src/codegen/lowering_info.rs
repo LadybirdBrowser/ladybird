@@ -616,6 +616,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::IndexInBounds
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
+        | BranchCondition::OrdinaryIsExtensible
         | BranchCondition::ArrayIterator
         | BranchCondition::ProxyObject
         | BranchCondition::DataView

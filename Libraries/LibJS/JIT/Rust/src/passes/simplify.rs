@@ -293,6 +293,7 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::IndexInBounds
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
+        | BranchCondition::OrdinaryIsExtensible
         | BranchCondition::HtmlDdaObject
         | BranchCondition::HoleFillableArray
         | BranchCondition::ArrayIterator

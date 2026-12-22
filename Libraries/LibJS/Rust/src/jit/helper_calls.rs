@@ -46,6 +46,7 @@ use crate::runtime::map::Map;
 use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
+use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
 use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
@@ -146,6 +147,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::FunctionPrototypeToString => jit_function_address!(function_prototype_to_string),
         Intrinsic::ReflectGet => jit_function_address!(reflect_get),
         Intrinsic::ErrorIsError => jit_function_address!(error_is_error),
+        Intrinsic::ObjectIsFrozen => jit_function_address!(object_is_frozen),
+        Intrinsic::ObjectIsSealed => jit_function_address!(object_is_sealed),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
@@ -233,6 +236,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathImul
         | Intrinsic::ReturnsThisValue
         | Intrinsic::ConsoleAssert
+        | Intrinsic::ObjectIsExtensible
+        | Intrinsic::ReflectIsExtensible
         | Intrinsic::DateNow
         | Intrinsic::DatePrototypeGetTime
         | Intrinsic::DatePrototypeGetter(_)
@@ -398,6 +403,32 @@ extern "C" fn object_keys_length(_vm: &Vm, _receiver: u64, argument: u64) -> u64
         }
     }
     u64::from(u32::MAX)
+}
+
+/// `Object.isFrozen(value)`, or the empty value where testing the object may run code.
+#[jit_abi]
+extern "C" fn object_is_frozen(_vm: &Vm, _receiver: u64, value: u64) -> u64 {
+    test_integrity_level(value, IntegrityLevel::Frozen)
+}
+
+/// `Object.isSealed(value)`, or the empty value where testing the object may run code.
+#[jit_abi]
+extern "C" fn object_is_sealed(_vm: &Vm, _receiver: u64, value: u64) -> u64 {
+    test_integrity_level(value, IntegrityLevel::Sealed)
+}
+
+/// What `Object.isFrozen` or `Object.isSealed` of `value` returns, for primitives and for objects whose test runs no
+/// code, or the empty value.
+fn test_integrity_level(value: u64, level: IntegrityLevel) -> u64 {
+    let value = Value::from_bits(value);
+    if !value.is_object() {
+        return Value::TRUE.0;
+    }
+    value
+        .as_object()
+        .test_integrity_level_without_running_code(level)
+        .map_or(Value::EMPTY, Value::from_bool)
+        .0
 }
 
 /// Object.is compares even NaN to itself. Identical bits always suffice, including for signed zero.

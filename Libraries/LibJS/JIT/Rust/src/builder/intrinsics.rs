@@ -1670,6 +1670,72 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds a `Call` of `Object.isExtensible` or `Reflect.isExtensible`,
+    /// if the site saw only that builtin, without a call: the code reads
+    /// whether an object with the ordinary [[IsExtensible]] is extensible,
+    /// and `Object.isExtensible` of a value that is no object is false.
+    /// Other objects, like proxies, whose method runs code, and values that
+    /// are no objects, which `Reflect.isExtensible` throws for, exit, and
+    /// take the instruction's slow path, which calls the builtin, once such
+    /// an exit was taken. Returns `None`, having built nothing, if the
+    /// `Call` is no such call.
+    pub(super) fn try_build_is_extensible(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        let intrinsic = self.peek_intrinsic_callee(*call_feedback);
+        if !matches!(
+            intrinsic,
+            Some(Intrinsic::ObjectIsExtensible | Intrinsic::ReflectIsExtensible)
+        ) || core::iter::once(this_value)
+            .chain(arguments.iter())
+            .any(|operand| self.holds_virtual_arguments(*operand))
+            || self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
+        let value = match arguments.first() {
+            Some(&argument) => self.read(argument)?,
+            None => self.constant(value::UNDEFINED),
+        };
+        let object = if intrinsic == Some(Intrinsic::ObjectIsExtensible) {
+            let (object, not_object) = self.branch_both_ways(BranchCondition::Object, &[value]);
+            self.block = not_object;
+            let falsity = self.constant(value::FALSE);
+            self.end_hot_path(&mut slow_paths, &[falsity]);
+            self.block = object;
+            self.refine(BranchCondition::Object, true, &[value])
+        } else {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], true)
+        };
+        let address = self.cell_address(object);
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::OrdinaryIsExtensible, &[address], true);
+        let (extensible, not_extensible) = self.branch_both_ways(BranchCondition::Extensible, &[address]);
+        self.block = extensible;
+        let truth = self.constant(value::TRUE);
+        self.end_hot_path(&mut slow_paths, &[truth]);
+        self.block = not_extensible;
+        let falsity = self.constant(value::FALSE);
+        let result = self
+            .join_slow_paths(slow_paths, Some(falsity))
+            .expect("calls have a value");
+        self.write(*dst, result)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// The intrinsic a call site's feedback saw as its single callee, with
     /// the code checking that `callee` is still that function. Returns `None`,
     /// having built nothing, if the site saw another callee.
