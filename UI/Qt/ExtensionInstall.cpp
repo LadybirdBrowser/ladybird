@@ -5,38 +5,30 @@
  */
 
 #include <UI/Qt/Application.h>
+#include <UI/Qt/CardDialog.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/Icon.h>
-#include <UI/Qt/MacWindow.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Theme.h>
 
 #include <QApplication>
-#include <QDialog>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFrame>
-#include <QGraphicsDropShadowEffect>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
-#include <QTextBoundaryFinder>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 namespace Ladybird {
 
-static constexpr int CARD_WIDTH = 440;
-static constexpr int CARD_PADDING = 20;
 static constexpr int MINIMUM_PERMISSION_LIST_HEIGHT = 80;
 static constexpr int MAXIMUM_PERMISSION_LIST_HEIGHT = 320;
-// The clear room around the card for its shadow, which falls downward.
-static constexpr QMargins CARD_SHADOW_MARGINS { 68, 40, 68, 100 };
 
 static QWidget* dialog_parent()
 {
@@ -52,48 +44,15 @@ void choose_extension_to_install()
         hub->async_install_extension_from_file(ak_byte_string_from_qstring(path));
 }
 
-// NB: A label wraps only between words, so a word wider than the dialog, as one that a package names, would be cut off.
-//     A zero-width space before each character of a long word past its start lets the label wrap it anywhere.
-static QString with_breaks_in_long_words(QString const& text)
-{
-    static constexpr qsizetype long_word_length = 24;
-    QString result;
-    result.reserve(text.size());
-    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, text);
-    qsizetype start = 0;
-    qsizetype word_length = 0;
-    for (auto end = graphemes.toNextBoundary(); end != -1; end = graphemes.toNextBoundary()) {
-        auto grapheme = QStringView { text }.mid(start, end - start);
-        start = end;
-        if (grapheme.front().isSpace())
-            word_length = 0;
-        else if (++word_length > long_word_length)
-            result.append(QChar(0x200B));
-        result.append(grapheme);
-    }
-    return result;
-}
-
-static QLabel* plain_label(QString const& text, QWidget* parent)
-{
-    auto* label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    // NB: The text cannot be selected, so that the zero-width spaces are never copied with it.
-    label->setTextInteractionFlags(Qt::NoTextInteraction);
-    label->setText(with_breaks_in_long_words(text));
-    return label;
-}
-
 // Adds the groups to the layout, each with its heading and then its lines.
 static void add_permission_groups(QVBoxLayout& layout, QWidget* parent, Vector<Hub::ExtensionPermissionGroup> const& groups)
 {
     for (auto const& group : groups) {
-        auto* heading = plain_label(qstring_from_ak_string(group.heading), parent);
+        auto* heading = create_card_dialog_label(qstring_from_ak_string(group.heading), parent);
         heading->setObjectName("LadybirdExtensionDialogHeading");
         layout.addWidget(heading);
         for (auto const& line : group.lines) {
-            auto* label = plain_label(QString("\u2022 %1").arg(qstring_from_ak_string(line)), parent);
+            auto* label = create_card_dialog_label(QString("\u2022 %1").arg(qstring_from_ak_string(line)), parent);
             label->setContentsMargins(12, 0, 0, 0);
             layout.addWidget(label);
         }
@@ -118,7 +77,7 @@ public:
         m_layout = new QVBoxLayout(content);
         m_layout->setContentsMargins(9, 7, 9, 7);
         m_layout->setSpacing(6);
-        m_layout->addWidget(plain_label(intro, content));
+        m_layout->addWidget(create_card_dialog_label(intro, content));
         add_permission_groups(*m_layout, content, groups);
         m_layout->addStretch();
         setWidget(content);
@@ -186,127 +145,42 @@ private:
     int m_height_limit { MAXIMUM_PERMISSION_LIST_HEIGHT };
 };
 
-// A dialog that looks like the popovers, a card in a clear window. Unlike a popover, it stays open until the user
-// answers it, so it blocks its window and casts the deeper shadow of a dialog.
-class ExtensionDialog final : public QDialog {
+class ExtensionDialog final : public CardDialog {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
     ExtensionDialog(QString const& window_title, QString const& title)
-        : QDialog(dialog_parent(), Qt::Dialog | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+        : CardDialog(dialog_parent(), window_title, title)
     {
-        setAttribute(Qt::WA_DeleteOnClose);
-        setAttribute(Qt::WA_TranslucentBackground);
-        // On macOS, QDialog::open() replaces all window flags of a dialog that is not window modal yet. The window
-        // would get a frame, and with it a background and a shadow of its own behind the card.
-        setWindowModality(Qt::WindowModal);
-        setWindowTitle(window_title);
-
-        auto* window_layout = new QVBoxLayout(this);
-        window_layout->setContentsMargins(CARD_SHADOW_MARGINS);
-        // The window has no frame to resize it by, so it always takes the size of its contents.
-        window_layout->setSizeConstraint(QLayout::SetFixedSize);
-
-        m_card = new QFrame(this);
-        m_card->setObjectName("LadybirdExtensionDialog");
-        m_card->setFixedWidth(CARD_WIDTH);
-        m_card_shadow = new QGraphicsDropShadowEffect(m_card);
-        m_card_shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(40));
-        m_card_shadow->setOffset(0, 18);
-        m_card->setGraphicsEffect(m_card_shadow);
-        window_layout->addWidget(m_card);
-
-        auto* card_layout = new QVBoxLayout(m_card);
-        card_layout->setContentsMargins(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING);
-        card_layout->setSpacing(16);
-        m_content_layout = new QVBoxLayout;
-        m_content_layout->setSpacing(12);
-        card_layout->addLayout(m_content_layout);
-        m_button_layout = new QHBoxLayout;
-        m_button_layout->setSpacing(8);
-        m_button_layout->addStretch();
-        card_layout->addLayout(m_button_layout);
-
-        m_header_layout = new QVBoxLayout;
-        m_header_layout->setSpacing(4);
-        m_content_layout->addLayout(m_header_layout);
-        auto* title_label = plain_label(title, m_card);
-        title_label->setObjectName("LadybirdExtensionDialogTitle");
-        m_header_layout->addWidget(title_label);
-    }
-
-    void add_subtitle(QString const& text)
-    {
-        auto* label = plain_label(text, m_card);
-        label->setObjectName("LadybirdExtensionDialogSubtitle");
-        m_header_layout->addWidget(label);
-    }
-
-    void add_text(QString const& text)
-    {
-        auto* label = plain_label(text, m_card);
-        label->setObjectName("LadybirdExtensionDialogText");
-        m_content_layout->addWidget(label);
     }
 
     PermissionList& add_permission_list(QString const& intro, Vector<Hub::ExtensionPermissionGroup> const& groups)
     {
-        m_permission_list = new PermissionList(m_card, intro, groups);
-        m_content_layout->addWidget(m_permission_list);
+        m_permission_list = new PermissionList(&card(), intro, groups);
+        content_layout().addWidget(m_permission_list);
         return *m_permission_list;
     }
 
     QCheckBox& add_check_box(QString const& text)
     {
-        auto* check_box = new PopoverCheckBox(text, m_card);
+        auto* check_box = new PopoverCheckBox(text, &card());
         check_box->setObjectName("LadybirdExtensionDialogCheckBox");
-        m_content_layout->addWidget(check_box, 0, Qt::AlignLeft);
+        content_layout().addWidget(check_box, 0, Qt::AlignLeft);
         return *check_box;
     }
 
-    // Adds the button that closes the dialog without doing anything. It is the default answer, so that a key pressed by
-    // mistake as the dialog appears changes nothing. Escape does the same, as it rejects the dialog.
-    QPushButton& add_dismiss_button(QString const& text)
-    {
-        auto& button = add_button(text, "LadybirdExtensionDialogDismissButton");
-        button.setAutoDefault(true);
-        button.setDefault(true);
-        button.setFocus();
-        QObject::connect(&button, &QPushButton::clicked, this, &QDialog::reject);
-        return button;
-    }
-
-    enum class IsPrimary : bool {
-        No,
-        Yes,
-    };
-
-    // Adds the button that accepts. Enter presses it only while it has the focus, which the user has to move to it, even
-    // if it is the primary button.
-    QPushButton& add_accept_button(QString const& text, IsPrimary is_primary)
-    {
-        auto& button = add_button(text, "LadybirdExtensionDialogAcceptButton");
-        button.setProperty("primary", is_primary == IsPrimary::Yes);
-        button.setAutoDefault(true);
-        QObject::connect(&button, &QPushButton::clicked, this, &QDialog::accept);
-        return button;
-    }
-
-    void present()
-    {
-        update_chrome_style();
-        fit_permission_list_to_screen();
-#if defined(AK_OS_MACOS)
-        open_appkit_sheet_without_background(*this);
-#else
-        open();
-#endif
-    }
-
 private:
+    virtual QString content_style_sheet() const override { return ChromeStyle::extension_dialog_style_sheet(palette()); }
+
+    virtual void chrome_style_changed() override
+    {
+        if (m_permission_list)
+            m_permission_list->update_icon();
+    }
+
     // The user cannot resize the window, so on a short screen, the list scrolls sooner to keep the buttons in reach. The
     // other texts are never long enough to need this.
-    void fit_permission_list_to_screen()
+    virtual void will_open() override
     {
         if (!m_permission_list)
             return;
@@ -319,49 +193,10 @@ private:
         auto available_height = screen->availableGeometry().height() - height_around_list;
         m_permission_list->set_height_limit(clamp(available_height, MINIMUM_PERMISSION_LIST_HEIGHT, MAXIMUM_PERMISSION_LIST_HEIGHT));
         // The window would otherwise open in the size measured above, and only then shrink.
-        m_card->layout()->activate();
+        card().layout()->activate();
     }
 
-    QPushButton& add_button(QString const& text, char const* object_name)
-    {
-        auto* button = new QPushButton(text, m_card);
-        button->setObjectName(object_name);
-        // The platform style lays out a push button by a frame of its own rather than by the button, which would make it
-        // overlap its neighbors.
-        button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-        m_button_layout->addWidget(button);
-        return *button;
-    }
-
-    virtual bool event(QEvent* event) override
-    {
-        if (event->type() == QEvent::PaletteChange)
-            update_chrome_style();
-        return QDialog::event(event);
-    }
-
-    void update_chrome_style()
-    {
-        if (m_is_updating_chrome_style)
-            return;
-
-        m_is_updating_chrome_style = true;
-        auto style_sheet = ChromeStyle::extension_dialog_style_sheet(palette());
-        if (styleSheet() != style_sheet)
-            setStyleSheet(style_sheet);
-        m_card_shadow->setColor(QColor(0, 0, 0, Theme::is_dark() ? 140 : 56));
-        if (m_permission_list)
-            m_permission_list->update_icon();
-        m_is_updating_chrome_style = false;
-    }
-
-    QFrame* m_card { nullptr };
-    QGraphicsDropShadowEffect* m_card_shadow { nullptr };
-    QVBoxLayout* m_content_layout { nullptr };
-    QVBoxLayout* m_header_layout { nullptr };
-    QHBoxLayout* m_button_layout { nullptr };
     PermissionList* m_permission_list { nullptr };
-    bool m_is_updating_chrome_style { false };
 };
 
 // NB: Everything that the prompt shows comes from the Hub, which words it and names what the package asks for in it, so
@@ -430,6 +265,7 @@ void show_extension_permission_prompt(Hub::ExtensionPermissionPrompt const& prom
 
     // FIXME: Words for the user.
     dialog->add_dismiss_button("Deny");
+    // The user did not start this, unlike an install. The extension asks by itself, so the answers look equal.
     dialog->add_accept_button("Allow", ExtensionDialog::IsPrimary::No);
 
     QObject::connect(dialog, &QDialog::accepted, dialog, [request_id] {
@@ -446,10 +282,7 @@ void show_extension_permission_prompt(Hub::ExtensionPermissionPrompt const& prom
 
 void show_extension_notice(String const& title, String const& text)
 {
-    auto* dialog = new ExtensionDialog("Extensions", qstring_from_ak_string(title));
-    dialog->add_text(qstring_from_ak_string(text));
-    dialog->add_dismiss_button("OK");
-    dialog->present();
+    show_notice_dialog(dialog_parent(), "Extensions", qstring_from_ak_string(title), qstring_from_ak_string(text));
 }
 
 }

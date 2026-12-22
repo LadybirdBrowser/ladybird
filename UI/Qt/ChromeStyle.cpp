@@ -975,55 +975,109 @@ QDialog#LadybirdBookmarkDialog QPushButton:focus {{
             chrome_text(palette));
 }
 
-// The dialogs about extensions look like a permission prompt. The user chose the extension to install, so the button that
-// installs it is the primary one. An extension asks for more permissions by itself, so those answers are equal.
-QString extension_dialog_style_sheet(QPalette const&)
+// The dialogs of the browser look like a permission prompt. A dialog has a primary button if it asks about something that
+// the user chose to do.
+QString card_dialog_style_sheet(QPalette const&)
 {
     auto const& panel = Theme::panel();
     auto primary = Theme::primary();
     // Qt paints the sides and corners of a border one by one, and a translucent color adds up where they meet.
     auto focus_edge = over(Theme::focus_edge(), panel.surface);
     return qformatted(R"(
-QFrame#LadybirdExtensionDialog {{
+QFrame#LadybirdCardDialog {{
     color: {0};
     background: {1};
     border: 1px solid {2};
     border-radius: 12px;
 }}
 
-QFrame#LadybirdExtensionDialog QLabel {{
+QFrame#LadybirdCardDialog QLabel {{
     color: {3};
     background: transparent;
     border: 0;
     font-size: 13px;
 }}
 
-QFrame#LadybirdExtensionDialog QLabel#LadybirdExtensionDialogTitle {{
+QFrame#LadybirdCardDialog QLabel#LadybirdCardDialogTitle {{
     color: {0};
     font-size: 15px;
     font-weight: 600;
 }}
 
-QFrame#LadybirdExtensionDialog QLabel#LadybirdExtensionDialogSubtitle {{
+QFrame#LadybirdCardDialog QLabel#LadybirdCardDialogSubtitle {{
     color: {4};
     font-size: 12px;
 }}
 
-QFrame#LadybirdExtensionDialog QLabel#LadybirdExtensionDialogHeading {{
+QFrame#LadybirdCardDialog QPushButton {{
+    color: {0};
+    background: {6};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    min-height: 26px;
+    padding: 0 13px;
+    font-size: 13px;
+}}
+
+QFrame#LadybirdCardDialog QPushButton:hover,
+QFrame#LadybirdCardDialog QPushButton:pressed {{
+    background: {7};
+}}
+
+QFrame#LadybirdCardDialog QPushButton:focus {{
+    border-color: {5};
+}}
+
+QFrame#LadybirdCardDialog QPushButton[primary="true"] {{
+    color: #ffffff;
+    background: {8};
+    font-weight: 500;
+}}
+
+QFrame#LadybirdCardDialog QPushButton[primary="true"]:hover {{
+    background: {9};
+}}
+
+QFrame#LadybirdCardDialog QPushButton[primary="true"]:pressed {{
+    background: {10};
+}}
+
+/* The color of the other focus rings would not stand out from the primary color. */
+QFrame#LadybirdCardDialog QPushButton[primary="true"]:focus {{
+    border-color: {0};
+}}
+
+QFrame#LadybirdCardDialog QPushButton:disabled,
+QFrame#LadybirdCardDialog QPushButton[primary="true"]:disabled {{
+    color: {4};
+    background: {6};
+}}
+)",
+        style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.body),
+        style_sheet_color(panel.muted), style_sheet_color(focus_edge), style_sheet_color(panel.control), style_sheet_color(panel.pressed),
+        style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)));
+}
+
+// What only the dialogs about extensions have, on top of the style of all dialogs.
+QString extension_dialog_style_sheet(QPalette const&)
+{
+    auto const& panel = Theme::panel();
+    return qformatted(R"(
+QFrame#LadybirdCardDialog QLabel#LadybirdExtensionDialogHeading {{
     color: {0};
     font-weight: 600;
 }}
 
 /* Breeze fills the rectangle behind the scroll bar, and the padding keeps that clear of the rounded corners. */
 QScrollArea#LadybirdExtensionDialogList {{
-    background: {5};
-    border: 1px solid {6};
+    background: {3};
+    border: 1px solid {4};
     border-radius: 8px;
     padding: 3px;
 }}
 
 QScrollArea#LadybirdExtensionDialogList:focus {{
-    border-color: {7};
+    border-color: {5};
 }}
 
 QWidget#LadybirdExtensionDialogListViewport,
@@ -1049,53 +1103,9 @@ QToolButton#LadybirdExtensionDialogToggle:focus {{
 }}
 
 QCheckBox#LadybirdExtensionDialogCheckBox {{
-    color: {3};
+    color: {1};
     background: transparent;
     font-size: 13px;
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton {{
-    color: {0};
-    background: {8};
-    border: 1px solid transparent;
-    border-radius: 7px;
-    min-height: 26px;
-    padding: 0 13px;
-    font-size: 13px;
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton:hover,
-QFrame#LadybirdExtensionDialog QPushButton:pressed {{
-    background: {9};
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton:focus {{
-    border-color: {7};
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton[primary="true"] {{
-    color: #ffffff;
-    background: {10};
-    font-weight: 500;
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton[primary="true"]:hover {{
-    background: {11};
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton[primary="true"]:pressed {{
-    background: {12};
-}}
-
-/* The color of the other focus rings would not stand out from the primary color. */
-QFrame#LadybirdExtensionDialog QPushButton[primary="true"]:focus {{
-    border-color: {0};
-}}
-
-QFrame#LadybirdExtensionDialog QPushButton:disabled,
-QFrame#LadybirdExtensionDialog QPushButton[primary="true"]:disabled {{
-    color: {4};
-    background: {8};
 }}
 
 QScrollArea#LadybirdExtensionDialogList QScrollBar:vertical {{
@@ -1105,7 +1115,7 @@ QScrollArea#LadybirdExtensionDialogList QScrollBar:vertical {{
 }}
 
 QScrollArea#LadybirdExtensionDialogList QScrollBar::handle:vertical {{
-    background: {4};
+    background: {2};
     border-radius: 4px;
     min-height: 20px;
 }}
@@ -1120,10 +1130,8 @@ QScrollArea#LadybirdExtensionDialogList QScrollBar::sub-page:vertical {{
     background: transparent;
 }}
 )",
-        style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.body),
-        style_sheet_color(panel.muted), style_sheet_color(panel.page), style_sheet_color(panel.separator), style_sheet_color(focus_edge),
-        style_sheet_color(panel.control), style_sheet_color(panel.pressed), style_sheet_color(primary), style_sheet_color(primary.darker(110)),
-        style_sheet_color(primary.darker(122)));
+        style_sheet_color(panel.text), style_sheet_color(panel.body), style_sheet_color(panel.muted), style_sheet_color(panel.page),
+        style_sheet_color(panel.separator), style_sheet_color(over(Theme::focus_edge(), panel.surface)));
 }
 
 QString report_review_style_sheet(QPalette const& palette)
