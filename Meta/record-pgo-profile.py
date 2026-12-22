@@ -79,7 +79,8 @@ def languages_in_profile(llvm_profdata: str, profile: pathlib.Path) -> set[str]:
     languages = set()
     for line in output.splitlines():
         name = line.strip().rsplit(";", 1)[-1]
-        if name.startswith("_Z"):
+        # clang-cl mangles C++ names as MSVC does.
+        if name.startswith(("_Z", "?")):
             languages.add("C++")
         elif name.startswith("_R"):
             languages.add("Rust")
