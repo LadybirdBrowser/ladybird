@@ -73,6 +73,8 @@ public:
     bool try_stop_double_buffering_2d_context(Compositing::CanvasId);
     bool try_resume_double_buffering_2d_context(Compositing::CanvasId);
     void flush_2d_contexts(ReadonlySpan<Compositing::CanvasId>);
+    // The surface that the context being painted reads the content of a canvas from.
+    Gfx::PaintingSurface const* surface_drawn_into_painted_2d_context(Compositing::CanvasId);
 
     Compositing::CanvasSurfaceOwnerId canvas_surface_owner_id() const { return m_canvas_surface_owner_id; }
 
@@ -123,7 +125,7 @@ private:
         Gfx::Font const* font(Compositing::FontResourceId) const override;
         Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
-        sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
+        sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override;
         sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override;
 
     private:

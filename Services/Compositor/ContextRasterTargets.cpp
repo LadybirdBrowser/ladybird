@@ -14,11 +14,6 @@
 
 namespace Compositor {
 
-ContextRasterTargets::ContextRasterTargets(OwnedCanvasSurfaces canvas_surfaces)
-    : m_canvas_surfaces(canvas_surfaces)
-{
-}
-
 bool ContextRasterTargets::describe_display_list_fonts(ReadonlySpan<Compositing::DisplayListFontDescription> descriptions, Compositing::RegisteredTypefaces const& registered_typefaces)
 {
     if (!m_fonts.add_described_fonts_made_of_registered_typefaces(descriptions, registered_typefaces))

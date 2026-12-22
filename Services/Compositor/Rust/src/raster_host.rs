@@ -24,7 +24,7 @@ use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{
     Canvas2DColorSpace, CanvasId, CompositorContextId, ImageFrameResourceId,
 };
-use libcompositing_rust::display_list::replay::OpaqueVideoFrame;
+use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
 use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
@@ -175,6 +175,9 @@ pub struct FfiWindowServerGpuDevice {
 pub struct FfiCanvas2DPainter {
     pub painter: FfiRasterPainter,
     pub canvas_host: *mut c_void,
+    /// Answers the surface that holds the content of a canvas of the client as of what was painted so far, lent for as
+    /// long as nothing is painted or presented, or null.
+    pub canvas_surface: unsafe extern "C" fn(*mut c_void, CanvasId) -> *const PaintingSurface,
     pub clear: unsafe extern "C" fn(*mut c_void, Color),
     pub put_image_frame: unsafe extern "C" fn(*mut c_void, ImageFrameResourceId, IntPoint),
     pub put_pixels: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u32>, IntPoint, IntSize, Canvas2DColorSpace),
@@ -306,6 +309,9 @@ pub struct FfiRasterHost {
     /// Ends the painting that began, flushes it into the target, and drops what was staged.
     pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
 
+    /// Arguments: the client, and a canvas. Answers the surface that the canvas shows, lent for the call, or null where
+    /// the client has no canvas under the ID that shows anything.
+    pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> *const PaintingSurface,
     /// Reserves canvas IDs that name nothing else, as many as asked for, and answers the first of them.
     pub reserve_canvas_ids: unsafe extern "C" fn(*mut c_void, u64) -> u64,
     /// Arguments: the client, the canvas, the size of the context, whether it has alpha, whether it will be read
@@ -765,6 +771,15 @@ impl RasterHost {
         sink_handle: VideoSinkHandle,
     ) -> Option<Arc<VideoFrame>> {
         self.1.current_frame(client, sink_handle)
+    }
+
+    /// The surface that the canvas of the client shows now, if it shows one.
+    pub fn canvas_surface(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The host outlives this, and lends a live surface or null.
+        unsafe {
+            let surface = (self.0.canvas_surface)(self.host(), client.0, canvas_id);
+            (!surface.is_null()).then(|| PaintingSurface::retained_from_ffi(surface))
+        }
     }
 
     pub fn forget_canvas_2d_image_of_video_sink(&self, client: WebContentClientId, sink_handle: VideoSinkHandle) {
@@ -1313,6 +1328,7 @@ impl Canvas2DPainting<'_> {
         let FfiCanvas2DPainter {
             painter,
             canvas_host,
+            canvas_surface,
             clear,
             put_image_frame,
             put_pixels,
@@ -1321,8 +1337,16 @@ impl Canvas2DPainting<'_> {
             let (frame, _) = self.raster.held_video_frame(self.client, sink_handle, generation)?;
             Some(frame)
         };
+        let canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
+            // SAFETY: The painting has not ended, and the host lends a live surface or null.
+            let surface = unsafe {
+                let surface = canvas_surface(*canvas_host, canvas_id);
+                (!surface.is_null()).then(|| PaintingSurface::retained_from_ffi(surface))
+            }?;
+            Some(surface)
+        };
         // SAFETY: The painting has not ended, and the host reads the pixels during the call.
-        state.play_tape(tape, painter, held_video_frame, |write| unsafe {
+        state.play_tape(tape, painter, held_video_frame, canvas_surface, |write| unsafe {
             match write {
                 Canvas2DPixelWrite::Clear(color) => clear(*canvas_host, color),
                 Canvas2DPixelWrite::PutImageFrame(id, position) => put_image_frame(*canvas_host, id, position),

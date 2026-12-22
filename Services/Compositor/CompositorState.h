@@ -137,7 +137,7 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        PresentedContext(CompositorState const&, ConnectionFromWebContent&, OwnedCanvasSurfaces);
+        PresentedContext(CompositorState const&, ConnectionFromWebContent&);
 
         ConnectionFromWebContent& web_content_client;
         ContextRasterTargets raster_targets;
@@ -171,6 +171,7 @@ private:
     CanvasHost& canvas_host_of(WebContentClientId);
     void begin_canvas_2d_painting(WebContentClientId, Compositing::CanvasId, RustFFI::FfiCanvas2DPainter&);
     bool end_canvas_2d_painting_reporting_whether_it_read_gpu_pixels_that_change_outside_skia();
+    Gfx::PaintingSurface const* canvas_surface(WebContentClientId, Compositing::CanvasId) const;
     void report_live_content(Web::CompositorContextId, ReadonlySpan<u64> canvas_ids, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*));
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
     Gfx::PaintingSurface const* wrap_d3d12_resource_as_surface(void* resource, Gfx::IntSize);
@@ -198,7 +199,6 @@ private:
         DrawnFonts fonts;
         DrawnImageFrames image_frames;
         DisplayListRasterCache raster_cache;
-        Optional<OwnedCanvasSurfaces> canvas_surfaces;
         Gfx::ShareableBitmap target_bitmap;
         RefPtr<Gfx::PaintingSurface> target_surface;
         // The painter is there while the target is painted into. It rasters a bitmap on the CPU, so the pixels match a

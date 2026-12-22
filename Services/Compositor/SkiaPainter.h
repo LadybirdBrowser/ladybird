@@ -46,7 +46,7 @@ public:
     virtual Gfx::Font const* font(Compositing::FontResourceId) const = 0;
     virtual Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const = 0;
     virtual sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const = 0;
-    virtual sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const = 0;
+    virtual sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const = 0;
     // The image of a frame of the video sink, which can be larger than the frame, whose size it gives.
     virtual sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& visible_size) const = 0;
     virtual DisplayListRasterCache* raster_cache() const { return nullptr; }
@@ -57,13 +57,13 @@ protected:
 
 class DisplayListPainterResources final : public PainterResources {
 public:
-    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnFonts const&, DisplayListRasterCache&, DrawnImageFrames const* = nullptr, OwnedCanvasSurfaces const* = nullptr);
+    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnFonts const&, DisplayListRasterCache&, DrawnImageFrames const* = nullptr);
 
     RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
     Gfx::Font const* font(Compositing::FontResourceId) const override;
     Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
     sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
-    sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
+    sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override;
     sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& visible_size) const override;
     DisplayListRasterCache* raster_cache() const override { return &m_raster_cache; }
 
@@ -72,7 +72,6 @@ private:
     DrawnFonts const& m_fonts;
     DisplayListRasterCache& m_raster_cache;
     DrawnImageFrames const* m_image_frames { nullptr };
-    OwnedCanvasSurfaces const* m_canvas_surfaces { nullptr };
 };
 
 struct PainterOptions {

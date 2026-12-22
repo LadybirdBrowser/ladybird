@@ -37,10 +37,10 @@
 #include <gpu/ganesh/SkSurfaceGanesh.h>
 #include <pathops/SkPathOps.h>
 
-#include <Compositor/CanvasSurfaceRegistry.h>
 #include <Compositor/DisplayListRasterCache.h>
 #include <Compositor/FontSkia.h>
 #include <Compositor/GainMapSkia.h>
+#include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
 #include <Compositor/SkiaUtils.h>
@@ -74,12 +74,11 @@ static SkM44 to_skia_matrix4x4(Gfx::FloatMatrix4x4 const& matrix)
         matrix[3, 3]);
 }
 
-DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, DrawnFonts const& fonts, DisplayListRasterCache& raster_cache, DrawnImageFrames const* image_frames, OwnedCanvasSurfaces const* canvas_surfaces)
+DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, DrawnFonts const& fonts, DisplayListRasterCache& raster_cache, DrawnImageFrames const* image_frames)
     : m_skia_backend_context(move(skia_backend_context))
     , m_fonts(fonts)
     , m_raster_cache(raster_cache)
     , m_image_frames(image_frames)
-    , m_canvas_surfaces(canvas_surfaces)
 {
 }
 
@@ -98,17 +97,14 @@ sk_sp<SkImage> DisplayListPainterResources::image_of_image_frame(RegisteredImage
     return m_raster_cache.image_for_image_frame(image_frame.frame(), id, m_skia_backend_context);
 }
 
-sk_sp<SkImage> DisplayListPainterResources::image_of_canvas(CanvasId id) const
+sk_sp<SkImage> DisplayListPainterResources::image_of_canvas(Gfx::PaintingSurface const& surface) const
 {
-    auto const* canvas_surface = m_canvas_surfaces ? m_canvas_surfaces->canvas_surface(id) : nullptr;
-    if (!canvas_surface)
-        return nullptr;
-    if (m_skia_backend_context || !canvas_surface->skia_backend_context())
-        return canvas_surface->sk_image_snapshot<sk_sp<SkImage>>();
-    auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, canvas_surface->size());
+    if (m_skia_backend_context || !surface.skia_backend_context())
+        return surface.sk_image_snapshot<sk_sp<SkImage>>();
+    auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, surface.size());
     if (bitmap.is_error())
         return nullptr;
-    canvas_surface->read_into_bitmap(*bitmap.value());
+    surface.read_into_bitmap(*bitmap.value());
     return Gfx::sk_image_adopting_bitmap(bitmap.release_value(), {});
 }
 
@@ -340,7 +336,7 @@ void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse ima
             image = m_resources.image_of_image_frame(*found_image.registered_frame, source.image_frame.id);
         break;
     case RustFFI::ImageSourceKind::Canvas:
-        image = m_resources.image_of_canvas(source.canvas_id);
+        image = m_resources.image_of_canvas(*static_cast<Gfx::PaintingSurface const*>(source.surface));
         break;
     case RustFFI::ImageSourceKind::VideoFrame:
         image = m_resources.image_of_video_frame(source.video_sink_handle, static_cast<LadybirdMediaRustVideoFrame const*>(source.video_frame), found_image.visible_size_of_video);

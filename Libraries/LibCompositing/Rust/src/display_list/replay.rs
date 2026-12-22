@@ -102,9 +102,13 @@ pub enum PaintSource<'a, Raster> {
 /// A frame of a video, which only the painter looks into, and which lives for as long as a source shares it.
 pub type OpaqueVideoFrame = Arc<dyn Any + Send + Sync>;
 
+/// A surface of a canvas, which only the painter looks into, and which lives for as long as a source shares it.
+pub type OpaqueSurface = Rc<dyn Any>;
+
 pub enum ImageSource {
     ImageFrame(ImageFrameSource),
-    Canvas(CanvasId),
+    /// The surface that holds the content of the canvas.
+    Canvas(OpaqueSurface),
     /// The painter keeps the image it makes of the frame for as long as the frame is the one drawn last of the sink.
     VideoFrame {
         sink_handle: VideoSinkHandle,
@@ -554,10 +558,13 @@ pub struct ReplayFrame<'a> {
     pub composited_contexts: &'a dyn CompositedContexts,
     /// Answers the frame that a video sink shows now, which is none for a sink that shows none.
     pub current_video_frame: &'a dyn Fn(VideoSinkHandle) -> Option<OpaqueVideoFrame>,
+    /// Answers the surface that a canvas shows now, which is none for a canvas that shows nothing.
+    pub current_canvas_surface: &'a dyn Fn(CanvasId) -> Option<OpaqueSurface>,
 }
 
 impl ReplayFrame<'_> {
-    /// A frame that scrolls nothing, presents no scrollbar of its own, and draws no other context and no video.
+    /// A frame that scrolls nothing, presents no scrollbar of its own, and draws no other context, no video and no
+    /// canvas.
     pub fn unscrolled(time_ns: i64) -> Self {
         Self {
             scroll_offsets: &[],
@@ -565,6 +572,7 @@ impl ReplayFrame<'_> {
             time_ns,
             composited_contexts: &NoCompositedContexts,
             current_video_frame: &|_| None,
+            current_canvas_surface: &|_| None,
         }
     }
 
@@ -1651,12 +1659,15 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::DrawCanvas => {
             let command = read_command::<DrawCanvas>(payload);
+            let Some(surface) = (context.frame.current_canvas_surface)(command.canvas_id) else {
+                return;
+            };
             let draw = ImageDraw {
                 dst_rect: command.dst_rect.to_float(),
                 scaling_mode: command.scaling_mode,
                 ..Default::default()
             };
-            let source = ImageSource::Canvas(command.canvas_id);
+            let source = ImageSource::Canvas(surface);
             canvas
                 .painter
                 .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
