@@ -13,15 +13,17 @@ use crate::typeface::Typeface;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
+#[cfg(all(feature = "direct-write", not(test)))]
+use super::matcher_direct_write as platform;
 #[cfg(all(feature = "fontconfig", not(test)))]
 use super::matcher_fontconfig as platform;
-#[cfg(all(any(target_os = "macos", windows), not(test)))]
+#[cfg(all(target_os = "macos", not(test)))]
 use super::matcher_platform as platform;
 #[cfg(test)]
 use super::test_support::matcher as platform;
 
 /// A platform without a font matcher matches no installed fonts.
-#[cfg(not(any(feature = "fontconfig", target_os = "macos", windows, test)))]
+#[cfg(not(any(feature = "fontconfig", feature = "direct-write", target_os = "macos", test)))]
 mod platform {
     use super::SystemFontMatch;
     use crate::face::FfiFaceStyle;

@@ -51,8 +51,6 @@ if (HAS_FONTCONFIG)
     list(APPEND SOURCES Font/GlobalFontConfig.cpp)
 elseif (APPLE)
     list(APPEND SOURCES Font/SystemFontMatcherCoreText.cpp)
-elseif (WIN32)
-    list(APPEND SOURCES Font/SystemFontMatcherDirectWrite.cpp)
 endif()
 
 compile_ipc(Point.ipc PointCodecs.h)
@@ -68,6 +66,8 @@ target_link_libraries(LibGfx PRIVATE JPEG::JPEG harfbuzz)
 set(LIBGFX_RUST_FEATURES allocator)
 if (HAS_FONTCONFIG)
     list(APPEND LIBGFX_RUST_FEATURES fontconfig)
+elseif (WIN32)
+    list(APPEND LIBGFX_RUST_FEATURES direct-write)
 endif()
 import_rust_crate(
     MANIFEST_PATH Rust/Cargo.toml
