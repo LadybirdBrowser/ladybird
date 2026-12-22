@@ -716,6 +716,11 @@ pub trait AsyncMessage: EndpointMessage {
     type Response: EndpointMessage + Decode;
 }
 
+// A caller that needs the answer on the spot can also wait for an asynchronous reply.
+impl<Request: AsyncMessage> SyncMessage for Request {
+    type Response = Request::Response;
+}
+
 /// An endpoint that Rust alone speaks: the messages it receives, and what handles them.
 pub trait Endpoint: 'static {
     const MAGIC: u32;
