@@ -43,8 +43,6 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     #     main world wrapper caches on itself.
     "CachedAttribute",
     "CEReactions",
-    # NB: The getter of a [CppGetter] attribute returns the object that its C++ getter returns, see is_cpp_getter().
-    "CppGetter",
     # NB: The setter converts the value of an attribute of an integer type with [Clamp] or [EnforceRange] as it does a
     #     parameter with it.
     "Clamp",
@@ -720,15 +718,6 @@ def rust_members(interface: Interface) -> RustMembers:
             fail(f"its attribute {attribute.name} is [CachedAttribute] and not a read only [LegacyUnforgeable] one")
         if "PutForwards" in attribute.extended_attributes and not attribute.readonly:
             fail(f"its attribute {attribute.name} is [PutForwards] and not read only")
-        if "CppGetter" in attribute.extended_attributes and (
-            is_implemented_in_rust(interface)
-            or not attribute.readonly
-            or set(attribute.extended_attributes) - {"CppGetter", "ImplementedAs", "ImplementedIn", "SameObject"}
-        ):
-            fail(
-                f"its attribute {attribute.name} is [CppGetter], which only a read only attribute of a C++ interface "
-                "without other extended attributes than [ImplementedAs] and [SameObject] can be"
-            )
         if "Unscopable" in attribute.extended_attributes and is_implemented_in_rust(interface):
             fail(f"its attribute {attribute.name} is [Unscopable], which only a member of a C++ interface can be")
         if attribute.type.name in ("EventHandler", "EventHandlerNonNull"):
