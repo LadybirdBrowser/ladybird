@@ -327,7 +327,10 @@ impl Canvas {
 
     pub(crate) fn did_change_content(self) {
         match self {
-            Self::Element(cell) => unsafe { web_canvas_2d_canvas_did_change_content(cell.as_ptr()) },
+            Self::Element(cell) => unsafe {
+                html_canvas_element::did_change_content(cell.cast().as_ref());
+                web_canvas_2d_canvas_did_change_content(cell.as_ptr());
+            },
             Self::Offscreen(canvas) => OffscreenCanvas::did_change_canvas_content(canvas),
         }
     }

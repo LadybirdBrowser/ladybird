@@ -24,6 +24,7 @@ use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CanvasContextMode, CanvasPresentation, OnMainThread, ReflectedAttribute,
 };
+use libweb_rust::dom::cssom_view::has_layout_box;
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackFunction;
@@ -66,9 +67,6 @@ unsafe extern "C" {
         is_tainted: *mut bool,
     ) -> *mut c_void;
 
-    /// Presents what the canvas element drew since it was presented last.
-    fn web_html_canvas_element_prepare_for_compositing(canvas: *mut c_void);
-
     /// The Web::Compositor::CompositorConnection of the page of the canvas element, or null if it has none.
     fn web_html_canvas_element_compositor_connection(canvas: *mut c_void) -> *mut c_void;
 
@@ -83,8 +81,8 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
 
-    /// Has the painting of the canvas element take note that it has a context.
-    fn web_html_canvas_element_did_set_context(canvas: *mut c_void);
+    /// Tells the painting of the canvas element what the element shows.
+    fn web_html_canvas_element_push_paint_facts(canvas: *mut c_void);
 
     /// The MediaStream of a new capture of the canvas element at the frame request rate, if it has one, or null if
     /// the bitmap of the canvas element is not origin-clean.
@@ -324,8 +322,7 @@ pub(crate) fn frame(this: &DomNode, read_in: ReadIn) -> Option<ImageFrameHandle>
 
 /// A copy of the bitmap of the canvas element, which is presented first, or None if it has no pixels.
 pub(crate) fn presented_frame(this: &DomNode) -> Option<ImageFrameHandle> {
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_prepare_for_compositing(this.as_ptr()) };
+    prepare_for_compositing(this);
     frame(this, ReadIn::ColorSpaceOfContext)
 }
 
@@ -363,12 +360,51 @@ fn presentation(canvas: &NodeCell) -> &CanvasPresentation {
     dom_bindings::canvas_presentation(main_thread(), canvas)
 }
 
+fn push_paint_facts(this: &DomNode) {
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_push_paint_facts(this.as_ptr()) };
+}
+
 /// The connection of the page of the canvas element to the Compositor, if it has one.
 fn compositor_connection(this: &DomNode) -> Option<CompositorConnection> {
     // SAFETY: The node is a live canvas element, whose page keeps its connection while this runs on the main thread.
     unsafe {
         NonNull::new(web_html_canvas_element_compositor_connection(this.as_ptr()))
             .map(|connection| CompositorConnection::lent(connection))
+    }
+}
+
+/// Notes that the context of the canvas element drew something.
+pub(crate) fn did_change_content(canvas: &NodeCell) {
+    presentation(canvas).has_unpresented_content.set(true);
+}
+
+/// Presents what the canvas element drew since it was presented last.
+fn prepare_for_compositing(this: &DomNode) {
+    let mode = context_of(this).0;
+    // OPTIMIZATION: Nothing shows a 2D canvas that has no box, and its readbacks read what it drew rather than what it
+    //               presented, so what it draws stays unpresented until it has a box. That spares the Compositor a
+    //               copy of every frame it draws, which for a canvas that draws in memory is an upload. The rendering
+    //               update lays out before it prepares canvases, so a canvas presents in the update that gives it a box.
+    if mode == CanvasContextMode::TwoD && !has_layout_box(main_thread(), this.cell()) {
+        return;
+    }
+    if mode != CanvasContextMode::None && presentation(this.cell()).has_unpresented_content.replace(false) {
+        present(this);
+    }
+    push_paint_facts(this);
+}
+
+/// Presents what the context of the canvas element drew, whether the element has a box or not.
+fn present(this: &DomNode) {
+    // NB: The output bitmap of an ImageBitmapRenderingContext reaches the Compositor with the display list, as the
+    //     paint facts of the canvas.
+    if let Some(context) = context_2d(this) {
+        context.prepare_for_compositing();
+    } else if let Some(state) = context_of(this).1.as_ref().and_then(RenderingContext::webgl_state) {
+        state
+            .proxy
+            .present_canvas_for_compositing(state.context_creation_parameters.preserve_drawing_buffer);
     }
 }
 
@@ -388,8 +424,7 @@ pub(crate) fn canvas_id_to_draw(this: &DomNode) -> Option<(u64, bool)> {
     let context_2d = context_2d(this);
     match context_2d {
         Some(context) => context.ensure_backing_storage(),
-        // SAFETY: The node is a live canvas element.
-        None => unsafe { web_html_canvas_element_prepare_for_compositing(this.as_ptr()) },
+        None => prepare_for_compositing(this),
     }
     canvas_id(this).map(|canvas_id| (canvas_id, context_2d.is_some()))
 }
@@ -473,19 +508,19 @@ pub extern "C" fn web_html_canvas_element_did_change_dimensions(canvas: &NodeCel
     }
 }
 
-/// Presents what the context of the canvas element drew.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_prepare_for_compositing(canvas: &NodeCell) {
+    prepare_for_compositing(&element_from(canvas));
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_canvas_element_present(canvas: &NodeCell) {
-    let canvas = element_from(canvas);
-    // NB: The output bitmap of an ImageBitmapRenderingContext reaches the Compositor with the display list, as the
-    //     paint facts of the canvas.
-    if let Some(context) = context_2d(&canvas) {
-        context.prepare_for_compositing();
-    } else if let Some(state) = context_of(&canvas).1.as_ref().and_then(RenderingContext::webgl_state) {
-        state
-            .proxy
-            .present_canvas_for_compositing(state.context_creation_parameters.preserve_drawing_buffer);
-    }
+    present(&element_from(canvas));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_has_unpresented_content(canvas: &NodeCell) -> bool {
+    presentation(canvas).has_unpresented_content.get()
 }
 
 /// Sends what the WebGL context of the canvas element drew to the Compositor. Returns whether it has one.
@@ -726,8 +761,8 @@ pub(crate) fn get_context(
             RenderingContext::WebGL2RenderingContext(context) => cell_into_abi(context),
         };
         dom_bindings::set_canvas_context(&*cx, this.cell(), requested_mode, NonNull::new(context_cell));
-        // SAFETY: The node is a live canvas element.
-        unsafe { web_html_canvas_element_did_set_context(this.as_ptr()) };
+        // NB: Paint timing reads from the facts whether the canvas has a context.
+        push_paint_facts(this);
         // 3. Return context.
         context
     } else if mode == requested_mode {
