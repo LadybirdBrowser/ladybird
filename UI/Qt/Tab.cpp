@@ -46,7 +46,6 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QDynamicPropertyChangeEvent>
-#include <QFileDialog>
 #include <QFont>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -954,8 +953,7 @@ void Tab::update_tab_icon()
 
 void Tab::open_file()
 {
-    auto filename = QFileDialog::getOpenFileUrl(this, "Open file", QDir::homePath(), "All Files (*.*)");
-    if (auto url = ak_url_from_qurl(filename); url.has_value())
+    if (auto url = Application::choose_file_to_open(this, view().is_private()); url.has_value())
         navigate(url.release_value());
 }
 

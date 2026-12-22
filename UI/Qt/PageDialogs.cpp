@@ -13,6 +13,7 @@
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebUI.h>
+#include <UI/Qt/Application.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/PageCover.h>
 #include <UI/Qt/PageDialogs.h>
@@ -25,7 +26,6 @@
 #include <QCursor>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QDir>
 #include <QFileDialog>
 #include <QLocale>
 #include <QMessageBox>
@@ -530,17 +530,24 @@ void PageDialogs::connect_pickers()
         auto filters = accepted_file_filters.join(";;");
 
         auto allow_multiple = allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes;
-        auto* dialog = new QFileDialog(&m_view, allow_multiple ? "Select files" : "Select file", QDir::homePath(), filters);
+        auto is_private = m_view.is_private();
+        auto directory = qstring_from_ak_string(Application::settings().last_open_directory(is_private));
+        auto* dialog = new QFileDialog(&m_view, allow_multiple ? "Select files" : "Select file", directory, filters);
         m_file_picker_dialog = dialog;
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setFileMode(allow_multiple ? QFileDialog::ExistingFiles : QFileDialog::ExistingFile);
 
-        QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QFileDialog> { dialog }, reply = AK::move(reply)](int result) {
+        QObject::connect(dialog, &QDialog::finished, this, [this, is_private, dialog = QPointer<QFileDialog> { dialog }, reply = AK::move(reply)](int result) {
             Vector<Web::HTML::SelectedFile> selected_files;
 
             if (dialog && result == QDialog::Accepted) {
-                for (auto const& path : dialog->selectedFiles()) {
-                    auto file_path = ak_byte_string_from_qstring(path);
+                auto const urls = dialog->selectedUrls();
+                if (!urls.isEmpty())
+                    Application::remember_open_file(urls.first().toLocalFile(), is_private);
+                for (auto const& url : urls) {
+                    if (!url.isLocalFile())
+                        continue;
+                    auto file_path = ak_byte_string_from_qstring(url.toLocalFile());
 
                     if (auto file = WebView::create_selected_file(file_path); file.is_error())
                         warnln("Unable to open file {}: {}", file_path, file.error());
