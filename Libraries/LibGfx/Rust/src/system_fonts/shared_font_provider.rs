@@ -12,7 +12,6 @@ use super::font_files::load_face;
 use super::ipc_types::{BrokeredFont, BrokeredFontFile, BrokeredFontSource};
 use super::matcher::{PlatformFontName, open_platform_font};
 use super::path_font_provider::PathFontProvider;
-use super::to_utf8;
 use crate::face::FfiFaceStyle;
 use crate::font_database::{FallbackQuery, FamilyFace, SystemFontProvider};
 use crate::typeface::{FfiSystemFontIdentifier, Typeface};
@@ -172,7 +171,7 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
         if let Some(typeface) = state.resource_fonts.typeface(family, style) {
             return Some(typeface);
         }
-        if let Some(face) = self.catalog.match_style(to_utf8(family).as_bytes(), style) {
+        if let Some(face) = self.catalog.match_style(family, style) {
             return self.load_catalog_face(&mut state, &face);
         }
         self.load_brokered_font(&mut state, self.server.match_font(family, style))
@@ -182,7 +181,7 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
     fn for_each_face(&self, family: &Utf16FlyString, callback: &mut dyn FnMut(FfiFaceStyle, FamilyFace)) {
         let state = self.state();
         state.resource_fonts.for_each_face(family, callback);
-        for face in self.catalog.faces_of_family(to_utf8(family).as_bytes()) {
+        for face in self.catalog.faces_of_family(family) {
             if !matches!(state.typefaces.get(&face.face_id), Some(None)) {
                 callback(face.style, FamilyFace::Listed(self.identifier_of(face.face_id)));
             }
@@ -190,12 +189,7 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
     }
 
     fn has_family(&self, family: &Utf16FlyString) -> bool {
-        self.state().resource_fonts.has_family(family)
-            || self
-                .catalog
-                .faces_of_family(to_utf8(family).as_bytes())
-                .next()
-                .is_some()
+        self.state().resource_fonts.has_family(family) || self.catalog.faces_of_family(family).next().is_some()
     }
 
     fn typeface_by_id(&self, identifier: FfiSystemFontIdentifier) -> Option<Arc<Typeface>> {
@@ -240,6 +234,7 @@ mod tests {
     use crate::system_fonts::catalog::{FontCatalogBuilder, FontFileFormat};
     use crate::system_fonts::font_files::open_file;
     use crate::system_fonts::test_support::font_path;
+    use crate::system_fonts::to_utf8;
     use libipc_rust::wire;
 
     const GENERATION: u64 = 9;
@@ -357,7 +352,7 @@ mod tests {
         fn new(open: fn(FaceId) -> BrokeredFont, find: fn(&str) -> BrokeredFont) -> Self {
             let mut builder = FontCatalogBuilder::new(GENERATION);
             assert!(builder.add_face(
-                b"Brokered Test",
+                name("Brokered Test"),
                 FontCatalogFace {
                     face_id: CATALOG_FACE,
                     ttc_index: 0,

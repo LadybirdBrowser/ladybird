@@ -48,6 +48,19 @@ fn to_utf8(name: &Utf16FlyString) -> String {
     String::from_utf16_lossy(&name.to_utf16())
 }
 
+/// The code units of a family name, for comparisons in which ASCII letters match in either case.
+fn folded_units(name: &Utf16FlyString) -> impl Iterator<Item = u16> {
+    let units = name.as_units();
+    (0..units.len()).map(move |index| folded_unit(units.code_unit_at(index)))
+}
+
+fn folded_unit(unit: u16) -> u16 {
+    match unit {
+        0x41..=0x5A => unit + 0x20,
+        _ => unit,
+    }
+}
+
 /// What C++ passes in place of a file that it does not have.
 const NO_RAW_FILE: isize = if cfg!(windows) { 0 } else { -1 };
 
