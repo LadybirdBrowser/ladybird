@@ -1,0 +1,22 @@
+Ladybird paints an opaque placeholder before the editor in both
+inputs and textareas. Chrome 159.0.8154.108 did the same in the
+centered, RTL and custom caret-color cases. Blink inserts the hint
+before the editor or its container. Both TextFieldInputType and
+HTMLTextAreaElement do that in UpdatePlaceholderText().
+
+Firefox 151.0 drew the caret over the placeholder in the same cases, the
+centered textarea included. Its page screenshots leave the caret out, so
+those runs were read from a headed Firefox’s Xvfb framebuffer.
+TextControlElement::UpdatePlaceholder() inserts the placeholder after
+the editing root, but nsIFrame::DisplayCaret() puts the caret among the
+outlines, which the display list paints after all of the content.
+
+WebKit 26.5 matched for inputs but covered the caret in a textarea.
+TextFieldInputType::updatePlaceholderText() inserts the placeholder
+before the editor or its container. HTMLTextAreaElement instead inserts
+it after the editor in updatePlaceholderText(). We follow Chrome and
+Firefox for textareas, which keeps the caret visible in both controls.
+
+With opacity set to 0.5 on the placeholder, Chrome, Firefox and WebKit
+all blended its color over the caret. Ladybird keeps that behavior,
+since opacity gives the placeholder its own stacking context.
