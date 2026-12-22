@@ -21,8 +21,10 @@ use crate::bytecode::executable::{Executable, PropertyLookupCache};
 use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
+use crate::bytecode::operand::Register;
 use crate::bytecode::property_access::{
-    cached_property_slot, call_cached_getter, get_after_property_cache_miss, remember_vm_cache_get,
+    Got, TakeAccessors, cached_property_slot, call_cached_getter, get_after_property_cache_miss_as,
+    remember_vm_cache_get,
 };
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
@@ -31,6 +33,7 @@ use crate::interpreter::slow_paths::calls::{
     record_callback, super_call_with_arguments, throw_if_needed_for_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
+use crate::interpreter::slow_paths::property_access::call_found_getter_from_jit;
 use crate::interpreter::slow_paths::{self, throw_error};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -1918,11 +1921,25 @@ pub fn get_by_id_from_jit(
         // We already know the base is an object and this access missed the cache.
         // Going through get_by_id() would probe the same entries again.
         let key = executable.get_property_key(&instruction.property);
-        return finish(if object.is_proxy_object() {
-            object.get(vm, key)
-        } else {
-            get_after_property_cache_miss(vm, object, key, values.base, cache, 0)
-        });
+        if object.is_proxy_object() {
+            return finish(object.get(vm, key));
+        }
+        let got = match get_after_property_cache_miss_as::<TakeAccessors>(vm, object, key, values.base, cache, 0) {
+            Ok(got) => got,
+            Err(throw) => return Some(handle_asm_exception(vm, pc, throw.value())),
+        };
+        return match got {
+            Got::Value(value) => finish(Ok(value)),
+            Got::CachedAccessor(accessor) => Some(call_found_getter_from_jit(
+                vm,
+                pc,
+                pc + op::GetById::LENGTH,
+                instruction.dst,
+                values.base,
+                accessor,
+                &mut values.dst,
+            )),
+        };
     };
     if value == Value::EMPTY {
         return None;
@@ -1952,24 +1969,69 @@ pub fn call_getter_from_jit(
     result: &mut Value,
 ) -> SlowPathControl {
     let getter = value.as_accessor().getter(vm);
-    let Some(function) = getter
-        .and_then(as_ecmascript_function_object)
-        .filter(|function| function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()))
-    else {
-        *result = asm_try!(vm, pc, call_cached_getter(vm, getter, receiver));
-        return SlowPathControl::continue_at(return_pc);
-    };
+    if let Some(getter) = getter
+        && let Some(control) =
+            call_accessor_function_in_inline_frame(vm, pc, return_pc, dst.0.into(), getter, receiver, &[], Some(result))
+    {
+        return control;
+    }
+    *result = asm_try!(vm, pc, call_cached_getter(vm, getter, receiver));
+    SlowPathControl::continue_at(return_pc)
+}
+
+/// Call `setter`, the setter of an accessor that the property lookup cache of a PutById or PutByValue found, with
+/// `value`, the way `call_getter_from_jit()` calls getters.
+pub fn call_setter_from_jit(
+    vm: &Vm,
+    pc: u32,
+    return_pc: u32,
+    receiver: Value,
+    setter: Gc<FunctionObject>,
+    value: Value,
+) -> SlowPathControl {
+    // NB: Nothing reads a setter's result, so it goes where the result of an inlined setter call goes.
+    let dst = Register::ACCUMULATOR.0;
+    if let Some(control) =
+        call_accessor_function_in_inline_frame(vm, pc, return_pc, dst, setter, receiver, &[value], None)
+    {
+        return control;
+    }
+    let this_value = crate::runtime::object::accessor_this_value(&setter, receiver);
+    asm_try!(vm, pc, call_function_object(vm, setter, this_value, &[value]));
+    SlowPathControl::continue_at(return_pc)
+}
+
+/// Call `function`, the getter or the setter of an accessor, with `receiver` and `arguments` in an inline frame, if it
+/// is an ECMAScript function of the current realm that can run in one. Its result goes into the slot `dst` of the
+/// frame of the call site, and into `result` if there is one. Returns nothing, having done nothing, for other
+/// functions.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn call_accessor_function_in_inline_frame(
+    vm: &Vm,
+    pc: u32,
+    return_pc: u32,
+    dst: u32,
+    function: Gc<FunctionObject>,
+    receiver: Value,
+    arguments: &[Value],
+    result: Option<&mut Value>,
+) -> Option<SlowPathControl> {
+    let function = as_ecmascript_function_object(function)
+        .filter(|function| function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()))?;
     let frame = vm.running_execution_context().expect("a frame is running");
     let site = JitCallSite {
         frame,
         pc,
         return_pc,
-        dst: dst.0.into(),
+        dst,
     };
     let receiver = crate::runtime::object::accessor_this_value(&function.as_function_object_gc(), receiver);
-    let control = call_ecmascript_function_from_jit(vm, &site, function, receiver, &[]);
-    if control.continues_in_frame() {
+    let control = call_ecmascript_function_from_jit(vm, &site, function, receiver, arguments);
+    if let Some(result) = result
+        && control.continues_in_frame()
+    {
         *result = frame_of(frame).slots()[site.dst as usize].get();
     }
-    control
+    Some(control)
 }

@@ -181,9 +181,89 @@ pub fn keyed_cache_applies(base_object: &Object, property_key: &PropertyKey) -> 
     property_key.is_string() && base_object.is_cacheable_across_realms()
 }
 
+/// What a get or a put does with an accessor that a cache found for the property: it calls the getter or the setter
+/// (`CallAccessors`), or gives it to its caller (`TakeAccessors`), which calls it in its own way, like the slow paths of
+/// JIT code do.
+pub trait AccessorCalls {
+    type Get;
+    type Put;
+    fn value(value: Value) -> Self::Get;
+    fn getter(vm: &Vm, accessor: Value, this_value: Value) -> ThrowCompletionOr<Self::Get>;
+    fn done() -> Self::Put;
+    fn setter(vm: &Vm, setter: Gc<FunctionObject>, this_value: Value, value: Value) -> ThrowCompletionOr<Self::Put>;
+}
+
+pub struct CallAccessors;
+
+impl AccessorCalls for CallAccessors {
+    type Get = Value;
+    type Put = ();
+
+    #[inline(always)]
+    fn value(value: Value) -> Value {
+        value
+    }
+
+    #[inline(always)]
+    fn getter(vm: &Vm, accessor: Value, this_value: Value) -> ThrowCompletionOr<Value> {
+        get_cached_property_value(vm, accessor, this_value)
+    }
+
+    #[inline(always)]
+    fn done() {}
+
+    #[inline(always)]
+    fn setter(vm: &Vm, setter: Gc<FunctionObject>, this_value: Value, value: Value) -> ThrowCompletionOr<()> {
+        call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
+        Ok(())
+    }
+}
+
+/// What a get gives to a caller that takes the accessors a cache finds: the value of the property, or the accessor
+/// whose getter the caller calls with the this value of the get.
+pub enum Got {
+    Value(Value),
+    CachedAccessor(Value),
+}
+
+/// What a put gives to a caller that takes the accessors a cache finds: nothing once it is done, or the setter that
+/// the caller calls with the this value of the put and the value.
+pub enum Put {
+    Done,
+    Setter(Gc<FunctionObject>),
+}
+
+pub struct TakeAccessors;
+
+impl AccessorCalls for TakeAccessors {
+    type Get = Got;
+    type Put = Put;
+
+    #[inline(always)]
+    fn value(value: Value) -> Got {
+        Got::Value(value)
+    }
+
+    #[inline(always)]
+    fn getter(_vm: &Vm, accessor: Value, _this_value: Value) -> ThrowCompletionOr<Got> {
+        Ok(Got::CachedAccessor(accessor))
+    }
+
+    #[inline(always)]
+    fn done() -> Put {
+        Put::Done
+    }
+
+    #[inline(always)]
+    fn setter(_vm: &Vm, setter: Gc<FunctionObject>, _this_value: Value, _value: Value) -> ThrowCompletionOr<Put> {
+        Ok(Put::Setter(setter))
+    }
+}
+
 /// Gets a property by a key that is not known statically. Lookups of string keys are cached in the VM's keyed property
 /// lookup cache, and also in `site_cache` under its key if one is given, so that the instruction can find them again
 /// by the identity of its key Value.
+#[inline(always)]
 pub fn get_by_value_with_keyed_cache(
     vm: &Vm,
     base_object: Gc<Object>,
@@ -191,8 +271,22 @@ pub fn get_by_value_with_keyed_cache(
     property_key: &PropertyKey,
     site_cache: Option<(&PropertyLookupCache, u64)>,
 ) -> ThrowCompletionOr<Value> {
+    get_by_value_with_keyed_cache_as::<CallAccessors>(vm, base_object, this_value, property_key, site_cache)
+}
+
+/// Like `get_by_value_with_keyed_cache()`, with a getter that the VM's keyed property lookup cache finds handed over as
+/// `A` says.
+pub fn get_by_value_with_keyed_cache_as<A: AccessorCalls>(
+    vm: &Vm,
+    base_object: Gc<Object>,
+    this_value: Value,
+    property_key: &PropertyKey,
+    site_cache: Option<(&PropertyLookupCache, u64)>,
+) -> ThrowCompletionOr<A::Get> {
     if !keyed_cache_applies(&base_object, property_key) {
-        return base_object.internal_get(vm, property_key, this_value, None, PropertyLookupPhase::OwnProperty);
+        return base_object
+            .internal_get(vm, property_key, this_value, None, PropertyLookupPhase::OwnProperty)
+            .map(A::value);
     }
 
     let property_name = property_key.as_string();
@@ -206,7 +300,10 @@ pub fn get_by_value_with_keyed_cache(
     };
     if let Some((value, entry)) = keyed_cache_property_value(vm, base_object, property_key) {
         remember(&entry);
-        return get_cached_property_value(vm, value, this_value);
+        if value.is_accessor() {
+            return A::getter(vm, value, this_value);
+        }
+        return Ok(A::value(value));
     }
 
     let prototype_chain_validity = shape
@@ -236,7 +333,7 @@ pub fn get_by_value_with_keyed_cache(
     if ShapeKey::of(base_object.shape()) != shape_key
         || cacheable_metadata.r#type == CacheableGetPropertyMetadataType::NotCacheable
     {
-        return Ok(value);
+        return Ok(A::value(value));
     }
 
     let mut entry = KeyedPropertyLookup::for_shape(shape_key);
@@ -263,7 +360,7 @@ pub fn get_by_value_with_keyed_cache(
     }
     remember(&entry);
     keyed_property_lookup_cache.set_entry(entry_index, entry, property_name);
-    Ok(value)
+    Ok(A::value(value))
 }
 
 // Non-standard
@@ -460,15 +557,31 @@ pub(crate) fn get_after_property_cache_miss(
     cache: &PropertyLookupCache,
     cache_key: u64,
 ) -> ThrowCompletionOr<Value> {
+    get_after_property_cache_miss_as::<CallAccessors>(vm, base_obj, property_name, this_value, cache, cache_key)
+}
+
+/// Like `get_after_property_cache_miss()`, with a getter that the VM's keyed property lookup cache finds handed over as
+/// `A` says.
+#[inline(always)]
+pub(crate) fn get_after_property_cache_miss_as<A: AccessorCalls>(
+    vm: &Vm,
+    base_obj: Gc<Object>,
+    property_name: &PropertyKey,
+    this_value: Value,
+    cache: &PropertyLookupCache,
+    cache_key: u64,
+) -> ThrowCompletionOr<A::Get> {
     debug_assert!(!base_obj.is_proxy_object());
     if vm.is_static_property_lookup_cache(cache) && !base_obj.is_cacheable_across_realms() {
-        return base_obj.internal_get(vm, property_name, this_value, None, PropertyLookupPhase::OwnProperty);
+        return base_obj
+            .internal_get(vm, property_name, this_value, None, PropertyLookupPhase::OwnProperty)
+            .map(A::value);
     }
     // NB: A megamorphic named access sees more shapes than its hash tables hold, so it also looks in the VM's keyed
     //     property lookup cache, which has room for many more.
     //     Objects the keyed cache does not take keep using the access's own cache.
     if cache_key == 0 && cache.is_megamorphic() && property_name.is_string() && base_obj.is_cacheable_across_realms() {
-        return get_by_value_with_keyed_cache(vm, base_obj, this_value, property_name, Some((cache, 0)));
+        return get_by_value_with_keyed_cache_as::<A>(vm, base_obj, this_value, property_name, Some((cache, 0)));
     }
     let shape = base_obj.shape();
     let prototype_chain_validity = shape
@@ -527,7 +640,7 @@ pub(crate) fn get_after_property_cache_miss(
         }
     }
 
-    Ok(value)
+    Ok(A::value(value))
 }
 
 #[cold]
@@ -760,6 +873,35 @@ pub fn put_by_property_key(
     caches: Option<&PropertyLookupCache>,
     cache_key: u64,
 ) -> ThrowCompletionOr<()> {
+    put_by_property_key_as::<CallAccessors>(
+        vm,
+        base,
+        this_value,
+        value,
+        get_base_identifier,
+        name,
+        kind,
+        strict,
+        caches,
+        cache_key,
+    )
+}
+
+/// Like `put_by_property_key()`, with a setter that a cache finds handed over as `A` says.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn put_by_property_key_as<A: AccessorCalls>(
+    vm: &Vm,
+    base: Value,
+    this_value: Value,
+    value: Value,
+    get_base_identifier: impl FnOnce() -> Option<Utf16FlyString>,
+    name: &PropertyKey,
+    kind: PutKind,
+    strict: Strict,
+    caches: Option<&PropertyLookupCache>,
+    cache_key: u64,
+) -> ThrowCompletionOr<A::Put> {
     // a. Let baseObj be ? ToObject(V.[[Base]]).
     throw_if_nullish_put_base(vm, base, get_base_identifier, name, strict)?;
     let object = base.to_object(vm)?;
@@ -790,11 +932,10 @@ pub fn put_by_property_key(
             let caches = caches.filter(|_| this_value.is_object() && this_value.as_object() == object);
             if let Some(caches) = caches {
                 match put_through_cache(object, value, caches, cache_key, Some(name)) {
-                    CachedPut::Done => return Ok(()),
+                    CachedPut::Done => return Ok(A::done()),
                     CachedPut::Accessor(accessor) => {
                         if let Some(setter) = accessor.setter(vm) {
-                            call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
-                            return Ok(());
+                            return A::setter(vm, setter, this_value, value);
                         }
                     }
                     CachedPut::Miss => {}
@@ -813,7 +954,7 @@ pub fn put_by_property_key(
             if let Some(caches) = caches
                 && let CachedPut::Done = put_through_cache(object, value, caches, cache_key, Some(name))
             {
-                return Ok(());
+                return Ok(A::done());
             }
 
             let from_shape = object.shape();
@@ -845,5 +986,5 @@ pub fn put_by_property_key(
         }
     }
 
-    Ok(())
+    Ok(A::done())
 }
