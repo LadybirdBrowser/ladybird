@@ -650,7 +650,13 @@ impl<'a> GraphBuilder<'a, '_> {
             }
         };
         self.block = slow;
-        let call = self.emit_call_slow_path(&slow_paths.inputs, slow_paths.frame_state, slow_paths.repr);
+        // NB: Reading the operands again cannot fail where reading them for the slow path did.
+        let native_call = match slow_paths.output_count {
+            1 => self.try_native_call_in_slow_path().ok().flatten(),
+            _ => None,
+        };
+        let call = native_call
+            .unwrap_or_else(|| self.emit_call_slow_path(&slow_paths.inputs, slow_paths.frame_state, slow_paths.repr));
         let mut outputs = ZoneVec::with_capacity_in(slow_paths.output_count.max(1), self.work);
         outputs.push(call);
         for index in 1..slow_paths.output_count {
