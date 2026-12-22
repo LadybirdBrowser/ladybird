@@ -315,25 +315,41 @@ impl FunctionPrototype {
         let target = target_value.as_function();
 
         with_arguments_after_the_first(vm, |arguments| {
-            let function = Self::bind_function(vm, target, this_argument, arguments, true)?;
+            let function = Self::bind_function::<true>(vm, target, this_argument, arguments)?;
             Ok(Value::from_object(function.expect("binding that may run code binds")))
         })
     }
 
     /// Steps 3 to 11 of Function.prototype.bind ( thisArg, ...args ), of a callable Target in the current realm. Where a step may
-    /// run other code (a proxy trap or a getter of Target) and `may_run_code` is false, returns `None` instead, having
+    /// run other code (a proxy trap or a getter of Target) and `MAY_RUN_CODE` is false, returns `None` instead, having
     /// done nothing observable. JIT code calls it that way.
-    pub(crate) fn bind_function(
+    ///
+    /// NB: `MAY_RUN_CODE` is a constant so that the builtin's copy has none of the branches on it.
+    pub(crate) fn bind_function<const MAY_RUN_CODE: bool>(
         vm: &Vm,
         target: Gc<FunctionObject>,
         this_argument: Value,
         arguments: &[Value],
-        may_run_code: bool,
     ) -> ThrowCompletionOr<Option<Gc<BoundFunction>>> {
         let realm = vm.current_realm().expect("a native function runs in a realm");
+        // NB: Without running code, the steps below can only read "length" and "name" of Target as own data
+        //     properties, which reading runs no code for. Read them before creating F then, so that binding returns
+        //     None before doing any work where it cannot.
+        let own_length_and_name = if MAY_RUN_CODE {
+            None
+        } else {
+            let (Some(length), Some(name)) = (
+                own_data_property_value(vm, &target, &NAMES.length),
+                own_data_property_value(vm, &target, &NAMES.name),
+            ) else {
+                return Ok(None);
+            };
+            Some((length, name))
+        };
+
         // 3. Let F be ? BoundFunctionCreate(Target, thisArg, args).
         let Some((function, length_and_name_slots)) =
-            BoundFunction::create(vm, realm, target, this_argument, arguments, may_run_code)?
+            BoundFunction::create(vm, realm, target, this_argument, arguments, MAY_RUN_CODE)?
         else {
             return Ok(None);
         };
@@ -344,10 +360,10 @@ impl FunctionPrototype {
         // 5. Let targetHasLength be ? HasOwnProperty(Target, "length").
         // OPTIMIZATION: When Target has an own "length" data property, which functions usually do, HasOwnProperty is
         //               true and Get returns its value.
-        let own_length = own_data_property_value(vm, &target, &NAMES.length);
-        if own_length.is_none() && !may_run_code {
-            return Ok(None);
-        }
+        let own_length = match own_length_and_name {
+            Some((length, _)) => Some(length),
+            None => own_data_property_value(vm, &target, &NAMES.length),
+        };
         let target_has_length = own_length.is_some() || target.has_own_property(vm, &NAMES.length)?;
 
         // 6. If targetHasLength is true, then
@@ -396,10 +412,14 @@ impl FunctionPrototype {
         }
 
         // 8. Let targetName be ? Get(Target, "name").
-        let target_name = match own_data_property_value(vm, &target, &NAMES.name) {
+        let own_name = match own_length_and_name {
+            Some((_, name)) => Some(name),
+            None => own_data_property_value(vm, &target, &NAMES.name),
+        };
+        let target_name = match own_name {
             Some(name) => name,
-            None if may_run_code => target.get(vm, &NAMES.name)?,
-            None => return Ok(None),
+            // NB: Binding that may not run code read the name above.
+            None => target.get(vm, &NAMES.name)?,
         };
 
         // 9. If targetName is not a String, set targetName to the empty String.

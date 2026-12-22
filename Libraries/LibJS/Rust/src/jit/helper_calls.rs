@@ -364,7 +364,7 @@ extern "C" fn function_bind(vm: &Vm, target: u64, this_argument: u64, first: u64
     let arguments = [first, second, third].map(Value::from_bits);
     let count = arguments.iter().take_while(|argument| !argument.is_empty()).count();
     let (target, arguments) = (target.as_function(), &arguments[..count]);
-    let function = FunctionPrototype::bind_function(vm, target, this_argument, arguments, false).must();
+    let function = FunctionPrototype::bind_function::<false>(vm, target, this_argument, arguments).must();
     function.map_or(Value::EMPTY, Value::from_object).0
 }
 
