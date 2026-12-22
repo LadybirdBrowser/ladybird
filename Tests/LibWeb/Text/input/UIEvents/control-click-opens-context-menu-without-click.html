@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #target { width: 100px; height: 100px; }
+</style>
+<div id="target"></div>
+<script>
+    // Only on macOS does a press of the primary button open the context menu while Ctrl is held.
+    const isMac = navigator.platform.includes("Mac");
+
+    test(() => {
+        let events = [];
+        for (const type of ["mousedown", "contextmenu", "mouseup", "click", "auxclick"])
+            target.addEventListener(type, event => events.push(event.type));
+        // A page that shows a menu of its own gets the release of the button, as no native menu takes it.
+        target.addEventListener("contextmenu", event => event.preventDefault());
+
+        function check(description, expected, pressModifiers, releaseModifiers, button = internals.BUTTON_LEFT) {
+            events = [];
+            internals.mouseDown(50, 50, 1, button, pressModifiers);
+            internals.mouseUp(50, 50, button, releaseModifiers);
+            const actual = events.join(" ");
+            println(actual === expected ? `PASS: ${description}` : `FAIL: ${description}: expected "${expected}", got "${actual}"`);
+        }
+
+        const { MOD_NONE, MOD_CTRL, BUTTON_RIGHT } = internals;
+        const click = "mousedown mouseup click";
+        const controlClick = isMac ? "mousedown contextmenu mouseup" : click;
+
+        check("Ctrl held", controlClick, MOD_CTRL, MOD_CTRL);
+        check("Ctrl released before the button", controlClick, MOD_CTRL, MOD_NONE);
+        check("Ctrl pressed after the button", click, MOD_NONE, MOD_CTRL);
+        check("no Ctrl", click, MOD_NONE, MOD_NONE);
+        check("right button", "mousedown contextmenu mouseup auxclick", MOD_NONE, MOD_NONE, BUTTON_RIGHT);
+    });
+</script>

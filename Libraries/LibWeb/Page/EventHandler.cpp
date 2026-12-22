@@ -494,6 +494,8 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     // NB: A press of a locked pointer opens no context menu, as there is no cursor to open it at. Nor does it move the
     //     focus or the caret for one, to what is under where the pointer was locked.
     auto is_context_menu_trigger = press_opens_context_menu(button, modifiers) && !press_is_locked;
+    if (button == UIEvents::MouseButton::Primary)
+        m_primary_mousedown_opened_context_menu = is_context_menu_trigger;
 
     if (is_context_menu_trigger && dispatch_result == PointerEventDispatchResult::RunDefaultActions && !pressed_on_chrome) {
         if (m_navigable->active_document() != document)
@@ -922,6 +924,11 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
         }
     }
 #endif
+
+    // INTEROP: Ctrl+click on macOS opens the context menu instead of clicking, even if the page shows its own menu. Blink
+    //          fires no click event for it either.
+    if (button == UIEvents::MouseButton::Primary && m_primary_mousedown_opened_context_menu)
+        return dispatched_pointer_up.result == PointerEventDispatchResult::CancelledByPage ? EventResult::Cancelled : EventResult::Handled;
 
     // NB: If the middle button was used to scroll, suppress click and activation behavior.
     GC::Ptr<DOM::Node> click_target = DOM::RustFFI::rust_html_target_for_click_event(m_mousedown_target.ptr().ptr(), node.ptr(), dispatched_pointer_up.pointer_capture_target.ptr());
@@ -3209,6 +3216,7 @@ void EventHandler::clear_mousedown_tracking(int click_count)
     m_mousedown_visual_viewport_position = {};
     m_mousedown_click_count = click_count;
     m_mousedown_was_locked = false;
+    m_primary_mousedown_opened_context_menu = false;
     m_mousedown_target_is_drag_candidate = false;
 #if defined(AK_OS_MACOS)
     m_mousedown_preserved_selection = false;
