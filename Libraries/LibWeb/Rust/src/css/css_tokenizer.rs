@@ -93,14 +93,51 @@ pub unsafe extern "C" fn rust_css_tokenize_for_syntax_highlighting(
     ctx: *mut c_void,
     callback: unsafe extern "C" fn(ctx: *mut c_void, token: *const CssSyntaxToken),
 ) {
-    unsafe {
-        let Some(input) = TokenizerInput::from_raw_parts(ascii_input, utf16_input, input_len) else {
-            return;
-        };
+    let Some(input) = (unsafe { TokenizerInput::from_raw_parts(ascii_input, utf16_input, input_len) }) else {
+        return;
+    };
+    let emit = |token: CssSyntaxToken| unsafe { callback(ctx, &raw const token) };
+    match filter_code_points(input).as_input() {
+        TokenizerInput::Latin1(units) => highlight(units, emit),
+        TokenizerInput::Utf16(units) => highlight(units, emit),
+    }
+}
 
-        tokenize(input, |token, _| {
-            let ffi_token = token.as_syntax_ffi();
-            callback(ctx, &raw const ffi_token);
+fn highlight<U: Unit>(units: &[U], mut emit: impl FnMut(CssSyntaxToken)) {
+    for (token, range) in positioned_tokens(units) {
+        let token_type = match token.kind {
+            Kind::EndOfFile => CssTokenType::EndOfFile,
+            Kind::Ident => CssTokenType::Ident,
+            Kind::Function => CssTokenType::Function,
+            Kind::AtKeyword => CssTokenType::AtKeyword,
+            Kind::Hash => CssTokenType::Hash,
+            Kind::String => CssTokenType::String,
+            Kind::BadString => CssTokenType::BadString,
+            Kind::Url => CssTokenType::Url,
+            Kind::BadUrl => CssTokenType::BadUrl,
+            Kind::Delim => CssTokenType::Delim,
+            Kind::Number => CssTokenType::Number,
+            Kind::Percentage => CssTokenType::Percentage,
+            Kind::Dimension => CssTokenType::Dimension,
+            Kind::Whitespace | Kind::Comment => CssTokenType::Whitespace,
+            Kind::Cdo => CssTokenType::CDO,
+            Kind::Cdc => CssTokenType::CDC,
+            Kind::Colon => CssTokenType::Colon,
+            Kind::Semicolon => CssTokenType::Semicolon,
+            Kind::Comma => CssTokenType::Comma,
+            Kind::OpenSquare => CssTokenType::OpenSquare,
+            Kind::CloseSquare => CssTokenType::CloseSquare,
+            Kind::OpenParen => CssTokenType::OpenParen,
+            Kind::CloseParen => CssTokenType::CloseParen,
+            Kind::OpenCurly => CssTokenType::OpenCurly,
+            Kind::CloseCurly => CssTokenType::CloseCurly,
+        };
+        emit(CssSyntaxToken {
+            token_type,
+            start_line: range.start.line as usize,
+            start_column: range.start.column as usize,
+            end_line: range.end.line as usize,
+            end_column: range.end.column as usize,
         });
     }
 }
@@ -1013,46 +1050,9 @@ impl Token {
             range: SourcePosition::default()..SourcePosition::default(),
         }
     }
-
-    fn as_syntax_ffi(&self) -> CssSyntaxToken {
-        let token_type = match &self.token_type {
-            TokenType::EndOfFile => CssTokenType::EndOfFile,
-            TokenType::Ident { .. } => CssTokenType::Ident,
-            TokenType::Function { .. } => CssTokenType::Function,
-            TokenType::AtKeyword { .. } => CssTokenType::AtKeyword,
-            TokenType::Hash { .. } => CssTokenType::Hash,
-            TokenType::String { .. } => CssTokenType::String,
-            TokenType::BadString => CssTokenType::BadString,
-            TokenType::Url { .. } => CssTokenType::Url,
-            TokenType::BadUrl => CssTokenType::BadUrl,
-            TokenType::Delim { .. } => CssTokenType::Delim,
-            TokenType::Number { .. } => CssTokenType::Number,
-            TokenType::Percentage { .. } => CssTokenType::Percentage,
-            TokenType::Dimension { .. } => CssTokenType::Dimension,
-            TokenType::Whitespace => CssTokenType::Whitespace,
-            TokenType::Cdo => CssTokenType::CDO,
-            TokenType::Cdc => CssTokenType::CDC,
-            TokenType::Colon => CssTokenType::Colon,
-            TokenType::Semicolon => CssTokenType::Semicolon,
-            TokenType::Comma => CssTokenType::Comma,
-            TokenType::OpenSquare => CssTokenType::OpenSquare,
-            TokenType::CloseSquare => CssTokenType::CloseSquare,
-            TokenType::OpenParen => CssTokenType::OpenParen,
-            TokenType::CloseParen => CssTokenType::CloseParen,
-            TokenType::OpenCurly => CssTokenType::OpenCurly,
-            TokenType::CloseCurly => CssTokenType::CloseCurly,
-        };
-
-        CssSyntaxToken {
-            token_type,
-            start_line: self.range.start.line as usize,
-            start_column: self.range.start.column as usize,
-            end_line: self.range.end.line as usize,
-            end_column: self.range.end.column as usize,
-        }
-    }
 }
 
+#[cfg(test)]
 pub(crate) fn tokenize<F>(input: TokenizerInput<'_>, callback: F)
 where
     F: FnMut(Token, TokenizerInput<'_>),
@@ -1142,6 +1142,7 @@ impl<'a> Tokenizer<'a> {
         token
     }
 
+    #[cfg(test)]
     fn tokenize<F>(mut self, mut callback: F)
     where
         F: FnMut(Token, TokenizerInput<'a>),
@@ -2565,6 +2566,27 @@ mod tests {
         assert!(matches!(storage.as_ref(), SourceStorage::Utf16(_)));
         assert_eq!(range.clone(), 0..utf16.len());
         assert_eq!(utf16_tokens[0].source.to_vec(), utf16);
+    }
+
+    #[test]
+    fn highlights_function_parentheses_and_counts_unicode_columns() {
+        let units: Vec<u16> = "𐀀/**/url(  'x')".encode_utf16().collect();
+        let mut spans = Vec::new();
+        highlight(&units, |token| {
+            spans.push((token.token_type, token.start_column, token.end_column));
+        });
+        assert_eq!(
+            spans,
+            [
+                (CssTokenType::Ident, 0, 1),
+                (CssTokenType::Whitespace, 1, 5),
+                (CssTokenType::Function, 5, 9),
+                (CssTokenType::Whitespace, 9, 11),
+                (CssTokenType::String, 11, 14),
+                (CssTokenType::CloseParen, 14, 15),
+                (CssTokenType::EndOfFile, 15, 15),
+            ]
+        );
     }
 
     #[test]
