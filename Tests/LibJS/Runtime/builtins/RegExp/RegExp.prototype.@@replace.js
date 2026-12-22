@@ -238,6 +238,44 @@ describe("replacing with functions and substitutions", () => {
         expect(nonGlobal.lastIndex).toBe(5);
     });
 
+    test("captures in the arguments of a replacer and in substitutions", () => {
+        const native = /(\d)(x)?(y)?/g;
+        const generic = /(\d)(x)?(y)?/g;
+        const exec = generic.exec;
+        generic.exec = function (string) {
+            return exec.call(this, string);
+        };
+        for (const regexp of [native, generic]) {
+            const calls = [];
+            const result = "a1xb2y".replace(regexp, (...args) => {
+                calls.push(args);
+                return { toString: () => `<${args[0]}>` };
+            });
+            expect(result).toBe("a<1x>b<2y>");
+            expect(calls).toEqual([
+                ["1x", "1", "x", undefined, 1, "a1xb2y"],
+                ["2y", "2", undefined, "y", 4, "a1xb2y"],
+            ]);
+            expect("a1xb2y".replace(regexp, "[$1|$2|$3|$&]")).toBe("a[1|x||1x]b[2||y|2y]");
+            expect("a1xb2y".replace(regexp, (match, digit) => "-".repeat(3) + digit)).toBe("a---1b---2");
+        }
+    });
+
+    test("a replacer that throws leaves lastIndex and the legacy static properties to the matches", () => {
+        const regexp = /(\d)/g;
+        let calls = 0;
+        expect(() =>
+            "a1b2c3".replace(regexp, () => {
+                if (++calls === 2) throw new Error("stop");
+                return "x";
+            })
+        ).toThrow(Error);
+        expect(calls).toBe(2);
+        expect(regexp.lastIndex).toBe(0);
+        expect(RegExp.lastMatch).toBe("3");
+        expect(RegExp.$1).toBe("3");
+    });
+
     test("substitutions", () => {
         expect("a1b22".replace(/(\d)(x)?/g, "[$1|$2|$&|$`|$']")).toBe("a[1||1|a|b22]b[2||2|a1b|2][2||2|a1b2|]");
         expect("hello".replace(/l/g, "$$")).toBe("he$$o");

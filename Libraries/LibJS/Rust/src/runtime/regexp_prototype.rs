@@ -2278,10 +2278,11 @@ impl RegExpPrototype {
         let mut next_source_position: usize = 0;
 
         // 15. For each element result of results, do
-        let captures: MarkedVec<'_, Value> = MarkedVec::new(vm);
-        let replacer_args = MarkedVec::new(vm);
+        // NB: The list holds « matched » followed by captures, the start of the arguments of a functional replacement,
+        //     which the steps for one append the rest of.
+        let replacer_args: MarkedVec<'_, Value> = MarkedVec::new(vm);
         for result_index in 0..result_count {
-            while captures.pop().is_some() {}
+            replacer_args.clear();
             let (matched, matched_length, position, mut named_captures) = if let Some(native_matches) = &native_matches
             {
                 // OPTIMIZATION: Steps a to j read the result array RegExpBuiltinExec would have made for this match,
@@ -2290,14 +2291,15 @@ impl RegExpPrototype {
                 let match_slots = &native_matches.slots[result_index * native_matches.slots_per_match
                     ..(result_index + 1) * native_matches.slots_per_match];
                 let (start, end) = (match_slots[0] as usize, match_slots[1] as usize);
+                let matched = substring(vm, string, start, end - start).as_string();
+                replacer_args.push(Value::from_string(matched));
                 for capture in match_slots[2..].chunks(2) {
-                    captures.push(if capture[0] >= 0 && capture[1] >= 0 {
+                    replacer_args.push(if capture[0] >= 0 && capture[1] >= 0 {
                         substring(vm, string, capture[0] as usize, (capture[1] - capture[0]) as usize)
                     } else {
                         Value::UNDEFINED
                     });
                 }
-                let matched = substring(vm, string, start, end - start).as_string();
                 (matched, end - start, start as f64, Value::UNDEFINED)
             } else {
                 let result = results.get(result_index).expect("the index is in bounds");
@@ -2311,6 +2313,7 @@ impl RegExpPrototype {
                 // c. Let matched be ? ToString(? Get(result, "0")).
                 let matched_value = result.get(vm, &PropertyKey::from(0u32))?;
                 let matched = matched_value.to_primitive_string(vm)?;
+                replacer_args.push(Value::from_string(matched));
 
                 // d. Let matchLength be the length of matched.
                 let matched_length = matched.length_in_utf16_code_units();
@@ -2341,7 +2344,7 @@ impl RegExpPrototype {
                     }
 
                     // iii. Append capN as the last element of captures.
-                    captures.push(capture);
+                    replacer_args.push(capture);
 
                     // iv. NOTE: When n = 1, the preceding step puts the first element into captures (at index 0). More generally, the nth capture (the characters captured by the nth set of capturing parentheses) is at captures[n - 1].
                     // v. Set n to n + 1.
@@ -2365,9 +2368,6 @@ impl RegExpPrototype {
             // k. If functionalReplace is true, then
             if replace_value.is_function() {
                 // i. Let replacerArgs be the list-concatenation of « matched », captures, and « 𝔽(position), S ».
-                replacer_args.clear();
-                replacer_args.push(Value::from_string(matched));
-                replacer_args.extend_from_slice(&captures.values());
                 replacer_args.push(Value::from_f64(position));
                 replacer_args.push(Value::from_string(string));
 
@@ -2386,10 +2386,10 @@ impl RegExpPrototype {
                 )?;
 
                 // iv. Let replacement be ? ToString(replValue).
-                let replacement = replace_result.to_utf16_string(vm)?;
+                let replacement = replace_result.to_primitive_string(vm)?;
                 if let Some(prefix) = prefix {
                     append_replacement_part(vm, &mut accumulated_result, prefix)?;
-                    append_replacement_part(vm, &mut accumulated_result, Utf16View::of_string(&replacement))?;
+                    append_replacement_part(vm, &mut accumulated_result, replacement.utf16_string_view())?;
                 }
             }
             // l. Else,
@@ -2410,7 +2410,7 @@ impl RegExpPrototype {
                     Utf16View::of_string(&matched_data),
                     string_view,
                     position as usize,
-                    &captures.values(),
+                    &replacer_args.values()[1..],
                     named_captures,
                     Utf16View::of_string(replace_string),
                     &mut accumulated_result,
