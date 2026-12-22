@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -77,6 +77,25 @@ fn object_to_string_with_tag(vm: &Vm, tag: Utf16View<'_>) -> Gc<PrimitiveString>
         vm,
         concatenate(&[Utf16View::Ascii(b"[object "), tag, Utf16View::Ascii(b"]")]),
     )
+}
+
+/// Whether Get(prototype, @@toStringTag) gives undefined without running code, for `prototype`, the String, Number or
+/// Boolean prototype of a realm, whose own properties named by symbols are all in its storage.
+fn inherits_no_to_string_tag(vm: &Vm, prototype: Gc<Object>) -> bool {
+    let key = PropertyKey::from(vm.well_known_symbols().to_string_tag);
+    let mut object = prototype;
+    loop {
+        if object.has_unimplemented_properties() || object.shape().lookup(&key).is_some() {
+            return false;
+        }
+        let Some(next) = object.prototype() else {
+            return true;
+        };
+        if !next.has_ordinary_named_property_lookup() {
+            return false;
+        }
+        object = next;
+    }
 }
 
 /// Steps 5 to 14 of Object.prototype.toString: the builtinTag of `object`, given whether IsArray(object) is true.
@@ -260,20 +279,22 @@ impl ObjectPrototype {
     fn to_string(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_value = vm.this_value();
 
+        // OPTIMIZATION: The steps below may give a string that is known without taking them, which the steps for
+        //               undefined and null give right away, and the cache below for objects.
+        if !this_value.is_object()
+            && let Some(string) = Self::primitive_to_string_without_running_code(vm, this_value)
+        {
+            return Ok(Value::from_string(string));
+        }
+
         // 1. If the this value is undefined, return "[object Undefined]".
         if this_value.is_undefined() {
-            return Ok(Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("[object Undefined]"),
-            )));
+            return Ok(Value::from_string(vm.cached_strings().object_Undefined));
         }
 
         // 2. If the this value is null, return "[object Null]".
         if this_value.is_null() {
-            return Ok(Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("[object Null]"),
-            )));
+            return Ok(Value::from_string(vm.cached_strings().object_Null));
         }
 
         // 3. Let O be ! ToObject(this value).
@@ -308,6 +329,59 @@ impl ObjectPrototype {
         let string = object_to_string_with_tag(vm, tag);
         special_property_cache::note_object_to_string(&object, to_string_tag, string);
         Ok(Value::from_string(string))
+    }
+
+    /// OPTIMIZATION: What %Object.prototype.toString% gives for `object`, if the special property cache of its shape
+    ///               knows.
+    #[inline]
+    pub fn object_to_string_without_running_code(object: Gc<Object>) -> Option<Gc<PrimitiveString>> {
+        special_property_cache::object_to_string(&object)
+    }
+
+    /// OPTIMIZATION: What %Object.prototype.toString% gives for `this_value`, a primitive, if that is known without
+    ///               running code or making a cell: for undefined and null, and for a string, a number or a boolean
+    ///               where its prototype in the current realm and the objects that prototype inherits from have no
+    ///               @@toStringTag. Symbols and big ints, the only other primitives, are tested first.
+    #[inline]
+    pub fn primitive_to_string_without_running_code(vm: &Vm, this_value: Value) -> Option<Gc<PrimitiveString>> {
+        if Self::is_symbol_or_big_int(this_value) {
+            return None;
+        }
+        if this_value.is_undefined() {
+            return Some(vm.cached_strings().object_Undefined);
+        }
+        if this_value.is_null() {
+            return Some(vm.cached_strings().object_Null);
+        }
+        Self::wrapper_to_string_without_running_code(vm, this_value)
+    }
+
+    /// Whether `value` is a symbol or a big int, tested on the tag of the value only.
+    #[inline]
+    pub fn is_symbol_or_big_int(value: Value) -> bool {
+        value.is_symbol() || value.is_bigint()
+    }
+
+    /// `primitive_to_string_without_running_code()` of a string, a number or a boolean.
+    #[inline(never)]
+    fn wrapper_to_string_without_running_code(vm: &Vm, this_value: Value) -> Option<Gc<PrimitiveString>> {
+        // NB: ToObject(this value) makes an object of the prototype of the current realm whose builtinTag is the one
+        //     here, and which has no own properties named by symbols, so that Get(O, @@toStringTag) is that of the
+        //     prototype.
+        let realm = vm.current_realm()?;
+        let strings = vm.cached_strings();
+        let (prototype, string) = if this_value.is_string() {
+            (realm.string_prototype(vm), strings.object_String)
+        } else if this_value.is_number() {
+            (realm.number_prototype(vm), strings.object_Number)
+        } else {
+            // NB: The realm makes %Boolean.prototype% when something first asks for it, which ToObject would.
+            (
+                realm.intrinsics().boolean_prototype_if_created()?,
+                strings.object_Boolean,
+            )
+        };
+        inherits_no_to_string_tag(vm, prototype).then_some(string)
     }
 
     /// Whether `function` is %Object.prototype.toString% of some realm.

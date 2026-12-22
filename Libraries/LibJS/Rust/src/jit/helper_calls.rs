@@ -48,6 +48,7 @@ use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
+use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -56,7 +57,6 @@ use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_runn
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_iterator::SetIterator;
-use crate::runtime::special_property_cache;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{
@@ -326,15 +326,28 @@ extern "C" fn proto_getter(vm: &Vm, receiver: u64) -> u64 {
     get_prototype_of(vm, Value::UNDEFINED.0, receiver)
 }
 
-/// Object.prototype.toString of an object, if the special property cache of its shape knows what it gives (the
-/// builtin's own shortcut), or the empty value.
+/// Object.prototype.toString of a value where it is known without running code or making a cell (the builtin's own
+/// shortcut), or the empty value.
 #[jit_abi]
-extern "C" fn object_prototype_to_string(_vm: &Vm, receiver: u64) -> u64 {
+extern "C" fn object_prototype_to_string(vm: &Vm, receiver: u64) -> u64 {
     let receiver = Value::from_bits(receiver);
+    // NB: The tests of the receiver come first, so that the call does nothing else before the code for objects, and
+    //     declines for symbols and big ints, the primitives the builtin's own steps take, right away.
     if !receiver.is_object() {
-        return Value::EMPTY.0;
+        if ObjectPrototype::is_symbol_or_big_int(receiver) {
+            return Value::EMPTY.0;
+        }
+        return primitive_object_prototype_to_string(vm, receiver);
     }
-    special_property_cache::object_to_string(&receiver.as_object())
+    ObjectPrototype::object_to_string_without_running_code(receiver.as_object())
+        .map_or(Value::EMPTY, Value::from_string)
+        .0
+}
+
+/// `object_prototype_to_string()` of a primitive.
+#[inline(never)]
+fn primitive_object_prototype_to_string(vm: &Vm, receiver: Value) -> u64 {
+    ObjectPrototype::primitive_to_string_without_running_code(vm, receiver)
         .map_or(Value::EMPTY, Value::from_string)
         .0
 }

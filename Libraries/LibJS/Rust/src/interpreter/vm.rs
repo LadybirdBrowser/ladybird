@@ -627,6 +627,11 @@ pub struct CachedStrings {
     pub bigint: Gc<PrimitiveString>,
     pub function: Gc<PrimitiveString>,
     pub object_Object: Gc<PrimitiveString>,
+    pub object_Undefined: Gc<PrimitiveString>,
+    pub object_Null: Gc<PrimitiveString>,
+    pub object_String: Gc<PrimitiveString>,
+    pub object_Number: Gc<PrimitiveString>,
+    pub object_Boolean: Gc<PrimitiveString>,
 }
 
 macro_rules! define_well_known_symbols {
@@ -1038,6 +1043,11 @@ impl Vm {
             bigint: create_interned("bigint"),
             function: create_interned("function"),
             object_Object: create_interned("[object Object]"),
+            object_Undefined: create_interned("[object Undefined]"),
+            object_Null: create_interned("[object Null]"),
+            object_String: create_interned("[object String]"),
+            object_Number: create_interned("[object Number]"),
+            object_Boolean: create_interned("[object Boolean]"),
         });
 
         let _ = self.well_known_symbols.set(WellKnownSymbols::create(self));

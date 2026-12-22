@@ -1531,7 +1531,9 @@ impl Intrinsic {
             // NB: The helper gives what the special property cache of the
             //     shape of an object knows the builtin gives, which depends on
             //     the shapes and the @@toStringTag properties along its
-            //     prototype chain, and declines for the rest.
+            //     prototype chain, the strings for undefined and null, and for
+            //     strings, numbers and booleans whose prototypes have no
+            //     @@toStringTag along their chains, and declines for the rest.
             Intrinsic::ObjectPrototypeToString => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[],
