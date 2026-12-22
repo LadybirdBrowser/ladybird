@@ -1,0 +1,11 @@
+Ladybird fades a cut tab title without a seam through the glyphs,
+matching Chrome and Firefox. The comparison is from source.
+
+Chrome sets gfx::FADE_TAIL on the label in TabTitle::TabTitle().
+In RenderTextHarfBuzz::DrawVisualText(), RenderText::ApplyFadeEffects()
+sets a shader that fades the text in the same pass that draws it.
+
+In Firefox, MozTabbrowserTab.on_overflow() sets the textoverflow
+attribute on the label container. The rule in tabs.css for the
+.tab-label-container[textoverflow] selector applies a linear gradient
+as a CSS mask-image to the whole label.
