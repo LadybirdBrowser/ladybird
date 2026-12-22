@@ -18,7 +18,7 @@ on:
 
 env:
   # Pinned, so that a change to web-benchmarks does not change the profile of a release.
-  WEB_BENCHMARKS_REF: 'd1c15729018d06996e4d1e590e88b3a6e4ba93e7'
+  WEB_BENCHMARKS_REF: 'ca09e385cb0ca68a1386b1fe2e2143ab759113b7'
 
 jobs:
   Source:
