@@ -105,13 +105,13 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_window_handle(Web::PageId page_id, String handle) =|
 
     // A command that takes a screenshot names the one the Browser asked the compositor for.
-    run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) =|
-    run_webdriver_user_prompt_handling(Web::PageId page_id, u64 request_id) =|
+    run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) => async (Web::WebDriver::Response response)
+    run_webdriver_user_prompt_handling(Web::PageId page_id) => async (Web::WebDriver::Response response)
     did_handle_webdriver_mouse_event(Web::PageId page_id, u64 request_id) =|
     set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts) =|
-    run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) =|
+    run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) => async (Web::WebDriver::Response response)
     set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state) =|
-    resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Optional<u64> answer_id) =|
+    resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision) => async (bool was_taken)
     connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle) =|
     connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) =|
     media_server_connection_ready(Optional<IPC::TransportHandle> handle) =|

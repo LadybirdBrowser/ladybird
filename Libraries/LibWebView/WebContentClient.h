@@ -352,7 +352,6 @@ private:
     virtual void did_stop_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken, Optional<u64> request_id, Optional<Web::Fetch::Engine::Event::ObservedRequest>, bool request_is_done, String error_text, double end_time) override;
     virtual void did_forget_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken) override;
     virtual void did_forget_webdriver_bidi_network_request(u64 request) override;
-    virtual void did_answer_webdriver_bidi_network_interception(u64 answer_id, bool was_taken) override;
 
     void remember_compositor_context(Web::CompositorContextId, Optional<Web::PageId> page_id);
 
@@ -413,9 +412,6 @@ private:
     HashMap<u64, WebDriverBiDiObservedFetch> m_webdriver_bidi_observed_fetches;
     // The WebDriver BiDi state of the requests this process names, which their fetches share while the request lives.
     HashMap<u64, NonnullRefPtr<BiDiNetworkRequest>> m_webdriver_bidi_network_requests;
-    // The answers to network interceptions this process has yet to acknowledge.
-    HashMap<u64, Function<void(bool was_taken)>> m_unacknowledged_webdriver_bidi_network_interception_answers;
-    u64 m_next_webdriver_bidi_network_interception_answer_id { 1 };
     Optional<i32> m_compositor_connection_id;
     u64 m_next_keyboard_dispatch_id { 1 };
     Optional<Web::PageId> m_unassigned_initial_page_id;

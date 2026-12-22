@@ -13,6 +13,7 @@
 #include <AK/HashFunctions.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/IntrusiveList.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -716,7 +717,6 @@ public:
     // https://w3c.github.io/webdriver-bidi/#commands
     void run_webdriver_bidi_content_command(u64 command_id, Web::HTML::CrossProcessId navigable_id, String const& method, JsonValue params);
     void run_webdriver_commands_waiting_for_a_document(Badge<CanonicalTraversable>);
-    void did_complete_webdriver_content_command(WebContentPage&, u64 command_id, Web::WebDriver::Response);
     void did_set_webdriver_current_browsing_context(Badge<WebContentPage>, WebContentPage const&, u64 command_id, Web::HTML::CrossProcessId navigable_id);
     void enqueue_webdriver_mouse_event(Badge<WebContentPage>, Web::MouseEvent, Function<void()> on_handled);
     void enqueue_pinch_event_for_testing(Badge<WebContentPage>, Web::PinchEvent);
@@ -728,7 +728,6 @@ public:
     void switch_webdriver_to_parent_frame(Function<void(Web::WebDriver::Response)> on_complete);
     void did_close_browsing_context(Badge<WebContentPage>);
     void run_webdriver_user_prompt_handling(Function<void(Web::WebDriver::Response)> on_complete);
-    void did_complete_webdriver_user_prompt_handling(Badge<WebContentPage>, u64 request_id, Web::WebDriver::Response);
     void did_open_user_prompt(Badge<WebContentPage>);
 
     // NB: Under WebDriver, a renderer has some of the browser's powers only while it runs a command that needs them.
@@ -1363,8 +1362,6 @@ protected:
     RefPtr<Core::Promise<LexicalPath>> m_pending_screenshot;
     Optional<Compositing::ScreenshotRequestId> m_pending_screenshot_request_id;
 
-    u64 m_next_webdriver_user_prompt_request_id { 0 };
-    HashMap<u64, Function<void(Web::WebDriver::Response)>> m_pending_webdriver_user_prompt_requests;
     u64 m_next_close_preflight_request_id { 0 };
     struct PendingClosePreflightRequest {
         Web::PageId page_id;
@@ -1375,7 +1372,11 @@ protected:
         Classic,
         BiDi,
     };
-    struct PendingWebDriverCommand {
+    // A renderer may act on behalf of a command only while it runs there. The reply owns this record.
+    struct RunningWebDriverCommand {
+        AK_ALLOC_WITH_KMALLOC;
+
+        u64 id;
         NonnullRefPtr<WebContentPage> page;
         String name;
         Optional<Web::HTML::CrossProcessId> navigable_id;
@@ -1386,9 +1387,17 @@ protected:
         bool only_waits_for_navigation { false };
         // The URL of the document a cookie command is for, whose cookies alone the renderer may reach.
         Optional<URL::URL> cookie_document_url {};
+        IntrusiveListNode<RunningWebDriverCommand> node {};
+
+        ~RunningWebDriverCommand()
+        {
+            if (node.is_in_list())
+                node.remove();
+        }
     };
-    HashMap<u64, PendingWebDriverCommand> m_pending_webdriver_commands;
-    HashMap<u64, PendingWebDriverCommand> m_pending_webdriver_crash_commands;
+    IntrusiveList<&RunningWebDriverCommand::node> m_running_webdriver_commands;
+    Vector<u64> m_webdriver_commands_awaiting_crash;
+    void send_webdriver_content_command(NonnullOwnPtr<RunningWebDriverCommand>, JsonValue, Vector<String>, Optional<Compositing::ScreenshotRequestId>);
     struct WebDriverCommandWaitingForADocument {
         Optional<Web::HTML::CrossProcessId> navigable_id;
         String name;
@@ -1411,8 +1420,7 @@ protected:
     void complete_webdriver_input_command(u64, Web::WebDriver::Response);
     void dispatch_next_webdriver_input_command();
     static bool webdriver_content_command_outlives_its_page(StringView name);
-    bool complete_webdriver_content_command_after_navigation(u64 command_id, PendingWebDriverCommand const&);
-    void complete_webdriver_content_commands_after_process_replacement(HashMap<u64, PendingWebDriverCommand> const&);
+    bool complete_webdriver_content_command_after_navigation(RunningWebDriverCommand const&);
 
     // https://w3c.github.io/webdriver/#dfn-current-browsing-context
     // NB: The current top-level browsing context is the current browsing context when this is unset.

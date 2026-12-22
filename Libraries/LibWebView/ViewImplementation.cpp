@@ -8,6 +8,7 @@
 #include <AK/AnyOf.h>
 #include <AK/Debug.h>
 #include <AK/Error.h>
+#include <AK/Find.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/NumericLimits.h>
 #include <AK/Random.h>
@@ -221,7 +222,6 @@ ViewImplementation::~ViewImplementation()
     on_dismiss_passkey_prompt = nullptr;
     on_request_pin = nullptr;
     on_show_passkey_message = nullptr;
-    cancel_page_requests();
     TabPerformanceMonitor::forget_view(view_id());
     // Leave the views before the permission manager hears: a one-time grant that ends with this view has it revoke
     // location in every view that shows the site, and this one is on its way out.
@@ -261,8 +261,7 @@ ViewImplementation::~ViewImplementation()
     // A headless parent can own and destroy its child view without the child receiving a browsing-context-close
     // notification. Do not strand a WebDriver command which raced with that teardown.
     discard_webdriver_input_commands();
-    fail_webdriver_content_commands_after_window_close(m_pending_webdriver_commands);
-    fail_webdriver_content_commands_after_window_close(m_pending_webdriver_crash_commands);
+    cancel_page_requests();
     fail_webdriver_content_commands_after_window_close(m_webdriver_commands_waiting_for_a_document);
 
     if (m_top_level_traversable)
@@ -3005,8 +3004,15 @@ void ViewImplementation::resume_debugger(DebuggerResumeMode mode)
 void ViewImplementation::cancel_page_requests()
 {
     ++m_context_menu_request_id;
+    auto awaiting_crash = move(m_webdriver_commands_awaiting_crash);
     m_page_requests.cancel_all();
     m_debugger_requests.cancel_all();
+    for (auto command_id : awaiting_crash) {
+        if (all_views().contains(m_view_id))
+            complete_webdriver_input_command(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "WebContent was replaced while executing the command"sv));
+        else
+            complete_webdriver_input_command(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window closed while executing the command"sv));
+    }
 }
 
 void ViewImplementation::did_pause_debugger(Badge<WebContentPage>)
@@ -4749,7 +4755,8 @@ void ViewImplementation::discard_webdriver_input_commands(bool process_crashed)
     m_webdriver_input_command_running = false;
     m_webdriver_input_state = JsonValue {};
     for (auto const& command : queued) {
-        m_pending_webdriver_commands.remove(command.command_id);
+        if (auto running = find_value(m_running_webdriver_commands, [&](auto const& running) { return running.id == command.command_id; }); running.has_value())
+            running->node.remove();
         m_webdriver_commands_waiting_for_a_document.remove(command.command_id);
         Application::the().complete_webdriver_content_command(command.command_id, Web::WebDriver::Error::from_code(process_crashed ? Web::WebDriver::ErrorCode::UnknownError : error_code_for_a_navigable_that_is_gone(command.command.protocol), process_crashed ? "WebContent crashed while waiting for input"sv : "Browsing context was discarded while waiting for input"sv));
     }
@@ -4856,22 +4863,58 @@ void ViewImplementation::dispatch_webdriver_content_command(u64 command_id, Opti
     if (Web::WebDriver::is_screenshot_command(name))
         screenshot_request_id = Application::the().begin_webdriver_screenshot_command(command_id, name, *target);
 
-    if (protocol == WebDriverProtocol::BiDi) {
-        m_pending_webdriver_commands.set(command_id, { *target, name, navigable_id, protocol });
-        target->async_run_webdriver_bidi_command(command_id, *navigable_id, name, move(payload), screenshot_request_id);
+    if (protocol == WebDriverProtocol::Classic && name == "crash_current_page"sv) {
+        // WebContent acknowledges the command before its deferred exit. The command ends when recovery starts.
+        m_webdriver_commands_awaiting_crash.append(command_id);
+        target->async_run_webdriver_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id, m_page_requests.track([this, command_id](IPC::ReplyOr<Web::WebDriver::Response> reply) {
+            if (reply.is_error() && reply.error() != IPC::ReplyError::Abandoned)
+                return;
+            if (!reply.is_error() && !reply.value().is_error())
+                return;
+            m_webdriver_commands_awaiting_crash.remove_first_matching([&](auto id) { return id == command_id; });
+            if (reply.is_error())
+                complete_webdriver_input_command(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "WebContent abandoned the command"sv));
+            else
+                complete_webdriver_input_command(command_id, reply.release_value());
+        }));
         return;
     }
 
-    if (name == "crash_current_page"sv)
-        m_pending_webdriver_crash_commands.set(command_id, { *target, name, navigable_id });
-    else {
-        // NB: A cookie command is for the cookies of the active document of its browsing context when it starts.
-        Optional<URL::URL> cookie_document_url;
+    auto command = make<RunningWebDriverCommand>(command_id, *target, name, navigable_id, protocol);
+    if (protocol == WebDriverProtocol::Classic) {
+        // A cookie command is for the active document when the command starts.
         if (is_webdriver_cookie_command(name))
-            cookie_document_url = navigable->active_document_url();
-        m_pending_webdriver_commands.set(command_id, { *target, name, navigable_id, protocol, files_named_by_element_send_keys(name, payload), false, move(cookie_document_url) });
+            command->cookie_document_url = navigable->active_document_url();
+        command->files_to_select = files_named_by_element_send_keys(name, payload);
     }
-    target->async_run_webdriver_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id);
+    send_webdriver_content_command(move(command), move(payload), move(arguments), screenshot_request_id);
+}
+
+void ViewImplementation::send_webdriver_content_command(NonnullOwnPtr<RunningWebDriverCommand> command, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
+{
+    auto& running = *command;
+    m_running_webdriver_commands.append(running);
+    auto on_complete = m_page_requests.track([this, command = move(command)](IPC::ReplyOr<Web::WebDriver::Response> reply) {
+        // A navigation may already have handed this command to another page.
+        if (!command->node.is_in_list())
+            return;
+        command->node.remove();
+        if (!reply.is_error()) {
+            complete_webdriver_input_command(command->id, reply.release_value());
+            return;
+        }
+        if (!all_views().contains(m_view_id)) {
+            complete_webdriver_input_command(command->id, Web::WebDriver::Error::from_code(error_code_for_a_navigable_that_is_gone(command->protocol), "Window closed while executing the command"sv));
+            return;
+        }
+        if (reply.error() == IPC::ReplyError::Cancelled && complete_webdriver_content_command_after_navigation(*command))
+            return;
+        complete_webdriver_input_command(command->id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, reply.error() == IPC::ReplyError::PeerDisconnected ? "WebContent crashed while executing the command"sv : "WebContent was replaced while executing the command"sv));
+    });
+    if (running.protocol == WebDriverProtocol::BiDi)
+        running.page->async_run_webdriver_bidi_command(running.id, *running.navigable_id, running.name, move(payload), screenshot_request_id, move(on_complete));
+    else
+        running.page->async_run_webdriver_command(running.id, running.navigable_id, running.only_waits_for_navigation ? "wait_for_navigation"_string : running.name, move(payload), move(arguments), screenshot_request_id, move(on_complete));
 }
 
 void ViewImplementation::run_webdriver_commands_waiting_for_a_document(Badge<CanonicalTraversable>)
@@ -4883,8 +4926,9 @@ void ViewImplementation::run_webdriver_commands_waiting_for_a_document(Badge<Can
 
 bool ViewImplementation::is_running_webdriver_command_to_select_file(WebContentPage const& page, u64 command_id, StringView path) const
 {
-    auto command = m_pending_webdriver_commands.get(command_id);
-    return command.has_value() && command->page.ptr() == &page && command->files_to_select.contains_slow(path);
+    return any_of(m_running_webdriver_commands, [&](auto const& command) {
+        return command.id == command_id && command.page.ptr() == &page && command.files_to_select.contains_slow(path);
+    });
 }
 
 // NB: An input command dispatches its input in the page it runs in, until any navigation it started takes that page
@@ -4893,13 +4937,14 @@ bool ViewImplementation::is_running_webdriver_input_command_in(WebContentPage co
 {
     if (!m_webdriver_input_command_running || m_webdriver_input_commands.is_empty())
         return false;
-    auto command = m_pending_webdriver_commands.get(m_webdriver_input_commands.first().command_id);
-    return command.has_value() && command->page.ptr() == &page && !command->only_waits_for_navigation;
+    return any_of(m_running_webdriver_commands, [&](auto const& command) {
+        return command.id == m_webdriver_input_commands.first().command_id && command.page.ptr() == &page && !command.only_waits_for_navigation;
+    });
 }
 
 Optional<URL::URL> ViewImplementation::url_of_webdriver_cookie_command_running_in(WebContentClient const& client) const
 {
-    for (auto const& [command_id, command] : m_pending_webdriver_commands) {
+    for (auto const& command : m_running_webdriver_commands) {
         if (&command.page->client() == &client && command.cookie_document_url.has_value())
             return command.cookie_document_url;
     }
@@ -4908,7 +4953,7 @@ Optional<URL::URL> ViewImplementation::url_of_webdriver_cookie_command_running_i
 
 bool ViewImplementation::is_running_webdriver_window_command_in(WebContentPage const& page) const
 {
-    for (auto const& [command_id, command] : m_pending_webdriver_commands) {
+    for (auto const& command : m_running_webdriver_commands) {
         if (command.page.ptr() == &page && command.protocol == WebDriverProtocol::Classic
             && command.name.is_one_of("set_window_rect"sv, "maximize_window"sv, "minimize_window"sv, "fullscreen_window"sv))
             return true;
@@ -5018,11 +5063,6 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
             Application::the().update_compositor_context_visibility(previous_page->compositor_context_id(), Web::HTML::VisibilityState::Hidden);
             previous_page->async_set_has_devtools_client(false);
         }
-
-        auto pending_webdriver_commands = move(m_pending_webdriver_commands);
-        auto pending_webdriver_crash_commands = move(m_pending_webdriver_crash_commands);
-        complete_webdriver_content_commands_after_process_replacement(pending_webdriver_commands);
-        complete_webdriver_content_commands_after_process_replacement(pending_webdriver_crash_commands);
     }
     m_backing_stores->clear();
     if (auto backing_stores = page.take_presented_backing_stores(); backing_stores.has_value())
@@ -5061,21 +5101,16 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
 
 void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPage& page, WebContentProcessLost process_lost)
 {
-    bool lost_active_input_host = process_lost == WebContentProcessLost::Yes && !m_webdriver_input_commands.is_empty()
-        && m_webdriver_input_commands.first().command.name != "element_click"sv
-        && m_pending_webdriver_commands.contains(m_webdriver_input_commands.first().command_id)
-        && m_pending_webdriver_commands.get(m_webdriver_input_commands.first().command_id)->page.ptr() == &page;
-    if (lost_active_input_host) {
+    if (process_lost == WebContentProcessLost::Yes && is_running_webdriver_input_command_in(page) && m_webdriver_input_commands.first().command.name != "element_click"sv) {
         m_webdriver_input_state = JsonValue {};
         m_webdriver_input_state_was_lost = true;
         auto queued = move(m_webdriver_input_commands);
-        // Keep an executing command serialized until its host completes or is discarded.
-        if (m_webdriver_input_command_running)
-            m_webdriver_input_commands.append(queued.take_first());
+        m_webdriver_input_commands.append(queued.take_first());
         for (auto const& command : queued)
             Application::the().complete_webdriver_content_command(command.command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Input state was lost while waiting for input"sv));
         auto command_id = m_webdriver_input_commands.first().command_id;
-        m_pending_webdriver_commands.remove(command_id);
+        if (auto running = find_value(m_running_webdriver_commands, [&](auto const& command) { return command.id == command_id; }); running.has_value())
+            running->node.remove();
         m_webdriver_commands_waiting_for_a_document.remove(command_id);
         complete_webdriver_input_command(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Input host was lost while executing the command"sv));
     }
@@ -5089,18 +5124,21 @@ void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPa
             request->on_complete(false);
     }
 
-    // NB: The view fails the commands of its own page when it recovers from its process's crash.
+    // The requests of the display page end together when the page changes or its process dies.
     if (traversable().display_page() == &page)
         return;
 
-    m_pending_webdriver_commands.remove_all_matching([&](u64 command_id, PendingWebDriverCommand const& command) {
-        if (command.page.ptr() != &page)
-            return false;
-        if (process_lost == WebContentProcessLost::No && complete_webdriver_content_command_after_navigation(command_id, command))
-            return true;
-        complete_webdriver_input_command(command_id, Web::WebDriver::Error::from_code(error_code_for_a_navigable_that_is_gone(command.protocol), "Browsing context was discarded while executing the command"sv));
-        return true;
-    });
+    for (auto it = m_running_webdriver_commands.begin(); it != m_running_webdriver_commands.end();) {
+        auto& command = *it;
+        if (command.page.ptr() != &page) {
+            ++it;
+            continue;
+        }
+        it.erase();
+        if (process_lost == WebContentProcessLost::No && complete_webdriver_content_command_after_navigation(command))
+            continue;
+        complete_webdriver_input_command(command.id, Web::WebDriver::Error::from_code(error_code_for_a_navigable_that_is_gone(command.protocol), "Browsing context was discarded while executing the command"sv));
+    }
 }
 
 void ViewImplementation::move_pending_webdriver_commands_to_new_host(Badge<CanonicalNavigable>, Web::HTML::CrossProcessId navigable_id, WebContentPage& old_host, WebContentPage& new_host)
@@ -5108,15 +5146,18 @@ void ViewImplementation::move_pending_webdriver_commands_to_new_host(Badge<Canon
     if (&old_host == &new_host || !new_host.is_open())
         return;
 
-    for (auto& [command_id, command] : m_pending_webdriver_commands) {
+    for (auto& command : m_running_webdriver_commands) {
         if (command.page.ptr() != &old_host || command.navigable_id != navigable_id)
             continue;
         if (!webdriver_content_command_outlives_its_page(command.name))
             continue;
 
-        command.page = new_host;
-        command.only_waits_for_navigation = true;
-        new_host.async_run_webdriver_command(command_id, navigable_id, "wait_for_navigation"_string, JsonValue {}, {}, {});
+        // Only one input command can run at a time.
+        command.node.remove();
+        auto wait = make<RunningWebDriverCommand>(command.id, new_host, command.name, navigable_id, command.protocol);
+        wait->only_waits_for_navigation = true;
+        send_webdriver_content_command(move(wait), {}, {}, {});
+        return;
     }
 }
 
@@ -5130,12 +5171,12 @@ bool ViewImplementation::webdriver_content_command_outlives_its_page(StringView 
     return name == "element_click"sv;
 }
 
-bool ViewImplementation::complete_webdriver_content_command_after_navigation(u64 command_id, PendingWebDriverCommand const& command)
+bool ViewImplementation::complete_webdriver_content_command_after_navigation(RunningWebDriverCommand const& command)
 {
     if (!webdriver_content_command_outlives_its_page(command.name))
         return false;
 
-    wait_for_webdriver_navigation_completion(Application::the().webdriver_page_load_timeout(), [weak_this = make_weak_ptr(), command_id](Web::WebDriver::Response response) {
+    wait_for_webdriver_navigation_completion(Application::the().webdriver_page_load_timeout(), [weak_this = make_weak_ptr(), command_id = command.id](Web::WebDriver::Response response) {
         if (!weak_this || weak_this->m_webdriver_input_commands.is_empty() || weak_this->m_webdriver_input_commands.first().command_id != command_id)
             return;
         weak_this->complete_webdriver_input_command(command_id, move(response));
@@ -5143,20 +5184,9 @@ bool ViewImplementation::complete_webdriver_content_command_after_navigation(u64
     return true;
 }
 
-void ViewImplementation::complete_webdriver_content_commands_after_process_replacement(HashMap<u64, PendingWebDriverCommand> const& commands)
-{
-    for (auto const& [command_id, command] : commands) {
-        if (complete_webdriver_content_command_after_navigation(command_id, command))
-            continue;
-
-        complete_webdriver_input_command(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "WebContent was replaced while executing the command"sv));
-    }
-}
-
 void ViewImplementation::did_set_webdriver_current_browsing_context(Badge<WebContentPage>, WebContentPage const& page, u64 command_id, Web::HTML::CrossProcessId navigable_id)
 {
-    auto command = m_pending_webdriver_commands.get(command_id);
-    if (!command.has_value() || command->page.ptr() != &page)
+    if (!any_of(m_running_webdriver_commands, [&](auto const& command) { return command.id == command_id && command.page.ptr() == &page; }))
         return;
 
     auto navigable = traversable().find(navigable_id);
@@ -5225,31 +5255,6 @@ void ViewImplementation::switch_webdriver_to_parent_frame(Function<void(Web::Web
     });
 }
 
-void ViewImplementation::did_complete_webdriver_content_command(WebContentPage& page, u64 command_id, Web::WebDriver::Response response)
-{
-    // NB: Only the page that runs a command completes it. Another page of this view, such as one hosting a cross-site
-    //     frame, cannot.
-    auto is_running_command = [&](auto const& commands) {
-        auto command = commands.find(command_id);
-        return command != commands.end() && command->value.page.ptr() == &page;
-    };
-
-    if (is_running_command(m_pending_webdriver_crash_commands)) {
-        // WebContent acknowledges the command before its deferred process exit. Keep the command pending until the
-        // crash handler has obtained the page standing in for the crashed document and started session-history recovery.
-        if (response.is_error()) {
-            m_pending_webdriver_crash_commands.remove(command_id);
-            complete_webdriver_input_command(command_id, move(response));
-        }
-        return;
-    }
-
-    if (is_running_command(m_pending_webdriver_commands)) {
-        m_pending_webdriver_commands.remove(command_id);
-        complete_webdriver_input_command(command_id, move(response));
-    }
-}
-
 void ViewImplementation::did_close_browsing_context(Badge<WebContentPage>)
 {
     finish_closing_browsing_context();
@@ -5259,7 +5264,6 @@ void ViewImplementation::finish_closing_browsing_context()
 {
     ExtensionIdentity::view_will_close(*this);
     discard_webdriver_input_commands();
-    cancel_page_requests();
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-top-level-traversable
     // 6. Invoke WebDriver BiDi navigable destroyed with traversable.
@@ -5281,14 +5285,7 @@ void ViewImplementation::finish_closing_browsing_context()
             webdriver_bidi->top_level_traversable_did_close(window_handle);
     }
 
-    auto pending_user_prompt_requests = move(m_pending_webdriver_user_prompt_requests);
-    for (auto& request : pending_user_prompt_requests)
-        request.value(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window closed while handling user prompts"sv));
-
-    auto pending_commands = move(m_pending_webdriver_commands);
-    fail_webdriver_content_commands_after_window_close(pending_commands);
-    auto pending_crash_commands = move(m_pending_webdriver_crash_commands);
-    fail_webdriver_content_commands_after_window_close(pending_crash_commands);
+    cancel_page_requests();
     auto commands_waiting_for_a_document = move(m_webdriver_commands_waiting_for_a_document);
     fail_webdriver_content_commands_after_window_close(commands_waiting_for_a_document);
 
@@ -5308,15 +5305,14 @@ void ViewImplementation::run_webdriver_user_prompt_handling(Function<void(Web::W
         return;
     }
 
-    auto request_id = m_next_webdriver_user_prompt_request_id++;
-    m_pending_webdriver_user_prompt_requests.set(request_id, move(on_complete));
-    page().async_run_webdriver_user_prompt_handling(request_id);
-}
-
-void ViewImplementation::did_complete_webdriver_user_prompt_handling(Badge<WebContentPage>, u64 request_id, Web::WebDriver::Response response)
-{
-    if (auto on_complete = m_pending_webdriver_user_prompt_requests.take(request_id); on_complete.has_value())
-        on_complete.value()(move(response));
+    page().async_run_webdriver_user_prompt_handling(m_page_requests.track([this, on_complete = move(on_complete)](IPC::ReplyOr<Web::WebDriver::Response> reply) {
+        if (!reply.is_error())
+            on_complete(reply.release_value());
+        else if (!all_views().contains(m_view_id))
+            on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window closed while handling user prompts"sv));
+        else
+            on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, reply.error() == IPC::ReplyError::PeerDisconnected ? "WebContent crashed while handling user prompts"sv : "WebContent was replaced while handling user prompts"sv));
+    }));
 }
 
 void ViewImplementation::did_open_user_prompt(Badge<WebContentPage>)
@@ -5751,15 +5747,8 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
     traversable().clear_ongoing_navigation();
     traversable().clear_active_document_load();
 
-    auto pending_user_prompt_requests = move(m_pending_webdriver_user_prompt_requests);
-    for (auto& request : pending_user_prompt_requests)
-        request.value(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "WebContent crashed while handling user prompts"sv));
-
     discard_webdriver_input_commands(true);
-    auto pending_commands = move(m_pending_webdriver_commands);
-    auto pending_crash_commands = move(m_pending_webdriver_crash_commands);
-    for (auto const& command : pending_commands)
-        complete_webdriver_input_command(command.key, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "WebContent crashed while executing the command"sv));
+    auto pending_crash_commands = move(m_webdriver_commands_awaiting_crash);
     if (auto* webdriver_bidi = WebDriverBiDi::the())
         webdriver_bidi->top_level_traversable_did_crash(traversable());
 
@@ -5813,7 +5802,7 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
             Application::the().cancel_screenshot(*request_id);
         if (auto pending_screenshot = move(m_pending_screenshot))
             pending_screenshot->reject(Error::from_string_literal("The tab closed before taking the screenshot"));
-        m_pending_webdriver_crash_commands = move(pending_crash_commands);
+        m_webdriver_commands_awaiting_crash = move(pending_crash_commands);
         finish_closing_browsing_context();
         Core::deferred_invoke([weak_view = make_weak_ptr()] {
             if (weak_view && weak_view->on_close)
@@ -5836,8 +5825,8 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
         traversable().abandon_history_operations();
     }
 
-    for (auto const& command : pending_crash_commands)
-        complete_webdriver_input_command(command.key, JsonValue {});
+    for (auto command_id : pending_crash_commands)
+        complete_webdriver_input_command(command_id, JsonValue {});
 }
 
 bool ViewImplementation::respawn_web_content_process_after_crash()

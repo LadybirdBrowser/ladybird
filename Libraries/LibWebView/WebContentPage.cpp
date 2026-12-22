@@ -1555,20 +1555,9 @@ void WebContentPage::did_notify_about_user_activation(Web::HTML::CrossProcessId 
         navigable->run_activation_notification_steps_for_active_document(notified_document_ids);
 }
 
-void WebContentPage::webdriver_user_prompt_handling_complete(u64 request_id, Web::WebDriver::Response response)
-{
-    if (displays_tab())
-        view().did_complete_webdriver_user_prompt_handling({}, request_id, move(response));
-}
-
 void WebContentPage::webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id)
 {
     view().did_set_webdriver_current_browsing_context({}, *this, command_id, navigable_id);
-}
-
-void WebContentPage::webdriver_command_complete(u64 command_id, Web::WebDriver::Response response)
-{
-    view().did_complete_webdriver_content_command(*this, command_id, move(response));
 }
 
 void WebContentPage::webdriver_bidi_event(Web::HTML::CrossProcessId navigable_id, String name, JsonValue params)
