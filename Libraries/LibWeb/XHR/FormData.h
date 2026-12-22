@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGC/RootVector.h>
-#include <LibWeb/Bindings/FormData.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>

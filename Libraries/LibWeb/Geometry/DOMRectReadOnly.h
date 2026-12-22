@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/DOMRectReadOnly.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 

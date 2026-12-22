@@ -8,10 +8,10 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibWeb/Bindings/PerformanceResourceTiming.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/PerformanceTimeline/PerformanceEntry.h>
+#include <LibWebCommon/Bindings/PerformanceResourceTiming.h>
 
 namespace Web::ResourceTiming {
 

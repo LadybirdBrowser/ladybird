@@ -6,9 +6,9 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/PerformanceNavigationTiming.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
+#include <LibWebCommon/Bindings/PerformanceNavigationTiming.h>
 
 namespace Web::NavigationTiming {
 

@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/VideoTrack.h>
 #include <LibWeb/HTML/MediaTrackBase.h>
 
 namespace Web::HTML {

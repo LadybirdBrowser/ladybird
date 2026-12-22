@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/CSSGroupingRule.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSRuleList.h>
 #include <LibWeb/Forward.h>

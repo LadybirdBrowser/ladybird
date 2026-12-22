@@ -10,7 +10,6 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/CSSStyleSheet.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 

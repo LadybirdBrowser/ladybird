@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/File.h>
 #include <LibWeb/FileAPI/Blob.h>
 
 namespace Web::FileAPI {

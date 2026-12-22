@@ -8,11 +8,11 @@
 
 #include <AK/Error.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/RTCEncodedVideoFrame.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
+#include <LibWebCommon/Bindings/RTCEncodedVideoFrame.h>
 
 namespace Web::WebRTC {
 

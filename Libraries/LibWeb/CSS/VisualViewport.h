@@ -9,7 +9,6 @@
 
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/VisualViewport.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/PixelUnits.h>

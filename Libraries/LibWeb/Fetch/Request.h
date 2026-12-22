@@ -9,11 +9,11 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/Request.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Headers.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/Request.h>
 
 namespace Web::Fetch {
 

@@ -16,7 +16,6 @@
 #include <LibGC/RootVector.h>
 #include <LibWeb/ARIA/ARIAMixin.h>
 #include <LibWeb/Animations/Animatable.h>
-#include <LibWeb/Bindings/Element.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/Selector.h>

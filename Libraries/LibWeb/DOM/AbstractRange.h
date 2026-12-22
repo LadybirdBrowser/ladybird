@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/AbstractRange.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>

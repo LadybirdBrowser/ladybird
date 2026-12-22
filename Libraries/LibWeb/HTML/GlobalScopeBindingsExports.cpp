@@ -6,8 +6,6 @@
 
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Bindings/CSS.h>
-#include <LibWeb/Bindings/MessagePort.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -39,6 +37,7 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 // NB: The engine functions that the Rust bindings of the members of Window and of the worker global scopes call. The

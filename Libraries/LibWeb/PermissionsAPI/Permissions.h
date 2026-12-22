@@ -11,11 +11,10 @@
 #include <AK/Types.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/PermissionStatus.h>
-#include <LibWeb/Bindings/Permissions.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/PermissionStatus.h>
 #include <LibWebCommon/Permissions/Permissions.h>
 
 namespace Web::PermissionsAPI {

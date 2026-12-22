@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/TimeRanges.h>
 
 namespace Web::HTML {
 

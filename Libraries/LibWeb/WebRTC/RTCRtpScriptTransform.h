@@ -8,10 +8,10 @@
 
 #include <AK/Function.h>
 #include <AK/RefPtr.h>
-#include <LibWeb/Bindings/RTCRtpScriptTransform.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
+#include <LibWebCommon/Bindings/RTCRtpScriptTransform.h>
 
 namespace Web::WebRTC {
 

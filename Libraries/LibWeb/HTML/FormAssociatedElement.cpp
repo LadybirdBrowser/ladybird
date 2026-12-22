@@ -8,7 +8,6 @@
 
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/ARIA/AttributeNames.h>
-#include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -30,6 +29,7 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {

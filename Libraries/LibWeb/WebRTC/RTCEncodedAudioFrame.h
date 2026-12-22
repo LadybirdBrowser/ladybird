@@ -8,7 +8,6 @@
 
 #include <AK/Error.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/RTCEncodedAudioFrame.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>

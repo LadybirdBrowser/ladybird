@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/PerformanceEventTiming.h>
 #include <LibWeb/PerformanceTimeline/PerformanceEntry.h>
 
 namespace Web::EventTiming {

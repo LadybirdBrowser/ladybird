@@ -8,8 +8,8 @@
 
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/TextTrack.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/TextTrack.h>
 
 namespace Web::HTML {
 

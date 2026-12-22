@@ -10,9 +10,9 @@
 #include <LibGC/Ptr.h>
 #include <LibURL/Forward.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/Worker.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
+#include <LibWebCommon/Bindings/Worker.h>
 
 namespace Web::HTML {
 

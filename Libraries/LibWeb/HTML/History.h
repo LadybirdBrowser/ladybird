@@ -9,9 +9,9 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/History.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/History.h>
 
 namespace Web::HTML {
 

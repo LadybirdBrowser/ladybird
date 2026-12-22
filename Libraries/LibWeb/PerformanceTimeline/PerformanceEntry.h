@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/PerformanceEntry.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 

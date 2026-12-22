@@ -9,9 +9,9 @@
 #include <AK/Optional.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibWeb/Bindings/MediaSession.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/MediaSession.h>
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
 
 namespace Web::MediaSession {

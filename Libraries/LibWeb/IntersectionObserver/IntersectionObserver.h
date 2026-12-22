@@ -9,7 +9,6 @@
 
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/IntersectionObserver.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 

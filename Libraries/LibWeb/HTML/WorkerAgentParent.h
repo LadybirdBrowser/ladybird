@@ -12,10 +12,10 @@
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Bindings/Worker.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 #include <LibWebCommon/Bindings/Request.h>
+#include <LibWebCommon/Bindings/Worker.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 
 namespace Web::HTML {

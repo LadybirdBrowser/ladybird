@@ -10,7 +10,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/TrustedTypePolicy.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TrustedTypes/InjectionSink.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>

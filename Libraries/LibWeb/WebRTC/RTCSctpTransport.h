@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/RTCSctpTransport.h>
 #include <LibWeb/Bindings/RustInterface.h>
+#include <LibWebCommon/Bindings/RTCSctpTransport.h>
 
 namespace Web::WebRTC {
 

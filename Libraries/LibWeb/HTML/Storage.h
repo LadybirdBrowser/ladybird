@@ -12,7 +12,6 @@
 #include <AK/Function.h>
 #include <AK/Utf16String.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/Storage.h>
 #include <LibWeb/Export.h>
 
 namespace Web::HTML {

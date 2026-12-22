@@ -10,7 +10,6 @@
 #include <AK/Optional.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Function.h>
-#include <LibWeb/Bindings/ReadableStreamDefaultReader.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>

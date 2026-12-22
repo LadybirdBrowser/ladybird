@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/CryptoKey.h>
 #include <LibWeb/Bindings/RustInterface.h>
+#include <LibWebCommon/Bindings/CryptoKey.h>
 
 namespace Web::Crypto {
 

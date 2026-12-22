@@ -7,8 +7,8 @@
 #pragma once
 
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/ServiceWorkerRegistration.h>
 #include <LibWeb/Export.h>
+#include <LibWebCommon/Bindings/ServiceWorkerRegistration.h>
 
 namespace Web::ServiceWorker {
 

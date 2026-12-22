@@ -9,7 +9,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/TrustedHTML.h>
 
 namespace Web::TrustedTypes {
 

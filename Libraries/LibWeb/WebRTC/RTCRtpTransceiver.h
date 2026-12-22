@@ -10,10 +10,10 @@
 #include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/MediaStreamTrack.h>
-#include <LibWeb/Bindings/RTCRtpTransceiver.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/MediaStreamTrack.h>
+#include <LibWebCommon/Bindings/RTCRtpTransceiver.h>
 
 namespace Web::WebRTC {
 

@@ -7,8 +7,8 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibWeb/Bindings/MediaDeviceInfo.h>
 #include <LibWeb/Bindings/RustInterface.h>
+#include <LibWebCommon/Bindings/MediaDeviceInfo.h>
 
 namespace Web::MediaCapture {
 

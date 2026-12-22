@@ -10,10 +10,9 @@
 #include <AK/Vector.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Bindings/MediaStreamTrack.h>
-#include <LibWeb/Bindings/RTCRtpReceiver.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/MediaStreamTrack.h>
 
 namespace Web::MediaCapture {
 

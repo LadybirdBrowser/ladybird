@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/AudioTrackList.h>
 #include <LibWeb/HTML/AudioTrack.h>
 
 namespace Web::HTML {

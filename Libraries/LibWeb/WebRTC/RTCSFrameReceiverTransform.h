@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/RTCSFrameReceiverTransform.h>
 #include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::WebRTC {

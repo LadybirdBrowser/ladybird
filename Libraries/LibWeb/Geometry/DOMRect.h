@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGfx/Rect.h>
-#include <LibWeb/Bindings/DOMRect.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 

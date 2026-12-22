@@ -8,7 +8,6 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibWeb/Bindings/DOMStringList.h>
 #include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::HTML {

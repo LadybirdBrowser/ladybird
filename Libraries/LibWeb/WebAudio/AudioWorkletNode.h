@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/AudioWorkletNode.h>
 #include <LibWeb/Bindings/RustInterface.h>
 namespace Web::WebAudio {
 

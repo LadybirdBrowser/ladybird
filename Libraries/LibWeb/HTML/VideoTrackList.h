@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/VideoTrackList.h>
 #include <LibWeb/HTML/VideoTrack.h>
 
 namespace Web::HTML {

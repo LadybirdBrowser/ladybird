@@ -6,10 +6,10 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/OffscreenCanvas.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/OffscreenCanvas.h>
 
 namespace Web::HTML {
 

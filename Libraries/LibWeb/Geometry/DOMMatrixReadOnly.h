@@ -9,7 +9,6 @@
 #pragma once
 
 #include <AK/Array.h>
-#include <LibWeb/Bindings/DOMMatrixReadOnly.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 
