@@ -87,7 +87,7 @@ impl FrameInput {
     pub(crate) fn new(request: StreamRequest, session: OwnerLoopWeak<CaptureSession>) -> Self {
         Self {
             request,
-            storage: FrameStorage::new(PictureFormat::CameraI420, BUFFER_COUNT),
+            storage: FrameStorage::new(PictureFormat::CAMERA_I420, BUFFER_COUNT),
             session,
             decisions: Mutex::default(),
             converter: Mutex::default(),

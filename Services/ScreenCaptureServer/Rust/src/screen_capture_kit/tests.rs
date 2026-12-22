@@ -233,7 +233,7 @@ impl DrivenStream {
         Self {
             driver: StreamDriver::new(configuration, source_size, sink.clone(), FakePlatform::default()),
             sink,
-            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SRGB_I420, FRAME_STORAGE_PER_STREAM),
             started_at: MonotonicTime::now(),
         }
     }

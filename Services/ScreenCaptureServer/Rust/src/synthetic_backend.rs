@@ -322,7 +322,7 @@ impl SelectedSource for SyntheticSource {
             source: self.shared.clone(),
             sink,
             configuration: configuration.clone(),
-            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SRGB_I420, FRAME_STORAGE_PER_STREAM),
             stopped: Mutex::new(false),
             wake: Condvar::new(),
         });

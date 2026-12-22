@@ -375,7 +375,7 @@ pub fn open(
     let output = source.stream_output_class.new_object(StreamOutput {
         driver: driver.clone(),
         frameworks: frameworks.clone(),
-        storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
+        storage: FrameStorage::new(PictureFormat::SRGB_I420, FRAME_STORAGE_PER_STREAM),
         has_warned_of_pixel_format: AtomicBool::new(false),
     });
     let stream_class =

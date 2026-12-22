@@ -151,7 +151,8 @@ public:
 
     u32 width { 0 };
     u32 height { 0 };
-    u8 format { 0xff };
+    Optional<Media::PictureLayout> layout;
+    Optional<Media::PictureColor> color;
     u32 pitch { 0xffff'ffff };
     Vector<Core::AnonymousBuffer> buffers;
     size_t start_count { 0 };
@@ -161,11 +162,12 @@ public:
 private:
     virtual void die() override { is_gone = true; }
 
-    virtual void stream_started(u32 stream_width, u32 stream_height, u8 stream_format, u32 stream_pitch, Vector<Core::AnonymousBuffer> stream_buffers) override
+    virtual void stream_started(u32 stream_width, u32 stream_height, Media::PictureLayout stream_layout, Media::PictureColor stream_color, u32 stream_pitch, Vector<Core::AnonymousBuffer> stream_buffers) override
     {
         width = stream_width;
         height = stream_height;
-        format = stream_format;
+        layout = stream_layout;
+        color = stream_color;
         pitch = stream_pitch;
         buffers = move(stream_buffers);
         ++start_count;
@@ -318,7 +320,8 @@ TEST_CASE(a_reader_maps_the_announced_buffers_and_finds_each_picture_in_one)
     auto& reader = streams.attach_reader(1);
     EXPECT_EQ(reader.width, WIDTH);
     EXPECT_EQ(reader.height, HEIGHT);
-    EXPECT_EQ(reader.format, 0);
+    EXPECT(reader.layout == Media::PictureLayout::I420);
+    EXPECT(reader.color == Media::PictureColor::Unspecified);
     EXPECT_EQ(reader.pitch, 0u);
     EXPECT_EQ(reader.buffers.size(), 3u);
     for (auto const& buffer : reader.buffers)
