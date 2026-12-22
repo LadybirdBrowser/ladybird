@@ -306,38 +306,6 @@ impl<'a> StyleValues<'a> {
         self.physical_or_transposed(self.style.max_height(), self.style.max_width())
     }
 
-    #[inline]
-    pub(crate) fn contain_intrinsic_width_has_length(self) -> bool {
-        self.physical_or_transposed(
-            self.style.contain_intrinsic_width_has_length(),
-            self.style.contain_intrinsic_height_has_length(),
-        )
-    }
-
-    #[inline]
-    pub(crate) fn contain_intrinsic_width_px(self) -> f64 {
-        self.physical_or_transposed(
-            self.style.contain_intrinsic_width_px(),
-            self.style.contain_intrinsic_height_px(),
-        )
-    }
-
-    #[inline]
-    pub(crate) fn contain_intrinsic_height_has_length(self) -> bool {
-        self.physical_or_transposed(
-            self.style.contain_intrinsic_height_has_length(),
-            self.style.contain_intrinsic_width_has_length(),
-        )
-    }
-
-    #[inline]
-    pub(crate) fn contain_intrinsic_height_px(self) -> f64 {
-        self.physical_or_transposed(
-            self.style.contain_intrinsic_height_px(),
-            self.style.contain_intrinsic_width_px(),
-        )
-    }
-
     /// The preferred aspect ratio as a width to height fraction in the frame.
     #[inline]
     pub(crate) fn css_preferred_aspect_ratio(self) -> (CssPixels, CssPixels) {

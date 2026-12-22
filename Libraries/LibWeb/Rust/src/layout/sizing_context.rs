@@ -533,11 +533,10 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         //     context measures it in each axis that has no explicit intrinsic inner size.
         if self.measures_tracks_under_size_containment(node) && facts.node_has_size_containment() {
             // NB: Both the style and the auto content size are in the frame of the pass.
-            let style = facts.style();
-            if !style.contain_intrinsic_width_has_length() {
+            if facts.explicit_intrinsic_inner_width().is_none() {
                 size.width = None;
             }
-            if !style.contain_intrinsic_height_has_length() {
+            if facts.explicit_intrinsic_inner_height().is_none() {
                 size.height = None;
             }
         }
@@ -554,10 +553,10 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                     CssPixels::from_integer(i64::from(crate::html::select_rendering::CHEVRON_ICON_INLINE_SPACE))
                         .scaled(f64::from(style.effective_zoom()));
                 if !self.establishes_orthogonal_flow(node) {
-                    if !style.contain_intrinsic_width_has_length() {
+                    if facts.explicit_intrinsic_inner_width().is_none() {
                         size.width = Some(chevron_space);
                     }
-                } else if !style.contain_intrinsic_height_has_length() {
+                } else if facts.explicit_intrinsic_inner_height().is_none() {
                     size.height = Some(chevron_space);
                 }
             }
@@ -3459,7 +3458,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         if facts.is_replaced_box()
             || !facts.lays_out_in_columns()
             || self.establishes_orthogonal_flow(node)
-            || facts.style().contain_intrinsic_width_has_length()
+            || facts.explicit_intrinsic_inner_width().is_some()
         {
             return content_size;
         }
@@ -3478,7 +3477,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         //     comes from too.
         if self.measures_tracks_under_size_containment(node)
             && (facts.node_has_size_containment() || !self.establishes_orthogonal_flow(node))
-            && !facts.style().contain_intrinsic_width_has_length()
+            && facts.explicit_intrinsic_inner_width().is_none()
         {
             return None;
         }

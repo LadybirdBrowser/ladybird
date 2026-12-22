@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Last remembered size supports multiple fragments
+Pass	Last remembered size is updated when 2nd fragment changes size

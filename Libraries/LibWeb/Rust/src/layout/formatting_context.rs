@@ -2827,12 +2827,7 @@ fn layout_after_probe(
 }
 
 pub(crate) fn explicit_intrinsic_inner_inline_size(facts: &NodeFacts<'_>) -> CssPixels {
-    let style = facts.style();
-    if style.contain_intrinsic_width_has_length() {
-        CssPixels::nearest_value_for(style.contain_intrinsic_width_px())
-    } else {
-        CssPixels::default()
-    }
+    facts.explicit_intrinsic_inner_width().unwrap_or_default()
 }
 
 fn execute_formatting_context_run(
@@ -2943,9 +2938,10 @@ pub(crate) fn size_containment_content_block_size(facts: &NodeFacts<'_>) -> Opti
     // If an element has an explicit intrinsic inner size in an axis, then after laying out the element as normal for
     // size containment, the size of the contents in that axis are instead treated as being the explicit intrinsic inner
     // size instead of what was calculated in layout, and layout is performed again if necessary.
-    Some(if style.contain_intrinsic_height_has_length() {
-        CssPixels::nearest_value_for(style.contain_intrinsic_height_px())
-    } else if facts.is_select_box() {
+    if let Some(explicit_block_size) = facts.explicit_intrinsic_inner_height() {
+        return Some(explicit_block_size);
+    }
+    Some(if facts.is_select_box() {
         // NB: A select with no options still shows its empty label, which is one line high.
         style.line_height()
     } else if formatting_context_type_created_by_box(*facts) == Some(FormattingContextType::Grid)

@@ -1804,9 +1804,6 @@ fn parse_contain_intrinsic_size_shorthand(
 }
 
 // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
-// FIXME: auto parses and computes here, but doesn't change layout yet: "If auto is specified and the element has a
-//        last remembered size and is currently skipping its contents, its explicit intrinsic inner size in the
-//        corresponding axis is the last remembered size in that axis." Nothing tracks a last remembered size yet.
 fn parse_contain_intrinsic_size_property(
     context: &ParseContext,
     property: u16,
