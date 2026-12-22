@@ -699,6 +699,11 @@ pub struct ArrayBuffer {
     base: Object,
     data_block: GcRefCell<DataBlock>,
     max_byte_length: Cell<Option<usize>>,
+    /// The offset in the cage of the bytes of a fixed-length Shared Data Block in a shared store, which never move, and
+    /// `TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID` for every other buffer. The views of such a block cache no data offset,
+    /// so that the plain loads and stores of the interpreter and of compiled code take the slow path, but the atomic
+    /// accesses of compiled code reach the bytes through this (see `update_shared_store_data_offset()`).
+    pub(crate) shared_store_data_offset: Cell<usize>,
     // The various detach related members of ArrayBuffer are not used by any ECMA262 functionality,
     // but are required to be available for the use of various harnesses like the Test262 test runner.
     detach_key: Cell<Value>,
@@ -773,6 +778,7 @@ impl Finalize for ArrayBuffer {
     fn finalize(&self) {
         let is_shared = self.data_block.borrow().is_shared;
         drop(self.data_block.replace(DataBlock::empty(is_shared)));
+        self.update_shared_store_data_offset();
     }
 }
 
@@ -807,6 +813,7 @@ impl ArrayBuffer {
             ),
             data_block: GcRefCell::new(DataBlock::new(buffer, is_shared)),
             max_byte_length: Cell::new(None),
+            shared_store_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
             detach_key: Cell::new(Value::UNDEFINED),
             cached_views: RefCell::new(Vec::new()),
         }
@@ -823,6 +830,7 @@ impl ArrayBuffer {
             ),
             data_block: GcRefCell::new(DataBlock::empty(is_shared)),
             max_byte_length: Cell::new(None),
+            shared_store_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
             detach_key: Cell::new(Value::UNDEFINED),
             cached_views: RefCell::new(Vec::new()),
         }
@@ -1091,6 +1099,7 @@ impl ArrayBuffer {
         let old_external_memory_size = self.external_memory_size();
         let is_shared = self.data_block.borrow().is_shared;
         let block = self.data_block.replace(DataBlock::empty(is_shared));
+        self.update_shared_store_data_offset();
         self.invalidate_cached_typed_array_view_offsets();
         self.account_external_memory_change(vm, old_external_memory_size, 0);
         Ok(copy_of_external_storage.unwrap_or(block))
@@ -1107,6 +1116,7 @@ impl ArrayBuffer {
     /// the data, so the views that did stop doing so.
     pub fn set_max_byte_length(&self, max_byte_length: usize) {
         self.max_byte_length.set(Some(max_byte_length));
+        self.update_shared_store_data_offset();
         self.invalidate_cached_typed_array_view_offsets();
     }
 
@@ -1131,6 +1141,7 @@ impl ArrayBuffer {
         let old_external_memory_size = self.external_memory_size();
         let old_data_offset = self.data_offset();
         drop(self.data_block.replace(block));
+        self.update_shared_store_data_offset();
         if self.data_offset() != old_data_offset {
             self.invalidate_cached_typed_array_view_offsets();
         }
@@ -1193,6 +1204,7 @@ impl ArrayBuffer {
         self.invalidate_cached_typed_array_view_offsets();
         let is_shared = self.data_block.borrow().is_shared;
         drop(self.data_block.replace(DataBlock::empty(is_shared)));
+        self.update_shared_store_data_offset();
         self.account_external_memory_change(vm, old_external_memory_size, 0);
     }
 
@@ -1229,6 +1241,19 @@ impl ArrayBuffer {
                 window.invalidate_cached_data_offset();
             }
         }
+    }
+
+    /// Sets `shared_store_data_offset` from the data block and the length. The code that replaces the data block or
+    /// makes the buffer growable calls this. Only the views of a fixed-length buffer have a length that is never auto,
+    /// which compiled code reads as the length of a view whose data it reaches through this offset.
+    fn update_shared_store_data_offset(&self) {
+        let data_block = self.data_block.borrow();
+        let offset = if data_block.is_in_shared_store() && self.is_fixed_length() {
+            data_block.offset()
+        } else {
+            TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID
+        };
+        self.shared_store_data_offset.set(offset);
     }
 
     /// The offset in the cage of the data at `byte_offset` of this buffer, which a view at that offset may cache, if
