@@ -67,6 +67,8 @@ pub(crate) static ASSIGN_FUNCTION: RawNativeFunctionPointer = raw_native!(Object
 pub(crate) static DEFINE_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::define_property);
 pub(crate) static GET_OWN_PROPERTY_NAMES_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_names);
+pub(crate) static GET_OWN_PROPERTY_SYMBOLS_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::get_own_property_symbols);
 pub(crate) static GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_descriptor);
 
@@ -112,11 +114,7 @@ impl ObjectConstructor {
             1,
         );
         define_native_function(&names.getOwnPropertyNames, GET_OWN_PROPERTY_NAMES_FUNCTION, 1);
-        define_native_function(
-            &names.getOwnPropertySymbols,
-            raw_native!(ObjectConstructor::get_own_property_symbols),
-            1,
-        );
+        define_native_function(&names.getOwnPropertySymbols, GET_OWN_PROPERTY_SYMBOLS_FUNCTION, 1);
         define_native_function(&names.getPrototypeOf, GET_PROTOTYPE_OF_FUNCTION, 1);
         define_native_function(&names.groupBy, raw_native!(ObjectConstructor::group_by), 2);
         define_native_function(

@@ -182,6 +182,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectDefineProperty => jit_function_address!(object_define_property),
         Intrinsic::ReflectDefineProperty => jit_function_address!(reflect_define_property),
         Intrinsic::ObjectGetOwnPropertyNames => jit_function_address!(object_get_own_property_names),
+        Intrinsic::ObjectGetOwnPropertySymbols => jit_function_address!(object_get_own_property_symbols),
+        Intrinsic::ReflectOwnKeys => jit_function_address!(reflect_own_keys),
         Intrinsic::ObjectGetOwnPropertyDescriptor => jit_function_address!(object_get_own_property_descriptor),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
@@ -332,6 +334,7 @@ extern "C" fn object_entries(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
 /// A new array of the own property keys of the types `types` of an object with the ordinary [[OwnPropertyKeys]], or the
 /// empty value (see `try_own_property_keys_without_running_code()`). The builder checks that the builtin belongs to the
 /// calling realm, which supplies the array prototype.
+#[inline(always)]
 fn own_property_keys(vm: &Vm, argument: u64, types: OwnPropertyKeyTypes) -> u64 {
     let argument = Value::from_bits(argument);
     // NB: The builtins convert primitives to objects or throw for them.
@@ -349,6 +352,18 @@ fn own_property_keys(vm: &Vm, argument: u64, types: OwnPropertyKeyTypes) -> u64 
 #[jit_abi]
 extern "C" fn object_get_own_property_names(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
     own_property_keys(vm, argument, OwnPropertyKeyTypes::String)
+}
+
+/// `Object.getOwnPropertySymbols(argument)`, or the empty value (see `own_property_keys()`).
+#[jit_abi]
+extern "C" fn object_get_own_property_symbols(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    own_property_keys(vm, argument, OwnPropertyKeyTypes::Symbol)
+}
+
+/// `Reflect.ownKeys(argument)`, or the empty value (see `own_property_keys()`).
+#[jit_abi]
+extern "C" fn reflect_own_keys(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    own_property_keys(vm, argument, OwnPropertyKeyTypes::StringAndSymbol)
 }
 
 /// Object.getPrototypeOf(value) and Reflect.getPrototypeOf(value), for an object with the ordinary [[GetPrototypeOf]],
