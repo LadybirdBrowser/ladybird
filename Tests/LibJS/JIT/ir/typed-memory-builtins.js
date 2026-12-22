@@ -1,5 +1,6 @@
-// %TypedArray%.prototype.set, fill and subarray call their runtime helpers, without a native frame. Where a helper
-// declines, the call takes its slow path.
+// %TypedArray%.prototype.set, fill and subarray, ArrayBuffer.isView, the buffer and @@toStringTag getters of typed
+// arrays and the byteLength getter of SharedArrayBuffers call their runtime helpers, without a native frame. Where a
+// helper declines, the call takes its slow path.
 
 const target = new Uint8Array(16);
 const source = new Uint8Array(4);
@@ -45,3 +46,34 @@ if (subarray(target, 2, 5).length !== 3) throw new Error("wrong subarray");
 // CHECK-PASS: graph building
 // CHECK: CallIntrinsic TypedArrayPrototypeSubarray ({{v[0-9]+}}, {{v[0-9]+}}, {{v[0-9]+}})
 // CHECK-COUNT-0: CallNative
+
+function isView(value) {
+    return ArrayBuffer.isView(value);
+}
+jit.prepare(isView);
+for (let i = 0; i < 10; ++i) isView(i & 1 ? target : {});
+jit.compile(isView);
+if (!isView(new DataView(new ArrayBuffer(1))) || isView(new ArrayBuffer(1))) throw new Error("wrong isView");
+
+// CHECK-FUNCTION: isView
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic ArrayBufferIsView ({{#[0-9a-fx]+}}, {{v[0-9]+}})
+// CHECK-COUNT-0: CallNative
+
+function getters(array, shared) {
+    return [array.buffer, array[Symbol.toStringTag], shared.byteLength];
+}
+const shared = new SharedArrayBuffer(8);
+jit.prepare(getters);
+for (let i = 0; i < 10; ++i) getters(target, shared);
+jit.compile(getters);
+const [gotBuffer, gotTag, gotLength] = getters(target, shared);
+if (gotBuffer !== target.buffer || gotTag !== "Uint8Array" || gotLength !== 8) throw new Error("wrong getters");
+
+// CHECK-FUNCTION: getters
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic TypedArrayPrototypeBuffer
+// CHECK: CallIntrinsic TypedArrayPrototypeToStringTag
+// CHECK: CallIntrinsic SharedArrayBufferPrototypeByteLength
+// CHECK-COUNT-0: CallNative
+// CHECK-COUNT-0: CallNativeAccessor

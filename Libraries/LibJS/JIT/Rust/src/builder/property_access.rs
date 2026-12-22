@@ -662,14 +662,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// receivers the getter throws for, and the instruction's slow path
     /// calls the getter then, or the code exits there for lookups (see
     /// `HelperResult::Lookup`). Only getters of the realm of the calling
-    /// code are called that way, since helpers run in that realm.
+    /// code are called that way, since helpers run in that realm. Keyed
+    /// gets (`base[key]`) check the key first.
     pub(super) fn try_build_helper_getter(
         &mut self,
         dst: Operand,
         base: Operand,
-        cache: u32,
+        entries: &'a [CacheEntry],
+        key_check: Option<KeyCheck>,
     ) -> Result<bool, CompileFailure> {
-        let Some((entries, target)) = self.native_accessor_entries(cache, AccessorPart::Getter) else {
+        let Some((entries, target)) = self.native_accessor_entries_of(entries, AccessorPart::Getter) else {
             return Ok(false);
         };
         let Some(intrinsic) = entries[0].accessor_function.and_then(|accessor| accessor.intrinsic) else {
@@ -692,6 +694,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         {
             return Ok(false);
         }
+        self.check_key(key_check);
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         if call.result == HelperResult::Lookup {
             self.exit_instead_of_slow_path(&mut slow_paths);
@@ -1048,7 +1051,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, key_check)) = self.keyed_cache_entries(cache, property)? else {
             return Ok(false);
         };
-        if self.try_build_this_value_getter(dst, base, entries, key_check)? {
+        if self.try_build_this_value_getter(dst, base, entries, key_check)?
+            || self.try_build_helper_getter(dst, base, entries, key_check)?
+        {
             return Ok(true);
         }
         self.build_get(dst, base, entries, key_check)

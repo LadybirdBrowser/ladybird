@@ -25,6 +25,7 @@ use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType};
+use crate::runtime::array_buffer_constructor::is_view;
 use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::big_int::{BigInt, SignedBigInteger, number_to_bigint};
@@ -63,6 +64,7 @@ use crate::runtime::regexp_string_iterator_prototype::RegExpStringIteratorProtot
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::shared_array_buffer_prototype::shared_array_buffer_byte_length_value;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{
@@ -77,7 +79,7 @@ use crate::runtime::typed_array::{
 };
 use crate::runtime::typed_array_prototype::{
     clamped_relative_index, fill_typed_array, set_typed_array_without_running_code, subarray_without_running_code,
-    typed_array_byte_length_value, typed_array_byte_offset_value,
+    typed_array_byte_length_value, typed_array_byte_offset_value, typed_array_to_string_tag_value,
 };
 use crate::runtime::value_conversions::{NumericOperationError, to_integer_or_infinity};
 use crate::runtime::weak_map::WeakMap;
@@ -207,9 +209,13 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::DataViewPrototypeByteOffset => jit_function_address!(data_view_byte_offset),
         Intrinsic::ArrayBufferPrototypeByteLength => jit_function_address!(array_buffer_byte_length),
         Intrinsic::NewTypedArray => jit_function_address!(new_typed_array),
+        Intrinsic::SharedArrayBufferPrototypeByteLength => jit_function_address!(shared_array_buffer_byte_length),
+        Intrinsic::TypedArrayPrototypeBuffer => jit_function_address!(typed_array_buffer),
+        Intrinsic::TypedArrayPrototypeToStringTag => jit_function_address!(typed_array_to_string_tag),
         Intrinsic::TypedArrayPrototypeSet => jit_function_address!(typed_array_set),
         Intrinsic::TypedArrayPrototypeFill => jit_function_address!(typed_array_fill),
         Intrinsic::TypedArrayPrototypeSubarray => jit_function_address!(typed_array_subarray),
+        Intrinsic::ArrayBufferIsView => jit_function_address!(array_buffer_is_view),
         Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
         Intrinsic::DataViewPrototypeGetBigInt64 => jit_function_address!(data_view_get_big_int64),
         Intrinsic::DataViewPrototypeGetBigUint64 => jit_function_address!(data_view_get_big_uint64),
@@ -2006,6 +2012,40 @@ extern "C" fn new_typed_array(vm: &Vm, constructor_value: u64, length: i32) -> u
     construct_typed_array_of_length(vm, realm, kind, length, constructor)
         .map_or(Value::EMPTY, Value::from_object)
         .0
+}
+
+/// `shared_array_buffer.byteLength`, or the empty value if the `this` value is no SharedArrayBuffer or a growable one,
+/// whose length another thread may change.
+#[jit_abi]
+extern "C" fn shared_array_buffer_byte_length(_vm: &Vm, array_buffer_value: u64) -> u64 {
+    this_object::<ArrayBuffer>(array_buffer_value)
+        .filter(|array_buffer| array_buffer.is_shared_array_buffer() && array_buffer.is_fixed_length())
+        .map_or(Value::EMPTY, |array_buffer| {
+            shared_array_buffer_byte_length_value(&array_buffer)
+        })
+        .0
+}
+
+/// `typed_array.buffer`, or the empty value if the `this` value is no typed array.
+#[jit_abi]
+extern "C" fn typed_array_buffer(_vm: &Vm, typed_array_value: u64) -> u64 {
+    this_object::<TypedArrayBase>(typed_array_value)
+        .map_or(Value::EMPTY, |typed_array| {
+            Value::from_object(typed_array.viewed_array_buffer())
+        })
+        .0
+}
+
+/// `value[Symbol.toStringTag]` of the getter of %TypedArray%.prototype.
+#[jit_abi]
+extern "C" fn typed_array_to_string_tag(vm: &Vm, value: u64) -> u64 {
+    typed_array_to_string_tag_value(vm, Value::from_bits(value)).0
+}
+
+/// `ArrayBuffer.isView(argument)`, for the empty value if the call passes no argument.
+#[jit_abi]
+extern "C" fn array_buffer_is_view(_vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    u64::from(is_view(Value::from_bits(argument)))
 }
 
 /// `typed_array.set(source, target_offset)` for an int32 target offset, or the empty value if the `this` value is no

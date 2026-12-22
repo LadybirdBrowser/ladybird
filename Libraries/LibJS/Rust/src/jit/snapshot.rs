@@ -51,6 +51,7 @@ use crate::layout::property_lookup_cache::{GlobalVariableCache, PropertyLookupCa
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::array_buffer_constructor;
 use crate::runtime::array_buffer_prototype;
 use crate::runtime::array_constructor;
 use crate::runtime::array_constructor::ArrayConstructor;
@@ -88,6 +89,7 @@ use crate::runtime::regexp_string_iterator_prototype;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_prototype;
 use crate::runtime::shape::{Shape, ShapeKey};
+use crate::runtime::shared_array_buffer_prototype;
 use crate::runtime::shared_function_instance_data::ClosureCount;
 use crate::runtime::shared_function_instance_data::ConstructorKind;
 use crate::runtime::shared_function_instance_data::FunctionKind;
@@ -707,6 +709,18 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &array_buffer_prototype::BYTE_LENGTH_GETTER,
         Intrinsic::ArrayBufferPrototypeByteLength,
     ),
+    (
+        &shared_array_buffer_prototype::BYTE_LENGTH_GETTER,
+        Intrinsic::SharedArrayBufferPrototypeByteLength,
+    ),
+    (
+        &typed_array_prototype::BUFFER_GETTER,
+        Intrinsic::TypedArrayPrototypeBuffer,
+    ),
+    (
+        &typed_array_prototype::TO_STRING_TAG_GETTER,
+        Intrinsic::TypedArrayPrototypeToStringTag,
+    ),
     (&typed_array_prototype::SET_FUNCTION, Intrinsic::TypedArrayPrototypeSet),
     (
         &typed_array_prototype::FILL_FUNCTION,
@@ -715,6 +729,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (
         &typed_array_prototype::SUBARRAY_FUNCTION,
         Intrinsic::TypedArrayPrototypeSubarray,
+    ),
+    (
+        &array_buffer_constructor::IS_VIEW_FUNCTION,
+        Intrinsic::ArrayBufferIsView,
     ),
 ];
 

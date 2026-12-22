@@ -17,13 +17,24 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::native_function::raw_native;
+use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
+
+/// The native getter of SharedArrayBuffer.prototype.byteLength, which JIT code calls through a runtime helper.
+pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer =
+    raw_native!(SharedArrayBufferPrototype::byte_length_getter);
+
+/// Steps 4 and 5 of get SharedArrayBuffer.prototype.byteLength, for the SharedArrayBuffer O, which JIT code also takes.
+pub(crate) fn shared_array_buffer_byte_length_value(array_buffer_object: &ArrayBuffer) -> Value {
+    // 4. Let length be O.[[ArrayBufferByteLength]].
+    // 5. Return 𝔽(length).
+    Value::from_f64(array_buffer_object.byte_length() as f64)
+}
 
 #[repr(C)]
 #[derive(Trace)]
@@ -57,14 +68,7 @@ impl SharedArrayBufferPrototype {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.byteLength,
-            raw_native!(SharedArrayBufferPrototype::byte_length_getter),
-            None,
-            configurable,
-        );
+        object.define_native_accessor(vm, realm, &names.byteLength, BYTE_LENGTH_GETTER, None, configurable);
         object.define_native_function(
             vm,
             realm,
@@ -123,9 +127,7 @@ impl SharedArrayBufferPrototype {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotASharedArrayBuffer, &[]);
         }
 
-        // 4. Let length be O.[[ArrayBufferByteLength]].
-        // 5. Return 𝔽(length).
-        Ok(Value::from_f64(array_buffer_object.byte_length() as f64))
+        Ok(shared_array_buffer_byte_length_value(&array_buffer_object))
     }
 
     // 25.2.5.3 SharedArrayBuffer.prototype.grow ( newLength ), https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype.grow

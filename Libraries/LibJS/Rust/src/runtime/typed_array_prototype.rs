@@ -941,6 +941,29 @@ pub(crate) fn subarray_without_running_code(
     create_subarray(vm, realm, &typed_array, &arguments).ok()
 }
 
+/// The steps of get %TypedArray%.prototype[@@toStringTag] after step 1, for the this value O, which JIT code also takes.
+pub(crate) fn typed_array_to_string_tag_value(vm: &Vm, this_value: Value) -> Value {
+    // 2. If O is not an Object, return undefined.
+    if !this_value.is_object() {
+        return Value::UNDEFINED;
+    }
+
+    let this_object = this_value.as_object();
+
+    // 3. If O does not have a [[TypedArrayName]] internal slot, return undefined.
+    if !this_object.is_typed_array() {
+        return Value::UNDEFINED;
+    }
+
+    // 4. Let name be O.[[TypedArrayName]].
+    // 5. Assert: name is a String.
+    // 6. Return name.
+    Value::from_string(PrimitiveString::create_from_fly_string(
+        vm,
+        &typed_array_of_object(&this_object).element_name(),
+    ))
+}
+
 /// The native getter of %TypedArray%.prototype.length, which JIT code knows.
 pub(crate) static LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::length_getter);
 /// %TypedArray%.prototype.entries, keys and values, which is also %TypedArray%.prototype[@@iterator], which JIT code
@@ -950,6 +973,11 @@ pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArr
 pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::values);
 /// The native getter of %TypedArray%.prototype.byteLength, which JIT code calls through a runtime helper.
 pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::byte_length_getter);
+/// The native getter of %TypedArray%.prototype.buffer, which JIT code calls through a runtime helper.
+pub(crate) static BUFFER_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::buffer_getter);
+/// The native getter of %TypedArray%.prototype[@@toStringTag], which JIT code calls through a runtime helper.
+pub(crate) static TO_STRING_TAG_GETTER: RawNativeFunctionPointer =
+    raw_native!(TypedArrayPrototype::to_string_tag_getter);
 /// %TypedArray%.prototype.set, fill and subarray, which JIT code calls through runtime helpers.
 pub(crate) static SET_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::set);
 pub(crate) static FILL_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::fill);
@@ -1009,7 +1037,7 @@ impl TypedArrayPrototype {
         let define_accessor = |property_key: &PropertyKey, getter| {
             object.define_native_accessor(vm, realm, property_key, getter, None, configurable);
         };
-        define_accessor(&names.buffer, raw_native!(TypedArrayPrototype::buffer_getter));
+        define_accessor(&names.buffer, BUFFER_GETTER);
         define_accessor(&names.byteLength, BYTE_LENGTH_GETTER);
         define_accessor(&names.byteOffset, BYTE_OFFSET_GETTER);
         define_accessor(&names.length, LENGTH_GETTER);
@@ -1058,7 +1086,7 @@ impl TypedArrayPrototype {
 
         define_accessor(
             &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            raw_native!(TypedArrayPrototype::to_string_tag_getter),
+            TO_STRING_TAG_GETTER,
         );
 
         // 23.2.3.34 %TypedArray%.prototype.toString ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.tostring
@@ -2835,26 +2863,6 @@ impl TypedArrayPrototype {
     #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
     fn to_string_tag_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
-        let this_value = vm.this_value();
-
-        // 2. If O is not an Object, return undefined.
-        if !this_value.is_object() {
-            return Ok(Value::UNDEFINED);
-        }
-
-        let this_object = this_value.as_object();
-
-        // 3. If O does not have a [[TypedArrayName]] internal slot, return undefined.
-        if !this_object.is_typed_array() {
-            return Ok(Value::UNDEFINED);
-        }
-
-        // 4. Let name be O.[[TypedArrayName]].
-        // 5. Assert: name is a String.
-        // 6. Return name.
-        Ok(Value::from_string(PrimitiveString::create_from_fly_string(
-            vm,
-            &typed_array_of_object(&this_object).element_name(),
-        )))
+        Ok(typed_array_to_string_tag_value(vm, vm.this_value()))
     }
 }

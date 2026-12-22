@@ -1256,12 +1256,20 @@ pub enum Intrinsic {
     DataViewPrototypeByteOffset,
     /// The getter of `ArrayBuffer.prototype.byteLength`.
     ArrayBufferPrototypeByteLength,
+    /// The getter of `SharedArrayBuffer.prototype.byteLength`.
+    SharedArrayBufferPrototypeByteLength,
+    /// The getter of `%TypedArray%.prototype.buffer`.
+    TypedArrayPrototypeBuffer,
+    /// The getter of `%TypedArray%.prototype[@@toStringTag]`.
+    TypedArrayPrototypeToStringTag,
     /// `%TypedArray%.prototype.set`.
     TypedArrayPrototypeSet,
     /// `%TypedArray%.prototype.fill`.
     TypedArrayPrototypeFill,
     /// `%TypedArray%.prototype.subarray`.
     TypedArrayPrototypeSubarray,
+    /// `ArrayBuffer.isView`.
+    ArrayBufferIsView,
     /// The constructor of a typed array class, like `Uint8Array`.
     TypedArrayConstructor,
     /// `new T(length)` of a typed array constructor `T` (the `this` value)
@@ -2137,10 +2145,44 @@ impl Intrinsic {
                 reads: Locations::TYPED_ARRAY_STORAGE,
                 writes: Locations::ELEMENTS,
             }),
-            Intrinsic::DataViewPrototypeBuffer => Some(HelperCall {
+            // NB: The buffer of a view never changes. The helpers decline for
+            //     receivers that are no view of their kind, which the getters
+            //     throw for.
+            Intrinsic::DataViewPrototypeBuffer | Intrinsic::TypedArrayPrototypeBuffer => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[],
                 result: HelperResult::Lookup,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper never declines: the getter answers undefined
+            //     for receivers that are no typed array. The name of the kind
+            //     of a typed array never changes, but its string may be made
+            //     on the first get.
+            Intrinsic::TypedArrayPrototypeToStringTag => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for receivers that are no
+            //     SharedArrayBuffer, which the getter throws for, and for
+            //     growable ones, whose length another thread may change.
+            //     The length of a fixed-length one never changes.
+            Intrinsic::SharedArrayBufferPrototypeByteLength => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The receiver is the ArrayBuffer constructor, which the
+            //     builtin ignores. An absent argument is no view.
+            Intrinsic::ArrayBufferIsView => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue],
+                result: HelperResult::Bool,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
