@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        const selectedWidth = async sizes => {
+            const image = document.createElement("img");
+            const loaded = new Promise(resolve => (image.onload = resolve));
+            image.sizes = sizes;
+            image.srcset = `${pixel}#10 10w, ${pixel}#50 50w, ${pixel}#5000 5000w`;
+            await loaded;
+            return image.currentSrc.split("#")[1];
+        };
+        for (const size of [
+            "calc(5px + 5px)",
+            "calc(1cqw * 0 + 10px)",
+            "anchor-size(width, 10px)",
+            "calc(anchor-size(width, 10px))",
+            "calc(anchor-size(width, 10px) + 5px)",
+            "calc(anchor-size(width))",
+            "max(anchor-size(width, 10px), 1px)",
+            "calc(sibling-index() * 10px)",
+            "random(9px, 10px)",
+        ]) {
+            println(`${size}: ${await selectedWidth(size)}`);
+            println(`${size}, 50px: ${await selectedWidth(`${size}, 50px`)}`);
+        }
+    });
+</script>

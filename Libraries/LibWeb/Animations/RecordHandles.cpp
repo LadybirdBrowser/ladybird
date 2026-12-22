@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleValues/ComputationContext.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -482,9 +481,6 @@ RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document*);
 // Declared in Rust/src/animations/timeline_source.rs.
 void web_animation_update_layout_for_timeline_source(DOM::Element*, bool is_view);
 DOM::Element* web_animation_referenced_element(DOM::Element*, u8 pseudo_element);
-
-// Declared in Bindings/Rust/src/animations.
-CSS::StyleValueFFI::StyleValueData const* web_animation_absolutize_style_value(DOM::Document*, CSS::StyleValueFFI::StyleValueData const*);
 }
 
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* document)
@@ -514,14 +510,6 @@ DOM::Element* web_animation_referenced_element(DOM::Element* element, u8 pseudo_
     auto data = element->get_pseudo_element(static_cast<CSS::PseudoElement>(pseudo_element));
     auto const* reference = data.has_value() ? as_if<DOM::ElementReferencePseudoElement>(*data) : nullptr;
     return reference ? reference->referenced_element().ptr() : nullptr;
-}
-
-// NB: Absolutizes a style value that script gave, as the document's values are.
-CSS::StyleValueFFI::StyleValueData const* web_animation_absolutize_style_value(DOM::Document* document, CSS::StyleValueFFI::StyleValueData const* value)
-{
-    auto style_value = CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_retain(value));
-    auto computed = style_value->absolutized(CSS::ComputationContext { .length_resolution_context = CSS::Length::ResolutionContext::for_document(*document) });
-    return CSS::StyleValueFFI::rust_style_value_retain(computed->rust_style_value_data());
 }
 
 // NB: What committing the computed styles of an animation answers its bindings.

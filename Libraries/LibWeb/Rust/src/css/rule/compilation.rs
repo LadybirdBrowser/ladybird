@@ -565,7 +565,7 @@ mod tests {
             inner_width: width,
             ..Default::default()
         };
-        visit(FfiMediaEnvironment::new(Some(&features), None).borrow())
+        visit(FfiMediaEnvironment::new(Some(&features)).borrow())
     }
 
     fn media_at(sheet: &NativeStyleSheet, path: &[usize]) -> MediaList {
@@ -1105,7 +1105,7 @@ mod tests {
         let mut images = 0_usize;
         unsafe { rust_rule_list_visit_images(rules, (&raw mut images).cast(), image) };
         assert_eq!(images, 1);
-        let environment = FfiMediaEnvironment::new(None, None);
+        let environment = FfiMediaEnvironment::new(None);
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
             !source
@@ -1219,7 +1219,7 @@ mod tests {
             host: host.host(),
             sheet: compiled_sheet,
         };
-        let environment = FfiMediaEnvironment::new(None, None);
+        let environment = FfiMediaEnvironment::new(None);
         let borrowed_environment = environment.borrow();
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
@@ -1580,13 +1580,7 @@ mod tests {
             implicit_scope_root: &|_| 13,
             visit_rule: &visit,
         };
-        style_sheet_visit_compilation(
-            sheet,
-            identity,
-            purpose,
-            FfiMediaEnvironment::new(None, None),
-            callbacks,
-        );
+        style_sheet_visit_compilation(sheet, identity, purpose, FfiMediaEnvironment::new(None), callbacks);
         collection.rules.into_inner()
     }
 

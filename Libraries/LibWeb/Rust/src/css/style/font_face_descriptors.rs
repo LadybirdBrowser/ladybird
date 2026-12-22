@@ -13,11 +13,9 @@ use crate::css::descriptor_block::DescriptorBlockData;
 use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::style_compute::{
-    ComputedNumber, FfiFontMetrics, FfiLengthResolutionContext, compute_font_style, compute_font_weight,
-    compute_font_width,
+    ComputedNumber, FfiLengthResolutionContext, compute_font_style, compute_font_weight, compute_font_width,
 };
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
-use crate::platform::font_plugin::FontPlugin;
 use ak::{Utf16FlyString, Utf16String};
 use libgfx_rust::font::FfiFontMetricsOverrides;
 
@@ -299,20 +297,6 @@ impl FontFaceValues {
             text.into_utf16_string()
         };
     }
-}
-
-/// The font metrics that the lengths of a font face resolve against outside any document.
-pub fn initial_length_resolution_context() -> FfiLengthResolutionContext {
-    let font = FontPlugin::the().initial_font();
-    let metrics = &font.facts().metrics;
-    let whole = |metric: f32| f64::from(metric.round_ties_even() as i32);
-    let font_metrics = FfiFontMetrics::new(
-        f64::from(font.facts().pixel_size),
-        [metrics.x_height, metrics.cap_height, metrics.advance_of_ascii_zero],
-        whole(metrics.ascent) + whole(metrics.descent) + whole(metrics.line_gap),
-    );
-    FfiLengthResolutionContext::new((0.0, 0.0), (font_metrics, false), (font_metrics, false), true)
-        .with_viewport_as_container()
 }
 
 pub(super) fn string_from_style_value(value: &StyleValueData) -> Utf16FlyString {

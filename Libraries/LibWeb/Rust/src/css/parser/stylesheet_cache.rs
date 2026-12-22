@@ -8,80 +8,11 @@ use super::syntax_parser::ParsedStyleSheet;
 use super::value_parser::{FfiValueParsingContext, ParseContext, RandomFunctionIndex};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::FfiUtf16View;
-use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, hash_map::RandomState};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
-
-#[derive(PartialEq, Eq, Hash)]
-struct LengthResolutionKey {
-    viewport: [u64; 2],
-    font: [u64; 5],
-    root_font: [u64; 5],
-    container: [u64; 2],
-    zoom: u64,
-    flags: [bool; 7],
-}
-
-impl LengthResolutionKey {
-    fn new(context: &FfiLengthResolutionContext) -> Option<Self> {
-        let FfiLengthResolutionContext {
-            viewport_width,
-            viewport_height,
-            font_metrics,
-            root_font_metrics,
-            font_metrics_depend_on_viewport_metrics,
-            root_font_metrics_depend_on_viewport_metrics,
-            has_container_width_basis,
-            has_container_height_basis,
-            container_width_basis,
-            container_height_basis,
-            container_width_basis_depends_on_viewport_metrics,
-            container_height_basis_depends_on_viewport_metrics,
-            subject_inline_axis_is_horizontal,
-            resolved_viewport_relative_length,
-            zoom,
-        } = *context;
-        // A cache hit cannot reproduce writes to an external dependency-tracking flag.
-        if !resolved_viewport_relative_length.is_null() {
-            return None;
-        }
-        let font_key = |font: &FfiFontMetrics| {
-            let FfiFontMetrics {
-                font_size,
-                x_height,
-                cap_height,
-                zero_advance,
-                line_height,
-            } = *font;
-            [
-                font_size.to_bits(),
-                x_height.to_bits(),
-                cap_height.to_bits(),
-                zero_advance.to_bits(),
-                line_height.to_bits(),
-            ]
-        };
-        Some(Self {
-            viewport: [viewport_width.to_bits(), viewport_height.to_bits()],
-            font: font_key(&font_metrics),
-            root_font: font_key(&root_font_metrics),
-            container: [container_width_basis.to_bits(), container_height_basis.to_bits()],
-            zoom: zoom.to_bits(),
-            flags: [
-                font_metrics_depend_on_viewport_metrics,
-                root_font_metrics_depend_on_viewport_metrics,
-                has_container_width_basis,
-                has_container_height_basis,
-                container_width_basis_depends_on_viewport_metrics,
-                container_height_basis_depends_on_viewport_metrics,
-                subject_inline_axis_is_horizontal,
-            ],
-        })
-    }
-}
 
 #[derive(PartialEq, Eq, Hash)]
 struct ValueContextKey {
@@ -102,7 +33,8 @@ struct ParsingInputs {
 struct ContextKey {
     inputs: ParsingInputs,
     document_base_url: Box<[u16]>,
-    length_resolution: Option<LengthResolutionKey>,
+    /// The size of the viewport, as bits.
+    viewport_size: Option<[u64; 2]>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -195,7 +127,7 @@ impl ContextKey {
             // Parsed values do not use the document URL. Image values capture the base URL.
             document_url: _,
             document_base_url,
-            length_resolution_context,
+            viewport_size,
             random_function_index,
         } = *context;
         let mut value_contexts = Vec::with_capacity(borrowed_value_contexts.as_slice().len());
@@ -218,10 +150,6 @@ impl ContextKey {
             .flat_map(|namespaces| namespaces.prefixes.iter())
             .map(|namespace| namespace.units().into())
             .collect();
-        let length_resolution = match length_resolution_context {
-            Some(context) => Some(LengthResolutionKey::new(context)?),
-            None => None,
-        };
         Some(Self {
             inputs: ParsingInputs {
                 flags: [
@@ -236,7 +164,7 @@ impl ContextKey {
                 random_function_index: random_function_index.map(RandomFunctionIndex::get),
             },
             document_base_url: own_url(document_base_url.as_slice())?,
-            length_resolution,
+            viewport_size: viewport_size.map(|size| [size.width.to_bits(), size.height.to_bits()]),
         })
     }
 }
@@ -312,7 +240,7 @@ impl StyleSheetKey {
                 (Some(left), Some(right)) => {
                     left.inputs == right.inputs
                         && (!dependencies.base_url || left.document_base_url == right.document_base_url)
-                        && (!dependencies.length_resolution || left.length_resolution == right.length_resolution)
+                        && (!dependencies.length_resolution || left.viewport_size == right.viewport_size)
                 }
                 _ => false,
             }
@@ -438,12 +366,12 @@ pub(super) fn parse_with_cache(
     // contextual sheet do not create a linear scan. Independent sheets use the common key.
     let hasher = HASHER.get().unwrap();
     let base_url = key.context.as_ref().map(|context| &context.document_base_url);
-    let lengths = key.context.as_ref().map(|context| &context.length_resolution);
+    let viewport_size = key.context.as_ref().map(|context| &context.viewport_size);
     let hashes = [
         hash,
         hasher.hash_one((hash, 1_u8, base_url)),
-        hasher.hash_one((hash, 2_u8, lengths)),
-        hasher.hash_one((hash, 3_u8, base_url, lengths)),
+        hasher.hash_one((hash, 2_u8, viewport_size)),
+        hasher.hash_one((hash, 3_u8, base_url, viewport_size)),
     ];
     let shared = SharedCache::the();
     let cached = {

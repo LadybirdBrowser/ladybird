@@ -1,0 +1,8 @@
+600px: weights: 2 characters, range: 1 characters
+  loaded at this width: weights: 2 characters, range: 1 characters
+400px: weights: 1 characters, range: 3 characters
+  loaded at this width: weights: 1 characters, range: 3 characters
+800px: weights: 2 characters, range: 3 characters
+  loaded at this width: weights: 2 characters, range: 3 characters
+600px: weights: 2 characters, range: 1 characters
+  loaded at this width: weights: 2 characters, range: 1 characters

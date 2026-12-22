@@ -11,6 +11,14 @@ use crate::css::css_enums::keyword;
 use crate::css::parser::query_parser::ResolvedFeatureValue;
 use crate::css::parser::query_parser::media_feature_id;
 
+/// The size of the viewport of a document, in CSS pixels, which is empty where it has no navigable.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct FfiViewportSize {
+    pub width: f64,
+    pub height: f64,
+}
+
 /// What the media features of a window read from it and from its page, which C++ gathers.
 #[derive(Clone, Copy)]
 #[cfg_attr(test, derive(Default))]
@@ -19,6 +27,8 @@ pub struct MediaFeatureEnvironment {
     /// The window's innerWidth and innerHeight.
     pub inner_width: i32,
     pub inner_height: i32,
+    /// The viewport that the lengths of a media query resolve against.
+    pub viewport: FfiViewportSize,
     /// The width and height of the screen, in device pixels.
     pub screen_width: i32,
     pub screen_height: i32,

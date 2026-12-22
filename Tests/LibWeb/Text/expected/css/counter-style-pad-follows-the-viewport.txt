@@ -1,0 +1,18 @@
+400x200
+  vw: 4 digits
+  cqw: 4 digits
+  vh: 2 digits
+  em: 16 digits
+  vw in a shadow tree: 4 digits
+800x200
+  vw: 8 digits
+  cqw: 8 digits
+  vh: 2 digits
+  em: 16 digits
+  vw in a shadow tree: 8 digits
+800x500
+  vw: 8 digits
+  cqw: 8 digits
+  vh: 5 digits
+  em: 16 digits
+  vw in a shadow tree: 8 digits

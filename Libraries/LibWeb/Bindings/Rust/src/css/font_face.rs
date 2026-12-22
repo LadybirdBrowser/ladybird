@@ -25,10 +25,9 @@ use libjs_rust::api::{
 };
 use libweb_rust::NativeStyleSheet;
 use libweb_rust::fonts::{
-    FfiLengthResolutionContext, FontDisplay, FontFaceDescriptor, FontFaceGroup, FontFaceKey, FontFaceRuleDescriptors,
-    FontFaceRuleId, FontFaceValues, LoadableFontSource, PublishedFontFace, ScopeSheet,
-    initial_length_resolution_context, length_resolution_context_of_document, loadable_font_sources,
-    set_font_face_rule_descriptor,
+    FfiLengthResolutionContext, FfiViewportSize, FontDisplay, FontFaceDescriptor, FontFaceGroup, FontFaceKey,
+    FontFaceRuleDescriptors, FontFaceRuleId, FontFaceValues, LoadableFontSource, PublishedFontFace, ScopeSheet,
+    length_resolution_context_of_document, loadable_font_sources, set_font_face_rule_descriptor,
 };
 use libweb_rust::typed_om::parse_value_for_descriptor;
 
@@ -405,7 +404,7 @@ impl FontFace {
             });
         match document {
             Some(document) => length_resolution_context_of_document(on_main_thread(vm), document.cell()),
-            None => initial_length_resolution_context(),
+            None => FfiLengthResolutionContext::outside_an_element(FfiViewportSize::default()),
         }
     }
 

@@ -673,7 +673,6 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .style_sheet_resource_context_count = m_style_sheet_resource_contexts->entries.size(),
         .style_sheet_resource_contexts_version = m_style_sheet_resource_contexts->version,
         .media_features = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.features),
-        .media_length_resolution_context = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.length_resolution_context),
         .custom_functions = lent.custom_functions ? reinterpret_cast<StyleEngineFFI::FfiHostHandle>(StyleEngineFFI::style_engine_lent_custom_functions_entries(lent.custom_functions)) : StyleEngineFFI::FfiHostHandle {},
         .custom_function_count = lent.custom_functions ? StyleEngineFFI::style_engine_lent_custom_functions_count(lent.custom_functions) : 0,
         .has_starting_style_rules = has_starting_style_rules(),

@@ -16,7 +16,6 @@ use super::tree::StyleNodeID;
 use crate::css::custom_properties::{CustomPropertyRegistry, retain_custom_property_registry};
 use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::rule::CompiledFunction;
-use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::painting::ffi::FfiFlightBlocker;
 use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::{BegunRead, DocumentHost, FrameJob, RenderState, TaskBoundary, fly};
@@ -41,7 +40,6 @@ pub(crate) struct SealedStyleInputs {
     _resource_context_urls: Box<[u8]>,
     _resource_contexts: Box<[FfiStyleSheetResourceContextEntry]>,
     _media_features: Option<Box<MediaFeatureEnvironment>>,
-    _media_length_resolution_context: Option<Box<FfiLengthResolutionContext>>,
     _custom_functions: Box<[FfiCustomFunctionEntry]>,
     _retained_functions: Box<[Arc<CompiledFunction>]>,
     _custom_property_registry: Option<Arc<CustomPropertyRegistry>>,
@@ -126,20 +124,6 @@ impl SealedStyleInputs {
                 }
             })
             .collect();
-        // The output flag of the length context is the host's, and the engine keeps none.
-        // SAFETY: Guaranteed by the caller.
-        let media_length_resolution_context = unsafe {
-            lent.media_length_resolution_context
-                .as_pointer()
-                .cast::<FfiLengthResolutionContext>()
-                .as_ref()
-        }
-        .map(|&context| {
-            Box::new(FfiLengthResolutionContext {
-                resolved_viewport_relative_length: std::ptr::null_mut(),
-                ..context
-            })
-        });
         let custom_functions = Box::<[FfiCustomFunctionEntry]>::from(lent_functions);
         let retained_functions = lent_functions
             .iter()
@@ -164,11 +148,6 @@ impl SealedStyleInputs {
                 .map_or_else(FfiHostHandle::default, |features| {
                     FfiHostHandle::from_pointer(std::ptr::from_ref(features).cast())
                 }),
-            media_length_resolution_context: media_length_resolution_context
-                .as_deref()
-                .map_or_else(FfiHostHandle::default, |context| {
-                    FfiHostHandle::from_pointer(std::ptr::from_ref(context).cast())
-                }),
             custom_functions: FfiHostHandle::from_pointer(custom_functions.as_ptr().cast()),
             ..lent
         };
@@ -178,7 +157,6 @@ impl SealedStyleInputs {
             _resource_context_urls: resource_context_urls,
             _resource_contexts: resource_contexts,
             _media_features: media_features,
-            _media_length_resolution_context: media_length_resolution_context,
             _custom_functions: custom_functions,
             _retained_functions: retained_functions,
             _custom_property_registry: custom_property_registry,

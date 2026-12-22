@@ -70,10 +70,9 @@ pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
 /// The state and the steps of font faces and font computers that are not objects.
 pub mod fonts {
+    pub use crate::css::media_features::FfiViewportSize;
     pub use crate::css::style::font_computer::{AddFontFaces, FontComputerState};
-    pub use crate::css::style::font_face_descriptors::{
-        FontDisplay, FontFaceDescriptor, FontFaceKey, FontFaceValues, initial_length_resolution_context,
-    };
+    pub use crate::css::style::font_face_descriptors::{FontDisplay, FontFaceDescriptor, FontFaceKey, FontFaceValues};
     pub use crate::css::style::font_face_snapshot::{FontFaceGroup, FontFaceTable, PublishedFontFace};
     pub use crate::css::style::font_face_sources::{FontLoadKey, LoadableFontSource, loadable_font_sources};
     pub use crate::css::style::sheet_fonts::{

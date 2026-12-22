@@ -221,7 +221,7 @@ impl Definition {
     /// None when the rule does not define a counter style, though it is still a valid rule.
     fn from_descriptors(
         descriptors: &DescriptorBlockData,
-        length_context: Option<&FfiLengthResolutionContext>,
+        length_context: &FfiLengthResolutionContext,
     ) -> Option<Self> {
         let descriptor = |name: &str| {
             descriptors
@@ -230,7 +230,7 @@ impl Definition {
                 .find(|descriptor| equals_ascii_case_insensitive(descriptor.name.units(), name.as_bytes()))
                 .map(|descriptor| &*descriptor.value)
         };
-        let integer = |value: &RetainedStyleValueData| resolve_descriptor_integer(value.data(), length_context);
+        let integer = |value: &RetainedStyleValueData| resolve_descriptor_integer(value.data(), Some(length_context));
         let pair = |value: &StyleValueData| match list(value) {
             [integer_value, symbol] => Some((integer(integer_value)?, text(symbol.data())?)),
             _ => None,
@@ -270,7 +270,12 @@ impl Definition {
                     .iter()
                     .map(|tuple| pair(tuple.data()))
                     .collect::<Option<Vec<_>>>()
-                    .filter(|tuples| tuples.len() >= additive_symbols_needed)?,
+                    .filter(|tuples| tuples.len() >= additive_symbols_needed)
+                    // https://drafts.csswg.org/css-counter-styles-3/#counter-style-symbols
+                    // Each weight must be a non-negative integer, and the additive tuples must be specified in order of
+                    // strictly descending weight; otherwise, the declaration is invalid and must be ignored.
+                    // NB: The parser checked the weights against the viewport of its time, which may have moved.
+                    .filter(|tuples| tuples.is_sorted_by(|(weight, _), (next, _)| weight > next))?,
             )),
             // The initial value of system is symbolic.
             system => {
@@ -304,10 +309,13 @@ impl Definition {
             list(value)
                 .iter()
                 .map(|entry| match list(entry.data()) {
-                    [start, end] => Some(RangeEntry {
-                        start: bound(start, i32::MIN)?,
-                        end: bound(end, i32::MAX)?,
-                    }),
+                    [start, end] => {
+                        let (start, end) = (bound(start, i32::MIN)?, bound(end, i32::MAX)?);
+                        // If the lower bound of any range is higher than the upper bound, the entire descriptor is
+                        // invalid and must be ignored.
+                        // NB: The viewport may have moved since the parser checked this too.
+                        (start <= end).then_some(RangeEntry { start, end })
+                    }
                     _ => None,
                 })
                 .collect::<Option<_>>()
@@ -558,7 +566,7 @@ pub(crate) fn resolve_counter_styles(
     registers_predefined_styles: bool,
     outer_scopes: &[&RegisteredCounterStyles],
     previous: Option<&Arc<RegisteredCounterStyles>>,
-    length_context: Option<&FfiLengthResolutionContext>,
+    length_context: &FfiLengthResolutionContext,
 ) -> Option<Arc<RegisteredCounterStyles>> {
     let CounterStyleRules(rules) = rules;
     // NB: Asking the style engine waits on it, and the predefined counter styles alone are over a hundred rules in one

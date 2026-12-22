@@ -224,6 +224,7 @@ use crate::css::color_resolution::{
     resolve_relative_form, resolve_with_reference_value, to_color,
 };
 use crate::css::css_enums::keyword;
+use crate::css::media_features::FfiViewportSize;
 use crate::css::serialize::color_function_has_missing_component;
 use crate::css::style_compute::{FfiLengthResolutionContext, absolutize_length, keyword_is_color};
 use crate::css::style_value::{
@@ -2623,6 +2624,32 @@ pub unsafe extern "C" fn rust_style_value_absolutize(
         // A value whose facts are missing, like a tree-counting function without an element,
         // computes to itself.
         Some(Absolutized::Unchanged) | None => core::ptr::null(),
+    }
+}
+
+/// What the initial value of a registered custom property computes to in a document with this viewport and base URL,
+/// and whether that depends on the viewport. Returns one strong reference to it.
+/// https://drafts.css-houdini.org/css-properties-values-api/#calculation-of-computed-values
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_compute_registered_custom_property_initial_value(
+    initial_value: &StyleValueData,
+    viewport_width: f64,
+    viewport_height: f64,
+    document_base_url: ak::Span<'_, u8>,
+    depends_on_viewport_metrics: &mut bool,
+) -> *const StyleValueData {
+    // NB: Our regular computed-value computation already behaves how the calculation of computed values wants.
+    let length = FfiLengthResolutionContext {
+        resolved_viewport_relative_length: std::ptr::from_mut(depends_on_viewport_metrics),
+        ..FfiLengthResolutionContext::outside_an_element(FfiViewportSize {
+            width: viewport_width,
+            height: viewport_height,
+        })
+    };
+    match absolutize_with_element_facts(initial_value, &length, None, document_base_url.as_slice(), None) {
+        Some(Absolutized::Changed(computed)) => computed.into_raw().cast(),
+        // SAFETY: The value is live, and the caller takes the reference.
+        Some(Absolutized::Unchanged) | None => unsafe { crate::css::style_value::retain_style_value(initial_value) },
     }
 }
 

@@ -2867,6 +2867,8 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
         CSS::StyleEngineFFI::style_engine_record_custom_property_registration_change(style_engine.host());
     }
 
+    CSS::StyleEngineFFI::rust_invalidate_counter_styles_that_read_the_viewport(this);
+
     // The viewport is one of the document's published inputs, and the style engine drives a record
     // that read it again once it moves, so the readers are rows the engine settles. They are still
     // named here: what moved is in none of their winners.

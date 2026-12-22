@@ -664,16 +664,18 @@ fn cached_sheets_share_across_urls_without_capturing_image_resource_contexts() {
 }
 
 #[test]
-fn cached_calculated_descriptors_keep_their_length_resolution_context() {
+fn cached_calculated_descriptors_keep_their_viewport() {
     let source =
-        utf16("@counter-style contextual { system: numeric; symbols: 'a' 'b'; pad: calc(sign(1em - 1px) + 1) '0'; }");
+        utf16("@counter-style contextual { system: numeric; symbols: 'a' 'b'; pad: calc(sign(1vw - 1px) + 1) '0'; }");
     let mut context = super::tests::parse_context();
-    let lengths = crate::css::style_compute::FfiLengthResolutionContext::default();
-    context.length_resolution_context = Some(&lengths);
+    let viewport = crate::css::media_features::FfiViewportSize::default();
+    context.viewport_size = Some(&viewport);
     let first = parse(&source, &context);
-    let mut larger_lengths = lengths;
-    larger_lengths.font_metrics.font_size = 16.0;
-    context.length_resolution_context = Some(&larger_lengths);
+    let larger_viewport = crate::css::media_features::FfiViewportSize {
+        width: 800.0,
+        ..viewport
+    };
+    context.viewport_size = Some(&larger_viewport);
     let second = parse(&source, &context);
     assert!(!Arc::ptr_eq(&first, &second));
     let repeated = parse(&source, &context);
@@ -697,23 +699,18 @@ fn cache_keys_include_parsing_context_and_replay_side_effects() {
     assert!(Arc::ptr_eq(&first, &with_base_url));
     context.document_base_url = ak::Span::default();
 
-    let lengths = crate::css::style_compute::FfiLengthResolutionContext::default();
-    context.length_resolution_context = Some(&lengths);
-    let with_lengths = parse(&source, &context);
-    let mut resized_lengths = lengths;
-    resized_lengths.viewport_width = 800.0;
-    context.length_resolution_context = Some(&resized_lengths);
+    let viewport = crate::css::media_features::FfiViewportSize::default();
+    context.viewport_size = Some(&viewport);
+    let with_viewport = parse(&source, &context);
+    let resized_viewport = crate::css::media_features::FfiViewportSize {
+        width: 800.0,
+        ..viewport
+    };
+    context.viewport_size = Some(&resized_viewport);
     let resized = parse(&source, &context);
-    assert!(Arc::ptr_eq(&first, &with_lengths));
-    assert!(Arc::ptr_eq(&with_lengths, &resized));
-    let mut resolved_viewport_length = false;
-    let mut tracking_lengths = resized_lengths;
-    tracking_lengths.resolved_viewport_relative_length = &raw mut resolved_viewport_length;
-    context.length_resolution_context = Some(&tracking_lengths);
-    let tracked = parse(&source, &context);
-    let tracked_again = parse(&source, &context);
-    assert!(!Arc::ptr_eq(&tracked, &tracked_again));
-    context.length_resolution_context = None;
+    assert!(Arc::ptr_eq(&first, &with_viewport));
+    assert!(Arc::ptr_eq(&with_viewport, &resized));
+    context.viewport_size = None;
 
     let random_index = crate::css::parser::value_parser::RandomFunctionIndex::new(7);
     context.random_function_index = Some(&random_index);
@@ -1117,7 +1114,7 @@ fn media_mutation_preserves_live_owners_and_shared_snapshots() {
         let shared = Box::from_raw(rust_media_list_share(&media));
         assert!(rust_media_list_evaluate(
             &media,
-            crate::css::parser::query_parser::FfiMediaEnvironment::new(None, None)
+            crate::css::parser::query_parser::FfiMediaEnvironment::new(None)
         ));
         assert!(retained.matches());
         assert!(!shared.matches());

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 400px; height: 200px; border: none"></iframe>
+<script>
+    test(() => {
+        const frameWindow = frame.contentWindow;
+        const frameDocument = frameWindow.document;
+        const css = (name, unit) => `
+            @counter-style ${name} { system: extends decimal; pad: calc(1${unit} / 1px) "0"; }
+            .${name} { display: inline-block; }
+            .${name}::before { content: counter(list-item, ${name}); }`;
+        frameDocument.head.innerHTML = `<style>
+            * { font: 10px monospace; }
+            ${css("vw", "vw")} ${css("cqw", "cqw")} ${css("vh", "vh")} ${css("em", "em")}</style>`;
+        frameDocument.body.innerHTML = `
+            <span class="vw"></span><span class="cqw"></span><span class="vh"></span><span class="em"></span>
+            <div id="host"></div>`;
+        const shadow = frameDocument.getElementById("host").attachShadow({ mode: "open" });
+        shadow.innerHTML = `<style>* { font: 10px monospace; } ${css("shadow", "vw")}</style><span class="shadow"></span>`;
+
+        const digit = frameDocument.createElement("span");
+        digit.textContent = "0";
+        frameDocument.body.append(digit);
+        const digitsOf = element => Math.round(element.getBoundingClientRect().width / digit.getBoundingClientRect().width);
+
+        const print = () => {
+            println(`${frameWindow.innerWidth}x${frameWindow.innerHeight}`);
+            for (const name of ["vw", "cqw", "vh", "em"])
+                println(`  ${name}: ${digitsOf(frameDocument.querySelector(`.${name}`))} digits`);
+            println(`  vw in a shadow tree: ${digitsOf(shadow.querySelector(".shadow"))} digits`);
+        };
+
+        print();
+        frame.style.width = "800px";
+        print();
+        frame.style.height = "500px";
+        print();
+    });
+</script>

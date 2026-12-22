@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 400px; height: 200px; border: none"></iframe>
+<script>
+    test(() => {
+        const frameDocument = frame.contentDocument;
+        const base = "<style>* { font: 10px monospace; } span { display: inline-block; }";
+        const attach = (parent, css, name) => {
+            const host = frameDocument.createElement("div");
+            parent.append(host);
+            const shadow = host.attachShadow({ mode: "open" });
+            shadow.innerHTML = `${base} ${css} span::before { content: counter(list-item, ${name}); }</style><span></span>`;
+            return shadow;
+        };
+        const pads = (name, extra) =>
+            `@counter-style ${name} { system: extends decimal; pad: calc(1vw / 1px + ${extra}) "0"; }`;
+
+        frameDocument.head.innerHTML = `${base}</style>`;
+        const digit = frameDocument.createElement("span");
+        digit.textContent = "0";
+        frameDocument.body.append(digit);
+
+        const shadows = {};
+        for (let index = 0; index < 4; ++index)
+            shadows[`sibling ${index}`] = attach(frameDocument.body, pads("own", index), "own");
+        const outer = shadows["sibling 1"];
+        shadows["nested, uses the outer style"] = attach(outer, "", "own");
+        const extending = attach(outer, `@counter-style extending { system: extends own; suffix: "."; }`, "extending");
+        shadows["nested, extends the outer style"] = extending;
+        shadows["nested twice, uses the extending style"] = attach(extending, "", "extending");
+        shadows["fixed"] = attach(frameDocument.body, `@counter-style own { system: extends decimal; pad: 3 "0"; }`, "own");
+
+        for (const width of [400, 800, 600]) {
+            frame.style.width = `${width}px`;
+            println(`${width}px`);
+            for (const [name, shadow] of Object.entries(shadows)) {
+                const width = shadow.querySelector("span").getBoundingClientRect().width;
+                println(`  ${name}: ${Math.round(width / digit.getBoundingClientRect().width)} digits`);
+            }
+        }
+    });
+</script>

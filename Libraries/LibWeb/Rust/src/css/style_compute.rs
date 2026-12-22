@@ -23,6 +23,8 @@ use crate::css::style_value::{
     ImagePayload, OpenTypeTaggedPayload, RandomValueSharingPayload, ShorthandPayload, UrlPayload,
 };
 use crate::css::style_value_arc::StyleValueArc;
+use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
 use ak::math;
 use smallvec::SmallVec;
 use std::ffi::c_void;
@@ -35,6 +37,7 @@ use crate::css::computed_longhand_table::{
 };
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::display::FfiDisplay;
+use crate::css::media_features::FfiViewportSize;
 use crate::css::property_metadata::longhands_for_shorthand;
 use crate::css::property_metadata::property_id;
 use crate::css::property_metadata::property_is_inherited;
@@ -84,6 +87,15 @@ impl FfiFontMetrics {
             ],
             font.line_height_used().to_double(),
         )
+    }
+
+    /// The metrics corresponding to the initial values of the font and line-height properties.
+    pub(crate) fn initial() -> Self {
+        // NB: The unit tests run without the fonts of a system.
+        if cfg!(test) {
+            return Self::new(16.0, [8.0, 12.0, 8.0], 18.0);
+        }
+        crate::platform::font_plugin::FontPlugin::the().initial_font_metrics()
     }
 }
 
@@ -155,6 +167,27 @@ impl FfiLengthResolutionContext {
             subject_inline_axis_is_horizontal,
             ..Default::default()
         }
+    }
+
+    /// The context for a value of no element, in a document with this viewport.
+    /// https://drafts.csswg.org/css-values-4/#font-relative-lengths
+    pub fn outside_an_element(viewport: FfiViewportSize) -> Self {
+        // When used outside the context of an element (such as in media queries), the font-relative lengths units refer
+        // to the metrics corresponding to the initial values of the font and line-height properties.
+        let initial = (FfiFontMetrics::initial(), false);
+        Self::new((viewport.width, viewport.height), initial, initial, true).with_viewport_as_container()
+    }
+
+    /// The context for a value of `document` that is not of an element.
+    pub(crate) fn of_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> Self {
+        let viewport = crate::layout::paint_timing::viewport_size_of_document(main_thread, document).map_or_else(
+            FfiViewportSize::default,
+            |(width, height)| FfiViewportSize {
+                width: width.to_double(),
+                height: height.to_double(),
+            },
+        );
+        Self::outside_an_element(viewport)
     }
 
     /// The context for a value of no element, which has no query container.
@@ -2519,7 +2552,6 @@ pub struct FfiEffectiveColorSchemeInput {
 #[repr(C)]
 pub struct FfiDocumentLonghandInput {
     pub color_scheme_input: FfiEffectiveColorSchemeInput,
-    pub length_resolution_context: FfiLengthResolutionContext,
     pub device_pixels_per_css_pixel: f64,
     pub initial_font_size_raw: i32,
     pub default_font_size_raw: i32,
@@ -6353,6 +6385,7 @@ pub(crate) fn display_of(value: &RetainedStyleValueData) -> FfiDisplay {
 unsafe fn create_document_style_record(
     defaults: &crate::css::computed_values::DefaultGroups,
     input: &FfiDocumentLonghandInput,
+    length: &FfiLengthResolutionContext,
 ) -> crate::css::style::pipeline::Record {
     let store = CascadedPropertyStore::new();
     let environment = FfiStyleComputationEnvironment {
@@ -6420,8 +6453,7 @@ unsafe fn create_document_style_record(
             LONGHAND_DRIVE_PHASE_COLOR_SCHEME,
             LONGHAND_DRIVE_PHASE_REMAINING,
         ] {
-            let length_resolution_context =
-                (phase != LONGHAND_DRIVE_PHASE_COLOR_SCHEME).then_some(&input.length_resolution_context);
+            let length_resolution_context = (phase != LONGHAND_DRIVE_PHASE_COLOR_SCHEME).then_some(length);
             unsafe {
                 drive_property_computation(
                     &mut writer,
@@ -6481,10 +6513,14 @@ pub unsafe extern "C" fn rust_intern_document_style(
 ) -> u64 {
     crate::css::style::engine_calls::with_engine(read, host, |engine| {
         // SAFETY: Guaranteed by the caller.
-        let record = unsafe { create_document_style_record(engine.default_groups(), input) };
+        let length = FfiLengthResolutionContext::outside_an_element(FfiViewportSize {
+            width: input.viewport_width,
+            height: input.viewport_height,
+        });
+        let record = unsafe { create_document_style_record(engine.default_groups(), input, &length) };
         let node = crate::css::style::tree::StyleNodeID::from_raw(document_node)
             .expect("a document whose layout is updated has a style node");
-        crate::css::style::bridge::intern_document_style(engine, &record, node, &input.length_resolution_context)
+        crate::css::style::bridge::intern_document_style(engine, &record, node, &length)
     })
 }
 

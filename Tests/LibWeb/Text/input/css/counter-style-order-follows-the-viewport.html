@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 600px; height: 200px; border: none"></iframe>
+<iframe id="fresh" style="height: 200px; border: none"></iframe>
+<script>
+    test(() => {
+        const load = frame => {
+            const frameDocument = frame.contentDocument;
+            // The parser checks the order of the weights and the bounds too, so the frame gets its width first.
+            frame.getBoundingClientRect();
+            frameDocument.head.innerHTML = `<style>
+                * { font: 10px monospace; }
+                @counter-style weights { system: additive; additive-symbols: calc(100vw / 100px) "aaaa", 5 "bb", 1 "c"; }
+                @counter-style range { system: cyclic; symbols: "rrr"; range: calc(100vw / 100px) 7; }
+                body { counter-reset: number 5; }
+                span { display: inline-block; }
+                .weights::before { content: counter(number, weights); }
+                .range::before { content: counter(number, range); }</style>`;
+            frameDocument.body.innerHTML = `<span class="weights"></span> <span class="range"></span> <span class="digit">0</span>`;
+        };
+        const describe = frame => {
+            const widthOf = name => frame.contentDocument.querySelector(`.${name}`).getBoundingClientRect().width;
+            const lengthOf = name => Math.round(widthOf(name) / widthOf("digit"));
+            return `weights: ${lengthOf("weights")} characters, range: ${lengthOf("range")} characters`;
+        };
+
+        load(frame);
+        for (const width of [600, 400, 800, 600]) {
+            frame.style.width = fresh.style.width = `${width}px`;
+            load(fresh);
+            println(`${width}px: ${describe(frame)}`);
+            println(`  loaded at this width: ${describe(fresh)}`);
+        }
+    });
+</script>

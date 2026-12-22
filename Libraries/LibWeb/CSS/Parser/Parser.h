@@ -106,7 +106,7 @@ public:
     RefPtr<StyleValue const> parse_as_css_value(Utf16View, PropertyID);
     RefPtr<StyleValue const> parse_as_descriptor_value(Utf16View, AtRuleID, DescriptorID);
 
-    [[nodiscard]] NonnullRefPtr<StyleValue const> parse_as_sizes_attribute(Utf16View, HTML::HTMLImageElement const* img = nullptr);
+    [[nodiscard]] double source_size_in_pixels(Utf16View sizes, HTML::HTMLImageElement const* img);
 
     NonnullRefPtr<StyleValue const> parse_with_a_syntax(Utf16View input, RustSyntaxHandle const& syntax);
 
@@ -134,7 +134,7 @@ private:
         ParseContextStorage(Parser&, ParseContextMode, Optional<PropertyID>);
 
         Vector<ValueParserFFI::FfiValueParsingContext, 2> value_contexts;
-        Optional<ComputedValuesFFI::FfiLengthResolutionContext> length_resolution_context;
+        Optional<ValueParserFFI::FfiViewportSize> viewport_size;
         String document_url;
         String document_base_url;
         ValueParserFFI::ParseContext context {};
