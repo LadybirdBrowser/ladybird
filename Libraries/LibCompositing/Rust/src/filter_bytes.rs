@@ -56,14 +56,24 @@ impl From<FfiFilterFunction> for Filter {
 /// deeper, so a list with more functions than a graph may nest deep has no graph either.
 pub fn filter_functions_graph(functions: impl IntoIterator<Item = Filter>) -> Option<Filter> {
     let mut graph = None;
-    for (index, outer) in functions.into_iter().enumerate() {
+    for (index, mut outer) in functions.into_iter().enumerate() {
         if index == MAXIMUM_FILTER_DEPTH {
             return None;
         }
-        graph = Some(match graph {
-            Some(inner) => Filter::compose(outer, inner),
-            None => outer,
-        });
+        if let Some(inner) = graph {
+            match &mut outer {
+                Filter::Blur { input, .. }
+                | Filter::DropShadow { input, .. }
+                | Filter::ColorFilter { input, .. }
+                | Filter::HueRotate { input, .. }
+                    if input.is_none() =>
+                {
+                    *input = Some(Box::new(inner));
+                }
+                _ => outer = Filter::compose(outer, inner),
+            }
+        }
+        graph = Some(outer);
     }
     graph
 }
@@ -94,10 +104,21 @@ mod tests {
         assert_eq!(filter_functions_graph([]), None);
         assert_eq!(
             filter_functions_graph([drop_shadow, invert].map(Filter::from)),
-            Some(Filter::compose(
-                Filter::color(ColorFilterType::Invert, 1.0, None),
-                Filter::drop_shadow(1.0, 2.0, 3.0, Color(0x7f00ff00), None)
+            Some(Filter::color(
+                ColorFilterType::Invert,
+                1.0,
+                Some(Filter::drop_shadow(1.0, 2.0, 3.0, Color(0x7f00ff00), None))
             ))
+        );
+    }
+
+    #[test]
+    fn a_filter_with_its_own_input_keeps_it() {
+        let inner = Filter::hue_rotate(45.0, None);
+        let outer = Filter::gaussian_blur(2.0, 2.0, Some(Filter::hue_rotate(90.0, None)));
+        assert_eq!(
+            filter_functions_graph([inner.clone(), outer.clone()]),
+            Some(Filter::compose(outer, inner))
         );
     }
 

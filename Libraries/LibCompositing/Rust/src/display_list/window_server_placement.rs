@@ -513,15 +513,24 @@ impl WindowServerBackdropFilters {
     /// equivalent of: one with another function than blur() or a color function, or with a blur() after a color
     /// function that follows a blur().
     fn add_functions_of(&mut self, filter: &Filter, scale: f32) -> bool {
-        match filter {
+        let input = match filter {
             Filter::Compose { outer, inner } => {
-                self.add_functions_of(inner, scale) && self.add_functions_of(outer, scale)
+                return self.add_functions_of(inner, scale) && self.add_functions_of(outer, scale);
             }
+            Filter::Blur { input, .. } | Filter::ColorFilter { input, .. } | Filter::HueRotate { input, .. } => input,
+            _ => return false,
+        };
+        if let Some(input) = input
+            && !self.add_functions_of(input, scale)
+        {
+            return false;
+        }
+        match filter {
             Filter::Blur {
                 radius_x,
                 radius_y,
                 mirrors_at_backdrop_edge: true,
-                input: None,
+                ..
             } if radius_x == radius_y && self.color_matrix_after_blur.is_none() => {
                 // Two blurs in a row blur as one whose variance is the sum of theirs.
                 let standard_deviation = radius_x * scale;
@@ -531,18 +540,11 @@ impl WindowServerBackdropFilters {
                 });
                 true
             }
-            Filter::ColorFilter {
-                kind,
-                amount,
-                input: None,
-            } => {
+            Filter::ColorFilter { kind, amount, .. } => {
                 self.add_color_matrix(color_filter_matrix(*kind, *amount));
                 true
             }
-            Filter::HueRotate {
-                angle_degrees,
-                input: None,
-            } => {
+            Filter::HueRotate { angle_degrees, .. } => {
                 self.add_color_matrix(hue_rotate_matrix(*angle_degrees));
                 true
             }
