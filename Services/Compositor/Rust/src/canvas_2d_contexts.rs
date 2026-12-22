@@ -5,14 +5,23 @@
  */
 
 use crate::host::WebContentClientId;
-use crate::raster_host::RasterHost;
-use libcompositing_rust::display_list::canvas_2d_replay::Canvas2DState;
+use crate::raster_host::{Canvas2DPainter, RasterHost};
+use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::presentable_surface::PresentableSurfacePool;
+use crate::webgl::host::WebGLHost;
+use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_size;
+use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
 use libcompositing_rust::display_list::commands::CanvasId;
+use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
 use libcompositing_rust::display_list::validate::validate_canvas_2d_tape;
-use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
-use libgfx_rust::IntSize;
+use libcompositing_rust::ipc_types::{
+    Compositing_Canvas2DCommandStreamSegment, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace,
+};
+use libgfx_rust::{Color, IntPoint, IntSize};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
 const RESERVED_CANVAS_ID_COUNT: u64 = 1 << 20;
 
@@ -28,12 +37,172 @@ struct ClientContexts {
 }
 
 struct Context {
-    size: IntSize,
+    draw_surface: Rc<PaintingSurface>,
+    color_space: Web_Bindings_PredefinedColorSpace,
+    painter: Canvas2DPainter,
+    presented_surfaces: PresentableSurfacePool,
     state: Canvas2DState,
     drew_since_presenting: bool,
     drawing_count: u64,
     /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
     is_double_buffered: bool,
+}
+
+impl Context {
+    fn new(client: WebContentClientId, raster: &RasterHost, creation: &ContextCreation) -> Option<Self> {
+        if !is_valid_canvas_2d_size(creation.size) {
+            return None;
+        }
+        // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently
+        // "When a CanvasSettings object's will read frequently is true, the user agent may optimize the canvas for
+        //  readback operations."
+        // NB: The canvas then draws in memory, where a readback copies its pixels instead of waiting for the GPU.
+        let draw_surface = raster.create_canvas_2d_surface(
+            creation.size,
+            creation.alpha,
+            creation.will_read_frequently,
+            creation.color_space,
+        )?;
+        // https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-settings:concept-canvas-alpha
+        // "Thus, the bitmap of such a context starts off as opaque black instead of transparent black"
+        // AD-HOC: Skia hands out a fully transparent surface by default; only clear when alpha is disabled.
+        if !creation.alpha {
+            raster.clear(&draw_surface, Color::from_rgb(0, 0, 0));
+        }
+        Some(Self {
+            painter: raster.begin_canvas_2d_painting(client, &draw_surface),
+            draw_surface,
+            color_space: creation.color_space,
+            presented_surfaces: PresentableSurfacePool::default(),
+            state: Canvas2DState::default(),
+            drew_since_presenting: false,
+            drawing_count: 0,
+            // NB: A canvas that draws in memory still presents onto the GPU, if there is one. A present then uploads it
+            //     once, instead of every composited frame uploading a fresh snapshot of it.
+            is_double_buffered: creation.will_read_frequently,
+        })
+    }
+
+    /// Answers whether the tape read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
+    fn play_tape(&mut self, client: WebContentClientId, raster: &RasterHost, tape: &[u8]) -> bool {
+        let Self {
+            draw_surface,
+            color_space,
+            painter,
+            state,
+            ..
+        } = self;
+        let draws_on_gpu = !draw_surface.gpu_backend_context().is_null();
+        let read_webgl_canvas_on_gpu = Cell::new(false);
+        let held_video_frame = |sink_handle, generation| -> Option<OpaqueVideoFrame> {
+            let (frame, _) = raster.held_video_frame(client, sink_handle, generation)?;
+            Some(frame)
+        };
+        let canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
+            // A 2D source resolves to the surface its context draws into: the shared command stream replays in
+            // recording order, so at this point the surface holds exactly the commands recorded before the draw.
+            if let Some(surface) = raster.canvas_surfaces().drawn_into(client, canvas_id) {
+                return Some(surface);
+            }
+            let surface = raster.canvas_surfaces().shown(client, canvas_id)?;
+            // WebGL draws into its surfaces outside Skia, which then can't order a later frame after a draw that reads
+            // one.
+            read_webgl_canvas_on_gpu.set(draws_on_gpu);
+            Some(surface)
+        };
+        let write_pixels = |write: Canvas2DPixelWrite<'_>| match write {
+            Canvas2DPixelWrite::Clear(color) => clear(raster, draw_surface, color, *color_space),
+            Canvas2DPixelWrite::PutImageFrame(id, position) => {
+                raster.write_image_frame(client, draw_surface, id, position);
+            }
+            Canvas2DPixelWrite::PutPixels {
+                pixels,
+                position,
+                size,
+                color_space,
+            } => raster.write_pixels(
+                draw_surface,
+                pixels,
+                position,
+                size,
+                Gfx_AlphaType::Unpremultiplied,
+                color_space.into(),
+            ),
+        };
+        let drew = state.play_tape(
+            tape,
+            painter.raster_painter(),
+            held_video_frame,
+            canvas_surface,
+            write_pixels,
+        );
+        self.drawing_count += u64::from(drew);
+        self.drew_since_presenting = true;
+        raster.canvas_2d_took_up_video_frame_on_gpu(client) || read_webgl_canvas_on_gpu.get()
+    }
+
+    /// Makes what the context drew the content that the canvas shows, and answers whether it could.
+    fn try_present(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) -> bool {
+        // The surface that a canvas shows without double buffering already holds the new content.
+        if !self.is_double_buffered {
+            raster.canvas_surfaces().show(client, canvas_id, &self.draw_surface);
+            return true;
+        }
+        // Without a surface to copy it into, the canvas goes on showing what it showed before, and presents again with
+        // its next commands.
+        let Some(surface) = raster.copy_into_surface_of_pool(&mut self.presented_surfaces, &self.draw_surface) else {
+            return false;
+        };
+        raster.canvas_surfaces().show(client, canvas_id, &surface);
+        true
+    }
+
+    fn try_double_buffer_again(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) {
+        if let Some(surface) = raster.copy_into_surface_of_pool(&mut self.presented_surfaces, &self.draw_surface) {
+            raster.canvas_surfaces().move_content(client, canvas_id, &surface);
+            self.is_double_buffered = true;
+        }
+    }
+}
+
+fn clear(
+    raster: &RasterHost,
+    surface: &Rc<PaintingSurface>,
+    color: Color,
+    color_space: Web_Bindings_PredefinedColorSpace,
+) {
+    const MAX_STRIP_HEIGHT: i32 = 64;
+
+    let IntSize { width, height } = surface.size();
+    let strip = IntSize {
+        width,
+        height: height.min(MAX_STRIP_HEIGHT),
+    };
+    let alpha = color.alpha();
+    let premultiply = |channel: u8| ((u32::from(channel) * u32::from(alpha) + 127) / 255) as u8;
+    let pixel = Color::from_rgba(
+        premultiply(color.red()),
+        premultiply(color.green()),
+        premultiply(color.blue()),
+        alpha,
+    );
+    let pixel_count = strip.width as usize * strip.height as usize;
+    let mut pixels = Vec::new();
+    if pixels.try_reserve_exact(pixel_count).is_err() {
+        return;
+    }
+    pixels.resize(pixel_count, pixel.0);
+    for y in (0..height).step_by(strip.height as usize) {
+        let position = IntPoint { x: 0, y };
+        raster.write_pixels(
+            surface,
+            &pixels,
+            position,
+            strip,
+            Gfx_AlphaType::Premultiplied,
+            color_space,
+        );
+    }
 }
 
 pub struct ContextCreation {
@@ -50,7 +219,7 @@ impl Canvas2DContexts {
         if !contexts.reserved_ids.is_empty() {
             return Err("WebContent reserved canvas IDs before using up its range");
         }
-        let first_id = raster.reserve_canvas_ids(RESERVED_CANVAS_ID_COUNT);
+        let first_id = raster.canvas_surfaces().reserve_ids(RESERVED_CANVAS_ID_COUNT);
         contexts.reserved_ids = first_id..first_id + RESERVED_CANVAS_ID_COUNT;
         Ok(contexts.reserved_ids.clone())
     }
@@ -68,31 +237,17 @@ impl Canvas2DContexts {
         }
         contexts.reserved_ids.start += 1;
         // NB: A context that cannot be created is not a protocol violation: commands recorded for it are dropped.
-        if raster.create_canvas_2d_context(
-            client.0,
-            creation.canvas_id,
-            creation.size,
-            creation.alpha,
-            creation.will_read_frequently,
-            creation.color_space,
-        ) {
-            contexts.contexts.insert(
-                creation.canvas_id,
-                Context {
-                    size: creation.size,
-                    state: Canvas2DState::default(),
-                    drew_since_presenting: false,
-                    drawing_count: 0,
-                    // A canvas that draws in memory presents onto the GPU.
-                    is_double_buffered: creation.will_read_frequently,
-                },
-            );
+        let Some(mut context) = Context::new(client, raster, &creation) else {
+            return Ok(());
+        };
+        if !context.try_present(client, raster, creation.canvas_id) {
+            return Ok(());
         }
+        raster
+            .canvas_surfaces()
+            .set_drawn_into(client, creation.canvas_id, context.draw_surface.clone());
+        contexts.contexts.insert(creation.canvas_id, context);
         Ok(())
-    }
-
-    pub(crate) fn size(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<IntSize> {
-        Some(self.clients.get(&client)?.contexts.get(&canvas_id)?.size)
     }
 
     /// The canvas shows the same pixels for as long as this answers the same.
@@ -105,7 +260,7 @@ impl Canvas2DContexts {
             return;
         };
         if contexts.contexts.remove(&canvas_id).is_some() {
-            raster.destroy_canvas_2d_context(client.0, canvas_id);
+            raster.canvas_surfaces().remove(client, canvas_id);
         }
     }
 
@@ -123,10 +278,18 @@ impl Canvas2DContexts {
         if !context.is_double_buffered || (context.drew_since_presenting && some_context_draws_it()) {
             return;
         }
-        context.is_double_buffered = !raster.try_stop_double_buffering_canvas_2d_context(client.0, canvas_id);
+        // NB: A canvas that draws in memory presents onto the GPU, where frames draw it without uploading it again.
+        if context.draw_surface.gpu_backend_context() != raster.gpu_backend_context() {
+            return;
+        }
+        context.is_double_buffered = false;
+        context.presented_surfaces = PresentableSurfacePool::default();
+        raster
+            .canvas_surfaces()
+            .move_content(client, canvas_id, &context.draw_surface);
         // The drawing it has not presented shows now.
-        if !context.is_double_buffered && context.drew_since_presenting {
-            raster.try_present_canvas_2d_context(client.0, canvas_id);
+        if context.drew_since_presenting {
+            context.try_present(client, raster, canvas_id);
         }
     }
 
@@ -140,7 +303,7 @@ impl Canvas2DContexts {
             return;
         };
         if !context.is_double_buffered && !context.drew_since_presenting {
-            context.is_double_buffered = raster.try_resume_double_buffering_canvas_2d_context(client.0, canvas_id);
+            context.try_double_buffer_again(client, raster, canvas_id);
         }
     }
 
@@ -185,39 +348,29 @@ impl Canvas2DContexts {
                 && some_context_draws(canvas_id)
                 && let Some(context) = contexts.contexts.get_mut(&canvas_id)
             {
-                context.is_double_buffered = raster.try_resume_double_buffering_canvas_2d_context(client.0, canvas_id);
+                context.try_double_buffer_again(client, raster, canvas_id);
             }
         }
 
         let mut canvases_that_presented = Vec::new();
-        let mut contexts_that_read_gpu_pixels_that_change_outside_skia = Vec::new();
+        let mut canvases_that_read_gpu_pixels_that_change_outside_skia = Vec::new();
         for segment in segments {
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
-            let Some(Context {
-                state,
-                drew_since_presenting,
-                drawing_count,
-                ..
-            }) = contexts.contexts.get_mut(&segment.canvas_id)
-            else {
+            let Some(context) = contexts.contexts.get_mut(&segment.canvas_id) else {
                 continue;
             };
-            if !segment.tape.is_empty() {
-                let mut painting = raster.begin_canvas_2d_painting(client, segment.canvas_id);
-                *drawing_count += u64::from(painting.play_tape(&segment.tape, state));
-                if painting.end_reporting_whether_it_read_gpu_pixels_that_change_outside_skia()
-                    && !contexts_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
-                {
-                    contexts_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
-                }
-                *drew_since_presenting = true;
+            if !segment.tape.is_empty()
+                && context.play_tape(client, raster, &segment.tape)
+                && !canvases_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
+            {
+                canvases_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
             }
             if segment.present
-                && *drew_since_presenting
-                && raster.try_present_canvas_2d_context(client.0, segment.canvas_id)
+                && context.drew_since_presenting
+                && context.try_present(client, raster, segment.canvas_id)
             {
-                *drew_since_presenting = false;
+                context.drew_since_presenting = false;
                 canvases_that_presented.push(segment.canvas_id);
             }
         }
@@ -225,8 +378,8 @@ impl Canvas2DContexts {
         canvases_that_presented.dedup();
         // Video frames stay held only until WebContent releases them, and WebGL draws its next frame outside Skia, both
         // after this stream, so the GPU has to have finished reading them by then.
-        if !contexts_that_read_gpu_pixels_that_change_outside_skia.is_empty() {
-            raster.flush_canvas_2d_contexts(client.0, &contexts_that_read_gpu_pixels_that_change_outside_skia);
+        for canvas_id in canvases_that_read_gpu_pixels_that_change_outside_skia {
+            raster.flush(&contexts.contexts[&canvas_id].draw_surface);
         }
         Ok(canvases_that_presented)
     }

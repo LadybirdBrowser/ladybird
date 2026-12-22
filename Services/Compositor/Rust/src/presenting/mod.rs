@@ -104,7 +104,10 @@ impl PresentingEnvironment<'_> {
     }
 
     fn current_canvas_surface(&self, canvas_id: CanvasId) -> Option<OpaqueSurface> {
-        let surface = self.raster.canvas_surface(self.web_content_client_id, canvas_id)?;
+        let surface = self
+            .raster
+            .canvas_surfaces()
+            .shown(self.web_content_client_id, canvas_id)?;
         Some(surface)
     }
 

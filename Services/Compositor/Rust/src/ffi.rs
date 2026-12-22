@@ -443,6 +443,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.canvas_captures.borrow_mut().forget_client(client);
     core.webgl_contexts().forget_client(client);
     core.forget_placeholder_canvases_of_client(client);
+    core.raster().canvas_surfaces().forget_client(client);
     core.forget_canvases_of_client(client);
     core.forget_snapshots_of_client(client);
     core.forget_video_sinks_of_client(client);

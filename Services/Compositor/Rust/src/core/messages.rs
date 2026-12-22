@@ -349,7 +349,7 @@ impl MessagesFromWebContent<'_> {
             Some(frame)
         };
         let current_canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
-            let surface = raster.canvas_surface(self.client_id, canvas_id)?;
+            let surface = raster.canvas_surfaces().shown(self.client_id, canvas_id)?;
             Some(surface)
         };
         let success = raster.rasterize_staged(client, token, snapshot, |painter| {
@@ -866,15 +866,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: ReadBackCanvas2dPixels,
     ) -> Result<ReadBackCanvas2dPixelsResponse, Misbehavior> {
         let pixels = self.map_shared_memory(message.pixels)?;
-        let size = pixels.and_then(|pixels| {
-            self.core.raster().read_back_canvas_2d_pixels(
-                self.client_id.0,
-                message.canvas_id,
-                message.rect,
-                message.alpha_type,
-                message.color_space,
-                &pixels,
-            )
+        let raster = self.core.raster();
+        let surface = raster.canvas_surfaces().drawn_into(self.client_id, message.canvas_id);
+        let size = surface.zip(pixels).and_then(|(surface, pixels)| {
+            raster.read_back_surface(&surface, message.rect, message.alpha_type, message.color_space, &pixels)
         });
         Ok(ReadBackCanvas2dPixelsResponse {
             size: size.unwrap_or_default(),
@@ -897,7 +892,12 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     fn commit_placeholder_canvas(&mut self, message: CommitPlaceholderCanvas) -> Result<(), Misbehavior> {
         let frame = match message.source_canvas_id {
             Some(source_canvas_id) => {
-                let Some(surface) = self.core.raster().canvas_surface(self.client_id, source_canvas_id) else {
+                let Some(surface) = self
+                    .core
+                    .raster()
+                    .canvas_surfaces()
+                    .shown(self.client_id, source_canvas_id)
+                else {
                     return Ok(());
                 };
                 Some(surface)
