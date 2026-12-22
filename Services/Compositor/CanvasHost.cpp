@@ -61,24 +61,9 @@ sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_image_frame(Compos
     return image_of_canvas_image_frame(image_frame.frame(), m_skia_backend_context);
 }
 
-sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_canvas(Compositing::CanvasId id) const
+sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_canvas(Gfx::PaintingSurface const& surface) const
 {
-    // A 2D source resolves to its live draw surface: the shared command
-    // stream replays in recording order, so at this point the surface holds
-    // exactly the commands recorded before the referencing DrawCanvas.
-    auto* context = m_host.context(id);
-    if (!context)
-        return nullptr;
-    if (auto* canvas_context = context->get_pointer<Canvas2DContext>())
-        return canvas_context->draw_surface->sk_image_snapshot<sk_sp<SkImage>>();
-    // WebGL sources are presented separately and resolve via the registry.
-    auto const* surface = m_host.m_canvas_surface_registry.canvas_surface(m_host.m_canvas_surface_owner_id, id);
-    if (!surface)
-        return nullptr;
-    // WebGL draws into its surfaces outside Skia, which then can't order a later frame after a draw that reads one.
-    if (m_skia_backend_context)
-        m_host.m_painting_read_gpu_pixels_that_change_outside_skia = true;
-    return surface->sk_image_snapshot<sk_sp<SkImage>>();
+    return surface.sk_image_snapshot<sk_sp<SkImage>>();
 }
 
 sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_video_frame(Media::VideoSinkHandle handle, LadybirdMediaRustVideoFrame const* frame, Gfx::IntSize& picture_size) const
@@ -275,6 +260,24 @@ SkiaPainter& CanvasHost::begin_2d_painting(Compositing::CanvasId canvas_id, Comp
     m_painted_2d_context = &canvas_2d_context(canvas_id);
     m_painting_read_gpu_pixels_that_change_outside_skia = false;
     return *m_painted_2d_context->painter;
+}
+
+Gfx::PaintingSurface const* CanvasHost::surface_drawn_into_painted_2d_context(Compositing::CanvasId id)
+{
+    // A 2D source resolves to its live draw surface: the shared command
+    // stream replays in recording order, so at this point the surface holds
+    // exactly the commands recorded before the referencing DrawCanvas.
+    auto* context = this->context(id);
+    if (!context)
+        return nullptr;
+    if (auto* canvas_context = context->get_pointer<Canvas2DContext>())
+        return canvas_context->draw_surface;
+    // WebGL sources are presented separately and resolve via the registry.
+    auto const* surface = m_canvas_surface_registry.canvas_surface(m_canvas_surface_owner_id, id);
+    // WebGL draws into its surfaces outside Skia, which then can't order a later frame after a draw that reads one.
+    if (surface && m_painted_2d_context->draw_surface->skia_backend_context())
+        m_painting_read_gpu_pixels_that_change_outside_skia = true;
+    return surface;
 }
 
 void CanvasHost::clear_painted_2d_context(Gfx::Color color)
