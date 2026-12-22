@@ -38,6 +38,7 @@ use crate::bindings::interface::{
     Interface, Ref, implementation_if_wrapper, implementation_of, is_exact_wrapper, with_temporary_execution_context,
     wrap,
 };
+use crate::bindings::intrinsics::is_exposed;
 use crate::bindings::structured_data::{
     SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
@@ -52,7 +53,7 @@ use crate::html::serialization_tag::ValueTag;
 use crate::html::structured_serialize::cpp::{
     SharedPixelBuffers, current_settings_object_agent_cluster,
     current_settings_object_cross_origin_isolated_capability, data_clone_error_from_serialization_error,
-    gather_image_bitmap_pixels, is_exposed, realm_agent_cluster,
+    gather_image_bitmap_pixels, realm_agent_cluster,
 };
 use crate::html::structured_serialize::memory::{DeserializationMemory, SerializationMemory};
 use crate::html::structured_serialize::message_record::MessageRecord;

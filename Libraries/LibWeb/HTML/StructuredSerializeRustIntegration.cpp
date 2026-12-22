@@ -42,8 +42,6 @@ void web_structured_serialize_set_storage_record(StorageSerializationRecord*, Re
 void web_structured_serialize_ipc_record_data(IPCSerializationRecord const*, ReadonlyBytes* data);
 void const* web_structured_serialize_ipc_record_side_table(IPCSerializationRecord const*);
 
-bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject*);
-
 ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(Gfx::DecodedImageFrame const* const* frames, size_t count, u32 buffer_index, Core::Handle::NativeType* shared_memory, size_t* size);
 void web_structured_serialize_image_bitmap_pixels_destroy(ImageBitmapSharedPixels*);
 
@@ -113,11 +111,6 @@ void web_structured_serialize_ipc_record_data(IPCSerializationRecord const* reco
 void const* web_structured_serialize_ipc_record_side_table(IPCSerializationRecord const* record)
 {
     return rust_side_table_of(*record);
-}
-
-bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject* settings_object)
-{
-    return Bindings::is_exposed(static_cast<Bindings::InterfaceName>(interface_name), *settings_object);
 }
 
 // AD-HOC: Gather the pixels of the transferred ImageBitmaps in one buffer of shared memory. Without it, as when there

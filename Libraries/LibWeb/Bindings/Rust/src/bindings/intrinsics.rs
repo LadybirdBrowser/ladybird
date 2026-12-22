@@ -29,14 +29,14 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
+#[cfg(web_idl_bindings)]
+use crate::bindings::global_object::interface_name_of_global_object;
 use crate::bindings::interface::{
     NavigatorCompatibilityMode, interface_prototype_object, navigator_compatibility_mode,
     realm_exposes_experimental_member, realm_is_secure_context,
 };
 use crate::bindings::realm_data::{RealmData, realm_data, wrapper_world_of};
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
-#[cfg(web_idl_bindings)]
-use crate::html::structured_serialize::cpp::is_exposed;
 
 type IntrinsicMap<K> = HashMap<K, Gc<Object>, BuildHasherDefault<FastHasher>>;
 
@@ -361,11 +361,18 @@ pub(crate) struct ExposureConditions {
     pub(crate) navigator_compatibility_mode: Option<NavigatorCompatibilityMode>,
 }
 
+/// Where an interface or a namespace is exposed.
+pub(crate) struct InterfaceExposure {
+    /// The values of Web::Bindings::InterfaceName of the globals in its exposure set.
+    pub(crate) globals: &'static [u16],
+    pub(crate) conditions: ExposureConditions,
+}
+
 /// A property of a global object that holds an interface object, a legacy factory function or a namespace object.
 pub(crate) struct ExposedInterface {
     pub(crate) name: &'static str,
     pub(crate) accessor: NativeIntrinsicAccessor,
-    pub(crate) conditions: ExposureConditions,
+    pub(crate) conditions: &'static ExposureConditions,
 }
 
 #[cfg(web_idl_bindings)]
@@ -394,6 +401,51 @@ pub(crate) fn initialize_window_global_object(vm: &Vm, realm: Gc<Realm>) {
         realm,
         crate::bindings::generated::interface_objects::WINDOW_INTERFACE_NAME,
     );
+}
+
+/// https://webidl.spec.whatwg.org/#dfn-exposed
+#[cfg(web_idl_bindings)]
+pub(crate) fn is_exposed(interface_name: u16, realm: Gc<Realm>) -> bool {
+    let InterfaceExposure { globals, conditions } =
+        &crate::bindings::generated::interface_objects::INTERFACE_EXPOSURES[usize::from(interface_name)];
+
+    // 1. If construct’s exposure set is not *, and realm.[[GlobalObject]] does not implement an interface that is in
+    //    construct’s exposure set, then return false.
+    if !globals.contains(&interface_name_of_global_object(realm.global_object())) {
+        return false;
+    }
+
+    // 2. If realm’s settings object is not a secure context, and construct is conditionally exposed on
+    //    [SecureContext], then return false.
+    if conditions.secure_context && !realm_is_secure_context(realm) {
+        return false;
+    }
+
+    // AD-HOC: Do not expose experimental interfaces unless the global switch or a site-compatibility rule says so.
+    if let Some(name) = conditions.experimental_name
+        && !realm_exposes_experimental_member(realm, name)
+    {
+        return false;
+    }
+
+    // AD-HOC: An interface only one engine has exists only while the navigator claims to be that engine.
+    if conditions
+        .navigator_compatibility_mode
+        .is_some_and(|mode| mode != navigator_compatibility_mode())
+    {
+        return false;
+    }
+
+    // FIXME: 3. If realm’s settings object’s cross-origin isolated capability is false, and construct is
+    //           conditionally exposed on [CrossOriginIsolated], then return false.
+
+    // 4. Return true.
+    true
+}
+
+#[cfg(not(web_idl_bindings))]
+pub(crate) fn is_exposed(_: u16, _: Gc<Realm>) -> bool {
+    unreachable!("an interface is not exposed without its bindings")
 }
 
 /// Whether the CSSStyleSheet interface is exposed in the realm.
@@ -551,7 +603,7 @@ pub(crate) fn define_exposed_interfaces(
     let is_secure_context = realm_is_secure_context(realm);
     let navigator_compatibility_mode = navigator_compatibility_mode();
     for interface in interfaces {
-        let conditions = &interface.conditions;
+        let conditions = interface.conditions;
         if conditions.secure_context && !is_secure_context {
             continue;
         }
