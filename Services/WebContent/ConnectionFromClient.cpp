@@ -672,16 +672,10 @@ void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle
 
 ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transport_handle()
 {
-    async_request_media_server_connection();
-    auto answer = wait_for_specific_endpoint_message<Messages::WebContentServer::MediaServerConnectionReady>(MayCancel::Yes);
+    auto answer = send_sync_but_allow_failure<Messages::WebContentClient::RequestMediaServerConnection>();
     if (!answer || !answer->handle().has_value())
         return Error::from_string_literal("The Browser did not connect a media server");
     return answer->take_handle().release_value();
-}
-
-void ConnectionFromClient::media_server_connection_ready(Optional<IPC::TransportHandle>)
-{
-    dbgln("The Browser connected a media server that nothing is waiting for");
 }
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_audio_server_transport()
@@ -3878,40 +3872,6 @@ void ConnectionFromClient::did_complete_window_rect_request(Web::PageId page_id,
         page->page().did_complete_window_rect_request(completion_id);
 }
 
-void ConnectionFromClient::handle_file_return(Web::PageId, i32 error, Optional<IPC::File> file, i32 request_id)
-{
-    auto file_request = m_requested_files.take(request_id);
-
-    VERIFY(file_request.has_value());
-    VERIFY(file_request.value().on_file_request_finish);
-
-    file_request.value().on_file_request_finish(error != 0 ? Error::from_errno(error) : ErrorOr<Core::Handle> { file->take_handle() });
-}
-
-void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback on_complete)
-{
-    i32 const id = last_id++;
-    m_requested_extension_resources.set(id, { page_id, move(on_complete) });
-    async_did_request_extension_resource(page_id, url, method, client_document_id, has_origin_of_url_unlike_client, document_url, url_that_redirected, web_request_type, id);
-}
-
-// The reads that a page started end with it, so that what their callbacks hold does not outlive the page.
-void ConnectionFromClient::drop_requested_extension_resources(Web::PageId page_id)
-{
-    m_requested_extension_resources.remove_all_matching([&](auto, auto const& request) {
-        return request.page_id == page_id;
-    });
-}
-
-void ConnectionFromClient::handle_extension_resource_return(Web::PageId, i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
-{
-    // NB: The read is no longer pending once its page has closed.
-    auto request = m_requested_extension_resources.take(request_id);
-    if (!request.has_value())
-        return;
-    request->on_complete(move(data), move(response_headers));
-}
-
 void ConnectionFromClient::set_hosted_extension(String uuid, String bootstrap_json)
 {
     Web::WebExtensions::set_hosted_extension(move(uuid), move(bootstrap_json));
@@ -3984,26 +3944,6 @@ void ConnectionFromClient::inject_extension_content(Web::PageId page_id, Web::HT
 void ConnectionFromClient::cancel_extension_content_injections(Web::PageId, String extension_uuid, u64 extension_load_serial)
 {
     Web::WebExtensions::cancel_injections(extension_uuid, extension_load_serial);
-}
-
-void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)
-{
-    i32 const id = last_id++;
-
-    auto path = file_request.path();
-    m_requested_files.set(id, move(file_request));
-
-    async_did_request_file(page_id, path, id);
-}
-
-void ConnectionFromClient::request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest file_request)
-{
-    i32 const id = last_id++;
-
-    auto path = file_request.path();
-    m_requested_files.set(id, move(file_request));
-
-    async_did_request_file_for_webdriver(page_id, command_id, path, id);
 }
 
 void ConnectionFromClient::blob_url_entry_removed(Utf16String url)

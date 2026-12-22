@@ -2214,7 +2214,7 @@ void PageClient::page_did_close()
 
     // FIXME: Rename this IPC call
     client().async_did_close_browsing_context(m_id);
-    client().drop_requested_extension_resources(m_id);
+    m_requests.cancel_all();
 
     page().drop_retired_page_compositor_context();
 
@@ -2403,12 +2403,28 @@ void PageClient::run_webdriver_user_prompt_handling(IPC::Reply<Web::WebDriver::R
 
 void PageClient::request_file(Web::FileRequest file_request)
 {
-    client().request_file(m_id, move(file_request));
+    client().async_did_request_file(m_id, file_request.path(), m_requests.track([finish = move(file_request.on_file_request_finish)](IPC::ReplyOr<Messages::WebContentClient::DidRequestFileResponse> reply) {
+        if (reply.is_error()) {
+            if (reply.error() != IPC::ReplyError::Cancelled)
+                finish(Error::from_errno(EIO));
+            return;
+        }
+        auto& result = reply.value();
+        if (result.error() || !result.file().has_value())
+            finish(Error::from_errno(result.error() ? result.error() : EIO));
+        else
+            finish(result.file()->take_handle());
+    }));
 }
 
 void PageClient::request_extension_resource(URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, ExtensionResourceCallback on_complete)
 {
-    client().request_extension_resource(m_id, url, method, client_document_id, has_origin_of_url_unlike_client, document_url, url_that_redirected, web_request_type, move(on_complete));
+    client().async_did_request_extension_resource(m_id, url, method, client_document_id, has_origin_of_url_unlike_client, document_url, url_that_redirected, web_request_type, m_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebContentClient::DidRequestExtensionResourceResponse> reply) {
+        if (!reply.is_error())
+            on_complete(reply.value().take_data(), reply.value().take_response_headers());
+        else if (reply.error() != IPC::ReplyError::Cancelled)
+            on_complete({}, {});
+    }));
 }
 
 void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)
@@ -2428,7 +2444,18 @@ void PageClient::page_did_reply_to_extension_event(Web::HTML::CrossProcessId doc
 
 void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest file_request)
 {
-    client().request_file_for_webdriver(m_id, command_id, move(file_request));
+    client().async_did_request_file_for_webdriver(m_id, command_id, file_request.path(), m_requests.track([finish = move(file_request.on_file_request_finish)](IPC::ReplyOr<Messages::WebContentClient::DidRequestFileForWebdriverResponse> reply) {
+        if (reply.is_error()) {
+            if (reply.error() != IPC::ReplyError::Cancelled)
+                finish(Error::from_errno(EIO));
+            return;
+        }
+        auto& result = reply.value();
+        if (result.error() || !result.file().has_value())
+            finish(Error::from_errno(result.error() ? result.error() : EIO));
+        else
+            finish(result.file()->take_handle());
+    }));
 }
 
 Web::FileSystem::Response PageClient::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)

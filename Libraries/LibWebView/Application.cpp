@@ -2378,19 +2378,19 @@ bool Application::connect_video_presentation_to_compositor(WebContentClient& web
     return true;
 }
 
-void Application::connect_worker_to_compositor(WebWorkerClient& worker)
+void Application::connect_worker_to_compositor(WebWorkerClient& worker, IPC::Reply<IPC::TransportHandle, u64> reply)
 {
     if (can_send_compositor_process_ipc(m_compositor_client)) {
         auto response = m_compositor_client->try_connect_web_content();
         if (!response.is_error()) {
-            worker.async_compositor_connection_ready(response.release_value().take_handle(), m_compositor_generation);
+            reply(response.release_value().take_handle(), m_compositor_generation);
             return;
         }
     }
 
-    m_workers_awaiting_compositor.remove_all_matching([](auto const& pending) { return !pending || !pending->is_open(); });
-    if (!any_of(m_workers_awaiting_compositor, [&](auto const& pending) { return pending.ptr() == &worker; }))
-        m_workers_awaiting_compositor.append(worker.make_weak_ptr<WebWorkerClient>());
+    m_workers_awaiting_compositor.remove_all_matching([](auto const& pending) { return !pending.worker || !pending.worker->is_open(); });
+    if (!any_of(m_workers_awaiting_compositor, [&](auto const& pending) { return pending.worker.ptr() == &worker; }))
+        m_workers_awaiting_compositor.append({ worker.make_weak_ptr<WebWorkerClient>(), move(reply) });
 }
 
 void Application::register_compositor_context(WebContentClient& web_content_client, Web::CompositorContextId context_id, Optional<Web::PageId> page_id)
@@ -3585,9 +3585,9 @@ void Application::bring_up_compositor_process()
         client->notify_compositor_process_reconnected({});
 
     auto workers = move(m_workers_awaiting_compositor);
-    for (auto& weak_worker : workers) {
+    for (auto& [weak_worker, reply] : workers) {
         if (auto worker = weak_worker.strong_ref(); worker && worker->is_open())
-            connect_worker_to_compositor(*worker);
+            connect_worker_to_compositor(*worker, move(reply));
     }
     WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
 }

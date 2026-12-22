@@ -3,7 +3,6 @@
 #include <LibGfx/Color.h>
 #include <LibGfx/Rect.h>
 #include <LibHTTP/Cookie/Cookie.h>
-#include <LibHTTP/Header.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
@@ -114,7 +113,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision) => async (bool was_taken)
     connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle) =|
     connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) =|
-    media_server_connection_ready(Optional<IPC::TransportHandle> handle) =|
     connect_to_test_endpoint(IPC::TransportHandle handle) =|
     disconnect_from_image_decoder() =|
     connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) =|
@@ -334,8 +332,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     did_complete_window_rect_request(Web::PageId page_id, u64 completion_id) =|
     reset_zoom(Web::PageId page_id) =|
 
-    handle_file_return(Web::PageId page_id, i32 error, Optional<IPC::File> file, i32 request_id) =|
-    handle_extension_resource_return(Web::PageId page_id, i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers) =|
     set_hosted_extension(String uuid, String bootstrap_json) =|
     extension_did_unload(u64 extension_load_serial, bool hosted) =|
     deliver_extension_api_response(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json) =|

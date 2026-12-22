@@ -1695,20 +1695,20 @@ void WebContentPage::did_change_picture_in_picture_player_controls_visibility(bo
     view().did_change_picture_in_picture_player_controls_visibility({}, shown);
 }
 
-void WebContentPage::did_request_file(ByteString path, i32 request_id)
+void WebContentPage::did_request_file(ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply)
 {
     // NB: The renderer's sandbox keeps it out of the local file system, so this is the only way it can read a file.
     //     Answer only a process that has hosted local file content.
     if (!client().may_read_local_files()) {
-        async_handle_file_return(EACCES, {}, request_id);
+        reply(EACCES, {});
         return;
     }
 
     auto file = open_local_file_for_renderer(path);
     if (file.is_error())
-        async_handle_file_return(file.error().code(), {}, request_id);
+        reply(file.error().code(), {});
     else
-        async_handle_file_return(0, file.release_value(), request_id);
+        reply(0, file.release_value());
 }
 
 namespace {
@@ -1747,14 +1747,12 @@ static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage 
 
 // A process that hosts an extension's pages may load each of its files, and any other only the web-accessible files of
 // extensions. The response does not tell a file the process may not load from one that does not exist.
-void WebContentPage::did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
+void WebContentPage::did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, IPC::Reply<Optional<ByteBuffer>, Vector<HTTP::Header>> reply)
 {
     auto extension = Application::extension_registry().extension_for_url(url);
     // NB: A page of a private session loads only the files of extensions that run in private sessions.
-    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(client().is_private())) {
-        async_handle_extension_resource_return(request_id, {}, {});
+    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(client().is_private()))
         return;
-    }
     auto access = client().hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#xhr_and_fetch
     // NB: In Manifest V2, the content scripts of an extension load each of its files, with its origin, in a document in
@@ -1801,26 +1799,15 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
     //     load every file of the extension anyway.
     if (url_that_redirected.has_value())
         (void)rebind_blob_url_entry(client().session().blob_url_store.ptr(), *url_that_redirected);
-    if (url_that_redirected.has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *url_that_redirected, access, requester)) {
-        async_handle_extension_resource_return(request_id, {}, {});
+    if (url_that_redirected.has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *url_that_redirected, access, requester))
         return;
-    }
     web_request.is_private = client().is_private() == IsPrivate::Yes;
-    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
-        if (!page->is_open())
+    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, reply = move(reply)](bool may_load) mutable {
+        if (!page->is_open() || !may_load)
             return;
-        if (!may_load) {
-            page->async_handle_extension_resource_return(request_id, {}, {});
-            return;
-        }
-        extension->read_resource_in_background(path, access, requester, [page, request_id](Optional<ExtensionResource> resource) {
-            if (!page->is_open())
-                return;
-            if (!resource.has_value()) {
-                page->async_handle_extension_resource_return(request_id, {}, {});
-                return;
-            }
-            page->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
+        extension->read_resource_in_background(path, access, requester, [page, reply = move(reply)](Optional<ExtensionResource> resource) {
+            if (page->is_open() && resource.has_value())
+                reply(resource->data, resource->response_headers);
         });
     });
 }
@@ -2492,19 +2479,19 @@ void WebContentPage::did_inject_extension_content(Web::HTML::CrossProcessId docu
 
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read
 //     those files and no others.
-void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id)
+void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply)
 {
     auto view = traversable().view();
     if (!view.has_value() || !view->is_running_webdriver_command_to_select_file(*this, command_id, path)) {
-        async_handle_file_return(EACCES, {}, request_id);
+        reply(EACCES, {});
         return;
     }
 
     auto file = open_local_file_for_renderer(path);
     if (file.is_error())
-        async_handle_file_return(file.error().code(), {}, request_id);
+        reply(file.error().code(), {});
     else
-        async_handle_file_return(0, file.release_value(), request_id);
+        reply(0, file.release_value());
 }
 
 void WebContentPage::did_request_color_picker(Color current_color)
