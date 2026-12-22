@@ -9,14 +9,14 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                 frag 0 from BlockContainer start: 0, length: 0, rect: [0,0 20x20] baseline: 20
                 BlockContainer <span.narrow> at [0,0] inline-block [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
       Box <div.grid.center> at [0,23] [0+0+0 100 0+0+700] [0+0+0 23 0+0+0] [GFC] children: not-inline
-        TableWrapper <(anonymous)> at [20,23] [20+0+0 60 0+0+20] [0+0+0 23 0+0+0] [BFC] children: not-inline
+        TableWrapper <(anonymous)> at [20,23] [0+0+0 60 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
           Box <div.table> at [20,23] table-box [0+0+0 60 0+0+0] [0+0+0 23 0+0+0] [TFC] children: not-inline
             Box <(anonymous)> at [20,23] table-row [0+0+0 60 0+0+0] [0+0+0 23 0+0+0] children: not-inline
               BlockContainer <div.cell> at [20,23] table-cell [0+0+0 60 0+0+0] [0+0+0 23 0+0+0] [BFC] children: inline
                 frag 0 from BlockContainer start: 0, length: 0, rect: [20,23 60x20] baseline: 20
                 BlockContainer <span.medium> at [20,23] inline-block [0+0+0 60 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
       Box <div.grid.end> at [0,46] [0+0+0 100 0+0+700] [0+0+0 23 0+0+0] [GFC] children: not-inline
-        TableWrapper <(anonymous)> at [-60,46] [-60+0+0 160 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
+        TableWrapper <(anonymous)> at [-60,46] [0+0+0 160 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
           Box <div.table> at [-60,46] table-box [0+0+0 160 0+0+0] [0+0+0 23 0+0+0] [TFC] children: not-inline
             Box <(anonymous)> at [-60,46] table-row [0+0+0 160 0+0+0] [0+0+0 23 0+0+0] children: not-inline
               BlockContainer <div.cell> at [-60,46] table-cell [0+0+0 160 0+0+0] [0+0+0 23 0+0+0] [BFC] children: inline
@@ -30,7 +30,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                 frag 0 from BlockContainer start: 0, length: 0, rect: [0,69 160x20] baseline: 20
                 BlockContainer <span.wide> at [0,69] inline-block [0+0+0 160 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
       Box <div.grid.end> at [0,92] [0+0+0 100 0+0+700] [0+0+0 23 0+0+0] [GFC] children: not-inline
-        TableWrapper <(anonymous)> at [50,92] [50+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
+        TableWrapper <(anonymous)> at [50,92] [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
           Box <div.table.fixed> at [50,92] table-box [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [TFC] children: not-inline
             Box <(anonymous)> at [50,92] table-row [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] children: not-inline
               BlockContainer <div.cell> at [50,92] table-cell [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: inline
@@ -154,14 +154,14 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                 TextNode <#text> (not painted)
                 BlockContainer <span.segment> at [176,470] inline-block [0+0+0 80 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
       Box <div.grid.stretch> at [0,493] [0+0+0 100 0+0+700] [0+0+0 23 0+0+0] [GFC] children: not-inline
-        TableWrapper <(anonymous)> at [50,493] [50+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
+        TableWrapper <(anonymous)> at [50,493] [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
           Box <div.table.fixed.self-end> at [50,493] table-box [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [TFC] children: not-inline
             Box <(anonymous)> at [50,493] table-row [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] children: not-inline
               BlockContainer <div.cell> at [50,493] table-cell [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: inline
                 frag 0 from BlockContainer start: 0, length: 0, rect: [50,493 20x20] baseline: 20
                 BlockContainer <span.narrow> at [50,493] inline-block [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
       Box <div.grid.tall-row.stretch> at [0,516] [0+0+0 100 0+0+700] [0+0+0 60 0+0+0] [GFC] children: not-inline
-        TableWrapper <(anonymous)> at [0,534.5] [0+0+0 50 0+0+0] [18.5+0+0 23 0+0+18.5] [BFC] children: not-inline
+        TableWrapper <(anonymous)> at [0,534.5] [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: not-inline
           Box <div.table.fixed.self-center> at [0,534.5] table-box [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [TFC] children: not-inline
             Box <(anonymous)> at [0,534.5] table-row [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] children: not-inline
               BlockContainer <div.cell> at [0,534.5] table-cell [0+0+0 50 0+0+0] [0+0+0 23 0+0+0] [BFC] children: inline

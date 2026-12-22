@@ -69,7 +69,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
             BlockContainer <div> at [50,59] positioned flex-item [0+0+0 129 0+0+0] [0+0+0 4 0+0+0] [BFC] children: not-inline
               BlockContainer <div> at [50,59] positioned [0+0+0 64.5 0+0+0] [0+0+0 4 0+0+0] [BFC] children: not-inline
               Box <div> at [50,59] [0+0+0 129 0+0+0] [0+0+0 4 0+0+0] [GFC] children: not-inline
-                BlockContainer <div> at [106.5,53] positioned [0+0+0 16 0+0+0] [-6+0+0 16 0+0+-6] [BFC] children: not-inline
+                BlockContainer <div> at [106.5,53] positioned [0+0+0 16 0+0+0] [0+0+0 16 0+0+0] [BFC] children: not-inline
         TextInputBox <input> at [186,58] inline-block [0+2+3 167.6875 3+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
           Box <div> at [186,58] flex-container(row) [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
             BlockContainer <div> at [186,58] flex-item [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: not-inline

@@ -2,7 +2,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
   BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 300 0+0+0] [BFC] children: not-inline
     BlockContainer <body> at [0,0] [0+0+0 800 0+0+0] [0+0+0 300 0+0+0] children: not-inline
       Box <div.parent> at [0,0] [0+0+0 600 0+0+200] [0+0+0 120 0+0+0] [GFC] children: not-inline
-        Box <div.subgrid> at [0,0] [0+0+0 71.3125 0+0+528.6875] [0+0+0 120 0+0+0] [GFC] children: not-inline
+        Box <div.subgrid> at [0,0] [0+0+0 71.3125 0+0+0] [0+0+0 120 0+0+0] [GFC] children: not-inline
           BlockContainer <div.first> at [0,0] [0+0+0 71.3125 0+0+0] [0+0+0 40 0+0+0] [BFC] children: inline
             frag 0 from TextNode start: 0, length: 4, rect: [0,0 71.3125x20] baseline: 16
                 "AAAA"
@@ -22,7 +22,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                 "CCCC"
             TextNode <#text> (not painted)
       Box <div.parent> at [0,120] [0+0+0 600 0+0+200] [0+0+0 60 0+0+0] [GFC] children: not-inline
-        Box <div.subgrid> at [0,120] [0+0+0 152.625 0+0+447.375] [0+0+0 60 0+0+0] [GFC] children: not-inline
+        Box <div.subgrid> at [0,120] [0+0+0 152.625 0+0+0] [0+0+0 60 0+0+0] [GFC] children: not-inline
           BlockContainer <div.first> at [0,120] [0+0+0 152.625 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
             frag 0 from TextNode start: 0, length: 9, rect: [0,120 152.625x20] baseline: 16
                 "AAAA AAAA"
@@ -36,7 +36,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                 "CCCC CCCC"
             TextNode <#text> (not painted)
       Box <div.parent> at [0,180] [0+0+0 600 0+0+200] [0+0+0 60 0+0+0] [GFC] children: not-inline
-        Box <div.subgrid> at [0,180] [0+0+0 152.625 0+0+447.375] [0+0+0 60 0+0+0] [GFC] children: not-inline
+        Box <div.subgrid> at [0,180] [0+0+0 152.625 0+0+0] [0+0+0 60 0+0+0] [GFC] children: not-inline
           BlockContainer <div.first> at [0,180] [0+0+0 152.625 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
             frag 0 from TextNode start: 0, length: 9, rect: [0,180 152.625x20] baseline: 16
                 "AAAA AAAA"
@@ -50,7 +50,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                 "CCCC CCCC"
             TextNode <#text> (not painted)
       Box <div.parent> at [0,240] [0+0+0 600 0+0+200] [0+0+0 60 0+0+0] [GFC] children: not-inline
-        Box <div.subgrid> at [0,240] [0+0+0 152.625 0+0+447.375] [0+0+0 60 0+0+0] [GFC] children: not-inline
+        Box <div.subgrid> at [0,240] [0+0+0 152.625 0+0+0] [0+0+0 60 0+0+0] [GFC] children: not-inline
           BlockContainer <div.first> at [0,240] [0+0+0 152.625 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
             frag 0 from TextNode start: 0, length: 9, rect: [0,240 152.625x20] baseline: 16
                 "AAAA AAAA"
