@@ -55,7 +55,7 @@ ErrorOr<void> chdir(StringView path)
     return {};
 }
 
-ErrorOr<void*> reserve_address_space(size_t size, [[maybe_unused]] MemoryTag tag)
+ErrorOr<void*> reserve_address_space(size_t size, [[maybe_unused]] MemoryTag tag, [[maybe_unused]] FlatPtr preferred_address)
 {
     void* ptr = VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
     if (!ptr)

@@ -178,7 +178,7 @@ static int mmap_anonymous_fd([[maybe_unused]] MemoryTag tag)
     return -1;
 }
 
-ErrorOr<void*> reserve_address_space(size_t size, MemoryTag tag)
+ErrorOr<void*> reserve_address_space(size_t size, MemoryTag tag, FlatPtr preferred_address)
 {
 #ifdef AK_OS_MACOS
     // On macOS, reserving address space that may later become accessible costs time in proportion to its size, while
@@ -187,7 +187,7 @@ ErrorOr<void*> reserve_address_space(size_t size, MemoryTag tag)
     int flags = VM_FLAGS_ANYWHERE;
     if (auto tag_flags = mmap_anonymous_fd(tag); tag_flags != -1)
         flags |= tag_flags;
-    mach_vm_address_t address = 0;
+    mach_vm_address_t address = preferred_address;
     if (auto result = mach_vm_map(mach_task_self(), &address, size, 0, flags, MEMORY_OBJECT_NULL, 0, false, VM_PROT_NONE, VM_PROT_NONE, VM_INHERIT_DEFAULT); result != KERN_SUCCESS)
         return mach_error_to_error(result);
     return reinterpret_cast<void*>(address);
@@ -196,7 +196,7 @@ ErrorOr<void*> reserve_address_space(size_t size, MemoryTag tag)
 #    ifdef MAP_NORESERVE
     flags |= MAP_NORESERVE;
 #    endif
-    auto* ptr = ::mmap(nullptr, size, PROT_NONE, flags, mmap_anonymous_fd(tag), 0);
+    auto* ptr = ::mmap(reinterpret_cast<void*>(preferred_address), size, PROT_NONE, flags, mmap_anonymous_fd(tag), 0);
     if (ptr == MAP_FAILED)
         return Error::from_syscall("mmap"sv, errno);
     return ptr;
