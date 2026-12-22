@@ -1,8 +1,9 @@
+ladybird_test_suite(LibThreading)
+
 set(TEST_SOURCES
     TestThread.cpp
     TestThreadPool.cpp
 )
 
-foreach(source IN LISTS TEST_SOURCES)
-    ladybird_test("${source}" LibThreading LIBS LibThreading)
-endforeach()
+target_sources(TestLibThreading PRIVATE ${TEST_SOURCES})
+target_link_libraries(TestLibThreading PRIVATE LibThreading)
