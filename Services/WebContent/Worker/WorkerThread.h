@@ -9,22 +9,25 @@
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
 #include <LibWebCommon/Page/CompositorContextId.h>
 
+class WebWorkerClientEndpoint;
+class WebWorkerServerEndpoint;
+
 namespace WebWorker {
 
-// Starts a thread that hosts a worker agent, which talks to the UI process over the given transport. Nothing ever waits
+// Starts a thread that hosts a worker agent, which talks to the UI process over the channel with the given end. Nothing ever waits
 // for the thread: it ends once its worker has closed, and otherwise with the process. A process that exits takes running
 // workers with it, so it has to leave by Core::Process::terminate_immediately().
-ErrorOr<void> start_worker_thread(IPC::TransportHandle, Web::HTML::AgentType);
+ErrorOr<void> start_worker_thread(IPC::ChannelEnd<WebWorkerServerEndpoint>, Web::HTML::AgentType);
 
 struct StartedDedicatedWorkerThread {
     NonnullRefPtr<Web::HTML::DedicatedWorkerThreadLink> link;
-    IPC::TransportHandle browser_end_of_worker_connection;
+    IPC::ChannelEnd<WebWorkerClientEndpoint> browser_end;
 };
 ErrorOr<StartedDedicatedWorkerThread> start_dedicated_worker_thread(Web::HTML::WorkerAgentOwnerToken, Optional<Web::CompositorContextId> display_tick_context_id);
 

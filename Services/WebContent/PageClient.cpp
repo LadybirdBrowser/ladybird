@@ -2771,8 +2771,8 @@ Web::PageClient::StartedWorkerAgent PageClient::start_worker_agent(Web::HTML::Wo
     }
 
     // NB: The UI process notices a transport that nobody takes up, and tells the owners that their worker is gone.
-    if (auto transport = response->take_thread_transport(); transport.has_value()) {
-        if (auto result = WebWorker::start_worker_thread(transport.release_value(), agent_type); result.is_error())
+    if (auto worker_end = response->take_worker_end(); worker_end.has_value()) {
+        if (auto result = WebWorker::start_worker_thread(worker_end.release_value(), agent_type); result.is_error())
             dbgln("Unable to start a thread for a worker: {}", result.error());
     }
 
@@ -2786,7 +2786,7 @@ RefPtr<Web::HTML::DedicatedWorkerThreadLink> PageClient::start_dedicated_worker(
         dbgln("Unable to start a dedicated worker: {}", started_thread.error());
         return {};
     }
-    client().async_register_dedicated_worker(m_id, move(request), move(started_thread.value().browser_end_of_worker_connection));
+    client().async_register_dedicated_worker(m_id, move(request), move(started_thread.value().browser_end));
     return move(started_thread.value().link);
 }
 

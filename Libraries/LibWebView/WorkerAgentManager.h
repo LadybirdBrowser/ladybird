@@ -18,8 +18,8 @@
 #include <AK/WeakPtr.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Forward.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/HTML/BroadcastChannelMessage.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
@@ -30,6 +30,9 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+
+class WebWorkerClientEndpoint;
+class WebWorkerServerEndpoint;
 
 namespace WebView {
 
@@ -57,13 +60,13 @@ public:
     // A shared worker that is to run on a thread of its owner's process comes with the transport that thread is to use.
     struct StartedWorkerAgent {
         Web::HTML::WorkerAgentId agent_id { 0 };
-        Optional<IPC::TransportHandle> thread_transport;
+        Optional<IPC::ChannelEnd<WebWorkerServerEndpoint>> worker_end;
         bool is_hosted_in_owner_process { false };
     };
     StartedWorkerAgent start_worker_agent(WebContentClient&, Web::PageId page_id, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest);
 
-    void register_dedicated_worker(WebContentClient&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
-    void register_dedicated_worker(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
+    void register_dedicated_worker(WebContentClient&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
+    void register_dedicated_worker(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
 
     // A service worker runs on a thread of a WebContent process of its own, which has no pages.
     struct ServiceWorkerAgent {
@@ -128,12 +131,12 @@ private:
         RequestServerSiteBindings const& request_server_site_bindings;
         bool may_read_local_files { false };
     };
-    void register_dedicated_worker(DedicatedWorkerOwner const&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
+    void register_dedicated_worker(DedicatedWorkerOwner const&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
 
     static bool owner_process_may_host_shared_worker(Owner const&, CanonicalEnvironmentSettingsObject const& outside_settings);
     bool has_reached_worker_limit(IsPrivate, CanonicalEnvironmentSettingsObject const& outside_settings) const;
     bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
-    ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(NonnullOwnPtr<IPC::Transport>, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
+    ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(IPC::ChannelEnd<WebWorkerClientEndpoint> const&, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
     static NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> set_up_a_worker_environment_settings_object(Web::HTML::WorkerAgentStartRequest const&, CanonicalEnvironmentSettingsObject const& outside_settings);
     static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, CanonicalEnvironmentSettingsObject const& outside_settings, bool owner_may_read_local_files, bool has_process_to_itself);
 

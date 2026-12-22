@@ -39,7 +39,7 @@ endpoint WebWorkerClient {
     request_compositor_connection() => deferred (IPC::TransportHandle handle, u64 compositor_generation)
     did_release_image_decoder() =|
     did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message) =|
-    register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport) =|
+    register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) =|
     connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) => (Optional<u64> client_id)
     indexed_db_request(u64 client_id, ByteBuffer request) =|
     disconnect_from_indexed_db(u64 client_id) =|

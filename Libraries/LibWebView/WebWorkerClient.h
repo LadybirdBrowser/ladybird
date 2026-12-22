@@ -13,6 +13,7 @@
 #include <AK/Utf16String.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMediaClient/MediaServerControllerClient.h>
@@ -92,7 +93,7 @@ public:
     virtual void did_release_image_decoder() override;
     virtual void request_compositor_connection(IPC::Reply<IPC::TransportHandle, u64> reply) override;
     virtual void did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage) override;
-    virtual void register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport) override;
+    virtual void register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) override;
     virtual Messages::WebWorkerClient::ConnectToIndexedDbResponse connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) override;
     virtual void indexed_db_request(u64 client_id, ByteBuffer request) override;
     virtual void disconnect_from_indexed_db(u64 client_id) override;

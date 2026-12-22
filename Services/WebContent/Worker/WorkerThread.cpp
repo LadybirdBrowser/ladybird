@@ -10,8 +10,8 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibThreading/Thread.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -43,11 +43,11 @@ bool is_worker_thread()
     return s_is_worker_thread;
 }
 
-static intptr_t run_worker_thread(IPC::TransportHandle const& worker_handle, Web::HTML::AgentType agent_type, RefPtr<DedicatedWorkerThreadLink> const& dedicated_worker_thread_link)
+static intptr_t run_worker_thread(IPC::ChannelEnd<WebWorkerServerEndpoint> const& worker_end, Web::HTML::AgentType agent_type, RefPtr<DedicatedWorkerThreadLink> const& dedicated_worker_thread_link)
 {
     s_is_worker_thread = true;
 
-    auto transport_or_error = worker_handle.create_transport();
+    auto transport_or_error = worker_end.handle().create_transport();
     if (transport_or_error.is_error()) {
         dbgln("Unable to take up the transport of a worker: {}", transport_or_error.error());
         --s_worker_thread_count;
@@ -92,10 +92,10 @@ static intptr_t run_worker_thread(IPC::TransportHandle const& worker_handle, Web
     return exit_code;
 }
 
-static ErrorOr<void> start_thread(IPC::TransportHandle worker_handle, Web::HTML::AgentType agent_type, RefPtr<DedicatedWorkerThreadLink> dedicated_worker_thread_link)
+static ErrorOr<void> start_thread(IPC::ChannelEnd<WebWorkerServerEndpoint> worker_end, Web::HTML::AgentType agent_type, RefPtr<DedicatedWorkerThreadLink> dedicated_worker_thread_link)
 {
-    auto thread = TRY(Threading::Thread::try_create("WebWorker"sv, [worker_handle = move(worker_handle), agent_type, dedicated_worker_thread_link = move(dedicated_worker_thread_link)] {
-        return run_worker_thread(worker_handle, agent_type, dedicated_worker_thread_link);
+    auto thread = TRY(Threading::Thread::try_create("WebWorker"sv, [worker_end = move(worker_end), agent_type, dedicated_worker_thread_link = move(dedicated_worker_thread_link)] {
+        return run_worker_thread(worker_end, agent_type, dedicated_worker_thread_link);
     }));
     thread->set_stack_size(Web::Bindings::agent_thread_stack_size());
 
@@ -110,9 +110,9 @@ static ErrorOr<void> start_thread(IPC::TransportHandle worker_handle, Web::HTML:
     return {};
 }
 
-ErrorOr<void> start_worker_thread(IPC::TransportHandle worker_handle, Web::HTML::AgentType agent_type)
+ErrorOr<void> start_worker_thread(IPC::ChannelEnd<WebWorkerServerEndpoint> worker_end, Web::HTML::AgentType agent_type)
 {
-    return start_thread(move(worker_handle), agent_type, nullptr);
+    return start_thread(move(worker_end), agent_type, nullptr);
 }
 
 ErrorOr<StartedDedicatedWorkerThread> start_dedicated_worker_thread(Web::HTML::WorkerAgentOwnerToken owner_token, Optional<Web::CompositorContextId> display_tick_context_id)
@@ -120,10 +120,10 @@ ErrorOr<StartedDedicatedWorkerThread> start_dedicated_worker_thread(Web::HTML::W
     if (s_worker_thread_count >= Web::HTML::maximum_worker_count)
         return Error::from_string_literal("This process already runs as many workers as it may");
 
-    auto worker_connection = TRY(IPC::TransportHandle::create_pair());
+    auto channel = TRY((IPC::create_channel<WebWorkerServerEndpoint, WebWorkerClientEndpoint>()));
     auto link = DedicatedWorkerThreadLink::create(owner_token, display_tick_context_id);
-    TRY(start_thread(move(worker_connection.first), Web::HTML::AgentType::DedicatedWorker, link));
-    return StartedDedicatedWorkerThread { move(link), move(worker_connection.second) };
+    TRY(start_thread(move(channel.first), Web::HTML::AgentType::DedicatedWorker, link));
+    return StartedDedicatedWorkerThread { move(link), move(channel.second) };
 }
 
 void post_to_worker_threads(void (*function)())

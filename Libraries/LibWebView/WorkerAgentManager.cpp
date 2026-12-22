@@ -156,16 +156,16 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
     if (owner_process_may_host_shared_worker(owner, outside_settings))
         host = owner_client;
     bool const host_has_only_this_worker = !host;
-    Optional<IPC::TransportHandle> thread_transport;
+    Optional<IPC::ChannelEnd<WebWorkerServerEndpoint>> worker_end;
     auto client_or_error = [&]() -> ErrorOr<NonnullRefPtr<WebWorkerClient>> {
-        auto transport = TRY(IPC::Transport::create_paired());
+        auto channel = TRY((IPC::create_channel<WebWorkerClientEndpoint, WebWorkerServerEndpoint>()));
         if (host_has_only_this_worker) {
             host = TRY(Application::the().launch_web_content_process_without_page(owner_client.session()));
-            host->async_start_worker_thread(move(transport.remote_handle), request.agent_type);
+            host->async_start_worker_thread(move(channel.second), request.agent_type);
         } else {
-            thread_transport = move(transport.remote_handle);
+            worker_end = move(channel.second);
         }
-        return create_worker_client(move(transport.local), agent_id, request.agent_type, *host, [&](RequestServerSiteBindings& bindings) {
+        return create_worker_client(channel.first, agent_id, request.agent_type, *host, [&](RequestServerSiteBindings& bindings) {
             bindings.bind_sites_of(owner_client.request_server_site_bindings());
         });
     }();
@@ -204,11 +204,11 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
             process->set_site_url(URL::Parser::basic_parse(worker_origin.serialize()));
     }
 
-    return { agent_id, move(thread_transport), !host_has_only_this_worker };
+    return { agent_id, move(worker_end), !host_has_only_this_worker };
 }
 
 // NB: The owner names outside settings, an environment it hosts.
-void WorkerAgentManager::register_dedicated_worker(WebContentClient& owner_client, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
+void WorkerAgentManager::register_dedicated_worker(WebContentClient& owner_client, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
     DedicatedWorkerOwner owner {
         .is_private = owner_client.is_private(),
@@ -216,10 +216,10 @@ void WorkerAgentManager::register_dedicated_worker(WebContentClient& owner_clien
         .request_server_site_bindings = owner_client.request_server_site_bindings(),
         .may_read_local_files = owner_client.may_read_local_files(),
     };
-    register_dedicated_worker(owner, outside_settings, move(request), move(worker_transport));
+    register_dedicated_worker(owner, outside_settings, move(request), move(end));
 }
 
-void WorkerAgentManager::register_dedicated_worker(WebWorkerClient& owner_client, CanonicalWorkerEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
+void WorkerAgentManager::register_dedicated_worker(WebWorkerClient& owner_client, CanonicalWorkerEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
     auto host = owner_client.host();
     if (!host)
@@ -230,11 +230,11 @@ void WorkerAgentManager::register_dedicated_worker(WebWorkerClient& owner_client
         .request_server_site_bindings = owner_client.request_server_site_bindings(),
         .may_read_local_files = owner_client.may_read_local_files(),
     };
-    register_dedicated_worker(owner, outside_settings, move(request), move(worker_transport));
+    register_dedicated_worker(owner, outside_settings, move(request), move(end));
 }
 
 // NB: A worker that is not taken up here loses its connection before it starts, and its owner fires an error at it.
-void WorkerAgentManager::register_dedicated_worker(DedicatedWorkerOwner const& owner, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
+void WorkerAgentManager::register_dedicated_worker(DedicatedWorkerOwner const& owner, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
     if (request.agent_type != Web::HTML::AgentType::DedicatedWorker)
         return;
@@ -243,8 +243,7 @@ void WorkerAgentManager::register_dedicated_worker(DedicatedWorkerOwner const& o
         return;
 
     auto client_or_error = [&]() -> ErrorOr<NonnullRefPtr<WebWorkerClient>> {
-        auto transport = TRY(worker_transport.create_transport());
-        return create_worker_client(move(transport), 0, Web::HTML::AgentType::DedicatedWorker, owner.process, [&](RequestServerSiteBindings& bindings) {
+        return create_worker_client(end, 0, Web::HTML::AgentType::DedicatedWorker, owner.process, [&](RequestServerSiteBindings& bindings) {
             bindings.bind_sites_of(owner.request_server_site_bindings);
         });
     }();
@@ -278,11 +277,11 @@ bool WorkerAgentManager::has_reached_worker_limit(IsPrivate is_private, Optional
     return worker_count_of_top_level_site >= Web::HTML::maximum_worker_count;
 }
 
-ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client(NonnullOwnPtr<IPC::Transport> transport, Web::HTML::WorkerAgentId agent_id, Web::HTML::AgentType agent_type, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites)
+ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client(IPC::ChannelEnd<WebWorkerClientEndpoint> const& end, Web::HTML::WorkerAgentId agent_id, Web::HTML::AgentType agent_type, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites)
 {
     // A worker belongs to the browsing session of the process its thread runs in.
     auto& session = host.session();
-    auto client = TRY(try_make_ref_counted<WebWorkerClient>(move(transport), session, agent_id, agent_type));
+    auto client = TRY(end.connect<WebWorkerClient>(session, agent_id, agent_type));
     client->set_host(host);
 
     // A worker makes its requests for the sites its owner makes them for, and a service worker for the partition of
@@ -499,11 +498,11 @@ ErrorOr<WorkerAgentManager::ServiceWorkerAgent> WorkerAgentManager::start_servic
         return Error::from_string_literal("The top-level site runs too many workers");
 
     auto agent_id = ++m_next_agent_id;
-    auto transport = TRY(IPC::Transport::create_paired());
+    auto channel = TRY((IPC::create_channel<WebWorkerClientEndpoint, WebWorkerServerEndpoint>()));
     auto host = TRY(Application::the().launch_web_content_process_without_page(session));
-    host->async_start_worker_thread(move(transport.remote_handle), Web::HTML::AgentType::ServiceWorker);
+    host->async_start_worker_thread(move(channel.second), Web::HTML::AgentType::ServiceWorker);
 
-    auto client_or_error = create_worker_client(move(transport.local), agent_id, Web::HTML::AgentType::ServiceWorker, *host, [&](RequestServerSiteBindings& bindings) {
+    auto client_or_error = create_worker_client(channel.first, agent_id, Web::HTML::AgentType::ServiceWorker, *host, [&](RequestServerSiteBindings& bindings) {
         bindings.bind_sites_of_service_worker(origin, *top_level_origin, has_cross_site_ancestor);
     });
     if (client_or_error.is_error()) {
