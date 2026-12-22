@@ -22,7 +22,7 @@ use libweb_rust::dom::render_state_testing;
 
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
+use crate::bindings::conversions::{ByteString, CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
@@ -72,6 +72,14 @@ pub(crate) enum SpellingMenuItem {
     Guess,
     Ignore,
     Learn,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum InternalsNavigatorCompatibilityMode {
+    Chrome,
+    Gecko,
+    Webkit,
 }
 
 unsafe extern "C" {
@@ -522,6 +530,25 @@ unsafe extern "C" {
         item: SpellingMenuItem,
         guess_index: u32,
     ) -> *mut c_void;
+    fn web_internals_grant_transient_activation(internals: *mut c_void);
+    fn web_internals_set_blocks_pop_ups(internals: *mut c_void, blocks: bool);
+    fn web_internals_spoof_current_url(internals: *mut c_void, url: usize);
+    fn web_internals_spoof_current_origin_in_this_process(internals: *mut c_void, url: usize);
+    fn web_internals_spoof_current_url_in_this_process(internals: *mut c_void, url: usize);
+    fn web_internals_set_navigator_compatibility_mode(
+        internals: *mut c_void,
+        mode: InternalsNavigatorCompatibilityMode,
+    );
+    fn web_internals_load_url(internals: *mut c_void, url: usize);
+    fn web_internals_has_cookie_for_url(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        url: usize,
+        name: usize,
+        value: usize,
+        has_cookie: &mut bool,
+    ) -> bool;
+    fn web_internals_set_environments_top_level_url(internals: *mut c_void, url: usize);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -4258,4 +4285,97 @@ pub(crate) fn activate_spelling_menu_item<'w>(
     // SAFETY: The Internals object is live.
     let promise = unsafe { web_internals_activate_spelling_menu_item(this.cell().as_ptr(), item, guess_index) };
     Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn grant_transient_activation(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_grant_transient_activation(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_blocks_pop_ups(this: &CppInterface, _: &BrandedCallContext<'_>, blocks: bool) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_blocks_pop_ups(this.cell().as_ptr(), blocks) };
+    Ok(())
+}
+
+pub(crate) fn spoof_current_url(this: &CppInterface, _: &BrandedCallContext<'_>, url: UsvString) -> WebIdlResult<()> {
+    let url = Utf16String::from(url);
+    // SAFETY: The Internals object is live, and the URL is lent for the call.
+    unsafe { web_internals_spoof_current_url(this.cell().as_ptr(), url.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn spoof_current_origin_in_this_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    url: UsvString,
+) -> WebIdlResult<()> {
+    let url = Utf16String::from(url);
+    // SAFETY: The Internals object is live, and the URL is lent for the call.
+    unsafe { web_internals_spoof_current_origin_in_this_process(this.cell().as_ptr(), url.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn spoof_current_url_in_this_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    url: UsvString,
+) -> WebIdlResult<()> {
+    let url = Utf16String::from(url);
+    // SAFETY: The Internals object is live, and the URL is lent for the call.
+    unsafe { web_internals_spoof_current_url_in_this_process(this.cell().as_ptr(), url.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn set_navigator_compatibility_mode(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    mode: InternalsNavigatorCompatibilityMode,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_navigator_compatibility_mode(this.cell().as_ptr(), mode) };
+    Ok(())
+}
+
+pub(crate) fn load_url(this: &CppInterface, _: &BrandedCallContext<'_>, url: UsvString) -> WebIdlResult<()> {
+    let url = Utf16String::from(url);
+    // SAFETY: The Internals object is live, and the URL is lent for the call.
+    unsafe { web_internals_load_url(this.cell().as_ptr(), url.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn has_cookie_for_url(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    url: Utf16String,
+    name: ByteString,
+    value: ByteString,
+) -> WebIdlResult<bool> {
+    let name = Utf16String::from_latin1(name.as_bytes());
+    let value = Utf16String::from_latin1(value.as_bytes());
+    let mut has_cookie = false;
+    // SAFETY: The Internals object is live, the slot holds no exception, and the strings are lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_has_cookie_for_url(
+            exception,
+            this.cell().as_ptr(),
+            url.raw_identity(),
+            name.raw_identity(),
+            value.raw_identity(),
+            &mut has_cookie,
+        )
+    })?;
+    Ok(has_cookie)
+}
+
+pub(crate) fn set_environments_top_level_url(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    url: UsvString,
+) -> WebIdlResult<()> {
+    let url = Utf16String::from(url);
+    // SAFETY: The Internals object is live, and the URL is lent for the call.
+    unsafe { web_internals_set_environments_top_level_url(this.cell().as_ptr(), url.raw_identity()) };
+    Ok(())
 }
