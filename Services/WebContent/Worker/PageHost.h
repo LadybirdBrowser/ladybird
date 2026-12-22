@@ -52,7 +52,7 @@ public:
     virtual void page_did_request_service_worker_registration(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL const& client_url) override;
     virtual void page_did_request_service_worker_registrations(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerRequestId) override;
     virtual void page_did_request_service_worker_ready(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL const& creation_url) override;
-    virtual void page_did_call_service_worker_skip_waiting(Web::ServiceWorker::ServiceWorkerRequestId) override;
+    virtual void page_did_call_service_worker_skip_waiting(Function<void()>) override;
     virtual void page_did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource const&) override;
     virtual void page_did_use_service_worker_script(URL::URL const&) override;
     virtual void page_did_fetch_imported_service_worker_script_from_network() override;
@@ -90,8 +90,6 @@ public:
     void did_set_execution_ready_flag(Optional<URL::URL> creation_url);
     void did_finish_loading_worker_script();
     void did_fail_loading_worker_script();
-    void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
-    void did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded);
     void did_change_service_worker_pending_events(bool has_pending_events);
 
 private:

@@ -266,24 +266,14 @@ void PageHost::did_fail_loading_worker_script()
     m_client.async_did_fail_loading_worker_script();
 }
 
-void PageHost::did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle)
-{
-    m_client.async_did_run_service_worker(result, event_types_to_handle);
-}
-
-void PageHost::did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, bool succeeded)
-{
-    m_client.async_did_finish_service_worker_lifecycle_event(event, succeeded);
-}
-
 void PageHost::page_did_request_service_worker_ready(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, URL::URL const& creation_url)
 {
     m_client.async_did_request_service_worker_ready(environment_id, request_id, creation_url);
 }
 
-void PageHost::page_did_call_service_worker_skip_waiting(Web::ServiceWorker::ServiceWorkerRequestId request_id)
+void PageHost::page_did_call_service_worker_skip_waiting(Function<void()> on_finish)
 {
-    m_client.async_did_call_service_worker_skip_waiting(request_id);
+    m_client.async_did_call_service_worker_skip_waiting(m_client.agent_requests().track([on_finish = move(on_finish)](IPC::ReplyOr<void>) { on_finish(); }));
 }
 
 void PageHost::page_did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, Web::ServiceWorker::ServiceWorkerId service_worker_id, Web::HTML::SerializedTransferRecord message)

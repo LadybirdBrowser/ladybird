@@ -54,6 +54,7 @@ public:
     DedicatedWorkerThreadLink* dedicated_worker_thread_link() { return m_dedicated_worker_thread_link.ptr(); }
     NonnullRefPtr<Web::HTML::ScriptAbortHandle> script_abort_handle() const { return m_script_abort_handle; }
 
+    IPC::ReplyScope& agent_requests() { return *m_agent_requests; }
     PageHost& page_host() { return *m_page_host; }
     PageHost const& page_host() const { return *m_page_host; }
 
@@ -93,7 +94,7 @@ private:
     virtual void disconnect_from_indexed_db(u64 client_id) override;
     virtual ByteBuffer inspect_indexed_db(u64, ReadonlyBytes) override { return {}; }
     virtual void start_worker(URL::URL url, Web::HTML::WorkerType type, Web::HTML::RequestCredentials credentials, String name, Web::HTML::TransferDataEncoder, Web::HTML::SerializedEnvironmentSettingsObject, Web::HTML::AgentType, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker) override;
-    virtual void start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest) override;
+    virtual void start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest, IPC::Reply<Web::ServiceWorker::RunServiceWorkerResult, Vector<String>>) override;
     virtual void connect_shared_worker(Web::HTML::TransferDataEncoder, Web::HTML::SerializedEnvironmentSettingsObject) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void broadcast_channel_message(Web::HTML::BroadcastChannelMessage message) override;
@@ -106,9 +107,8 @@ private:
     virtual void service_worker_update_found(u64 registration_id) override;
     virtual void service_worker_registration_update_via_cache_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache) override;
     virtual void service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration) override;
-    virtual void dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms) override;
-    virtual void service_worker_skip_waiting_finished(u64 request_id) override;
-    virtual void service_worker_heartbeat(u64 heartbeat_id) override;
+    virtual void dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms, IPC::Reply<bool> reply) override;
+    virtual void service_worker_heartbeat(IPC::Reply<> reply) override;
     virtual void navigation_preload_settled(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState> state) override;
     virtual void cache_storage_operation_finished(u64 request_id, Web::ServiceWorker::CacheStorageResult result) override;
     virtual void request_service_worker_client_snapshots(u64 gather_id, Vector<Web::HTML::EnvironmentId> client_ids) override;
@@ -123,6 +123,7 @@ private:
     virtual void connect_service_worker_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id) override;
 
     GC::Root<PageHost> m_page_host;
+    OwnPtr<IPC::ReplyScope> m_agent_requests { make<IPC::ReplyScope>() };
 
     void connect_to_compositor();
 

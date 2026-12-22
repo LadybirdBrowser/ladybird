@@ -1234,7 +1234,7 @@ public:
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-execution-ready-flag
     virtual void page_did_set_execution_ready_flag([[maybe_unused]] HTML::EnvironmentId const& environment_id) { }
     virtual void page_did_request_service_worker_ready([[maybe_unused]] HTML::EnvironmentId const& environment_id, [[maybe_unused]] ServiceWorker::ServiceWorkerRequestId request_id, [[maybe_unused]] URL::URL const& creation_url) { }
-    virtual void page_did_call_service_worker_skip_waiting([[maybe_unused]] ServiceWorker::ServiceWorkerRequestId request_id) { }
+    virtual void page_did_call_service_worker_skip_waiting(Function<void()> on_finish) { on_finish(); }
     virtual void page_did_import_service_worker_script([[maybe_unused]] ServiceWorker::ServiceWorkerScriptResource const& script) { }
     virtual void page_did_use_service_worker_script([[maybe_unused]] URL::URL const& url) { }
     virtual void page_did_fetch_imported_service_worker_script_from_network() { }

@@ -1491,7 +1491,7 @@ void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
             .messages_waiting_for_run = {},
             .activate_event_waits_for_run = false,
             .heartbeat_timer = {},
-            .unanswered_heartbeat = {},
+            .unanswered_heartbeat = false,
             .fetch_channel_of_hub = {},
         });
     });
@@ -1640,18 +1640,25 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
     auto is_first_run = worker.state == ServiceWorkerState::Parsed;
     worker.awaited_step = is_first_run ? AwaitedStep::Start : AwaitedStep::Restart;
     worker.process->async_start_service_worker(ServiceWorkerStartRequest {
-        .worker = ServiceWorkerDescriptor { .id = worker.id, .script_url = worker.script_url, .state = worker.state },
-        .worker_type = worker.type,
-        .registration = snapshot_of(*registration),
-        .environment_id = agent.value().environment_id,
-        .origin = origin,
-        .has_cross_site_ancestor = has_cross_site_ancestor,
-        .top_level_origin = worker.top_level_origin,
-        .script_resources = script_resources.release_value(),
-        .extendable_event_timeout_ms = static_cast<u64>(lifecycle_event_deadline().to_milliseconds()),
-        .force_bypass_cache_for_import_scripts = worker.force_bypass_cache_for_import_scripts,
-        .registration_is_stale = is_stale(*registration),
-    });
+                                                   .worker = ServiceWorkerDescriptor { .id = worker.id, .script_url = worker.script_url, .state = worker.state },
+                                                   .worker_type = worker.type,
+                                                   .registration = snapshot_of(*registration),
+                                                   .environment_id = agent.value().environment_id,
+                                                   .origin = origin,
+                                                   .has_cross_site_ancestor = has_cross_site_ancestor,
+                                                   .top_level_origin = worker.top_level_origin,
+                                                   .script_resources = script_resources.release_value(),
+                                                   .extendable_event_timeout_ms = static_cast<u64>(lifecycle_event_deadline().to_milliseconds()),
+                                                   .force_bypass_cache_for_import_scripts = worker.force_bypass_cache_for_import_scripts,
+                                                   .registration_is_stale = is_stale(*registration),
+                                               },
+        [weak_this = make_weak_ptr(), agent_id = *worker.agent_id](auto reply) {
+            if (!weak_this)
+                return;
+            if (reply.is_error())
+                return weak_this->service_worker_did_run(agent_id, RunServiceWorkerResult::Failure, {});
+            weak_this->service_worker_did_run(agent_id, reply.value().result(), reply.value().take_event_types_to_handle());
+        });
 
     // 10. Wait for serviceWorker to be running, or for startFailed to be true.
     // NB: The worker's process reports whether the worker runs, to service_worker_did_run().
@@ -2107,7 +2114,10 @@ void ServiceWorkerRegistry::finish_activate(ServiceWorkerRecord& worker)
 void ServiceWorkerRegistry::dispatch_lifecycle_event(ServiceWorkerRecord& worker, ServiceWorkerLifecycleEvent event)
 {
     worker.awaited_step = event == ServiceWorkerLifecycleEvent::Install ? AwaitedStep::InstallEvent : AwaitedStep::ActivateEvent;
-    worker.process->async_dispatch_service_worker_lifecycle_event(event, lifecycle_event_deadline().to_milliseconds());
+    worker.process->async_dispatch_service_worker_lifecycle_event(event, lifecycle_event_deadline().to_milliseconds(), [weak_this = make_weak_ptr(), agent_id = *worker.agent_id, event](auto reply) {
+        if (weak_this)
+            weak_this->service_worker_did_finish_lifecycle_event(agent_id, event, !reply.is_error() && reply.value());
+    });
 
     // The worker's process ends the event at its deadline. One that does not report the event's end soon after is
     // terminated.
@@ -2137,7 +2147,7 @@ void ServiceWorkerRegistry::service_worker_did_finish_lifecycle_event(Web::HTML:
 }
 
 // https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
-void ServiceWorkerRegistry::service_worker_did_call_skip_waiting(Web::HTML::WorkerAgentId agent_id, ServiceWorkerRequestId request_id)
+void ServiceWorkerRegistry::service_worker_did_call_skip_waiting(Web::HTML::WorkerAgentId agent_id, IPC::Reply<> reply)
 {
     auto* worker = service_worker_of_agent(agent_id);
     if (!worker)
@@ -2154,8 +2164,7 @@ void ServiceWorkerRegistry::service_worker_did_call_skip_waiting(Web::HTML::Work
 
     // 3. Queue a task on service worker's responsible event loop, to resolve promise with undefined.
     // NB: The worker's process queues the task.
-    if (auto* running_worker = service_worker_of_agent(agent_id))
-        running_worker->process->async_service_worker_skip_waiting_finished(request_id);
+    reply();
 }
 
 void ServiceWorkerRegistry::service_worker_did_change_pending_events(Web::HTML::WorkerAgentId agent_id, bool has_pending_events)
@@ -2339,20 +2348,18 @@ void ServiceWorkerRegistry::send_heartbeat(ServiceWorkerRecord& worker)
         return;
 
     // The event loop of a worker that did not respond to the last heartbeat is stuck.
-    if (worker.unanswered_heartbeat.has_value()) {
+    if (worker.unanswered_heartbeat) {
         dbgln("Service worker {} did not respond to a heartbeat, stopping it", worker.script_url);
         terminate_service_worker(worker);
         return;
     }
-    worker.unanswered_heartbeat = ++m_next_heartbeat_id;
-    worker.process->async_service_worker_heartbeat(*worker.unanswered_heartbeat);
-}
-
-void ServiceWorkerRegistry::service_worker_did_respond_to_heartbeat(Web::HTML::WorkerAgentId agent_id, u64 heartbeat_id)
-{
-    auto* worker = service_worker_of_agent(agent_id);
-    if (worker && worker->unanswered_heartbeat == heartbeat_id)
-        worker->unanswered_heartbeat = {};
+    worker.unanswered_heartbeat = true;
+    worker.process->async_service_worker_heartbeat([weak_this = make_weak_ptr(), agent_id = *worker.agent_id](auto reply) {
+        if (weak_this && !reply.is_error()) {
+            if (auto* worker = weak_this->service_worker_of_agent(agent_id))
+                worker->unanswered_heartbeat = false;
+        }
+    });
 }
 
 void ServiceWorkerRegistry::terminate_service_worker_for_testing(ServiceWorkerId service_worker_id, bool kill_process)
@@ -3145,7 +3152,7 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
     m_clients_gets_waiting_for_execution_ready.remove_all_matching([&](WaitingClientsGet const& waiting_get) { return waiting_get.agent_id == worker.agent_id; });
     worker.agent_id = {};
     worker.process = nullptr;
-    worker.unanswered_heartbeat = {};
+    worker.unanswered_heartbeat = false;
     worker.messages_waiting_for_run.clear();
 
     // A process that runs the worker again numbers its requests from the start, so a reply to a request of the process
@@ -3967,7 +3974,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .messages_waiting_for_run = {},
                                                  .activate_event_waits_for_run = false,
                                                  .heartbeat_timer = {},
-                                                 .unanswered_heartbeat = {},
+                                                 .unanswered_heartbeat = false,
                                                  .fetch_channel_of_hub = {},
                                              }));
             return worker_id;

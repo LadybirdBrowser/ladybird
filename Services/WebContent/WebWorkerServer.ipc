@@ -36,7 +36,7 @@ endpoint WebWorkerServer {
                  bool has_process_to_itself,
                  Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker) =|
 
-    start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest request) =|
+    start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest request) => async (Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle)
 
     connect_shared_worker(Web::HTML::TransferDataEncoder message_port,
                           Web::HTML::SerializedEnvironmentSettingsObject outside_settings) =|
@@ -51,9 +51,8 @@ endpoint WebWorkerServer {
     service_worker_update_found(u64 registration_id) =|
     service_worker_registration_update_via_cache_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache) =|
     service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration) =|
-    dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms) =|
-    service_worker_skip_waiting_finished(u64 request_id) =|
-    service_worker_heartbeat(u64 heartbeat_id) =|
+    dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms) => async (bool succeeded)
+    service_worker_heartbeat() => async ()
     navigation_preload_settled(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState> state) =|
     cache_storage_operation_finished(u64 request_id, Web::ServiceWorker::CacheStorageResult result) =|
     request_service_worker_client_snapshots(u64 gather_id, Vector<Web::HTML::EnvironmentId> client_ids) =|

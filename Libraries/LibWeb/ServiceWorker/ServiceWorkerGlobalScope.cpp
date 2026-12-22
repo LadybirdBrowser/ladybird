@@ -40,7 +40,6 @@ void ServiceWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
         visitor.visit(resource.response);
     if (m_module_script_resource.has_value())
         visitor.visit(m_module_script_resource->response);
-    visitor.visit(m_skip_waiting_promises);
 }
 
 // https://w3c.github.io/ServiceWorker/#service-worker-global-scope-registration
@@ -95,24 +94,15 @@ GC::Ref<WebIDL::Promise> ServiceWorkerGlobalScope::skip_waiting()
     //    1. Set service worker's skip waiting flag.
     //    2. Invoke Try Activate with service worker's containing service worker registration.
     //    3. Queue a task on service worker's responsible event loop, to resolve promise with undefined.
-    // NB: The Hub runs the substeps, and skip_waiting_finished() queues the task.
-    auto request_id = ++m_next_skip_waiting_request_id;
-    m_skip_waiting_promises.set(request_id, promise);
-    page()->client().page_did_call_service_worker_skip_waiting(request_id);
+    page()->client().page_did_call_service_worker_skip_waiting([self = GC::make_root(*this), promise = GC::make_root(promise)] {
+        HTML::queue_a_task(HTML::Task::Source::Unspecified, HTML::relevant_settings_object(*self).responsible_event_loop(), nullptr, GC::create_function(self->heap(), GC::captures(GC::Ref { *self }, GC::Ref { *promise }), [](auto& self, auto& promise) {
+            HTML::TemporaryExecutionContext const context { HTML::relevant_settings_object(*self), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            WebIDL::resolve_promise(promise);
+        }));
+    });
 
     // 3. Return promise.
     return promise;
-}
-
-void ServiceWorkerGlobalScope::skip_waiting_finished(ServiceWorkerRequestId request_id)
-{
-    auto promise = m_skip_waiting_promises.take(request_id);
-    if (!promise.has_value())
-        return;
-    HTML::queue_a_task(HTML::Task::Source::Unspecified, HTML::relevant_settings_object(*this).responsible_event_loop(), nullptr, GC::create_function(heap(), GC::captures(GC::Ref { *this }, *promise), [](auto& self, auto& promise) {
-        HTML::TemporaryExecutionContext const context { HTML::relevant_settings_object(*self), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        WebIDL::resolve_promise(promise);
-    }));
 }
 
 // https://w3c.github.io/ServiceWorker/#installation-algorithm

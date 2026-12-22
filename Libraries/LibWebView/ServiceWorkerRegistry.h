@@ -20,6 +20,7 @@
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
+#include <LibIPC/Reply.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
@@ -102,14 +103,11 @@ public:
     void client_did_dispatch_dom_content_loaded(Web::HTML::EnvironmentId const&);
 
     bool is_service_worker_agent(Web::HTML::WorkerAgentId) const;
-    void service_worker_did_run(Web::HTML::WorkerAgentId, Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
     void service_worker_did_use_script(Web::HTML::WorkerAgentId, URL::URL);
     void service_worker_did_fetch_imported_script_from_network(Web::HTML::WorkerAgentId);
-    void service_worker_did_finish_lifecycle_event(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded);
     void service_worker_did_import_script(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerScriptResource);
-    void service_worker_did_call_skip_waiting(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
+    void service_worker_did_call_skip_waiting(Web::HTML::WorkerAgentId, IPC::Reply<>);
     void service_worker_did_change_pending_events(Web::HTML::WorkerAgentId, bool has_pending_events);
-    void service_worker_did_respond_to_heartbeat(Web::HTML::WorkerAgentId, u64 heartbeat_id);
     void terminate_service_worker_for_testing(Web::ServiceWorker::ServiceWorkerId, bool kill_process);
 
     void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
@@ -208,7 +206,7 @@ private:
         bool activate_event_waits_for_run { false };
 
         RefPtr<Core::Timer> heartbeat_timer;
-        Optional<u64> unanswered_heartbeat;
+        bool unanswered_heartbeat { false };
         RefPtr<Web::ServiceWorker::FetchEventChannel> fetch_channel_of_hub;
     };
 
@@ -396,6 +394,8 @@ private:
     void update_registration_state(Registration&, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerId> source);
     void update_worker_state(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerState);
 
+    void service_worker_did_run(Web::HTML::WorkerAgentId, Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
+    void service_worker_did_finish_lifecycle_event(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded);
     void dispatch_lifecycle_event(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerLifecycleEvent);
     void dispatch_message_event(Partition const& sender_partition, Web::ServiceWorker::ServiceWorkerId, Web::ServiceWorker::ServiceWorkerMessageSource, URL::Origin const&, Web::HTML::SerializedTransferRecord);
     void start_heartbeat(ServiceWorkerRecord&);
@@ -448,7 +448,6 @@ private:
     Vector<NonnullOwnPtr<Registration>> m_unregistered_registrations;
 
     Vector<PartitionTermination> m_partition_terminations;
-    u64 m_next_heartbeat_id { 0 };
 
     Vector<ClientsRequest> m_clients_requests;
     Vector<ClientsQuery> m_clients_queries;

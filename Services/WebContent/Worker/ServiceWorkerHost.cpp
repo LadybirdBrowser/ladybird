@@ -52,8 +52,9 @@ static WeakPtr<ServiceWorkerHost>& fetch_event_host()
     return *host;
 }
 
-ServiceWorkerHost::ServiceWorkerHost(Web::ServiceWorker::ServiceWorkerStartRequest request)
+ServiceWorkerHost::ServiceWorkerHost(Web::ServiceWorker::ServiceWorkerStartRequest request, IPC::Reply<Web::ServiceWorker::RunServiceWorkerResult, Vector<String>> reply)
     : m_request(move(request))
+    , m_start_reply(move(reply))
 {
     fetch_event_host() = make_weak_ptr();
 }
@@ -64,7 +65,7 @@ void ServiceWorkerHost::start(GC::Ref<Web::Page> page)
 {
     m_page = page;
     set_up_service_worker_global_scope(page);
-    run_service_worker_from_its_script_resources(page);
+    run_service_worker_from_its_script_resources();
 }
 
 // https://w3c.github.io/ServiceWorker/#terminate-service-worker
@@ -217,7 +218,7 @@ bool ServiceWorkerHost::finish_setting_up_service_worker_global_scope(GC::Ref<We
     return worker_global_scope.run_csp_initialization() != Web::ContentSecurityPolicy::Directives::Directive::Result::Blocked;
 }
 
-void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web::Page> page)
+void ServiceWorkerHost::run_service_worker_from_its_script_resources()
 {
     Optional<Web::ServiceWorker::ServiceWorkerScriptResource> main_script;
     Vector<Web::ServiceWorker::ServiceWorkerScriptResource> imported_scripts;
@@ -229,7 +230,7 @@ void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web
     }
     m_request.script_resources.clear();
     if (!main_script.has_value()) {
-        as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+        m_start_reply(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
         return;
     }
     // NB: The service worker's script resource map has the response of its own script too.
@@ -243,7 +244,7 @@ void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web
     m_global_scope->set_imported_script_resources(move(imported_scripts));
     auto response = Web::ServiceWorker::response_from_script_resource(*main_script);
     if (m_request.worker_type == Web::HTML::WorkerType::Module) {
-        run_module_service_worker(page, response, Core::ImmutableBytes::adopt(move(main_script->body)));
+        run_module_service_worker(response, Core::ImmutableBytes::adopt(move(main_script->body)));
         return;
     }
 
@@ -255,19 +256,19 @@ void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web
     //    the default script fetch options.
     auto script = Web::HTML::ClassicScript::create(main_script->url.to_byte_string(), source_text, *m_settings_object, main_script->url);
 
-    run_service_worker(page, script, response);
+    run_service_worker(script, response);
 }
 
 // https://w3c.github.io/ServiceWorker/#update-algorithm
 // AD-HOC: The graph of a module worker's script is fetched here, as the worker is run, and not by Update. An update
 //         that finds the worker's script unchanged fetches no graph.
 //         https://github.com/w3c/ServiceWorker/issues/1866
-void ServiceWorkerHost::run_module_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web::Fetch::Infrastructure::ResponseView> response, Core::ImmutableBytes body)
+void ServiceWorkerHost::run_module_service_worker(GC::Ref<Web::Fetch::Infrastructure::ResponseView> response, Core::ImmutableBytes body)
 {
     // NB: The module scripts that the worker's script imports are fetched with the worker's environment settings
     //     object, whose policy container is that of the worker's script resource.
     if (!finish_setting_up_service_worker_global_scope(response)) {
-        as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+        m_start_reply(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
         return;
     }
     m_global_scope_is_set_up = true;
@@ -279,26 +280,24 @@ void ServiceWorkerHost::run_module_service_worker(GC::Ref<Web::Page> page, GC::R
     // AD-HOC: The fetch client is the worker's environment settings object rather than job's client, which another
     //         process hosts, and which a worker that runs again has none of.
     auto perform_the_fetch_hook = m_global_scope->module_scripts_perform_the_fetch_hook(response, move(body));
-    Web::HTML::OnFetchScriptComplete on_complete = GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { *this }, page, response), [](auto& host, auto& page, auto& response, GC::Ptr<Web::HTML::Script> script) -> void {
+    Web::HTML::OnFetchScriptComplete on_complete = GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { *this }, response), [](auto& host, auto& response, GC::Ptr<Web::HTML::Script> script) -> void {
         // 8. If script is null or Is Async Module with script's record, script's base URL, and « » is true, then:
         //    1. Invoke Reject Job Promise with job and TypeError.
         // NB: The Hub rejects the job of a worker that does not run.
         auto* module_script = as_if<Web::HTML::ModuleScript>(script.ptr());
         if (!module_script || host->m_global_scope->is_async_module(*module_script)) {
-            as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+            host->m_start_reply(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
             return;
         }
-        host->run_service_worker(page, *script, response);
+        host->run_service_worker(*script, response);
     });
     Web::HTML::FetchClient fetch_client { GC::Ref<Web::HTML::EnvironmentSettingsObject> { *m_settings_object } };
     Web::HTML::fetch_module_worker_script_graph(m_request.worker.script_url, fetch_client, Web::Fetch::Infrastructure::Request::Destination::ServiceWorker, *m_settings_object, perform_the_fetch_hook, on_complete);
 }
 
 // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
-void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web::HTML::Script> script, GC::Ref<Web::Fetch::Infrastructure::ResponseView> response)
+void ServiceWorkerHost::run_service_worker(GC::Ref<Web::HTML::Script> script, GC::Ref<Web::Fetch::Infrastructure::ResponseView> response)
 {
-    auto& host = as<PageHost>(page->client());
-
     // 1. If serviceWorker is running, then return serviceWorker's start status.
     // 2. If serviceWorker's state is "redundant", then return failure.
     // 3. Assert: serviceWorker's start status is null.
@@ -314,7 +313,7 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web:
     // NB: The worker's process sets the global object up when it starts, and finishes the setup with the response of
     //     the worker's script resource.
     if (!m_global_scope_is_set_up && !finish_setting_up_service_worker_global_scope(response)) {
-        host.did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+        m_start_reply(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
         return;
     }
     m_global_scope_is_set_up = true;
@@ -387,7 +386,7 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web:
     // 11. If startFailed is true, then return failure.
     // 12. Return serviceWorker's start status.
     m_is_running = true;
-    host.did_run_service_worker(evaluation_status_is_normal ? Web::ServiceWorker::RunServiceWorkerResult::NormalCompletion : Web::ServiceWorker::RunServiceWorkerResult::AbruptCompletion, move(event_types_to_handle));
+    m_start_reply(evaluation_status_is_normal ? Web::ServiceWorker::RunServiceWorkerResult::NormalCompletion : Web::ServiceWorker::RunServiceWorkerResult::AbruptCompletion, event_types_to_handle);
     dispatch_waiting_fetch_events();
 }
 
@@ -481,11 +480,11 @@ void ServiceWorkerHost::report_pending_events()
     as<PageHost>(m_page->client()).did_change_service_worker_pending_events(has_pending_events);
 }
 
-void ServiceWorkerHost::dispatch_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, AK::Duration timeout)
+void ServiceWorkerHost::dispatch_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, AK::Duration timeout, IPC::Reply<bool> reply)
 {
-    if (!m_global_scope || m_lifecycle_event_in_flight.has_value())
+    if (!m_global_scope || m_lifecycle_reply.has_value())
         return;
-    m_lifecycle_event_in_flight = event;
+    m_lifecycle_reply = move(reply);
 
     // https://w3c.github.io/ServiceWorker/#installation-algorithm
     // 11.3.1. Queue a task task on installingWorker's event loop using the DOM manipulation task source to run the
@@ -507,17 +506,10 @@ void ServiceWorkerHost::dispatch_lifecycle_event(Web::ServiceWorker::ServiceWork
 
 void ServiceWorkerHost::lifecycle_event_finished(bool failed)
 {
-    auto event = m_lifecycle_event_in_flight.release_value();
     if (m_lifecycle_event_deadline_timer)
         m_lifecycle_event_deadline_timer->stop();
 
-    as<PageHost>(m_page->client()).did_finish_service_worker_lifecycle_event(event, !failed);
-}
-
-void ServiceWorkerHost::skip_waiting_finished(Web::ServiceWorker::ServiceWorkerRequestId request_id)
-{
-    if (m_global_scope)
-        m_global_scope->skip_waiting_finished(request_id);
+    m_lifecycle_reply.release_value()(!failed);
 }
 
 void ServiceWorkerHost::connect_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client)
@@ -653,7 +645,7 @@ void ServiceWorkerHost::dispatch_waiting_fetch_events()
     //     handleFetchFailed to true.
     // 21. If respondWithEntered is false, then:
     //     4. Return null.
-    if ((m_settings_object && !m_is_running && !m_lifecycle_event_in_flight.has_value() && m_request.worker.state != Web::ServiceWorker::ServiceWorkerState::Parsed)
+    if ((m_settings_object && !m_is_running && !m_lifecycle_reply.has_value() && m_request.worker.state != Web::ServiceWorker::ServiceWorkerState::Parsed)
         || m_request.worker.state == Web::ServiceWorker::ServiceWorkerState::Redundant) {
         m_fetch_events.remove_all_matching([](auto const& fetch_event) {
             if (!fetch_event->request_waiting_for_dispatch.has_value())
