@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How many bytes of what nothing else holds the process keeps of each kind of shared style data.
-const BYTES_KEPT_PAST_RELEASE: usize = 15 * 1024 * 1024;
+const BYTES_KEPT_PAST_RELEASE: usize = 2 * 1024 * 1024;
 
 /// How long after its last use the process keeps what nothing else holds.
 const KEPT_PAST_LAST_USE: Duration = Duration::from_secs(5 * 60);
