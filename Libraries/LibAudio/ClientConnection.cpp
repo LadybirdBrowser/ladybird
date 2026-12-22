@@ -135,11 +135,6 @@ void ClientConnection::die()
         m_capture_rings.clear();
     }
 
-    auto capture_sources = move(m_capture_sources);
-    for (auto& [stream_id, source] : capture_sources) {
-        for (auto& pending : source.pending)
-            pending.promise->reject(Error::from_string_literal("Audio server connection died before the capture stream was created"));
-    }
     for (auto& stream : live_record_streams)
         stream->connection_lost();
 
@@ -195,11 +190,18 @@ NonnullRefPtr<RecordStream::CreatePromise> ClientConnection::create_record_strea
     CaptureSource source { .device_id = device_id, .group = group, .specification = {}, .pending = {}, .stream_count = 0 };
     source.pending.append(PendingRecordStream { .promise = promise, .callback = move(callback) });
     m_capture_sources.set(stream_id, move(source));
-    async_create_record_stream(stream_id, device_id, group);
+    async_create_record_stream(stream_id, device_id, group, [self = NonnullRefPtr(*this), stream_id](auto result) {
+        if (result.is_error())
+            self->fail_capture_source(stream_id, RecordStreamFailure::DeviceUnavailable);
+        else if (!result.value().ring().has_value())
+            self->fail_capture_source(stream_id, result.value().failure().value_or(RecordStreamFailure::DeviceUnavailable));
+        else
+            self->open_capture_source(stream_id, result.value().take_ring().release_value());
+    });
     return promise;
 }
 
-void ClientConnection::record_stream_created(u64 stream_id, SharedAudioFrameRing ring)
+void ClientConnection::open_capture_source(u64 stream_id, SharedAudioFrameRing ring)
 {
     auto source = m_capture_sources.get(stream_id);
     if (!source.has_value()) {
@@ -209,7 +211,7 @@ void ClientConnection::record_stream_created(u64 stream_id, SharedAudioFrameRing
     // FIXME: Support channel layouts beyond mono and stereo.
     if (ring.channel_count() == 0 || ring.channel_count() > 2) {
         async_destroy_record_stream(stream_id);
-        record_stream_creation_failed(stream_id, RecordStreamFailure::DeviceUnavailable);
+        fail_capture_source(stream_id, RecordStreamFailure::DeviceUnavailable);
         return;
     }
     SampleSpecification specification(ring.sample_rate(), ring.channel_count() == 1 ? ChannelMap::mono() : ChannelMap::stereo());
@@ -229,7 +231,7 @@ void ClientConnection::record_stream_created(u64 stream_id, SharedAudioFrameRing
         pending_stream.promise->resolve(adopt_ref(*new RemoteRecordStream(*this, stream_id, specification, move(pending_stream.callback))));
 }
 
-void ClientConnection::record_stream_creation_failed(u64 stream_id, RecordStreamFailure failure)
+void ClientConnection::fail_capture_source(u64 stream_id, RecordStreamFailure failure)
 {
     auto source = m_capture_sources.take(stream_id);
     if (!source.has_value())
@@ -254,8 +256,6 @@ void ClientConnection::record_stream_closed(u64 stream_id)
                 live_streams.append(adopt_ref(*stream));
         }
     }
-    for (auto& pending_stream : source->pending)
-        pending_stream.promise->reject(Error::from_string_literal("The tab may no longer capture audio"));
     for (auto& stream : live_streams)
         stream->capture_revoked();
 }
@@ -296,21 +296,7 @@ void ClientConnection::unregister_record_stream(Badge<RemoteRecordStream>, Remot
     m_record_streams.remove_first_matching([&](auto* candidate) { return candidate == &stream; });
 }
 
-// This connection asks for no output streams, so it lets go of any that the server says it made.
-void ClientConnection::stream_created(u64 stream_id, SampleSpecification, u32)
-{
-    async_destroy_stream(stream_id);
-}
-
-void ClientConnection::stream_creation_failed(u64)
-{
-}
-
 void ClientConnection::stream_lost(u64)
-{
-}
-
-void ClientConnection::stream_request_completed(u64, u64)
 {
 }
 

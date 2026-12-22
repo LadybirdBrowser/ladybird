@@ -24,7 +24,6 @@ ServerConnection::ServerConnection(NonnullOwnPtr<IPC::Transport> transport, int 
 ServerConnection::~ServerConnection()
 {
     stop_listening_for_device_changes();
-    // Removing the streams settles their drains, which must not find a connection that is going away.
     revoke_weak_ptrs();
     remove_streams_from_mixer();
     remove_record_streams();
@@ -59,8 +58,12 @@ void ServerConnection::set_capture_permitted(bool permitted)
         return;
     m_capture_permitted = permitted;
     if (!permitted) {
-        for (auto& [stream_id, stream] : m_record_streams)
-            async_record_stream_closed(stream_id);
+        for (auto& [stream_id, stream] : m_record_streams) {
+            if (stream.creation_reply.has_value())
+                stream.creation_reply.release_value()({}, RecordStreamFailure::Refused);
+            else
+                async_record_stream_closed(stream_id);
+        }
         remove_record_streams();
     }
     if (m_client_watches_devices)
@@ -140,7 +143,7 @@ void ServerConnection::move_streams_of_session_to(u64 session_id, Optional<Playb
     }
 }
 
-void ServerConnection::create_stream(u64 stream_id, u64 session_id)
+void ServerConnection::create_stream(u64 stream_id, u64 session_id, IPC::Reply<Optional<SampleSpecification>, u32> reply)
 {
     if (m_streams.contains(stream_id)) {
         did_misbehave("create_stream: stream ID already exists");
@@ -150,19 +153,24 @@ void ServerConnection::create_stream(u64 stream_id, u64 session_id)
         did_misbehave("create_stream: unknown session");
         return;
     }
-    m_streams.set(stream_id, StreamState { .mixer_client_id = s_next_mixer_client_id++, .session_id = session_id });
+    auto mixer_client_id = s_next_mixer_client_id++;
+    m_streams.set(stream_id, StreamState { .mixer_client_id = mixer_client_id, .session_id = session_id, .creation_reply = move(reply) });
 
-    m_mixer->when_device_ready([weak_self = make_weak_ptr<ServerConnection>(), stream_id](ErrorOr<SampleSpecification> const& specification) {
+    m_mixer->when_device_ready([weak_self = make_weak_ptr<ServerConnection>(), stream_id, mixer_client_id](ErrorOr<SampleSpecification> const& specification) {
         // The client may have given up on the stream while the device was opening.
         auto self = weak_self.strong_ref();
-        if (!self || !self->m_streams.contains(stream_id))
+        if (!self)
             return;
+        auto stream = self->m_streams.get(stream_id);
+        if (!stream.has_value() || stream->mixer_client_id != mixer_client_id)
+            return;
+        auto reply = stream->creation_reply.release_value();
         if (specification.is_error()) {
             self->m_streams.remove(stream_id);
-            self->async_stream_creation_failed(stream_id);
+            reply({}, 0);
             return;
         }
-        self->async_stream_created(stream_id, specification.value(), self->m_mixer->device_target_latency_ms());
+        reply(specification.value(), self->m_mixer->device_target_latency_ms());
     });
 }
 
@@ -193,13 +201,13 @@ void ServerConnection::attach_stream_ring(u64 stream_id, SharedAudioFrameRing ri
     m_mixer->add_client(stream->mixer_client_id, move(ring), stream->volume, m_session_groups.get(stream->session_id));
 }
 
-void ServerConnection::resume_stream(u64 stream_id, u64 request_id)
+void ServerConnection::resume_stream(u64 stream_id, IPC::Reply<> reply)
 {
     auto* stream = find_stream(stream_id, "resume_stream"sv);
     if (!stream)
         return;
     if (stream->is_lost) {
-        async_stream_request_completed(stream_id, request_id);
+        reply();
         return;
     }
     if (!stream->has_ring) {
@@ -207,33 +215,29 @@ void ServerConnection::resume_stream(u64 stream_id, u64 request_id)
         return;
     }
     m_mixer->resume_client(stream->mixer_client_id);
-    async_stream_request_completed(stream_id, request_id);
+    reply();
 }
 
-void ServerConnection::drain_stream(u64 stream_id, u64 request_id)
+void ServerConnection::drain_stream(u64 stream_id, IPC::Reply<> reply)
 {
     auto* stream = find_stream(stream_id, "drain_stream"sv);
     if (!stream)
         return;
     if (!stream->has_ring) {
-        async_stream_request_completed(stream_id, request_id);
+        reply();
         return;
     }
-    m_mixer->drain_client(stream->mixer_client_id, [weak_self = make_weak_ptr<ServerConnection>(), stream_id, request_id] {
-        auto self = weak_self.strong_ref();
-        if (self && self->m_streams.contains(stream_id))
-            self->async_stream_request_completed(stream_id, request_id);
-    });
+    m_mixer->drain_client(stream->mixer_client_id, move(reply));
 }
 
-void ServerConnection::discard_stream(u64 stream_id, u64 request_id)
+void ServerConnection::discard_stream(u64 stream_id, IPC::Reply<> reply)
 {
     auto* stream = find_stream(stream_id, "discard_stream"sv);
     if (!stream)
         return;
     if (stream->has_ring)
         m_mixer->discard_client(stream->mixer_client_id);
-    async_stream_request_completed(stream_id, request_id);
+    reply();
 }
 
 void ServerConnection::set_stream_volume(u64 stream_id, float volume)
@@ -284,7 +288,7 @@ void ServerConnection::devices_changed()
         send_device_list();
 }
 
-void ServerConnection::create_record_stream(u64 stream_id, ByteString device_id, PlaybackGroupId group)
+void ServerConnection::create_record_stream(u64 stream_id, ByteString device_id, PlaybackGroupId group, IPC::Reply<Optional<SharedAudioFrameRing>, Optional<RecordStreamFailure>> reply)
 {
     if (m_record_streams.contains(stream_id)) {
         did_misbehave("create_record_stream: stream ID already exists");
@@ -292,27 +296,27 @@ void ServerConnection::create_record_stream(u64 stream_id, ByteString device_id,
     }
 
     // The Browser rules on every request, so a client once allowed cannot simply start another.
-    m_record_streams.set(stream_id, RecordStreamState { .group = group, .subscriber_id = {}, .may_capture = false });
-    m_request_capture_permission(device_id, group, [weak_self = make_weak_ptr<ServerConnection>(), stream_id, device_id](bool allowed) {
+    auto generation = m_next_record_stream_generation++;
+    m_record_streams.set(stream_id, RecordStreamState { .group = group, .creation_reply = move(reply), .generation = generation, .subscriber_id = {}, .may_capture = false });
+    m_request_capture_permission(device_id, group, [weak_self = make_weak_ptr<ServerConnection>(), stream_id, generation, device_id](bool allowed) {
         auto self = weak_self.strong_ref();
-        if (self)
+        if (!self)
+            return;
+        if (auto stream = self->m_record_streams.get(stream_id); stream.has_value() && stream->generation == generation)
             self->capture_permission_decided(stream_id, device_id, allowed);
     });
 }
 
 void ServerConnection::capture_permission_decided(u64 stream_id, ByteString const& device_id, bool allowed)
 {
-    // The client may have given up on the stream, or the tab lost the permission, while the Browser was asked.
-    if (!m_record_streams.contains(stream_id))
-        return;
+    auto& stream = m_record_streams.get(stream_id).value();
     if (!allowed) {
+        stream.creation_reply.release_value()({}, RecordStreamFailure::Refused);
         m_record_streams.remove(stream_id);
-        async_record_stream_creation_failed(stream_id, RecordStreamFailure::Refused);
         return;
     }
 
     // The stream counts as capturing from here on, even while the device opens.
-    auto& stream = m_record_streams.get(stream_id).value();
     stream.may_capture = true;
     if (on_capture_started)
         on_capture_started(stream.group);
@@ -338,7 +342,7 @@ void ServerConnection::capture_device_ready(u64 stream_id, CaptureSubscriberId s
         auto stream = m_record_streams.take(stream_id).release_value();
         stream.subscriber_id = subscriber_id;
         record_stream_gone(stream);
-        async_record_stream_creation_failed(stream_id, RecordStreamFailure::DeviceUnavailable);
+        stream.creation_reply.release_value()({}, RecordStreamFailure::DeviceUnavailable);
     };
     if (result.is_error()) {
         fail();
@@ -353,7 +357,7 @@ void ServerConnection::capture_device_ready(u64 stream_id, CaptureSubscriberId s
         return;
     }
     m_capture_devices->attach_ring(subscriber_id, ring.value());
-    async_record_stream_created(stream_id, ring.release_value());
+    m_record_streams.get(stream_id)->creation_reply.release_value()(ring.release_value(), {});
 }
 
 void ServerConnection::destroy_record_stream(u64 stream_id)
