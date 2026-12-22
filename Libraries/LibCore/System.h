@@ -117,7 +117,7 @@ CORE_API ErrorOr<void> renameat(int old_directory_fd, StringView old_path, int n
 CORE_API ErrorOr<void> unlink(StringView path);
 CORE_API ErrorOr<void> utimensat(int fd, StringView path, struct timespec const times[2], int flag);
 CORE_API ErrorOr<void> access(StringView pathname, int mode, int flags = 0);
-ErrorOr<ByteString> readlink(StringView pathname);
+CORE_API ErrorOr<ByteString> readlink(StringView pathname);
 CORE_API ErrorOr<int> poll(Span<struct pollfd>, int timeout);
 // Use Core::Process::terminate() in portable code.
 CORE_API ErrorOr<void> kill(pid_t, int signal);
