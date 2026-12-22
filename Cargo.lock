@@ -2486,6 +2486,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "libweb_css_syntax"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libwebcommon_rust",
+ "smallvec",
+]
+
+[[package]]
 name = "libweb_html_tokenizer"
 version = "0.1.0"
 dependencies = [
@@ -2520,6 +2529,7 @@ dependencies = [
  "libregex_rust",
  "libtextcodec_rust",
  "liburl_rust",
+ "libweb_css_syntax",
  "libweb_html_tokenizer",
  "libweb_test_allocations",
  "libwebcommon_rust",

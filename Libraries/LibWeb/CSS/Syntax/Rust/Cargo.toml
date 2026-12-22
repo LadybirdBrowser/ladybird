@@ -1,0 +1,12 @@
+[package]
+name = "libweb_css_syntax"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ak = { path = "../../../../../AK/Rust" }
+libwebcommon_rust = { path = "../../../../LibWebCommon/Rust" }
+smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
+
+[lints]
+workspace = true

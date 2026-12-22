@@ -3003,6 +3003,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         rerun_if_changed_recursively(&manifest_dir.join(input));
     }
 
+    rerun_if_changed_recursively(&manifest_dir.join("../CSS/Syntax/Rust/src"));
+
     // cbindgen reads some of the generated sources too.
     generate_rust_sources(manifest_dir, out_dir)?;
 
@@ -3026,7 +3028,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     generate_ffi_header(
         css_config,
         &[
-            manifest_dir.join("src/css/css_tokenizer.rs"),
+            manifest_dir.join("../CSS/Syntax/Rust/src/css_tokenizer.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
         out_dir,

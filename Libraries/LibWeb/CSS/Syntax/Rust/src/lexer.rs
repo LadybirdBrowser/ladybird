@@ -17,7 +17,7 @@
 //! https://drafts.csswg.org/css-syntax-3/#tokenization
 
 use super::block::{BLOCK, Unit, eq_mask, ident_mask};
-use crate::css::css_tokenizer::TokenizerInput;
+use crate::css_tokenizer::TokenizerInput;
 use ak::character_types::is_ascii_digit;
 use std::ops::Range;
 
@@ -28,7 +28,7 @@ const END: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub(crate) enum Kind {
+pub enum Kind {
     EndOfFile,
     Whitespace,
     Comment,
@@ -59,7 +59,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     #[inline]
-    pub(crate) fn closer(self) -> Option<Kind> {
+    pub fn closer(self) -> Option<Kind> {
         match self {
             Kind::Function | Kind::OpenParen => Some(Kind::CloseParen),
             Kind::OpenSquare => Some(Kind::CloseSquare),
@@ -69,23 +69,23 @@ impl Kind {
     }
 }
 
-pub(crate) mod flag {
+pub mod flag {
     /// Whitespace came before the token.
-    pub(crate) const SPACE_BEFORE: u8 = 1;
+    pub const SPACE_BEFORE: u8 = 1;
     /// A comment came before the token.
-    pub(crate) const COMMENT_BEFORE: u8 = 1 << 1;
+    pub const COMMENT_BEFORE: u8 = 1 << 1;
     /// The text of the token has a U+005C REVERSE SOLIDUS (\), so its value is not its text as written.
-    pub(crate) const ESCAPED: u8 = 1 << 2;
+    pub const ESCAPED: u8 = 1 << 2;
     /// A numeric token is written as an integer.
-    pub(crate) const INTEGER: u8 = 1 << 3;
+    pub const INTEGER: u8 = 1 << 3;
     /// A numeric token is written with a sign.
-    pub(crate) const SIGNED: u8 = 1 << 4;
+    pub const SIGNED: u8 = 1 << 4;
     /// A hash token's value is a valid identifier.
-    pub(crate) const ID: u8 = 1 << 5;
+    pub const ID: u8 = 1 << 5;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Token {
+pub struct Token {
     /// Where the token starts in the source, and where it ends.
     pub start: u32,
     pub end: u32,
@@ -98,13 +98,15 @@ pub(crate) struct Token {
 const _: () = assert!(size_of::<Token>() == 16);
 
 impl Token {
-    pub(crate) fn has(self, flag: u8) -> bool {
+    #[inline]
+    pub fn has(self, flag: u8) -> bool {
         self.flags & flag != 0
     }
 
     /// Where the name of the token is in the source: an ident as a whole, a function without its parenthesis, an
     /// at-keyword or a hash without its first character, and the unit of a dimension.
-    pub(crate) fn name_range(self) -> (usize, usize) {
+    #[inline]
+    pub fn name_range(self) -> (usize, usize) {
         let (start, end) = match self.kind {
             Kind::Function => (self.start, self.end - 1),
             Kind::AtKeyword | Kind::Hash => (self.start + 1, self.end),
@@ -115,7 +117,8 @@ impl Token {
     }
 
     /// Where the number of a numeric token is in the source.
-    pub(crate) fn number_range(self) -> (usize, usize) {
+    #[inline]
+    pub fn number_range(self) -> (usize, usize) {
         let end = match self.kind {
             Kind::Dimension => self.part,
             Kind::Percentage => self.end - 1,
@@ -139,7 +142,7 @@ fn hex_digit(code: u32) -> Option<u32> {
 
 // https://drafts.csswg.org/css-syntax-3/#ident-start-code-point
 #[inline(always)]
-pub(crate) fn is_ident_start(code: u32) -> bool {
+pub fn is_ident_start(code: u32) -> bool {
     if code >= 0x80 {
         return code != END;
     }
@@ -148,7 +151,7 @@ pub(crate) fn is_ident_start(code: u32) -> bool {
 
 // https://drafts.csswg.org/css-syntax-3/#ident-code-point
 #[inline(always)]
-pub(crate) fn is_ident(code: u32) -> bool {
+pub fn is_ident(code: u32) -> bool {
     is_ident_start(code) || is_ascii_digit(code) || code == u32::from(b'-')
 }
 
@@ -195,25 +198,28 @@ fn would_start_a_number(first: u32, second: u32, third: u32) -> bool {
     is_ascii_digit(first)
 }
 
-pub(crate) struct Lexer<'a, U: Unit> {
+pub struct Lexer<'a, U: Unit> {
     units: &'a [U],
     position: usize,
 }
 
 impl<'a, U: Unit> Lexer<'a, U> {
     /// A lexer of `units`, which are preprocessed text.
-    pub(crate) fn new(units: &'a [U]) -> Self {
+    #[inline]
+    pub fn new(units: &'a [U]) -> Self {
         // NB: Tokens hold 32-bit offsets. Nothing loads a style sheet of 4 GiB, so what is past that is not read.
         let units = &units[..units.len().min(u32::MAX as usize - 1)];
         Self { units, position: 0 }
     }
 
-    pub(crate) fn units(&self) -> &'a [U] {
+    #[inline]
+    pub fn units(&self) -> &'a [U] {
         self.units
     }
 
     /// Makes the lexer go on from `position`, which is where a token starts or ends.
-    pub(crate) fn set_position(&mut self, position: usize) {
+    #[inline]
+    pub fn set_position(&mut self, position: usize) {
         self.position = position;
     }
 
@@ -258,7 +264,7 @@ impl<'a, U: Unit> Lexer<'a, U> {
     }
 
     #[inline(always)]
-    pub(crate) fn gap_at(&self, start: usize) -> Option<(Kind, usize)> {
+    pub fn gap_at(&self, start: usize) -> Option<(Kind, usize)> {
         let code = self.at(start);
         if is_whitespace(code) {
             let mut end = start + 1;
@@ -274,7 +280,8 @@ impl<'a, U: Unit> Lexer<'a, U> {
         (end != start).then_some((Kind::Comment, end))
     }
 
-    pub(crate) fn next_with_whitespace(&mut self) -> Token {
+    #[inline]
+    pub fn next_with_whitespace(&mut self) -> Token {
         let start = self.position;
         if let Some((kind, end)) = self.gap_at(start) {
             return self.token(kind, 0, start, end);
@@ -282,7 +289,8 @@ impl<'a, U: Unit> Lexer<'a, U> {
         self.consume_token(start, 0)
     }
 
-    pub(crate) fn next(&mut self) -> Token {
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> Token {
         let mut flags = 0;
         let mut start = self.position;
         while let Some((kind, end)) = self.gap_at(start) {
@@ -695,7 +703,7 @@ impl<'a, U: Unit> Lexer<'a, U> {
 
 /// What the text of an escape is part of, which says where the text ends and what an escape at its end means.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Escapes {
+pub enum Escapes {
     /// An ident sequence, which is all of the text.
     Name,
     /// A string, which ends at the first quote like this one that is not escaped.
@@ -705,7 +713,7 @@ pub(crate) enum Escapes {
 }
 
 /// What takes the code units that a text means.
-pub(crate) trait UnitSink {
+pub trait UnitSink {
     fn push(&mut self, unit: u16);
 }
 
@@ -727,7 +735,7 @@ where
 }
 
 /// Appends what `units` mean to `output`, which is not the units themselves where they have escapes.
-pub(crate) fn unescape<U: Unit>(units: &[U], escapes: Escapes, output: &mut impl UnitSink) {
+pub fn unescape<U: Unit>(units: &[U], escapes: Escapes, output: &mut impl UnitSink) {
     let at = |index: usize| units.get(index).map_or(END, |unit| unit.code());
     let mut position = 0;
     loop {
@@ -778,13 +786,14 @@ pub(crate) fn unescape<U: Unit>(units: &[U], escapes: Escapes, output: &mut impl
 }
 
 /// The text of a token, which is either the source as it is or what its escapes mean.
-pub(crate) enum Text<'a> {
+pub enum Text<'a> {
     Source(TokenizerInput<'a>),
     Unescaped(Vec<u16>),
 }
 
 impl Text<'_> {
-    pub(crate) fn input(&self) -> TokenizerInput<'_> {
+    #[inline]
+    pub fn input(&self) -> TokenizerInput<'_> {
         match self {
             Self::Source(input) => *input,
             Self::Unescaped(units) => TokenizerInput::Utf16(units),
@@ -793,7 +802,7 @@ impl Text<'_> {
 }
 
 /// The name of `token`: see [`Token::name_range`].
-pub(crate) fn name_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
+pub fn name_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
     let (start, end) = token.name_range();
     let units = &units[start..end];
     if !token.has(flag::ESCAPED) {
@@ -805,7 +814,7 @@ pub(crate) fn name_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
 }
 
 /// Where the value of `token`, which is a string, is in `units`, and the escapes to remove from it, if it has any.
-pub(crate) fn string_range<U: Unit>(units: &[U], token: Token) -> (Range<usize>, Option<Escapes>) {
+pub fn string_range<U: Unit>(units: &[U], token: Token) -> (Range<usize>, Option<Escapes>) {
     debug_assert_eq!(token.kind, Kind::String);
     let (start, end) = (token.start as usize, token.end as usize);
     if token.has(flag::ESCAPED) {
@@ -817,7 +826,7 @@ pub(crate) fn string_range<U: Unit>(units: &[U], token: Token) -> (Range<usize>,
 }
 
 /// The value of `token`, which is a string.
-pub(crate) fn string_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
+pub fn string_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
     let (range, escapes) = string_range(units, token);
     let units = &units[range];
     let Some(escapes) = escapes else {
@@ -829,7 +838,7 @@ pub(crate) fn string_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
 }
 
 /// The value of `token`, which is a URL.
-pub(crate) fn url_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
+pub fn url_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
     debug_assert_eq!(token.kind, Kind::Url);
     let (start, mut end) = (token.part as usize, token.end as usize);
     if !token.has(flag::ESCAPED) {
@@ -845,7 +854,7 @@ pub(crate) fn url_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
 }
 
 // https://drafts.csswg.org/css-syntax-3/#convert-string-to-number
-pub(crate) fn number_of<U: Unit>(units: &[U]) -> f64 {
+pub fn number_of<U: Unit>(units: &[U]) -> f64 {
     // OPTIMIZATION: A number of at most 15 digits and no exponent is the quotient of two integers that a double holds
     //               exactly, and that quotient is the double nearest to the number.
     const POWERS_OF_TEN: [f64; 16] = [
@@ -890,8 +899,8 @@ pub(crate) fn number_of<U: Unit>(units: &[U]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{Kind, Lexer, Text, flag, name_of, number_of};
-    use crate::css::css_tokenizer::{ParserTokenKind, TokenizerInput, tokenize_for_parser};
-    use crate::css::parser::block::Unit;
+    use crate::block::Unit;
+    use crate::css_tokenizer::{ParserTokenKind, TokenizerInput, tokenize_for_parser};
 
     #[test]
     fn ascii_punctuation_only_matches_whole_code_units() {

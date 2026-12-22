@@ -16,8 +16,7 @@ use crate::css::css_enums::{
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::{CssString, CssStringList};
 use crate::css::css_tokenizer::{
-    CssNumberType, ParserTokenKind, TokenizerInput, filter_code_points, tokenize_for_parser, tokens_without_source,
-    trim_component_value_boundary_whitespace,
+    CssNumberType, ParserTokenKind, TokenizerInput, tokenize_for_parser, trim_component_value_boundary_whitespace,
 };
 use crate::css::display::FfiDisplay;
 use crate::css::ffi_support::FfiUtf16View;
@@ -30,7 +29,6 @@ use crate::css::parser::calc_parser::{CalcParseError, parse_a_calc_function_node
 use crate::css::parser::color_parser::{is_color_function_name, parse_color_value};
 use crate::css::parser::component_value::{
     ComponentKind, ComponentValue, consume_a_counted_list_of_component_values, consume_a_list_of_component_values,
-    consume_a_small_list_of_component_values,
 };
 use crate::css::parser::fonts_parser::parse_font_property;
 use crate::css::parser::gap_decorations_parser::{parse_gap_decorations_longhand, parse_gap_decorations_shorthand};
@@ -6884,18 +6882,7 @@ pub(crate) fn parse_css_value(context: &ParseContext, property_id: u16, values: 
     parse_css_value_after_substitution_scan(context, property_id, values, &source, substitution_presence)
 }
 
-pub(crate) fn component_values_from_source<'a>(
-    source: impl Into<TokenizerInput<'a>>,
-) -> Result<smallvec::SmallVec<[ComponentValue; 8]>, ()> {
-    let source = source.into();
-    if let Some(name) = source.short_identifier() {
-        return Ok(smallvec::smallvec![ComponentValue::identifier(name)]);
-    }
-    match filter_code_points(source).as_input() {
-        TokenizerInput::Latin1(units) => consume_a_small_list_of_component_values(tokens_without_source(units)),
-        TokenizerInput::Utf16(units) => consume_a_small_list_of_component_values(tokens_without_source(units)),
-    }
-}
+pub(crate) use libweb_css_syntax::component_value::component_values_from_source;
 
 /// The result category returned through the value-parser FFI.
 #[repr(u8)]
