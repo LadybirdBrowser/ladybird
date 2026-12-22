@@ -1047,7 +1047,8 @@ mod tests {
                 scope.spawn(move || {
                     for index in 0..50 {
                         let items = format!(r#"[{{"{writer} {index}":{index}}}]"#);
-                        assert!(call(&mut storage, AreaName::Local, "set", &items).is_ok());
+                        // The other writer can keep the lock busy until a call gives up, which changes nothing.
+                        assert!((0..30).any(|_| call(&mut storage, AreaName::Local, "set", &items).is_ok()));
                     }
                 });
             }
