@@ -5,7 +5,7 @@
  */
 
 use super::character_types::is_ascii_whitespace;
-use ak::Utf16StringUnits;
+use ak::{GenericLexer, Utf16StringUnits};
 
 /// https://infra.spec.whatwg.org/#normalize-newlines
 pub fn normalize_newlines(input: &[u16]) -> ak::Utf16String {
@@ -88,4 +88,43 @@ pub fn split_on_ascii_whitespace(units: Utf16StringUnits<'_>) -> impl Iterator<I
         .filter(|token| !token.is_empty())
         .map(Utf16StringUnits::Utf16);
     one_byte_tokens.chain(two_byte_tokens)
+}
+
+/// https://infra.spec.whatwg.org/#split-on-commas
+pub fn split_on_commas(input: &[u16]) -> impl Iterator<Item = &[u16]> {
+    const COMMA: u16 = b',' as u16;
+
+    // 1. Let position be a position variable for input, initially pointing at the start of input.
+    let mut lexer = GenericLexer::new(input);
+
+    // 2. Let tokens be a list of strings, initially empty.
+    // NB: Yield borrowed slices lazily to avoid allocating the list.
+    let next_token = move || {
+        // 3. While position is not past the end of input:
+        if lexer.is_eof() {
+            return None;
+        }
+
+        // 3.1. Let token be the result of collecting a sequence of code points that are not U+002C (,) from input,
+        //      given position.
+        let token = lexer.consume_while(|unit| unit != COMMA);
+
+        // 3.2. Strip leading and trailing ASCII whitespace from token.
+        let token = strip_leading_and_trailing_ascii_whitespace(token);
+
+        // 3.3. Append token to tokens.
+        // NB: Yield the token after advancing the lexer in step 3.4.
+
+        // 3.4. If position is not past the end of input:
+        if !lexer.is_eof() {
+            // 3.4.1. Assert: the code point at position within input is U+002C (,).
+            // 3.4.2. Advance position by 1.
+            assert!(lexer.consume_specific(COMMA));
+        }
+
+        Some(token)
+    };
+
+    // 4. Return tokens.
+    core::iter::from_fn(next_token)
 }

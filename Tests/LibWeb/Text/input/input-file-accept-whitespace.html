@@ -1,0 +1,14 @@
+<!doctype html>
+<input type="file" accept="image/svg+xml, .cpp " multiple />
+<script src="include.js"></script>
+<script>
+    asyncTest(done => {
+        const input = document.querySelector("input");
+        input.onchange = () => {
+            println(`Files accepted: ${Array.from(input.files, file => file.name).join(", ")}`);
+            done();
+        };
+        internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+        input.showPicker();
+    });
+</script>
