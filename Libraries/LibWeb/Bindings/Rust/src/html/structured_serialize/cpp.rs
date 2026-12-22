@@ -34,8 +34,6 @@ unsafe extern "C" {
     fn web_structured_serialize_ipc_record_data(record: *const c_void, data: &mut ak::Span<'static, u8>);
     fn web_structured_serialize_ipc_record_side_table(record: *const c_void) -> *const c_void;
 
-    fn web_structured_serialize_is_exposed(interface_name: u16, settings_object: *mut c_void) -> bool;
-
     fn web_structured_serialize_gather_image_bitmap_pixels(
         frames: *const *const c_void,
         count: usize,
@@ -233,13 +231,6 @@ pub(crate) fn current_settings_object_cross_origin_isolated_capability() -> bool
 /// The agent cluster of the environment settings object of the realm, if it has one.
 pub(crate) fn realm_agent_cluster(realm: Gc<Realm>) -> Option<u64> {
     settings_object_of_realm(Vm::of_this_thread(), realm).agent_cluster()
-}
-
-/// https://webidl.spec.whatwg.org/#dfn-exposed
-pub(crate) fn is_exposed(interface_name: u16, realm: Gc<Realm>) -> bool {
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-    // SAFETY: The settings object is live.
-    unsafe { web_structured_serialize_is_exposed(interface_name, settings_object.as_ptr()) }
 }
 
 /// HTML::ImageBitmapSharedPixels that this owns: the shared memory that a transfer gathers the pixels of its

@@ -20,6 +20,8 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::principal_realm_of_window;
+#[cfg(web_idl_bindings)]
+use crate::bindings::wrapper::web_bindings_wrappable_interface_name;
 use crate::dom::document::CppDocument;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
@@ -63,6 +65,14 @@ unsafe fn cell_if_not_null(cell: *mut c_void) -> Option<CppCell> {
 /// The Bindings::Wrappable that the global object wraps, or null if it wraps none.
 fn wrappable_of_global_object(global_object: Gc<Object>) -> *mut c_void {
     wrappable_of(&global_object).map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
+/// The value of Web::Bindings::InterfaceName of the interface that the global object implements.
+#[cfg(web_idl_bindings)]
+pub(crate) fn interface_name_of_global_object(global_object: Gc<Object>) -> u16 {
+    let wrappable = wrappable_of(&global_object).expect("the global object wraps a global");
+    // SAFETY: The global object keeps the wrappable alive.
+    unsafe { web_bindings_wrappable_interface_name(wrappable.as_ptr()) }
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-global

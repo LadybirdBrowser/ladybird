@@ -83,7 +83,7 @@ unsafe extern "C" {
     fn web_bindings_wrappable_relevant_global_impl(wrappable: *mut c_void) -> *mut c_void;
 
     /// The Web::Bindings::InterfaceName of the interface of the Bindings::Wrappable.
-    fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
+    pub(crate) fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
 
     /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
     /// Web::Bindings::InterfaceName of the interface, or null if none owns it.
