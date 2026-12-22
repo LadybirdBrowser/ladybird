@@ -42,3 +42,24 @@ if (prototypeOf(objects[0]) !== A.prototype) throw new Error("wrong object");
 // CHECK: CallIntrinsic GetPrototypeOf
 // CHECK: CallSlowPath
 // CHECK-NOT: Exit SlowPath
+
+// In an inlined callee, that slow path calls the builtin directly, without publishing the frame of the callee.
+function prototypeOfInlined(value) {
+    return prototypeOf(value);
+}
+jit.prepare(prototypeOfInlined);
+for (let i = 0; i < 10; ++i) prototypeOfInlined(objects[i % 3]);
+jit.compile(prototypeOfInlined);
+if (prototypeOfInlined("string") !== String.prototype) throw new Error("wrong primitive");
+jit.discard(prototypeOfInlined);
+jit.compile(prototypeOfInlined);
+if (prototypeOfInlined(new Proxy([], {})) !== Array.prototype) throw new Error("wrong proxy");
+
+// CHECK-FUNCTION: prototypeOfInlined
+// CHECK-PASS: frame initialization
+// CHECK: [[RESULT:v[0-9]+]] = CallIntrinsic GetPrototypeOf
+// CHECK-NEXT: BranchTaggedEquals ([[RESULT]], #empty) -> [[COLD:b[0-9]+]], {{b[0-9]+}}
+// CHECK: [[COLD]] <- {{b[0-9]+}} cold:
+// CHECK: CallNative {{@e1:[0-9]+}} without inlined frames
+// CHECK-COUNT-1: CallNative
+// CHECK-COUNT-0: CallSlowPath

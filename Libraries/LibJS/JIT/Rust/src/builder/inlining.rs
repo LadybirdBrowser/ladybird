@@ -1102,6 +1102,68 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Flow::Continue)
     }
 
+    /// The slow path of a `Call` in an inlined callee, built in the current
+    /// block as a `CallNative` node that runs without the frames of the
+    /// inlined calls it is in, like `try_direct_call()` builds the call:
+    /// where the site saw a single native callee that a generic call calls
+    /// directly (see `prepare_native_call_of_generic_call()`), checked like
+    /// it checks it, and the call can run without those frames (see
+    /// `inlined_frame_bytes_of_call()`). Returns `None`, having built
+    /// nothing, otherwise. A `CallSlowPath` node would publish the frames.
+    pub(super) fn try_native_call_in_slow_path(&mut self) -> Result<Option<NodeId>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = self.function.instructions[self.function.instruction_index].instruction
+        else {
+            return Ok(None);
+        };
+        let Some(feedback) = self.call_feedback(call_feedback) else {
+            return Ok(None);
+        };
+        let Some((native, call_function)) = feedback.native_call_of_generic_call() else {
+            return Ok(None);
+        };
+        let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 2, self.work);
+        inputs.extend([callee, this_value]);
+        inputs.extend(arguments.iter().copied());
+        let Some(inlined_frame_bytes) = self.inlined_frame_bytes_of_call(&inputs) else {
+            return Ok(None);
+        };
+        if !self.may_speculate(ExitKind::BadCallTarget) {
+            return Ok(None);
+        }
+        match call_function {
+            Some(call_function) => {
+                self.check_callee(callee, call_function)?;
+                self.check_callee(this_value, native.function)?;
+            }
+            None => self.check_callee(callee, native.function)?,
+        }
+        let mut input_nodes = ZoneVec::with_capacity_in(inputs.len(), self.work);
+        for operand in &inputs {
+            let node = self.read(*operand)?;
+            input_nodes.push(node);
+        }
+        let op = Op::CallNative {
+            executable: self.function.index,
+            pc: self.function.pc,
+            inlined_frame_bytes,
+            stores_operands: false,
+            through_call: call_function.is_some(),
+        };
+        let node = self.emit(op, &input_nodes, Some(Repr::Tagged));
+        // NB: Resuming after the call, the frame's destination holds the
+        //     result already.
+        let frame_state = self.resume_after_frame_state(dst.raw());
+        self.graph.nodes[node.index()].frame_state = Some(frame_state);
+        Ok(Some(node))
+    }
+
     /// The arguments for `f.apply(receiver, args)` when they come from an inlined
     /// caller or a packed array literal immediately before the call.
     fn known_apply_arguments(&self, operand: Operand) -> Option<(ZoneVec<'a, InlineValue>, u32)> {
