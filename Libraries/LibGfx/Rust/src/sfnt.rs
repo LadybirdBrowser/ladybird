@@ -375,23 +375,6 @@ pub fn table_record(tag: u32, checksum: u32, offset: u32, length: u32) -> [u8; T
     record
 }
 
-/// Checks that font data has a face that loads, as `validate_face` does. Returns null if it does, or else why it does
-/// not, which is `error_length` bytes long.
-///
-/// # Safety
-/// `data` must be valid for `length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sfnt_rust_validate_face(
-    data: *const u8,
-    length: usize,
-    face_index: u32,
-    error_length: &mut usize,
-) -> *const u8 {
-    // SAFETY: The caller guarantees that `data` is valid for `length` bytes.
-    let data = unsafe { ak::slice_from_raw_parts(data, length) };
-    crate::woff::report(validate_face(data, face_index), error_length)
-}
-
 /// Finds a table of a face in font data, and writes where it is to `table_offset` and `table_length`. Returns false if
 /// the face has no such table.
 ///

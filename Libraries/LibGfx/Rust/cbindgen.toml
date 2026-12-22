@@ -29,6 +29,8 @@ include = [
     "HbDrawState",
     "HbOtMathGlyphVariant",
     "HbOtMathGlyphPart",
+    "HbOtNameEntry",
+    "HbOtVarAxisInfo",
 ]
 
 [parse]

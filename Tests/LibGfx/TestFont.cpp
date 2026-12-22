@@ -498,8 +498,8 @@ TEST_CASE(face_with_a_symbol_cmap_subtable_is_a_symbol_font)
     auto text_face = MUST(Gfx::Typeface::try_load_from_temporary_memory(file->bytes(), 1));
     EXPECT_EQ(symbol_face->family(), "Symbol Face Test"sv);
     EXPECT_EQ(text_face->family(), "Symbol Face Test"sv);
-    EXPECT(symbol_face->description().is_symbol_font());
-    EXPECT(!text_face->description().is_symbol_font());
+    EXPECT(symbol_face->is_symbol_font());
+    EXPECT(!text_face->is_symbol_font());
 
     // The symbol face still maps a letter through its Unicode subtable.
     EXPECT(has_glyph_for(*symbol_face->font(12), 'a'));
@@ -779,7 +779,7 @@ TEST_CASE(system_fallback_applies_variations_and_synthesis_on_each_lookup)
             EXPECT_EQ(heavier->font_for_code_point(code_point, {}, lookup).variation_settings().axes.get(Gfx::FourCC("wght")).value_or(0), 630.0f);
             EXPECT_EQ(upright->font_for_code_point(code_point, {}, lookup).synthesis().oblique_angle, 0.0f);
             auto const& face = font.typeface();
-            if (face.slope() == 0 && !face.description().has_axis(Gfx::FourCC("ital").to_u32()) && !face.description().has_axis(Gfx::FourCC("slnt").to_u32()))
+            if (face.slope() == 0 && !face.has_slope_axis())
                 EXPECT_EQ(font.synthesis().oblique_angle, -20.0f);
         }
     }

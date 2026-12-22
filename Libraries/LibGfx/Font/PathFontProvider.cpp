@@ -49,8 +49,8 @@ void PathFontProvider::load_all_fonts_from_uri(StringView uri)
         });
         // A face of text goes ahead of the faces of symbol fonts in its family, so that it's the one found for its
         // weight, width and slope.
-        if (!font->description().is_symbol_font()) {
-            auto index = family.find_first_index_if([](auto const& typeface) { return typeface->description().is_symbol_font(); });
+        if (!font->is_symbol_font()) {
+            auto index = family.find_first_index_if([](auto const& typeface) { return typeface->is_symbol_font(); });
             if (index.has_value()) {
                 family.insert(*index, move(font));
                 return;

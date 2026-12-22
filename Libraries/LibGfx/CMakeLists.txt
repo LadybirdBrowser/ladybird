@@ -5,7 +5,6 @@ set(SOURCES
     Color.cpp
     ColorSpace.cpp
     Cursor.cpp
-    Font/FaceDescription.cpp
     Font/Font.cpp
     Font/FontCatalog.cpp
     Font/FontDatabase.cpp

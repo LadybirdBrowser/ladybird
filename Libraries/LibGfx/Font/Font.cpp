@@ -61,7 +61,7 @@ Font::Font(NonnullRefPtr<Typeface const> typeface, float point_width, float poin
 
 FontPixelMetrics Font::compute_pixel_metrics() const
 {
-    auto const& vertical_metrics = m_typeface->description().vertical_metrics();
+    auto const& vertical_metrics = m_typeface->face_facts().vertical_metrics;
     auto units_per_em = static_cast<float>(m_typeface->units_per_em());
     auto font_units_to_pixels = [&](float units) {
         return units / units_per_em * m_pixel_size;

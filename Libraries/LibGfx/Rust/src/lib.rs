@@ -16,6 +16,7 @@ mod rust_panic;
 pub mod bsp_tree;
 pub mod color;
 pub mod corner_radii;
+pub mod face;
 pub mod filter;
 pub mod font;
 pub mod font_catalog;
