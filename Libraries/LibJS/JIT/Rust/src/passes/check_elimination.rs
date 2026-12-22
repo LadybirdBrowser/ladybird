@@ -25,9 +25,12 @@
 //! shape switches on objects whose shapes are known only keep the cases
 //! that can match, or become jumps.
 //!
-//! A removed check's value is the latest refinement of its input on every
-//! path to it, which a check or branch that passed made, so that what uses
-//! it stays behind that check. Checks with no such refinement stay.
+//! What uses a removed check relies on what the check tests, so it takes a
+//! value that depends on what established that instead: the node that did on
+//! every path to the check (see `Facts::anchor()`), which has to test all the
+//! check does, and all that the check's input depended on. Otherwise later
+//! passes could move what uses it above what it relies on. Checks for which
+//! there is no such value stay, even where they are known to pass.
 //!
 //! Objects keep stable shapes (see `Dependency::StableShape`) while other
 //! code runs, as long as the compiled code stays valid. The first shape
@@ -40,6 +43,7 @@ use super::edit;
 use super::edit::Replacements;
 use super::facts::BranchKey;
 use super::facts::ElementCount;
+use super::facts::Established;
 use super::facts::Facts;
 use super::facts::Location;
 use super::facts::Moved;
@@ -513,7 +517,6 @@ fn visit_block<'f>(
             return;
         }
         let mut passed = facts.share();
-        passed.forget_refinement(value);
         passed.set_passed(value, condition);
         facts.set_failed(value, condition);
         edges.push((if_true, passed));
@@ -674,17 +677,18 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         refined = node.repr.map(|_| value);
         value
     };
-    // NB: A check known to pass is replaced by what refined its input
-    //     before (see `Facts::refinement()`), and stays where nothing did.
-    let mut anchor = None;
-    let mut can_remove_check = |facts: &Facts, value| {
+    // NB: A check known to pass is replaced by a value that depends on what it is known from, and stays where there
+    //     is none. What a value is by itself, like a constant, needs nothing but the check's own input.
+    let mut replacement = None;
+    let mut can_remove_check = |facts: &Facts, value, established| {
         if node.repr.is_none() {
             return true;
         }
-        anchor = facts
-            .refinement(value)
-            .or_else(|| graph.constant_value(value).map(|_| value));
-        anchor.is_some()
+        replacement = match established {
+            None => Some(decisions.replacements.resolve(node.inputs[0])),
+            Some(established) => established_value(graph, facts, decisions, node_id, value, established),
+        };
+        replacement.is_some()
     };
     let mut remove = false;
     let mut becomes_assumption = false;
@@ -694,7 +698,8 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             let is_object_constant = graph
                 .constant_value(value)
                 .is_some_and(|bits| crate::ir::value::tag(bits) == crate::ir::value::OBJECT_TAG);
-            remove = (is_object_constant || facts.is_object(value)) && can_remove_check(facts, value);
+            remove = is_object_constant && can_remove_check(facts, value, None)
+                || facts.is_object(value) && can_remove_check(facts, value, Some(Established::Object));
             facts.set_object(value);
         }
         Op::CheckShape { shapes } => {
@@ -702,7 +707,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             remove = facts
                 .shapes(object)
                 .is_some_and(|known| known.iter().all(|shape| shapes.contains(shape)))
-                && can_remove_check(facts, object);
+                && can_remove_check(facts, object, Some(Established::Shapes));
             if remove && facts.is_unvalidated(object) {
                 // The object still has its stable shape if the code is still
                 // valid, and so do all objects with known shapes after this.
@@ -710,8 +715,8 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                     remove = false;
                     becomes_assumption = true;
                     decisions.assumptions.push(node_id);
-                    if let Some(anchor) = anchor {
-                        decisions.replacements.replace(node_id, anchor);
+                    if let Some(replacement) = replacement {
+                        decisions.replacements.replace(node_id, replacement);
                     }
                     facts.assume_code_valid();
                 }
@@ -737,8 +742,8 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         }
         Op::CheckValue { expected, .. } => {
             let value = checked_input();
-            remove = (graph.constant_value(value) == Some(expected) || facts.is_checked_value(value, expected))
-                && can_remove_check(facts, value);
+            remove = graph.constant_value(value) == Some(expected) && can_remove_check(facts, value, None)
+                || facts.is_checked_value(value, expected) && can_remove_check(facts, value, Some(Established::Value));
             if !remove {
                 facts.set_checked_value(value, expected);
                 // A checked load of a property or a global binding makes it
@@ -801,20 +806,23 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                     dictionary_generation: None,
                 }],
             );
+            facts.set_anchor(object, Established::Shapes, node_id);
             facts.set_contents(Location::Named { object, offset }, input(1));
         }
         Op::CheckElements { kind } => {
             let object = checked_input();
             // NB: A holey access takes packed elements too.
-            remove = graph
+            let implies = |known| elements_kind_implies(known, kind) == Some(true);
+            // NB: Typed arrays never change their kind of elements.
+            let constant_implies = graph
                 .constant_value(object)
                 .and_then(|bits| graph.typed_array_constants.iter().find(|(value, _)| *value == bits))
-                .map(|(_, array)| ElementsKind::TypedArray(array.element))
-                .or_else(|| facts.elements_kind(object))
-                .is_some_and(|known| elements_kind_implies(known, kind) == Some(true))
-                && can_remove_check(facts, object);
+                .is_some_and(|(_, array)| implies(ElementsKind::TypedArray(array.element)));
+            let known_implies = facts.elements_kind(object).is_some_and(implies);
+            remove = constant_implies && can_remove_check(facts, object, None)
+                || known_implies && can_remove_check(facts, object, Some(Established::ElementsKind));
             facts.set_object(object);
-            if !remove {
+            if !remove && !known_implies {
                 facts.set_elements_kind(object, kind);
             }
         }
@@ -831,6 +839,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                     dictionary_generation: None,
                 }],
             );
+            facts.set_anchor(node_id, Established::Shapes, node_id);
             let undefined = graph.constant(crate::ir::value::UNDEFINED);
             for offset in 0..property_count {
                 facts.set_contents(
@@ -861,6 +870,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             new_object(facts, node_id);
             if count != 0 {
                 facts.set_elements_kind(node_id, ElementsKind::Packed);
+                facts.set_anchor(node_id, Established::ElementsKind, node_id);
             }
         }
         Op::CheckAppendableArray | Op::CheckArray => {
@@ -881,15 +891,186 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         graph.node(node_id).repr.is_some() && graph.node(node_id).op.refined_input().is_some()
     );
     if remove {
-        if let Some(anchor) = anchor {
-            decisions.replacements.replace(node_id, anchor);
+        if let Some(replacement) = replacement {
+            decisions.replacements.replace(node_id, replacement);
         }
         decisions.removed.insert(node_id.index());
     } else if let Some(value) = refined
         && !becomes_assumption
     {
-        facts.set_refinement(value, node_id);
+        set_anchors(&graph.node(node_id).op, node_id, value, facts);
     }
+}
+
+/// Records what the check or refinement `node` of `value` with `op`, which stays, establishes about the value.
+fn set_anchors(op: &Op, node: NodeId, value: NodeId, facts: &mut Facts) {
+    // NB: Nothing changes that a value is an object, so what established it first serves the most uses.
+    if establishes_object(op) && facts.anchor(value, Established::Object).is_none() {
+        facts.set_anchor(value, Established::Object, node);
+    }
+    let established = match op {
+        Op::CheckShape { .. }
+        | Op::Refine {
+            condition: BranchCondition::Shape(_),
+            holds: true,
+        } => Established::Shapes,
+        Op::CheckElements { .. }
+        | Op::Refine {
+            condition: BranchCondition::ElementsKind(_),
+            holds: true,
+        } => Established::ElementsKind,
+        Op::CheckValue { .. } => Established::Value,
+        _ => return,
+    };
+    facts.set_anchor(value, established, node);
+}
+
+/// Whether a value that passed a node with `op`, or that it made, is an object.
+fn establishes_object(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::CheckObject
+            | Op::CheckElements { .. }
+            | Op::CheckAppendableArray
+            | Op::CheckArray
+            | Op::CheckDate
+            | Op::AllocateObject { .. }
+            | Op::AllocateFunction { .. }
+            | Op::AllocateArray { .. }
+            | Op::SliceArguments
+            | Op::Refine {
+                condition: BranchCondition::Object | BranchCondition::ElementsKind(_),
+                holds: true,
+            }
+    )
+}
+
+/// Whether what passed a node with `op` passes the check (or the refinement) `test` of the same value too.
+fn establishes(op: &Op, test: &Op) -> bool {
+    match test {
+        Op::CheckObject
+        | Op::Refine {
+            condition: BranchCondition::Object,
+            holds: true,
+        } => establishes_object(op),
+        Op::CheckShape { shapes } => establishes_shapes(op, shapes),
+        Op::Refine {
+            condition: BranchCondition::Shape(shape),
+            holds: true,
+        } => establishes_shapes(op, core::slice::from_ref(shape)),
+        Op::CheckElements { kind }
+        | Op::Refine {
+            condition: BranchCondition::ElementsKind(kind),
+            holds: true,
+        } => {
+            let known = match op {
+                Op::CheckElements { kind }
+                | Op::Refine {
+                    condition: BranchCondition::ElementsKind(kind),
+                    holds: true,
+                } => *kind,
+                Op::AllocateArray { count } if *count != 0 => ElementsKind::Packed,
+                _ => return false,
+            };
+            elements_kind_implies(known, *kind) == Some(true)
+        }
+        Op::CheckValue { expected, .. } => {
+            matches!(op, Op::CheckValue { expected: known, .. } if known == expected)
+        }
+        _ => false,
+    }
+}
+
+/// Whether what passed a node with `op`, or what it made or changed, has one of `shapes`.
+fn establishes_shapes(op: &Op, shapes: &[ShapeCheck]) -> bool {
+    match op {
+        Op::CheckShape { shapes: known } => known.iter().all(|shape| shapes.contains(shape)),
+        Op::Refine {
+            condition: BranchCondition::Shape(shape),
+            holds: true,
+        } => shapes.contains(shape),
+        Op::AllocateObject { shape, .. } | Op::AddNamed { shape, .. } => shapes.contains(&ShapeCheck {
+            shape: *shape,
+            dictionary_generation: None,
+        }),
+        _ => false,
+    }
+}
+
+/// How many refinements of one value `refinements_of()` follows.
+const REFINEMENT_LIMIT: usize = 16;
+
+/// `value` and what it refines, after the replacements: the nodes that what uses the value depends on. Ends after
+/// `REFINEMENT_LIMIT` nodes, as replacements from a round that is not the last can lead back to where they started.
+fn refinements_of(graph: &Graph, decisions: &Decisions, value: NodeId) -> impl Iterator<Item = NodeId> {
+    let mut next = Some(decisions.replacements.resolve(value));
+    core::iter::from_fn(move || {
+        let node = next?;
+        next = graph
+            .node(node)
+            .op
+            .refined_input()
+            .map(|index| decisions.replacements.resolve(graph.node(node).inputs[index]));
+        Some(node)
+    })
+    .take(REFINEMENT_LIMIT)
+}
+
+/// What can replace the check `check` of `value`, which is known to pass from what `established` it: a value that
+/// depends on the node that did, and on everything that the check's input depends on.
+fn established_value(
+    graph: &Graph,
+    facts: &Facts,
+    decisions: &Decisions,
+    check: NodeId,
+    value: NodeId,
+    established: Established,
+) -> Option<NodeId> {
+    let anchor = facts.anchor(value, established)?;
+    let check = graph.node(check);
+    // NB: What is known can be more than what the anchor tests, such as from branches that failed.
+    if !establishes(&graph.node(anchor).op, &check.op) {
+        return None;
+    }
+    let input = decisions.replacements.resolve(check.inputs[0]);
+    // NB: AddNamed makes no value. What uses the object after it reads what it writes, so it stays behind it.
+    let anchored = match graph.node(anchor).op {
+        Op::AddNamed { .. } => decisions.replacements.resolve(graph.node(anchor).inputs[0]),
+        _ => decisions.replacements.resolve(anchor),
+    };
+    if refinements_of(graph, decisions, input).any(|node| node == anchored) {
+        return Some(input);
+    }
+    let is_covered = |node: NodeId| {
+        let test = &graph.node(node);
+        if test.op.refined_input().is_none() {
+            return true;
+        }
+        // NB: Shapes and kinds of elements change, so only what established the current ones counts.
+        let current = match test.op {
+            Op::CheckShape { .. }
+            | Op::Refine {
+                condition: BranchCondition::Shape(_),
+                ..
+            } => Some(Established::Shapes),
+            Op::CheckElements { .. }
+            | Op::Refine {
+                condition: BranchCondition::ElementsKind(_),
+                ..
+            } => Some(Established::ElementsKind),
+            _ => None,
+        };
+        let current = current.map(|established| facts.anchor(value, established));
+        refinements_of(graph, decisions, anchored).any(|other| {
+            other == node
+                || current.is_none_or(|current| current == Some(other)) && establishes(&graph.node(other).op, &test.op)
+        })
+    };
+    let mut count = 0;
+    let covers_input = refinements_of(graph, decisions, input)
+        .inspect(|_| count += 1)
+        .all(is_covered);
+    (covers_input && count < REFINEMENT_LIMIT).then_some(anchored)
 }
 
 /// The location the load `load` reads, which facts may know the contents
@@ -969,7 +1150,7 @@ fn storage_object(graph: &Graph, decisions: &Decisions, address: NodeId) -> Node
 /// `object` is a new object, which is what it is by its definition.
 fn new_object(facts: &mut Facts, object: NodeId) {
     facts.set_object(object);
-    facts.set_refinement(object, object);
+    facts.set_anchor(object, Established::Object, object);
 }
 
 /// The code is known to be valid from here on, which what is known about

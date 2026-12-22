@@ -121,7 +121,10 @@ The address of a refined value is refined with it: `CellAddress` takes the refin
 also of a constant, whose address is known.
 
 Passes see through refinements where that is sound: check elimination keeps its facts about the
-unrefined value, and leaves the uses of a check it removes on the value the check refined.
+unrefined value, and remembers which node established each (`Facts::anchor()`). The uses of a check
+it removes take a value that depends on that node, and on everything that the check's input depended
+on. Where there is no such value, as after a merge of paths that established the same fact with
+different checks, the check stays.
 Global value numbering does not look through them, since a node shared with another of a weaker
 refinement would lose its dependency. After the last optimization pass, every use of a refined
 value becomes a use of the value itself (`edit::remove_refinements()`): `Refine` nodes go away,
@@ -455,7 +458,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 | Representation selection | Phis of int32, bool or float64 values become unboxed phis, and int32 inputs of float64 phis are converted. Tagged inputs of an int32 phi that the code checks somewhere (or of the phis connected to it) are checked where they enter, exiting to the start of the phi's block, unless such a check exited there before. |
 | Simplification | Again, for what unboxing made foldable. |
 | Global value numbering | A CSE-able node computing what a dominating node computed is replaced by it, so that check elimination sees one value where the builder computed it twice (like the index of `k[Math.abs(j)]` in two expressions). Memory reads are left to check elimination. |
-| Check elimination | A forward dataflow of facts removes checks that passed already, decides branches that a branch on the same values decided before, and reuses loads whose value is known; may turn shape checks into `AssumeValid` plus a stable shape dependency. |
+| Check elimination | A forward dataflow of facts removes checks that passed already, decides branches that a branch on the same values decided before, and reuses loads whose value is known; may turn shape checks into `AssumeValid` plus a stable shape dependency. What used a removed check depends on what established the fact instead (section 3.2). |
 | Simplification | Again, for what the branches that check elimination decided left foldable (like the double path of `Math.abs` of an int32). Int32 checks of boxed doubles become `CheckFloat64Int32` of the doubles. |
 | Global value numbering | Again, for the nodes that check elimination and simplification made the same. |
 | Loop invariant code motion | Gives loops entered from several blocks a merged preheader, then moves effect-free nodes with inputs from outside the loop to it (but calls in cold blocks), and loads of slots nothing writes even where the loop calls; nodes that may exit too, exiting to the loop header, and not where that kind of exit was taken there before. Those from blocks that not every iteration runs, but for cold ones, move speculatively: they exit with `Hoisted`, and stay in the loop where such an exit was taken there before. |
