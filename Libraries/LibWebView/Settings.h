@@ -246,6 +246,7 @@ private:
 // What the settings hold, which a Settings can start over from.
 struct WEBVIEW_API SettingsData {
     bool m_first_run_complete { false };
+    ByteString m_last_open_directory;
 
     WindowSettings m_window_settings;
 
@@ -309,7 +310,11 @@ public:
     Function<void(String const& host, Optional<bool> enabled)> on_private_force_dark_change;
     Function<void()> on_private_host_settings_forgotten;
 
-    JsonValue serialize_json() const;
+    enum class SerializationTarget {
+        Profile,
+        SettingsUI,
+    };
+    JsonValue serialize_json(SerializationTarget = SerializationTarget::Profile) const;
 
     // What turns one set of serialized settings into another, by top-level key. A key that is gone has the value null.
     static JsonObject changes_between(JsonObject const& from, JsonObject const& to);
@@ -319,6 +324,9 @@ public:
 
     bool last_save_failed() const { return m_last_save_failed; }
     ErrorOr<void> complete_first_run();
+
+    ByteString last_open_directory(IsPrivate) const;
+    void set_last_open_directory(ByteString, IsPrivate);
 
     static WindowSettings parse_window_settings(JsonValue const&);
     WindowSettings const& window_settings() const { return m_window_settings; }
@@ -474,6 +482,7 @@ private:
 
     HashMap<String, bool> m_private_force_dark_per_host;
     HashMap<String, double> m_private_zoom_per_host;
+    ByteString m_private_last_open_directory;
 
     Vector<SettingsObserver&> m_observers;
 };

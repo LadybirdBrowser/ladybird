@@ -101,6 +101,7 @@ set(TEST_SOURCES
     TestExtensionNewTab.cpp
     TestExternalURLHandler.cpp
     TestFaviconStore.cpp
+    TestFilePickerSettings.cpp
     TestForceDarkSettings.cpp
     TestHelperProcessEnvironment.cpp
     TestHelperProcessPaths.cpp

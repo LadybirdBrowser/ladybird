@@ -256,7 +256,7 @@ void SettingsUI::load_features()
 
 JsonObject SettingsUI::serialize_settings() const
 {
-    auto settings_json = Application::settings().serialize_json();
+    auto settings_json = Application::settings().serialize_json(Settings::SerializationTarget::SettingsUI);
     auto settings = move(settings_json.as_object());
 
     settings.set("defaultNewTabPageURL"sv, Settings::default_new_tab_page_url().serialize());

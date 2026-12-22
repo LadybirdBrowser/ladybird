@@ -14,7 +14,6 @@
 #include <UI/Qt/Theme.h>
 
 #include <QApplication>
-#include <QDir>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFrame>
@@ -37,9 +36,11 @@ static QWidget* dialog_parent()
 
 void choose_extension_to_install()
 {
-    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension", QDir::homePath(), "Extensions (*.xpi *.zip);;All Files (*)");
+    auto directory = qstring_from_ak_string(Application::settings().last_open_directory(WebView::IsPrivate::No));
+    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension", directory, "Extensions (*.xpi *.zip);;All Files (*)");
     if (path.isEmpty())
         return;
+    Application::remember_open_file(path, WebView::IsPrivate::No);
     if (auto* hub = HubConnection::the_if_connected())
         hub->async_install_extension_from_file(ak_byte_string_from_qstring(path));
 }

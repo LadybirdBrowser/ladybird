@@ -14,6 +14,7 @@
 #include <AK/Utf16String.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/StandardPaths.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibUnicode/IDNA.h>
@@ -28,6 +29,7 @@
 namespace WebView {
 
 static constexpr auto FIRST_RUN_COMPLETE_KEY = "firstRunComplete"sv;
+static constexpr auto LAST_OPEN_DIRECTORY_KEY = "lastOpenDirectory"sv;
 static constexpr auto NEW_TAB_PAGE_URL_KEY = "newTabPageURL"sv;
 static constexpr auto RESTORE_PREVIOUS_SESSION_KEY = "restorePreviousSession"sv;
 
@@ -515,6 +517,8 @@ void Settings::load_from_json(JsonValue const& json_value)
 {
     auto const& json = json_value.as_object();
     m_first_run_complete = json.get_bool(FIRST_RUN_COMPLETE_KEY).value_or(false);
+    if (auto directory = json.get_string(LAST_OPEN_DIRECTORY_KEY); directory.has_value())
+        m_last_open_directory = directory->to_byte_string();
 
     if (auto window_settings = json.get(WINDOW_SETTINGS_KEY); window_settings.has_value())
         m_window_settings = parse_window_settings(*window_settings);
@@ -895,10 +899,12 @@ void Settings::reset_to_defaults()
     add_list("ruAdList"sv, "RU AdList"sv, "Blocks advertising on Russian and Ukrainian websites."sv, "https://easylist-downloads.adblockplus.org/ruadlist.txt"sv, ListCategory::Language);
 }
 
-JsonValue Settings::serialize_json() const
+JsonValue Settings::serialize_json(SerializationTarget target) const
 {
     JsonObject settings;
     settings.set(FIRST_RUN_COMPLETE_KEY, m_first_run_complete);
+    if (target == SerializationTarget::Profile && !m_last_open_directory.is_empty())
+        settings.set(LAST_OPEN_DIRECTORY_KEY, m_last_open_directory.view());
     settings.set(NEW_TAB_PAGE_URL_KEY, m_new_tab_page_url.serialize());
     settings.set(RESTORE_PREVIOUS_SESSION_KEY, m_restore_previous_session);
 
@@ -1143,6 +1149,29 @@ ErrorOr<void> Settings::complete_first_run()
         return result.release_error();
     }
     return {};
+}
+
+ByteString Settings::last_open_directory(IsPrivate is_private) const
+{
+    auto const& directory = is_private == IsPrivate::Yes && !m_private_last_open_directory.is_empty()
+        ? m_private_last_open_directory
+        : m_last_open_directory;
+    if (directory.is_empty() || !FileSystem::is_directory(directory))
+        return Core::StandardPaths::home_directory();
+    return directory;
+}
+
+void Settings::set_last_open_directory(ByteString directory, IsPrivate is_private)
+{
+    if (is_private == IsPrivate::Yes) {
+        m_private_last_open_directory = move(directory);
+        return;
+    }
+
+    if (directory == m_last_open_directory && !m_last_save_failed)
+        return;
+    m_last_open_directory = move(directory);
+    persist_settings();
 }
 
 WindowSettings Settings::parse_window_settings(JsonValue const& settings)
@@ -1419,6 +1448,7 @@ void Settings::forget_private_host_settings()
 {
     m_private_force_dark_per_host.clear();
     m_private_zoom_per_host.clear();
+    m_private_last_open_directory = {};
     if (on_private_host_settings_forgotten)
         on_private_host_settings_forgotten();
 }
