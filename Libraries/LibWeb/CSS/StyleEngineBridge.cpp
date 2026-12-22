@@ -639,7 +639,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(shadow_root.style_scope()); });
     }
     auto const& root_font_metrics = m_style_computer->root_element_font_metrics();
-    auto const& initial_font = m_style_computer->document().font_computer().initial_font();
+    auto const& initial_font = *static_cast<Gfx::Font const*>(StyleEngineFFI::font_plugin_initial_font());
     Length::FontMetrics const initial_font_metrics { initial_font.pixel_size(), initial_font.pixel_metrics(), normal_line_height(initial_font.pixel_metrics()) };
     lent.inputs = {
         .in_quirks_mode = m_style_computer->document().in_quirks_mode(),
@@ -660,7 +660,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .initial_font_size_raw = InitialValues::font_size().raw_value(),
         .default_font_size_raw = StyleComputer::default_user_font_size().raw_value(),
         .device_pixels_per_css_pixel = m_style_computer->document().page().client().device_pixels_per_css_pixel(),
-        .font_environment_generation = m_style_computer->document().font_computer().environment_generation(),
+        .font_environment_generation = web_css_font_computer_environment_generation(m_style_computer->document().font_computer()),
         .preferred_color_scheme = static_cast<u8>(to_underlying(m_style_computer->document().page().preferred_color_scheme())),
         .has_document_supported_schemes = false,
         .document_supported_scheme_count = 0,
@@ -710,7 +710,7 @@ StyleEngine::StyleUpdateTimings StyleEngine::run_style_update(Layout::BegunRead 
     gather_computation_inputs(lent);
     auto bridge_started_at = MonotonicTime::now();
     if (m_style_computer)
-        publish_font_faces(m_style_computer->document().font_computer());
+        publish_font_faces(m_style_computer->document());
     StyleEngineFFI::style_engine_run_style_update(m_render_document->host(), &read, root.value(), lent.inputs);
     note_style_update_for_scratch_trim();
     return style_update_timings(submission_started_at, bridge_started_at);
@@ -740,7 +740,7 @@ void StyleEngine::end_flown_style_drain()
             restyle_children_reading_sibling_position(*element);
     }
     // So are the elements whose styles use a font that resolves differently since the transaction flew.
-    m_style_computer->document().font_computer().did_end_flown_style_drain();
+    web_css_font_computer_did_end_flown_style_drain(m_style_computer->document().font_computer());
 }
 
 void StyleEngine::take_in_fonts_resolved_against_older_tables()
@@ -749,8 +749,8 @@ void StyleEngine::take_in_fonts_resolved_against_older_tables()
         return;
     // NB: A pass resolves against an older table than the memo's only while the one the engine holds is behind.
     auto& font_computer = m_style_computer->document().font_computer();
-    if (m_published_font_environment_generation != font_computer.environment_generation())
-        font_computer.take_in_resolutions_against_older_tables();
+    if (m_published_font_environment_generation != web_css_font_computer_environment_generation(font_computer))
+        web_css_font_computer_take_in_resolutions_against_older_tables(font_computer);
 }
 
 void StyleEngine::restyle_children_reading_sibling_position(DOM::Element& parent)
@@ -775,7 +775,7 @@ bool StyleEngine::let_style_update_fly(StyleUpdateInputs const&, StyleNodeID roo
     submit_recorded_input();
     LentComputationInputs lent;
     gather_computation_inputs(lent);
-    publish_font_faces(m_style_computer->document().font_computer());
+    publish_font_faces(m_style_computer->document());
     // The reactions are read inside the style record view epoch the transaction is taken in, which stays open until
     // run_style_update() takes them.
     m_style_computer->begin_style_record_view_epoch();
@@ -914,12 +914,9 @@ static_assert(to_underlying(PseudoElement::KnownPseudoElementCount) <= 64);
 // The engine resolves fonts against the @font-face table and cascade memo it was given, at the generation of the
 // computation inputs it was given with them. It names the @font-feature-values of the nearest of the shadow tree scopes
 // declaring some around an element, which the table carries.
-void StyleEngine::publish_font_faces(FontComputer const& font_computer)
+void StyleEngine::publish_font_faces(DOM::Document const& document)
 {
-    if (m_published_font_environment_generation == font_computer.environment_generation())
-        return;
-    m_published_font_environment_generation = font_computer.environment_generation();
-    StyleEngineFFI::style_engine_publish_font_faces(m_render_document->host(), &font_computer.published_state());
+    m_published_font_environment_generation = web_css_font_computer_publish(document.font_computer(), m_published_font_environment_generation);
 }
 
 }

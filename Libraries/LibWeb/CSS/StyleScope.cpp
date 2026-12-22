@@ -14,7 +14,6 @@
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/RustMediaList.h>

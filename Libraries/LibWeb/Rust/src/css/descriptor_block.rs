@@ -5,14 +5,11 @@
  */
 
 use crate::css::css_string::CssString;
-use crate::css::descriptor_metadata::CUSTOM_DESCRIPTOR_ID;
-use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
+use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_metadata};
 use crate::css::serialize::{SerializationMode, StringUnits, TextSink, serialize_an_identifier, serialize_style_value};
 use crate::css::static_data::StaticArc;
-use crate::css::style_value::StyleValueData;
 use crate::css::style_value_arc::StyleValueArc;
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -25,6 +22,18 @@ pub struct DescriptorData {
 #[derive(Clone, Default)]
 pub struct DescriptorBlockData {
     pub descriptors: crate::css::thin_slice::ThinSlice<DescriptorData>,
+}
+
+impl DescriptorBlockData {
+    /// The value of a descriptor of the at-rule whose descriptors these are.
+    pub(crate) fn value(&self, at_rule: u8, name: &str) -> Option<&StyleValueArc> {
+        let name: Vec<u16> = name.encode_utf16().collect();
+        let id = descriptor_metadata(at_rule, &name)?.id;
+        self.descriptors
+            .iter()
+            .find(|descriptor| descriptor.id == id)
+            .map(|descriptor| &descriptor.value)
+    }
 }
 
 const _: () = {
@@ -48,24 +57,6 @@ enum DescriptorBlockState {
 // handles promote the same document-thread owner.
 pub struct FfiDescriptorBlock {
     state: RefCell<DescriptorBlockState>,
-}
-
-#[repr(C)]
-pub struct FfiDescriptor<'a> {
-    pub name: FfiUtf16View<'a>,
-    pub id: u8,
-    pub value: *const c_void,
-}
-
-impl DescriptorData {
-    #[cfg(test)]
-    pub(crate) fn view(&self) -> FfiDescriptor<'_> {
-        FfiDescriptor {
-            name: FfiUtf16View::from_utf16(self.name.units()),
-            id: self.id,
-            value: StyleValueArc::as_ptr(&self.value).cast(),
-        }
-    }
 }
 
 impl FfiDescriptorBlock {
@@ -155,57 +146,11 @@ impl FfiDescriptorBlock {
     }
 }
 
-unsafe fn descriptor_from_view(view: &FfiDescriptor) -> DescriptorData {
-    let name = CssString::from_utf16(&view.name.to_utf16().unwrap());
-    assert!(!view.value.is_null());
-    let value = view.value.cast::<StyleValueData>();
-    let value = unsafe {
-        StyleValueArc::increment_strong_count(value);
-        StyleValueArc::from_raw(value)
-    };
-    DescriptorData {
-        name,
-        id: view.id,
-        value,
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_descriptor_block_retain(block: &FfiDescriptorBlock) -> *mut FfiDescriptorBlock {
+#[cfg(test)]
+pub(crate) fn rust_descriptor_block_retain(block: &FfiDescriptorBlock) -> *mut FfiDescriptorBlock {
     Box::into_raw(Box::new(FfiDescriptorBlock {
         state: RefCell::new(DescriptorBlockState::Mutable(block.owner())),
     }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_descriptor_block_destroy(block: OwnedBox<FfiDescriptorBlock>) {
-    drop(block);
-}
-
-// The block owns the returned value until its next mutation.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_descriptor_block_get(
-    block: &FfiDescriptorBlock,
-    id: u8,
-    name: FfiUtf16View,
-) -> *const StyleValueData {
-    let name = name.units().unwrap();
-    block
-        .data()
-        .descriptors
-        .iter()
-        .find(|descriptor| {
-            descriptor.id == id
-                && (id != CUSTOM_DESCRIPTOR_ID
-                    || (descriptor.name.units().len() == name.len()
-                        && descriptor
-                            .name
-                            .units()
-                            .iter()
-                            .enumerate()
-                            .all(|(index, unit)| *unit == name.code_unit_at(index))))
-        })
-        .map_or(std::ptr::null(), |descriptor| StyleValueArc::as_ptr(&descriptor.value))
 }
 
 pub(crate) fn serialize_descriptors(data: &DescriptorBlockData) -> TextSink {
@@ -228,17 +173,13 @@ pub(crate) fn serialize_descriptors(data: &DescriptorBlockData) -> TextSink {
     sink
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_descriptor_block_set(block: &mut FfiDescriptorBlock, descriptor: &FfiDescriptor) -> bool {
-    block.set(unsafe { descriptor_from_view(descriptor) })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::rule::rust_rule_payload;
+    use crate::css::style_value::StyleValueData;
 
     #[test]
     fn descriptor_snapshots_can_be_mutated_on_a_worker() {
@@ -254,12 +195,13 @@ mod tests {
         });
         let snapshot = data.clone();
         std::thread::spawn(move || {
-            let mut block = FfiDescriptorBlock::new(data.clone());
-            let mut first = data.descriptors[0].view();
-            first.value = StyleValueArc::as_ptr(&data.descriptors[1].value).cast();
-            assert!(unsafe { rust_descriptor_block_set(&mut block, &first) });
-            let second = data.descriptors[1].view();
-            assert!(block.remove(second.id, &second.name.to_utf16().unwrap()));
+            let block = FfiDescriptorBlock::new(data.clone());
+            let second = &data.descriptors[1];
+            assert!(block.set(DescriptorData {
+                value: second.value.clone(),
+                ..data.descriptors[0].clone()
+            }));
+            assert!(block.remove(second.id, second.name.units()));
             assert_eq!(block.data().descriptors.len(), 1);
             assert!(StyleValueArc::ptr_eq(
                 &block.data().descriptors[0].value,
@@ -292,9 +234,9 @@ mod tests {
         assert_eq!(snapshot.descriptors.len(), 2);
         assert_eq!(block.data().descriptors.len(), 2);
         let allocations = DESCRIPTOR_OWNER_ALLOCATIONS.get();
-        let descriptor = snapshot.descriptors[0].view();
-        let value = rust_descriptor_block_get(block, descriptor.id, descriptor.name);
-        assert_eq!(value.cast(), descriptor.value);
+        let descriptor = &snapshot.descriptors[0];
+        let value = block.get(descriptor.id, descriptor.name.units()).unwrap();
+        assert!(StyleValueArc::ptr_eq(&value, &descriptor.value));
         assert_eq!(
             serialize_descriptors(&block.data()).into_utf16(),
             "font-family: 文字; src: url(\"font.woff\");"
@@ -311,12 +253,11 @@ mod tests {
 
         let retained = unsafe { Box::from_raw(rust_descriptor_block_retain(block)) };
         assert!(Rc::ptr_eq(&block.owner(), &retained.owner()));
-        let descriptor = snapshot.descriptors[0].view();
-        assert!(retained.remove(descriptor.id, &descriptor.name.to_utf16().unwrap()));
+        assert!(retained.remove(descriptor.id, descriptor.name.units()));
         assert_eq!(block.data().descriptors.len(), 1);
         // The pinned snapshot still owns the removed descriptor.
         assert_eq!(
-            descriptor.name.to_utf16().unwrap(),
+            descriptor.name.units(),
             "font-family".encode_utf16().collect::<Vec<_>>()
         );
         assert_eq!(fork.data().descriptors.len(), 2);

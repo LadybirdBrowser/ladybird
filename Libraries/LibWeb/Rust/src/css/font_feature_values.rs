@@ -5,6 +5,7 @@
  */
 
 use crate::css::css_string::CssString;
+#[cfg(test)]
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
 use crate::css::style::bridge::FontResolutionFeatureInput;
@@ -142,23 +143,6 @@ pub struct FfiFeatureValueEntry<'a> {
     pub name: FfiUtf16View<'a>,
     pub values: *const u32,
     pub count: usize,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_feature_values_family_count(owner: &FontFeatureValuesRule) -> usize {
-    owner.data.borrow().families.len()
-}
-
-/// # Safety
-/// The caller must not change the rule's values while it uses the returned view.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_font_feature_values_family_at(
-    owner: &FontFeatureValuesRule,
-    index: usize,
-) -> FfiUtf16View<'_> {
-    // SAFETY: The caller reads the family before it next changes the rule's values.
-    let data = unsafe { owner.data.try_borrow_unguarded() }.expect("the values are not being changed");
-    FfiUtf16View::from_utf16(data.families[index].units())
 }
 
 #[cfg(test)]

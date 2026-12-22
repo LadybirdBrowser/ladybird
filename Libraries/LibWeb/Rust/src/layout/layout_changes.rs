@@ -559,14 +559,8 @@ pub extern "C" fn render_state_detach_remaining_rows_for_removal(host: &Document
 
 /// Marks for layout every box whose text renders in one of the font cascades of `font_lists`, which loads filled faces
 /// into in place.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_relayout_users_of_font_lists(host: &DocumentHost, font_lists: ak::Span<'_, u64>) {
-    queue(
-        host,
-        LayoutChange::RelayoutUsersOfFontLists {
-            font_lists: font_lists.as_slice().into(),
-        },
-    );
+pub(crate) fn relayout_users_of_font_lists(host: &DocumentHost, font_lists: Box<[u64]>) {
+    queue(host, LayoutChange::RelayoutUsersOfFontLists { font_lists });
 }
 
 #[unsafe(no_mangle)]

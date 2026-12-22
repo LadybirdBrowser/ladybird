@@ -116,13 +116,6 @@ void HTMLCanvasElement::did_create_canvas_backing_storage()
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
-// https://drafts.csswg.org/css-font-loading/#font-source
-CSS::FontComputer& HTMLCanvasElement::canvas_font_computer()
-{
-    // 1. If object's font style source object is a canvas element, return the element's node document.
-    return document().font_computer();
-}
-
 CSS::ColorResolutionStyle HTMLCanvasElement::canvas_color_resolution_style()
 {
     document().update_style_for_element(*this, DOM::Document::StyleUpdateMode::OnlyIfNeeded);

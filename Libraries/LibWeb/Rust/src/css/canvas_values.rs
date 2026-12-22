@@ -41,12 +41,11 @@ use crate::css::style::bridge::{
     FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiHostHandle, FontResolutionFeatureInput, FontResolutionRequest,
     FontSizeAdjustKind,
 };
-use crate::css::style::font_computer::FontComputerState;
-use crate::css::style::{FontRequest, ResolvedFor};
+use crate::css::style::{FontRequest, PublishedFontFaces, ResolvedFor};
 pub use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_compute::{
-    FfiComputedNumber, FfiFontMetrics, initial_value_handle, length_unit_is_absolute, px_length_unit,
-    rust_compute_font_size, rust_compute_font_style, rust_compute_font_weight, rust_compute_font_width,
+    FfiComputedNumber, FfiFontMetrics, compute_font_style, initial_value_handle, length_unit_is_absolute,
+    px_length_unit, rust_compute_font_size, rust_compute_font_weight, rust_compute_font_width,
 };
 use crate::css::style_value::{
     RetainedPropertyIdList, RetainedStyleValueData, RetainedStyleValueDataList, ShadowPayload, ShorthandPayload,
@@ -429,11 +428,7 @@ pub fn default_font_metrics() -> CanvasFontMetrics {
 /// What the font of a canvas context resolves against, which LibWeb finds for its canvas: `CanvasFontEnvironment` of
 /// Libraries/LibWeb/HTML/Canvas/Canvas2DContextBase.cpp.
 #[repr(C)]
-pub struct CanvasFontEnvironment<'a> {
-    /// What the font computer of the font source of the canvas published last.
-    pub font_computer: &'a FontComputerState,
-    /// The generation of the fonts of the font source, which changes when a font loads.
-    pub environment_generation: u64,
+pub struct CanvasFontEnvironment {
     /// What the font inherits: from a canvas element that is connected and has a navigable, its computed style, and
     /// otherwise the initial values with a font size of 10px. The sizes are raw CSSPixels.
     pub inherited_font_size_raw: i32,
@@ -596,7 +591,8 @@ pub fn parse_font(text: &ak::Utf16String, is_on_screen: bool) -> Option<CanvasPa
 /// the default font of a context.
 pub fn resolve_font(
     font: &CanvasParsedFont,
-    environment: &CanvasFontEnvironment<'_>,
+    environment: &CanvasFontEnvironment,
+    font_faces: &PublishedFontFaces,
     element: Option<CanvasElementFontContext>,
     font_selection: CanvasFontSelection,
 ) -> Option<CanvasFont> {
@@ -648,10 +644,9 @@ pub fn resolve_font(
     )?;
     let font_style = {
         let absolutized = absolutized(property_id::FONT_STYLE);
-        let computation = rust_compute_font_style(absolutized.data());
-        if computation.is_keyword {
+        if let Some(font_style) = compute_font_style(absolutized.data()) {
             RetainedStyleValueData::from_owned(StyleValueData::FontStyle {
-                font_style: computation.font_style_keyword,
+                font_style,
                 angle_value: RetainedStyleValueData::none(),
             })
         } else {
@@ -666,7 +661,7 @@ pub fn resolve_font(
     )?;
     let font_width = computed_number(
         absolutized(property_id::FONT_WIDTH),
-        |value| rust_compute_font_width(value),
+        rust_compute_font_width,
         resolve_calculated_percentage_without_context,
         |value| StyleValueData::Percentage { value },
     )?;
@@ -812,12 +807,9 @@ pub fn resolve_font(
         font_size_adjust_metric: 0,
         font_size_adjust_value: 0.0,
         font_feature_values_scope: 0,
-        font_environment_generation: environment.environment_generation,
+        font_environment_generation: font_faces.environment_generation(),
     });
-    let resolved = environment
-        .font_computer
-        .font_faces()
-        .resolve(&request, ResolvedFor::Fork);
+    let resolved = font_faces.resolve(&request, ResolvedFor::Fork);
 
     // On getting, the font attribute must return the serialized form of the current font of the context (with no
     // 'line-height' component).

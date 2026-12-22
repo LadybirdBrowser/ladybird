@@ -9,10 +9,11 @@
 
 use super::HashMap;
 use super::font_cascade::set_variation_axes;
+use super::font_face_descriptors::{FontFaceKey, FontFaceValues};
 use super::tree::TreeScopeID;
 use crate::css::css_string::CssString;
 use crate::css::custom_properties::Utf16SliceExt;
-use crate::css::ffi_support::{OwnedBox, ascii_lowercase};
+use crate::css::ffi_support::ascii_lowercase;
 use crate::css::font_feature_values::{
     FontFeatureValuesData, FontFeatureValuesRuleKind, font_feature_settings, font_variation_axes,
 };
@@ -21,44 +22,37 @@ use crate::css::style_value::StyleValueData;
 use libgfx_rust::face_font::{RenderingTypeface, RequestedPalette};
 use libgfx_rust::font::{FfiFontMetricsOverrides, FfiShapeFeature, FfiVariationAxis, PendingFontState, UnicodeRange};
 use libgfx_rust::typeface::Typeface;
-use std::ffi::c_void;
 use std::sync::Arc;
 
-/// The typeface that a `Web::CSS::FontFaceState` renders with, for the cascades that the face is pending in.
-pub struct FontFaceRenderingTypeface(RenderingTypeface);
-
-/// A face of the live table: what the font computer knows of a `Web::CSS::FontFaceState`.
-#[repr(C)]
-pub struct FfiFontFace<'a> {
-    /// The key the font computer files the face under. The faces of a key follow each other.
-    pub family: &'a ak::Utf16FlyString,
-    pub weight_min: i32,
-    pub weight_max: i32,
-    pub slope: i32,
-    pub width: i32,
-
+/// A face that a font computer publishes.
+pub struct PublishedFontFace<'a> {
+    /// The number the document knows the face by, for a resolution that wants it loaded.
     pub id: u64,
-    /// The loaded `Gfx::Typeface`, or null while the face is pending.
-    pub typeface: *const c_void,
-    pub rendering_typeface: &'a FontFaceRenderingTypeface,
-    /// A `Gfx::PendingFontState`.
-    pub rendering_state: u8,
-    /// The computed values of the descriptors, each null for one that is not set.
-    pub unicode_range: *const StyleValueData,
-    pub feature_settings: *const StyleValueData,
-    pub variation_settings: *const StyleValueData,
-    pub size_adjust: f64,
-    /// The ascent-override, descent-override and line-gap-override descriptors, each NaN for normal.
-    pub ascent_override: f32,
-    pub descent_override: f32,
-    pub line_gap_override: f32,
+    pub values: &'a FontFaceValues,
+    /// The loaded typeface, or none while the face is pending.
+    pub typeface: Option<Arc<Typeface>>,
+    pub rendering_typeface: &'a RenderingTypeface,
+    pub rendering_state: PendingFontState,
     pub has_urls: bool,
+    /// Its font-display period failed or its load errored, so it contributes nothing.
     pub is_unusable: bool,
-    pub weight_descriptor_is_auto: bool,
-    /// Whether the font-width descriptor has a range, which these are, rather than auto.
-    pub has_width_descriptor: bool,
-    pub width_descriptor_min: f32,
-    pub width_descriptor_max: f32,
+}
+
+/// The faces that a font computer publishes, by the family name in ASCII lowercase.
+#[derive(Default)]
+pub struct FontFaceTable(HashMap<Box<[u16]>, Vec<FontFaceGroup>>);
+
+impl FontFaceTable {
+    /// Adds a group for the faces that a key files, after those of the other keys of its family.
+    pub fn add_group(&mut self, key: &FontFaceKey) -> &mut FontFaceGroup {
+        self.0.entry(key.family.clone()).or_default().push_mut(FontFaceGroup {
+            weight_min: key.weight.0,
+            weight_max: key.weight.1,
+            slope: key.slope,
+            width: key.width,
+            faces: Vec::new(),
+        })
+    }
 }
 
 pub(super) struct FontFace {
@@ -86,15 +80,14 @@ pub(super) struct FontFace {
 }
 
 impl FontFace {
-    fn new(face: &FfiFontFace) -> Self {
-        // SAFETY: The host passes null or live style values.
-        let value = |value: *const StyleValueData| unsafe { value.as_ref() };
-        let unicode_ranges = match value(face.unicode_range) {
+    fn new(face: &PublishedFontFace<'_>) -> Self {
+        let values = face.values;
+        let unicode_ranges = match values.unicode_range.optional_data() {
             Some(StyleValueData::ValueList { values, .. }) => values.as_slice(),
             _ => &[],
         };
         let mut feature_settings: Vec<FfiShapeFeature> = Vec::new();
-        for (tag, value) in font_feature_settings(value(face.feature_settings)) {
+        for (tag, value) in font_feature_settings(values.feature_settings.optional_data()) {
             // https://drafts.csswg.org/css-fonts-4/#font-feature-settings-prop
             // If the same feature tag appears more than once, the value associated with the last appearance supersedes
             // any previous value for that axis.
@@ -108,14 +101,13 @@ impl FontFace {
         let mut variation_settings = Vec::new();
         set_variation_axes(
             &mut variation_settings,
-            font_variation_axes(value(face.variation_settings)),
+            font_variation_axes(values.variation_settings.optional_data()),
         );
         Self {
             id: face.id,
-            // SAFETY: The host passes null or a live typeface.
-            typeface: unsafe { Typeface::retain(face.typeface) },
-            rendering_typeface: face.rendering_typeface.0.clone(),
-            rendering_state: PendingFontState::from_raw(face.rendering_state).expect("the host passes a known state"),
+            typeface: face.typeface.clone(),
+            rendering_typeface: face.rendering_typeface.clone(),
+            rendering_state: face.rendering_state,
             unicode_ranges: unicode_ranges
                 .iter()
                 .filter_map(|range| match *range.data() {
@@ -129,20 +121,14 @@ impl FontFace {
                     _ => None,
                 })
                 .collect(),
-            size_adjust: face.size_adjust,
-            metrics_overrides: FfiFontMetricsOverrides {
-                ascent: face.ascent_override,
-                descent: face.descent_override,
-                line_gap: face.line_gap_override,
-            },
+            size_adjust: values.size_adjust,
+            metrics_overrides: values.metrics_overrides,
             feature_settings,
             variation_settings,
             has_urls: face.has_urls,
             is_unusable: face.is_unusable,
-            weight_descriptor_is_auto: face.weight_descriptor_is_auto,
-            width_descriptor: face
-                .has_width_descriptor
-                .then_some((face.width_descriptor_min, face.width_descriptor_max)),
+            weight_descriptor_is_auto: values.weight_descriptor_is_auto,
+            width_descriptor: values.width_descriptor,
         }
     }
 
@@ -156,13 +142,20 @@ impl FontFace {
 }
 
 /// The faces of a family that have one weight range, slope and width: a composite face.
-pub(super) struct FontFaceGroup {
-    pub weight_min: i32,
-    pub weight_max: i32,
-    pub slope: i32,
-    pub width: i32,
+pub struct FontFaceGroup {
+    pub(super) weight_min: i32,
+    pub(super) weight_max: i32,
+    pub(super) slope: i32,
+    pub(super) width: i32,
     /// In reverse order of definition.
-    pub faces: Vec<FontFace>,
+    pub(super) faces: Vec<FontFace>,
+}
+
+impl FontFaceGroup {
+    /// Adds a face, which was defined before those that the group has.
+    pub fn add(&mut self, face: &PublishedFontFace<'_>) {
+        self.faces.push(FontFace::new(face));
+    }
 }
 
 /// What the rules of a tree scope declare for some families, in the order of the rules.
@@ -211,30 +204,10 @@ pub(super) struct FamilyFeatureValues<'a> {
 }
 
 impl FontFaceSnapshot {
-    pub(super) fn new(generation: u64, faces: &[FfiFontFace], feature_values: Arc<FontFeatureValuesByScope>) -> Self {
-        let mut families: HashMap<Box<[u16]>, Vec<FontFaceGroup>> = HashMap::default();
-        for face in faces {
-            let groups = families.entry(lowercase(&face.family.to_utf16())).or_default();
-            let key = (face.weight_min, face.weight_max, face.slope, face.width);
-            if groups.last().map(FontFaceGroup::key) != Some(key) {
-                let (weight_min, weight_max, slope, width) = key;
-                groups.push(FontFaceGroup {
-                    weight_min,
-                    weight_max,
-                    slope,
-                    width,
-                    faces: Vec::new(),
-                });
-            }
-            groups
-                .last_mut()
-                .expect("the group of the face is in the list")
-                .faces
-                .push(FontFace::new(face));
-        }
+    pub(super) fn new(generation: u64, faces: FontFaceTable, feature_values: Arc<FontFeatureValuesByScope>) -> Self {
         Self {
             generation,
-            families,
+            families: faces.0,
             feature_values,
         }
     }
@@ -267,12 +240,6 @@ impl FontFaceSnapshot {
             .copied()
             .filter(|&scope| scope != TreeScopeID::DOCUMENT)
             .collect()
-    }
-}
-
-impl FontFaceGroup {
-    fn key(&self) -> (i32, i32, i32, i32) {
-        (self.weight_min, self.weight_max, self.slope, self.width)
     }
 }
 
@@ -325,27 +292,6 @@ impl<'a> FamilyFeatureValues<'a> {
     }
 }
 
-fn lowercase(family: &[u16]) -> Box<[u16]> {
+pub(super) fn lowercase(family: &[u16]) -> Box<[u16]> {
     family.iter().copied().map(ascii_lowercase).collect()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn font_face_rendering_typeface_create() -> *mut FontFaceRenderingTypeface {
-    Box::into_raw(Box::new(FontFaceRenderingTypeface(RenderingTypeface::default())))
-}
-
-/// # Safety
-/// `typeface` must be null or a live `Gfx::Typeface`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_face_rendering_typeface_set(
-    rendering_typeface: &FontFaceRenderingTypeface,
-    typeface: *const c_void,
-) {
-    // SAFETY: Guaranteed by the caller.
-    rendering_typeface.0.set(unsafe { Typeface::retain(typeface) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn font_face_rendering_typeface_destroy(rendering_typeface: OwnedBox<FontFaceRenderingTypeface>) {
-    drop(rendering_typeface);
 }

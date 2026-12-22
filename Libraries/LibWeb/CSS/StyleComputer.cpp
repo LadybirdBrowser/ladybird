@@ -26,7 +26,6 @@
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <LibGfx/Font/FontStyleMapping.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -37,9 +36,6 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
-#include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFace.h>
-#include <LibWeb/CSS/FontFaceState.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -1197,7 +1193,7 @@ StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read
     if (auto record = ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()))
         return StyleRecordID { record };
     // The engine resolves the document style's font, so a document never styled gives it its fonts first.
-    m_style_engine.publish_font_faces(document().font_computer());
+    m_style_engine.publish_font_faces(document());
     return StyleRecordID { ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()) };
 }
 
@@ -1298,70 +1294,5 @@ static_assert(to_underlying(FontStyleKeyword::Italic) == 1);
 static_assert(to_underlying(FontStyleKeyword::Left) == 2);
 static_assert(to_underlying(FontStyleKeyword::Right) == 3);
 static_assert(to_underlying(FontStyleKeyword::Oblique) == 4);
-
-NonnullRefPtr<StyleValue const> StyleComputer::compute_font_style(NonnullRefPtr<StyleValue const> const& absolutized_value)
-{
-    // https://drafts.csswg.org/css-fonts-4/#font-style-prop
-    // the keyword specified, plus angle in degrees if specified
-
-    // The keyword-to-font-style-keyword mapping lives in the Rust style computation core.
-    // NB: We always parse as a font-style value, but StylePropertyMap is able to set a keyword value directly.
-    auto computation = ComputedValuesFFI::rust_compute_font_style(absolutized_value->rust_style_value_data());
-    if (computation.is_keyword)
-        return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_create_font_style(computation.font_style_keyword, nullptr));
-
-    return absolutized_value;
-}
-
-int StyleComputer::font_slope(StyleValue const& computed_font_style)
-{
-    // FIXME: Implement `left`, `right`, and `oblique <angle>`
-    switch (static_cast<FontStyleKeyword>(computed_font_style.rust_style_value_data()->font_style.font_style)) {
-    case FontStyleKeyword::Italic:
-        static int italic_slope = Gfx::name_to_slope("Italic"sv);
-        return italic_slope;
-    case FontStyleKeyword::Oblique:
-        static int oblique_slope = Gfx::name_to_slope("Oblique"sv);
-        return oblique_slope;
-    case FontStyleKeyword::Normal:
-    default:
-        static int normal_slope = Gfx::name_to_slope("Normal"sv);
-        return normal_slope;
-    }
-}
-
-NonnullRefPtr<StyleValue const> StyleComputer::compute_font_weight(NonnullRefPtr<StyleValue const> const& absolutized_value, Optional<DOM::AbstractElement> const& inheritance_parent)
-{
-    auto inherited_font_weight = inheritance_parent.has_value() && inheritance_parent->has_style()
-        ? inheritance_parent->computed_style()->font_weight()
-        : InitialValues::font_weight();
-
-    // The weight chart lives in the Rust style computation core.
-    auto result = ComputedValuesFFI::rust_compute_font_weight(absolutized_value->rust_style_value_data(), inherited_font_weight);
-    if (result.handled) {
-        if (result.unchanged)
-            return absolutized_value;
-        return NumberStyleValue::create(result.value);
-    }
-
-    // AD-HOC: Anywhere we support a numbers we should also support calcs
-    VERIFY(absolutized_value->is_calculated());
-    return NumberStyleValue::create(absolutized_value->as_calculated().resolve_number({}).value());
-}
-
-NonnullRefPtr<StyleValue const> StyleComputer::compute_font_width(NonnullRefPtr<StyleValue const> const& absolutized_value)
-{
-    // The width keyword percentage table lives in the Rust style computation core.
-    auto result = ComputedValuesFFI::rust_compute_font_width(absolutized_value->rust_style_value_data());
-    if (result.handled) {
-        if (result.unchanged)
-            return absolutized_value;
-        return PercentageStyleValue::create(Percentage(result.value));
-    }
-
-    // AD-HOC: We support calculated percentages as well
-    VERIFY(absolutized_value->is_calculated());
-    return PercentageStyleValue::create(absolutized_value->as_calculated().resolve_percentage({}).value());
-}
 
 }

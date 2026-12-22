@@ -9,25 +9,56 @@
 //! FontFace, https://drafts.csswg.org/css-font-loading/#fontface-interface
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::sync::atomic::{AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
 
-use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value, Visitor, Vm};
-use libweb_rust::typed_om::{RetainedStyleValue, parse_value_for_descriptor};
+use ak::time::Duration;
+use ak::{Utf16FlyString, Utf16String};
+use libgfx_rust::face_font::RenderingTypeface;
+use libgfx_rust::font::PendingFontState;
+use libgfx_rust::typeface::Typeface;
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Realm, Trace, Value, Vm,
+};
+use libweb_rust::NativeStyleSheet;
+use libweb_rust::fonts::{
+    FfiLengthResolutionContext, FontDisplay, FontFaceDescriptor, FontFaceGroup, FontFaceKey, FontFaceRuleDescriptors,
+    FontFaceRuleId, FontFaceValues, LoadableFontSource, PublishedFontFace, ScopeSheet,
+    initial_length_resolution_context, length_resolution_context_of_document, loadable_font_sources,
+    set_font_face_rule_descriptor,
+};
+use libweb_rust::typed_om::parse_value_for_descriptor;
 
+use super::css_font_face_rule::handle_descriptor_change;
+use super::font_computer::{
+    FontComputer, FontComputerRef, font_computer_for_font_source, font_computer_of_sheet, owning_document_of_sheet,
+};
 use super::font_face_set::FontFaceSet;
+use super::font_loader::{FontLoader, FontLoaderRef, WaitsForFont, load_font};
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
+    InterfaceCell, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::platform::timer::CppTimer;
 
 /// AtRuleID::FontFace.
 const FONT_FACE_AT_RULE: u8 = 0;
+
+unsafe extern "C" {
+    /// Has LibGfx resolve the pending faces of cascades, which name them by number, through `resolver`. That gives the
+    /// PendingFontState of the face, or PENDING_FACE_IS_GONE.
+    safe fn ladybird_gfx_set_pending_face_resolver(resolver: extern "C" fn(u64) -> u8);
+}
+
+const PENDING_FACE_IS_GONE: u8 = 3;
 
 /// https://drafts.csswg.org/css-font-loading/#enumdef-fontfaceloadstatus
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -61,270 +92,567 @@ pub(crate) enum CSSOMStringOrBufferSource {
     BufferSource(BufferSource),
 }
 
-/// The descriptors that the attributes of a FontFace reflect, in the order of font_face_attributes in CSS/FontFace.cpp.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum FontFaceDescriptor {
-    Family = 0,
-    Style = 1,
-    Weight = 2,
-    Stretch = 3,
-    UnicodeRange = 4,
-    FeatureSettings = 5,
-    VariationSettings = 6,
-    Display = 7,
-    AscentOverride = 8,
-    DescentOverride = 9,
-    LineGapOverride = 10,
-    SizeAdjust = 11,
+/// The number a cascade names a face by, which no other face of the process has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FontFaceId(u64);
+
+impl FontFaceId {
+    fn next() -> Self {
+        static NEXT_FONT_FACE_ID: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_FONT_FACE_ID.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
-impl FontFaceDescriptor {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Family => "font-family",
-            Self::Style => "font-style",
-            Self::Weight => "font-weight",
-            Self::Stretch => "font-width",
-            Self::UnicodeRange => "unicode-range",
-            Self::FeatureSettings => "font-feature-settings",
-            Self::VariationSettings => "font-variation-settings",
-            Self::Display => "font-display",
-            Self::AscentOverride => "ascent-override",
-            Self::DescentOverride => "descent-override",
-            Self::LineGapOverride => "line-gap-override",
-            Self::SizeAdjust => "size-adjust",
+type WeakFontFace = GcWeak<EmbedderCell<Wrapped<FontFace>>>;
+
+thread_local! {
+    /// The font faces of this thread. A face belongs to the agent that made it, so an agent only finds its own.
+    static FONT_FACES_BY_ID: RefCell<HashMap<FontFaceId, WeakFontFace>> = RefCell::default();
+}
+
+extern "C" fn resolve_pending_face(id: u64) -> u8 {
+    let font_face = FONT_FACES_BY_ID.with_borrow(|font_faces| font_faces.get(&FontFaceId(id)).and_then(GcWeak::get));
+    // NB: A layout can want a face that left its last font source before the layout was taken in. The face stays around
+    //     until the next collection, but nothing renders with it anymore, so it must not start loading.
+    match font_face {
+        Some(font_face) if !font_face.containing_sets.borrow().is_empty() => {
+            font_face.resolve_for_rendering(Vm::of_this_thread()) as u8
         }
-    }
-
-    fn attribute_name(self) -> &'static str {
-        match self {
-            Self::Family => "family",
-            Self::Style => "style",
-            Self::Weight => "weight",
-            Self::Stretch => "stretch",
-            Self::UnicodeRange => "unicodeRange",
-            Self::FeatureSettings => "featureSettings",
-            Self::VariationSettings => "variationSettings",
-            Self::Display => "display",
-            Self::AscentOverride => "ascentOverride",
-            Self::DescentOverride => "descentOverride",
-            Self::LineGapOverride => "lineGapOverride",
-            Self::SizeAdjust => "sizeAdjust",
-        }
+        _ => PENDING_FACE_IS_GONE,
     }
 }
 
-unsafe extern "C" {
-    fn web_css_font_face_create_state(environment: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_ref(state: *mut c_void);
-    fn web_css_font_face_unref(state: *mut c_void);
-    fn web_css_font_face_visit_edges(state: *mut c_void, visitor: *mut c_void);
-    fn web_css_font_face_cssom_font_face(state: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_existing_cssom_font_face(state: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_relevant_settings_object(state: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_is_css_connected(state: *mut c_void) -> bool;
-    fn web_css_font_face_is_from_injected_style_sheet(state: *mut c_void) -> bool;
-    fn web_css_font_face_css_rule_identity(state: *mut c_void, identity: *mut u64) -> bool;
-    fn web_css_font_face_status(state: *mut c_void) -> u8;
-    fn web_css_font_face_set_status(state: *mut c_void, status: FontFaceLoadStatus);
-    fn web_css_font_face_family_name(state: *mut c_void) -> usize;
-    fn web_css_font_face_unicode_ranges_include_any_of(state: *mut c_void, text: usize) -> bool;
-    fn web_css_font_face_descriptor(state: *mut c_void, descriptor: FontFaceDescriptor) -> usize;
-    fn web_css_font_face_set_descriptor(state: *mut c_void, descriptor: FontFaceDescriptor, value: *const c_void);
-    fn web_css_font_face_apply_descriptor(state: *mut c_void, descriptor: FontFaceDescriptor, value: *const c_void);
-    fn web_css_font_face_has_urls(state: *mut c_void) -> bool;
-    fn web_css_font_face_set_urls(state: *mut c_void, src: *const c_void);
-    fn web_css_font_face_load_urls(state: *mut c_void);
-    fn web_css_font_face_did_finish_loading_urls(state: *mut c_void);
-    fn web_css_font_face_load_data(state: *mut c_void, data: ak::Span<'_, u8>);
-    fn web_css_font_face_register_with_font_computer(state: *mut c_void);
-    fn web_css_font_face_invalidate_font_display(state: *mut c_void);
-    fn web_css_font_face_for_each_containing_set(
-        state: *mut c_void,
-        context: *mut c_void,
-        callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
-    fn web_css_font_face_did_join_set(state: *mut c_void, set: *mut c_void);
-    fn web_css_font_face_did_leave_set(state: *mut c_void, set: *mut c_void);
+/// The @font-face rule that a face is connected to.
+#[derive(Trace)]
+pub(crate) struct CssConnection {
+    #[gc(untraced)]
+    rule: FontFaceRuleId,
+    sheet: ScopeSheet,
 }
 
-/// The reference-counted state of a font face, which LibWeb implements in C++. The FontFace object that script sees is
-/// only made from it when something asks for it.
-pub(crate) struct CppFontFaceState(NonNull<c_void>);
+// NB: Style sheets share state with the whole document's style without synchronization.
+static CSS_CONNECTION_CLASS: EmbedderClass<CssConnection> =
+    EmbedderClass::new("CssConnection").traced_on_owner_thread_only();
 
-impl Clone for CppFontFaceState {
-    fn clone(&self) -> Self {
-        // SAFETY: This holds a reference, so the state is live.
-        unsafe { Self::from_raw(self.as_ptr()) }
+impl EmbedderValue for CssConnection {
+    const CLASS: &'static EmbedderClass<Self> = &CSS_CONNECTION_CLASS;
+}
+
+pub(crate) type CssConnectionRef = Gc<EmbedderCell<CssConnection>>;
+
+impl CssConnection {
+    pub(crate) fn sheet(&self) -> &ScopeSheet {
+        &self.sheet
     }
 }
 
-impl Drop for CppFontFaceState {
+/// https://drafts.csswg.org/css-fonts-4/#font-display-timeline
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FontDisplayPeriod {
+    Block,
+    Swap,
+    Failure,
+}
+
+// https://drafts.csswg.org/css-font-loading/#fontface
+#[derive(Trace)]
+pub(crate) struct FontFace {
+    this: Cell<Option<Ref<FontFace>>>,
+    environment: CppEnvironmentSettingsObject,
+    #[gc(untraced)]
+    id: FontFaceId,
+
+    font_status_promise: Cell<Option<StoredPromise>>, // [[FontStatusPromise]]
+    #[gc(untraced)]
+    data: RefCell<Box<[u8]>>,      // [[Data]]
+    #[gc(untraced)]
+    urls: RefCell<Rc<[LoadableFontSource]>>, // [[Urls]]
+    #[gc(untraced)]
+    status: Cell<FontFaceLoadStatus>,
+
+    #[gc(untraced)]
+    values: RefCell<FontFaceValues>,
+    #[gc(untraced)]
+    parsed_font: RefCell<Option<Arc<Typeface>>>,
+    /// What the face renders with right now, published for a cascade on any thread: its typeface while its font-display
+    /// period has not failed.
+    #[gc(untraced)]
+    rendering_typeface: RenderingTypeface,
+    font_loader: Cell<Option<FontLoaderRef>>,
+
+    // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
+    #[gc(untraced)]
+    font_download_timer_start: Cell<Option<Instant>>,
+    font_download_timer: GcRefCell<Option<CppTimer>>,
+    #[gc(untraced)]
+    font_display_time_for_testing: Cell<Option<u32>>,
+    #[gc(untraced)]
+    font_display_period: Cell<FontDisplayPeriod>,
+    font_display_failed: Cell<bool>,
+    font_download_completed: Cell<bool>,
+
+    is_from_injected_style_sheet: bool,
+    css_connection: Cell<Option<CssConnectionRef>>,
+    containing_sets: GcRefCell<Vec<Ref<FontFaceSet>>>,
+}
+
+impl Wrappable for FontFace {
+    const TRACED_ON_OWNER_THREAD_ONLY: bool = true;
+}
+
+impl Drop for FontFace {
     fn drop(&mut self) {
-        // SAFETY: This holds a reference.
-        unsafe { web_css_font_face_unref(self.as_ptr()) };
+        // NB: The faces of a thread that exits can go after its map.
+        let _ = FONT_FACES_BY_ID.try_with(|font_faces| font_faces.borrow_mut().remove(&self.id));
     }
 }
 
-// SAFETY: The state visits every cell it can reach.
-unsafe impl Trace for CppFontFaceState {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        let Some(raw) = visitor.as_raw() else {
-            return;
+impl WaitsForFont for Wrapped<FontFace> {
+    fn did_load_font(font_face: Ref<FontFace>, vm: &Vm, typeface: Result<Arc<Typeface>, &str>) {
+        let error_message = match typeface {
+            Ok(typeface) => {
+                font_face.set_parsed_font(Some(typeface));
+                None
+            }
+            Err(error) => Some(Utf16String::from_utf8(&format!("Failed to load font: {error}"))),
         };
-        // SAFETY: This holds a reference, and the visitor is live.
-        unsafe { web_css_font_face_visit_edges(self.as_ptr(), raw.as_ptr().cast()) };
+        font_face.did_load_data(vm, error_message);
     }
 }
 
-impl CppFontFaceState {
-    /// # Safety
-    ///
-    /// `font_face` must be a live FontFaceState, which this takes a reference to.
-    pub(crate) unsafe fn from_raw(font_face: *mut c_void) -> Self {
-        let font_face = NonNull::new(font_face).expect("C++ passes a font face");
-        // SAFETY: The caller passes a live state.
-        unsafe { web_css_font_face_ref(font_face.as_ptr()) };
-        Self(font_face)
+impl FontFace {
+    fn create(vm: &Vm, environment: CppEnvironmentSettingsObject, is_from_injected_style_sheet: bool) -> Ref<Self> {
+        let id = FontFaceId::next();
+        let font_face = allocate(vm, |_| Self {
+            this: Cell::new(None),
+            environment,
+            id,
+            font_status_promise: Cell::new(None),
+            data: RefCell::default(),
+            urls: RefCell::new(Rc::new([])),
+            status: Cell::new(FontFaceLoadStatus::Unloaded),
+            values: RefCell::default(),
+            parsed_font: RefCell::new(None),
+            rendering_typeface: RenderingTypeface::default(),
+            font_loader: Cell::new(None),
+            font_download_timer_start: Cell::new(None),
+            font_download_timer: GcRefCell::new(None),
+            font_display_time_for_testing: Cell::new(None),
+            font_display_period: Cell::new(FontDisplayPeriod::Block),
+            font_display_failed: Cell::new(false),
+            font_download_completed: Cell::new(false),
+            is_from_injected_style_sheet,
+            css_connection: Cell::new(None),
+            containing_sets: GcRefCell::new(Vec::new()),
+        });
+        font_face.this.set(Some(font_face));
+        let weak_font_face = GcWeak::new(vm.heap(), font_face);
+        FONT_FACES_BY_ID.with_borrow_mut(|font_faces| font_faces.insert(id, weak_font_face));
+        ladybird_gfx_set_pending_face_resolver(resolve_pending_face);
+        font_face
     }
 
-    pub(crate) fn as_ptr(&self) -> *mut c_void {
-        self.0.as_ptr()
+    // https://drafts.csswg.org/css-font-loading/#font-face-css-connection
+    pub(crate) fn create_css_connected(
+        vm: &Vm,
+        environment: CppEnvironmentSettingsObject,
+        sheet: &NativeStyleSheet,
+        rule: FontFaceRuleId,
+        descriptors: &FontFaceRuleDescriptors,
+    ) -> Ref<Self> {
+        let font_face = Self::create(vm, environment, sheet.is_from_injected_sheet());
+        let connection = CSS_CONNECTION_CLASS.allocate(vm, |_| CssConnection {
+            rule,
+            sheet: ScopeSheet::new(sheet),
+        });
+        font_face.css_connection.set(Some(connection));
+        font_face.reparse_connected_css_font_face_rule_descriptors(vm, descriptors);
+
+        // NB: A change to the rule's src connects a new FontFace, so the sources stay the rule's for this one's lifetime.
+        *font_face.urls.borrow_mut() = descriptors.sources();
+        font_face
     }
 
-    pub(crate) fn is(&self, other: &Self) -> bool {
-        self.as_ptr() == other.as_ptr()
+    pub(crate) fn reparse_connected_css_font_face_rule_descriptors(
+        &self,
+        vm: &Vm,
+        descriptors: &FontFaceRuleDescriptors,
+    ) {
+        // NB: Finding what lengths resolve against can publish the faces, which reads the values.
+        let length = self.length_resolution_context(vm);
+        descriptors.apply_to(&mut self.values.borrow_mut(), &length);
+        self.update_font_display_period(vm);
     }
 
-    pub(crate) fn font_face(&self) -> Ref<FontFace> {
-        // SAFETY: This holds a reference, and LibWeb returns a live FontFace.
-        unsafe { cell_from_abi(web_css_font_face_cssom_font_face(self.as_ptr())) }
-    }
-
-    fn existing_font_face(&self) -> Option<Ref<FontFace>> {
-        // SAFETY: This holds a reference.
-        let font_face = unsafe { web_css_font_face_existing_cssom_font_face(self.as_ptr()) };
-        // SAFETY: LibWeb returns a live FontFace, if there is one.
-        (!font_face.is_null()).then(|| unsafe { cell_from_abi(font_face) })
+    fn this(&self) -> Ref<Self> {
+        self.this.get().expect("a FontFace knows itself once it is created")
     }
 
     pub(crate) fn wrapper(&self, cx: &BrandedCallContext<'_>) -> Value {
-        Value::from_object(wrap(cx, self.font_face()))
+        Value::from_object(wrap(cx, self.this()))
     }
 
     fn realm(&self) -> Gc<Realm> {
-        // SAFETY: This holds a reference, and LibWeb returns the live settings object of the font face.
-        unsafe { CppEnvironmentSettingsObject::from_raw(web_css_font_face_relevant_settings_object(self.as_ptr())) }
-            .realm()
+        self.environment.realm()
     }
 
     pub(crate) fn is_css_connected(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_is_css_connected(self.as_ptr()) }
+        self.css_connection.get().is_some()
     }
 
     /// Whether the face comes from a style sheet that was injected into the document, as by a WebExtension. The set
     /// keeps it for the fonts of the document, but no script of the document sees it: it is not in the set entries
     /// that script can reach, matches nothing for load() and check(), and takes no part in the set's loading status.
     pub(crate) fn is_hidden(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_is_from_injected_style_sheet(self.as_ptr()) }
+        self.is_from_injected_style_sheet
     }
 
     pub(crate) fn css_rule_identity(&self) -> Option<u64> {
-        let mut identity = 0;
-        // SAFETY: The FontFace is live, and the identity outlives the call.
-        unsafe { web_css_font_face_css_rule_identity(self.as_ptr(), &raw mut identity) }.then_some(identity)
+        self.css_connection.get().map(|connection| connection.rule.rule)
     }
 
-    pub(crate) fn status(&self) -> FontFaceLoadStatus {
-        // SAFETY: The FontFace is live.
-        match unsafe { web_css_font_face_status(self.as_ptr()) } {
-            0 => FontFaceLoadStatus::Unloaded,
-            1 => FontFaceLoadStatus::Loading,
-            2 => FontFaceLoadStatus::Loaded,
-            _ => FontFaceLoadStatus::Error,
-        }
+    pub(crate) fn id(&self) -> FontFaceId {
+        self.id
     }
 
-    fn set_status(&self, status: FontFaceLoadStatus) {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_set_status(self.as_ptr(), status) };
+    pub(crate) fn load_status(&self) -> FontFaceLoadStatus {
+        self.status.get()
     }
 
-    pub(crate) fn family_name(&self) -> Utf16String {
-        // SAFETY: The FontFace is live, and LibWeb hands over the string.
-        unsafe { Utf16String::from_raw_owned(web_css_font_face_family_name(self.as_ptr())) }
+    pub(crate) fn family_name(&self) -> Utf16FlyString {
+        self.values.borrow().family().clone()
     }
 
     pub(crate) fn unicode_ranges_include_any_of(&self, text: &Utf16String) -> bool {
-        // SAFETY: The FontFace is live, and this hands over a reference to the string.
-        unsafe { web_css_font_face_unicode_ranges_include_any_of(self.as_ptr(), text.clone().into_raw()) }
+        self.values.borrow().unicode_ranges_include_any_of(text)
     }
 
     fn descriptor(&self, descriptor: FontFaceDescriptor) -> Utf16String {
-        // SAFETY: The FontFace is live, and LibWeb hands over the string.
-        unsafe { Utf16String::from_raw_owned(web_css_font_face_descriptor(self.as_ptr(), descriptor)) }
-    }
-
-    fn apply_descriptor(&self, descriptor: FontFaceDescriptor, value: RetainedStyleValue) {
-        // SAFETY: The FontFace is live, and this hands over the value.
-        unsafe { web_css_font_face_apply_descriptor(self.as_ptr(), descriptor, value.into_raw()) };
+        self.values.borrow().text(descriptor).clone()
     }
 
     fn has_urls(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_has_urls(self.as_ptr()) }
+        !self.urls.borrow().is_empty()
+    }
+
+    /// The key the font computer files this face under, and matching selects it by.
+    pub(crate) fn matching_key(&self) -> FontFaceKey {
+        self.values.borrow().matching_key()
+    }
+
+    /// Adds what font resolution reads of the face to the group of its key.
+    pub(crate) fn add_to_group(&self, group: &mut FontFaceGroup) {
+        group.add(&PublishedFontFace {
+            id: self.id.0,
+            values: &self.values.borrow(),
+            typeface: self.parsed_font.borrow().clone(),
+            rendering_typeface: &self.rendering_typeface,
+            rendering_state: self.rendering_state_without_requesting(),
+            has_urls: self.has_urls(),
+            is_unusable: self.font_display_failed.get() || self.status.get() == FontFaceLoadStatus::Error,
+        });
+    }
+
+    pub(crate) fn should_be_registered_with_font_computer(&self) -> bool {
+        self.is_css_connected() || self.has_urls() || self.status.get() == FontFaceLoadStatus::Loaded
     }
 
     fn containing_sets<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Ref<FontFaceSet>> {
-        unsafe extern "C" fn append_set(context: *mut c_void, set: *mut c_void) {
-            // SAFETY: The context is the list below, which outlives the call, and LibWeb passes a live FontFaceSet.
-            unsafe { (*context.cast::<MarkedVec<'_, Ref<FontFaceSet>>>()).push(cell_from_abi(set)) };
-        }
-
-        let mut sets = MarkedVec::new(vm);
-        // SAFETY: The FontFace is live, and the list outlives the call.
-        unsafe { web_css_font_face_for_each_containing_set(self.as_ptr(), (&raw mut sets).cast(), append_set) };
+        let sets = MarkedVec::new(vm);
+        sets.extend_from_slice(&self.containing_sets.borrow());
         sets
     }
 
-    pub(crate) fn did_join_set(&self, set: Ref<FontFaceSet>) {
-        // SAFETY: The FontFace and the set are live.
-        unsafe { web_css_font_face_did_join_set(self.as_ptr(), cell_into_abi(set)) };
+    pub(crate) fn did_join_set(&self, vm: &Vm, set: Ref<FontFaceSet>) {
+        self.containing_sets.borrow_mut(vm).push(set);
+        if self.should_be_registered_with_font_computer()
+            && let Some(font_computer) = font_computer_for_font_source(vm, set.relevant_settings_object())
+        {
+            font_computer.register_font_face(vm, self.this());
+        }
     }
 
-    pub(crate) fn did_leave_set(&self, set: Ref<FontFaceSet>) {
-        // SAFETY: The FontFace and the set are live.
-        unsafe { web_css_font_face_did_leave_set(self.as_ptr(), cell_into_abi(set)) };
+    pub(crate) fn did_leave_set(&self, vm: &Vm, set: Ref<FontFaceSet>) {
+        if self.should_be_registered_with_font_computer()
+            && let Some(font_computer) = font_computer_for_font_source(vm, set.relevant_settings_object())
+        {
+            font_computer.unregister_font_face(vm, self.this());
+        }
+        self.containing_sets.borrow_mut(vm).retain(|entry| *entry != set);
     }
 
-    fn register_with_font_computer(&self) {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_register_with_font_computer(self.as_ptr()) };
+    fn font_computer(&self, vm: &Vm) -> Option<FontComputerRef> {
+        self.containing_sets(vm)
+            .values()
+            .iter()
+            .find_map(|set| font_computer_for_font_source(vm, set.relevant_settings_object()))
+    }
+
+    fn register_with_font_computer(&self, vm: &Vm) {
+        if let Some(font_computer) = self.font_computer(vm) {
+            font_computer.register_font_face(vm, self.this());
+        }
+    }
+
+    /// What the lengths of the descriptors resolve against.
+    fn length_resolution_context(&self, vm: &Vm) -> FfiLengthResolutionContext {
+        let document = self
+            .css_connection
+            .get()
+            .and_then(|connection| owning_document_of_sheet(vm, &connection.sheet))
+            .or_else(|| {
+                window_from_global_object(self.environment.global_object()).map(|window| window.associated_document())
+            });
+        match document {
+            Some(document) => length_resolution_context_of_document(on_main_thread(vm), document.cell()),
+            None => initial_length_resolution_context(),
+        }
+    }
+
+    pub(crate) fn disconnect_from_css_rule(&self, vm: &Vm) {
+        let Some(connection) = self.css_connection.get() else {
+            return;
+        };
+        if let Some(font_computer) = font_computer_of_sheet(vm, &connection.sheet) {
+            font_computer.fonts().remove_css_connected_font(vm, self.this());
+            font_computer.remove_connected_font_face(vm, connection.rule);
+        }
+        self.css_connection.set(None);
+    }
+
+    // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
+    fn resolve_for_rendering(&self, vm: &Vm) -> PendingFontState {
+        if self.font_display_failed.get() || self.status.get() == FontFaceLoadStatus::Error {
+            return PendingFontState::Failed;
+        }
+        if self.status.get() == FontFaceLoadStatus::Loaded {
+            return PendingFontState::Visible;
+        }
+
+        // https://drafts.csswg.org/css-font-loading/#font-face-load
+        // When this happens, they must act as if they had called the corresponding FontFace’s load() method described here.
+        self.load_without_promise(vm);
+
+        // At the moment the user agent first attempts to use a given downloaded font face on a page,
+        // the font face's font download timer is started.
+        // NB: A local face that loading resolved synchronously has nothing to download, so no timer runs for it.
+        if self.font_download_timer_start.get().is_none() && !self.font_download_completed.get() {
+            self.font_download_timer_start.set(Some(Instant::now()));
+            if self.values.borrow().display() == FontDisplay::Swap {
+                self.font_display_period.set(FontDisplayPeriod::Swap);
+            }
+            self.update_font_display_period(vm);
+        }
+
+        if let Some(font_loader) = self.font_loader.get() {
+            font_loader.did_request_for_rendering();
+        }
+        self.state_in_font_display_period()
+    }
+
+    fn state_in_font_display_period(&self) -> PendingFontState {
+        match self.font_display_period.get() {
+            // During this period, if the font face is not loaded, any element attempting to use it must instead
+            // render with an invisible fallback font face.
+            FontDisplayPeriod::Block => PendingFontState::Invisible,
+            // During this period, if the font face is not loaded, any element attempting to use it must instead
+            // render with a fallback font face.
+            FontDisplayPeriod::Swap => PendingFontState::Visible,
+            FontDisplayPeriod::Failure => PendingFontState::Failed,
+        }
+    }
+
+    fn invalidate_font_display(&self, vm: &Vm) {
+        if let Some(font_computer) = self.font_computer(vm) {
+            font_computer.did_load_font(vm, &self.family_name());
+        }
+    }
+
+    // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
+    // NB: What resolve_for_rendering() would answer, without any of what it does to get there: no fetch, no download
+    //     timer, no load-event delayer. A frozen cascade records this so that a layout pass can pick the right fallback
+    //     for a face still on its timeline without entering the document.
+    fn rendering_state_without_requesting(&self) -> PendingFontState {
+        if self.font_display_failed.get() || self.status.get() == FontFaceLoadStatus::Error {
+            return PendingFontState::Failed;
+        }
+        if self.status.get() == FontFaceLoadStatus::Loaded {
+            return PendingFontState::Visible;
+        }
+
+        if self.font_download_timer_start.get().is_some() || self.font_download_completed.get() {
+            // NB: The timeline is already running, and the download timer keeps the period current.
+            return self.state_in_font_display_period();
+        }
+
+        // NB: The timer has not started. Answer with the period the first use would put this face in.
+        let (block_period, failure_period_start) = font_display_deadlines(self.values.borrow().display());
+        let elapsed = i64::from(self.font_display_time_for_testing.get().unwrap_or(0));
+        if failure_period_start.is_some_and(|start| elapsed >= start) {
+            PendingFontState::Failed
+        } else if elapsed < block_period {
+            PendingFontState::Invisible
+        } else {
+            PendingFontState::Visible
+        }
+    }
+
+    // https://drafts.csswg.org/css-fonts-4/#font-display-desc
+    fn update_font_display_period(&self, vm: &Vm) {
+        self.stop_font_download_timer();
+        if self.font_download_timer_start.get().is_none()
+            || self.font_download_completed.get()
+            || matches!(
+                self.status.get(),
+                FontFaceLoadStatus::Loaded | FontFaceLoadStatus::Error
+            )
+        {
+            return;
+        }
+
+        let (block_period, failure_period_start) = font_display_deadlines(self.values.borrow().display());
+
+        let elapsed = self.font_download_elapsed_time();
+        let previous_period = self.font_display_period.get();
+        let next_deadline =
+            if self.font_display_failed.get() || failure_period_start.is_some_and(|start| elapsed >= start) {
+                // If the font face is not yet loaded when this period starts, it's marked as a failed load,
+                // causing normal font fallback.
+                // NB: This failure only affects rendering. The Font Loading API can still finish loading the font.
+                self.font_display_period.set(FontDisplayPeriod::Failure);
+                self.font_display_failed.set(true);
+                self.rendering_typeface.set(None);
+                None
+            } else if elapsed < block_period {
+                self.font_display_period.set(FontDisplayPeriod::Block);
+                Some(block_period)
+            } else {
+                self.font_display_period.set(FontDisplayPeriod::Swap);
+                failure_period_start
+            };
+
+        if previous_period != self.font_display_period.get() {
+            self.invalidate_font_display(vm);
+        }
+        let Some(next_deadline) = next_deadline else {
+            return;
+        };
+        if self.font_display_time_for_testing.get().is_some() {
+            return;
+        }
+        if self.font_download_timer.borrow().is_none() {
+            let timer = CppTimer::create_restartable(self.this(), |vm, font_face| {
+                font_face.update_font_display_period(vm);
+            });
+            *self.font_download_timer.borrow_mut(vm) = Some(timer);
+        }
+        if let Some(timer) = self.font_download_timer.borrow().as_ref() {
+            timer.restart(Duration::from_milliseconds(next_deadline - elapsed));
+        }
+    }
+
+    fn stop_font_download_timer(&self) {
+        if let Some(timer) = self.font_download_timer.borrow().as_ref() {
+            timer.stop();
+        }
+    }
+
+    fn font_download_elapsed_time(&self) -> i64 {
+        let start = self
+            .font_download_timer_start
+            .get()
+            .expect("the font download timer has started");
+        self.font_display_time_for_testing.get().map_or_else(
+            || i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX),
+            i64::from,
+        )
+    }
+
+    pub(crate) fn has_pending_rendering(&self) -> bool {
+        self.font_download_timer_start.get().is_some()
+            && !self.font_download_completed.get()
+            && self.status.get() == FontFaceLoadStatus::Loading
+            && !self.font_display_failed.get()
+    }
+
+    pub(crate) fn is_pending_rendering_from_cache(&self) -> bool {
+        // OPTIMIZATION: Once RequestServer is checking the cache, wait for its result and local font decoding.
+        //               Cache misses release the wait before network activity. Bound the wait for requests that
+        //               have not reached RequestServer, including pending service worker responses.
+        self.has_pending_rendering()
+            && self.font_loader.get().is_some_and(|loader| {
+                loader.may_finish_from_cache()
+                    && (loader.has_started_request()
+                        || loader.has_received_font_data()
+                        || self.font_download_elapsed_time() < 100)
+            })
+    }
+
+    fn set_font_display_time_for_testing(&self, vm: &Vm, milliseconds: u32) {
+        self.font_display_time_for_testing.set(Some(milliseconds));
+        // NB: Before its timer starts, the period the face's snapshot records is the one this time puts it in.
+        if self.font_download_timer_start.get().is_none() {
+            self.invalidate_font_display(vm);
+        }
+        self.update_font_display_period(vm);
+    }
+
+    fn set_parsed_font(&self, typeface: Option<Arc<Typeface>>) {
+        self.rendering_typeface
+            .set(typeface.clone().filter(|_| !self.font_display_failed.get()));
+        *self.parsed_font.borrow_mut() = typeface;
+    }
+
+    fn load_urls(&self, vm: &Vm) {
+        let Some(font_computer) = font_computer_for_font_source(vm, &self.environment) else {
+            return;
+        };
+        let urls = self.urls.borrow().clone();
+        if let Some(loader) =
+            FontComputer::load_font_face(font_computer, vm, &urls, self.css_connection.get(), self.this())
+        {
+            self.font_loader.set(Some(loader));
+            FontLoader::start_loading_next_source(loader, vm);
+        }
+    }
+
+    /// Takes in the font that the load of the sources gave, if any did.
+    pub(crate) fn did_load_sources(&self, vm: &Vm, typeface: Option<Arc<Typeface>>) {
+        // NB: A resident typeface is available to synchronous layout immediately. Keep the
+        //     observable load status, promise settlement, and FontFaceSet notifications in
+        //     the queued font-loading task.
+        self.update_font_display_period(vm);
+        self.font_download_completed.set(true);
+        self.stop_font_download_timer();
+        let succeeded = typeface.is_some();
+        self.set_parsed_font(typeface);
+        // NB: The typeface is usable from here on, one task before the font-loading task below announces it, so the
+        //     selections that met the face pending are stale now rather than then.
+        if succeeded
+            && self.should_be_registered_with_font_computer()
+            && let Some(font_computer) = self.font_computer(vm)
+        {
+            font_computer.did_load_font(vm, &self.family_name());
+        }
+        self.did_load_urls(vm, succeeded);
     }
 
     fn fulfill_status_promise(&self, vm: &Vm) {
         // NB: A FontFace that script has not asked for its promise creates it already settled.
-        if let Some(font_face) = self.existing_font_face()
-            && let Some(promise) = font_face.font_status_promise.get()
-        {
-            promise.resolve(vm, font_face);
+        if let Some(promise) = self.font_status_promise.get() {
+            promise.resolve(vm, self.this());
         }
     }
 
     fn reject_status_promise(&self, vm: &Vm, reason: Exception) {
-        if self.status() == FontFaceLoadStatus::Error {
+        if self.load_status() == FontFaceLoadStatus::Error {
             return;
         }
-        if let Some(font_face) = self.existing_font_face()
-            && let Some(promise) = font_face.font_status_promise.get()
-        {
+        if let Some(promise) = self.font_status_promise.get() {
             promise.reject_with_exception(vm, reason);
             promise.mark_as_handled(vm);
         }
-        self.set_status(FontFaceLoadStatus::Error);
+        self.status.set(FontFaceLoadStatus::Error);
     }
 
     fn did_finish_loading_in_containing_sets(&self, vm: &Vm, succeeded: bool) {
@@ -338,31 +666,31 @@ impl CppFontFaceState {
             // 1. Add font face to the FontFaceSet’s [[LoadedFonts]] list, or to its [[FailedFonts]] list.
             // 2. Remove font face from the FontFaceSet’s [[LoadingFonts]] list. If font was the last item in that list
             //    (and so the list is now empty), switch the FontFaceSet to loaded.
-            set.font_finished_loading(vm, self.clone(), succeeded);
+            set.font_finished_loading(vm, self.this(), succeeded);
         }
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-load
-    pub(crate) fn load(&self, vm: &Vm) {
+    fn load_without_promise(&self, vm: &Vm) {
         // OPTIMIZATION: Styling can initiate the load without exposing a FontFace or its promise.
         // 1. Let font face be the FontFace object on which this method was called.
 
         // 2. If font face’s [[Urls]] slot is null, or its status attribute is anything other than "unloaded",
         //    return font face’s [[FontStatusPromise]] and abort these steps.
-        if !self.has_urls() || self.status() != FontFaceLoadStatus::Unloaded {
+        if !self.has_urls() || self.load_status() != FontFaceLoadStatus::Unloaded {
             return;
         }
 
         // 3. Otherwise, set font face’s status attribute to "loading", return font face’s [[FontStatusPromise]],
         //    and continue executing the rest of this algorithm asynchronously.
-        self.set_status(FontFaceLoadStatus::Loading);
+        self.status.set(FontFaceLoadStatus::Loading);
 
         // AD-HOC: Switch the containing FontFaceSets to "loading" for URL-backed fonts too, mirroring the step the
         //         constructor performs for BufferSource-backed fonts.
         // Spec issue: https://github.com/w3c/csswg-drafts/issues/13235
         with_temporary_execution_context_and_callbacks(self.realm(), || {
             for set in self.containing_sets(vm).values().iter() {
-                set.font_started_loading(vm, self.clone());
+                set.font_started_loading(vm, self.this());
             }
         });
 
@@ -374,19 +702,18 @@ impl CppFontFaceState {
         // 4. Using the value of font face’s [[Urls]] slot, attempt to load a font as defined in [CSS-FONTS-3],
         //    as if it was the value of a @font-face rule’s src descriptor.
         // NB: did_load_urls() implements step 5.
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_load_urls(self.as_ptr()) };
+        self.load_urls(vm);
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-load
-    pub(crate) fn did_load_urls(&self, vm: &Vm, succeeded: bool) {
+    fn did_load_urls(&self, vm: &Vm, succeeded: bool) {
         // 5. When the load operation completes, successfully or not, queue a task to run the following steps
         //    synchronously:
         queue_a_global_task(
             vm,
             self.realm().global_object(),
             TaskSource::FontLoading,
-            (self.clone(), succeeded),
+            (self.this(), succeeded),
             |vm, (font_face, succeeded)| {
                 with_temporary_execution_context_and_callbacks(font_face.realm(), || {
                     // 1. If the attempt to load fails, reject font face’s [[FontStatusPromise]] with a DOMException
@@ -395,36 +722,34 @@ impl CppFontFaceState {
                         // NB: reject_status_promise() also marks the promise as handled: A font that fails to load must
                         //     not surface an unhandled rejection on a page that never looks at the FontFace API.
                         font_face.reject_status_promise(vm, failed_to_load_font());
-                        // SAFETY: The FontFace is live.
-                        unsafe { web_css_font_face_invalidate_font_display(font_face.as_ptr()) };
+                        font_face.invalidate_font_display(vm);
 
                         font_face.did_finish_loading_in_containing_sets(vm, false);
                     }
                     // 2. Otherwise, font face now represents the loaded font; fulfill font face’s [[FontStatusPromise]]
                     //    with font face and set font face’s status attribute to "loaded".
                     else {
-                        font_face.set_status(FontFaceLoadStatus::Loaded);
+                        font_face.status.set(FontFaceLoadStatus::Loaded);
                         font_face.fulfill_status_promise(vm);
-                        font_face.register_with_font_computer();
+                        font_face.register_with_font_computer(vm);
 
                         font_face.did_finish_loading_in_containing_sets(vm, true);
                     }
 
-                    // SAFETY: The FontFace is live.
-                    unsafe { web_css_font_face_did_finish_loading_urls(font_face.as_ptr()) };
+                    font_face.font_loader.set(None);
                 });
             },
         );
     }
 
     // https://drafts.csswg.org/css-font-loading/#font-face-constructor
-    pub(crate) fn did_load_data(&self, vm: &Vm, error_message: Option<Utf16String>) {
+    fn did_load_data(&self, vm: &Vm, error_message: Option<Utf16String>) {
         // 3. When this is completed, successfully or not, queue a task to run the following steps synchronously:
         queue_a_global_task(
             vm,
             self.realm().global_object(),
             TaskSource::FontLoading,
-            (self.clone(), error_message),
+            (self.this(), error_message),
             |vm, (font_face, error_message)| {
                 with_temporary_execution_context_and_callbacks(font_face.realm(), || {
                     // 1. If the load was successful, font face now represents the parsed font;
@@ -432,9 +757,9 @@ impl CppFontFaceState {
                     //    "loaded".
                     // FIXME: Are we supposed to set the properties of the FontFace based on the loaded vector font?
                     let Some(error_message) = error_message else {
-                        font_face.set_status(FontFaceLoadStatus::Loaded);
+                        font_face.status.set(FontFaceLoadStatus::Loaded);
                         font_face.fulfill_status_promise(vm);
-                        font_face.register_with_font_computer();
+                        font_face.register_with_font_computer(vm);
 
                         font_face.did_finish_loading_in_containing_sets(vm, true);
                         return;
@@ -448,33 +773,6 @@ impl CppFontFaceState {
                 });
             },
         );
-    }
-}
-
-fn failed_to_load_font() -> Exception {
-    Exception::Dom("NetworkError", Utf16String::from_ascii(b"Failed to load font"))
-}
-
-// https://drafts.csswg.org/css-font-loading/#fontface
-#[derive(Trace)]
-pub(crate) struct FontFace {
-    state: CppFontFaceState,
-    font_status_promise: Cell<Option<StoredPromise>>, // [[FontStatusPromise]]
-    #[gc(untraced)]
-    data: RefCell<Vec<u8>>,        // [[Data]]
-}
-
-impl Wrappable for FontFace {
-    const TRACED_ON_OWNER_THREAD_ONLY: bool = true;
-}
-
-impl FontFace {
-    pub(crate) fn create(vm: &Vm, state: CppFontFaceState) -> Ref<Self> {
-        allocate(vm, |_| Self {
-            state,
-            font_status_promise: Cell::new(None),
-            data: RefCell::new(Vec::new()),
-        })
     }
 
     // https://drafts.csswg.org/css-font-loading/#font-face-constructor
@@ -491,12 +789,7 @@ impl FontFace {
         // NB: The promise is of the principal realm, as script of every world shares the font face.
         let environment = settings_object_of_realm(vm, cx.realm());
         let realm = environment.realm();
-        // SAFETY: The settings object is live, and LibWeb hands over a reference to the state.
-        let state = CppFontFaceState(
-            NonNull::new(unsafe { web_css_font_face_create_state(environment.as_ptr()) })
-                .expect("LibWeb returns a state"),
-        );
-        let font_face = state.font_face();
+        let font_face = Self::create(vm, environment, false);
         font_face
             .font_status_promise
             .set(Some(StoredPromise::create(vm, realm)));
@@ -510,13 +803,14 @@ impl FontFace {
         let invalid = |name: &str| {
             Exception::syntax_error(Utf16String::from_utf8(&format!("FontFace constructor: Invalid {name}")))
         };
+        let length = font_face.length_resolution_context(vm);
         let try_set_descriptor = |descriptor: FontFaceDescriptor, string: &Utf16String| match parse_value_for_descriptor(
             FONT_FACE_AT_RULE,
             descriptor.name(),
             string,
         ) {
-            Some(value) => state.apply_descriptor(descriptor, value),
-            None => state.reject_status_promise(vm, invalid(descriptor.name())),
+            Some(value) => font_face.values.borrow_mut().apply(descriptor, &value, &length),
+            None => font_face.reject_status_promise(vm, invalid(descriptor.name())),
         };
         try_set_descriptor(FontFaceDescriptor::Family, &family);
         try_set_descriptor(FontFaceDescriptor::Style, &descriptors.style);
@@ -537,14 +831,14 @@ impl FontFace {
         if let CSSOMStringOrBufferSource::CSSOMString(source) = &source {
             parsed_source = parse_value_for_descriptor(FONT_FACE_AT_RULE, "src", source);
             if parsed_source.is_none() {
-                state.reject_status_promise(vm, invalid("src"));
+                font_face.reject_status_promise(vm, invalid("src"));
             }
         }
 
         //    Return font face. If font face’s status is "error", terminate this algorithm;
         //    otherwise, complete the rest of these steps asynchronously.
         // FIXME: Do the rest of this asynchronously.
-        if state.status() == FontFaceLoadStatus::Error {
+        if font_face.load_status() == FontFaceLoadStatus::Error {
             return Ok(font_face);
         }
 
@@ -553,17 +847,16 @@ impl FontFace {
         match source {
             CSSOMStringOrBufferSource::CSSOMString(_) => {
                 let parsed_source = parsed_source.expect("a source that does not parse is an error");
-                // SAFETY: The FontFace is live, and this hands over the value.
-                unsafe { web_css_font_face_set_urls(state.as_ptr(), parsed_source.into_raw()) };
+                *font_face.urls.borrow_mut() = loadable_font_sources(&parsed_source);
             }
             CSSOMStringOrBufferSource::BufferSource(source) => {
                 // SAFETY: Copying the bytes neither runs script nor allocates a cell.
-                *font_face.data.borrow_mut() = unsafe { source.with_bytes(<[u8]>::to_vec) };
+                *font_face.data.borrow_mut() = unsafe { source.with_bytes(|bytes| Box::from(bytes)) };
             }
         }
 
-        if font_face.data.borrow().is_empty() && !state.has_urls() {
-            state.reject_status_promise(
+        if font_face.data.borrow().is_empty() && !font_face.has_urls() {
+            font_face.reject_status_promise(
                 vm,
                 Exception::syntax_error(Utf16String::from_ascii(b"FontFace constructor: Invalid font source")),
             );
@@ -579,24 +872,22 @@ impl FontFace {
             TaskSource::FontLoading,
             font_face,
             |vm, font_face| {
-                let state = &font_face.state;
-                with_temporary_execution_context_and_callbacks(state.realm(), || {
+                with_temporary_execution_context_and_callbacks(font_face.realm(), || {
                     // 1. Set font face’s status attribute to "loading".
-                    state.set_status(FontFaceLoadStatus::Loading);
+                    font_face.status.set(FontFaceLoadStatus::Loading);
 
                     // 2. For each FontFaceSet font face is in:
-                    for set in state.containing_sets(vm).values().iter() {
+                    for set in font_face.containing_sets(vm).values().iter() {
                         // 1. If the FontFaceSet’s [[LoadingFonts]] list is empty, switch the FontFaceSet to loading.
                         // 2. Append font face to the FontFaceSet’s [[LoadingFonts]] list.
-                        set.font_started_loading(vm, state.clone());
+                        set.font_started_loading(vm, font_face);
                     }
 
                     // 3. Asynchronously, attempt to parse the data in it as a font.
                     //    When this is completed, successfully or not, queue a task to run the following steps synchronously:
                     // NB: did_load_data() implements the steps of that task.
                     let data = font_face.data.take();
-                    // SAFETY: The FontFace is live, and LibWeb copies the bytes.
-                    unsafe { web_css_font_face_load_data(state.as_ptr(), ak::Span::new(&data)) };
+                    load_font(&data, None, font_face);
                 });
             },
         );
@@ -604,149 +895,183 @@ impl FontFace {
         Ok(font_face)
     }
 
-    pub(crate) fn state(&self) -> &CppFontFaceState {
-        &self.state
-    }
-
     // https://drafts.csswg.org/css-font-loading/#fontface-interface
-    fn set_descriptor(&self, descriptor: FontFaceDescriptor, string: &Utf16String) -> WebIdlResult<()> {
+    fn set_descriptor(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        descriptor: FontFaceDescriptor,
+        string: &Utf16String,
+    ) -> WebIdlResult<()> {
         // On setting, parse the string according to the grammar for the corresponding @font-face descriptor.
         // If it does not match the grammar, throw a SyntaxError; otherwise, set the attribute to the serialization of
         // the parsed value.
         let Some(value) = parse_value_for_descriptor(FONT_FACE_AT_RULE, descriptor.name(), string) else {
             return Err(Exception::syntax_error(Utf16String::from_utf8(&format!(
                 "FontFace.{} setter: Invalid descriptor value",
-                descriptor.attribute_name()
+                attribute_name(descriptor)
             ))));
         };
-        // SAFETY: The FontFace is live, and this hands over the value.
-        unsafe { web_css_font_face_set_descriptor(self.state.as_ptr(), descriptor, value.into_raw()) };
+        let vm = cx.vm();
+        if let Some(connection) = self.css_connection.get() {
+            let sheet = connection.sheet();
+            let rule = sheet
+                .materialized_rule(connection.rule.rule)
+                .expect("a connected rule is in its style sheet");
+            set_font_face_rule_descriptor(cx, sheet, &rule, descriptor, &value);
+            handle_descriptor_change(vm, sheet, &rule, false, descriptor.affects_font_matching());
+        }
+
+        let registered_font_computer = || {
+            self.should_be_registered_with_font_computer()
+                .then(|| self.font_computer(vm))
+                .flatten()
+        };
+
+        // The family, style, weight and width are the key the font computer files the face under.
+        let changes_matching_key = descriptor.affects_font_matching();
+        if changes_matching_key && let Some(font_computer) = registered_font_computer() {
+            font_computer.unregister_font_face(vm, self.this());
+        }
+
+        let length = self.length_resolution_context(vm);
+        self.values.borrow_mut().apply(descriptor, &value, &length);
+        if descriptor == FontFaceDescriptor::Display {
+            self.update_font_display_period(vm);
+        }
+
+        if let Some(font_computer) = registered_font_computer() {
+            if changes_matching_key {
+                font_computer.register_font_face(vm, self.this());
+            } else if descriptor != FontFaceDescriptor::Display {
+                font_computer.did_load_font(vm, &self.family_name());
+            }
+        }
         Ok(())
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-family
     pub(crate) fn family(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::Family))
+        Ok(self.descriptor(FontFaceDescriptor::Family))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-family
-    pub(crate) fn set_family(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::Family, &value)
+    pub(crate) fn set_family(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::Family, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-style
     pub(crate) fn style(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::Style))
+        Ok(self.descriptor(FontFaceDescriptor::Style))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-style
-    pub(crate) fn set_style(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::Style, &value)
+    pub(crate) fn set_style(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::Style, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-weight
     pub(crate) fn weight(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::Weight))
+        Ok(self.descriptor(FontFaceDescriptor::Weight))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-weight
-    pub(crate) fn set_weight(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::Weight, &value)
+    pub(crate) fn set_weight(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::Weight, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-stretch
     pub(crate) fn stretch(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::Stretch))
+        Ok(self.descriptor(FontFaceDescriptor::Stretch))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-stretch
-    pub(crate) fn set_stretch(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::Stretch, &value)
+    pub(crate) fn set_stretch(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::Stretch, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-unicoderange
     pub(crate) fn unicode_range(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::UnicodeRange))
+        Ok(self.descriptor(FontFaceDescriptor::UnicodeRange))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-unicoderange
-    pub(crate) fn set_unicode_range(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::UnicodeRange, &value)
+    pub(crate) fn set_unicode_range(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::UnicodeRange, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-featuresettings
     pub(crate) fn feature_settings(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::FeatureSettings))
+        Ok(self.descriptor(FontFaceDescriptor::FeatureSettings))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-featuresettings
-    pub(crate) fn set_feature_settings(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::FeatureSettings, &value)
+    pub(crate) fn set_feature_settings(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::FeatureSettings, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-variationsettings
     pub(crate) fn variation_settings(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::VariationSettings))
+        Ok(self.descriptor(FontFaceDescriptor::VariationSettings))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-variationsettings
-    pub(crate) fn set_variation_settings(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::VariationSettings, &value)
+    pub(crate) fn set_variation_settings(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::VariationSettings, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-display
     pub(crate) fn display(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::Display))
+        Ok(self.descriptor(FontFaceDescriptor::Display))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-display
-    pub(crate) fn set_display(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::Display, &value)
+    pub(crate) fn set_display(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::Display, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-ascentoverride
     pub(crate) fn ascent_override(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::AscentOverride))
+        Ok(self.descriptor(FontFaceDescriptor::AscentOverride))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-ascentoverride
-    pub(crate) fn set_ascent_override(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::AscentOverride, &value)
+    pub(crate) fn set_ascent_override(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::AscentOverride, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-descentoverride
     pub(crate) fn descent_override(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::DescentOverride))
+        Ok(self.descriptor(FontFaceDescriptor::DescentOverride))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-descentoverride
-    pub(crate) fn set_descent_override(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::DescentOverride, &value)
+    pub(crate) fn set_descent_override(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::DescentOverride, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-linegapoverride
     pub(crate) fn line_gap_override(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::LineGapOverride))
+        Ok(self.descriptor(FontFaceDescriptor::LineGapOverride))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-linegapoverride
-    pub(crate) fn set_line_gap_override(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::LineGapOverride, &value)
+    pub(crate) fn set_line_gap_override(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::LineGapOverride, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-sizeadjust
     pub(crate) fn size_adjust(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.state.descriptor(FontFaceDescriptor::SizeAdjust))
+        Ok(self.descriptor(FontFaceDescriptor::SizeAdjust))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-sizeadjust
-    pub(crate) fn set_size_adjust(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        self.set_descriptor(FontFaceDescriptor::SizeAdjust, &value)
+    pub(crate) fn set_size_adjust(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+        self.set_descriptor(cx, FontFaceDescriptor::SizeAdjust, &value)
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-status
     pub(crate) fn status(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<FontFaceLoadStatus> {
-        Ok(self.state.status())
+        Ok(self.load_status())
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-load
@@ -755,7 +1080,7 @@ impl FontFace {
     }
 
     pub(crate) fn load_font_face(&self, vm: &Vm) -> StoredPromise {
-        self.state.load(vm);
+        self.load_without_promise(vm);
         self.font_status_promise(vm)
     }
 
@@ -770,13 +1095,13 @@ impl FontFace {
         }
 
         // NB: A CSS-connected font face can have been loaded before script asked for its promise.
-        let realm = self.state.realm();
+        let realm = self.realm();
         with_temporary_execution_context_and_callbacks(realm, || {
             let promise = StoredPromise::create(vm, realm);
             self.font_status_promise.set(Some(promise));
-            match self.state.status() {
+            match self.load_status() {
                 FontFaceLoadStatus::Unloaded | FontFaceLoadStatus::Loading => {}
-                FontFaceLoadStatus::Loaded => promise.resolve(vm, self.state.font_face()),
+                FontFaceLoadStatus::Loaded => promise.resolve(vm, self.this()),
                 FontFaceLoadStatus::Error => {
                     promise.reject_with_exception(vm, failed_to_load_font());
                     promise.mark_as_handled(vm);
@@ -785,4 +1110,48 @@ impl FontFace {
             promise
         })
     }
+}
+
+fn failed_to_load_font() -> Exception {
+    Exception::Dom("NetworkError", Utf16String::from_ascii(b"Failed to load font"))
+}
+
+/// The name of the attribute that reflects a descriptor.
+fn attribute_name(descriptor: FontFaceDescriptor) -> &'static str {
+    match descriptor {
+        FontFaceDescriptor::Family => "family",
+        FontFaceDescriptor::Style => "style",
+        FontFaceDescriptor::Weight => "weight",
+        FontFaceDescriptor::Stretch => "stretch",
+        FontFaceDescriptor::UnicodeRange => "unicodeRange",
+        FontFaceDescriptor::FeatureSettings => "featureSettings",
+        FontFaceDescriptor::VariationSettings => "variationSettings",
+        FontFaceDescriptor::Display => "display",
+        FontFaceDescriptor::AscentOverride => "ascentOverride",
+        FontFaceDescriptor::DescentOverride => "descentOverride",
+        FontFaceDescriptor::LineGapOverride => "lineGapOverride",
+        FontFaceDescriptor::SizeAdjust => "sizeAdjust",
+    }
+}
+
+/// The deadlines of a font-display value in milliseconds: when its block period ends, and when its failure period
+/// starts, if it has one.
+// INTEROP: Use WebKit's timeouts: 3 seconds for auto/block, 100 milliseconds for fallback/optional,
+//          and a further 3 seconds of swapping for fallback. Blink also uses no block period for swap.
+fn font_display_deadlines(font_display: FontDisplay) -> (i64, Option<i64>) {
+    match font_display {
+        FontDisplay::Auto | FontDisplay::Block => (3000, None),
+        FontDisplay::Swap => (0, None),
+        FontDisplay::Fallback => (100, Some(3100)),
+        FontDisplay::Optional => (100, Some(100)),
+    }
+}
+
+/// Sets the time that the font-display timeline of the face reads in place of the time since it started.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_font_face_set_font_display_time_for_testing(font_face: &InterfaceCell, milliseconds: u32) {
+    let vm = font_face.vm();
+    font_face
+        .object::<FontFace>()
+        .set_font_display_time_for_testing(vm, milliseconds);
 }

@@ -41,8 +41,6 @@ use super::css_starting_style_rule::CSSStartingStyleRule;
 use super::css_style_rule::CSSStyleRule;
 use super::css_style_sheet::CSSStyleSheet;
 use super::css_supports_rule::CSSSupportsRule;
-use super::font_face::{CppFontFaceState, FontFace};
-use super::font_face_set::FontFaceSet;
 use super::highlight_registry::HighlightRegistry;
 use super::media_list::MediaList;
 use super::media_query_list::MediaQueryList;
@@ -108,117 +106,6 @@ pub extern "C" fn web_media_query_list_evaluate_and_report_change(list: &Interfa
     let vm = list.vm();
     let list = list.object::<MediaQueryList>();
     list.evaluate_and_report_change(vm);
-}
-
-/// A new FontFaceSet of the environment settings object.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_font_face_set_create(
-    environment: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // NB: The set is created in the principal realm of the settings object, as script of every world shares it.
-    let realm = CppEnvironmentSettingsObject::from_lent(environment).realm();
-    let environment = CppCell::from_lent(environment);
-    cell_into_abi(FontFaceSet::create(vm, realm, environment))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_font_face_set_size(set: &InterfaceCell) -> usize {
-    set.object::<FontFaceSet>().size()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_font_face_set_relevant_settings_object(set: &InterfaceCell) -> *mut c_void {
-    set.object::<FontFaceSet>().relevant_settings_object().as_ptr()
-}
-
-/// # Safety
-///
-/// `set` must be a live FontFaceSet, and `font_face` a live FontFaceState.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_font_face_set_add_css_connected_font(set: &InterfaceCell, font_face: *mut c_void) {
-    let vm = set.vm();
-    // SAFETY: The caller passes a live FontFaceState.
-    let (set, font_face) = unsafe { (set.object::<FontFaceSet>(), CppFontFaceState::from_raw(font_face)) };
-    set.add_css_connected_font(vm, font_face);
-}
-
-/// # Safety
-///
-/// `set` must be a live FontFaceSet, and `font_face` a live FontFaceState.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_font_face_set_remove_css_connected_font(set: &InterfaceCell, font_face: *mut c_void) {
-    let vm = set.vm();
-    // SAFETY: The caller passes a live FontFaceState.
-    let (set, font_face) = unsafe { (set.object::<FontFaceSet>(), CppFontFaceState::from_raw(font_face)) };
-    set.remove_css_connected_font(vm, &font_face);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_font_face_set_synchronize_css_connected_font_order(set: &InterfaceCell) {
-    let vm = set.vm();
-    let set = set.object::<FontFaceSet>();
-    set.synchronize_css_connected_font_order(vm);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_font_face_set_set_is_pending_on_the_environment(
-    set: &InterfaceCell,
-    is_pending_on_the_environment: bool,
-) {
-    let vm = set.vm();
-    let set = set.object::<FontFaceSet>();
-    set.set_is_pending_on_the_environment(vm, is_pending_on_the_environment);
-}
-
-/// # Safety
-///
-/// `state` must be a live FontFaceState.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_font_face_create(state: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes a live FontFaceState.
-    let state = unsafe { CppFontFaceState::from_raw(state) };
-    cell_into_abi(FontFace::create(Vm::of_this_thread(), state))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_font_face_state(font_face: &InterfaceCell) -> *mut c_void {
-    font_face.object::<FontFace>().state().as_ptr()
-}
-
-/// # Safety
-///
-/// `state` must be a live FontFaceState.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_font_face_load(state: *mut c_void) {
-    // SAFETY: The caller passes a live FontFaceState.
-    let state = unsafe { CppFontFaceState::from_raw(state) };
-    state.load(Vm::of_this_thread());
-}
-
-/// # Safety
-///
-/// `state` must be a live FontFaceState.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_font_face_did_load_urls(state: *mut c_void, succeeded: bool) {
-    // SAFETY: The caller passes a live FontFaceState.
-    let state = unsafe { CppFontFaceState::from_raw(state) };
-    state.did_load_urls(Vm::of_this_thread(), succeeded);
-}
-
-/// # Safety
-///
-/// `state` must be a live FontFaceState, and `error_message` an owned string or 0 for none.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_font_face_did_load_data(state: *mut c_void, error_message: usize) {
-    // SAFETY: The caller passes a live FontFaceState, and hands over the string.
-    let (state, error_message) = unsafe {
-        (
-            CppFontFaceState::from_raw(state),
-            (error_message != 0).then(|| Utf16String::from_raw_owned(error_message)),
-        )
-    };
-    state.did_load_data(Vm::of_this_thread(), error_message);
 }
 
 /// A new HighlightRegistry of the document.

@@ -27,7 +27,7 @@ use crate::css::style_value::{
 };
 use crate::css::style_value_arc::StyleValueArc;
 
-// NB: Mirrors Libraries/LibGfx/Font/FontSupport.cpp.
+// FIXME: Determine these automatically.
 const FONT_FORMAT_SUPPORT: &[(&str, bool)] = &[
     ("embedded-opentype", false),
     ("opentype", true),

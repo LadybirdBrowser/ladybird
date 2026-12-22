@@ -34,12 +34,9 @@ set(SOURCES
     CSS/ComputedStyleWorkingSet.cpp
     CSS/ComputedValues.cpp
     CSS/RustDeclarationBlock.cpp
-    CSS/RustDescriptorBlock.cpp
     CSS/CountersSet.cpp
     CSS/CustomPropertyRegistration.cpp
     CSS/CSS.cpp
-    CSS/CSSFontFaceRule.cpp
-    CSS/CSSFontFeatureValuesRule.cpp
     CSS/CSSGroupingRule.cpp
     CSS/CSSImportRule.cpp
     CSS/CSSNestedDeclarations.cpp
@@ -53,10 +50,7 @@ set(SOURCES
     CSS/Display.cpp
     CSS/EasingFunction.cpp
     CSS/Fetch.cpp
-    CSS/FontComputer.cpp
-    CSS/FontFace.cpp
     CSS/FontLoading.cpp
-    CSS/FontFaceSet.cpp
     CSS/HighlightRegistry.cpp
     CSS/Invalidation/AttributeInvalidator.cpp
     CSS/Invalidation/EmbeddedContentInvalidator.cpp

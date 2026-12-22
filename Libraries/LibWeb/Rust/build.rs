@@ -3813,7 +3813,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/identities.rs"),
             manifest_dir.join("src/css/style/engine_calls.rs"),
             manifest_dir.join("src/css/style/font_computer.rs"),
-            manifest_dir.join("src/css/style/font_face_snapshot.rs"),
             manifest_dir.join("src/css/style/dom_inputs.rs"),
             manifest_dir.join("src/css/style/style_nodes.rs"),
             manifest_dir.join("src/css/style/arrivals.rs"),

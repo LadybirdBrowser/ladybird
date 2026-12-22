@@ -30,7 +30,23 @@ unsafe extern "C" {
     );
     fn web_fetch_controller_report_timing(controller: *mut c_void, global_settings_object: *mut c_void);
     fn web_fetch_controller_response_arrived(controller: *mut c_void) -> bool;
+    fn web_fetch_controller_progress(controller: *mut c_void) -> FetchProgress;
     fn web_fetch_controller_retarget_for_sync_xhr(controller: *mut c_void);
+}
+
+/// How far the fetch of a controller has come, as bits.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct FetchProgress(u8);
+
+impl FetchProgress {
+    const IS_ONGOING: u8 = 1 << 0;
+    const HAS_STARTED_REQUEST: u8 = 1 << 1;
+    const REQUIRES_NETWORK: u8 = 1 << 2;
+
+    const fn has(self, bit: u8) -> bool {
+        self.0 & bit != 0
+    }
 }
 
 /// https://fetch.spec.whatwg.org/#fetch-controller
@@ -142,6 +158,26 @@ impl CppFetchController {
     pub(crate) fn response_arrived(&self) -> bool {
         // SAFETY: The fetch controller is live.
         unsafe { web_fetch_controller_response_arrived(self.as_ptr()) }
+    }
+
+    fn progress(&self) -> FetchProgress {
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_progress(self.as_ptr()) }
+    }
+
+    /// Whether the controller's state is "ongoing", https://fetch.spec.whatwg.org/#fetch-controller-state
+    pub(crate) fn is_ongoing(&self) -> bool {
+        self.progress().has(FetchProgress::IS_ONGOING)
+    }
+
+    /// Whether RequestServer has the request of the fetch.
+    pub(crate) fn has_started_request(&self) -> bool {
+        self.progress().has(FetchProgress::HAS_STARTED_REQUEST)
+    }
+
+    /// Whether the fetch could not be answered from the cache.
+    pub(crate) fn requires_network(&self) -> bool {
+        self.progress().has(FetchProgress::REQUIRES_NETWORK)
     }
 
     /// Moves the fetch onto a parallel queue of its own, with the body intent of a sync XHR.

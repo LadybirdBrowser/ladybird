@@ -16,7 +16,6 @@ use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
     FfiRecordDemand, FfiRecordDemandAnswer, borrow,
 };
-use super::font_computer::FontComputerState;
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::identities::MintedElements;
 use super::inputs::RetainedCustomPropertyData;
@@ -338,18 +337,6 @@ impl EngineWrite {
 
 /// Queues `write` for the render state of `host`'s document.
 pub(super) fn queue(host: &DocumentHost, write: EngineWrite) {
-    host.queue_change(ArenaChange::Engine(write));
-}
-
-/// Publishes the `@font-face` table that a font computer published last and the memo of the cascades resolved from it,
-/// which every later font resolution of the engine reads.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_publish_font_faces(host: &DocumentHost, font_computer: &FontComputerState) {
-    let font_faces = font_computer.font_faces().clone();
-    let write = EngineWrite::PublishFontFaces {
-        feature_values_shadow_scopes: font_faces.snapshot.feature_values_shadow_scopes(),
-        font_faces,
-    };
     host.queue_change(ArenaChange::Engine(write));
 }
 

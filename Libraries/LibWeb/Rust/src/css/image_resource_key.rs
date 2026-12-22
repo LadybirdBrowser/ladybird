@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
 
-use crate::css::style_value::{ImagePayload, RetainedString, StyleValueData};
+use crate::css::style_value::{ImagePayload, RetainedRequestUrlModifier, RetainedString, StyleValueData};
 
 // The kinds of a request URL modifier, as CSS::RequestURLModifier::Type numbers them.
 const CROSS_ORIGIN_MODIFIER: u8 = 0;
@@ -51,7 +51,7 @@ pub struct ResolvedImage {
 
 /// What tells the CSS image resources of a document apart: the URL a url() image resolves to, and the values of its
 /// request modifiers.
-#[derive(PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ImageResourceKey {
     /// The serialization of the URL.
     pub url: String,
@@ -60,6 +60,27 @@ pub struct ImageResourceKey {
     integrity: Option<Vec<u16>>,
     /// The CSS::ReferrerPolicyModifierValue plus one, or 0 for none.
     referrer_policy: u8,
+}
+
+impl ImageResourceKey {
+    pub(crate) fn new(url: String, url_modifiers: &[RetainedRequestUrlModifier]) -> Self {
+        // NB: The modifier steps run in sequence, so a later modifier of a kind overrides an earlier one.
+        let mut key = ImageResourceKey {
+            url,
+            cross_origin: 0,
+            integrity: None,
+            referrer_policy: 0,
+        };
+        for modifier in url_modifiers {
+            match modifier.modifier_type() {
+                CROSS_ORIGIN_MODIFIER => key.cross_origin = modifier.enum_value() + 1,
+                INTEGRITY_MODIFIER => key.integrity = Some(modifier.string_value().units().to_vec()),
+                REFERRER_POLICY_MODIFIER => key.referrer_policy = modifier.enum_value() + 1,
+                _ => {}
+            }
+        }
+        key
+    }
 }
 
 /// The key of the resource that the url() image `image` names: its URL resolved against the base URL of its style
@@ -106,30 +127,14 @@ pub unsafe fn image_resource_key(
         document_base_url()
     };
     let url = basic_parse(url.url_input(), BasicParseOptions::new().base_url(&base_url))?;
-    // NB: The modifier steps run in sequence, so a later modifier of a kind overrides an earlier one.
-    let mut key = ImageResourceKey {
-        url: url.into(),
-        cross_origin: 0,
-        integrity: None,
-        referrer_policy: 0,
-    };
-    for modifier in url_modifiers.as_slice() {
-        match modifier.modifier_type() {
-            CROSS_ORIGIN_MODIFIER => key.cross_origin = modifier.enum_value() + 1,
-            INTEGRITY_MODIFIER => key.integrity = Some(modifier.string_value().units().to_vec()),
-            REFERRER_POLICY_MODIFIER => key.referrer_policy = modifier.enum_value() + 1,
-            _ => {}
-        }
-    }
+    let key = ImageResourceKey::new(url.into(), url_modifiers.as_slice());
     Some(ResolvedImage { source, key })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::style_value::{
-        CssString, ImageResourceContext, RetainedRequestUrlModifier, RetainedRequestUrlModifierList, StyleValueBox,
-    };
+    use crate::css::style_value::{CssString, ImageResourceContext, RetainedRequestUrlModifierList, StyleValueBox};
 
     fn image(url: &str, base: &str, modifiers: Vec<RetainedRequestUrlModifier>) -> StyleValueData {
         StyleValueData::Image(StyleValueBox::new(ImagePayload {

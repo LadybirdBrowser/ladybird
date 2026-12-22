@@ -150,7 +150,7 @@ impl FontPlugin {
 
     /// The font of the initial values of font-family (serif) and font-size (medium, 16px), which font-relative lengths
     /// outside an element, such as those of a media query, use.
-    fn initial_font(&self) -> &FontHandle {
+    pub(crate) fn initial_font(&self) -> &FontHandle {
         self.initial_font.get_or_init(|| {
             FontDatabase::of_process()
                 .font(&self.generic_font_name(generic_font_family::SERIF), REGULAR, 12.0)

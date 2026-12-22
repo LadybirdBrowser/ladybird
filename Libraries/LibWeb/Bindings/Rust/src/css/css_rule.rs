@@ -360,6 +360,10 @@ impl AnyCSSRule {
     }
 
     /// The cell of the object, which C++ names through the handles of the rules.
+    pub(crate) fn style_sheet(&self) -> Option<Ref<CSSStyleSheet>> {
+        self.parent_sheet().as_ref().map(css_style_sheet)
+    }
+
     pub(crate) fn cell(self) -> *mut c_void {
         for_each_rule!(self, object => cell_into_abi(object))
     }

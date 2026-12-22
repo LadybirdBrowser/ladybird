@@ -10,18 +10,20 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{Trace, Vm};
 
 use libweb_rust::NativeDeclarationBlock;
 use libweb_rust::is_accepted_position_try_property;
+use libweb_rust::sheet_input::{flush_deferred_style_change_events, rule_declarations_changed};
 use libweb_rust::typed_om::{RetainedStyleValue, property_from_name};
 
+use super::css_font_face_rule::handle_descriptor_change;
 use super::css_rule::AnyCSSRule;
 use super::exports::rule_from_abi;
 use super::style_property_map_read_only::SERIALIZATION_MODE_NORMAL;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_into_abi};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -48,11 +50,6 @@ pub(crate) enum CSSStyleDeclaration {
     Computed(CppCell),
     Declared(CppCell, #[gc(untraced)] NonNull<NativeDeclarationBlock>),
     Descriptors(AnyCSSRule, #[gc(untraced)] u8),
-}
-
-unsafe extern "C" {
-    fn web_css_rule_prepare_declarations_change(rule: *mut c_void);
-    fn web_css_rule_descriptors_changed(rule: *mut c_void, src_changed: bool, affects_font_matching: bool);
 }
 
 /// AtRuleID::FontFace.
@@ -185,8 +182,19 @@ impl CSSStyleDeclaration {
     }
 
     fn descriptors_changed(rule: AnyCSSRule, src_changed: bool, affects_font_matching: bool) {
-        // SAFETY: The cell is that of a live rule.
-        unsafe { web_css_rule_descriptors_changed(rule.cell(), src_changed, affects_font_matching) };
+        let Some(sheet) = rule.style_sheet() else {
+            return;
+        };
+        let (vm, sheet) = (Vm::of_this_thread(), sheet.native());
+        match rule {
+            AnyCSSRule::CSSFontFaceRule(_) => {
+                handle_descriptor_change(vm, sheet, rule.native_rule(), src_changed, affects_font_matching);
+            }
+            AnyCSSRule::CSSFunctionDeclarations(_) => {
+                rule_declarations_changed(on_main_thread(vm), sheet, rule.native_rule());
+            }
+            _ => {}
+        }
     }
 
     fn descriptor_changed(rule: AnyCSSRule, property: &Utf16String) {
@@ -199,8 +207,11 @@ impl CSSStyleDeclaration {
     }
 
     fn prepare(rule: AnyCSSRule) -> impl FnOnce() {
-        // SAFETY: The cell is that of a live rule.
-        move || unsafe { web_css_rule_prepare_declarations_change(rule.cell()) }
+        move || {
+            if let Some(sheet) = rule.style_sheet() {
+                flush_deferred_style_change_events(on_main_thread(Vm::of_this_thread()), sheet.native());
+            }
+        }
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty

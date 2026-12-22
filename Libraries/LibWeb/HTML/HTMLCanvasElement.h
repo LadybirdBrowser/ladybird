@@ -38,7 +38,6 @@ public:
     Gfx::IntSize bitmap_size_for_canvas() const;
     void did_change_canvas_content();
     void did_create_canvas_backing_storage();
-    CSS::FontComputer& canvas_font_computer();
     CSS::ComputationContext canvas_font_computation_context();
     CSS::ColorResolutionStyle canvas_color_resolution_style();
     CSSPixelRect canvas_viewport_rect() const;

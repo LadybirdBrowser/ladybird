@@ -4168,18 +4168,6 @@ pub extern "C" fn rust_style_value_create_guaranteed_invalid() -> *const StyleVa
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GuaranteedInvalid))
 }
 
-/// Takes ownership of one strong reference to the angle value data if it is non-null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_font_style(
-    font_style: u8,
-    angle_value: OwnedStyleValue,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::FontStyle {
-        font_style,
-        angle_value: RetainedStyleValueData::from_optional_arc(angle_value.into_option()),
-    }))
-}
-
 /// Takes ownership of one strong reference to each of the `length` values.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_value_create_value_list(

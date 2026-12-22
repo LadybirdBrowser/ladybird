@@ -34,6 +34,7 @@ use crate::render_state::{ArenaChange, DocumentHost};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
+use std::sync::OnceLock;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -63,9 +64,6 @@ unsafe extern "C" {
         context: *mut c_void,
         call: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     );
-    /// Has the fonts of `document`, or of the document of the sheet whose state is `companion` where null, follow the
-    /// change of the sheet.
-    fn web_css_sheet_fonts(companion: *const c_void, document: Option<&NodeCell>, change: FfiSheetFontsChange);
     fn web_css_sheet_recalculate_rule_caches(companion: *const c_void);
 }
 
@@ -96,7 +94,7 @@ impl SheetInputs {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FfiSheetFontsChange {
     Rules,
@@ -106,7 +104,9 @@ pub enum FfiSheetFontsChange {
     OwnersChanged,
     OwnerAddedLoadingFonts,
     OwnerRemovedUnloadingFonts,
-    /// The order of the sheets of the document changed, whichever sheet the state is of.
+    /// Every rule leaves the sheet.
+    RulesRemoved,
+    /// The order of the sheets of the document changed, whichever the sheet is.
     ConnectedFontOrder,
 }
 
@@ -389,7 +389,7 @@ fn for_each_document_with_engine_copy(sheet: &NativeStyleSheet, mut callback: im
     }
 }
 
-fn flush_deferred_style_change_events_for_sheet(sheet: &NativeStyleSheet) {
+pub(super) fn flush_deferred_style_change_events_for_sheet(sheet: &NativeStyleSheet) {
     for_each_document_with_engine_copy(sheet, flush_deferred_style_change_event);
 }
 
@@ -839,14 +839,39 @@ pub(crate) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef
     result
 }
 
+/// Has the font computer of a document, or of the document that owns a sheet where none, take in a change of the sheet.
+pub type SheetFontsChangeHandler = fn(Option<&NativeStyleSheet>, Option<&NodeCell>, FfiSheetFontsChange);
+
+static SHEET_FONTS_CHANGE_HANDLER: OnceLock<SheetFontsChangeHandler> = OnceLock::new();
+
+/// Installs the handler, which the crate of the bindings has. A document's font computer installs it as it is created:
+/// before the first one, there are no fonts that could change.
+pub fn install_sheet_fonts_change_handler(handler: SheetFontsChangeHandler) {
+    let _ = SHEET_FONTS_CHANGE_HANDLER.set(handler);
+}
+
+fn change_sheet_fonts(sheet: Option<&NativeStyleSheet>, document: Option<&NodeCell>, change: FfiSheetFontsChange) {
+    if let Some(handler) = SHEET_FONTS_CHANGE_HANDLER.get() {
+        handler(sheet, document, change);
+    }
+}
+
+/// Has the fonts of `document`, or of the document of `sheet` where none, follow the change of the sheet.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_sheet_fonts_changed(
+    sheet: Option<&NativeStyleSheet>,
+    document: Option<&NodeCell>,
+    change: FfiSheetFontsChange,
+) {
+    change_sheet_fonts(sheet, document, change);
+}
+
 pub(super) fn sheet_fonts(sheet: &NativeStyleSheet, document: Option<NodeRef>, change: FfiSheetFontsChange) {
-    // SAFETY: The state of a sheet that changes is live, as is the document.
-    unsafe { web_css_sheet_fonts(sheet.companion(), document.as_ref().map(NodeRef::cell), change) };
+    change_sheet_fonts(Some(sheet), document.as_ref().map(NodeRef::cell), change);
 }
 
 pub(super) fn sheet_fonts_of_document(document: NodeRef, change: FfiSheetFontsChange) {
-    // SAFETY: The document is live.
-    unsafe { web_css_sheet_fonts(std::ptr::null(), Some(document.cell()), change) };
+    change_sheet_fonts(None, Some(document.cell()), change);
 }
 
 /// Has the owners of `sheet` take in what it now says, as its media or its rules changed.
@@ -1103,6 +1128,16 @@ pub unsafe extern "C" fn rust_sheet_rule_removed(
 /// As for [`rust_sheet_record_rule_inserted`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
+    // SAFETY: The caller runs on the main thread.
+    rule_declarations_changed(
+        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
+        sheet,
+        rule,
+    );
+}
+
+/// What `rule`, a rule of `sheet`, declares changed.
+pub fn rule_declarations_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
     let sheet = &*sheet.retained();
     record_rule_declarations_changed(sheet, rule);
     // What a style rule's declarations say is published for the rule itself, so the scope's rule cache is still good:
@@ -1321,6 +1356,13 @@ pub(super) fn record_rules_replaced(sheet: &NativeStyleSheet) {
 /// As for [`rust_sheet_evaluate_media_queries`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_flush_deferred_style_change_events(sheet: &NativeStyleSheet) {
+    // SAFETY: The caller runs on the main thread.
+    flush_deferred_style_change_events(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, sheet);
+}
+
+/// Settles a style-change boundary deferred by a geometry read in each document whose engine holds a copy of the rules of
+/// `sheet`, before a rule of it changes its declaration block.
+pub fn flush_deferred_style_change_events(_: impl OnMainThread, sheet: &NativeStyleSheet) {
     if let Some(sheet) = sheet.compiled_sheet() {
         flush_deferred_style_change_events_for_sheet(&sheet);
     }
@@ -1453,8 +1495,6 @@ mod ffi_test_stubs {
         _: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     ) {
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_fonts(_: *const c_void, _: Option<&NodeCell>, _: FfiSheetFontsChange) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_recalculate_rule_caches(_: *const c_void) {}
     #[unsafe(no_mangle)]

@@ -4,77 +4,488 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a `Web::CSS::FontComputer` publishes for font resolution, and what it asks of the cascades resolved so far.
+//! What a font computer publishes for font resolution, and what a change of it does to the cascades resolved so far and
+//! to the styles that name them.
 
-use super::bridge::borrow;
+use super::arrivals::web_css_request_frame_for_first_recorded_input;
+use super::boundary::{LoadedFontFaceFills, StyleChange};
+use super::engine_calls::{EngineWrite, queue};
 use super::font_cascade::{generic_font_uses_feature_values_for_family, names_any_family};
 use super::font_cascade_memo::{ChangedCascade, FontCascadeMemo};
 use super::font_face_snapshot::{
-    FfiFontFace, FontFaceSnapshot, FontFeatureValuesByScope, FontFeatureValuesDeclaration,
+    FontFaceSnapshot, FontFaceTable, FontFeatureValuesByScope, FontFeatureValuesDeclaration, FontFeatureValuesScope,
 };
 use super::font_resolution::PublishedFontFaces;
+use super::scope_sheets::{FfiScopeSheets, for_each_shadow_root, for_each_sheet, style_engine_tree_scope};
+use super::sheet_input::host_of;
 use super::tree::TreeScopeID;
-use crate::css::ffi_support::OwnedBox;
+use crate::css::custom_properties::Utf16SliceExt;
 use crate::css::font_palette_values::DeclaredFontPaletteValues;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleType};
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+use crate::layout::layout_changes::relayout_users_of_font_lists;
+use crate::render_state::ArenaChange;
+use crate::stage::OnMainThread;
 use ak::Utf16FlyString;
-use libgfx_rust::font::FrozenFontList;
-use std::ffi::c_void;
+use libgfx_rust::font::{FrozenFontFills, FrozenFontList};
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The state of a font computer that font resolution reads. The thread of its document alone writes it, and what a style
-/// pass reads of it on other threads is immutable or behind the lock of the memo.
+unsafe extern "C" {
+    /// Whether a style update of `document` flew, whose styles the document has not installed yet.
+    fn web_css_has_flown_style_update(document: &NodeCell) -> bool;
+}
+
+fn has_flown_style_update(document: NodeRef) -> bool {
+    // SAFETY: The document is live.
+    unsafe { web_css_has_flown_style_update(document.cell()) }
+}
+
+/// Adds the faces of a font computer to the table that it publishes.
+pub type AddFontFaces<'a> = &'a dyn Fn(&mut FontFaceTable);
+
+/// What font resolution answers changed for: families, and font lists.
 #[derive(Default)]
+struct FontInputChanges {
+    families: Vec<Box<[u16]>>,
+    font_lists: Vec<Arc<FrozenFontList>>,
+}
+
+impl FontInputChanges {
+    fn is_empty(&self) -> bool {
+        self.families.is_empty() && self.font_lists.is_empty()
+    }
+}
+
+/// A cascade waiting on faces that loaded, and the cascade the newer @font-face table resolves its request to, which
+/// filling the loaded faces into the first makes it select as.
+struct LoadedFaceFill {
+    font_list: Arc<FrozenFontList>,
+    resolved: Arc<FrozenFontList>,
+}
+
+/// What font resolution answers changed beside a style update that flew, which computed styles from the old answers: the
+/// elements that use the changed fonts are found once the transaction's drain installed them.
+#[derive(Default)]
+struct ChangesBesideFlownTransaction {
+    changes: FontInputChanges,
+    loaded_face_fills: Vec<LoadedFaceFill>,
+}
+
+/// The state of a font computer that font resolution reads. The thread of its document alone uses it. A style pass reads
+/// the published faces on other threads, which are immutable, and the memo, which is behind its lock.
 pub struct FontComputerState {
-    font_faces: PublishedFontFaces,
-    feature_values: Arc<FontFeatureValuesByScope>,
+    /// The @font-face table at the current font environment generation, and the cascades resolved for this document.
+    /// Inside a font face change batch the live table moves ahead of it, and the generation catches up when the batch
+    /// ends; nothing resolves a font in between.
+    font_faces: RefCell<PublishedFontFaces>,
+    feature_values: RefCell<Arc<FontFeatureValuesByScope>>,
+    environment_generation: Cell<u64>,
+    has_published_font_faces: Cell<bool>,
+    has_published_font_feature_values: Cell<bool>,
+    font_face_change_batch_depth: Cell<u32>,
+    batched_font_face_change_families: RefCell<Vec<Utf16FlyString>>,
+    beside_flown_transaction: RefCell<Option<Box<ChangesBesideFlownTransaction>>>,
+}
+
+impl Default for FontComputerState {
+    fn default() -> Self {
+        Self {
+            font_faces: RefCell::default(),
+            feature_values: RefCell::default(),
+            environment_generation: Cell::new(next_environment_generation()),
+            has_published_font_faces: Cell::new(false),
+            has_published_font_feature_values: Cell::new(false),
+            font_face_change_batch_depth: Cell::new(0),
+            batched_font_face_change_families: RefCell::default(),
+            beside_flown_transaction: RefCell::default(),
+        }
+    }
+}
+
+// NB: No two font computers ever share a generation, so a font that one of them chose never passes for a font of
+//     another, for example after a canvas moves to another document.
+fn next_environment_generation() -> u64 {
+    static NEXT_ENVIRONMENT_GENERATION: AtomicU64 = AtomicU64::new(1);
+    NEXT_ENVIRONMENT_GENERATION.fetch_add(1, Ordering::Relaxed)
 }
 
 impl FontComputerState {
-    pub(crate) fn font_faces(&self) -> &PublishedFontFaces {
-        &self.font_faces
+    pub fn environment_generation(&self) -> u64 {
+        self.environment_generation.get()
     }
 
-    fn memo(&self) -> &FontCascadeMemo {
-        &self.font_faces.memo
+    // Every change to what a font resolution would answer passes through here. Nothing else may touch
+    // environment_generation.
+    fn bump_environment_generation(&self) -> u64 {
+        let generation = next_environment_generation();
+        self.environment_generation.set(generation);
+        self.has_published_font_faces.set(false);
+        generation
+    }
+
+    fn memo(&self) -> Arc<FontCascadeMemo> {
+        self.font_faces.borrow().memo.clone()
+    }
+
+    fn snapshot(&self) -> Arc<FontFaceSnapshot> {
+        self.font_faces.borrow().snapshot.clone()
+    }
+
+    /// What a font resolution reads of the font computer of `document`, or of a worker.
+    pub fn published_font_faces(
+        &self,
+        cx: impl OnMainThread,
+        document: Option<&NodeCell>,
+        add_faces: AddFontFaces<'_>,
+    ) -> PublishedFontFaces {
+        self.publish_font_faces_if_needed(
+            document.map(|document| crate::dom::bindings::node(cx, document)),
+            add_faces,
+        );
+        self.font_faces.borrow().clone()
+    }
+
+    fn publish_font_faces_if_needed(&self, document: Option<NodeRef>, add_faces: AddFontFaces<'_>) {
+        if self.has_published_font_faces.get() {
+            return;
+        }
+        if !self.has_published_font_feature_values.get() {
+            *self.feature_values.borrow_mut() = Arc::new(document.map_or_else(Default::default, font_feature_values));
+            self.has_published_font_feature_values.set(true);
+        }
+
+        let mut table = FontFaceTable::default();
+        add_faces(&mut table);
+        self.font_faces.borrow_mut().snapshot = Arc::new(FontFaceSnapshot::new(
+            self.environment_generation.get(),
+            table,
+            self.feature_values.borrow().clone(),
+        ));
+        self.has_published_font_faces.set(true);
+    }
+
+    /// Publishes the faces to the style engine of `document`, unless it has those of the current font environment
+    /// generation already, as `published_generation` says. Answers the generation.
+    pub fn publish_to_style_engine(
+        &self,
+        cx: impl OnMainThread,
+        document: &NodeCell,
+        published_generation: u64,
+        add_faces: AddFontFaces<'_>,
+    ) -> u64 {
+        let generation = self.environment_generation.get();
+        if generation != published_generation {
+            let document = crate::dom::bindings::node(cx, document);
+            self.publish_font_faces_if_needed(Some(document), add_faces);
+            let font_faces = self.font_faces.borrow().clone();
+            queue(
+                host_of(document),
+                EngineWrite::PublishFontFaces {
+                    feature_values_shadow_scopes: font_faces.snapshot.feature_values_shadow_scopes(),
+                    font_faces,
+                },
+            );
+        }
+        generation
+    }
+
+    /// Forgets the font feature values that are declared for some families.
+    pub fn forget_font_feature_values_of(
+        &self,
+        cx: impl OnMainThread,
+        document: &NodeCell,
+        families: &[Utf16FlyString],
+    ) {
+        if families.is_empty() {
+            return;
+        }
+        let document = crate::dom::bindings::node(cx, document);
+        // NB: A style update resolves fonts, and publishes the feature values for the current font environment
+        //     generation. One that a geometry read deferred runs before anything is forgotten, so that it does not
+        //     publish feature values that are changing for the generation they have changed by.
+        if !has_flown_style_update(document) {
+            super::sheet_input::flush_deferred_style_change_event(document);
+        }
+        self.has_published_font_feature_values.set(false);
+        for family in families {
+            self.clear_computed_font_cache(document, family);
+        }
+    }
+
+    /// Forgets the cascades of the requests that name a family, and has the elements that use them resolve again.
+    fn clear_computed_font_cache(&self, document: NodeRef, family: &Utf16FlyString) {
+        let generation = self.bump_environment_generation();
+        // The forgotten cascades of the requests that only name the family through a generic one.
+        let mut font_lists = Vec::new();
+        self.memo().forget_matching(generation, |request, font_list| {
+            if generic_font_uses_feature_values_for_family(request, family) {
+                font_lists.push(font_list.clone());
+                return true;
+            }
+            names_any_family(request, std::slice::from_ref(family))
+        });
+        self.record_font_input_changes(
+            document,
+            FontInputChanges {
+                families: vec![family.to_utf16().into()],
+                font_lists,
+            },
+        );
+    }
+
+    /// Whether changes to the font faces of a font computer are collected, until its outermost batch of them ends.
+    pub fn is_in_font_face_change_batch(&self) -> bool {
+        self.font_face_change_batch_depth.get() > 0
+    }
+
+    pub fn begin_font_face_change_batch(&self) {
+        self.font_face_change_batch_depth
+            .set(self.font_face_change_batch_depth.get() + 1);
+    }
+
+    pub fn end_font_face_change_batch(
+        &self,
+        cx: impl OnMainThread,
+        document: Option<&NodeCell>,
+        add_faces: AddFontFaces<'_>,
+    ) {
+        let depth = self.font_face_change_batch_depth.get();
+        assert!(depth > 0);
+        self.font_face_change_batch_depth.set(depth - 1);
+        if depth > 1 {
+            return;
+        }
+        let families = self.batched_font_face_change_families.take();
+        if !families.is_empty() {
+            self.invalidate_changed_font_cascades(cx, document, &families, add_faces);
+        }
+    }
+
+    /// Takes in that the faces of a family changed.
+    pub fn did_load_font(
+        &self,
+        cx: impl OnMainThread,
+        document: Option<&NodeCell>,
+        family: &Utf16FlyString,
+        add_faces: AddFontFaces<'_>,
+    ) {
+        if self.is_in_font_face_change_batch() {
+            let mut families = self.batched_font_face_change_families.borrow_mut();
+            if !families
+                .iter()
+                .any(|existing| existing.to_utf16().eq_ignore_ascii_case_utf16(&family.to_utf16()))
+            {
+                families.push(family.clone());
+            }
+            return;
+        }
+        self.invalidate_changed_font_cascades(cx, document, std::slice::from_ref(family), add_faces);
+    }
+
+    fn invalidate_changed_font_cascades(
+        &self,
+        cx: impl OnMainThread,
+        document: Option<&NodeCell>,
+        families: &[Utf16FlyString],
+        add_faces: AddFontFaces<'_>,
+    ) {
+        let document = document.map(|document| crate::dom::bindings::node(cx, document));
+        let generation = self.bump_environment_generation();
+        let memo = self.memo();
+        if !memo.begin_change(generation, families) {
+            return;
+        }
+
+        self.publish_font_faces_if_needed(document, add_faces);
+        let changed = memo.update_changed_cascades(&self.snapshot(), families, document.is_some());
+        let Some(document) = document else {
+            return;
+        };
+        let mut font_lists = Vec::new();
+        let mut loaded_face_fills = Vec::new();
+        for change in changed {
+            match change {
+                ChangedCascade::Invalidated(font_list) => font_lists.push(font_list),
+                ChangedCascade::Filled { font_list, resolved } => {
+                    loaded_face_fills.push(LoadedFaceFill { font_list, resolved });
+                }
+            }
+        }
+        if !loaded_face_fills.is_empty() {
+            self.fill_loaded_font_faces(document, loaded_face_fills);
+        }
+        if !font_lists.is_empty() {
+            self.record_font_input_changes(
+                document,
+                FontInputChanges {
+                    families: Vec::new(),
+                    font_lists,
+                },
+            );
+        }
+    }
+
+    // Has the style engine record an input change for every element whose style uses a font that resolves differently
+    // now: one whose font-family names one of the families, or whose cascade is one of the font lists. Beside a style
+    // transaction that flew, the elements are found once its drain has installed the styles it computed.
+    fn record_font_input_changes(&self, document: NodeRef, mut changes: FontInputChanges) {
+        if has_flown_style_update(document) {
+            let mut beside = self.beside_flown_transaction.borrow_mut();
+            let stashed = &mut beside.get_or_insert_default().changes;
+            stashed.families.append(&mut changes.families);
+            stashed.font_lists.append(&mut changes.font_lists);
+            return;
+        }
+        prepare_font_style_inputs(document);
+        // NB: The engine compares the lists by address only: a record that holds a list keeps it alive.
+        host_of(document).queue_change(ArenaChange::Style(StyleChange::RecordFontInputChanges {
+            families: changes.families.into(),
+            font_lists: changes.font_lists.iter().map(address_of_font_list).collect(),
+        }));
+    }
+
+    // Fills the faces that loaded into the cascades that waited on them. The style engine fills the frozen cascades in,
+    // in order with the other changes to the document's render state, and computes again only the styles that read the
+    // metrics of a filled cascade's first available font; every other style keeps its record, and the boxes whose text a
+    // filled cascade renders lay out again.
+    fn fill_loaded_font_faces(&self, document: NodeRef, mut loaded_face_fills: Vec<LoadedFaceFill>) {
+        if has_flown_style_update(document) {
+            self.beside_flown_transaction
+                .borrow_mut()
+                .get_or_insert_default()
+                .loaded_face_fills
+                .append(&mut loaded_face_fills);
+            return;
+        }
+        prepare_font_style_inputs(document);
+        let host = host_of(document);
+        let filled_font_lists: Box<[u64]> = loaded_face_fills
+            .iter()
+            .map(|fill| address_of_font_list(&fill.font_list))
+            .collect();
+        let (font_lists, fills): (Vec<_>, _) = loaded_face_fills
+            .iter()
+            .filter_map(|fill| {
+                let font_list = address_of_font_list(&fill.font_list);
+                Some((
+                    font_list,
+                    FrozenFontFills::toward(fill.font_list.clone(), &fill.resolved)?,
+                ))
+            })
+            .unzip();
+        host.queue_change(ArenaChange::Style(StyleChange::FillLoadedFontFaces {
+            fills: LoadedFontFaceFills {
+                font_lists: font_lists.into(),
+                fills,
+            },
+        }));
+        relayout_users_of_font_lists(host, filled_font_lists);
+    }
+
+    pub fn take_in_resolutions_against_older_tables(
+        &self,
+        cx: impl OnMainThread,
+        document: &NodeCell,
+        add_faces: AddFontFaces<'_>,
+    ) {
+        // A style pass resolved fonts against the table the engine was last given, where a change since made that older
+        // than the memo, into cascades the memo does not hold. The memo takes in the ones that answer the same now,
+        // where it holds none for their requests; the elements holding any other, which answers differently now, waits on
+        // a face the memo would no longer find it waiting on, or is not the cascade the memo names for the request, are
+        // found here.
+        let memo = self.memo();
+        if !memo.has_resolutions_against_older_tables() {
+            return;
+        }
+        let document = crate::dom::bindings::node(cx, document);
+        self.publish_font_faces_if_needed(Some(document), add_faces);
+        let font_lists = memo.adopt_resolutions_against_older_tables(&self.snapshot());
+        if !font_lists.is_empty() {
+            self.record_font_input_changes(
+                document,
+                FontInputChanges {
+                    families: Vec::new(),
+                    font_lists,
+                },
+            );
+        }
+    }
+
+    /// Takes in that the style update that flew has been drained, so the styles it computed are the elements' own.
+    pub fn did_end_flown_style_drain(&self, cx: impl OnMainThread, document: &NodeCell, add_faces: AddFontFaces<'_>) {
+        self.take_in_resolutions_against_older_tables(cx, document, add_faces);
+        let Some(beside) = self.beside_flown_transaction.take() else {
+            return;
+        };
+        let document = crate::dom::bindings::node(cx, document);
+        if !beside.loaded_face_fills.is_empty() {
+            self.fill_loaded_font_faces(document, beside.loaded_face_fills);
+        }
+        if !beside.changes.is_empty() {
+            self.record_font_input_changes(document, beside.changes);
+        }
     }
 }
 
-/// Takes in a `Gfx::FontCascadeList`, which lives until the call that hands it over returns.
-type VisitFontList = unsafe extern "C" fn(context: *mut c_void, font_list: *const c_void);
-
-fn visit_font_lists(font_lists: &[Arc<FrozenFontList>], context: *mut c_void, visit: VisitFontList) {
-    for font_list in font_lists {
-        // SAFETY: The caller of the export passes the context that the callback takes.
-        unsafe { visit(context, Arc::as_ptr(font_list).cast()) };
-    }
+fn address_of_font_list(font_list: &Arc<FrozenFontList>) -> u64 {
+    Arc::as_ptr(font_list).addr() as u64
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn font_computer_state_create() -> *mut FontComputerState {
-    Box::into_raw(Box::default())
+// These are style inputs like any other: the transaction a geometry read deferred is flushed before them, and the first
+// one asks for a frame.
+fn prepare_font_style_inputs(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_css_request_frame_for_first_recorded_input(document.cell(), true) };
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn font_computer_state_destroy(state: OwnedBox<FontComputerState>) {
-    drop(state);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn font_computer_state_forget_feature_values(state: &mut FontComputerState) {
-    state.feature_values = Arc::default();
+/// What the `@font-feature-values` and `@font-palette-values` rules of the tree scope of `document` declare, and of each
+/// shadow tree scope that declares any itself.
+fn font_feature_values(document: NodeRef) -> FontFeatureValuesByScope {
+    let mut feature_values = FontFeatureValuesByScope::default();
+    // FIXME: We only account for Author stylesheets here, we should also account for UserAgent and User
+    let mut add_declared_in = |scope: NodeRef, enclosing: &dyn Fn() -> Box<[TreeScopeID]>| {
+        let mut declarations = Vec::new();
+        for_each_sheet(scope, FfiScopeSheets::Active, &mut |sheet| {
+            add_declared_font_feature_values(sheet, &mut declarations);
+        });
+        if !declarations.is_empty() {
+            feature_values.insert(
+                TreeScopeID(style_engine_tree_scope(scope)),
+                FontFeatureValuesScope {
+                    enclosing: enclosing(),
+                    declarations,
+                },
+            );
+        }
+    };
+    add_declared_in(document, &|| [].into());
+    for_each_shadow_root(document, &mut |shadow_root| {
+        add_declared_in(shadow_root, &|| {
+            let mut enclosing = Vec::new();
+            let mut host = shadow_root.host();
+            while let Some(element) = host {
+                let root = element.root();
+                let scope = if root.is_shadow_root() && !crate::dom::slots::uses_document_style_sheets(root) {
+                    root
+                } else {
+                    document
+                };
+                enclosing.push(TreeScopeID(style_engine_tree_scope(scope)));
+                host = root.is_shadow_root().then(|| root.host()).flatten();
+            }
+            enclosing.into()
+        });
+    });
+    feature_values
 }
 
 /// Adds what the effective `@font-feature-values` and `@font-palette-values` rules of a sheet, and of the enabled ones it
-/// imports, declare in a tree scope, after what was added for the scope before. Answers whether they declare any.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_computer_state_add_feature_values(
-    state: &mut FontComputerState,
-    tree_scope: u32,
-    sheet: &NativeStyleSheet,
-) -> bool {
-    let mut declarations = Vec::new();
+/// imports, declare in a tree scope, after what was added for the scope before.
+fn add_declared_font_feature_values(sheet: &NativeStyleSheet, declarations: &mut Vec<FontFeatureValuesDeclaration>) {
     let is_enabled = |imported: &NativeStyleSheet| !imported.flag(NativeStyleSheetFlag::Disabled);
     let preorder = FfiRuleTraversalOrder::Preorder;
     sheet.visit_effective_rule_data_with_imports(preorder, &[], &is_enabled, &mut |rule, _, _| {
@@ -89,145 +500,14 @@ pub extern "C" fn font_computer_state_add_feature_values(
             _ => return,
         });
     });
-    if declarations.is_empty() {
-        return false;
+}
+
+#[cfg(test)]
+mod test_stubs {
+    use super::NodeCell;
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_css_has_flown_style_update(_: &NodeCell) -> bool {
+        false
     }
-    let feature_values = Arc::get_mut(&mut state.feature_values)
-        .expect("a font computer publishes no faces while it adds up its feature values");
-    feature_values
-        .entry(TreeScopeID(tree_scope))
-        .or_default()
-        .declarations
-        .extend(declarations);
-    true
-}
-
-/// Sets the tree scopes around a shadow tree scope that declares feature values, from the one its host is in outwards.
-///
-/// # Safety
-/// `enclosing` must point at `enclosing_count` scopes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_computer_state_set_enclosing_tree_scopes(
-    state: &mut FontComputerState,
-    tree_scope: u32,
-    enclosing: *const u32,
-    enclosing_count: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let enclosing = unsafe { borrow(enclosing, enclosing_count) };
-    Arc::get_mut(&mut state.feature_values)
-        .and_then(|feature_values| feature_values.get_mut(&TreeScopeID(tree_scope)))
-        .expect("the scope declares feature values")
-        .enclosing = enclosing.iter().copied().map(TreeScopeID).collect();
-}
-
-/// Publishes the `@font-face` table of a font environment generation, with the feature values as they are.
-///
-/// # Safety
-/// `faces` must point at `face_count` faces, the ones of a key in a row and in reverse order of definition, whose
-/// pointers are live or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_computer_state_publish_faces(
-    state: &mut FontComputerState,
-    generation: u64,
-    faces: *const FfiFontFace<'_>,
-    face_count: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let faces = unsafe { borrow(faces, face_count) };
-    state.font_faces.snapshot = Arc::new(FontFaceSnapshot::new(generation, faces, state.feature_values.clone()));
-}
-
-/// Forgets the cascades of the requests that name a family, under a newer font environment generation, and visits the
-/// forgotten cascades of the requests that only name it through a generic family.
-///
-/// # Safety
-/// `visit` must accept `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_computer_state_forget_family(
-    state: &mut FontComputerState,
-    generation: u64,
-    family: &Utf16FlyString,
-    context: *mut c_void,
-    visit: VisitFontList,
-) {
-    let mut named_by_generic_family = Vec::new();
-    state.memo().forget_matching(generation, |request, font_list| {
-        if generic_font_uses_feature_values_for_family(request, family) {
-            named_by_generic_family.push(font_list.clone());
-            return true;
-        }
-        names_any_family(request, std::slice::from_ref(family))
-    });
-    visit_font_lists(&named_by_generic_family, context, visit);
-}
-
-/// Moves the memo of cascades on to a newer font environment generation, which changes the faces of some families.
-/// Answers whether a cascade was resolved for any of them, which `font_computer_state_update_changed_cascades` updates.
-///
-/// # Safety
-/// `families` must point at `family_count` families.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_computer_state_begin_change(
-    state: &mut FontComputerState,
-    generation: u64,
-    families: *const Utf16FlyString,
-    family_count: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    state
-        .memo()
-        .begin_change(generation, unsafe { borrow(families, family_count) })
-}
-
-/// Compares the cascades of the requests that name any of some families with what the published faces resolve them to,
-/// and visits the ones that differ: with a second cascade if filling the faces that loaded into the first makes it
-/// select as the second, which it does only if `fills_loaded_faces`, and else with null, and forgotten.
-///
-/// # Safety
-/// `families` must point at `family_count` families, and `visit` must accept `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_computer_state_update_changed_cascades(
-    state: &mut FontComputerState,
-    families: *const Utf16FlyString,
-    family_count: usize,
-    fills_loaded_faces: bool,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(context: *mut c_void, font_list: *const c_void, resolved: *const c_void),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let families = unsafe { borrow(families, family_count) };
-    let changed = state
-        .memo()
-        .update_changed_cascades(&state.font_faces.snapshot, families, fills_loaded_faces);
-    for change in &changed {
-        let (font_list, resolved) = match change {
-            ChangedCascade::Invalidated(font_list) => (font_list, std::ptr::null()),
-            ChangedCascade::Filled { font_list, resolved } => (font_list, Arc::as_ptr(resolved).cast()),
-        };
-        // SAFETY: Guaranteed by the caller.
-        unsafe { visit(context, Arc::as_ptr(font_list).cast(), resolved) };
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn font_computer_state_has_resolutions_against_older_tables(state: &FontComputerState) -> bool {
-    state.memo().has_resolutions_against_older_tables()
-}
-
-/// Takes in the cascades that a style update resolved against an older table than the published one, and visits the ones
-/// that are not the memo's answer.
-///
-/// # Safety
-/// `visit` must accept `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_computer_state_adopt_resolutions_against_older_tables(
-    state: &mut FontComputerState,
-    context: *mut c_void,
-    visit: VisitFontList,
-) {
-    let not_adopted = state
-        .memo()
-        .adopt_resolutions_against_older_tables(&state.font_faces.snapshot);
-    visit_font_lists(&not_adopted, context, visit);
 }

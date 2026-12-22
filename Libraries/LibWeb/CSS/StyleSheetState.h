@@ -100,17 +100,12 @@ public:
     // Returns whether the match state of any media queries changed after evaluation.
     bool evaluate_media_queries(DOM::Document const&);
     bool evaluate_media_queries(DOM::Document const&, Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation&);
-    void reload_fonts_after_media_query_change();
-    void synchronize_fonts_after_rule_change();
     void recalculate_rule_caches();
 
     ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
     void invalidate_owners();
     GC::Ptr<DOM::Document> owning_document() const;
     void set_disabled(bool);
-    void synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Document>);
-    void forget_font_feature_values();
-    void forget_font_feature_values_of_import_graph();
     void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
 
     Optional<Utf16FlyString> default_namespace() const;
@@ -118,11 +113,6 @@ public:
 
     Optional<Utf16FlyString> namespace_uri(Utf16View namespace_prefix) const;
     void for_each_namespace(Function<void(Utf16View prefix, Utf16View uri)> const&) const;
-    RefPtr<FontFaceState> css_connected_font_face(u64 rule_identity) const;
-    void set_css_connected_font_face(u64 rule_identity, NonnullRefPtr<FontFaceState>);
-    void remove_css_connected_font_face(u64 rule_identity);
-    void disconnect_font_faces_in_rule(RustRule const&);
-    void disconnect_font_faces_in_rules(Parser::ValueParserFFI::NativeRuleList const*);
 
     Vector<NonnullRefPtr<StyleSheetImport>> const& import_rules() const { return m_import_rules; }
     bool has_counter_style_rules() const;
@@ -194,7 +184,6 @@ private:
     StyleSheetState(RustRuleList, GC::Ptr<DOM::Document>, RustMediaList, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import);
 
     void set_rules(RustRuleList);
-    bool has_document_owner() const;
 
     void set_constructed(bool constructed) { m_native_sheet.set_flag(RustStyleSheet::Flag::Constructed, constructed); }
     void set_disallow_modification(bool disallow_modification) { m_native_sheet.set_flag(RustStyleSheet::Flag::DisallowModification, disallow_modification); }
@@ -211,7 +200,6 @@ private:
 
     mutable GC::Weak<CSSRuleList> m_rules;
     GC::Ptr<DOM::Document> m_parsing_document;
-    HashMap<u64, WeakPtr<FontFaceState>> m_css_connected_font_faces;
     Vector<NonnullRefPtr<StyleSheetImport>> m_import_rules;
     HashMap<u64, NonnullRefPtr<StyleSheetImport>> m_imports;
 

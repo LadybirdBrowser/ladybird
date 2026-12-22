@@ -488,6 +488,7 @@ mod tests {
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::rule::RulePayload;
+    use crate::css::style::sheet_fonts::FontRule;
     use crate::css::style_sheet::rust_style_sheet_create;
     use std::cell::RefCell;
     use std::ffi::c_void;
@@ -1322,9 +1323,7 @@ mod tests {
                     definitions.properties.set(definitions.properties.get() + 1);
                 }
                 NativeRuleType::CounterStyle | NativeRuleType::FontFace => {
-                    let descriptors =
-                        unsafe { Box::from_raw(crate::css::rule::read::rust_rule_view_descriptors(rule)) };
-                    assert_eq!(descriptors.data().descriptors.len(), 2);
+                    assert_eq!(rule.rule.descriptors().unwrap().descriptors.len(), 2);
                     definitions.descriptors.set(definitions.descriptors.get() + 1);
                 }
                 NativeRuleType::FontFeatureValues => {
@@ -1349,31 +1348,14 @@ mod tests {
         assert_eq!(definitions.functions.borrow().len(), 1);
         assert_eq!(definitions.descriptors.get(), 2);
         assert_eq!(definitions.font_features.get(), 1);
-        let font_definitions = Definitions::default();
-        unsafe extern "C" fn font_definition(context: *const c_void, rule: &NativeRuleView<'_>) {
-            unsafe { definition(context, rule, FfiUtf16View::default()) };
-        }
-        unsafe {
-            crate::css::rule::read::rust_rule_list_visit_font_rules(
-                source.rules(),
-                (&raw const font_definitions).cast(),
-                font_definition,
-            );
-        }
-        assert_eq!(font_definitions.descriptors.get(), 1);
-        assert_eq!(font_definitions.font_features.get(), 1);
-        let _ = source.rules().visit_descendant_rules(&mut |rule| {
-            if rule.rule_type() == NativeRuleType::FontFace {
-                let descriptors = unsafe {
-                    Box::from_raw(crate::css::rule::read::rust_rule_list_descriptor_snapshot(
-                        source.rules(),
-                        rule.identity(),
-                    ))
-                };
-                assert_eq!(descriptors.data().descriptors.len(), 2);
+        let font_rules = crate::css::style::sheet_fonts::font_rules(&source);
+        assert_eq!(font_rules.len(), 2);
+        for rule in font_rules {
+            match rule {
+                FontRule::FontFace { descriptors, .. } => assert!(descriptors.are_valid()),
+                FontRule::FontValues(families) => assert_eq!(families.len(), 1),
             }
-            std::ops::ControlFlow::Continue(())
-        });
+        }
         assert!(source.rules().rules.borrow().is_none());
         assert!(child.rules().rules.borrow().is_none());
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), rule_owners);

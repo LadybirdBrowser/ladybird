@@ -20,6 +20,8 @@ promiseTest(async () => {
         span.remove();
         document.fonts.delete(face);
     }
+    const container = new FontFace("ContainerAdjusted", "local(Ahem)", { sizeAdjust: "calc(50cqw / 1vw * 1%)" });
+    println(`container length: ${container.sizeAdjust}`);
     const face = new FontFace("ValidateAdjusted", "local(Ahem)");
     for (const value of ["normal", "-1%", "10px", "100", "inherit"]) {
         try {

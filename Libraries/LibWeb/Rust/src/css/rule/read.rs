@@ -8,10 +8,8 @@ use super::{NativeRule, NativeRuleList, NativeRuleType, RulePayload};
 use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::css_string::CssString;
 use crate::css::declaration_block::SharedDeclarationBlock;
-use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
-use crate::css::ffi_support::FfiUtf16View;
+use crate::css::descriptor_block::DescriptorBlockData;
 use crate::css::font_feature_values::FontFeatureValuesData;
-use crate::css::font_palette_values::font_palette_values_families;
 use crate::css::function_signature::FunctionSignature;
 use crate::css::import_rule::ImportRuleData;
 use crate::css::layer_names::LayerNames;
@@ -111,11 +109,6 @@ pub extern "C" fn rust_rule_view_property(view: &NativeRuleView<'_>) -> *const P
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_descriptors(view: &NativeRuleView<'_>) -> *mut FfiDescriptorBlock {
-    Box::into_raw(Box::new(FfiDescriptorBlock::new(view.rule.descriptors().unwrap())))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_view_import(view: &NativeRuleView<'_>) -> *const ImportRuleData {
     match view.rule {
         RuleRef::Shared(rule, _) => Arc::as_ptr(rule.import().unwrap()),
@@ -168,33 +161,6 @@ pub extern "C" fn rust_rule_materialize_import(
         None,
         None,
     ))
-}
-
-/// Visits the families that an @font-feature-values or @font-palette-values rule declares values for.
-///
-/// # Safety
-/// `visit` must accept `context`, and must not retain the borrowed text.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_view_visit_font_values_families(
-    view: &NativeRuleView<'_>,
-    context: *mut std::ffi::c_void,
-    visit: unsafe extern "C" fn(*mut std::ffi::c_void, FfiUtf16View),
-) {
-    let visit_all = |families: &[CssString]| {
-        for family in families {
-            // SAFETY: Guaranteed by the caller.
-            unsafe { visit(context, FfiUtf16View::from_utf16(family.units())) };
-        }
-    };
-    match view.rule.font_feature_values() {
-        Some(values) => visit_all(&values.families),
-        None => visit_all(&font_palette_values_families(
-            &view
-                .rule
-                .descriptors()
-                .expect("a @font-palette-values rule has descriptors"),
-        )),
-    }
 }
 
 impl NativeRuleView<'_> {
@@ -571,45 +537,6 @@ impl NativeRuleList {
             visit(rule)
         })
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_descriptor_snapshot(list: &NativeRuleList, identity: u64) -> *mut FfiDescriptorBlock {
-    let mut result = std::ptr::null_mut();
-    let _ = list.visit_descendant_rules(&mut |rule| {
-        if rule.identity() != identity {
-            return ControlFlow::Continue(());
-        }
-        result = Box::into_raw(Box::new(FfiDescriptorBlock::new(rule.descriptors().unwrap())));
-        ControlFlow::Break(())
-    });
-    result
-}
-
-/// # Safety
-/// The callback must not mutate the list or retain the borrowed view.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_list_visit_font_rules(
-    list: &NativeRuleList,
-    context: *const std::ffi::c_void,
-    visit: unsafe extern "C" fn(*const std::ffi::c_void, &NativeRuleView<'_>),
-) {
-    // A constructed sheet can be adopted by many shadow roots. Until CSSOM exposes
-    // or edits a rule, the parse tells us whether there can be any fonts to visit.
-    if list.shared_contents().is_some_and(|sheet| !sheet.has_font_rules) {
-        return;
-    }
-    let _ = list.visit_descendant_rules(&mut |rule| {
-        if matches!(
-            rule.rule_type(),
-            NativeRuleType::FontFace | NativeRuleType::FontFeatureValues | NativeRuleType::FontPaletteValues
-        ) {
-            unsafe {
-                visit(context, &NativeRuleView { rule, containers: &[] });
-            }
-        }
-        ControlFlow::Continue(())
-    });
 }
 
 /// # Safety

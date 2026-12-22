@@ -39,6 +39,7 @@ ALLOWED = {
     "css/style/bridge.rs": 1,
     "css/style/custom_property_environments.rs": 1,
     "css/style/engine_calls.rs": 1,
+    "css/style/font_computer.rs": 1,
     "css/style/font_resolution.rs": 2,
     "css/style/kept_past_release.rs": 3,
     "css/style/pipeline/compute.rs": 1,
