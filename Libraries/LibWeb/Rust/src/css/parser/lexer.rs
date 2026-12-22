@@ -144,7 +144,7 @@ fn hex_digit(code: u32) -> Option<u32> {
 
 // https://drafts.csswg.org/css-syntax-3/#ident-start-code-point
 #[inline(always)]
-fn is_ident_start(code: u32) -> bool {
+pub(crate) fn is_ident_start(code: u32) -> bool {
     if code >= 0x80 {
         return code != END;
     }
@@ -153,7 +153,7 @@ fn is_ident_start(code: u32) -> bool {
 
 // https://drafts.csswg.org/css-syntax-3/#ident-code-point
 #[inline(always)]
-fn is_ident(code: u32) -> bool {
+pub(crate) fn is_ident(code: u32) -> bool {
     is_ident_start(code) || is_ascii_digit(code) || code == u32::from(b'-')
 }
 
@@ -788,7 +788,6 @@ pub(crate) enum Text<'a> {
     Unescaped(Vec<u16>),
 }
 
-#[cfg(test)]
 impl Text<'_> {
     pub(crate) fn input(&self) -> TokenizerInput<'_> {
         match self {
@@ -899,14 +898,6 @@ mod tests {
     use crate::css::css_tokenizer::{ParserTokenKind, TokenizerInput, tokenize_for_parser};
     use crate::css::parser::block::Unit;
 
-    fn text(text: Text<'_>) -> Vec<u16> {
-        let mut units = Vec::new();
-        text.input().append_to(&mut units);
-        units
-    }
-
-    /// Checks that the lexer finds the tokens in `units` that the tokenizer it replaces finds: the same kinds and
-    /// values, the same source for each, and whitespace or a comment in the same places.
     #[test]
     fn ascii_punctuation_only_matches_whole_code_units() {
         // NB: The low bytes of these code units are a semicolon, a double quote and a closing parenthesis.
@@ -945,75 +936,50 @@ mod tests {
         check_tokens(&source.encode_utf16().collect::<Vec<_>>());
     }
 
-    fn check_against_the_tokenizer<U: Unit>(units: &[U]) -> Result<usize, String> {
+    fn check_gap_flags<U: Unit>(units: &[U]) {
         let expected = tokenize_for_parser(U::input(units));
         let mut expected = expected.iter().peekable();
         let mut lexer = Lexer::new(units);
-        let mut count = 0;
         loop {
             let token = lexer.next();
             let mut expected_gap = false;
             while expected
-                .peek()
-                .is_some_and(|token| token.kind == ParserTokenKind::Whitespace)
+                .next_if(|token| token.kind == ParserTokenKind::Whitespace)
+                .is_some()
             {
                 expected_gap = true;
-                expected.next();
             }
-            let at = || {
-                let start = token.start as usize;
-                let end = (start + 60).min(units.len());
-                let around: String = units[start..end]
-                    .iter()
-                    .map(|unit| char::from_u32(unit.code()).unwrap_or('?'))
-                    .collect();
-                format!("at {start}: {around:?}")
-            };
-            if token.follows_a_gap() != expected_gap {
-                return Err(format!("a gap is {} {}", token.follows_a_gap(), at()));
-            }
+            assert_eq!(token.follows_a_gap(), expected_gap);
             let Some(expected) = expected.next() else {
-                return if token.kind == Kind::EndOfFile {
-                    Ok(count)
-                } else {
-                    Err(format!("{token:?} is past the last token {}", at()))
-                };
+                assert_eq!(token.kind, Kind::EndOfFile);
+                break;
             };
-            let kind = ParserTokenKind::from_lexer(units, token);
-            if kind != expected.kind {
-                return Err(format!("{kind:?} is not {:?} {}", expected.kind, at()));
-            }
-            let source: Vec<u16> = expected.source.iter().collect();
-            let own_source = text(Text::Source(U::input(&units[token.start as usize..token.end as usize])));
-            // NB: The tokenizer in `css_tokenizer` puts the whitespace it skips after `url(` in a function token,
-            //     where one space before a quote is left over. Here all of that whitespace is the gap before the
-            //     string.
-            let is_same_source = if token.kind == Kind::Function {
-                source.starts_with(&own_source) && source[own_source.len()..].iter().all(|&unit| unit == 0x20)
-            } else {
-                source == own_source
-            };
-            if !is_same_source {
-                return Err(format!("the source of {kind:?} is not that of the old token {}", at()));
-            }
-            count += 1;
+            assert_eq!(ParserTokenKind::from_lexer(units, token, None), expected.kind);
+            let source = &units[token.start as usize..token.end as usize];
+            assert!(
+                expected
+                    .source
+                    .iter()
+                    .map(u32::from)
+                    .eq(source.iter().map(|unit| unit.code()))
+            );
         }
     }
 
     #[track_caller]
     fn check(source: &str) {
         if source.is_ascii() {
-            check_against_the_tokenizer(source.as_bytes()).unwrap_or_else(|error| panic!("{source:?}: {error}"));
+            check_gap_flags(source.as_bytes());
             // NB: Text right before the end of the source takes the paths that read no block.
             let padded = format!("{source}{}", " ".repeat(40));
-            check_against_the_tokenizer(padded.as_bytes()).unwrap_or_else(|error| panic!("{padded:?}: {error}"));
+            check_gap_flags(padded.as_bytes());
         }
         let wide: Vec<u16> = source.encode_utf16().collect();
-        check_against_the_tokenizer(&wide).unwrap_or_else(|error| panic!("{source:?} as UTF-16: {error}"));
+        check_gap_flags(&wide);
     }
 
     #[test]
-    fn finds_the_tokens_of_the_old_tokenizer() {
+    fn gap_flags_agree_with_explicit_whitespace_tokens() {
         for source in [
             "",
             " ",
