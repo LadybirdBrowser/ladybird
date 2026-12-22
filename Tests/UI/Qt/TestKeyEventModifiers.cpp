@@ -8,7 +8,6 @@
 #include <UI/Qt/ExtensionShortcut.h>
 #include <UI/Qt/WebContentView.h>
 
-#include <QInputDevice>
 #include <QKeyEvent>
 
 #ifdef AK_OS_MACOS
@@ -19,10 +18,8 @@ using namespace Web::UIEvents;
 
 static void expect_modifiers(Qt::Key key, u32 virtual_key, Qt::KeyboardModifiers modifiers, KeyModifier expected)
 {
-    // Without a QGuiApplication, the default device, QInputDevice::primaryKeyboard(), is never freed.
-    QInputDevice keyboard { QStringLiteral("Test keyboard"), 1, QInputDevice::DeviceType::Keyboard };
     for (auto type : { QEvent::KeyPress, QEvent::KeyRelease }) {
-        QKeyEvent event { type, key, modifiers, 0, virtual_key, 0, {}, false, 1, &keyboard };
+        QKeyEvent event { type, key, modifiers, 0, virtual_key, 0 };
         EXPECT_EQ(to_underlying(Ladybird::get_modifiers_from_qt_key_event(event)), to_underlying(expected));
     }
 }
@@ -84,7 +81,6 @@ TEST_CASE(extension_shortcuts_use_manifest_key_names)
 
 TEST_CASE(extension_digit_shortcuts_keep_shift_on_the_number_row)
 {
-    QInputDevice keyboard { QStringLiteral("Test keyboard"), 1, QInputDevice::DeviceType::Keyboard };
 #if defined(AK_OS_MACOS)
     constexpr u32 scan_code = 0;
     constexpr u32 virtual_key = kVK_ANSI_1;
@@ -97,7 +93,7 @@ TEST_CASE(extension_digit_shortcuts_keep_shift_on_the_number_row)
 #endif
     auto check = [&](Qt::Key key, Qt::KeyboardModifiers modifiers, StringView expected) {
         for (auto type : { QEvent::ShortcutOverride, QEvent::KeyPress }) {
-            QKeyEvent event { type, key, modifiers, scan_code, virtual_key, 0, {}, false, 1, &keyboard };
+            QKeyEvent event { type, key, modifiers, scan_code, virtual_key, 0 };
             EXPECT_EQ(Ladybird::extension_digit_shortcut(event), expected);
         }
     };
