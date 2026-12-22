@@ -112,6 +112,25 @@ impl NativeFunction {
         Self::from_function_object(base, None, realm)
     }
 
+    /// A native function of `realm` with the realm's shape of native functions, whose "length" and "name" are
+    /// undefined until initialize_name_and_length() sets them.
+    ///
+    /// OPTIMIZATION: The function gets that shape at once, rather than first the shape of functions with
+    ///               %Function.prototype% and no properties, which nothing else keeps alive.
+    pub(crate) fn new_with_native_function_shape(
+        class: &'static Class,
+        realm: Gc<Realm>,
+        builtin: Option<Builtin>,
+    ) -> NativeFunction {
+        let base = FunctionObject::new_with_shape(
+            class,
+            realm.native_function_shape(),
+            MayInterfereWithIndexedPropertyAccess::No,
+        );
+        base.set_builtin(builtin);
+        Self::from_function_object(base, None, realm)
+    }
+
     pub fn new_with_prototype(
         vm: &Vm,
         class: &'static Class,
@@ -169,7 +188,7 @@ impl NativeFunction {
         let realm = realm.unwrap_or_else(|| vm.current_realm().expect("there is a current realm"));
 
         // 2. If prototype is not present, set prototype to realm.[[Intrinsics]].[[%Function.prototype%]].
-        let prototype = realm.function_prototype();
+        // NB: That is the prototype of the realm's shape of native functions, which the function gets.
 
         // 3. Let internalSlotsList be a List containing the names of all the internal slots that 10.3 requires for the built-in function object that is about to be created.
         // 4. Append to internalSlotsList the elements of additionalInternalSlotsList.
@@ -181,7 +200,7 @@ impl NativeFunction {
         // 9. Set func.[[InitialName]] to null.
         let function = CapturingNativeFunction::create(
             vm,
-            NativeFunction::new_with_realm(vm, CapturingNativeFunction::CLASS, Some(prototype), realm, builtin),
+            NativeFunction::new_with_native_function_shape(CapturingNativeFunction::CLASS, realm, builtin),
             captures,
             behaviour,
         );
@@ -199,13 +218,7 @@ impl NativeFunction {
         name: &PropertyKey,
     ) -> Gc<NativeFunction> {
         let function = allocate_object(vm, |_| CapturingNativeFunction {
-            base: Self::new_with_realm(
-                vm,
-                CapturingNativeFunction::CLASS,
-                Some(realm.function_prototype()),
-                realm,
-                None,
-            ),
+            base: Self::new_with_native_function_shape(CapturingNativeFunction::CLASS, realm, None),
             native_function: Box::new(ConstructorBehaviour {
                 captures,
                 call,
@@ -225,8 +238,6 @@ impl NativeFunction {
         name: &PropertyKey,
         prefix: Option<&str>,
     ) -> Gc<NativeFunction> {
-        self.unsafe_set_shape(realm.native_function_shape());
-
         // 10. Perform SetFunctionLength(func, length).
         self.initialize_direct(realm.native_function_length_offset(), length);
 

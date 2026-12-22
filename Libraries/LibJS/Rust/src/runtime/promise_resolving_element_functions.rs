@@ -169,18 +169,16 @@ impl Deref for PromiseResolvingElementFunction {
 impl PromiseResolvingElementFunction {
     #[allow(clippy::too_many_arguments)]
     fn new(
-        vm: &Vm,
         realm: Gc<Realm>,
         class: &'static Class,
         index: usize,
         values: Gc<PromiseValueList>,
         capability: Gc<PromiseCapability>,
         remaining_elements: Gc<RemainingElements>,
-        prototype: Gc<Object>,
         resolve_element: ResolveElement,
     ) -> PromiseResolvingElementFunction {
         PromiseResolvingElementFunction {
-            base: NativeFunction::new_with_prototype(vm, class, realm, prototype, None),
+            base: NativeFunction::new_with_native_function_shape(class, realm, None),
             index: Cell::new(index),
             values: Cell::new(values),
             capability: Cell::new(capability),
@@ -193,7 +191,6 @@ impl PromiseResolvingElementFunction {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         (NATIVE_FUNCTION_METHODS.initialize)(object, vm, realm);
 
-        object.unsafe_set_shape(realm.native_function_shape());
         object.initialize_direct(realm.native_function_length_offset(), Value::from_i32(1));
         object.initialize_direct(
             realm.native_function_name_offset(),
@@ -266,13 +263,12 @@ macro_rules! define_promise_resolving_element_function {
                     vm,
                     |_| $type {
                         base: PromiseResolvingElementFunction::new(
-                            vm, realm,
+                            realm,
                             Self::CLASS,
                             index,
                             values,
                             capability,
                             remaining_elements,
-                            realm.function_prototype(),
                             $resolve_element,
                         ),
                     },
