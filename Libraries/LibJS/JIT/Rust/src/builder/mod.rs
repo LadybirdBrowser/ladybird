@@ -2000,11 +2000,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(Some(flow));
                 }
                 if let Some(entries) = self.cache_entries(cache)
-                    && self.try_build_this_value_getter(dst, base, entries, None)?
+                    && (self.try_build_this_value_getter(dst, base, entries, None)?
+                        || self.try_build_helper_getter(dst, base, entries, None)?)
                 {
-                    return Ok(Some(Flow::Continue));
-                }
-                if self.try_build_helper_getter(dst, base, cache)? {
                     return Ok(Some(Flow::Continue));
                 }
                 if self.try_build_native_getter(dst, base, cache)? {

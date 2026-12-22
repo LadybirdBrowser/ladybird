@@ -1,5 +1,6 @@
-// Compiled code calls %TypedArray%.prototype.set, fill and subarray through runtime helpers. They must do what the
-// builtins do: for overlapping ranges in one buffer, clamped, float and BigInt elements, length-tracking and
+// Compiled code calls %TypedArray%.prototype.set, fill and subarray, ArrayBuffer.isView, the buffer and @@toStringTag
+// getters of typed arrays and the byteLength getter of SharedArrayBuffers through runtime helpers. They must do what
+// the builtins do: for overlapping ranges in one buffer, clamped, float and BigInt elements, length-tracking and
 // out-of-bounds views, shared buffers, arguments whose conversions detach or resize the buffer, replaced constructors
 // and species, and arguments that throw.
 
@@ -199,6 +200,73 @@ Object.defineProperty(Object.getPrototypeOf(Int16Array), Symbol.species, { get: 
 print("replaced species getter", attempt(subarray, base, 1, 3), attempt(subarray, base, 2, 4));
 Object.defineProperty(Object.getPrototypeOf(Int16Array), Symbol.species, originalSpecies);
 print("restored species", subarray(base, 1, 3));
+
+function isView(value) {
+    return ArrayBuffer.isView(value);
+}
+function isViewNoArgument() {
+    return ArrayBuffer.isView();
+}
+for (let i = 0; i < 300; ++i) isView(i & 1 ? base : {});
+print(
+    "isView",
+    [base, new DataView(new ArrayBuffer(1)), new ArrayBuffer(1), {}, 1, null, new Proxy(base, {})]
+        .map(isView)
+        .join(","),
+    isViewNoArgument()
+);
+
+function getters(array) {
+    return [array.buffer.byteLength, array[Symbol.toStringTag]].join(":");
+}
+const kinds = [
+    Int8Array,
+    Uint8Array,
+    Uint8ClampedArray,
+    Int16Array,
+    Uint16Array,
+    Int32Array,
+    Uint32Array,
+    Float16Array,
+    Float32Array,
+    Float64Array,
+    BigInt64Array,
+    BigUint64Array,
+];
+for (let i = 0; i < 300; ++i) getters(new kinds[i % kinds.length](2));
+print("getters", kinds.map(kind => getters(new kind(2))).join(" "));
+const detachedArray = new Uint8Array(4);
+detachedArray.buffer.transfer();
+print("getters detached", getters(detachedArray));
+const tagGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Int8Array.prototype), Symbol.toStringTag).get;
+function tagOf(value) {
+    return tagGetter.call(value);
+}
+for (let i = 0; i < 300; ++i) tagOf(base);
+print("tag of others", [base, {}, 1, new DataView(new ArrayBuffer(1))].map(tagOf).join(","));
+
+function sharedLength(buffer) {
+    return buffer.byteLength;
+}
+for (let i = 0; i < 300; ++i) sharedLength(new SharedArrayBuffer(i & 7));
+const growable = new SharedArrayBuffer(4, { maxByteLength: 8 });
+print(
+    "shared byteLength",
+    sharedLength(new SharedArrayBuffer(5)),
+    sharedLength(growable),
+    (growable.grow(6), sharedLength(growable))
+);
+const byteLengthGetter = Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "byteLength").get;
+function sharedLengthOf(value) {
+    return byteLengthGetter.call(value);
+}
+for (let i = 0; i < 300; ++i) sharedLengthOf(new SharedArrayBuffer(2));
+print(
+    "shared byteLength of others",
+    attempt(sharedLengthOf, new ArrayBuffer(2)),
+    attempt(sharedLengthOf, {}),
+    sharedLengthOf(new SharedArrayBuffer(3))
+);
 
 // The helpers take these calls without declining.
 function expectFastPaths(name, f, makeArgumentLists) {

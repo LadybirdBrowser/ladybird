@@ -19,10 +19,15 @@ use crate::runtime::data_view::DataView;
 use crate::runtime::error::{ErrorKind, RangeError};
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{
+    NativeFunction, RawNativeFunctionPointer, define_native_function_class, raw_native,
+};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+
+/// ArrayBuffer.isView, which JIT code calls through a runtime helper.
+pub(crate) static IS_VIEW_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayBufferConstructor::is_view);
 
 #[repr(C)]
 #[derive(Trace)]
@@ -60,15 +65,7 @@ impl ArrayBufferConstructor {
         );
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.isView,
-            raw_native!(ArrayBufferConstructor::is_view),
-            1,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &NAMES.isView, IS_VIEW_FUNCTION, 1, attr, None);
 
         // 25.1.6.7 ArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-arraybuffer.prototype-@@tostringtag
         object.define_native_accessor(
@@ -125,23 +122,19 @@ impl ArrayBufferConstructor {
     // 25.1.5.1 ArrayBuffer.isView ( arg ), https://tc39.es/ecma262/#sec-arraybuffer.isview
     #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
     fn is_view(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let arg = vm.argument(0);
-
-        // 1. If arg is not an Object, return false.
-        if !arg.is_object() {
-            return Ok(Value::FALSE);
-        }
-        let object = arg.as_object();
-
-        // 2. If arg has a [[ViewedArrayBuffer]] internal slot, return true.
-        if object.is_typed_array() {
-            return Ok(Value::TRUE);
-        }
-        if object.is::<DataView>() {
-            return Ok(Value::TRUE);
-        }
-
-        // 3. Return false.
-        Ok(Value::FALSE)
+        Ok(Value::from_bool(is_view(vm.argument(0))))
     }
+}
+
+/// The steps of ArrayBuffer.isView of `arg`, which JIT code also takes.
+pub(crate) fn is_view(arg: Value) -> bool {
+    // 1. If arg is not an Object, return false.
+    if !arg.is_object() {
+        return false;
+    }
+    let object = arg.as_object();
+
+    // 2. If arg has a [[ViewedArrayBuffer]] internal slot, return true.
+    // 3. Return false.
+    object.is_typed_array() || object.is::<DataView>()
 }
