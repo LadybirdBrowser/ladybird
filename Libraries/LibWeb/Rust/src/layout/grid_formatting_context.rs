@@ -3211,7 +3211,12 @@ impl<'pass> GridFormattingContext<'pass> {
         if !axis.is_column() {
             return self.grid_area_constraints(item);
         }
-        let constraints = self.column_sizing_constraints(item, self.container_constraints());
+        let mut constraints = self.column_sizing_constraints(item, self.container_constraints());
+        // NB: The item's percentages resolve against its grid area, which is only known here where its columns are
+        //     fixed.
+        constraints.percentage_basis_inline_size = self
+            .fixed_track_span_size(item, Axis::Column)
+            .map(|size| CssPixels::default().max(size - self.subgrid_edge_extra_margins_of(item, Axis::Column)));
         // https://drafts.csswg.org/css-sizing-3/#cyclic-percentage-contribution
         // A table's width, min-width and max-width apply to the table box inside the wrapper, so the wrapper's own
         // preferred size looks auto. Those percentages still resolve against the grid area, which the column
@@ -3841,6 +3846,19 @@ impl<'pass> GridFormattingContext<'pass> {
         let space = self.container_available_space();
         let available = axis.select(space.inline_size, space.block_size);
         let constraints = self.layout_input.as_ref().unwrap().containing_block_constraints;
+        // NB: A percentage resolves against the containing block, also while the grid measures its own intrinsic size.
+        //     Where it is cyclic, as in the contribution of an item to the auto columns of a grid, the percentage
+        //     basis is unknown. A fit-content() maximum would measure the grid again, so it stays treated as none.
+        let available = match constraints.percentage_basis_inline_size {
+            Some(basis)
+                if axis.is_column()
+                    && self.container_style.max_width().contains_percentage()
+                    && !self.container_style.max_width().is_intrinsic_sizing_constraint() =>
+            {
+                AvailableSize::Definite(basis)
+            }
+            _ => available,
+        };
         let is_none = if axis.is_column() {
             self.sizing()
                 .should_treat_max_inline_size_as_none(self.run.box_, available, constraints)
