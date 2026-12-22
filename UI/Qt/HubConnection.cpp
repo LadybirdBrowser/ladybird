@@ -303,10 +303,10 @@ void HubConnection::view_show_passkey_message(u64 view_id, WebView::PasskeyMessa
         view->on_show_passkey_message(message, rp_id);
 }
 
-void HubConnection::view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
+void HubConnection::view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_date_picker)
-        view->on_request_date_picker(input_type, value, minimum, maximum);
+        view->on_request_date_picker(input_type, value, minimum, maximum, move(reply));
 }
 
 void HubConnection::view_request_dictionary_lookup(u64 view_id, WebView::DictionaryLookup lookup, Gfx::IntPoint position)
@@ -650,14 +650,14 @@ void HubConnection::extension_popup_close(u64 view_id)
         popover->dismiss();
 }
 
-void HubConnection::extension_install_prompt(Hub::ExtensionInstallPrompt prompt)
+void HubConnection::extension_install_prompt(Hub::ExtensionInstallPrompt prompt, IPC::Reply<bool> reply)
 {
-    show_extension_install_prompt(prompt);
+    show_extension_install_prompt(prompt, move(reply));
 }
 
-void HubConnection::extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt)
+void HubConnection::extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt, IPC::Reply<bool> reply)
 {
-    show_extension_permission_prompt(prompt);
+    show_extension_permission_prompt(prompt, move(reply));
 }
 
 void HubConnection::extension_permission_prompt_close(u64 request_id)
@@ -1237,30 +1237,30 @@ void HubConnection::view_content_blocking_change(u64 view_id, WebView::ContentBl
         view->on_content_blocking_change(move(snapshot));
 }
 
-void HubConnection::view_request_alert(u64 view_id, Utf16String message)
+void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Reply<> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_alert)
-        view->on_request_alert(move(message));
+        view->on_request_alert(move(message), move(reply));
 }
 
-void HubConnection::view_request_confirm(u64 view_id, Utf16String message)
+void HubConnection::view_request_confirm(u64 view_id, Utf16String message, IPC::Reply<bool> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_confirm)
-        view->on_request_confirm(move(message));
+        view->on_request_confirm(move(message), move(reply));
 }
 
-void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value)
+void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_prompt)
-        view->on_request_prompt(move(message), move(default_value));
+        view->on_request_prompt(move(message), move(default_value), move(reply));
 }
 
-void HubConnection::view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable)
+void HubConnection::view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_authentication)
-        view->on_request_authentication(request_id, url, navigates_top_level_traversable);
+        view->on_request_authentication(request_id, url, navigates_top_level_traversable, move(reply));
     else
-        async_view_authentication_closed(view_id, request_id, Optional<Utf16String> {}, Utf16String {});
+        reply({}, {});
 }
 
 void HubConnection::view_cancel_authentication_request(u64 view_id, u64 request_id)
@@ -1427,10 +1427,10 @@ void HubConnection::view_tab_indicator_change(u64 view_id, WebView::TabIndicator
         view->on_tab_indicator_change(move(indicator), move(visible));
 }
 
-void HubConnection::view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files)
+void HubConnection::view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_file_picker)
-        view->on_request_file_picker(move(accepted_file_types), move(allow_multiple_files));
+        view->on_request_file_picker(move(accepted_file_types), move(allow_multiple_files), move(reply));
 }
 
 void HubConnection::view_show_validation_message(u64 view_id, Gfx::IntPoint position, Utf16String message)
@@ -1445,10 +1445,10 @@ void HubConnection::view_close_select_dropdown(u64 view_id)
         view->on_close_select_dropdown();
 }
 
-void HubConnection::view_request_select_dropdown(u64 view_id, u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)
+void HubConnection::view_request_select_dropdown(u64 view_id, u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_select_dropdown)
-        view->on_request_select_dropdown(request_id, select_rect, item_font_size, move(items));
+        view->on_request_select_dropdown(request_id, select_rect, item_font_size, move(items), move(reply));
 }
 
 void HubConnection::view_picture_in_picture_control_activated(u64 view_id, Compositing::PictureInPictureControl control)

@@ -94,6 +94,9 @@ private:
     bool m_is_tab { true };
     Optional<Utf16String> m_loading_navigation_id;
     IPC::ReplyScope m_replies;
+    IPC::ReplyScope m_dialog_replies;
+    IPC::ReplyScope m_file_picker_replies;
+    IPC::ReplyScope m_date_picker_replies;
     IPC::ReplyScope m_permission_replies;
     IPC::ReplyScope m_security_key_prompt;
 };
