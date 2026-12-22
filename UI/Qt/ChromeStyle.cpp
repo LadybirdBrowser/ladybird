@@ -1631,7 +1631,103 @@ QPushButton#LadybirdMessagePopoverAcceptButton:pressed {{
         style_sheet_color(panel.control), style_sheet_color(panel.pressed), style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)));
 }
 
-QString bookmark_popover_style_sheet(QPalette const&)
+// The fields to edit a bookmark or a folder, each below its label, in the bookmark popover and in the dialogs.
+QString bookmark_fields_style_sheet(QPalette const&)
+{
+    auto const& panel = Theme::panel();
+    // Qt paints the sides and corners of a border one by one, and a translucent color adds up where they meet.
+    auto focus_edge = over(Theme::focus_edge(), panel.surface);
+    return qformatted(R"(
+QWidget#LadybirdBookmarkField QLabel {{
+    color: {3};
+    background: transparent;
+    font-size: 12px;
+}}
+
+QWidget#LadybirdBookmarkField QLineEdit,
+QWidget#LadybirdBookmarkField QComboBox {{
+    color: {0};
+    background: {4};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0 8px;
+    font-size: 13px;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox {{
+    background: {5};
+    padding-right: 24px;
+    /* Use the list popup so its rows can be styled on macOS. */
+    combobox-popup: 0;
+}}
+
+QWidget#LadybirdBookmarkField QLineEdit:focus,
+QWidget#LadybirdBookmarkField QComboBox:focus {{
+    border-color: {6};
+}}
+
+QWidget#LadybirdBookmarkField QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
+    border: 0;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox::down-arrow {{
+    image: none;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QAbstractItemView {{
+    color: {0};
+    background: {1};
+    border: 1px solid {2};
+    border-radius: 8px;
+    padding: 4px;
+    outline: 0;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QAbstractItemView::item {{
+    min-height: 26px;
+    padding: 2px 9px;
+    border-radius: 6px;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QAbstractItemView::item:selected {{
+    color: {0};
+    background: {5};
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QScrollBar:vertical {{
+    background: transparent;
+    /* This includes the margin, which keeps the bar clear of the selected row. */
+    width: 12px;
+    margin: 0 0 0 4px;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QScrollBar::handle:vertical {{
+    background: {3};
+    border-radius: 4px;
+    min-height: 20px;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QScrollBar::add-line:vertical,
+QWidget#LadybirdBookmarkField QComboBox QScrollBar::sub-line:vertical {{
+    height: 0;
+}}
+
+QWidget#LadybirdBookmarkField QComboBox QScrollBar::add-page:vertical,
+QWidget#LadybirdBookmarkField QComboBox QScrollBar::sub-page:vertical {{
+    background: transparent;
+}}
+)",
+               style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.muted),
+               style_sheet_color(panel.page), style_sheet_color(panel.control), style_sheet_color(focus_edge))
+        + panel_text_selection_style_sheet({ "QWidget#LadybirdBookmarkField QLineEdit" }, panel.text);
+}
+
+QString bookmark_popover_style_sheet(QPalette const& palette)
 {
     auto const& panel = Theme::panel();
     auto primary = Theme::primary();
@@ -1653,49 +1749,9 @@ QLabel#LadybirdBookmarkPopoverTitle {{
     font-weight: 600;
 }}
 
-QLabel#LadybirdBookmarkPopoverLabel {{
-    color: {3};
-    font-size: 12px;
-}}
-
-QLineEdit#LadybirdBookmarkPopoverName {{
-    color: {0};
-    background: {4};
-    border: 1px solid transparent;
-    border-radius: 7px;
-    min-height: 28px;
-    max-height: 28px;
-    padding: 0 8px;
-    font-size: 13px;
-}}
-
-QLineEdit#LadybirdBookmarkPopoverName:focus {{
-    border-color: {8};
-}}
-
-QComboBox#LadybirdBookmarkPopoverFolder {{
-    color: {0};
-    background: {5};
-    border: 0;
-    border-radius: 7px;
-    min-height: 28px;
-    max-height: 28px;
-    padding: 0 9px;
-    font-size: 13px;
-}}
-
-QComboBox#LadybirdBookmarkPopoverFolder::drop-down {{
-    border: 0;
-    width: 24px;
-}}
-
-QComboBox#LadybirdBookmarkPopoverFolder::down-arrow {{
-    image: none;
-}}
-
 QPushButton#LadybirdBookmarkPopoverRemove {{
     color: {0};
-    background: {5};
+    background: {3};
     border: 0;
     border-radius: 7px;
     min-height: 28px;
@@ -1704,12 +1760,12 @@ QPushButton#LadybirdBookmarkPopoverRemove {{
 }}
 
 QPushButton#LadybirdBookmarkPopoverRemove:pressed {{
-    background: {9};
+    background: {6};
 }}
 
 QPushButton#LadybirdBookmarkPopoverDone {{
     color: #ffffff;
-    background: {6};
+    background: {4};
     border: 0;
     border-radius: 7px;
     min-height: 28px;
@@ -1719,13 +1775,12 @@ QPushButton#LadybirdBookmarkPopoverDone {{
 }}
 
 QPushButton#LadybirdBookmarkPopoverDone:pressed {{
-    background: {7};
+    background: {5};
 }}
 )",
-               style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.muted),
-               style_sheet_color(panel.page), style_sheet_color(panel.control), style_sheet_color(primary), style_sheet_color(primary.darker(122)),
-               style_sheet_color(Theme::focus_edge()), style_sheet_color(panel.pressed))
-        + panel_text_selection_style_sheet({ "QLineEdit#LadybirdBookmarkPopoverName" }, panel.text);
+               style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)),
+               style_sheet_color(panel.control), style_sheet_color(primary), style_sheet_color(primary.darker(122)), style_sheet_color(panel.pressed))
+        + bookmark_fields_style_sheet(palette);
 }
 
 // A permission prompt looks like a message popover, its three answers stacked as equal secondary buttons, since the

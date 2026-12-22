@@ -10,17 +10,20 @@
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/NativeTextEditingLineEdit.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/Theme.h>
 
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QFormLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
 #include <QStyle>
 #include <QStyleOptionComboBox>
 #include <QStyledItemDelegate>
+#include <QVBoxLayout>
 
 namespace Ladybird {
 
@@ -46,7 +49,7 @@ public:
             return;
         }
 
-        painter->fillRect(QRect { option.rect.left() + 8, option.rect.center().y(), option.rect.width() - 16, 1 }, ChromeStyle::chrome_separator(option.palette));
+        painter->fillRect(QRect { option.rect.left() + 8, option.rect.center().y(), option.rect.width() - 16, 1 }, Theme::panel().separator);
     }
 };
 
@@ -56,17 +59,31 @@ public:
 
     explicit BookmarkFolderPicker(QWidget* parent)
         : QComboBox(parent)
-        , m_arrow(create_chrome_icon(ChromeIcon::ChevronDown, palette()))
+        , m_arrow(create_chrome_icon(ChromeIcon::ChevronDown, Theme::panel().body))
     {
         view()->window()->setAttribute(Qt::WA_TranslucentBackground);
+        view()->window()->installEventFilter(this);
         setItemDelegate(new BookmarkFolderDelegate(view()));
     }
 
 protected:
+    virtual bool eventFilter(QObject* object, QEvent* event) override
+    {
+        // The list draws a card of its own. Breeze paints a frame behind it, whose corners are less round and stick out,
+        // from an event filter that runs before this one, so that frame can only be cleared.
+        if (auto* list_window = view()->window(); event->type() == QEvent::Paint && object == list_window) {
+            QPainter painter(list_window);
+            painter.setCompositionMode(QPainter::CompositionMode_Clear);
+            painter.fillRect(list_window->rect(), Qt::transparent);
+            return true;
+        }
+        return QComboBox::eventFilter(object, event);
+    }
+
     virtual bool event(QEvent* event) override
     {
         if (event->type() == QEvent::PaletteChange)
-            m_arrow = create_chrome_icon(ChromeIcon::ChevronDown, palette());
+            m_arrow = create_chrome_icon(ChromeIcon::ChevronDown, Theme::panel().body);
         return QComboBox::event(event);
     }
 
@@ -105,7 +122,7 @@ static void add_bookmark_folder_options(QComboBox& folder_combo, QIcon const& fo
 QComboBox* create_bookmark_folder_picker(QWidget* parent, ReadonlySpan<BookmarkItem> folders, Optional<String const&> selected_folder_id, Optional<String const&> excluded_folder_id)
 {
     auto* folder_combo = new BookmarkFolderPicker(parent);
-    auto folder_icon = create_chrome_icon(ChromeIcon::Folder, folder_combo->palette());
+    auto folder_icon = create_chrome_icon(ChromeIcon::Folder, Theme::panel().body);
     folder_combo->setIconSize({ 14, 14 });
     folder_combo->addItem(folder_icon, "Bookmarks bar", QString {});
     add_bookmark_folder_options(*folder_combo, folder_icon, folders, {}, excluded_folder_id);
@@ -120,6 +137,23 @@ QComboBox* create_bookmark_folder_picker(QWidget* parent, ReadonlySpan<BookmarkI
             folder_combo->setCurrentIndex(index);
     }
     return folder_combo;
+}
+
+QWidget* create_bookmark_field_row(QWidget* parent, QString const& label_text, QWidget* field)
+{
+    auto* row = new QWidget(parent);
+    row->setObjectName("LadybirdBookmarkField");
+    auto* row_layout = new QVBoxLayout(row);
+    row_layout->setContentsMargins(0, 0, 0, 0);
+    row_layout->setSpacing(5);
+    auto* label = new QLabel(label_text, row);
+    label->setBuddy(field);
+    row_layout->addWidget(label);
+    field->setAccessibleName(label_text);
+    // The style sheet draws the field's focus, so the native focus ring isn't drawn over it.
+    field->setAttribute(Qt::WA_MacShowFocusRect, false);
+    row_layout->addWidget(field);
+    return row;
 }
 
 BookmarkDialog::BookmarkDialog(QWidget* parent, Type type, Optional<URL::URL const&> current_url, Optional<String const&> current_title, Optional<String const&> selected_folder_id, ReadonlySpan<BookmarkItem> folders, Optional<String const&> excluded_folder_id)

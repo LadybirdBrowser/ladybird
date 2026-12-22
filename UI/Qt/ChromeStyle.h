@@ -126,6 +126,7 @@ QString permission_prompt_style_sheet(QPalette const&);
 QString passkey_prompt_style_sheet(QPalette const&);
 QString display_source_picker_style_sheet(QPalette const&);
 QString all_tabs_popover_style_sheet(QPalette const&);
+QString bookmark_fields_style_sheet(QPalette const&);
 QString bookmark_popover_style_sheet(QPalette const&);
 QString zoom_popover_style_sheet(QPalette const&);
 // A button filled with the primary blue, for the main action of a page the browser shows.
