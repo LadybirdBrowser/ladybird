@@ -94,39 +94,39 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
         methods.internal_get_prototype_of = Some(get_prototype_of_through_hook);
     }
     if hooks.set_prototype_of.is_some() {
-        methods.internal_set_prototype_of = set_prototype_of_through_hook;
+        methods.internal_set_prototype_of = Some(set_prototype_of_through_hook);
     } else if table.has_flag(JS_HOST_CLASS_IMMUTABLE_PROTOTYPE) {
-        methods.internal_set_prototype_of = Object::set_immutable_prototype;
+        methods.internal_set_prototype_of = Some(Object::set_immutable_prototype);
     }
     if hooks.is_extensible.is_some() {
         methods.internal_is_extensible = Some(is_extensible_through_hook);
     }
     if hooks.prevent_extensions.is_some() {
-        methods.internal_prevent_extensions = prevent_extensions_through_hook;
+        methods.internal_prevent_extensions = Some(prevent_extensions_through_hook);
     }
     if hooks.get_own_property.is_some() {
-        methods.internal_get_own_property = get_own_property_through_hook;
+        methods.internal_get_own_property = Some(get_own_property_through_hook);
         if hooks.has_own_index.is_some() {
             methods.has_own_index = Some(has_own_index_through_hook);
         }
     }
     if hooks.define_own_property.is_some() {
-        methods.internal_define_own_property = define_own_property_through_hook;
+        methods.internal_define_own_property = Some(define_own_property_through_hook);
     }
     if hooks.has_property.is_some() {
-        methods.internal_has_property = has_property_through_hook;
+        methods.internal_has_property = Some(has_property_through_hook);
     }
     if hooks.get.is_some() {
-        methods.internal_get = get_through_hook;
+        methods.internal_get = Some(get_through_hook);
     }
     if hooks.set.is_some() {
-        methods.internal_set = set_through_hook;
+        methods.internal_set = Some(set_through_hook);
     }
     if hooks.delete_property.is_some() {
-        methods.internal_delete = delete_through_hook;
+        methods.internal_delete = Some(delete_through_hook);
     }
     if hooks.own_property_keys.is_some() {
-        methods.internal_own_property_keys = own_property_keys_through_hook;
+        methods.internal_own_property_keys = Some(own_property_keys_through_hook);
     }
     if hooks.preserve_identity.is_some() {
         methods.preserve_identity = Some(preserve_identity_through_hook);
@@ -164,7 +164,7 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
             hooks.get.is_none(),
             "a host class has a get_indexed_value hook or a [[Get]] hook"
         );
-        methods.internal_get = get_through_indexed_value_hook;
+        methods.internal_get = Some(get_through_indexed_value_hook);
         // Classes with both indexed hooks use indexed storage for the remaining indices. We can
         // combine HasProperty and Get as long as neither operation has to call another hook.
         if methods.has_own_index.is_some() && hooks.has_property.is_none() && hooks.get_prototype_of.is_none() {

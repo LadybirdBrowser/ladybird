@@ -70,13 +70,13 @@ fn host_array_methods(table: &'static JSHostClass) -> &'static ObjectMethods {
     }
     let mut methods = ObjectMethods { ..ARRAY_OBJECT_METHODS };
     if hooks.define_own_property.is_some() {
-        methods.internal_define_own_property = define_own_property_through_hook;
+        methods.internal_define_own_property = Some(define_own_property_through_hook);
     }
     if hooks.set.is_some() {
-        methods.internal_set = set_through_hook;
+        methods.internal_set = Some(set_through_hook);
     }
     if hooks.delete_property.is_some() {
-        methods.internal_delete = delete_through_hook;
+        methods.internal_delete = Some(delete_through_hook);
     }
     Box::leak(Box::new(methods))
 }
@@ -181,7 +181,7 @@ impl HostArray {
         descriptor: &mut PropertyDescriptor,
         precomputed_get_own_property: Option<&Option<PropertyDescriptor>>,
     ) -> ThrowCompletionOr<bool> {
-        (ARRAY_OBJECT_METHODS.internal_define_own_property)(self, vm, key, descriptor, precomputed_get_own_property)
+        Array::internal_define_own_property(self, vm, key, descriptor, precomputed_get_own_property)
     }
 
     /// The [[Set]] of an Array exotic object, for hooks that add to it rather than replace it.
@@ -194,11 +194,11 @@ impl HostArray {
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<bool> {
-        (ARRAY_OBJECT_METHODS.internal_set)(self, vm, key, value, receiver, cacheable_metadata, phase)
+        Array::internal_set(self, vm, key, value, receiver, cacheable_metadata, phase)
     }
 
     /// The [[Delete]] of an Array exotic object, for hooks that add to it rather than replace it.
     pub fn array_delete(&self, vm: &Vm, key: &PropertyKey) -> ThrowCompletionOr<bool> {
-        (ARRAY_OBJECT_METHODS.internal_delete)(self, vm, key)
+        Array::internal_delete(self, vm, key)
     }
 }

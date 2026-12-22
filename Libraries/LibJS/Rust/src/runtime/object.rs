@@ -35,11 +35,11 @@ use crate::runtime::abstract_operations::{
     validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
-use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
+use crate::runtime::array::Array;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::ecmascript_function_object::{ECMASCRIPT_FUNCTION_OBJECT_METHODS, as_ecmascript_function_object};
+use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::{ErrorKind, error_data_of_error};
 use crate::runtime::error_data::ErrorData;
 use crate::runtime::error_types::ErrorType;
@@ -247,6 +247,15 @@ pub type InternalSet = fn(
     PropertyLookupPhase,
 ) -> ThrowCompletionOr<bool>;
 
+/// [[SetPrototypeOf]].
+pub type InternalSetPrototypeOf = fn(&Object, &Vm, Option<Gc<Object>>) -> ThrowCompletionOr<bool>;
+
+/// [[HasProperty]] and [[Delete]].
+pub type InternalPropertyKeyPredicate = fn(&Object, &Vm, &PropertyKey) -> ThrowCompletionOr<bool>;
+
+/// [[OwnPropertyKeys]].
+pub type InternalOwnPropertyKeys = for<'vm> fn(&Object, &'vm Vm) -> ThrowCompletionOr<MarkedVec<'vm, Value>>;
+
 /// [[Call]], given the callee's frame with the arguments in place and the this value.
 pub type InternalCall = fn(&Object, &Vm, &ExecutionContext, Value) -> ThrowCompletionOr<Value>;
 
@@ -254,7 +263,10 @@ pub type InternalCall = fn(&Object, &Vm, &ExecutionContext, Value) -> ThrowCompl
 pub type InternalConstruct = fn(&Object, &Vm, &ExecutionContext, Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>>;
 
 /// The internal methods of a class of objects, and the methods of function objects that calls go through. Exotic
-/// objects override some of them, as in `ObjectMethods { internal_get: ..., ..ORDINARY_OBJECT_METHODS }`.
+/// objects override some of them, as in `ObjectMethods { internal_get: Some(...), ..ORDINARY_OBJECT_METHODS }`.
+/// An internal method is `None` where it is the ordinary one, which its dispatch calls instead. Whether an object has
+/// an ordinary internal method is whether it is `None`: the addresses of functions tell nothing, since the compiler
+/// may give one function several and several functions one.
 pub struct ObjectMethods {
     /// What Realm::create_object() runs once it allocates an object, which defines the properties of built-in objects.
     /// Subclasses call the method of the class they extend first.
@@ -262,20 +274,20 @@ pub struct ObjectMethods {
     /// [[GetPrototypeOf]], unless it is OrdinaryGetPrototypeOf, which returns the prototype of the object's shape. JIT
     /// code walks prototype chains as long as their objects have none.
     pub internal_get_prototype_of: Option<InternalGetPrototypeOf>,
-    pub internal_set_prototype_of: fn(&Object, &Vm, Option<Gc<Object>>) -> ThrowCompletionOr<bool>,
+    pub internal_set_prototype_of: Option<InternalSetPrototypeOf>,
     /// [[IsExtensible]], unless it is OrdinaryIsExtensible, which reads whether the object is extensible.
     pub internal_is_extensible: Option<fn(&Object, &Vm) -> ThrowCompletionOr<bool>>,
-    pub internal_prevent_extensions: fn(&Object, &Vm) -> ThrowCompletionOr<bool>,
-    pub internal_get_own_property: InternalGetOwnPropertyMethod,
+    pub internal_prevent_extensions: Option<fn(&Object, &Vm) -> ThrowCompletionOr<bool>>,
+    pub internal_get_own_property: Option<InternalGetOwnPropertyMethod>,
     /// For an exotic [[GetOwnProperty]] that can answer whether a numeric key is present without
     /// fetching its value. Other objects use [[GetOwnProperty]] itself.
     pub has_own_index: Option<fn(&Object, &PropertyKey) -> bool>,
-    pub internal_define_own_property: InternalDefineOwnProperty,
-    pub internal_has_property: fn(&Object, &Vm, &PropertyKey) -> ThrowCompletionOr<bool>,
-    pub internal_get: InternalGet,
-    pub internal_set: InternalSet,
-    pub internal_delete: fn(&Object, &Vm, &PropertyKey) -> ThrowCompletionOr<bool>,
-    pub internal_own_property_keys: for<'vm> fn(&Object, &'vm Vm) -> ThrowCompletionOr<MarkedVec<'vm, Value>>,
+    pub internal_define_own_property: Option<InternalDefineOwnProperty>,
+    pub internal_has_property: Option<InternalPropertyKeyPredicate>,
+    pub internal_get: Option<InternalGet>,
+    pub internal_set: Option<InternalSet>,
+    pub internal_delete: Option<InternalPropertyKeyPredicate>,
+    pub internal_own_property_keys: Option<InternalOwnPropertyKeys>,
     /// [[Call]], which only function objects have.
     pub internal_call: Option<InternalCall>,
     /// [[Construct]], which only constructors have.
@@ -324,17 +336,17 @@ pub type InternalGetOwnPropertyMethod = fn(&Object, &Vm, &PropertyKey) -> ThrowC
 pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     initialize: |_, _, _| {},
     internal_get_prototype_of: None,
-    internal_set_prototype_of: Object::ordinary_set_prototype_of,
+    internal_set_prototype_of: None,
     internal_is_extensible: None,
-    internal_prevent_extensions: Object::ordinary_prevent_extensions,
-    internal_get_own_property: Object::ordinary_get_own_property,
+    internal_prevent_extensions: None,
+    internal_get_own_property: None,
     has_own_index: None,
-    internal_define_own_property: Object::ordinary_define_own_property,
-    internal_has_property: Object::ordinary_has_property,
-    internal_get: Object::ordinary_get,
-    internal_set: Object::ordinary_set,
-    internal_delete: Object::ordinary_delete,
-    internal_own_property_keys: Object::ordinary_own_property_keys,
+    internal_define_own_property: None,
+    internal_has_property: None,
+    internal_get: None,
+    internal_set: None,
+    internal_delete: None,
+    internal_own_property_keys: None,
     internal_call: None,
     internal_construct: None,
     has_constructor: |_| false,
@@ -598,17 +610,6 @@ fn set_up_named_storage<T: GcCell + Extends<Object>>(cell: Gc<T>) -> Gc<T> {
         object.ensure_named_storage_capacity(property_count);
     }
     cell
-}
-
-/// Whether `$methods.$method` is the ordinary method. NB: The method tables of arrays and ECMAScript function objects
-/// take their ordinary methods from ORDINARY_OBJECT_METHODS, but their addresses may differ from the ones in it, so
-/// those tables are compared too.
-macro_rules! is_ordinary_method {
-    ($methods:expr, $method:ident) => {
-        core::ptr::fn_addr_eq($methods.$method, ORDINARY_OBJECT_METHODS.$method)
-            || core::ptr::fn_addr_eq($methods.$method, ARRAY_OBJECT_METHODS.$method)
-            || core::ptr::fn_addr_eq($methods.$method, ECMASCRIPT_FUNCTION_OBJECT_METHODS.$method)
-    };
 }
 
 impl Object {
@@ -961,8 +962,8 @@ impl Object {
                 } else {
                     object.indexed_get(property_key.as_number())
                 }
-            } else if is_ordinary_method!(methods, internal_has_property)
-                && is_ordinary_method!(methods, internal_get)
+            } else if methods.internal_has_property.is_none()
+                && methods.internal_get.is_none()
                 && object.has_ordinary_get_prototype_of()
                 && object.has_ordinary_get_own_property_for(property_key)
             {
@@ -1224,24 +1225,17 @@ impl Object {
         }
         let methods = self.methods();
         // NB: ECMAScript function objects only answer lazily created "length", "name" and "prototype" properties
-        //     themselves, and arrays only "length" and array indices.
-        (core::ptr::fn_addr_eq(
-            methods.internal_get_own_property,
-            ORDINARY_OBJECT_METHODS.internal_get_own_property,
-        ) || core::ptr::fn_addr_eq(
-            methods.internal_get_own_property,
-            ECMASCRIPT_FUNCTION_OBJECT_METHODS.internal_get_own_property,
-        ) || core::ptr::fn_addr_eq(
-            methods.internal_get_own_property,
-            ARRAY_OBJECT_METHODS.internal_get_own_property,
-        )) && is_ordinary_method!(methods, internal_get)
+        //     themselves, and arrays (the objects with a magical length) only "length" and array indices.
+        (methods.internal_get_own_property.is_none()
+            || self.is_ecmascript_function_object()
+            || self.has_magical_length_property())
+            && methods.internal_get.is_none()
             && methods.internal_get_prototype_of.is_none()
     }
 
     /// Whether this object has ordinary named property lookup, and an ordinary [[Set]].
     pub fn has_ordinary_named_property_lookup_and_set(&self) -> bool {
-        self.has_ordinary_named_property_lookup()
-            && core::ptr::fn_addr_eq(self.methods().internal_set, ORDINARY_OBJECT_METHODS.internal_set)
+        self.has_ordinary_named_property_lookup() && self.methods().internal_set.is_none()
     }
 
     /// Whether [[OwnPropertyKeys]] and [[GetOwnProperty]] of this object are the ordinary ones and it has no indexed
@@ -1250,14 +1244,8 @@ impl Object {
         let methods = self.methods();
         !self.has_unimplemented_properties()
             && self.indexed_storage_kind() == IndexedStorageKind::None
-            && core::ptr::fn_addr_eq(
-                methods.internal_own_property_keys,
-                ORDINARY_OBJECT_METHODS.internal_own_property_keys,
-            )
-            && core::ptr::fn_addr_eq(
-                methods.internal_get_own_property,
-                ORDINARY_OBJECT_METHODS.internal_get_own_property,
-            )
+            && methods.internal_own_property_keys.is_none()
+            && methods.internal_get_own_property.is_none()
     }
 
     /// Whether [[IsExtensible]] of this object is the ordinary one and the object is currently extensible.
@@ -1281,11 +1269,8 @@ impl Object {
         if self.has_unimplemented_properties() || self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
             return KnownOwnProperty::Unknown;
         }
-        let internal_get_own_property = self.methods().internal_get_own_property;
-        if core::ptr::fn_addr_eq(
-            internal_get_own_property,
-            ARRAY_OBJECT_METHODS.internal_get_own_property,
-        ) {
+        // NB: Arrays are the objects with a magical length.
+        if self.has_magical_length_property() {
             // NB: The "length" of an array is not in its shape, and never configurable.
             if *property_key == NAMES.length {
                 return if cast_ref::<_, Array>(self).length_is_writable() {
@@ -1294,10 +1279,7 @@ impl Object {
                     KnownOwnProperty::Unknown
                 };
             }
-        } else if !core::ptr::fn_addr_eq(
-            internal_get_own_property,
-            ORDINARY_OBJECT_METHODS.internal_get_own_property,
-        ) {
+        } else if !self.has_ordinary_get_own_property_for(property_key) {
             return KnownOwnProperty::Unknown;
         }
         if !self.shape().has_non_configurable_properties() {
@@ -1318,17 +1300,13 @@ impl Object {
         if self.has_unimplemented_properties() {
             return false;
         }
-        let internal_get_own_property = self.methods().internal_get_own_property;
-        let ordinary_get_own_property: InternalGetOwnPropertyMethod = Object::ordinary_get_own_property;
-        if core::ptr::fn_addr_eq(internal_get_own_property, ordinary_get_own_property) {
+        if self.methods().internal_get_own_property.is_none() {
             return true;
         }
         // NB: ECMAScript function objects only answer lazily created "length", "name" and "prototype" properties
         //     themselves, until they created them.
-        core::ptr::fn_addr_eq(
-            internal_get_own_property,
-            ECMASCRIPT_FUNCTION_OBJECT_METHODS.internal_get_own_property,
-        ) && !cast_ref::<Object, EcmascriptFunctionObject>(self).has_lazy_property(property_key)
+        self.is_ecmascript_function_object()
+            && !cast_ref::<Object, EcmascriptFunctionObject>(self).has_lazy_property(property_key)
     }
 
     // 7.3.13 HasOwnProperty ( O, P ), https://tc39.es/ecma262/#sec-hasownproperty
@@ -1339,11 +1317,7 @@ impl Object {
         }
         // OPTIMIZATION: Whether the ordinary [[GetOwnProperty]] finds a property only depends on the object's storage,
         //               so ask the storage without building the descriptor.
-        if core::ptr::fn_addr_eq(
-            self.methods().internal_get_own_property,
-            ORDINARY_OBJECT_METHODS.internal_get_own_property,
-        ) && !self.has_unimplemented_properties()
-        {
+        if self.methods().internal_get_own_property.is_none() && !self.has_unimplemented_properties() {
             return Ok(self.storage_has(property_key));
         }
 
@@ -1448,14 +1422,8 @@ impl Object {
             || shape.is_prototype_shape()
             || self.has_intrinsic_accessors()
             || !self.own_property_keys_are_those_of_its_shape()
-            || !core::ptr::fn_addr_eq(
-                methods.internal_prevent_extensions,
-                ORDINARY_OBJECT_METHODS.internal_prevent_extensions,
-            )
-            || !core::ptr::fn_addr_eq(
-                methods.internal_define_own_property,
-                ORDINARY_OBJECT_METHODS.internal_define_own_property,
-            )
+            || !methods.internal_prevent_extensions.is_none()
+            || !methods.internal_define_own_property.is_none()
         {
             return false;
         }
@@ -1728,15 +1696,9 @@ impl Object {
     fn has_ordinary_property_methods(&self) -> bool {
         let methods = self.methods();
         methods.internal_get_prototype_of.is_none()
-            && core::ptr::fn_addr_eq(
-                methods.internal_get_own_property,
-                ORDINARY_OBJECT_METHODS.internal_get_own_property,
-            )
-            && core::ptr::fn_addr_eq(
-                methods.internal_define_own_property,
-                ORDINARY_OBJECT_METHODS.internal_define_own_property,
-            )
-            && core::ptr::fn_addr_eq(methods.internal_set, ORDINARY_OBJECT_METHODS.internal_set)
+            && methods.internal_get_own_property.is_none()
+            && methods.internal_define_own_property.is_none()
+            && methods.internal_set.is_none()
             && methods.internal_is_extensible.is_none()
     }
 
@@ -1772,7 +1734,7 @@ impl Object {
             && !self.requires_slow_add_own_property()
             && from.own_property_keys_are_those_of_its_shape()
             // NB: With an ordinary [[Get]] as well, the storage of `from` holds the values that reading them gives.
-            && core::ptr::fn_addr_eq(from.methods().internal_get, ORDINARY_OBJECT_METHODS.internal_get)
+            && from.methods().internal_get.is_none()
             && !from.has_intrinsic_accessors()
             && !from_shape.is_dictionary()
             && from_shape.realm() == current_realm)
@@ -2345,7 +2307,10 @@ impl Object {
     }
 
     pub fn internal_set_prototype_of(&self, vm: &Vm, prototype: Option<Gc<Object>>) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_set_prototype_of)(self, vm, prototype)
+        (self
+            .methods()
+            .internal_set_prototype_of
+            .unwrap_or(Object::ordinary_set_prototype_of))(self, vm, prototype)
     }
 
     pub fn internal_is_extensible(&self, vm: &Vm) -> ThrowCompletionOr<bool> {
@@ -2356,7 +2321,10 @@ impl Object {
     }
 
     pub fn internal_prevent_extensions(&self, vm: &Vm) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_prevent_extensions)(self, vm)
+        (self
+            .methods()
+            .internal_prevent_extensions
+            .unwrap_or(Object::ordinary_prevent_extensions))(self, vm)
     }
 
     pub fn internal_get_own_property(
@@ -2364,7 +2332,10 @@ impl Object {
         vm: &Vm,
         property_key: &PropertyKey,
     ) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
-        (self.methods().internal_get_own_property)(self, vm, property_key)
+        (self
+            .methods()
+            .internal_get_own_property
+            .unwrap_or(Object::ordinary_get_own_property))(self, vm, property_key)
     }
 
     pub fn internal_define_own_property(
@@ -2374,7 +2345,10 @@ impl Object {
         property_descriptor: &mut PropertyDescriptor,
         precomputed_get_own_property: Option<&Option<PropertyDescriptor>>,
     ) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_define_own_property)(
+        (self
+            .methods()
+            .internal_define_own_property
+            .unwrap_or(Object::ordinary_define_own_property))(
             self,
             vm,
             property_key,
@@ -2384,7 +2358,10 @@ impl Object {
     }
 
     pub fn internal_has_property(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_has_property)(self, vm, property_key)
+        (self
+            .methods()
+            .internal_has_property
+            .unwrap_or(Object::ordinary_has_property))(self, vm, property_key)
     }
 
     pub fn internal_get(
@@ -2395,7 +2372,14 @@ impl Object {
         cacheable_metadata: Option<&mut CacheableGetPropertyMetadata>,
         phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<Value> {
-        (self.methods().internal_get)(self, vm, property_key, receiver, cacheable_metadata, phase)
+        (self.methods().internal_get.unwrap_or(Object::ordinary_get))(
+            self,
+            vm,
+            property_key,
+            receiver,
+            cacheable_metadata,
+            phase,
+        )
     }
 
     /// Runs [[Get]] on this object as one found in the prototype chain of the lookup that `metadata_for_caller`
@@ -2433,15 +2417,26 @@ impl Object {
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_set)(self, vm, property_key, value, receiver, cacheable_metadata, phase)
+        (self.methods().internal_set.unwrap_or(Object::ordinary_set))(
+            self,
+            vm,
+            property_key,
+            value,
+            receiver,
+            cacheable_metadata,
+            phase,
+        )
     }
 
     pub fn internal_delete(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_delete)(self, vm, property_key)
+        (self.methods().internal_delete.unwrap_or(Object::ordinary_delete))(self, vm, property_key)
     }
 
     pub fn internal_own_property_keys<'vm>(&self, vm: &'vm Vm) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
-        (self.methods().internal_own_property_keys)(self, vm)
+        (self
+            .methods()
+            .internal_own_property_keys
+            .unwrap_or(Object::ordinary_own_property_keys))(self, vm)
     }
 
     pub fn is_cacheable_for_property_absence(&self) -> bool {
@@ -2631,10 +2626,7 @@ impl Object {
         property_key: &PropertyKey,
         parts: WantedAccessorParts,
     ) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
-        if core::ptr::fn_addr_eq(
-            self.methods().internal_get_own_property,
-            ORDINARY_OBJECT_METHODS.internal_get_own_property,
-        ) {
+        if self.methods().internal_get_own_property.is_none() {
             return Ok(self.ordinary_get_own_property_with_parts(vm, property_key, parts));
         }
         self.internal_get_own_property(vm, property_key)
@@ -2780,7 +2772,7 @@ impl Object {
             //     chain doesn't overflow the native stack.
             // NB: An array's [[HasProperty]] answers for its packed indices before running this one, which answers the
             //     same for them, so arrays are walked here too.
-            if is_ordinary_method!(parent.methods(), internal_has_property) {
+            if parent.methods().internal_has_property.is_none() || parent.has_magical_length_property() {
                 object = parent;
                 continue;
             }
@@ -2851,7 +2843,7 @@ impl Object {
             phase = PropertyLookupPhase::PrototypeChain;
             // Keep walking ordinary prototypes here. An exotic [[GetPrototypeOf]] can introduce a
             // cycle, so leave the stack check in place at that boundary as well as for exotic [[Get]].
-            if is_ordinary_method!(parent.methods(), internal_get) && parent.has_ordinary_get_prototype_of() {
+            if parent.methods().internal_get.is_none() && parent.has_ordinary_get_prototype_of() {
                 object = parent;
                 continue;
             }
