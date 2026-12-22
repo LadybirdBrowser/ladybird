@@ -36,8 +36,8 @@ private:
     // The holder launches a new MediaServer when it next connects a client.
     virtual void die() override { }
 
-    virtual void request_audio_server_connection(u64 request_id) override;
-    virtual void request_video_decoder_server_connection(u64 request_id) override;
+    virtual void request_audio_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
+    virtual void request_video_decoder_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
     virtual void video_decoder_server_unresponsive() override;
 };
 
