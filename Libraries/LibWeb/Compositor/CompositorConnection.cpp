@@ -390,26 +390,6 @@ bool CompositorConnection::register_image_frames(ReadonlySpan<Gfx::DecodedImageF
     return register_image_frames_with_compositor(*m_poster, image_frames);
 }
 
-Optional<Web::Compositor::PlaceholderCanvasLink> CompositorConnection::allocate_placeholder_canvas(Gfx::IntSize size)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::AllocatePlaceholderCanvas>(size);
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    return Web::Compositor::PlaceholderCanvasLink { response->canvas_id(), response->secret() };
-}
-
-void CompositorConnection::release_placeholder_canvas(Compositing::CanvasId canvas_id)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_release_placeholder_canvas(canvas_id);
-}
-
 void CompositorConnection::commit_placeholder_canvas(Web::Compositor::PlaceholderCanvasLink link, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize size, bool origin_clean)
 {
     if (!can_send_message_to_compositor())

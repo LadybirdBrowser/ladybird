@@ -34,11 +34,21 @@ pub enum CanvasContextMode {
     Placeholder,
 }
 
+/// What a canvas element keeps about its canvas in the Compositor.
+#[derive(Default)]
+pub struct CanvasPresentation {
+    /// The id of the canvas that the OffscreenCanvas of a placeholder canvas element commits frames to.
+    pub placeholder_canvas_id: Cell<Option<u64>>,
+    /// Whether the last frame that a placeholder canvas element heard of is not origin-clean.
+    pub placeholder_frame_is_tainted: Cell<bool>,
+}
+
 /// The canvas context mode of a canvas element, and the context that is bound to it, if the mode is that of one.
 #[derive(Default)]
 pub(crate) struct CanvasContextField {
     mode: Cell<CanvasContextMode>,
     pub(crate) context: WrappableMember,
+    presentation: CanvasPresentation,
 }
 
 /// The canvas context mode of the canvas element, and the cell of its context, if it has one.
@@ -48,6 +58,14 @@ pub(crate) fn context(canvas: NodeRef) -> (CanvasContextMode, Option<NonNull<c_v
         .map_or((CanvasContextMode::None, None), |rarer| {
             (rarer.canvas_context.mode.get(), rarer.canvas_context.context.get())
         })
+}
+
+/// What the canvas element keeps about its canvas in the Compositor.
+pub(crate) fn presentation<'a>(main_thread: &mut MainThread<'_>, canvas: NodeRef) -> &'a CanvasPresentation {
+    &ensure_rare_extras(main_thread, canvas)
+        .ensure_rarer()
+        .canvas_context
+        .presentation
 }
 
 /// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.

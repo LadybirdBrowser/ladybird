@@ -42,19 +42,12 @@ public:
     // The bitmap of the canvas in the color space of its context, with that color space.
     Optional<Gfx::DecodedImageFrame> get_frame_from_surface();
     bool is_origin_clean() const;
-    // The last frame that the OffscreenCanvas of a placeholder canvas element committed, if it has the size.
-    Optional<Gfx::DecodedImageFrame> placeholder_frame(Gfx::IntSize);
-    bool placeholder_frame_is_origin_clean() const { return m_placeholder_frame_is_origin_clean; }
 
     WebIDL::UnsignedLong width() const;
     WebIDL::UnsignedLong height() const;
 
     bool is_placeholder() const { return context_mode() == ContextMode::Placeholder; }
 
-    // Links the canvas element, whose canvas context mode is placeholder, to a new canvas in the Compositor that its
-    // OffscreenCanvas commits frames to, if its page has a Compositor. Returns whether it did, and writes the id of that
-    // canvas and the secret that commits to it.
-    bool link_placeholder(u64& out_canvas_id, u64& out_secret);
     WEB_API static void placeholder_frame_committed(Compositing::CanvasId, Gfx::IntSize, bool origin_clean);
     virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
@@ -82,7 +75,7 @@ private:
     virtual void initialize_element() override;
     virtual void finalize() override;
 
-    void did_commit_placeholder_frame(Gfx::IntSize, bool origin_clean);
+    void did_commit_placeholder_frame(Gfx::IntSize);
 
     Optional<u64> m_canvas_connection_serial;
     bool m_canvas_content_dirty { false };
@@ -90,9 +83,6 @@ private:
     void notify_capture_sources_about_changed_content();
     // What each captureStream() that still has a live track captures.
     Vector<NonnullRefPtr<MediaCapture::CanvasCaptureSource>> m_capture_sources;
-
-    Optional<Compositing::CanvasId> m_placeholder_canvas_id;
-    bool m_placeholder_frame_is_origin_clean { true };
 };
 
 }

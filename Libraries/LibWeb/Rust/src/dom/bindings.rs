@@ -194,7 +194,7 @@ use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
-pub use crate::html::canvas::CanvasContextMode;
+pub use crate::html::canvas::{CanvasContextMode, CanvasPresentation};
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
 pub use crate::html::close_watcher::CloseWatcherScriptOps;
@@ -3653,6 +3653,12 @@ pub fn canvas_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 /// The canvas context mode of the canvas element, and the cell of its context, if it has one.
 pub fn canvas_context(cx: impl OnMainThread, this: &NodeCell) -> (CanvasContextMode, Option<NonNull<c_void>>) {
     crate::html::canvas::context(node(cx, this))
+}
+
+/// What the canvas element keeps about its canvas in the Compositor.
+pub fn canvas_presentation(cx: impl OnMainThread, this: &NodeCell) -> &CanvasPresentation {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::canvas::presentation(&mut main_thread, canvas)
 }
 
 /// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.

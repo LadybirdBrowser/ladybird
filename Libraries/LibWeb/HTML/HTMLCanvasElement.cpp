@@ -5,7 +5,6 @@
  */
 
 #include <AK/Checked.h>
-#include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImage.h>
@@ -38,17 +37,12 @@ void web_html_canvas_element_did_change_dimensions(Web::DOM::Node*);
 void web_html_canvas_element_present(Web::DOM::Node*);
 bool web_html_canvas_element_flush_webgl_commands(Web::DOM::Node*);
 void web_html_canvas_element_ensure_backing_storage(Web::DOM::Node*);
-void web_html_canvas_element_discard_backing_storage(Web::DOM::Node*);
+void web_html_canvas_element_finalize(Web::DOM::Node*);
+Web::DOM::Node* web_html_canvas_element_of_placeholder_canvas(u64 canvas_id, bool origin_clean);
 void web_html_canvas_element_notify_backing_storage_lost(Web::DOM::Node*);
 }
 
 namespace Web::HTML {
-
-static HashMap<Compositing::CanvasId, UniqueNodeID>& placeholder_canvas_elements()
-{
-    static NeverDestroyed<HashMap<Compositing::CanvasId, UniqueNodeID>> elements;
-    return *elements;
-}
 
 HTMLCanvasElement::HTMLCanvasElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
@@ -64,14 +58,7 @@ void HTMLCanvasElement::initialize_element()
 
 void HTMLCanvasElement::finalize()
 {
-    // The remote canvas context belongs to the 2D context; tear it down with the
-    // element, since nothing will reach the context afterwards.
-    web_html_canvas_element_discard_backing_storage(this);
-    if (m_placeholder_canvas_id.has_value()) {
-        placeholder_canvas_elements().remove(*m_placeholder_canvas_id);
-        if (document().page().has_compositor_host())
-            document().page().compositor_host().release_placeholder_canvas(*m_placeholder_canvas_id);
-    }
+    web_html_canvas_element_finalize(this);
     Base::finalize();
     document().page().unregister_canvas_element({}, unique_id());
 }
@@ -240,8 +227,6 @@ Compositor::CompositorConnection* HTMLCanvasElement::canvas_compositor() const
 
 Optional<Compositing::CanvasId> HTMLCanvasElement::canvas_id() const
 {
-    if (is_placeholder())
-        return m_placeholder_canvas_id;
     u64 canvas_id = 0;
     if (!web_html_canvas_element_canvas_id(this, &canvas_id))
         return {};
@@ -300,37 +285,14 @@ void HTMLCanvasElement::ensure_backing_storage()
     web_html_canvas_element_ensure_backing_storage(this);
 }
 
-bool HTMLCanvasElement::link_placeholder(u64& out_canvas_id, u64& out_secret)
-{
-    VERIFY(is_placeholder());
-    if (!document().page().has_compositor_host())
-        return false;
-    auto& compositor_host = document().page().compositor_host();
-    auto placeholder_link = compositor_host.allocate_placeholder_canvas(bitmap_size_for_canvas());
-    if (!placeholder_link.has_value())
-        return false;
-    if (auto* connection = compositor_host.compositor_connection())
-        m_canvas_connection_serial = connection->serial();
-    m_placeholder_canvas_id = placeholder_link->canvas_id;
-    placeholder_canvas_elements().set(placeholder_link->canvas_id, unique_id());
-    out_canvas_id = placeholder_link->canvas_id.value();
-    out_secret = placeholder_link->secret;
-    notify_capture_sources_about_changed_content();
-    return true;
-}
-
 void HTMLCanvasElement::placeholder_frame_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean)
 {
-    auto element_id = placeholder_canvas_elements().get(canvas_id);
-    if (!element_id.has_value())
-        return;
-    if (auto* element = as_if<HTMLCanvasElement>(DOM::Node::from_unique_id(*element_id)))
-        element->did_commit_placeholder_frame(size, origin_clean);
+    if (auto* node = web_html_canvas_element_of_placeholder_canvas(canvas_id.value(), origin_clean))
+        static_cast<HTMLCanvasElement&>(*node).did_commit_placeholder_frame(size);
 }
 
-void HTMLCanvasElement::did_commit_placeholder_frame(Gfx::IntSize size, bool origin_clean)
+void HTMLCanvasElement::did_commit_placeholder_frame(Gfx::IntSize size)
 {
-    m_placeholder_frame_is_origin_clean = origin_clean;
     notify_capture_sources_about_changed_content();
 
     queue_an_element_task(Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(*this, size.width(), size.height()), [](auto& self, auto& width, auto& height) {
@@ -339,20 +301,6 @@ void HTMLCanvasElement::did_commit_placeholder_frame(Gfx::IntSize size, bool ori
         if (self.height() != static_cast<WebIDL::UnsignedLong>(height))
             self.set_attribute_value(HTML::AttributeNames::height, Utf16String::number(height));
     }));
-}
-
-Optional<Gfx::DecodedImageFrame> HTMLCanvasElement::placeholder_frame(Gfx::IntSize size)
-{
-    if (!m_placeholder_canvas_id.has_value() || !document().page().has_compositor_host())
-        return {};
-    auto placeholder_pixels = document().page().compositor_host().read_placeholder_canvas_pixels(*m_placeholder_canvas_id, { {}, size });
-    m_placeholder_frame_is_origin_clean = placeholder_pixels.origin_clean;
-    if (!placeholder_pixels.bitmap || placeholder_pixels.bitmap->size() != size)
-        return {};
-    auto frame = Gfx::DecodedImageFrame::create(*placeholder_pixels.bitmap);
-    if (frame.is_error())
-        return {};
-    return frame.release_value();
 }
 
 Optional<Gfx::DecodedImageFrame> HTMLCanvasElement::get_frame_from_surface()
@@ -374,23 +322,31 @@ bool HTMLCanvasElement::is_origin_clean() const
 // What the members of HTMLCanvasElement that the Rust bindings implement ask of it, in
 // Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 extern "C" {
-Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node*, i32 width, i32 height);
-bool web_html_canvas_element_placeholder_frame_is_origin_clean(Web::DOM::Node*);
+Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node*, u64 canvas_id, i32 width, i32 height, bool* is_tainted);
+Web::Compositor::CompositorConnection* web_html_canvas_element_compositor_connection(Web::DOM::Node*);
 void web_html_canvas_element_prepare_for_compositing(Web::DOM::Node*);
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node*, GC::Cell*, void (*steps)(void*));
 }
 
-Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node* node, i32 width, i32 height)
+Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node* node, u64 canvas_id, i32 width, i32 height, bool* is_tainted)
 {
-    auto frame = static_cast<Web::HTML::HTMLCanvasElement&>(*node).placeholder_frame({ width, height });
-    if (!frame.has_value())
+    auto& page = node->document().page();
+    if (!page.has_compositor_host())
+        return nullptr;
+    auto pixels = page.compositor_host().read_placeholder_canvas_pixels(Compositing::CanvasId { canvas_id }, { 0, 0, width, height });
+    *is_tainted = !pixels.origin_clean;
+    if (!pixels.bitmap || pixels.bitmap->size() != Gfx::IntSize { width, height })
+        return nullptr;
+    auto frame = Gfx::DecodedImageFrame::create(*pixels.bitmap);
+    if (frame.is_error())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
-bool web_html_canvas_element_placeholder_frame_is_origin_clean(Web::DOM::Node* node)
+Web::Compositor::CompositorConnection* web_html_canvas_element_compositor_connection(Web::DOM::Node* node)
 {
-    return static_cast<Web::HTML::HTMLCanvasElement&>(*node).placeholder_frame_is_origin_clean();
+    auto& page = node->document().page();
+    return page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr;
 }
 
 void web_html_canvas_element_prepare_for_compositing(Web::DOM::Node* node)
@@ -406,15 +362,8 @@ void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node* node,
     }));
 }
 
-// NB: This has the layout of PlaceholderLink in Libraries/LibWeb/Bindings/Rust/src/html/offscreen_canvas.rs.
-struct PlaceholderLink {
-    u64 canvas_id;
-    u64 secret;
-};
-
 extern "C" {
 void web_html_canvas_element_did_set_context(Web::DOM::Node*);
-bool web_html_canvas_element_link_placeholder(Web::DOM::Node*, PlaceholderLink* out_link);
 Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DOM::Node*, bool has_frame_request_rate, double frame_request_rate);
 }
 
@@ -430,9 +379,4 @@ void web_html_canvas_element_did_set_context(Web::DOM::Node* node)
 {
     // NB: Paint timing reads from the facts whether the canvas has a context.
     Web::Painting::push_canvas_paint_facts(static_cast<Web::HTML::HTMLCanvasElement&>(*node));
-}
-
-bool web_html_canvas_element_link_placeholder(Web::DOM::Node* node, PlaceholderLink* out_link)
-{
-    return static_cast<Web::HTML::HTMLCanvasElement&>(*node).link_placeholder(out_link->canvas_id, out_link->secret);
 }
