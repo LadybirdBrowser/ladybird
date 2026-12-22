@@ -180,8 +180,6 @@ public:
     // Whether the face has a cmap subtable of the Windows symbol encoding, which marks a font of symbols rather than of
     // text, even where its other subtables map letters (to ornaments, e.g.).
     bool is_symbol_font() const { return facts().is_symbol_font; }
-    // Whether the face has an axis that makes it italic or slanted.
-    bool has_slope_axis() const { return facts().has_slope_axis; }
 
     // What a rasterizer keeps with this typeface. The first call makes it.
     template<typename Callback>
