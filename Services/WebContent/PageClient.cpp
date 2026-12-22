@@ -1073,15 +1073,16 @@ void PageClient::report_first_paints()
 {
     if (m_has_reported_first_contentful_paint || !page().is_extension_popup() || !page().has_local_traversable())
         return;
-    auto document = page().local_traversable()->active_document();
+    auto traversable = page().local_traversable();
+    auto document = traversable->active_document();
     if (!document)
         return;
     if (document->has_reported_first_contentful_paint()) {
         m_has_reported_first_contentful_paint = true;
-        client().async_did_first_paint(m_id, document->id(), true);
+        client().async_did_first_paint(m_id, document->id(), true, traversable->generation_of_current_content());
     } else if (!m_has_reported_first_paint && document->has_reported_first_paint()) {
         m_has_reported_first_paint = true;
-        client().async_did_first_paint(m_id, document->id(), false);
+        client().async_did_first_paint(m_id, document->id(), false, traversable->generation_of_current_content());
     }
 }
 

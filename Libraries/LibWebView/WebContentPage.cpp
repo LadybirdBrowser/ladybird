@@ -641,22 +641,32 @@ void WebContentPage::did_dispatch_input_event_through_compositor(u64 event_id, b
     }
 }
 
-void WebContentPage::did_present_bitmap(Gfx::IntRect content_rect, Gfx::IntRect damage_rect, i32 bitmap_id, double device_pixel_ratio)
+void WebContentPage::did_present_bitmap(Gfx::IntRect content_rect, Gfx::IntRect damage_rect, i32 bitmap_id, double device_pixel_ratio, u64 generation)
 {
     dbgln_if(COMPOSITOR_DEBUG, "[Compositor] UI compositor IPC did_paint for page {} bitmap {} rect={}x{} at {},{}",
         m_id, bitmap_id, content_rect.width(), content_rect.height(), content_rect.x(), content_rect.y());
     if (displays_tab()) {
-        view().server_did_paint({}, bitmap_id, content_rect.size(), damage_rect, device_pixel_ratio);
+        if (view().server_did_paint({}, bitmap_id, content_rect.size(), damage_rect, device_pixel_ratio) == ViewImplementation::DidShowFrame::Yes)
+            did_show_frame(generation);
         return;
     }
     dbgln_if(COMPOSITOR_DEBUG, "[Compositor] UI dropping did_paint for page {} bitmap {}: no view", m_id, bitmap_id);
     release_presented_bitmap(bitmap_id);
 }
 
-void WebContentPage::did_present_frame_in_remote_layer(Gfx::IntRect content_rect, Gfx::IntRect damage_rect, double device_pixel_ratio)
+void WebContentPage::did_present_frame_in_remote_layer(Gfx::IntRect content_rect, Gfx::IntRect damage_rect, double device_pixel_ratio, u64 generation)
 {
-    if (displays_tab())
-        view().server_did_present_frame_in_remote_layer({}, content_rect.size(), damage_rect, device_pixel_ratio);
+    if (!displays_tab())
+        return;
+    view().server_did_present_frame_in_remote_layer({}, content_rect.size(), damage_rect, device_pixel_ratio);
+    did_show_frame(generation);
+}
+
+void WebContentPage::did_show_frame(u64 generation)
+{
+    m_presented_frame_generation = generation;
+    if (auto* view = view_if_exists(); view && view->on_frame_presented)
+        view->on_frame_presented();
 }
 
 void WebContentPage::did_present_backing_stores(Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores)
@@ -4725,11 +4735,11 @@ void WebContentPage::did_change_preferred_size(Gfx::IntSize size, Web::DevicePix
 }
 
 // Only the popup of an extension waits for its page to paint.
-void WebContentPage::did_first_paint(Web::HTML::CrossProcessId document_id, bool is_contentful)
+void WebContentPage::did_first_paint(Web::HTML::CrossProcessId document_id, bool is_contentful, u64 frame_generation)
 {
     auto* view = view_if_exists();
     if (is_page_of_extension_popup(*this, view) && view->on_first_paint)
-        view->on_first_paint(document_id, is_contentful);
+        view->on_first_paint(document_id, is_contentful, frame_generation);
 }
 
 void WebContentPage::did_change_title(Utf16String title)

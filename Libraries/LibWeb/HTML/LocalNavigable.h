@@ -386,6 +386,7 @@ public:
         if (Core::StatsLog::the())
             record_rendering_invalidation();
     }
+    u64 generation_of_current_content() const { return m_needs_repaint ? m_committed_generation + 1 : m_committed_generation; }
     bool needs_to_record_display_list() const { return m_needs_to_record_display_list; }
     void set_needs_to_record_display_list()
     {

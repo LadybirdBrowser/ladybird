@@ -77,6 +77,7 @@ private:
     bool has_painted();
     bool shows_content();
     bool has_something_to_show();
+    bool has_presented_content();
     void did_load_or_paint();
     void take_pending_size();
     void size_may_have_settled();
@@ -94,9 +95,9 @@ private:
     NonnullRefPtr<Core::Timer> m_show_incomplete_timer;
     NonnullRefPtr<Core::Timer> m_show_timer;
     bool m_has_loaded { false };
-    // The document that painted last, which may be one that the popup has left since, and whether it painted content.
+    // The document that painted last, which may be one that the popup has left since, and its first frame with content.
     Optional<Web::HTML::CrossProcessId> m_painted_document_id;
-    bool m_painted_content { false };
+    Optional<u64> m_content_frame_generation;
     // The document that the popup was showing as it started to go to another page, whose paints no longer count.
     Optional<Web::HTML::CrossProcessId> m_departing_document_id;
     bool m_is_shown { false };
