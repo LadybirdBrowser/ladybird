@@ -52,6 +52,7 @@ use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::array_buffer_constructor;
+use crate::runtime::array_buffer_constructor::ArrayBufferConstructor;
 use crate::runtime::array_buffer_prototype;
 use crate::runtime::array_constructor;
 use crate::runtime::array_constructor::ArrayConstructor;
@@ -89,6 +90,7 @@ use crate::runtime::regexp_string_iterator_prototype;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_prototype;
 use crate::runtime::shape::{Shape, ShapeKey};
+use crate::runtime::shared_array_buffer_constructor::SharedArrayBufferConstructor;
 use crate::runtime::shared_array_buffer_prototype;
 use crate::runtime::shared_function_instance_data::ClosureCount;
 use crate::runtime::shared_function_instance_data::ConstructorKind;
@@ -245,6 +247,12 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
         .is_some_and(|object| typed_array_constructor_kind(&object).is_some())
     {
         return Some(Intrinsic::TypedArrayConstructor);
+    }
+    if cell.downcast::<ArrayBufferConstructor>().is_some() {
+        return Some(Intrinsic::ArrayBufferConstructor);
+    }
+    if cell.downcast::<SharedArrayBufferConstructor>().is_some() {
+        return Some(Intrinsic::SharedArrayBufferConstructor);
     }
     if cell.downcast::<ProxyConstructor>().is_some() {
         return Some(Intrinsic::ProxyConstructor);

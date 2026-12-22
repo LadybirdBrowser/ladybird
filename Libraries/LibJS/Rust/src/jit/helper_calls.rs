@@ -24,8 +24,8 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
-use crate::runtime::array_buffer::{ArrayBuffer, ElementType};
-use crate::runtime::array_buffer_constructor::is_view;
+use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Shared, construct_array_buffer_of_length};
+use crate::runtime::array_buffer_constructor::{ArrayBufferConstructor, is_view};
 use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::big_int::{BigInt, SignedBigInteger, number_to_bigint};
@@ -64,6 +64,7 @@ use crate::runtime::regexp_string_iterator_prototype::RegExpStringIteratorProtot
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::shared_array_buffer_constructor::SharedArrayBufferConstructor;
 use crate::runtime::shared_array_buffer_prototype::shared_array_buffer_byte_length_value;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
@@ -216,6 +217,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::TypedArrayPrototypeFill => jit_function_address!(typed_array_fill),
         Intrinsic::TypedArrayPrototypeSubarray => jit_function_address!(typed_array_subarray),
         Intrinsic::ArrayBufferIsView => jit_function_address!(array_buffer_is_view),
+        Intrinsic::NewArrayBuffer => jit_function_address!(new_array_buffer),
+        Intrinsic::NewSharedArrayBuffer => jit_function_address!(new_shared_array_buffer),
         Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
         Intrinsic::DataViewPrototypeGetBigInt64 => jit_function_address!(data_view_get_big_int64),
         Intrinsic::DataViewPrototypeGetBigUint64 => jit_function_address!(data_view_get_big_uint64),
@@ -262,6 +265,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::WeakSetConstructor
         | Intrinsic::TypedArrayConstructor
         | Intrinsic::ProxyConstructor
+        | Intrinsic::ArrayBufferConstructor
+        | Intrinsic::SharedArrayBufferConstructor
         | Intrinsic::StringPrototypeValueOf
         | Intrinsic::StringPrototypeConcat
         | Intrinsic::ArrayConstructor
@@ -2120,6 +2125,38 @@ extern "C" fn typed_array_subarray(vm: &Vm, typed_array_value: u64, begin: i32, 
         vm,
         subarray_without_running_code(vm, realm, typed_array, begin, end).map(Value::from_object),
     )
+}
+
+/// `new C(length)` of the ArrayBuffer or SharedArrayBuffer constructor C (the `this` value) as its construct() makes
+/// it, in the realm of C, or the empty value if the `this` value is no such constructor, or the length is negative, too
+/// long or cannot be allocated.
+fn new_array_buffer_of_length(vm: &Vm, constructor_value: u64, length: i32, is_shared: Shared) -> u64 {
+    let Some(constructor) = this_object::<FunctionObject>(constructor_value) else {
+        return declined(vm);
+    };
+    let is_constructor = match is_shared {
+        Shared::No => constructor.is::<ArrayBufferConstructor>(),
+        Shared::Yes => constructor.is::<SharedArrayBufferConstructor>(),
+    };
+    let (true, Some(realm), Ok(length)) = (is_constructor, constructor.realm(), usize::try_from(length)) else {
+        return declined(vm);
+    };
+    running_no_code(
+        vm,
+        construct_array_buffer_of_length(vm, realm, constructor.upcast(), is_shared, length).map(Value::from_object),
+    )
+}
+
+/// `new ArrayBuffer(length)` (see `new_array_buffer_of_length()`).
+#[jit_abi]
+extern "C" fn new_array_buffer(vm: &Vm, constructor_value: u64, length: i32) -> u64 {
+    new_array_buffer_of_length(vm, constructor_value, length, Shared::No)
+}
+
+/// `new SharedArrayBuffer(length)` (see `new_array_buffer_of_length()`).
+#[jit_abi]
+extern "C" fn new_shared_array_buffer(vm: &Vm, constructor_value: u64, length: i32) -> u64 {
+    new_array_buffer_of_length(vm, constructor_value, length, Shared::Yes)
 }
 
 /// `data_view.get<type>(index, little_endian)` of the element type `element_type`, for an index and a byte order (not

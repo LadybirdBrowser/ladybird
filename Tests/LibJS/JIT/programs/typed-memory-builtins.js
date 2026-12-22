@@ -1,8 +1,8 @@
 // Compiled code calls %TypedArray%.prototype.set, fill and subarray, ArrayBuffer.isView, the buffer and @@toStringTag
-// getters of typed arrays and the byteLength getter of SharedArrayBuffers through runtime helpers. They must do what
-// the builtins do: for overlapping ranges in one buffer, clamped, float and BigInt elements, length-tracking and
-// out-of-bounds views, shared buffers, arguments whose conversions detach or resize the buffer, replaced constructors
-// and species, and arguments that throw.
+// getters of typed arrays, the byteLength getter of SharedArrayBuffers and the ArrayBuffer and SharedArrayBuffer
+// constructors through runtime helpers. They must do what the builtins do: for overlapping ranges in one buffer,
+// clamped, float and BigInt elements, length-tracking and out-of-bounds views, shared buffers, arguments whose
+// conversions detach or resize the buffer, replaced constructors and species, and arguments that throw.
 
 const show = array => Array.from(array).join(",");
 
@@ -268,6 +268,58 @@ print(
     sharedLengthOf(new SharedArrayBuffer(3))
 );
 
+function makeBuffer(length) {
+    const buffer = new ArrayBuffer(length);
+    return [
+        buffer.byteLength,
+        buffer.resizable,
+        show(new Uint8Array(buffer).subarray(0, 4)),
+        Object.getPrototypeOf(buffer) === ArrayBuffer.prototype,
+    ].join(":");
+}
+function makeShared(length) {
+    const buffer = new SharedArrayBuffer(length);
+    return [
+        buffer.byteLength,
+        buffer.growable,
+        show(new Uint8Array(buffer).subarray(0, 4)),
+        Object.getPrototypeOf(buffer) === SharedArrayBuffer.prototype,
+    ].join(":");
+}
+function makeWithOptions(length, options) {
+    return new ArrayBuffer(length, options).maxByteLength;
+}
+for (let i = 0; i < 300; ++i) {
+    makeBuffer(i & 15);
+    makeShared(i & 15);
+    makeWithOptions(i & 7, { maxByteLength: 8 });
+}
+print("buffers", makeBuffer(0), makeBuffer(5), makeShared(0), makeShared(7));
+print(
+    "buffer lengths",
+    attempt(makeBuffer, -1),
+    attempt(makeBuffer, 65536),
+    attempt(makeShared, -1),
+    attempt(makeBuffer, 2 ** 53),
+    attempt(makeBuffer, "3"),
+    attempt(makeBuffer, 2.5)
+);
+print(
+    "buffer options",
+    makeWithOptions(4, { maxByteLength: 8 }),
+    makeWithOptions(4, undefined),
+    attempt(makeWithOptions, 9, { maxByteLength: 8 })
+);
+const originalPrototype = Object.getOwnPropertyDescriptor(ArrayBuffer, "prototype");
+print("buffer prototype is fixed", originalPrototype.writable, originalPrototype.configurable);
+class MyBuffer extends ArrayBuffer {}
+function construct(constructor, length) {
+    const buffer = new constructor(length);
+    return Object.getPrototypeOf(buffer).constructor.name + ":" + buffer.byteLength;
+}
+for (let i = 0; i < 300; ++i) construct(ArrayBuffer, 4);
+print("construct", construct(ArrayBuffer, 3), construct(MyBuffer, 3), construct(SharedArrayBuffer, 3));
+
 // The helpers take these calls without declining.
 function expectFastPaths(name, f, makeArgumentLists) {
     jit.prepare(f);
@@ -340,3 +392,7 @@ expectFastPaths("subarray", fastSubarray, () => [
     [new Int16Array(8), 1, 5],
     [new Int16Array(8), -3, undefined],
 ]);
+const fastBuffer = length => new ArrayBuffer(length);
+expectFastPaths("new ArrayBuffer", fastBuffer, () => [[0], [5], [64]]);
+const fastShared = length => new SharedArrayBuffer(length);
+expectFastPaths("new SharedArrayBuffer", fastShared, () => [[0], [5], [64]]);
