@@ -139,25 +139,6 @@ def should_have_interface_object(interface: Interface) -> bool:
     return True
 
 
-def interface_needs_wrapper(interface: Interface) -> bool:
-    if interface.is_namespace or interface.is_callback_interface:
-        return False
-
-    if interface.parent_name or interface.has_non_constant_member:
-        return True
-
-    if "LegacyNoInterfaceObject" in interface.extended_attributes:
-        return True
-
-    if interface.has_special_member:
-        return True
-
-    if interface.named_property_getter is not None or interface.indexed_property_getter is not None:
-        return True
-
-    return not interface.constants
-
-
 def interface_prototype_has_immutable_prototype(interface: Interface) -> bool:
     # NB: This currently assumes only Workers and Window can be globals.
     return (
