@@ -387,6 +387,51 @@ TEST_CASE(deleting_several_bookmarks_asks_in_the_page)
     EXPECT(QTest::qWaitFor([&] { return store.root_items().is_empty(); }));
 }
 
+TEST_CASE(context_menu_of_a_bookmark_opens_between_two_pixels)
+{
+    auto& store = Application::bookmark_store();
+    if (store.root_items().is_empty())
+        store.add_bookmark(URL::about_blank(), "Blank"_string, {});
+
+    auto& window = Application::the().new_window({ URL::about_bookmarks() });
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+    auto& view = window.view();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Bookmarks"_utf16 && !view.is_loading(); }));
+
+    view.set_device_pixel_ratio(2);
+
+    // Showing the menu runs an event loop of its own, so a timer has to close it.
+    QString shown_menu;
+    QTimer menu_timer;
+    QObject::connect(&menu_timer, &QTimer::timeout, [&] {
+        if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+            shown_menu = menu->title();
+            menu->close();
+        }
+    });
+    menu_timer.start(10);
+
+    auto menu_opens_at = [&](QPointF position, QString const& title) {
+        shown_menu.clear();
+        QMouseEvent press(QEvent::MouseButtonPress, position, view.mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, position, view.mapToGlobal(position), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &release);
+        return QTest::qWaitFor([&] { return shown_menu == title; }, 1000);
+    };
+
+    // The page has no rows until it is sent the bookmarks, which can be after it has loaded.
+    bool shows_rows = false;
+    for (int attempt = 0; attempt < 10 && !shows_rows; ++attempt)
+        shows_rows = menu_opens_at({ 400, 90 }, "Bookmark Context Menu");
+    VERIFY(shows_rows);
+
+    // The pointer can be between two CSS pixels on a screen with a high pixel density.
+    EXPECT(menu_opens_at({ 400.5, 90 }, "Bookmark Context Menu"));
+    EXPECT(menu_opens_at({ 400, 90.5 }, "Bookmark Context Menu"));
+    EXPECT(menu_opens_at({ 400.5, 300.5 }, "Bookmarks Bar Context Menu"));
+}
+
 TEST_CASE(bookmark_dialog_only_saves_when_accepted)
 {
     auto& store = Application::bookmark_store();

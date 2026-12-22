@@ -653,8 +653,9 @@
                 event.preventDefault();
                 event.stopPropagation();
 
-                let clientX = event.clientX;
-                let clientY = event.clientY;
+                // The pointer can be between two pixels, but the browser only takes whole ones.
+                let clientX = Math.round(event.clientX);
+                let clientY = Math.round(event.clientY);
                 if (anchor) {
                     const rect = anchor.getBoundingClientRect();
                     clientX = Math.round(rect.left);
@@ -926,8 +927,8 @@
                 if (event.defaultPrevented) return;
                 event.preventDefault();
                 ladybird.sendMessage("showContextMenu", {
-                    clientX: event.clientX,
-                    clientY: event.clientY,
+                    clientX: Math.round(event.clientX),
+                    clientY: Math.round(event.clientY),
                     targetFolderId: CURRENT_FOLDER_ID,
                 });
             });
