@@ -1391,9 +1391,7 @@ impl CompositorCore {
     pub fn vsync(&self, display_id: Option<u64>, frame_time: MonotonicTime, now: MonotonicTime) {
         let _entered = self.enter();
 
-        for context_id in self.raster.update_video_sinks() {
-            self.present_changed_live_content(context_id, now);
-        }
+        self.update_video_sinks(now);
         let context_ids = self.context_ids_nested_before_their_parents();
 
         // Keep this display's vsync ticking while any sink painted on it may require updates.
@@ -1402,7 +1400,7 @@ impl CompositorCore {
             if context_display_id != display_id || !self.context_is_effectively_visible_inner(context_id) {
                 continue;
             }
-            if self.raster.context_video_sinks_require_updates(context_id) {
+            if self.video_sinks_of_context_require_updates(context_id) {
                 self.raster.request_vsync(display_id, display_refresh_rate);
             }
         }

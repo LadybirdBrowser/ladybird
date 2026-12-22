@@ -47,8 +47,6 @@ ErrorOr<NonnullRefPtr<Gfx::Bitmap>> bitmap_of(VideoFrameView const&);
 // A reference to a frame that Rust made, which keeps what the frame's view borrows alive.
 class RetainedVideoFrame {
 public:
-    // Takes over the one reference that Rust handed over with the frame.
-    static Optional<RetainedVideoFrame> adopt(LadybirdMediaRustVideoFrame const*);
     // Takes a reference of its own to a frame that Rust lends.
     static RetainedVideoFrame retain(LadybirdMediaRustVideoFrame const*);
 
@@ -60,8 +58,6 @@ public:
 
     VideoFrameView const& view() const { return m_view; }
 
-    // A separate reference for Rust to take over.
-    LadybirdMediaRustVideoFrame const* retained_for_rust() const;
     LadybirdMediaRustVideoFrame const* borrowed_for_rust() const { return m_frame; }
 
     bool operator==(RetainedVideoFrame const& other) const { return m_frame == other.m_frame; }

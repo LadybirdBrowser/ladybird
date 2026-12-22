@@ -9,6 +9,7 @@
 //! submission, and the display ticks. None of these calls comes back into the core before it returns.
 
 use crate::backing_stores::{FfiNewStore, NewStore, Publication, SharedImageToPublish, StoreKind};
+use crate::core::video_sinks::VideoSinks;
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
@@ -155,7 +156,6 @@ pub struct FfiDrawnResources<'a> {
     pub font_ids: ak::Span<'a, u64>,
     pub image_frame_ids: ak::Span<'a, u64>,
     pub video_sink_handles: ak::Span<'a, u64>,
-    pub previous_video_sink_handles: ak::Span<'a, u64>,
     pub clip_path_identities: ak::Span<'a, u64>,
     pub layer_filter_cache_keys: ak::Span<'a, u64>,
 }
@@ -252,8 +252,6 @@ pub struct FfiRasterHost {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiLiveContent<'_>),
     ),
-    /// Arguments: the client and its video sink. Answers the frame the sink shows now with one reference, or null.
-    pub current_video_frame: unsafe extern "C" fn(*mut c_void, u64, u64) -> *const VideoFrame,
 
     /// Submits the GPU work drawn into the surface, or into the surfaces the window server shows where it is null,
     /// answering a token that `compositor_core_gpu_work_finished` hands back once it is done, on a later turn.
@@ -284,11 +282,6 @@ pub struct FfiRasterHost {
     pub most_recent_tick_time: unsafe extern "C" fn(*mut c_void, bool, u64, i64, f64, *mut i64) -> bool,
     /// Arguments: whether the display is known, and the display.
     pub did_receive_input_that_next_frame_shows: unsafe extern "C" fn(*mut c_void, bool, u64),
-    /// Updates every video sink, and hands the receiver the contexts that draw a sink with a new frame.
-    pub update_video_sinks:
-        unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, ak::Span<'_, u64>)),
-    pub context_video_sinks_require_updates: unsafe extern "C" fn(*mut c_void, u64) -> bool,
-    pub set_maximum_display_refresh_rate: unsafe extern "C" fn(*mut c_void, f64),
 
     pub shared_memory_mapper: FfiSharedMemoryMapper,
     /// Arguments: the context, and the ids of the image frames that a display list or a visual context tree draws.
@@ -391,10 +384,8 @@ pub struct FfiRasterHost {
     /// there, and where the size of what was read is written.
     pub read_image_frame_for_capture:
         unsafe extern "C" fn(*mut c_void, u64, ImageFrameResourceId, *mut u8, usize, *mut IntSize) -> bool,
-    /// Arguments: the client, the sink of the video, the generation of its frame, and where the frame and its size are
-    /// written. Answers whether the client holds that frame, which it hands over with one reference.
-    pub held_video_frame:
-        unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut *const VideoFrame, *mut IntSize) -> bool,
+    /// Drops the image that the 2D canvases of the client made from a frame of the video sink, which is gone.
+    pub forget_canvas_2d_image_of_video_sink: unsafe extern "C" fn(*mut c_void, u64, u64),
     /// Writes an image of the frame on the GPU, which is null where there cannot be one.
     /// Arguments: the client, and the canvas of a 2D context. Writes its content as an image, and its size.
     pub canvas_2d_image: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut FfiCppObject, *mut IntSize) -> bool,
@@ -542,14 +533,14 @@ impl Drop for SharedMemory {
 }
 
 #[derive(Clone)]
-pub struct RasterHost(FfiRasterHost);
+pub struct RasterHost(FfiRasterHost, Rc<VideoSinks>);
 
 impl RasterHost {
     /// # Safety
     ///
     /// `ffi.host` must outlive the `RasterHost`, and none of its entry points may call back into the core.
-    pub unsafe fn new(ffi: FfiRasterHost) -> Self {
-        Self(ffi)
+    pub unsafe fn new(ffi: FfiRasterHost, video_sinks: Rc<VideoSinks>) -> Self {
+        Self(ffi, video_sinks)
     }
 
     fn host(&self) -> *mut c_void {
@@ -773,10 +764,12 @@ impl RasterHost {
         client: WebContentClientId,
         sink_handle: VideoSinkHandle,
     ) -> Option<Arc<VideoFrame>> {
+        self.1.current_frame(client, sink_handle)
+    }
+
+    pub fn forget_canvas_2d_image_of_video_sink(&self, client: WebContentClientId, sink_handle: VideoSinkHandle) {
         // SAFETY: The host outlives this.
-        let frame = unsafe { (self.0.current_video_frame)(self.host(), client.0, sink_handle.0) };
-        // SAFETY: The host handed over a reference to the frame, which Arc::into_raw() made.
-        (!frame.is_null()).then(|| unsafe { Arc::from_raw(frame) })
+        unsafe { (self.0.forget_canvas_2d_image_of_video_sink)(self.host(), client.0, sink_handle.0) };
     }
 
     /// When a frame shown through the presentation can be handed to it.
@@ -861,29 +854,6 @@ impl RasterHost {
                 display_id.unwrap_or_default(),
             );
         }
-    }
-
-    /// Answers the contexts that draw a video sink with a new frame.
-    pub fn update_video_sinks(&self) -> Vec<CompositorContextId> {
-        unsafe extern "C" fn receive(receiver: *mut c_void, context_ids: ak::Span<'_, u64>) {
-            // SAFETY: The receiver is the list below, and the host lends the IDs for the call.
-            let receiver = unsafe { &mut *receiver.cast::<Vec<CompositorContextId>>() };
-            receiver.extend(context_ids.as_slice().iter().map(|id| CompositorContextId(*id)));
-        }
-        let mut context_ids = Vec::new();
-        // SAFETY: The host outlives this, and answers synchronously.
-        unsafe { (self.0.update_video_sinks)(self.host(), (&raw mut context_ids).cast(), receive) };
-        context_ids
-    }
-
-    pub fn context_video_sinks_require_updates(&self, context_id: CompositorContextId) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.context_video_sinks_require_updates)(self.host(), context_id.0) }
-    }
-
-    pub fn set_maximum_display_refresh_rate(&self, refresh_rate: f64) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.set_maximum_display_refresh_rate)(self.host(), refresh_rate) };
     }
 
     /// What maps the shared memory WebContent sends, which any thread can use.
@@ -1220,24 +1190,12 @@ impl WebGLHost for RasterHost {
         sink_handle: VideoSinkHandle,
         generation: u64,
     ) -> Option<(Arc<VideoFrame>, IntSize)> {
-        let mut frame: *const VideoFrame = std::ptr::null();
-        let mut size = IntSize::default();
-        // SAFETY: The host outlives this, and writes the frame and its size where it answers true.
-        let held = unsafe {
-            (self.0.held_video_frame)(
-                self.host(),
-                client.0,
-                sink_handle.0,
-                generation,
-                &raw mut frame,
-                &raw mut size,
-            )
+        let frame = self.1.held_frame(client, sink_handle, generation)?;
+        let size = IntSize {
+            width: frame.width() as i32,
+            height: frame.height() as i32,
         };
-        if !held || frame.is_null() {
-            return None;
-        }
-        // SAFETY: The host handed over a reference to the frame, which Arc::into_raw() made.
-        Some((unsafe { Arc::from_raw(frame) }, size))
+        Some((frame, size))
     }
 
     fn canvas_2d_image(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<(CppObject, IntSize)> {
