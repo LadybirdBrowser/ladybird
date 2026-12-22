@@ -50,8 +50,7 @@ use crate::webidl::dom_exception::AnyDOMException;
 
 /// Reads the value of an indexed property of a wrapper, if the index is a supported property index. The special
 /// operations of the interfaces implemented in Rust are the entry points that the generated bindings define for them.
-pub(crate) type IndexedPropertyGetter =
-    unsafe extern "C" fn(wrapper: *mut c_void, index: u32, out_value: &mut JSValue) -> bool;
+pub(crate) type IndexedPropertyGetter = unsafe fn(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<Value>;
 /// Reads the value of a named property, if the name, an AK::Utf16FlyString, is a supported property name.
 pub(crate) type NamedPropertyGetter =
     unsafe extern "C" fn(wrapper: *mut c_void, name: usize, out_value: &mut JSValue) -> bool;
@@ -307,9 +306,9 @@ fn declared_special_operation<SpecialOperation>(special_operation: Option<Specia
 
 /// The wrapper, in the realm of the given wrapper, of the Bindings::Wrappable that a special operation of an interface
 /// implemented in C++ handed up.
-fn wrap_property_value(wrapper: Gc<Object>, value: NonNull<c_void>) -> Value {
+fn wrap_property_value(vm: &Vm, wrapper: Gc<Object>, value: NonNull<c_void>) -> Value {
     // SAFETY: The special operation hands up a live Bindings::Wrappable.
-    Value::from_object(unsafe { wrap_wrappable_in_realm(Vm::of_this_thread(), wrapper.shape().realm(), value) })
+    Value::from_object(unsafe { wrap_wrappable_in_realm(vm, wrapper.shape().realm(), value) })
 }
 
 /// The Bindings::Wrappable that the indexed property getter of an interface implemented in C++ hands up for the index,
@@ -320,17 +319,13 @@ fn wrappable_item(getter: WrappableIndexedPropertyGetter, wrapper: Gc<Object>, i
     NonNull::new(unsafe { getter(wrappable.as_ptr(), index) })
 }
 
-fn item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) -> Option<Value> {
+fn item_value(vm: &Vm, info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) -> Option<Value> {
     if let Some(getter) = info.wrappable_item {
-        return wrappable_item(getter, wrapper, index).map(|value| wrap_property_value(wrapper, value));
+        return wrappable_item(getter, wrapper, index).map(|value| wrap_property_value(vm, wrapper, value));
     }
-    let item_value = info.item_value?;
-    let mut value = Value::UNDEFINED.to_raw();
-    // SAFETY: The wrapper is live, and the getter writes the value if it returns true.
-    unsafe { item_value(wrapper_into_abi(wrapper), index, &mut value) }.then(|| {
-        // SAFETY: The getter wrote a live value.
-        unsafe { Value::from_raw(value) }
-    })
+    let getter = info.item_value?;
+    // SAFETY: The hook supplies a live wrapper in this VM and the getter belongs to its interface.
+    unsafe { getter(vm, wrapper, index) }
 }
 
 fn named_item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: &Utf16FlyString) -> Value {
@@ -447,7 +442,10 @@ fn is_supported_property_index(info: &LegacyPlatformObjectInfo, wrapper: Gc<Obje
     if let Some(getter) = info.wrappable_item {
         return wrappable_item(getter, wrapper, index).is_some();
     }
-    item_value(info, wrapper, index).is_some()
+    info.item_value.is_some_and(|getter| {
+        // SAFETY: The wrapper is live and the getter is the one of its interface.
+        unsafe { getter(vm_of_cell(wrapper.as_ptr().cast()), wrapper, index) }.is_some()
+    })
 }
 
 /// https://webidl.spec.whatwg.org/#dfn-named-property-visibility
@@ -689,7 +687,7 @@ fn legacy_platform_object_indexed_or_named_property(
         let index = property_key.as_number();
 
         // 2. If index is a supported property index, then:
-        if let Some(value) = item_value(info, wrapper, index) {
+        if let Some(value) = item_value(vm, info, wrapper, index) {
             verify_value_is_of_world_of_realm(vm, wrapper.shape().realm(), value, "the indexed property of", &|| {
                 interface_name_of_wrapper(wrapper)
             });
@@ -1429,7 +1427,7 @@ unsafe extern "C" fn indexed_legacy_platform_object_get_indexed_value(
     // SAFETY: The runtime lends the hook a live wrapper of its class.
     let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
     let info = legacy_platform_object_info_of(wrapper);
-    let value = item_value(info, wrapper, index).unwrap_or(Value::EMPTY);
+    let value = item_value(vm, info, wrapper, index).unwrap_or(Value::EMPTY);
     verify_value_is_of_world_of_realm(vm, wrapper.shape().realm(), value, "the indexed property of", &|| {
         interface_name_of_wrapper(wrapper)
     });
