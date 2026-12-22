@@ -331,6 +331,8 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     ),
     (&object_constructor::IS_FUNCTION, Intrinsic::ObjectIs),
     (&object_constructor::KEYS_FUNCTION, Intrinsic::ObjectKeys),
+    (&object_constructor::VALUES_FUNCTION, Intrinsic::ObjectValues),
+    (&object_constructor::ENTRIES_FUNCTION, Intrinsic::ObjectEntries),
     (
         &object_constructor::GET_PROTOTYPE_OF_FUNCTION,
         Intrinsic::GetPrototypeOf,

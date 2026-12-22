@@ -1011,6 +1011,10 @@ pub enum Intrinsic {
     ObjectKeys,
     /// `Object.keys` when only the length of the result is needed.
     ObjectKeysLength,
+    /// `Object.values`.
+    ObjectValues,
+    /// `Object.entries`.
+    ObjectEntries,
     /// `Object.getPrototypeOf` and `Reflect.getPrototypeOf`, which agree
     /// for objects.
     GetPrototypeOf,
@@ -1510,6 +1514,18 @@ impl Intrinsic {
                     HelperResult::Value
                 },
                 reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for values that are no objects, which
+            //     the builtins convert, and for objects whose shapes and
+            //     storage do not hold all their own properties as data
+            //     properties, whose values the builtins may read through
+            //     getters and proxy traps.
+            Intrinsic::ObjectValues | Intrinsic::ObjectEntries => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
                 writes: Locations::NONE,
             }),
             // NB: The helper declines for values that are no objects, for

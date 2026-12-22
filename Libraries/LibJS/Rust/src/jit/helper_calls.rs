@@ -162,6 +162,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
         Intrinsic::GetArrayIterator => jit_function_address!(get_array_iterator),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
+        Intrinsic::ObjectValues => jit_function_address!(object_values),
+        Intrinsic::ObjectEntries => jit_function_address!(object_entries),
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectPrototypeProtoGetter => jit_function_address!(proto_getter),
         Intrinsic::ObjectPrototypeToString => jit_function_address!(object_prototype_to_string),
@@ -291,6 +293,30 @@ extern "C" fn object_keys(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
     crate::runtime::object_constructor::try_keys_from_shape(vm, realm, argument.as_object())
         .unwrap_or(Value::EMPTY)
         .0
+}
+
+/// `Object.values(argument)` or `Object.entries(argument)` (by `kind`) of an object whose shape and storage hold its
+/// own properties as data properties, or the empty value.
+fn object_values_or_entries(vm: &Vm, argument: u64, kind: PropertyKind) -> u64 {
+    let argument = Value::from_bits(argument);
+    if !argument.is_object() {
+        return Value::EMPTY.0;
+    }
+    crate::runtime::object_constructor::try_values_from_shape(vm, argument.as_object(), kind)
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `Object.values(argument)`, or the empty value (see `object_values_or_entries()`).
+#[jit_abi]
+extern "C" fn object_values(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    object_values_or_entries(vm, argument, PropertyKind::Value)
+}
+
+/// `Object.entries(argument)`, or the empty value (see `object_values_or_entries()`).
+#[jit_abi]
+extern "C" fn object_entries(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    object_values_or_entries(vm, argument, PropertyKind::KeyAndValue)
 }
 
 /// Object.getPrototypeOf(value) and Reflect.getPrototypeOf(value), for an object with the ordinary [[GetPrototypeOf]],
