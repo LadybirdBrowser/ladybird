@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#htmlobjectelement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface HTMLObjectElement : HTMLElement {
     [HTMLConstructor] constructor();
 

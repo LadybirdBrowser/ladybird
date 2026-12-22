@@ -152,25 +152,13 @@ def is_implemented_in_rust(interface: Optional[Interface]) -> bool:
 
 def is_member_implemented_in_rust(member) -> bool:
     """Whether an attribute or an operation of an interface implemented in C++ is [ImplementedIn=Rust]: its bindings
-    and its steps are Rust code, which the C++ bindings call to define it on the interface prototype object. A member
-    with [RustBindings] has Rust bindings too, whose steps are C++, see has_cpp_steps()."""
-    return member.extended_attributes.get("ImplementedIn") == "Rust" or has_cpp_steps(member)
+    and its steps are Rust code."""
+    return member.extended_attributes.get("ImplementedIn") == "Rust"
 
 
 def without_rust_bindings(interface: Interface, member: str) -> RuntimeError:
-    """The error for a member of an interface that has no Rust bindings, which every member that JS can call needs: the
-    C++ bindings define the properties of the members, but write no native functions."""
-    return RuntimeError(
-        f"{interface.path}: {interface.name}.{member} needs Rust bindings, such as those that [RustBindings] gives it"
-    )
-
-
-def has_cpp_steps(member) -> bool:
-    """Whether an attribute or an operation of an interface implemented in C++ is [RustBindings], which an interface
-    with [RustBindings] gives its members: its bindings are Rust code that checks the this value and converts the
-    arguments, and its steps are the C++ method of the implementation, which the Rust bindings call through one
-    export per interface, rust_cpp_steps.cpp_steps_export(). The export converts the result to a JS value."""
-    return "RustBindings" in member.extended_attributes
+    """The error for a member of an interface that has no Rust bindings, which every member that JS can call needs."""
+    return RuntimeError(f"{interface.path}: {interface.name}.{member} needs Rust bindings, see [ImplementedIn=Rust]")
 
 
 # The interfaces of the global objects, and of WorkerGlobalScope that the worker global objects inherit from, whose
@@ -214,9 +202,8 @@ def rust_member_definition_entry_point(interface: Interface, member) -> str:
 
 
 def cpp_constructors(interface: Optional[Interface]) -> List:
-    """The constructors of an interface implemented in C++ whose Rust bindings convert the arguments and call the C++
-    steps through the export of the interface, see rust_cpp_steps.cpp_steps_export(). An [HTMLConstructor] takes no
-    arguments, and its C++ bindings run its steps."""
+    """The constructors of an interface implemented in C++ whose Rust bindings convert the arguments and call the Rust
+    steps, which are all but an [HTMLConstructor]."""
     if interface is None or is_implemented_in_rust(interface) or interface.is_namespace:
         return []
     if interface.is_callback_interface:
@@ -258,9 +245,8 @@ def rust_legacy_factory_function_entry_point(name: str) -> str:
 
 
 def has_rust_bindings_module(interface: Optional[Interface]) -> bool:
-    """Whether the Rust bindings have a module for an interface implemented in C++: for its [ImplementedIn=Rust] and
-    [RustBindings] members, its constructor, see cpp_constructors(), or its legacy factory function, see
-    legacy_factory_function()."""
+    """Whether the Rust bindings have a module for an interface implemented in C++: for its [ImplementedIn=Rust]
+    members, its constructor, see cpp_constructors(), or its legacy factory function, see legacy_factory_function()."""
     return (
         rust_implemented_members(interface) is not None
         or bool(cpp_constructors(interface))
@@ -275,8 +261,8 @@ def rust_cpp_constructor_entry_point(interface: Interface) -> str:
 
 
 def rust_static_operation_definition_entry_point(interface: Interface, operation) -> str:
-    """The function of the Rust module of an interface implemented in C++ that defines a [RustBindings] static operation
-    of the interface on its interface object."""
+    """The function of the Rust module of an interface implemented in C++ that defines an [ImplementedIn=Rust] static
+    operation of the interface on its interface object."""
     return f"define_static_member_{title_case_to_snake_case(operation.name)}"
 
 
@@ -640,8 +626,6 @@ def stores_script_values() -> bool:
 def dictionary_stores_script_values(dictionary: Dictionary, context: GenerationContext) -> bool:
     """Whether the struct of the dictionary keeps the script values of its members as StoredValue, which it does unless
     the dictionary is on the list of brands_script_values()."""
-    if rust_definition_is_generated():
-        return False
     member_types = [member.type for member in dictionary.members]
     if not brands_script_values(dictionary.name, member_types):
         return False
@@ -740,41 +724,9 @@ def rust_any_interface_path(interface: Interface) -> str:
     return f"{rust_module_path(interface.path)}::Any{interface.name}"
 
 
-# The module of the generated Rust bindings that defines the types of the enumerations, the dictionaries and the unions
-# that rust_definition_is_generated() says the bindings define themselves.
-GENERATED_DEFINITIONS_MODULE = "crate::bindings::generated::definitions"
-
-
-# Whether the bindings being written are those of a member whose steps are C++, see cpp_steps_types().
-_holds_cpp_steps_types = False
-
-
-@contextmanager
-def cpp_steps_types() -> Iterator[None]:
-    """Within this, the Rust types of enumerations, dictionaries and unions are those that the bindings define
-    themselves, in GENERATED_DEFINITIONS_MODULE, which the bindings of the members whose steps are C++ convert the
-    arguments to: no other Rust code uses them, and they follow the IDL exactly, as the slots that hand their values to
-    the C++ steps do, see rust_cpp_steps.py."""
-    global _holds_cpp_steps_types
-    previous = _holds_cpp_steps_types
-    _holds_cpp_steps_types = True
-    try:
-        yield
-    finally:
-        _holds_cpp_steps_types = previous
-
-
-def rust_definition_is_generated() -> bool:
-    """Whether the Rust bindings define the types of enumerations, dictionaries and unions themselves, see
-    cpp_steps_types()."""
-    return _holds_cpp_steps_types
-
-
 def rust_dictionary_path(dictionary: Dictionary, context: GenerationContext) -> str:
     """The Rust path of the struct of a dictionary, which is in the module of the IDL file that defines the
     dictionary: crate::encoding::text_encoder::TextEncoderEncodeIntoResult."""
-    if rust_definition_is_generated():
-        return f"{GENERATED_DEFINITIONS_MODULE}::{dictionary.name}"
     for module in context.modules:
         if any(defined.name == dictionary.name for defined in module.dictionaries):
             return f"{rust_module_path(module.path)}::{dictionary.name}"
@@ -937,8 +889,6 @@ def rust_union_variant(member_type: IDLType, context: Optional[GenerationContext
 def rust_enumeration_path(enumeration: Enumeration, context: GenerationContext) -> str:
     """The Rust path of the enum of an enumeration, which is in the module of the IDL file that defines the
     enumeration: crate::web_gl::web_gl_rendering_context::WebGLPowerPreference."""
-    if rust_definition_is_generated():
-        return f"{GENERATED_DEFINITIONS_MODULE}::{enumeration.name}"
     return f"{rust_module_path(enumeration.path)}::{enumeration.name}"
 
 
@@ -969,15 +919,11 @@ def rust_union_path(idl_type: IDLUnionType, context: GenerationContext, what: st
         raise UnsupportedByRustBindings(f"{what} has the union type {idl_type}, which the typedefs {names} all name")
     if not names:
         type_name = idl_type_name(idl_type.without_nullable(), what, context)
-        if rust_definition_is_generated():
-            return f"{GENERATED_DEFINITIONS_MODULE}::{type_name}"
         if type_name in SHARED_UNNAMED_UNIONS:
             return f"{SHARED_UNNAMED_UNIONS[type_name]}::{type_name}"
         idl_path = unnamed_union_idl_path(idl_type, context, what)
         return f"{rust_module_path(idl_path)}::{type_name}"
     name = names[0]
-    if rust_definition_is_generated():
-        return f"{GENERATED_DEFINITIONS_MODULE}::{name}"
     for module in context.modules:
         if any(typedef.name == name for typedef in module.typedefs):
             return f"{rust_module_path(module.path)}::{name}"

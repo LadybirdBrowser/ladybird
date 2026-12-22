@@ -1,5 +1,5 @@
 // https://drafts.csswg.org/filter-effects-1/#InterfaceSVGFEGaussianBlurElement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface SVGFEGaussianBlurElement : SVGElement {
 
     // Edge Mode Values

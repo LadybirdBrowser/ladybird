@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/scripting.html#htmlscriptelement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface HTMLScriptElement : HTMLElement {
     [HTMLConstructor] constructor();
 

@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/semantics.html#htmlframeelement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface HTMLFrameElement : HTMLElement {
 
     [HTMLConstructor] constructor();

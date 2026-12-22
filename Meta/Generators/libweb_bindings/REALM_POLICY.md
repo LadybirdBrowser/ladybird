@@ -20,26 +20,8 @@ Generated bindings make one explicit realm decision per IDL member.
   used; an attribute-level `[NeedsCallerRealm]` applies to the generated
   accessor(s).
 
-The C++ steps of a `[RustBindings]` member receive no realm. Everything
-script-visible that a member creates, its result, its promise and its
-exceptions, is created by the Rust bindings in the realm the rules above pick.
-`[NeedsSettingsObject]` marks a member whose C++ implementation takes an
-`HTML::EnvironmentSettingsObject&` as its first argument: the Rust bindings
-then hand the C++ steps the settings object of the realm of the call (the
-receiver realm, or the current realm for statics, constructors, namespace
-members, and `[NeedsCallerRealm]` members), which is the one of its principal
-realm. The implementation uses it only for what does not depend on the
-wrapper world of the call, such as the associated Document or the origin. The
-C++ steps of every other member receive null, so the Rust bindings look up no
-settings object for them. The attribute is checked when the generated C++ is
-compiled: the steps of a member pass the settings object only if it has the
-attribute, so a wrong attribute fails to compile.
-
-The shared generator entry points are
-`Meta/Generators/libweb_bindings/realms.py::cpp_steps_settings_object_realm()`
-for the settings object of the C++ steps, and `[NeedsCallerRealm]` checks in
-the Rust emitters for the realm of the call. New generated member code should
-use those instead of spelling ad-hoc realm policy in individual emitters.
+New generated member code should use the `[NeedsCallerRealm]` checks in the Rust
+emitters instead of spelling ad-hoc realm policy in individual emitters.
 
 Current `[NeedsCallerRealm]` opt-outs, each with the reason that the member
 uses the caller/current realm:
@@ -65,12 +47,6 @@ uses the caller/current realm:
 
 Static operations always use the caller/current realm, so the attribute does
 not change the realm of the static operations that still have it.
-
-Current `[NeedsSettingsObject]` members, each with what the settings object is
-used for:
-
-- The `OffscreenCanvas` constructor: the global object the canvas belongs to.
-- The `RTCPeerConnection` constructor: the global object of the connection.
 
 For `WindowProxy` receivers, the receiver realm is the proxy's own realm:
 main-world proxies follow their `[[Window]]` realm, while non-main-world

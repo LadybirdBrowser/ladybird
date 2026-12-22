@@ -490,7 +490,7 @@ def add_header_includes_for_idl_type(
         return
 
     if is_buffer_source_type(idl_type):
-        # NB: The C++ steps receive a copy of the bytes held by a buffer source, see rust_cpp_steps.py.
+        # NB: The C++ steps receive a copy of the bytes held by a buffer source.
         includes.add("AK/ByteBuffer.h")
         return
 

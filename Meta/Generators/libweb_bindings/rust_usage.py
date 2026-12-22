@@ -15,9 +15,7 @@ from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_members import rust_members
 from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_interface
-from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
-from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_named_union
@@ -50,26 +48,16 @@ def types_named_by_interface(interface: Interface) -> List[IDLType]:
     only record as not implemented."""
     types = []
     for attribute in interface.regular_attributes + interface.static_attributes:
-        # NB: The Rust bindings convert the values of an attribute marked [ImplementedIn=Rust]. The C++ steps of a
-        #     [RustBindings] one read its value and convert its result.
-        if (
-            is_member_implemented_in_rust(attribute)
-            and not has_cpp_steps(attribute)
-            and not is_implemented_in_rust(interface)
-        ):
+        # NB: The Rust bindings convert the values of an attribute marked [ImplementedIn=Rust].
+        if is_member_implemented_in_rust(attribute) and not is_implemented_in_rust(interface):
             continue
         if "FIXME" not in attribute.extended_attributes:
             types.append(attribute.type)
     for operation in interface.regular_operations + interface.static_operations:
         if "FIXME" in operation.extended_attributes:
             continue
-        # NB: The Rust bindings convert the values of an operation marked [ImplementedIn=Rust]. See above for one
-        #     marked [RustBindings].
-        if (
-            is_member_implemented_in_rust(operation)
-            and not has_cpp_steps(operation)
-            and not is_implemented_in_rust(interface)
-        ):
+        # NB: The Rust bindings convert the values of an operation marked [ImplementedIn=Rust].
+        if is_member_implemented_in_rust(operation) and not is_implemented_in_rust(interface):
             continue
         types.append(operation.return_type)
         types.extend(parameter.type for parameter in operation.parameters)
@@ -119,11 +107,6 @@ class DefinitionUsage:
         self.rust_unions: Dict[IDLUnionType, ConversionDirections] = {}
         # The enumerations that the interfaces implemented in Rust name.
         self.rust_enumerations: Dict[str, ConversionDirections] = {}
-        # The dictionaries, unions and enumerations that the bindings of the members whose steps are C++ convert
-        # arguments to, whose types the bindings define themselves, see rust_types.cpp_steps_types().
-        self.cpp_steps_dictionaries: Dict[str, ConversionDirections] = {}
-        self.cpp_steps_unions: Dict[IDLUnionType, ConversionDirections] = {}
-        self.cpp_steps_enumerations: Dict[str, ConversionDirections] = {}
         # The interfaces that LibWeb implements in C++ and that the interfaces implemented in Rust name.
         self.cpp_interfaces_named_by_rust: Dict[str, Interface] = {}
         # The interfaces implemented in Rust that the C++ bindings convert objects of, and so need a C++ class for.
@@ -161,7 +144,6 @@ class DefinitionUsage:
                             parameter.type,
                             from_js=True,
                             to_js=False,
-                            for_cpp_steps=not is_constructor_implemented_in_rust(constructor),
                         )
                 continue
             if interface is None or not is_implemented_in_rust(interface):
@@ -179,11 +161,6 @@ class DefinitionUsage:
             if attribute.event_type is not None:
                 continue
             has_setter = attribute.setter_method is not None
-            if has_cpp_steps(attribute.attribute):
-                # NB: The C++ steps of a [RustBindings] member convert its result.
-                if has_setter:
-                    self._name_for_rust(attribute.attribute.type, from_js=True, to_js=False, for_cpp_steps=True)
-                continue
             self._name_for_rust(attribute.attribute.type, from_js=has_setter, to_js=True)
         operations = [
             overload.operation
@@ -195,11 +172,9 @@ class DefinitionUsage:
         if members.indexed_property_setter is not None:
             self._name_for_rust(members.indexed_property_setter.value_parameter.type, from_js=True, to_js=False)
         for operation in operations:
-            cpp_steps = has_cpp_steps(operation)
-            if not cpp_steps:
-                self._name_for_rust(operation.return_type, from_js=False, to_js=True)
+            self._name_for_rust(operation.return_type, from_js=False, to_js=True)
             for parameter in operation.parameters:
-                self._name_for_rust(parameter.type, from_js=True, to_js=False, for_cpp_steps=cpp_steps)
+                self._name_for_rust(parameter.type, from_js=True, to_js=False)
         for constructor in members.constructors:
             for parameter in constructor.constructor.parameters:
                 self._name_for_rust(parameter.type, from_js=True, to_js=False)
@@ -207,10 +182,7 @@ class DefinitionUsage:
             for parameter in members.async_iterator.parameters:
                 self._name_for_rust(parameter.type, from_js=True, to_js=False)
 
-    def _name_for_rust(self, idl_type: IDLType, from_js: bool, to_js: bool, for_cpp_steps: bool = False) -> None:
-        unions = self.cpp_steps_unions if for_cpp_steps else self.rust_unions
-        enumerations = self.cpp_steps_enumerations if for_cpp_steps else self.rust_enumerations
-        dictionaries = self.cpp_steps_dictionaries if for_cpp_steps else self.rust_dictionaries
+    def _name_for_rust(self, idl_type: IDLType, from_js: bool, to_js: bool) -> None:
         if isinstance(idl_type, IDLUnionType):
             # NB: The bindings runtime converts the unions that it has a type for as a whole.
             if runtime_union_type(idl_type, self.context) is not None:
@@ -218,14 +190,14 @@ class DefinitionUsage:
             if is_named_union(idl_type, self.context):
                 union_type = idl_type.without_nullable()
                 assert isinstance(union_type, IDLUnionType)
-                directions = unions.setdefault(union_type, ConversionDirections())
+                directions = self.rust_unions.setdefault(union_type, ConversionDirections())
                 directions.from_js = directions.from_js or from_js
                 directions.to_js = directions.to_js or to_js
             for member_type in idl_type.flattened_member_types():
-                self._name_for_rust(member_type, from_js, to_js, for_cpp_steps)
+                self._name_for_rust(member_type, from_js, to_js)
             return
         for child_type in idl_type.child_types():
-            self._name_for_rust(child_type, from_js, to_js, for_cpp_steps)
+            self._name_for_rust(child_type, from_js, to_js)
         named_cpp_interface = cpp_interface(idl_type, self.context)
         if named_cpp_interface is not None:
             self.cpp_interfaces_named_by_rust[named_cpp_interface.name] = named_cpp_interface
@@ -236,26 +208,25 @@ class DefinitionUsage:
                 self.rust_any_interfaces[named_rust_interface.name] = named_rust_interface
             return
         if idl_type.name in self.context.enumerations:
-            directions = enumerations.setdefault(idl_type.name, ConversionDirections())
+            directions = self.rust_enumerations.setdefault(idl_type.name, ConversionDirections())
             directions.from_js = directions.from_js or from_js
             directions.to_js = directions.to_js or to_js
             return
         dictionary = self.context.dictionaries.get(idl_type.name)
         if dictionary is None:
             return
-        if not for_cpp_steps:
-            from_js = from_js or "GenerateFromJSON" in dictionary.extended_attributes
-            to_js = to_js or "GenerateToValue" in dictionary.extended_attributes
-        directions = dictionaries.setdefault(dictionary.name, ConversionDirections())
+        from_js = from_js or "GenerateFromJSON" in dictionary.extended_attributes
+        to_js = to_js or "GenerateToValue" in dictionary.extended_attributes
+        directions = self.rust_dictionaries.setdefault(dictionary.name, ConversionDirections())
         if (directions.from_js or not from_js) and (directions.to_js or not to_js):
             return
         directions.from_js = directions.from_js or from_js
         directions.to_js = directions.to_js or to_js
         for member in self._members_with_inherited(dictionary):
-            self._name_for_rust(member.type, from_js, to_js, for_cpp_steps)
+            self._name_for_rust(member.type, from_js, to_js)
         if dictionary.parent_name:
             # NB: The conversion of a dictionary converts the dictionary that it inherits from first.
-            self._name_for_rust(IDLType(dictionary.parent_name), from_js, to_js, for_cpp_steps)
+            self._name_for_rust(IDLType(dictionary.parent_name), from_js, to_js)
 
     def _members_with_inherited(self, dictionary: Dictionary):
         members = list(dictionary.members)

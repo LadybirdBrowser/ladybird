@@ -6,7 +6,7 @@ dictionary SVGBoundingBoxOptions {
 };
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGraphicsElement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface SVGGraphicsElement : SVGElement {
     [ImplementedIn=Rust] readonly attribute SVGAnimatedTransformList transform;
 

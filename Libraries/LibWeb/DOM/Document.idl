@@ -1,5 +1,5 @@
 // https://dom.spec.whatwg.org/#document
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface Document : Node {
     [ImplementedIn=Rust] constructor();
 
