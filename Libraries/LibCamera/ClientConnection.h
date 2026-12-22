@@ -13,6 +13,7 @@
 #include <LibCamera/CameraServerEndpoint.h>
 #include <LibCamera/CaptureStream.h>
 #include <LibCamera/DeviceInfo.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
 
 namespace Camera {
@@ -24,10 +25,11 @@ class ClientConnection final
     C_OBJECT_ABSTRACT(ClientConnection);
 
 public:
-    using TransportFactory = Function<ErrorOr<NonnullOwnPtr<IPC::Transport>>()>;
-    // The factory reaches the Browser, which brokers the connection.
-    static void set_transport_factory(TransportFactory);
-    static bool has_transport_factory();
+    // Gets the server's end of a new channel to the CameraServer, through the Browser. If there is no server to be had, the
+    // end is dropped, and the connection dies.
+    using ServerConnector = Function<void(IPC::ChannelEnd<CameraServerEndpoint>)>;
+    static void set_server_connector(ServerConnector);
+    static bool has_server_connector();
     // The process's connection, established on first use and replaced after it dies.
     static ErrorOr<NonnullRefPtr<ClientConnection>> acquire();
     static size_t capture_stream_count_for_testing();

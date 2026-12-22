@@ -60,15 +60,12 @@ void Tabs::watch_devices()
     });
 }
 
-ErrorOr<IPC::TransportHandle> Tabs::connect_client(u64 tab_id)
+ErrorOr<void> Tabs::connect_client(u64 tab_id, IPC::ChannelEnd<CameraServerEndpoint> const& client)
 {
-    auto paired_transports = TRY(IPC::Transport::create_paired());
-    auto handle = move(paired_transports.remote_handle);
-
     auto client_id = m_next_client_id++;
-    auto connection = ServerConnection::construct(move(paired_transports.local), client_id, *m_backend, [tab_id](ByteString const& device_id, u64 page_label, Function<void(bool)> on_decided) {
+    auto connection = TRY(client.connect<ServerConnection>(client_id, *m_backend, [tab_id](ByteString const& device_id, u64 page_label, Function<void(bool)> on_decided) {
         Tabs::the().request_capture_permission(tab_id, device_id, page_label, move(on_decided));
-    });
+    }));
     connection->set_capture_permitted(m_tabs_with_capture_permission.contains(tab_id));
     connection->on_death = [tab_id, client_id] {
         Tabs::the().connection_died(tab_id, client_id);
@@ -85,7 +82,7 @@ ErrorOr<IPC::TransportHandle> Tabs::connect_client(u64 tab_id)
 
     // The platform is first asked for its cameras when there is somebody to tell.
     watch_devices();
-    return handle;
+    return {};
 }
 
 void Tabs::set_capture_permission(u64 tab_id, bool granted)

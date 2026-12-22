@@ -22,7 +22,7 @@ void Devices::ensure_watching()
         return;
 
     // A process with no server to reach has no cameras, and neither has one whose server won't start.
-    auto connection = ClientConnection::has_transport_factory() ? ClientConnection::acquire() : Error::from_string_literal("No camera server");
+    auto connection = ClientConnection::has_server_connector() ? ClientConnection::acquire() : Error::from_string_literal("No camera server");
     if (connection.is_error()) {
         report({});
         return;

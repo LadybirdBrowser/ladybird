@@ -25,6 +25,7 @@
 #include <RequestServer/SiteBinding.h>
 
 class AudioServerEndpoint;
+class CameraServerEndpoint;
 
 namespace WebView {
 
@@ -113,7 +114,7 @@ WEBVIEW_API ErrorOr<void> connect_new_audio_server_client(AudioServerControlClie
 WEBVIEW_API ErrorOr<void> ensure_camera_server_is_running(RefPtr<CameraServerControlClient>& controller, u64 owner_child_id, IsPrivate);
 // Connects a new client to a running CameraServer as a member of the given tab, or fails without launching another, so
 // that whoever launched the server can tell its replacement what it needs to know first.
-WEBVIEW_API ErrorOr<IPC::TransportHandle> connect_new_camera_server_client(CameraServerControlClient& controller, u64 tab_id);
+WEBVIEW_API ErrorOr<void> connect_new_camera_server_client(CameraServerControlClient& controller, u64 tab_id, IPC::ChannelEnd<CameraServerEndpoint> client);
 // Launches a ScreenCaptureServer for a renderer, listed with the renderer's process, which the owner child ID names. A
 // headless browser, and one that runs tests, gets one whose sources are synthetic.
 WEBVIEW_API ErrorOr<NonnullRefPtr<ScreenCaptureServerControlClient>> launch_screen_capture_server_process(u64 owner_child_id, IsPrivate);

@@ -1,10 +1,8 @@
-#include <LibIPC/TransportHandle.h>
-
 endpoint CameraServerControl
 {
 
     // The Browser names the tab a client belongs to, which is whose permission the client captures with.
-    connect_new_client(u64 tab_id) => (Optional<IPC::TransportHandle> handle)
+    connect_new_client(u64 tab_id, IPC::ChannelEnd<CameraServerEndpoint> client) => async ()
 
     // Whether the tab's pages hold the camera permission: without it the tab's clients learn of the cameras by their
     // existence alone, and the capture streams they have are closed. Synchronous, so it is in place before the page
