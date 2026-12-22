@@ -817,34 +817,35 @@ void Internals::release_actions(GC::Ref<WebIDL::Promise> promise)
         m_actions_executor = GC::make_root(executor);
 }
 
-void Internals::mouse_event_through_ui_process(Bindings::MouseEventThroughUIProcessType type, double x, double y, Bindings::MouseEventThroughUIProcessOptions const& options, GC::Ref<WebIDL::Promise> promise)
+void Internals::mouse_event_through_ui_process(Bindings::MouseEventThroughUIProcessType type, double x, double y, MouseEventOptions const& options, GC::Ref<WebIDL::Promise> promise)
 {
     auto event = mouse_event_through_ui_process_at(mouse_event_type_from(type), x, y);
     event.button = button_from_unsigned_short(options.button);
-    if (options.buttons.has_value())
+    if (options.buttons)
         event.buttons = static_cast<UIEvents::MouseButton>(*options.buttons);
     else if (event.type == Web::MouseEvent::Type::MouseDown)
         event.buttons = event.button;
     event.modifiers = static_cast<UIEvents::KeyModifier>(options.modifiers);
     event.click_count = options.click_count;
-    if (auto const& movement = options.locked_pointer_movement; movement.has_value()) {
+    if (auto const* movement = options.locked_pointer_movement) {
         auto device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
         event.locked_pointer_movement = Gfx::FloatPoint { movement->x * device_pixels_per_css_pixel, movement->y * device_pixels_per_css_pixel };
     }
-    if (options.pointer.has_value() && (options.pointer->pointer_type == u"pen"sv || options.pointer->pointer_type == u"touch"sv)) {
+    auto pointer_type = options.pointer ? Utf16String::from_raw(options.pointer->pointer_type) : Utf16String {};
+    if (pointer_type == u"pen"sv || pointer_type == u"touch"sv) {
         auto const& init = *options.pointer;
         PointerProperties properties;
         properties.pointer_id = init.pointer_id;
-        properties.pointer_type = init.pointer_type == u"touch"sv ? PointerType::Touch : PointerType::Pen;
+        properties.pointer_type = pointer_type == u"touch"sv ? PointerType::Touch : PointerType::Pen;
         properties.width = init.width;
         properties.height = init.height;
         properties.pressure = init.pressure;
         properties.tangential_pressure = init.tangential_pressure;
-        properties.tilt_x = init.tilt_x.value_or(0);
-        properties.tilt_y = init.tilt_y.value_or(0);
+        properties.tilt_x = init.tilt_x ? *init.tilt_x : 0;
+        properties.tilt_y = init.tilt_y ? *init.tilt_y : 0;
         properties.twist = init.twist;
-        properties.altitude_angle = init.altitude_angle.value_or(AK::Pi<double> / 2);
-        properties.azimuth_angle = init.azimuth_angle.value_or(0);
+        properties.altitude_angle = init.altitude_angle ? *init.altitude_angle : AK::Pi<double> / 2;
+        properties.azimuth_angle = init.azimuth_angle ? *init.azimuth_angle : 0;
         event.pointer_data = PointerInputData { properties };
     }
     Vector<Web::MouseEvent> events;
@@ -852,15 +853,15 @@ void Internals::mouse_event_through_ui_process(Bindings::MouseEventThroughUIProc
     send_mouse_events_through_ui_process(move(events), promise);
 }
 
-void Internals::wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise> promise)
+void Internals::wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Optional<double> ticks_x, Optional<double> ticks_y, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise> promise)
 {
     auto event = mouse_event_through_ui_process_at(Web::MouseEvent::Type::MouseWheel, x, y);
     event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
     event.wheel_delta_x = delta_x;
     event.wheel_delta_y = delta_y;
     event.wheel_delta_precision = wheel_delta_precision_from(precise);
-    event.wheel_tick_120ths_x = wheel_tick_120ths_from(ticks.x, delta_x, event.wheel_delta_precision);
-    event.wheel_tick_120ths_y = wheel_tick_120ths_from(ticks.y, delta_y, event.wheel_delta_precision);
+    event.wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, event.wheel_delta_precision);
+    event.wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, event.wheel_delta_precision);
     event.scroll_gesture_phase = scroll_gesture_phase_from(phase);
     Vector<Web::MouseEvent> events;
     events.append(move(event));
@@ -1064,7 +1065,7 @@ void Internals::click_and_hold(double x, double y, WebIDL::UnsignedShort click_c
     page.handle_mousedown(position, position, mouse_button, mouse_button, modifiers, click_count);
 }
 
-void Internals::wheel(GC::Ref<WebIDL::Promise> promise, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks)
+void Internals::wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Optional<double> ticks_x, Optional<double> ticks_y, GC::Ref<WebIDL::Promise> promise)
 {
     auto& page = this->page();
     // The compositor scrolls by the event from the frames it has. Like a user's, the event comes once the page has
@@ -1077,8 +1078,8 @@ void Internals::wheel(GC::Ref<WebIDL::Promise> promise, double x, double y, doub
     auto scroll_gesture_phase = scroll_gesture_phase_from(phase);
     auto position = page.css_to_device_point({ x, y });
     Optional<AsyncScrollOperation> async_scroll_operation;
-    auto wheel_tick_120ths_x = wheel_tick_120ths_from(ticks.x, delta_x, wheel_delta_precision);
-    auto wheel_tick_120ths_y = wheel_tick_120ths_from(ticks.y, delta_y, wheel_delta_precision);
+    auto wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, wheel_delta_precision);
+    auto wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, wheel_delta_precision);
     page.handle_mousewheel(position, position, 0, 0, 0, delta_x, delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, false, &async_scroll_operation);
 
     if (async_scroll_operation.has_value() && async_scroll_operation->navigable) {
@@ -1101,11 +1102,6 @@ void Internals::wheel(GC::Ref<WebIDL::Promise> promise, double x, double y, doub
         WebIDL::resolve_promise(promise);
     });
     WebIDL::wait_for_all(settings_object, scroll_promises, resolve, resolve);
-}
-
-void Internals::wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks, GC::Ref<WebIDL::Promise> promise)
-{
-    wheel(promise, x, y, delta_x, delta_y, precise, phase, ticks);
 }
 
 JsonObject Internals::compositor_scroll_state(GC::Ptr<DOM::Element> scroller)
@@ -4137,6 +4133,13 @@ FlatPtr web_internals_dump_display_list(Internals&, bool owners, bool text, bool
 FlatPtr web_internals_dump_display_list_changes(Internals&, bool raw_node_indices);
 void web_internals_set_highlighted_node(Internals&, GC::Cell* node);
 FlatPtr web_internals_dump_style_records(Internals&, GC::Cell* root, bool custom_property_environments, bool layout, bool groups);
+void web_internals_click_through_ui_process(Internals&, double x, double y, WebIDL::Promise&);
+void web_internals_mouse_event_through_ui_process(Internals&, Bindings::MouseEventThroughUIProcessType, double x, double y, Internals::MouseEventOptions const&, WebIDL::Promise& promise);
+void web_internals_perform_actions(Internals&, FlatPtr actions, WebIDL::Promise&);
+FlatPtr web_internals_web_element_reference(Internals&, GC::Cell& element);
+void web_internals_release_actions(Internals&, WebIDL::Promise&);
+void web_internals_wheel_through_ui_process(Internals&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise);
+void web_internals_wheel(Internals&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5228,6 +5231,41 @@ void web_internals_set_highlighted_node(Internals& internals, GC::Cell* node)
 FlatPtr web_internals_dump_style_records(Internals& internals, GC::Cell* root, bool custom_property_environments, bool layout, bool groups)
 {
     return internals.dump_style_records(as_if<DOM::Node>(root), custom_property_environments, layout, groups).into_raw();
+}
+
+void web_internals_click_through_ui_process(Internals& internals, double x, double y, WebIDL::Promise& promise)
+{
+    internals.click_through_ui_process(x, y, promise);
+}
+
+void web_internals_mouse_event_through_ui_process(Internals& internals, Bindings::MouseEventThroughUIProcessType type, double x, double y, Internals::MouseEventOptions const& options, WebIDL::Promise& promise)
+{
+    internals.mouse_event_through_ui_process(type, x, y, options, promise);
+}
+
+void web_internals_perform_actions(Internals& internals, FlatPtr actions, WebIDL::Promise& promise)
+{
+    internals.perform_actions(Utf16String::from_raw(actions), promise);
+}
+
+FlatPtr web_internals_web_element_reference(Internals& internals, GC::Cell& element)
+{
+    return Utf16String::from_utf8(internals.web_element_reference(as<DOM::Element>(element))).into_raw();
+}
+
+void web_internals_release_actions(Internals& internals, WebIDL::Promise& promise)
+{
+    internals.release_actions(promise);
+}
+
+void web_internals_wheel_through_ui_process(Internals& internals, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise)
+{
+    internals.wheel_through_ui_process(x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), modifiers, promise);
+}
+
+void web_internals_wheel(Internals& internals, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise)
+{
+    internals.wheel(x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), promise);
 }
 
 }
