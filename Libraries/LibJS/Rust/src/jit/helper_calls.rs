@@ -52,6 +52,7 @@ use crate::runtime::number_prototype::{self, NumberPrototype};
 use crate::runtime::object::CopyPropertiesWith;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
+use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
@@ -328,19 +329,26 @@ extern "C" fn object_entries(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
     object_values_or_entries(vm, argument, PropertyKind::KeyAndValue)
 }
 
-/// Object.getOwnPropertyNames(argument) of an object whose own keys are those of its shape, or the empty value. The
-/// builder checks that the builtin belongs to the calling realm, which supplies the array prototype.
-#[jit_abi]
-extern "C" fn object_get_own_property_names(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+/// A new array of the own property keys of the types `types` of an object with the ordinary [[OwnPropertyKeys]], or the
+/// empty value (see `try_own_property_keys_without_running_code()`). The builder checks that the builtin belongs to the
+/// calling realm, which supplies the array prototype.
+fn own_property_keys(vm: &Vm, argument: u64, types: OwnPropertyKeyTypes) -> u64 {
     let argument = Value::from_bits(argument);
-    // NB: The builtin converts primitives to objects, and throws for undefined and null.
+    // NB: The builtins convert primitives to objects or throw for them.
     if !argument.is_object() {
-        return Value::EMPTY.0;
+        return declined(vm);
     }
     let realm = vm.current_realm().expect("JIT code runs in a realm");
-    crate::runtime::object_constructor::try_own_property_names_from_shape(vm, realm, argument.as_object())
-        .unwrap_or(Value::EMPTY)
-        .0
+    running_no_code(
+        vm,
+        try_own_property_keys_without_running_code(vm, realm, argument.as_object(), types),
+    )
+}
+
+/// `Object.getOwnPropertyNames(argument)`, or the empty value (see `own_property_keys()`).
+#[jit_abi]
+extern "C" fn object_get_own_property_names(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    own_property_keys(vm, argument, OwnPropertyKeyTypes::String)
 }
 
 /// Object.getPrototypeOf(value) and Reflect.getPrototypeOf(value), for an object with the ordinary [[GetPrototypeOf]],

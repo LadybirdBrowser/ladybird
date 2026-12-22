@@ -27,6 +27,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyLookupPhase, define_object_class,
 };
+use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
@@ -323,6 +324,14 @@ impl ReflectObject {
         }
 
         // 2. Let keys be ? target.[[OwnPropertyKeys]]().
+        if let Some(keys) = try_own_property_keys_without_running_code(
+            vm,
+            realm,
+            target.as_object(),
+            OwnPropertyKeyTypes::StringAndSymbol,
+        ) {
+            return Ok(keys);
+        }
         let keys = target.as_object().internal_own_property_keys(vm)?;
 
         // 3. Return CreateArrayFromList(keys).
