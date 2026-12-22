@@ -45,7 +45,6 @@
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/FontFace.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
@@ -465,14 +464,6 @@ bool Internals::has_pending_image_loads() const
     }
     // An image that its draws have decoded again at another size is shown at that size once the decode lands.
     return DOM::RustFFI::rust_bitmap_images_have_decodes_at_other_sizes_in_flight();
-}
-
-// Defined in Bindings/Rust/src/css/font_face.rs.
-extern "C" void web_css_font_face_set_font_display_time_for_testing(CSS::FontFace&, u32 milliseconds);
-
-void Internals::set_font_display_time(CSS::FontFace& font_face, u32 milliseconds)
-{
-    web_css_font_face_set_font_display_time_for_testing(font_face, milliseconds);
 }
 
 WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& time_zone)
@@ -1602,13 +1593,13 @@ void Internals::set_content_blocking_enabled(bool enabled)
     page().set_content_blocking_policy(enabled, {});
 }
 
-void Internals::begin_layout_trace(Bindings::LayoutTraceOptions const& options)
+void Internals::begin_layout_trace(bool tree_builds)
 {
     // A script reads the render state, which waits for a frame in flight.
     Layout::ForcedReadScope read { window().associated_document() };
     Layout::RustFFI::render_state_begin_layout_trace(window().associated_document().layout_node_arena().host(), [](Layout::RustFFI::DocumentHost const* host, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, void* sink, void (*append)(void*, u8 const*, size_t)) {
             auto const& node = *static_cast<Layout::Node const*>(Layout::RustFFI::render_state_node_shell_if_live(host, read, slot));
-            DOM::RustFFI::rust_layout_row_describe(&node.document(), host, read, slot, sink, append); }, options.tree_builds);
+            DOM::RustFFI::rust_layout_row_describe(&node.document(), host, read, slot, sink, append); }, tree_builds);
 }
 
 void Internals::update_layout_for_testing()
@@ -2030,23 +2021,15 @@ static Utf16String dump_string_to_utf16(String const& string)
     return Utf16String::from_utf8_without_validation(string.bytes_as_string_view());
 }
 
-Utf16String Internals::dump_display_list(Bindings::DisplayListDumpOptions const& options)
+Utf16String Internals::dump_display_list(Painting::DisplayListDumpOptions const& options)
 {
-    return window().associated_document().dump_display_list({
-        .owners = options.owners,
-        .text = options.text,
-        .fonts = options.fonts,
-        .record_ids = options.record_ids,
-        .chunks = options.chunks,
-        .raw_node_indices = options.raw_node_indices,
-        .jsonl = options.format == Bindings::DisplayListDumpFormat::Jsonl,
-    });
+    return window().associated_document().dump_display_list(options);
 }
 
-Utf16String Internals::dump_display_list_changes(Bindings::DisplayListDumpOptions const& options)
+Utf16String Internals::dump_display_list_changes(bool raw_node_indices)
 {
     auto& document = window().associated_document();
-    auto jsonl = document.dump_display_list({ .raw_node_indices = options.raw_node_indices, .jsonl = true }).to_utf8();
+    auto jsonl = document.dump_display_list({ .raw_node_indices = raw_node_indices, .jsonl = true }).to_utf8();
     Optional<StringView> previous_jsonl;
     if (m_display_list_dump_for_changes.has_value() && m_display_list_dump_for_changes->document_id == document.unique_id())
         previous_jsonl = m_display_list_dump_for_changes->jsonl;
@@ -3271,11 +3254,11 @@ Utf16String Internals::style_engine_matched_rules()
     return builder.to_string();
 }
 
-Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, Bindings::StyleRecordsDumpOptions const& options)
+Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, bool custom_property_environments, bool layout, bool groups)
 {
     auto& document = window().associated_document();
     Layout::ForcedReadScope read { document };
-    if (options.layout)
+    if (layout)
         document.update_layout(DOM::UpdateLayoutReason::Debugging);
     else
         document.update_style();
@@ -3294,11 +3277,11 @@ Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, Bindings::Sty
                 builder.append(" no record"sv);
             else
                 builder.appendff(" record {}", number(record_numbers, record));
-            if (options.custom_property_environments && record != 0) {
+            if (custom_property_environments && record != 0) {
                 auto environment = element->installed_style().custom_property_environment();
                 builder.appendff(" environment {}", environment ? number(environment_numbers, environment) : 0);
             }
-            if (options.layout) {
+            if (layout) {
                 auto const* layout_node = element->layout_node(read);
                 if (!layout_node)
                     builder.append(", no box"sv);
@@ -3307,7 +3290,7 @@ Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, Bindings::Sty
                 else
                     builder.append(", box holds no record"sv);
             }
-            if (options.groups) {
+            if (groups) {
                 if (auto computed_values = element->computed_style()) {
                     auto parent = element->parent_element();
                     auto parent_values = parent ? parent->computed_style() : CSS::ComputedStyleRecordView {};
@@ -4147,6 +4130,13 @@ FlatPtr web_internals_decoded_image_frame_size(Internals&, GC::Cell& image);
 bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException*, Internals&, GC::Cell& target, DOM::Event& event, bool& dispatch_result);
 GC::Cell* web_internals_active_favicon(Internals&);
 void web_internals_image_request_urls(Internals&, GC::Cell& document, void* strings, void (*append)(void*, FlatPtr));
+u64 web_internals_insert_css(Internals&, FlatPtr css, Bindings::InternalsCSSOrigin origin);
+bool web_internals_remove_css(Internals&, FlatPtr css, Bindings::InternalsCSSOrigin origin);
+void web_internals_begin_layout_trace(Internals&, bool tree_builds);
+FlatPtr web_internals_dump_display_list(Internals&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
+FlatPtr web_internals_dump_display_list_changes(Internals&, bool raw_node_indices);
+void web_internals_set_highlighted_node(Internals&, GC::Cell* node);
+FlatPtr web_internals_dump_style_records(Internals&, GC::Cell* root, bool custom_property_environments, bool layout, bool groups);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5194,6 +5184,50 @@ void web_internals_image_request_urls(Internals& internals, GC::Cell& document, 
 {
     for (auto const& string : internals.image_request_urls(as<DOM::Document>(document)))
         append(strings, Utf16String::from_utf8(string).into_raw());
+}
+
+u64 web_internals_insert_css(Internals& internals, FlatPtr css, Bindings::InternalsCSSOrigin origin)
+{
+    return internals.insert_css(Utf16String::from_raw(css), origin);
+}
+
+bool web_internals_remove_css(Internals& internals, FlatPtr css, Bindings::InternalsCSSOrigin origin)
+{
+    return internals.remove_css(Utf16String::from_raw(css), origin);
+}
+
+void web_internals_begin_layout_trace(Internals& internals, bool tree_builds)
+{
+    internals.begin_layout_trace(tree_builds);
+}
+
+FlatPtr web_internals_dump_display_list(Internals& internals, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl)
+{
+    Painting::DisplayListDumpOptions options {
+        .owners = owners,
+        .text = text,
+        .fonts = fonts,
+        .record_ids = record_ids,
+        .chunks = chunks,
+        .raw_node_indices = raw_node_indices,
+        .jsonl = jsonl,
+    };
+    return internals.dump_display_list(options).into_raw();
+}
+
+FlatPtr web_internals_dump_display_list_changes(Internals& internals, bool raw_node_indices)
+{
+    return internals.dump_display_list_changes(raw_node_indices).into_raw();
+}
+
+void web_internals_set_highlighted_node(Internals& internals, GC::Cell* node)
+{
+    internals.set_highlighted_node(as_if<DOM::Node>(node));
+}
+
+FlatPtr web_internals_dump_style_records(Internals& internals, GC::Cell* root, bool custom_property_environments, bool layout, bool groups)
+{
+    return internals.dump_style_records(as_if<DOM::Node>(root), custom_property_environments, layout, groups).into_raw();
 }
 
 }

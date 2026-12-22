@@ -37,6 +37,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::world_realms::principal_realm_of_window;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::css::font_computer::FontComputerRef;
+use crate::css::font_face::FontFace;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::dom::html_collection::AnyHTMLCollection;
@@ -86,6 +87,39 @@ pub(crate) enum InternalsNavigatorCompatibilityMode {
     Chrome,
     Gecko,
     Webkit,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum InternalsCSSOrigin {
+    Author,
+    User,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DisplayListDumpFormat {
+    Text,
+    Jsonl,
+}
+
+pub(crate) struct StyleRecordsDumpOptions {
+    pub(crate) custom_property_environments: bool,
+    pub(crate) layout: bool,
+    pub(crate) groups: bool,
+}
+
+pub(crate) struct DisplayListDumpOptions {
+    pub(crate) owners: bool,
+    pub(crate) text: bool,
+    pub(crate) fonts: bool,
+    pub(crate) record_ids: bool,
+    pub(crate) chunks: bool,
+    pub(crate) raw_node_indices: bool,
+    pub(crate) format: DisplayListDumpFormat,
+}
+
+pub(crate) struct LayoutTraceOptions {
+    pub(crate) tree_builds: bool,
 }
 
 unsafe extern "C" {
@@ -599,6 +633,28 @@ unsafe extern "C" {
         strings: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, usize),
     );
+    fn web_internals_insert_css(internals: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> u64;
+    fn web_internals_remove_css(internals: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> bool;
+    fn web_internals_begin_layout_trace(internals: *mut c_void, tree_builds: bool);
+    fn web_internals_dump_display_list(
+        internals: *mut c_void,
+        owners: bool,
+        text: bool,
+        fonts: bool,
+        record_ids: bool,
+        chunks: bool,
+        raw_node_indices: bool,
+        jsonl: bool,
+    ) -> usize;
+    fn web_internals_dump_display_list_changes(internals: *mut c_void, raw_node_indices: bool) -> usize;
+    fn web_internals_set_highlighted_node(internals: *mut c_void, node: *mut c_void);
+    fn web_internals_dump_style_records(
+        internals: *mut c_void,
+        root: *mut c_void,
+        custom_property_environments: bool,
+        layout: bool,
+        groups: bool,
+    ) -> usize;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -4619,4 +4675,109 @@ pub(crate) fn image_request_urls(
         );
     }
     Ok(urls.into_iter().map(UsvString::from_ascii_string).collect())
+}
+
+pub(crate) fn set_font_display_time(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    font_face: Ref<FontFace>,
+    milliseconds: u32,
+) -> WebIdlResult<()> {
+    font_face.set_font_display_time_for_testing(cx.vm(), milliseconds);
+    Ok(())
+}
+
+pub(crate) fn insert_css(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    css: Utf16String,
+    origin: InternalsCSSOrigin,
+) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live, and the CSS is lent for the call.
+    Ok(unsafe { web_internals_insert_css(this.cell().as_ptr(), css.raw_identity(), origin) })
+}
+
+pub(crate) fn remove_css(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    css: Utf16String,
+    origin: InternalsCSSOrigin,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live, and the CSS is lent for the call.
+    Ok(unsafe { web_internals_remove_css(this.cell().as_ptr(), css.raw_identity(), origin) })
+}
+
+pub(crate) fn begin_layout_trace(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    options: LayoutTraceOptions,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_begin_layout_trace(this.cell().as_ptr(), options.tree_builds) };
+    Ok(())
+}
+
+pub(crate) fn dump_display_list(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    options: DisplayListDumpOptions,
+) -> WebIdlResult<Utf16String> {
+    let jsonl = options.format == DisplayListDumpFormat::Jsonl;
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_display_list(
+            this.cell().as_ptr(),
+            options.owners,
+            options.text,
+            options.fonts,
+            options.record_ids,
+            options.chunks,
+            options.raw_node_indices,
+            jsonl,
+        ))
+    })
+}
+
+pub(crate) fn dump_display_list_changes(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    options: DisplayListDumpOptions,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_display_list_changes(
+            this.cell().as_ptr(),
+            options.raw_node_indices,
+        ))
+    })
+}
+
+pub(crate) fn set_highlighted_node(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    node: Option<CppInterface>,
+) -> WebIdlResult<()> {
+    let node = node.map_or(core::ptr::null_mut(), |node| node.cell().as_ptr());
+    // SAFETY: The Internals object is live, and so is the node, if any.
+    unsafe { web_internals_set_highlighted_node(this.cell().as_ptr(), node) };
+    Ok(())
+}
+
+pub(crate) fn dump_style_records(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    root: Option<CppInterface>,
+    options: StyleRecordsDumpOptions,
+) -> WebIdlResult<Utf16String> {
+    let root = root.map_or(core::ptr::null_mut(), |root| root.cell().as_ptr());
+    // SAFETY: The Internals object is live, and so is the root, if any, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_style_records(
+            this.cell().as_ptr(),
+            root,
+            options.custom_property_environments,
+            options.layout,
+            options.groups,
+        ))
+    })
 }

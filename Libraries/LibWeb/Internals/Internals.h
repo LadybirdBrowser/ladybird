@@ -65,7 +65,6 @@ public:
     WebIDL::ExceptionOr<void> load_reference_test_metadata();
 
     bool has_pending_image_loads() const;
-    void set_font_display_time(CSS::FontFace&, u32 milliseconds);
     WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zone);
 
     void gc();
@@ -191,7 +190,7 @@ public:
     WebIDL::ExceptionOr<void> set_content_blockers(Utf16String const& patterns);
     WebIDL::ExceptionOr<void> set_site_compatibility_data(Utf16String const& source);
     void set_content_blocking_enabled(bool enabled);
-    void begin_layout_trace(Bindings::LayoutTraceOptions const&);
+    void begin_layout_trace(bool tree_builds);
     void update_layout_for_testing();
     void update_visual_contexts_for_testing();
     u64 describe_owners_of_visual_context_nodes();
@@ -229,8 +228,8 @@ public:
     bool needs_repaint();
     bool needs_display_list_record();
 
-    Utf16String dump_display_list(Bindings::DisplayListDumpOptions const&);
-    Utf16String dump_display_list_changes(Bindings::DisplayListDumpOptions const&);
+    Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
+    Utf16String dump_display_list_changes(bool raw_node_indices);
     Utf16String dump_accessibility_tree();
     String accessibility_character_offsets(GC::Ref<DOM::Node>);
     String dump_accessibility_node_data(GC::Ref<DOM::Node>);
@@ -307,7 +306,7 @@ public:
     void begin_rendering_trace();
     String take_rendering_trace();
     Utf16String style_engine_matched_rules();
-    Utf16String dump_style_records(GC::Ptr<DOM::Node> root, Bindings::StyleRecordsDumpOptions const&);
+    Utf16String dump_style_records(GC::Ptr<DOM::Node> root, bool custom_property_environments, bool layout, bool groups);
     void update_style();
     void set_user_style(Utf16String const& source);
     void set_preferred_color_scheme(Utf16String const& color_scheme);
