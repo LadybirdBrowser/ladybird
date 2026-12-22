@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/corner-shape-outline-collapsed-notch-ref.html">
+<style>
+    div {
+        width: 200px;
+        height: 200px;
+        border-radius: 60px;
+        corner-shape: notch;
+        outline: 10px dashed red;
+        outline-offset: -60px;
+    }
+    div + div { outline-style: dotted; }
+</style>
+<div></div>
+<div></div>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div {
+        margin: 20px;
+        width: 100px;
+        height: 60px;
+        border-radius: 20px;
+        corner-shape: bevel;
+        outline: 6px solid green;
+    }
+</style>
+<div></div>
+<script>
+    test(() => {
+        const box = document.querySelector("div");
+        for (const style of ["dotted", "dashed", "double"]) {
+            box.style.outlineStyle = style;
+            const commands = internals.dumpDisplayList().split("\n").filter(line => line.includes("phase=outline"));
+            println(style + ": " + commands.map(line => line.match(/StrokePath|FillPath/)?.[0]).join(", "));
+        }
+    });
+</script>

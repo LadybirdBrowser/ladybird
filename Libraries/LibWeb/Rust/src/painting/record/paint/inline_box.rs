@@ -260,6 +260,7 @@ fn paint_pieces<O: Observer>(
             let border_radii = recorder.piece_border_radii(paintable, piece);
             outline::paint_outline(
                 recorder,
+                paintable,
                 outline,
                 outline_offset,
                 CssPixelRect::from(piece.border_box_rect).translated_by(root_position_of(piece)),

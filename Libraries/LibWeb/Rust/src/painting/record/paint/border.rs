@@ -249,7 +249,7 @@ fn is_long_enough_for_pattern(length: f32, width: f32, dotted: bool) -> bool {
 
 // The pattern is stretched to fit the path a whole number of times, and offset so that it leaves the ends of an open
 // path, and the seam of a closed one, in a gap.
-fn stroke_patterned_path(
+pub(super) fn stroke_patterned_path(
     painter: &mut DisplayListRecorder,
     path: &Path,
     style: LineStyle,
@@ -1022,7 +1022,7 @@ pub(crate) fn paint_border(
 // AD-HOC: We clamp the individual lines to 1px thick if they're less so that they don't disappear entirely.
 //         This matches other browsers and is allowable per the spec, where the thickness is implementation-defined.
 // FIXME: Converting to floats and back is awkward, can we somehow do all this processing using CSSPixels?
-fn split_line_width(width: i32, proportional_line_thickness: f32) -> i32 {
+pub(super) fn split_line_width(width: i32, proportional_line_thickness: f32) -> i32 {
     (width as f32 * proportional_line_thickness).max(1.0) as i32
 }
 
@@ -1605,22 +1605,36 @@ fn paint_shaped_borders(
         return;
     }
     let border_rect = border_rect.to_float();
-    let widths = Insets {
+    let widths = border_insets(borders_data);
+    let mut ring = Path::new();
+    append_border_contour_path(&mut ring, border_rect, corner_radii, shapes, Insets::default());
+    append_border_contour_path(&mut ring, border_rect, corner_radii, shapes, widths);
+    fill_shaped_ring(painter, border_rect, borders_data, &ring, WindingRule::EvenOdd);
+}
+
+fn border_insets(borders_data: &BordersDataDevicePixels) -> Insets {
+    Insets {
         top: f64::from(borders_data.top.width.max(0)),
         right: f64::from(borders_data.right.width.max(0)),
         bottom: f64::from(borders_data.bottom.width.max(0)),
         left: f64::from(borders_data.left.width.max(0)),
-    };
-    let mut ring = Path::new();
-    append_border_contour_path(&mut ring, border_rect, corner_radii, shapes, Insets::default());
-    append_border_contour_path(&mut ring, border_rect, corner_radii, shapes, widths);
+    }
+}
+
+pub(super) fn fill_shaped_ring(
+    painter: &mut DisplayListRecorder,
+    border_rect: libgfx_rust::FloatRect,
+    borders_data: &BordersDataDevicePixels,
+    ring: &Path,
+    winding_rule: WindingRule,
+) {
     let fill_ring = |painter: &mut DisplayListRecorder, color: Color| {
         painter.fill_path(FillPathParams {
             force_dark_role: borders_data.force_dark_role,
-            path: &ring,
+            path: ring,
             opacity: 1.0,
             paint_style_or_color: PaintStyleOrColor::Color(color),
-            winding_rule: WindingRule::EvenOdd,
+            winding_rule,
             should_anti_alias: ShouldAntiAlias::Yes,
         });
     };
@@ -1655,6 +1669,7 @@ fn paint_shaped_borders(
         let scale = distance_to(center_x - corner.0, x).min(distance_to(center_y - corner.1, y));
         (corner.0 + x * scale, corner.1 + y * scale)
     };
+    let widths = border_insets(borders_data);
     let top_left = miter((left, top), widths.left, widths.top);
     let top_right = miter((right, top), widths.right, widths.top);
     let bottom_right = miter((right, bottom), widths.right, widths.bottom);

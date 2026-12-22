@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/corner-shape-outline-excluded-contour-ref.html">
+<meta name="fuzzy" content="maxDifference=0-4;totalPixels=0-20">
+<style>
+    body {
+        margin: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 200px);
+    }
+    div {
+        height: 200px;
+        border-top-right-radius: 100px;
+        corner-top-right-shape: bevel;
+        outline: 10px solid black;
+        outline-offset: -100px;
+    }
+</style>
+<div style="outline-offset: -95px"></div>
+<div></div>
+<div style="outline-style: dashed"></div>
+<div style="outline-style: dotted"></div>
+<div style="corner-top-right-shape: notch"></div>
+<div style="border-radius: 0 0 0 100px; corner-shape: scoop"></div>
