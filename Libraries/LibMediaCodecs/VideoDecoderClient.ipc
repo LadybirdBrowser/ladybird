@@ -5,9 +5,6 @@
 
 endpoint VideoDecoderClient
 {
-    // A decoder that restricts H.265 streams to their base layer is given frames whose video parameter sets declare that
-    // layer alone.
-    decoder_created(u64 decoder_id, u32 hosted_decoder_index, String name, bool restricts_to_base_layer) =|
     // Sent before the frames decoded under the new name, such as when a new format moves decoding to software.
     decoder_renamed(u64 decoder_id, String name) =|
     frame_decoded(u64 decoder_id, u32 generation, u64 frame_id, Media::VideoFrameMetadata metadata, Media::VideoFramePixels pixels) =|
@@ -15,7 +12,6 @@ endpoint VideoDecoderClient
     // A decode that a coded frame starts is reported in progress before the frame is reported consumed.
     any_decode_in_progress_changed(u64 decoder_id, bool any_decode_is_in_progress) =|
     decoder_failed(u64 decoder_id, u32 generation, Media::DecoderError error) =|
-    decoder_drained(u64 decoder_id, u32 generation) =|
     // Every slot the decoder can output into is held by the client, so it waits for one to be released. Anything the
     // decoder reports after this means it is no longer waiting.
     decoder_waiting_for_storage(u64 decoder_id, u32 generation) =|

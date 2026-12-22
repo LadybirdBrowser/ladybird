@@ -2,7 +2,16 @@
 #include <AK/Time.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
+
+struct Media::HostedDecoderInfo {
+    u32 hosted_decoder_index;
+    String name;
+    bool restricts_to_base_layer;
+}
+
+variant Media::DecoderCreationResult { Created Media::HostedDecoderInfo, Failed Media::DecoderError }
 
 endpoint VideoDecoderServer
 {
@@ -10,14 +19,14 @@ endpoint VideoDecoderServer
 
     // A decoder answers every frame submitted to it with coded_frame_consumed, and tags everything else it reports with
     // the generation it was in, which each flush advances.
-    // The server creates the first of its decoders that can decode the codec, starting at the given index, and answers
-    // with decoder_created, or with decoder_failed if none of them can.
-    create_decoder(u64 decoder_id, u32 generation, Media::ParsedCodec codec, u32 first_hosted_decoder_index, Media::DecoderSearch decoder_search, ByteBuffer codec_initialization_data) =|
+    // The server creates the first suitable decoder from the given index. A decoder that restricts H.265 streams
+    // to their base layer is given frames whose video parameter sets declare that layer alone.
+    create_decoder(u64 decoder_id, u32 generation, Media::ParsedCodec codec, u32 first_hosted_decoder_index, Media::DecoderSearch decoder_search, ByteBuffer codec_initialization_data) => async (Media::DecoderCreationResult result)
     destroy_decoder(u64 decoder_id) =|
     // The coded data of the frames submitted after this lives in this ring, until it is replaced again.
     replace_coded_data_ring(u64 decoder_id, Core::AnonymousBuffer ring) =|
     submit_coded_frame(u64 decoder_id, u32 generation, u64 ring_offset, u64 size, AK::Duration presentation_timestamp, AK::Duration decode_timestamp, AK::Duration duration, Media::FrameFlags flags, Optional<float> maximum_scene_luminance, Media::VideoBitstreamMetadata bitstream_metadata, Optional<ByteBuffer> new_codec_configuration, Media::DecodeIntent intent, Optional<AK::Duration> output_target) =|
-    signal_end_of_stream(u64 decoder_id, u32 generation) =|
+    signal_end_of_stream(u64 decoder_id) => async ()
     flush(u64 decoder_id, u32 generation) =|
 
     release_frame(u64 frame_id) =|

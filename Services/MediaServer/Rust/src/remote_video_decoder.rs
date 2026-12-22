@@ -5,7 +5,7 @@
  */
 
 use crate::ipc_types::video_decoder_client;
-use crate::ipc_types::video_decoder_server;
+use crate::ipc_types::{Media_DecoderCreationResult, Media_HostedDecoderInfo, video_decoder_server};
 use ak::error::{Error, ErrorOr};
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
@@ -113,12 +113,8 @@ struct State {
     // When the server last showed that it is not stuck, by answering or by being given something new to answer.
     last_progress_time: MonotonicTime,
     server_decoder_has_any_decode_in_progress: bool,
-    // The server's decoder to start from.
-    first_hosted_decoder_index: u32,
-    decoder_search: DecoderSearch,
     // Which of the server's decoders it created, once it has, and that decoder's latest name.
-    created_hosted_decoder_index: Option<u32>,
-    created_decoder_restricts_to_base_layer: bool,
+    created_decoder: Option<Media_HostedDecoderInfo>,
     decoder_name: String,
     failure: Option<DecoderError>,
     drained: bool,
@@ -204,10 +200,7 @@ impl SharedState {
                 submissions_in_flight: VecDeque::new(),
                 last_progress_time: MonotonicTime::now_coarse(),
                 server_decoder_has_any_decode_in_progress: false,
-                first_hosted_decoder_index: 0,
-                decoder_search: DecoderSearch::FromIndexOnward,
-                created_hosted_decoder_index: None,
-                created_decoder_restricts_to_base_layer: false,
+                created_decoder: None,
                 decoder_name: String::new(),
                 failure: None,
                 drained: false,
@@ -229,7 +222,7 @@ impl SharedState {
         state.server_is_waiting_for_storage = false;
         state.submissions_in_flight.clear();
         state.server_decoder_has_any_decode_in_progress = false;
-        state.created_hosted_decoder_index = None;
+        state.created_decoder = None;
         state.failure = None;
         self.server_decoder_state_changed.notify_all();
         state.drained = false;
@@ -712,38 +705,6 @@ impl video_decoder_client::Handler for Arc<VideoDecoderClientConnection> {
         Ok(())
     }
 
-    fn decoder_created(&mut self, message: video_decoder_client::messages::DecoderCreated) -> Result<(), Misbehavior> {
-        let video_decoder_client::messages::DecoderCreated {
-            decoder_id,
-            hosted_decoder_index,
-            name,
-            restricts_to_base_layer,
-        } = message;
-        let mut index_is_valid = true;
-        self.with_decoder(decoder_id, |state| {
-            let mut index_was_asked_for = hosted_decoder_index >= state.first_hosted_decoder_index;
-            if state.decoder_search == DecoderSearch::OnlyAtIndex {
-                index_was_asked_for = hosted_decoder_index == state.first_hosted_decoder_index;
-            }
-            if !index_was_asked_for || hosted_decoder_index >= MAXIMUM_DECODER_COUNT_IN_SET {
-                index_is_valid = false;
-                return CallerWakeup::default();
-            }
-            state.note_progress_while_locked();
-            state.created_hosted_decoder_index = Some(hosted_decoder_index);
-            state.created_decoder_restricts_to_base_layer = restricts_to_base_layer;
-            state.decoder_name = String::from_utf8_lossy(name.as_bytes()).into_owned();
-            CallerWakeup::default()
-        });
-        if !index_is_valid {
-            return Err(self.disconnect_misbehaving_server(
-                "decoder creation",
-                &Error::from_string_literal("Created a decoder outside the range it was asked for"),
-            ));
-        }
-        Ok(())
-    }
-
     fn decoder_renamed(&mut self, message: video_decoder_client::messages::DecoderRenamed) -> Result<(), Misbehavior> {
         self.with_decoder(message.decoder_id, |state| {
             state.decoder_name = String::from_utf8_lossy(message.name.as_bytes()).into_owned();
@@ -773,22 +734,6 @@ impl video_decoder_client::Handler for Arc<VideoDecoderClientConnection> {
             if state.failure.is_none() {
                 state.failure = Some(error);
             }
-            CallerWakeup {
-                has_something_to_take: true,
-                storage_was_freed,
-            }
-        });
-        Ok(())
-    }
-
-    fn decoder_drained(&mut self, message: video_decoder_client::messages::DecoderDrained) -> Result<(), Misbehavior> {
-        self.with_decoder(message.decoder_id, |state| {
-            if message.generation != state.generation {
-                return CallerWakeup::default();
-            }
-            let storage_was_freed = state.clear_server_wait_for_storage_while_locked();
-            state.note_progress_while_locked();
-            state.drained = true;
             CallerWakeup {
                 has_something_to_take: true,
                 storage_was_freed,
@@ -975,28 +920,72 @@ impl RemoteVideoDecoder {
             state.connection_was_lost = false;
             state.connection = connection.clone();
             state.decoder_id = decoder_id;
-            state.first_hosted_decoder_index = self.hosted_decoder_index;
-            state.decoder_search = self.decoder_search;
             state.note_progress_while_locked();
             generation = state.generation;
         }
         self.ring = None;
         self.server_loss_was_reported = false;
 
+        let first_hosted_decoder_index = self.hosted_decoder_index;
+        let decoder_search = self.decoder_search;
         let connection_is_open = connection.with_target(|connection| {
             connection.register_decoder(decoder_id, self.state.clone());
-            let _ = connection
+            connection
                 .connection
-                .post(video_decoder_server::messages::CreateDecoder {
-                    decoder_id,
-                    generation,
-                    codec: self.codec,
-                    first_hosted_decoder_index: self.hosted_decoder_index,
-                    decoder_search: self.decoder_search,
-                    codec_initialization_data: self.codec_configuration.clone(),
-                });
+                .call(
+                    video_decoder_server::messages::CreateDecoder {
+                        decoder_id,
+                        generation,
+                        codec: self.codec,
+                        first_hosted_decoder_index,
+                        decoder_search,
+                        codec_initialization_data: self.codec_configuration.clone(),
+                    },
+                    move |response| {
+                        let Some(connection) = VideoDecoderClientConnection::current_on_connection_thread() else {
+                            return;
+                        };
+                        let result = match response {
+                            Ok(response) => response.result,
+                            Err(libipc_rust::CallError::Disconnected) => return,
+                            Err(libipc_rust::CallError::Abandoned) => {
+                                Media_DecoderCreationResult::Failed(DecoderError::with_description(
+                                    DecoderErrorCategory::Memory,
+                                    "Could not start a video decoder",
+                                ))
+                            }
+                        };
+                        let mut valid = true;
+                        connection.with_decoder(decoder_id, |state| {
+                            state.note_progress_while_locked();
+                            match result {
+                                Media_DecoderCreationResult::Created(info)
+                                    if info.hosted_decoder_index < MAXIMUM_DECODER_COUNT_IN_SET
+                                        && info.hosted_decoder_index >= first_hosted_decoder_index
+                                        && (decoder_search != DecoderSearch::OnlyAtIndex
+                                            || info.hosted_decoder_index == first_hosted_decoder_index) =>
+                                {
+                                    state.decoder_name = String::from_utf8_lossy(info.name.as_bytes()).into_owned();
+                                    state.created_decoder = Some(info);
+                                }
+                                Media_DecoderCreationResult::Failed(error)
+                                    if !is_stream_control_flow(error.category()) =>
+                                {
+                                    state.failure = Some(error);
+                                }
+                                _ => valid = false,
+                            }
+                            CallerWakeup::default()
+                        });
+                        if !valid {
+                            ak::dbgln!("Invalid decoder creation reply, disconnecting.");
+                            connection.shutdown();
+                        }
+                    },
+                )
+                .is_ok()
         });
-        if connection_is_open.is_none() {
+        if connection_is_open != Some(true) {
             let _outputs_of_the_unopened_connection;
             let mut state = self.state.mutex.lock().unwrap();
             _outputs_of_the_unopened_connection = self.state.forget_server_while_locked(&mut state);
@@ -1017,10 +1006,10 @@ impl RemoteVideoDecoder {
             if state.connection_was_lost {
                 break Ok(None);
             }
-            if let Some(created_hosted_decoder_index) = state.created_hosted_decoder_index {
-                self.hosted_decoder_index = created_hosted_decoder_index;
+            if let Some(info) = state.created_decoder.take() {
+                self.hosted_decoder_index = info.hosted_decoder_index;
                 self.name = state.decoder_name.clone();
-                break Ok(Some(state.created_decoder_restricts_to_base_layer));
+                break Ok(Some(info.restricts_to_base_layer));
             }
             if let Some(failure) = state.failure.take() {
                 break Err(failure);
@@ -1239,13 +1228,39 @@ impl VideoDecoder for RemoteVideoDecoder {
         let mut state = self.state.mutex.lock().unwrap();
         state.drained = false;
         state.note_progress_while_locked();
+        let decoder_id = state.decoder_id;
+        let generation = state.generation;
         state.connection.with_target(|connection| {
-            let _ = connection
+            if connection
                 .connection
-                .post(video_decoder_server::messages::SignalEndOfStream {
-                    decoder_id: state.decoder_id,
-                    generation: state.generation,
-                });
+                .call(
+                    video_decoder_server::messages::SignalEndOfStream { decoder_id },
+                    move |response| {
+                        // A flush or a decoder failure interrupts the drain. Connection loss wakes all decoders.
+                        if response.is_err() {
+                            return;
+                        }
+                        let Some(connection) = VideoDecoderClientConnection::current_on_connection_thread() else {
+                            return;
+                        };
+                        connection.with_decoder(decoder_id, |state| {
+                            if generation != state.generation {
+                                return CallerWakeup::default();
+                            }
+                            let storage_was_freed = state.clear_server_wait_for_storage_while_locked();
+                            state.note_progress_while_locked();
+                            state.drained = true;
+                            CallerWakeup {
+                                has_something_to_take: true,
+                                storage_was_freed,
+                            }
+                        });
+                    },
+                )
+                .is_err()
+            {
+                VideoDecoderClientConnection::disconnect_from_unresponsive_server(state.connection.clone());
+            }
         });
     }
 
