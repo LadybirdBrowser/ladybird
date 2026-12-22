@@ -39,6 +39,7 @@ pub(crate) mod animations;
 pub mod crypto;
 pub(crate) mod css;
 pub mod dom;
+pub mod domurl;
 pub mod editing;
 pub mod html;
 pub(crate) mod layout;

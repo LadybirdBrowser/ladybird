@@ -47,7 +47,7 @@ use crate::bindings::dom_node::{
     DomNode, check_validity, dom_exception, hook_exception, kept_collection, kept_object,
     validate_and_extract_exception, validity_exception,
 };
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, on_url, relevant_settings_object};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
@@ -139,22 +139,8 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_url(document: *mut c_void) -> liburl_rust::RustUrl;
-    fn web_bindings_document_base_url(
-        document: *mut c_void,
-        url: *mut c_void,
-        on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
-    );
-    fn web_bindings_document_fallback_base_url(
-        document: *mut c_void,
-        url: *mut c_void,
-        on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
-    );
-    fn web_bindings_document_encoding_parse_url(
-        document: *mut c_void,
-        url: usize,
-        parsed_url: *mut c_void,
-        on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
-    );
+    fn web_dom_document_base_url(document: &NodeCell) -> liburl_rust::RustUrl;
+    fn web_dom_document_fallback_base_url(document: &NodeCell) -> liburl_rust::RustUrl;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_decoded_svg(document: *mut c_void) -> bool;
     fn web_bindings_document_load_timing_info(document: *mut c_void, load_timing_info: *mut DocumentLoadTimingInfo);
@@ -369,33 +355,20 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
     pub(crate) fn base_url(&self) -> Url {
-        let mut url = None;
-        // SAFETY: The Document is live, and the URL outlives the call.
-        unsafe { web_bindings_document_base_url(self.0.as_ptr(), (&raw mut url).cast(), on_url) };
-        url.expect("LibWeb lends the base URL")
+        // SAFETY: The live document owns the URL, which we copy immediately.
+        unsafe { web_dom_document_base_url(self.cell()).to_url() }
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
     pub(crate) fn fallback_base_url(&self) -> Url {
-        let mut url = None;
-        // SAFETY: The Document is live, and the URL outlives the call.
-        unsafe { web_bindings_document_fallback_base_url(self.0.as_ptr(), (&raw mut url).cast(), on_url) };
-        url.expect("LibWeb lends the fallback base URL")
+        // SAFETY: The live document owns the URL, which we copy immediately.
+        unsafe { web_dom_document_fallback_base_url(self.cell()).to_url() }
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
     pub(crate) fn encoding_parse_url(&self, url: &Utf16String) -> Option<Url> {
-        let mut parsed_url = None;
-        // SAFETY: The Document is live, the URL is lent for the call, and the parsed URL outlives it.
-        unsafe {
-            web_bindings_document_encoding_parse_url(
-                self.0.as_ptr(),
-                url.raw_identity(),
-                (&raw mut parsed_url).cast(),
-                on_url,
-            );
-        }
-        parsed_url
+        // SAFETY: The document is accessed on the main thread.
+        dom_bindings::encoding_parse_url(unsafe { OnMainThreadByContract::new() }, self.cell(), url.as_units())
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object

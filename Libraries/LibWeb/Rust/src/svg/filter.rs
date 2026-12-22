@@ -22,7 +22,6 @@ use crate::css::style_compute::{absolute_length_to_px, length_unit_is_absolute};
 use crate::css::style_value::StyleValueData;
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
-use crate::dom::hooks::encoding_parse_url;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
@@ -646,12 +645,12 @@ pub(crate) fn resolve_filter_reference(
 }
 
 /// The code units of the fragment of `url`, percent-decoded, if `url` is a URL of the document of `node`.
-fn fragment_of_local_url(main_thread: &mut MainThread<'_>, node: NodeRef, url: &ak::Utf16String) -> Option<Vec<u16>> {
+fn fragment_of_local_url(node: NodeRef, url: &ak::Utf16String) -> Option<Vec<u16>> {
     let units = code_units(url.as_units());
     if let Some(fragment) = units.strip_prefix(&[u16::from(b'#')]) {
         return Some(decode_fragment_identifier(fragment));
     }
-    let url = encoding_parse_url(main_thread, node, url)?;
+    let url = node.document_object().encoding_parse_url(url.as_units())?;
     let document_url = document_url(node.document().cell());
     if url.serialize(ExcludeFragment::Yes) != document_url.serialize(ExcludeFragment::Yes) {
         return None;
@@ -672,7 +671,7 @@ pub(crate) fn resolve_canvas_filter_reference(
     primitives_used: &mut usize,
     origin_clean: &mut bool,
 ) -> Option<PublishedSvgFilter> {
-    let id = fragment_of_local_url(main_thread, canvas, url).filter(|id| !id.is_empty())?;
+    let id = fragment_of_local_url(canvas, url).filter(|id| !id.is_empty())?;
     let filter = get_an_element_by_id(canvas.document(), ak::Utf16StringUnits::Utf16(&id))
         .filter(|element| element.class_id() == NodeClassId::SVGFilterElement)?;
 

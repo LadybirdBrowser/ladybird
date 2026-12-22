@@ -292,6 +292,7 @@ ffi_entry!(crate::html::script::MainThreadFfiEntry);
 ffi_entry!(crate::html::style_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::fragment_fast_path::MainThreadFfiEntry);
 ffi_entry!(crate::html::parser::MainThreadFfiEntry);
+ffi_entry!(crate::dom::document::MainThreadFfiEntry);
 ffi_entry!(crate::dom::document_load_event_delayer::MainThreadFfiEntry);
 #[cfg(not(test))]
 ffi_entry!(crate::dom::document_loading::MainThreadFfiEntry);

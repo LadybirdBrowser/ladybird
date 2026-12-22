@@ -909,12 +909,28 @@ pub fn whole_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     text_whole_text(&main_thread, node)
 }
 
+pub fn encoding_parse_url(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    url: ak::Utf16StringUnits<'_>,
+) -> Option<liburl_rust::Url> {
+    node(cx, this).document_object().encoding_parse_url(url)
+}
+
+pub fn encoding_parse_and_serialize_url(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    url: ak::Utf16StringUnits<'_>,
+) -> Option<ak::Utf16String> {
+    node(cx, this).document_object().encoding_parse_and_serialize_url(url)
+}
+
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-base-href
 pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
 
     // 1. Let document be this's node document.
-    let document = element.document();
+    let document = element.document_object();
 
     // 2. Let url be the value of this's href content attribute, if present, or the empty string otherwise.
     const HREF: ReflectedAttribute = ReflectedAttribute::new("href");
@@ -923,9 +939,17 @@ pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Str
 
     // 3. Let urlRecord be the result of parsing url with document's fallback base URL, and document's character
     //    encoding. (Thus, the base element isn't affected by other base elements or itself.)
+    let base_url = document.fallback_base_url();
+    let encoding = document.encoding_or_default();
+    let url_record = crate::domurl::parse(url.as_units(), Some(base_url.as_url_ref()), Some(encoding));
+
     // 4. If urlRecord is failure, return url.
+    let Some(url_record) = url_record else {
+        return url;
+    };
+
     // 5. Return the serialization of urlRecord.
-    hooks::parse_and_serialize_url_with_fallback_base_url(&mut main_thread, document, &url).unwrap_or(url)
+    ak::Utf16String::from_ascii(url_record.serialize(liburl_rust::url::ExcludeFragment::No).as_bytes())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form

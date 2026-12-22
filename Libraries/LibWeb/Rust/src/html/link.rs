@@ -826,14 +826,12 @@ fn should_block_rendering_on_expect_link(main_thread: &mut MainThread<'_>, link:
     let document = link.document();
 
     // NB: A link element without an href attribute creates no link, see below.
-    let Some(href) = attribute_in_no_namespace(as_element(main_thread, link), ak::fly_string_raw!("href"))
-        .map(StringField::to_utf16_string)
-    else {
+    let Some(href) = attribute_in_no_namespace(as_element(main_thread, link), ak::fly_string_raw!("href")) else {
         return false;
     };
 
     // 2. Let url be the result of encoding-parsing a URL given el's href attribute's value, relative to doc.
-    let url = hooks::encoding_parse_url(main_thread, link, &href);
+    let url = document.document_object().encoding_parse_url(href.units());
 
     // 3. If this fails, or if url does not equal doc's URL with exclude fragments set to true, then unblock rendering
     //    on el and return.
@@ -1007,12 +1005,10 @@ pub(crate) fn may_be_indicated(main_thread: &MainThread<'_>, node: NodeRef) -> b
 /// Whether `element` may be what the fragment of the href of `link` indicates, by its ID or, for an a element, by its
 /// name. Where that is unclear, it may be.
 fn may_be_target_of(main_thread: &mut MainThread<'_>, link: NodeRef, element: NodeRef) -> bool {
-    let Some(href) = attribute_in_no_namespace(as_element(main_thread, link), ak::fly_string_raw!("href"))
-        .map(StringField::to_utf16_string)
-    else {
+    let Some(href) = attribute_in_no_namespace(as_element(main_thread, link), ak::fly_string_raw!("href")) else {
         return true;
     };
-    let Some(url) = hooks::encoding_parse_url(main_thread, link, &href) else {
+    let Some(url) = link.document_object().encoding_parse_url(href.units()) else {
         return true;
     };
     let Some(fragment) = url.fragment() else {

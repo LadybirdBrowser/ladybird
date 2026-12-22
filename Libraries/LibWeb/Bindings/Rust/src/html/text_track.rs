@@ -19,6 +19,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -26,7 +28,7 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::deferred_invoke;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::html::text_track_cue::AnyTextTrackCue;
 use crate::html::text_track_cue_list::TextTrackCueList;
 use crate::html::text_track_list::{TextTrackList, TimeMarchesOnReason};
@@ -589,15 +591,10 @@ impl TextTrack {
                 // 3. If value is not the empty string, then set trackURL to the result of encoding-parsing-and-
                 //    serializing a URL given value, relative to the element's node document.
                 if !value.is_empty() {
-                    // SAFETY: The track element is live, and the value is a live string while the call borrows it.
-                    let url = unsafe {
-                        crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(
-                            self.track_element_ptr(),
-                            value.raw_identity(),
-                        )
-                    };
-                    // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
-                    track_url = (url != 0).then(|| unsafe { Utf16String::from_raw_owned(url) });
+                    // SAFETY: The track element is live.
+                    let element = unsafe { &*self.track_element_ptr().cast::<NodeCell>() };
+                    track_url =
+                        dom_bindings::encoding_parse_and_serialize_url(on_main_thread(vm), element, value.as_units());
                 }
 
                 // 4. Set the element's track URL to trackURL if it is not failure; otherwise to the empty string.

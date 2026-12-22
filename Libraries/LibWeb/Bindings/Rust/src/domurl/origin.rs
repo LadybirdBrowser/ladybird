@@ -14,7 +14,6 @@ use liburl_rust::origin::{OpaqueOriginKind, Origin as OriginValue};
 use liburl_rust::{BasicParseOptions, FfiOrigin, basic_parse};
 
 use super::url::URL;
-use super::url_input;
 use crate::bindings::conversions::{to_dom_string, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_event_target::web_bindings_window_of_window_proxy;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
@@ -57,7 +56,7 @@ impl Origin {
         if value.is_string() {
             // 1. Let parsedURL be the result of basic URL parsing value.
             let string = to_dom_string(cx.vm(), value)?;
-            let parsed_url = basic_parse(url_input(string.as_units()), BasicParseOptions::new());
+            let parsed_url = basic_parse(string.as_units(), BasicParseOptions::new());
 
             // 2. If parsedURL is not failure, then return a new Origin object whose origin is set to parsedURL's
             //    origin.

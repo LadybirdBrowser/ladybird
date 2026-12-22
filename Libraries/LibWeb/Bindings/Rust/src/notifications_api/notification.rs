@@ -33,7 +33,6 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
-use crate::domurl::url_input;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::notifications_api::notification_permission::get_the_notifications_permission_state;
 use crate::permissions::permissions::PermissionName;
@@ -244,7 +243,7 @@ impl GetTheParent for Notification {
 const ICON_FETCH_TIMEOUT_MS: u64 = 5_000;
 
 fn parse_url(url: &UsvString, base_url: &Url) -> Option<Url> {
-    basic_parse(url_input(url.units()), BasicParseOptions::new().base_url(base_url))
+    basic_parse(url.units(), BasicParseOptions::new().base_url(base_url))
 }
 
 fn serialize_url_for_bindings(url: Option<&Url>) -> UsvString {

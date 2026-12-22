@@ -27,6 +27,7 @@ use libjs_rust::api::{
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
+use libweb_rust::domurl;
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -38,7 +39,6 @@ use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
-use crate::domurl::url::parse_url;
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
 };
@@ -651,7 +651,7 @@ fn resolve_an_imports_match(
             //    blocked since the afterPrefix portion could not be URL-parsed relative to the resolutionResult mapped
             //    to by the specifierKey prefix.
             // 7. Assert: url is a URL.
-            let Some(url) = parse_url(after_prefix, Some(resolution_result)) else {
+            let Some(url) = domurl::parse(after_prefix.as_units(), Some(resolution_result.as_url_ref()), None) else {
                 return Err(utf16_formatted(
                     "Could not resolve '{}' as the after prefix portion could not be URL-parsed.",
                     &[&normalized_specifier],
@@ -683,7 +683,7 @@ pub(crate) fn resolve_a_url_like_module_specifier(specifier: Utf16View<'_>, base
     let starts_with = |prefix: &'static [u8]| specifier.starts_with(Utf16View::Ascii(prefix));
     if starts_with(b"/") || starts_with(b"./") || starts_with(b"../") {
         // 1. Let url be the result of URL parsing specifier with baseURL.
-        let url = parse_url(specifier, Some(base_url));
+        let url = domurl::parse(specifier.as_units(), Some(base_url.as_url_ref()), None);
 
         // 2. If url is failure, then return null.
         let url = url?;
@@ -693,7 +693,7 @@ pub(crate) fn resolve_a_url_like_module_specifier(specifier: Utf16View<'_>, base
     }
 
     // 2. Let url be the result of URL parsing specifier (with no base URL).
-    let url = parse_url(specifier, None);
+    let url = domurl::parse(specifier.as_units(), None, None);
 
     // 3. If url is failure, then return null.
     let url = url?;

@@ -233,6 +233,25 @@ fn trim_c0_control_or_space_code_units<T: Copy + Into<u32>>(units: &[T]) -> &[T]
     &units[start..end]
 }
 
+impl<'a> From<ak::Utf16StringUnits<'a>> for UrlInput<'a> {
+    fn from(units: ak::Utf16StringUnits<'a>) -> Self {
+        match units {
+            ak::Utf16StringUnits::Ascii(bytes) => Self::Utf8(core::str::from_utf8(bytes).expect("ASCII is UTF-8")),
+            ak::Utf16StringUnits::Latin1(bytes) => Self::Latin1(bytes),
+            ak::Utf16StringUnits::Utf16(units) => Self::Utf16(units),
+        }
+    }
+}
+
+impl<'a> From<ak::Utf16View<'a>> for UrlInput<'a> {
+    fn from(view: ak::Utf16View<'a>) -> Self {
+        match view {
+            ak::Utf16View::Latin1(bytes) => Self::Latin1(bytes),
+            ak::Utf16View::Utf16(units) => Self::Utf16(units),
+        }
+    }
+}
+
 impl<'a> From<&'a str> for UrlInput<'a> {
     fn from(text: &'a str) -> Self {
         Self::Utf8(text)

@@ -417,8 +417,8 @@ public:
 
     void set_url(URL::URL const& url);
     URL::URL const& url() const { return m_url; }
-    URL::URL fallback_base_url() const;
-    URL::URL base_url() const;
+    URL::URL const& fallback_base_url() const;
+    URL::URL const& base_url() const;
     Optional<URL::URL> get_the_base_url() const;
     String const& serialized_url() const;
     String const& serialized_base_url() const;
@@ -443,7 +443,6 @@ public:
     void set_opener_policy(HTML::OpenerPolicy policy) { m_opener_policy = move(policy); }
 
     Optional<URL::URL> encoding_parse_url(Utf16View) const;
-    Optional<Utf16String> encoding_parse_and_serialize_url(Utf16View) const;
 
     CSS::StyleComputer& style_computer()
     {

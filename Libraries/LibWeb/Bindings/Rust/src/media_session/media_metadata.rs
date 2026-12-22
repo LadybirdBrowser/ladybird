@@ -23,7 +23,6 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, wrap};
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::domurl::url_input;
 use crate::media_session::chapter_information::{ChapterInformation, ChapterInformationInit};
 use crate::media_session::media_session::MediaSession;
 
@@ -83,10 +82,7 @@ pub(crate) fn convert_artwork(vm: &Vm, input: &[MediaImage]) -> WebIdlResult<Vec
 
         // 3. Parse entry's src using baseURL. If it does not return failure, set image's src to the return value.
         //    Otherwise, throw a TypeError and abort these steps.
-        let Some(url) = basic_parse(
-            url_input(entry.src.units()),
-            BasicParseOptions::new().base_url(&base_url),
-        ) else {
+        let Some(url) = basic_parse(entry.src.units(), BasicParseOptions::new().base_url(&base_url)) else {
             return Err(Exception::type_error("Artwork src could not be parsed as a URL"));
         };
         let src = UsvString::from_utf16_string(&Utf16String::from_utf8(url.serialize(ExcludeFragment::No)));

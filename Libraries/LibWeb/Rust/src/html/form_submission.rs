@@ -573,7 +573,7 @@ pub(crate) fn submit_entry_list(
     // 14. Let parsed action be the result of encoding-parsing a URL given action, relative to submitter's node
     //     document.
     // 15. If parsed action is failure, then return.
-    let Some(parsed_action) = hooks::encoding_parse_url(main_thread, submitter, action) else {
+    let Some(parsed_action) = submitter.document_object().encoding_parse_url(action.as_units()) else {
         return;
     };
 

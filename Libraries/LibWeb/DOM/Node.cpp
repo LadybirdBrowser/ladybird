@@ -66,7 +66,6 @@
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
-#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
@@ -2992,28 +2991,6 @@ public:
         as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
     }
 
-    static bool encoding_parse_and_serialize_url(Node* node, size_t raw_url, size_t* serialized)
-    {
-        auto url_string = Utf16String::from_raw(raw_url);
-        auto url = node->document().encoding_parse_and_serialize_url(url_string);
-        if (!url.has_value())
-            return false;
-        *serialized = static_cast<size_t>(move(*url).into_raw());
-        return true;
-    }
-
-    static bool parse_and_serialize_url_with_fallback_base_url(Node* document, size_t raw_url, size_t* serialized)
-    {
-        auto url_string = Utf16String::from_raw(raw_url);
-        auto& node_document = as<Document>(*document);
-        auto encoding = node_document.encoding_or_default();
-        auto url_record = DOMURL::parse(url_string, node_document.fallback_base_url(), encoding.utf16_view());
-        if (!url_record.has_value())
-            return false;
-        *serialized = static_cast<size_t>(utf16_string_from_url_ascii(url_record->to_string()).into_raw());
-        return true;
-    }
-
     static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
     {
         auto& node_document = as<Document>(*document);
@@ -3032,22 +3009,6 @@ public:
             return;
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static void encoding_parse_url(Node* node, size_t raw_url, void* context, void (*on_url)(void*, void const*))
-    {
-        auto url = node->document().encoding_parse_url(Utf16String::from_raw(raw_url));
-        if (!url.has_value())
-            return;
-        auto rust_url = url->to_rust();
-        on_url(context, &rust_url);
-    }
-
-    static size_t serialize_origin_of_url(void const* rust_url)
-    {
-        URL::URL url;
-        URL::URL::set_from_rust_callback(&url, static_cast<URL::FFI::RustUrl const*>(rust_url));
-        return static_cast<size_t>(utf16_string_from_url_ascii(url.origin().serialize()).into_raw());
     }
 
     static void hyperlink_state_changed(Node* element, bool href_attribute_changed)
@@ -3989,16 +3950,12 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .run_shared_declarative_refresh_steps = RustDOMHooks::run_shared_declarative_refresh_steps,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
-        .encoding_parse_and_serialize_url = RustDOMHooks::encoding_parse_and_serialize_url,
-        .parse_and_serialize_url_with_fallback_base_url = RustDOMHooks::parse_and_serialize_url_with_fallback_base_url,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
         .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
         .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
         .set_link_color = RustDOMHooks::set_link_color,
-        .encoding_parse_url = RustDOMHooks::encoding_parse_url,
-        .serialize_origin_of_url = RustDOMHooks::serialize_origin_of_url,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
         .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,

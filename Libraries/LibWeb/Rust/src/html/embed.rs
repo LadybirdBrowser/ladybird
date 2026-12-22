@@ -373,7 +373,7 @@ fn run_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, generation:
 
     // 1. Let url be the result of encoding-parsing a URL given element's src attribute's value, relative to element's
     //    node document.
-    let url = hooks::encoding_parse_url(main_thread, embed, &src);
+    let url = embed.document_object().encoding_parse_url(src.as_units());
 
     // 2. If url is failure, then return.
     // AD-HOC: The spec leaves whatever a previous src loaded in place. Instead, display no plugin, as the element no

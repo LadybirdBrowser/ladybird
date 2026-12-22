@@ -89,7 +89,7 @@ impl RustUrl {
 
     /// # Safety
     /// The serialization must be borrowed for 'a, and the components must describe it.
-    pub(crate) unsafe fn borrow<'a>(&self) -> UrlRef<'a> {
+    pub unsafe fn borrow<'a>(&self) -> UrlRef<'a> {
         Url {
             serialization: unsafe { self.serialization.borrow() }.unwrap_or(""),
             components: self.components,

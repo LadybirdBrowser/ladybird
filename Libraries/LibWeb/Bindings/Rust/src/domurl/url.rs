@@ -10,15 +10,13 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Utf16View, Vm};
+use libjs_rust::api::{Trace, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::{ExcludeFragment, State};
-use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse, basic_parse_with_state_override};
+use liburl_rust::{BasicParseOptions, Url, basic_parse, basic_parse_with_state_override};
 
-use super::url_input;
 use super::url_search_params::{URLSearchParams, parse_query};
 use crate::bindings::conversions::UsvString;
-use crate::bindings::environment_settings_object::on_url;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -37,12 +35,6 @@ unsafe extern "C" {
     /// Runs the revokeObjectURL(url) steps for the URL, a raw AK::Utf16String that the call borrows.
     fn web_url_revoke_object_url(url: usize);
 
-    /// Resolves the blob URL, and calls `on_url` with it and its blob URL entry.
-    fn web_url_resolve_a_blob_url(
-        url: *const RustUrl,
-        resolved_url: *mut c_void,
-        on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
-    );
 }
 
 /// The union (Blob or MediaSource) of DOMURL/URL.idl, whose members the bindings convert.
@@ -66,31 +58,6 @@ pub(crate) struct URL {
 
 impl Wrappable for URL {}
 
-/// https://url.spec.whatwg.org/#concept-url-parser
-pub(crate) fn parse_url(input: Utf16View<'_>, base: Option<&Url>) -> Option<Url> {
-    // 1. Let url be the result of running the basic URL parser on input with base and encoding.
-    // 2. If url is failure, return failure.
-    let mut options = BasicParseOptions::new();
-    if let Some(base) = base {
-        options = options.base_url(base);
-    }
-    let url = basic_parse(url_input(input.as_units()), options)?;
-
-    // 3. If url's scheme is not "blob", return url.
-    if url.scheme() != "blob" {
-        return Some(url);
-    }
-
-    // 4. Set url's blob URL entry to the result of resolving the blob URL url, if that did not return failure, and null
-    //    otherwise.
-    let mut resolved_url: Option<Url> = None;
-    // SAFETY: The URLs outlive the call.
-    unsafe { web_url_resolve_a_blob_url(&RustUrl::from_url(&url), (&raw mut resolved_url).cast(), on_url) };
-
-    // 5. Return url.
-    resolved_url
-}
-
 // https://url.spec.whatwg.org/#api-url-parser
 fn parse_api_url(url: &UsvString, base: Option<&UsvString>) -> Option<Url> {
     // 1. Let parsedBase be null.
@@ -98,7 +65,7 @@ fn parse_api_url(url: &UsvString, base: Option<&UsvString>) -> Option<Url> {
     let parsed_base = match base {
         // 1. Set parsedBase to the result of running the basic URL parser on base.
         // 2. If parsedBase is failure, then return failure.
-        Some(base) => Some(basic_parse(url_input(base.units()), BasicParseOptions::new())?),
+        Some(base) => Some(basic_parse(base.units(), BasicParseOptions::new())?),
         None => None,
     };
 
@@ -107,7 +74,7 @@ fn parse_api_url(url: &UsvString, base: Option<&UsvString>) -> Option<Url> {
     if let Some(parsed_base) = &parsed_base {
         options = options.base_url(parsed_base);
     }
-    basic_parse(url_input(url.units()), options)
+    basic_parse(url.units(), options)
 }
 
 impl URL {
@@ -225,7 +192,7 @@ impl URL {
     pub(crate) fn set_href(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         // 1. Let parsedURL be the result of running the basic URL parser on the given value.
         // 2. If parsedURL is failure, then throw a TypeError.
-        let parsed_url = basic_parse(url_input(value.units()), BasicParseOptions::new())
+        let parsed_url = basic_parse(value.units(), BasicParseOptions::new())
             .ok_or_else(|| Exception::TypeError(Utf16String::from_utf8("Invalid URL")))?;
 
         // 3. Set this's URL to parsedURL.
@@ -284,7 +251,7 @@ impl URL {
         }
 
         // 2. Set the username given this's URL and the given value.
-        url.set_username(url_input(value.units()));
+        url.set_username(value.units());
         Ok(())
     }
 
@@ -304,7 +271,7 @@ impl URL {
         }
 
         // 2. Set the password given this's URL and the given value.
-        url.set_password(url_input(value.units()));
+        url.set_password(value.units());
         Ok(())
     }
 
@@ -337,7 +304,7 @@ impl URL {
         }
 
         // 2. Basic URL parse the given value with this's URL as url and host state as state override.
-        basic_parse_with_state_override(url_input(value.units()), &mut url, State::Host, None);
+        basic_parse_with_state_override(value.units(), &mut url, State::Host, None);
         Ok(())
     }
 
@@ -360,7 +327,7 @@ impl URL {
         }
 
         // 2. Basic URL parse the given value with this's URL as url and hostname state as state override.
-        basic_parse_with_state_override(url_input(value.units()), &mut url, State::Hostname, None);
+        basic_parse_with_state_override(value.units(), &mut url, State::Hostname, None);
         Ok(())
     }
 
@@ -392,7 +359,7 @@ impl URL {
         }
         // 3. Otherwise, basic URL parse the given value with this's URL as url and port state as state override.
         else {
-            basic_parse_with_state_override(url_input(value.units()), &mut url, State::Port, None);
+            basic_parse_with_state_override(value.units(), &mut url, State::Port, None);
         }
         Ok(())
     }
@@ -416,7 +383,7 @@ impl URL {
         url.set_path(core::iter::empty());
 
         // 3. Basic URL parse the given value with this's URL as url and path start state as state override.
-        basic_parse_with_state_override(url_input(value.units()), &mut url, State::PathStart, None);
+        basic_parse_with_state_override(value.units(), &mut url, State::PathStart, None);
         Ok(())
     }
 
@@ -453,7 +420,7 @@ impl URL {
         url.set_query(Some(""));
 
         // 5. Basic URL parse input with url as url and query state as state override.
-        basic_parse_with_state_override(url_input(input.units()), &mut url, State::Query, None);
+        basic_parse_with_state_override(input.units(), &mut url, State::Query, None);
 
         // 6. Set this's query object's list to the result of parsing url's query.
         if let Some(query_object) = self.query.get() {
@@ -499,7 +466,7 @@ impl URL {
         url.set_fragment(Some(""));
 
         // 4. Basic URL parse input with this's URL as url and fragment state as state override.
-        basic_parse_with_state_override(url_input(input.units()), &mut url, State::Fragment, None);
+        basic_parse_with_state_override(input.units(), &mut url, State::Fragment, None);
         Ok(())
     }
 }

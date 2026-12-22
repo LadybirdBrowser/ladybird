@@ -1713,7 +1713,7 @@ fn is_active_element(element: NodeRef) -> bool {
 }
 
 /// Whether `attribute` of `element` runs script, embeds a document, or holds a javascript: URL.
-fn is_unsafe_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, attribute: &Attribute) -> bool {
+fn is_unsafe_attribute(element: NodeRef, attribute: &Attribute) -> bool {
     let name = attribute.name().parts().local_name().units();
     if (name.len() >= 2 && name.code_unit_at(0) == u16::from(b'o') && name.code_unit_at(1) == u16::from(b'n'))
         || attribute.name().parts().local_name().raw_identity() == ak::fly_string_raw!("srcdoc")
@@ -1735,7 +1735,9 @@ fn is_unsafe_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, attri
     ) {
         return false;
     }
-    hooks::encoding_parse_url(main_thread, element, &attribute.value().to_utf16_string())
+    element
+        .document_object()
+        .encoding_parse_url(attribute.value().units())
         .is_some_and(|url| url.scheme() == "javascript")
 }
 
@@ -1768,7 +1770,7 @@ pub(crate) fn sanitize_clipboard_html(
                 .into_iter()
                 .flat_map(|element| element.attributes())
             {
-                if is_unsafe_attribute(main_thread, current, attribute) {
+                if is_unsafe_attribute(current, attribute) {
                     attributes_to_remove.push(attribute.name().as_string().to_fly_string());
                 }
             }

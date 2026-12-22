@@ -89,24 +89,21 @@ unsafe extern "C" {
     /// The [[CryptographicNonce]] of `element`, whose reference passes to the caller, where `element` is nonceable, and
     /// otherwise the empty string.
     fn web_html_script_element_cryptographic_nonce_if_nonceable(element: NonNull<NodeCell>) -> usize;
-    /// The result of encoding-parsing a URL given `url`, relative to the node document of `element`, which a fetch then
-    /// takes over, or none where it is failure.
-    fn web_html_script_element_encoding_parse_url(element: NonNull<NodeCell>, url: usize) -> Option<NonNull<c_void>>;
-    /// Fetches a classic script for `element`, given `url`, which it takes over, the relevant settings object of its
+    /// Fetches a classic script for `element`, given `url`, the relevant settings object of its
     /// node document, `options`, `cors_setting` and `encoding`, and then marks `element` as ready given the result.
     fn web_html_script_element_fetch_a_classic_script(
         element: NonNull<NodeCell>,
-        url: NonNull<c_void>,
+        url: *const c_void,
         options: &FfiScriptFetchOptions,
         cors_setting: u8,
         encoding: usize,
     );
-    /// Fetches an external module script graph for `element`, given `url`, which it takes over, the relevant settings
+    /// Fetches an external module script graph for `element`, given `url`, the relevant settings
     /// object of its node document and `options`, whose integrity metadata it resolves first where
     /// `resolve_integrity_metadata` says so, and then queues a task that marks `element` as ready given the result.
     fn web_html_script_element_fetch_an_external_module_script_graph(
         element: NonNull<NodeCell>,
-        url: NonNull<c_void>,
+        url: *const c_void,
         options: &FfiScriptFetchOptions,
         resolve_integrity_metadata: bool,
     );
@@ -1071,9 +1068,7 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
     // 5. Let url be the result of encoding-parsing a URL given src, relative to el's node document.
     // 6. If url is failure, then queue an element task on the DOM manipulation task source given el to fire an event
     //    named error at el, and return.
-    // SAFETY: The element is live, and the string is lent for the call.
-    let Some(url) = (unsafe { web_html_script_element_encoding_parse_url(element.cell().into(), src.raw_identity()) })
-    else {
+    let Some(url) = element.document_object().encoding_parse_url(src.as_units()) else {
         return false;
     };
 
@@ -1100,17 +1095,19 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
     //     1. Mark as ready el given result.
     // NB: The fetches call rust_html_mark_script_element_as_ready() once they are complete.
 
+    let ffi_url = liburl_rust::RustUrl::from_url(&url);
+
     // 11. Switch on el's type:
     match core.script_type.get() {
         // -> "classic"
         ScriptType::Classic => {
             // Fetch a classic script given url, settings object, options, classic script CORS setting, encoding, and
             // onComplete.
-            // SAFETY: The element is live, the options and the strings live for the call, which takes over the URL.
+            // SAFETY: The element is live, the options, URL and strings live for the call.
             options.with_ffi(|ffi_options| unsafe {
                 web_html_script_element_fetch_a_classic_script(
                     element.cell().into(),
-                    url,
+                    (&raw const ffi_url).cast(),
                     ffi_options,
                     options.cors_setting,
                     encoding.raw_identity(),
@@ -1124,11 +1121,11 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
             let resolve_integrity_metadata = options.integrity_metadata.is_none();
 
             // Fetch an external module script graph given url, settings object, options, and onComplete.
-            // SAFETY: The element is live, the options live for the call, which takes over the URL.
+            // SAFETY: The element is live, the options and URL live for the call.
             options.with_ffi(|ffi_options| unsafe {
                 web_html_script_element_fetch_an_external_module_script_graph(
                     element.cell().into(),
-                    url,
+                    (&raw const ffi_url).cast(),
                     ffi_options,
                     resolve_integrity_metadata,
                 );

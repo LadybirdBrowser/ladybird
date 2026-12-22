@@ -23,7 +23,7 @@ use liburl_rust::{
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
-use super::speculative_html_parser::{document_base_url, document_origin};
+use super::speculative_html_parser::document_origin;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::node::NodeCell;
@@ -404,7 +404,7 @@ pub(super) fn navigate(
             initiator_origin_snapshot = document_origin(source_document.cell());
 
             // 4. Set initiatorBaseURLSnapshot to sourceDocument's document base URL.
-            initiator_base_url_snapshot = document_base_url(source_document.cell());
+            initiator_base_url_snapshot = source_document.document_object().base_url();
         }
     }
 

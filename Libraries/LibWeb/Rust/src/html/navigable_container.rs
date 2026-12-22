@@ -34,7 +34,6 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -295,13 +294,11 @@ pub(super) fn shared_attribute_processing_steps(
     let mut url = basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL");
 
     // 2. If element has a src attribute specified, and its value is not the empty string:
-    let src = attribute(as_element(main_thread, container), ak::fly_string_raw!("src"))
-        .map(|src| src.to_utf16_string())
-        .filter(|src| !src.is_empty());
+    let src = attribute(as_element(main_thread, container), ak::fly_string_raw!("src")).filter(|src| !src.is_empty());
     if let Some(src) = src {
         // 1. Let maybeURL be the result of encoding-parsing a URL given that attribute's value, relative to element's
         //    node document.
-        let maybe_url = hooks::encoding_parse_url(main_thread, container, &src);
+        let maybe_url = container.document_object().encoding_parse_url(src.units());
 
         // 2. If maybeURL is not failure, then set url to maybeURL.
         if let Some(maybe_url) = maybe_url {

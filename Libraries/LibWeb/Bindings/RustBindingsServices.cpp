@@ -132,9 +132,6 @@ bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable
 DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document*, GC::Cell*, void (*steps)(GC::Cell*, bool visible));
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
-void web_bindings_document_base_url(DOM::Document*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-void web_bindings_document_fallback_base_url(DOM::Document*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-void web_bindings_document_encoding_parse_url(DOM::Document*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
@@ -167,7 +164,6 @@ HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
-size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
@@ -193,15 +189,6 @@ void* web_bindings_relevant_settings_object_of_node_document(void* node)
 {
     auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
     return &document.relevant_settings_object();
-}
-
-size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url)
-{
-    auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
-    auto url_string = document.encoding_parse_and_serialize_url(Utf16String::from_raw(static_cast<FlatPtr>(url)));
-    if (!url_string.has_value())
-        return 0;
-    return static_cast<size_t>(move(*url_string).into_raw());
 }
 
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes name)
@@ -396,30 +383,6 @@ bool web_bindings_document_has_been_destroyed(DOM::Document* document)
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document* document)
 {
     return document->url().to_rust();
-}
-
-void web_bindings_document_base_url(DOM::Document* document, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    // NB: The base URL is a temporary that the Rust URL may point into, so it is lent for the call.
-    auto base_url = document->base_url();
-    auto rust_url = base_url.to_rust();
-    on_url(url, &rust_url);
-}
-
-void web_bindings_document_fallback_base_url(DOM::Document* document, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto fallback_base_url = document->fallback_base_url();
-    auto rust_url = fallback_base_url.to_rust();
-    on_url(url, &rust_url);
-}
-
-void web_bindings_document_encoding_parse_url(DOM::Document* document, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto result = document->encoding_parse_url(Utf16String::from_raw(url));
-    if (!result.has_value())
-        return;
-    auto rust_url = result->to_rust();
-    on_url(parsed_url, &rust_url);
 }
 
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document* document)

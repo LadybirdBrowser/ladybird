@@ -19,12 +19,11 @@
 
 namespace Web::DOMURL {
 
-// Called by Bindings/Rust/src/domurl/url.rs.
 extern "C" {
 FlatPtr web_url_create_object_url_for_blob(FileAPI::Blob* blob);
 FlatPtr web_url_create_object_url_for_media_source(MediaSourceExtensions::MediaSource*);
 void web_url_revoke_object_url(FlatPtr raw_url);
-void web_url_resolve_a_blob_url(URL::FFI::RustUrl const* raw_url, void* resolved_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+URL::URL::BlobURLEntryStorage* web_url_resolve_a_blob_url(URL::FFI::RustUrl const* raw_url);
 }
 
 // https://w3c.github.io/FileAPI/#dfn-createObjectURL
@@ -84,13 +83,14 @@ extern "C" void web_url_revoke_object_url(FlatPtr raw_url)
     FileAPI::remove_entry_from_blob_url_store(*url_record);
 }
 
-extern "C" void web_url_resolve_a_blob_url(URL::FFI::RustUrl const* raw_url, void* resolved_url, void (*on_url)(void*, URL::FFI::RustUrl const*))
+extern "C" URL::URL::BlobURLEntryStorage* web_url_resolve_a_blob_url(URL::FFI::RustUrl const* raw_url)
 {
     URL::URL url;
-    URL::URL::set_from_rust_callback(&url, raw_url);
-    url.set_blob_url_entry(FileAPI::resolve_a_blob_url(url));
-    auto rust_url = url.to_rust();
-    on_url(resolved_url, &rust_url);
+    url.set_from_rust(*raw_url);
+    auto entry = FileAPI::resolve_a_blob_url(url);
+    if (!entry.has_value())
+        return nullptr;
+    return new URL::URL::BlobURLEntryStorage(entry.release_value());
 }
 
 // https://url.spec.whatwg.org/#concept-url-parser
