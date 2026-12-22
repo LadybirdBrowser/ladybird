@@ -50,7 +50,10 @@ pub struct IdMapField {
 const _: () = assert!(size_of::<IdMapField>() == 8 && align_of::<IdMapField>() == 8);
 
 struct IdMap {
-    entries: HashTable<IdEntry>,
+    /// The entry of one of the IDs, which needs no table: the shadow tree of a use element often has only one.
+    single: Option<IdEntry>,
+    /// The entries of the other IDs.
+    others: HashTable<IdEntry>,
 }
 
 /// The elements of the tree whose ID is `id`, in no particular order.
@@ -65,6 +68,25 @@ struct IdEntry {
 }
 
 const NO_FIRST: u32 = u32::MAX;
+
+impl IdEntry {
+    fn new(hash: u32, id: ak::Utf16FlyString) -> Self {
+        Self {
+            hash,
+            id,
+            elements: SmallVec::new(),
+            first: Cell::new(NO_FIRST),
+        }
+    }
+
+    /// Takes `element` out of the entry, along with any element that has died, and answers whether that left any.
+    fn remove(&mut self, element: NodeRef) -> bool {
+        self.elements
+            .retain(|weak| matches!(weak.get(), Some(other) if other != element));
+        self.first.set(if self.elements.len() == 1 { 0 } else { NO_FIRST });
+        !self.elements.is_empty()
+    }
+}
 
 /// The hash the table keys an entry by, which spreads AK's 32-bit hash over 64 bits: the table tells entries apart in a
 /// probe by the top bits of the hash, which AK's leaves zero.
@@ -124,7 +146,8 @@ impl IdMapField {
     fn map_mut(&self) -> &mut IdMap {
         if self.map.get().is_null() {
             self.map.set(Box::into_raw(Box::new(IdMap {
-                entries: HashTable::new(),
+                single: None,
+                others: HashTable::new(),
             })));
         }
         // SAFETY: Only this module writes the map, and its callers borrow it once at a time.
@@ -135,8 +158,31 @@ impl IdMapField {
 impl IdMap {
     #[inline(always)]
     fn find(&self, hash: u32, units: Utf16StringUnits<'_>) -> Option<&IdEntry> {
-        self.entries
+        if let Some(entry) = &self.single
+            && entry.hash == hash
+            && units_equal(entry.id.as_units(), units)
+        {
+            return Some(entry);
+        }
+        self.others
             .find(table_hash(hash), |entry| units_equal(entry.id.as_units(), units))
+    }
+
+    /// The entry of `id`, whose AK hash is `hash`, which is made if there is none.
+    fn ensure(&mut self, hash: u32, id: ak::Utf16FlyString) -> &mut IdEntry {
+        let raw = id.raw_identity();
+        let is_entry = |entry: &IdEntry| entry.id.raw_identity() == raw;
+        let is_single = match &self.single {
+            Some(entry) => is_entry(entry),
+            None => self.others.find(table_hash(hash), is_entry).is_none(),
+        };
+        if is_single {
+            return self.single.get_or_insert_with(|| IdEntry::new(hash, id));
+        }
+        self.others
+            .entry(table_hash(hash), is_entry, |entry| table_hash(entry.hash))
+            .or_insert_with(|| IdEntry::new(hash, id))
+            .into_mut()
     }
 }
 
@@ -167,28 +213,9 @@ fn add(main_thread: &mut MainThread<'_>, root: NodeRef, element: NodeRef, id: &F
     }
 
     let weak = WeakElement::new(main_thread, element);
-    let map = id_map_of(&root).map_mut();
-    let raw = id.raw_identity();
-    let entry = match map
-        .entries
-        .find_mut(table_hash(hash), |entry| entry.id.raw_identity() == raw)
-    {
-        Some(entry) => entry,
-        None => map
-            .entries
-            .insert_unique(
-                table_hash(hash),
-                IdEntry {
-                    hash,
-                    // SAFETY: The element's core holds the ID for the call.
-                    id: unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) },
-                    elements: SmallVec::new(),
-                    first: Cell::new(NO_FIRST),
-                },
-                |entry| table_hash(entry.hash),
-            )
-            .into_mut(),
-    };
+    // SAFETY: The element's core holds the ID for the call.
+    let id = unsafe { ak::Utf16FlyString::from_raw_borrowed(id.raw_identity()) };
+    let entry = id_map_of(&root).map_mut().ensure(hash, id);
     entry.elements.push(weak);
     entry.first.set(if entry.elements.len() == 1 { 0 } else { NO_FIRST });
 }
@@ -201,20 +228,21 @@ fn remove(_main_thread: &mut MainThread<'_>, root: NodeRef, element: NodeRef, ha
     let Some(map) = (unsafe { id_map_of(&root).map.get().as_mut() }) else {
         return;
     };
-    let Ok(mut occupied) = map
-        .entries
-        .find_entry(table_hash(hash), |entry| units_equal(entry.id.as_units(), id))
-    else {
+    if let Some(entry) = &mut map.single
+        && entry.hash == hash
+        && units_equal(entry.id.as_units(), id)
+    {
+        if !entry.remove(element) {
+            map.single = None;
+        }
         return;
-    };
-    let entry = occupied.get_mut();
-    entry
-        .elements
-        .retain(|weak| matches!(weak.get(), Some(other) if other != element));
-    if entry.elements.is_empty() {
+    }
+    if let Ok(mut occupied) = map
+        .others
+        .find_entry(table_hash(hash), |entry| units_equal(entry.id.as_units(), id))
+        && !occupied.get_mut().remove(element)
+    {
         occupied.remove();
-    } else {
-        entry.first.set(if entry.elements.len() == 1 { 0 } else { NO_FIRST });
     }
 }
 
@@ -491,7 +519,7 @@ pub(crate) fn for_each_id(root: NodeRef, mut callback: impl FnMut(usize)) {
     let Some(map) = id_map_of(&root).map() else {
         return;
     };
-    for entry in &map.entries {
+    for entry in map.single.iter().chain(&map.others) {
         callback(entry.id.raw_identity());
     }
 }
