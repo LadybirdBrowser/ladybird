@@ -6,13 +6,11 @@
 # without the IDL saying so: https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 #
 # Every [Reflect] attribute of Element and of the interfaces that inherit from it whose shape the Rust bindings handle
-# is one, unless it is [ImplementedIn=Cpp], which leaves its getter and setter to the C++ implementation of the
-# interface. So is every nullable DOMString [Reflect] attribute of ElementInternals, whose reflected target is the
+# is one. So is every nullable DOMString [Reflect] attribute of ElementInternals, whose reflected target is the
 # ElementInternals object itself. The Rust bindings number the reflected attributes in the order of the modules and of
 # the attributes of each interface, and define each on its interface prototype object by that number, at the place of the
 # attribute.
 
-from dataclasses import replace
 from typing import Dict
 from typing import List
 from typing import Optional
@@ -169,19 +167,6 @@ def reflected_attributes(context: GenerationContext) -> List[Tuple[Interface, At
 
 def reflected_attribute_number(interface: Interface, attribute: Attribute, context: GenerationContext) -> int:
     return _reflected_attributes_of(context)[1][(interface.name, attribute.name)]
-
-
-def check_implemented_in_cpp(interface: Interface, attribute: Attribute, context: GenerationContext) -> None:
-    """Raises an error for an [ImplementedIn=Cpp] attribute that the Rust bindings would not reflect without it."""
-    without = dict(attribute.extended_attributes)
-    del without["ImplementedIn"]
-    if attribute.extended_attributes["ImplementedIn"] != "Cpp" or not is_reflected_in_rust(
-        interface, replace(attribute, extended_attributes=without), context
-    ):
-        raise UnsupportedByRustBindings(
-            f"{interface.path}: {interface.name}.{attribute.name} is [ImplementedIn=Cpp], which only a reflected "
-            "attribute of an element interface that the Rust bindings would reflect can be"
-        )
 
 
 def reflect_range(interface: Interface, attribute: Attribute) -> Tuple[int, int]:

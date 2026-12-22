@@ -56,7 +56,6 @@ from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_names import rust_local_name
 from Generators.libweb_bindings.rust_overloads import write_constructor_overload_resolution
 from Generators.libweb_bindings.rust_overloads import write_operation_overload_resolution
-from Generators.libweb_bindings.rust_reflection import check_implemented_in_cpp
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
 from Generators.libweb_bindings.rust_reflection import write_rust_reflected_attributes
@@ -3766,9 +3765,6 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
     for member in interface.regular_attributes + interface.regular_operations:
         implemented_in = member.extended_attributes.get("ImplementedIn")
         if implemented_in is None:
-            continue
-        if implemented_in == "Cpp" and isinstance(member, Attribute):
-            check_implemented_in_cpp(interface, member, context)
             continue
         if implemented_in != "Rust":
             fail(member.name, "the only value is Rust")
