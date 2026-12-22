@@ -56,6 +56,7 @@
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Attr.h>
+#include <LibWeb/DOM/ContentVisibility.h>
 #include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
@@ -4032,6 +4033,15 @@ static bool content_visibility_hidden_skips_contents(Element const& element)
     return true;
 }
 
+bool is_in_content_visibility_hidden_skipped_contents(Element const& element)
+{
+    for (auto const* ancestor = element.flat_tree_parent_element(); ancestor; ancestor = ancestor->flat_tree_parent_element()) {
+        if (content_visibility_hidden_skips_contents(*ancestor))
+            return true;
+    }
+    return false;
+}
+
 bool Element::meets_focusable_area_rendering_requirements() const
 {
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
@@ -4050,10 +4060,8 @@ bool Element::meets_focusable_area_rendering_requirements() const
         return false;
 
     // NB: Skipped contents of a content-visibility: hidden element are not focusable, as in a closed details element.
-    for (auto const* ancestor = flat_tree_parent_element(); ancestor; ancestor = ancestor->flat_tree_parent_element()) {
-        if (content_visibility_hidden_skips_contents(*ancestor))
-            return false;
-    }
+    if (is_in_content_visibility_hidden_skipped_contents(*this))
+        return false;
 
     // Nothing in a child navigable's document is rendered while its container isn't (an iframe in a display: none
     // subtree, e.g.).
