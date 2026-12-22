@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 #[cfg(all(test, unix))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::receive_queue::ReceivedMessage;
 use crate::transport::{lock, wait};
-use crate::wire::EndpointMessage;
+use crate::wire::{EndpointMessage, MessageHeader};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ResponseKey {
@@ -28,12 +29,14 @@ impl ResponseKey {
     }
 
     pub(crate) fn of_message(bytes: &[u8]) -> Option<Self> {
-        let (endpoint_magic, rest) = bytes.split_first_chunk()?;
-        let (message_id, _) = rest.split_first_chunk()?;
-        Some(Self {
-            endpoint_magic: u32::from_ne_bytes(*endpoint_magic),
-            message_id: i32::from_ne_bytes(*message_id),
-        })
+        MessageHeader::read(bytes).map(Self::of_header)
+    }
+
+    fn of_header(header: MessageHeader) -> Self {
+        Self {
+            endpoint_magic: header.endpoint_magic,
+            message_id: header.message_id,
+        }
     }
 }
 
@@ -54,6 +57,8 @@ pub(crate) enum WaitError {
 
 /// Where the response to one synchronous request arrives.
 pub(crate) struct ResponseSlot {
+    request_id: u64,
+    key: ResponseKey,
     state: Mutex<SlotState>,
     settled: Condvar,
     #[cfg(all(test, unix))]
@@ -61,13 +66,20 @@ pub(crate) struct ResponseSlot {
 }
 
 impl ResponseSlot {
-    fn new() -> Self {
+    fn new(request_id: u64, key: ResponseKey) -> Self {
         Self {
+            request_id,
+            key,
             state: Mutex::new(SlotState::Waiting),
             settled: Condvar::new(),
             #[cfg(all(test, unix))]
             is_waited_on: AtomicBool::new(false),
         }
+    }
+
+    /// The number the request has to be sent with.
+    pub(crate) fn request_id(&self) -> u64 {
+        self.request_id
     }
 
     fn settle(&self, outcome: SlotState) {
@@ -113,8 +125,8 @@ impl ResponseSlot {
     }
 
     /// Ends the wait of whatever waits on the slot, or will, unless it has taken the response already. Any thread may
-    /// call this. The slot keeps its place among those of its response type, so the response is dropped when it
-    /// arrives, as is one that arrived and was not taken yet.
+    /// call this. The router keeps the slot, so the response is dropped when it arrives, as is one that arrived and was
+    /// not taken yet.
     pub(crate) fn cancel(&self) {
         let replaced = {
             let mut state = lock(&self.state);
@@ -130,48 +142,45 @@ impl ResponseSlot {
 
 #[derive(Default)]
 struct Slots {
-    // Each queue holds the slots of the requests sent for a response type, in the order the requests were sent.
-    by_response: HashMap<ResponseKey, VecDeque<Arc<ResponseSlot>>>,
+    by_request: HashMap<u64, Arc<ResponseSlot>>,
+    last_request_id: u64,
     is_over: bool,
 }
 
 /// Takes the responses to synchronous requests out of what arrives on a transport, before the transport's owner sees
-/// it. Responses carry no request ID, so the oldest slot of a response type gets the next response of that type.
+/// it. A response carries the number of its request, which names the slot that waits for it.
 #[derive(Default)]
 pub(crate) struct ResponseRouter {
     slots: Mutex<Slots>,
 }
 
 impl ResponseRouter {
-    /// None once the connection is over. The caller must post the request before any other caller makes a slot.
+    /// None once the connection is over.
     pub(crate) fn expect_response(&self, key: ResponseKey) -> Option<Arc<ResponseSlot>> {
         let mut slots = lock(&self.slots);
         if slots.is_over {
             return None;
         }
-        let slot = Arc::new(ResponseSlot::new());
-        slots.by_response.entry(key).or_default().push_back(Arc::clone(&slot));
+        slots.last_request_id += 1;
+        let slot = Arc::new(ResponseSlot::new(slots.last_request_id, key));
+        slots.by_request.insert(slot.request_id, Arc::clone(&slot));
         Some(slot)
     }
 
     /// Removes the slot of a request that was never sent.
-    pub(crate) fn forget(&self, key: ResponseKey, slot: &Arc<ResponseSlot>) {
-        if let Some(queue) = lock(&self.slots).by_response.get_mut(&key) {
-            queue.retain(|other| !Arc::ptr_eq(other, slot));
-        }
+    pub(crate) fn forget(&self, slot: &ResponseSlot) {
+        lock(&self.slots).by_request.remove(&slot.request_id);
     }
 
     /// Gives the message back if no request waits for it.
     pub(crate) fn claim(&self, message: ReceivedMessage) -> Option<ReceivedMessage> {
-        let Some(key) = ResponseKey::of_message(message.bytes()) else {
+        let Some(header) = MessageHeader::read(message.bytes()) else {
             return Some(message);
         };
-        let slot = lock(&self.slots)
-            .by_response
-            .get_mut(&key)
-            .and_then(VecDeque::pop_front);
-        let Some(slot) = slot else {
-            return Some(message);
+        // NB: The peer numbers its own requests, which can have the number of one of ours.
+        let slot = match lock(&self.slots).by_request.entry(header.request_id) {
+            Entry::Occupied(slot) if slot.get().key == ResponseKey::of_header(header) => slot.remove(),
+            _ => return Some(message),
         };
         slot.settle(SlotState::Filled(message));
         None
@@ -181,9 +190,9 @@ impl ResponseRouter {
         let failed = {
             let mut slots = lock(&self.slots);
             slots.is_over = true;
-            std::mem::take(&mut slots.by_response)
+            std::mem::take(&mut slots.by_request)
         };
-        for slot in failed.into_values().flatten() {
+        for slot in failed.into_values() {
             slot.settle(SlotState::Failed);
         }
     }
@@ -193,6 +202,7 @@ impl ResponseRouter {
 mod tests {
     use super::*;
     use crate::transport::Transport;
+    use crate::wire::Encoder;
     use std::sync::mpsc;
 
     const RESPONSE: ResponseKey = ResponseKey {
@@ -200,11 +210,20 @@ mod tests {
         message_id: 2,
     };
 
-    fn message(key: ResponseKey, payload: u8) -> Vec<u8> {
-        let mut bytes = key.endpoint_magic.to_ne_bytes().to_vec();
-        bytes.extend(key.message_id.to_ne_bytes());
-        bytes.push(payload);
-        bytes
+    fn message(key: ResponseKey, request_id: u64, payload: u8) -> Vec<u8> {
+        let header = MessageHeader {
+            endpoint_magic: key.endpoint_magic,
+            message_id: key.message_id,
+            request_id,
+        };
+        let mut encoder = Encoder::new();
+        encoder.encode(&header).unwrap();
+        encoder.encode(&payload).unwrap();
+        encoder.finish().0
+    }
+
+    fn response_to(slot: &ResponseSlot, payload: u8) -> Vec<u8> {
+        message(RESPONSE, slot.request_id(), payload)
     }
 
     fn payload(message: &ReceivedMessage) -> u8 {
@@ -243,8 +262,11 @@ mod tests {
             message_id: 3,
             ..RESPONSE
         };
-        routed.peer.post_message(message(other, 1), vec![]).unwrap();
-        routed.peer.post_message(message(RESPONSE, 2), vec![]).unwrap();
+        routed
+            .peer
+            .post_message(message(other, slot.request_id(), 1), vec![])
+            .unwrap();
+        routed.peer.post_message(response_to(&slot, 2), vec![]).unwrap();
         routed.peer.post_message(vec![3], vec![]).unwrap();
         assert_eq!(payload(&slot.wait().unwrap()), 2);
         assert_eq!(payload(&routed.transport.receive().unwrap()), 1);
@@ -260,14 +282,14 @@ mod tests {
     }
 
     #[test]
-    fn responses_of_one_type_go_to_their_slots_in_order() {
+    fn responses_go_to_the_slots_of_their_requests_in_any_order() {
         let routed = routed();
         let first = routed.router.expect_response(RESPONSE).unwrap();
         let second = routed.router.expect_response(RESPONSE).unwrap();
-        routed.peer.post_message(message(RESPONSE, 1), vec![]).unwrap();
-        routed.peer.post_message(message(RESPONSE, 2), vec![]).unwrap();
-        assert_eq!(payload(&second.wait().unwrap()), 2);
+        routed.peer.post_message(response_to(&second, 2), vec![]).unwrap();
+        routed.peer.post_message(response_to(&first, 1), vec![]).unwrap();
         assert_eq!(payload(&first.wait().unwrap()), 1);
+        assert_eq!(payload(&second.wait().unwrap()), 2);
     }
 
     #[test]
@@ -279,8 +301,8 @@ mod tests {
         let abandoned = routed.router.expect_response(RESPONSE).unwrap();
         abandoned.cancel();
         let waiting = routed.router.expect_response(RESPONSE).unwrap();
-        for number in 1..=3 {
-            routed.peer.post_message(message(RESPONSE, number), vec![]).unwrap();
+        for (slot, number) in [(&gave_up, 1), (&abandoned, 2), (&waiting, 3)] {
+            routed.peer.post_message(response_to(slot, number), vec![]).unwrap();
         }
         assert_eq!(payload(&waiting.wait().unwrap()), 3);
         assert!(routed.transport.take_incoming().0.is_empty());
@@ -293,8 +315,8 @@ mod tests {
         cancelled.cancel();
         assert_eq!(cancelled.wait().err(), Some(WaitError::Cancelled));
         let waiting = routed.router.expect_response(RESPONSE).unwrap();
-        for number in 1..=2 {
-            routed.peer.post_message(message(RESPONSE, number), vec![]).unwrap();
+        for (slot, number) in [(&cancelled, 1), (&waiting, 2)] {
+            routed.peer.post_message(response_to(slot, number), vec![]).unwrap();
         }
         assert_eq!(payload(&waiting.wait().unwrap()), 2);
         assert!(routed.transport.take_incoming().0.is_empty());
@@ -314,8 +336,8 @@ mod tests {
         cancelled.cancel();
         assert_eq!(waiter.join().unwrap().unwrap_err(), WaitError::Cancelled);
         let waiting = routed.router.expect_response(RESPONSE).unwrap();
-        for number in 1..=2 {
-            routed.peer.post_message(message(RESPONSE, number), vec![]).unwrap();
+        for (slot, number) in [(&cancelled, 1), (&waiting, 2)] {
+            routed.peer.post_message(response_to(slot, number), vec![]).unwrap();
         }
         assert_eq!(payload(&waiting.wait().unwrap()), 2);
         assert!(routed.transport.take_incoming().0.is_empty());
@@ -326,8 +348,8 @@ mod tests {
         let routed = routed();
         let cancelled = routed.router.expect_response(RESPONSE).unwrap();
         let waiting = routed.router.expect_response(RESPONSE).unwrap();
-        for number in 1..=2 {
-            routed.peer.post_message(message(RESPONSE, number), vec![]).unwrap();
+        for (slot, number) in [(&cancelled, 1), (&waiting, 2)] {
+            routed.peer.post_message(response_to(slot, number), vec![]).unwrap();
         }
         // The second response is only there once the first is.
         assert_eq!(payload(&waiting.wait().unwrap()), 2);
@@ -339,11 +361,11 @@ mod tests {
     fn cancelling_after_the_response_was_taken_changes_nothing() {
         let routed = routed();
         let answered = routed.router.expect_response(RESPONSE).unwrap();
-        routed.peer.post_message(message(RESPONSE, 1), vec![]).unwrap();
+        routed.peer.post_message(response_to(&answered, 1), vec![]).unwrap();
         assert_eq!(payload(&answered.wait().unwrap()), 1);
         answered.cancel();
         let waiting = routed.router.expect_response(RESPONSE).unwrap();
-        routed.peer.post_message(message(RESPONSE, 2), vec![]).unwrap();
+        routed.peer.post_message(response_to(&waiting, 2), vec![]).unwrap();
         assert_eq!(payload(&waiting.wait().unwrap()), 2);
     }
 
@@ -351,9 +373,10 @@ mod tests {
     fn a_request_that_was_not_sent_leaves_no_slot() {
         let routed = routed();
         let unsent = routed.router.expect_response(RESPONSE).unwrap();
-        routed.router.forget(RESPONSE, &unsent);
+        routed.router.forget(&unsent);
         let sent = routed.router.expect_response(RESPONSE).unwrap();
-        routed.peer.post_message(message(RESPONSE, 1), vec![]).unwrap();
+        assert_ne!(sent.request_id(), unsent.request_id());
+        routed.peer.post_message(response_to(&sent, 1), vec![]).unwrap();
         assert_eq!(payload(&sent.wait().unwrap()), 1);
     }
 
@@ -362,7 +385,7 @@ mod tests {
         let routed = routed();
         let answered = routed.router.expect_response(RESPONSE).unwrap();
         let unanswered = routed.router.expect_response(RESPONSE).unwrap();
-        routed.peer.post_message(message(RESPONSE, 1), vec![]).unwrap();
+        routed.peer.post_message(response_to(&answered, 1), vec![]).unwrap();
         routed.peer.close_after_sending_all_pending_messages();
         assert_eq!(unanswered.wait().err(), Some(WaitError::Disconnected));
         assert_eq!(payload(&answered.wait().unwrap()), 1);
@@ -393,7 +416,7 @@ mod tests {
     fn a_transport_without_a_router_queues_responses_for_its_owner() {
         let (transport, handle) = Transport::create_paired().unwrap();
         let peer = Transport::from_handle(handle).unwrap();
-        peer.post_message(message(RESPONSE, 1), vec![]).unwrap();
+        peer.post_message(message(RESPONSE, 1, 1), vec![]).unwrap();
         assert_eq!(payload(&transport.receive().unwrap()), 1);
     }
 }

@@ -115,8 +115,8 @@ public:
         // NB: A peer that dies here ends this process, and nothing can stop this wait. A thread with a canceller has to
         //     fail on its own, so all it asks for goes through send_sync_but_allow_failure().
         VERIFY(!SyncRequestCanceller::is_installed_on_this_thread());
-        MUST(post_sync_request(RequestType(forward<Args>(args)...)));
-        auto response = wait_for_specific_endpoint_message<typename RequestType::ResponseType>();
+        auto request_id = MUST(post_sync_request(RequestType(forward<Args>(args)...)));
+        auto response = wait_for_response<typename RequestType::ResponseType>(request_id, MayCancel::No);
         VERIFY(response);
         return response.release_nonnull();
     }
@@ -124,22 +124,20 @@ public:
     template<typename RequestType, typename... Args>
     OwnPtr<typename RequestType::ResponseType> send_sync_but_allow_failure(Args&&... args)
     {
-        if (post_sync_request(RequestType(forward<Args>(args)...)).is_error())
+        auto request_id = post_sync_request(RequestType(forward<Args>(args)...));
+        if (request_id.is_error())
             return nullptr;
-        return wait_for_specific_endpoint_message<typename RequestType::ResponseType>(MayCancel::Yes);
+        return wait_for_response<typename RequestType::ResponseType>(request_id.value(), MayCancel::Yes);
     }
 
-    // NB: Responses have no ID, so the response to a request that missed its deadline would pass for the response to
-    //     the next request of that type. A caller that gets none while the connection is open must not use the
-    //     connection again.
+    // None if the deadline passes first, or the peer goes away. A response that comes after the deadline is dropped.
     template<typename RequestType, typename... Args>
     OwnPtr<typename RequestType::ResponseType> send_sync_until(MonotonicTime deadline, Args&&... args)
     {
-        if (post_sync_request(RequestType(forward<Args>(args)...)).is_error())
+        auto request_id = post_sync_request(RequestType(forward<Args>(args)...));
+        if (request_id.is_error())
             return nullptr;
-        if (auto message = wait_for_specific_endpoint_message_impl(RequestType::ResponseType::ENDPOINT_MAGIC, RequestType::ResponseType::static_message_id(), MayCancel::Yes, deadline))
-            return message.template release_nonnull<typename RequestType::ResponseType>();
-        return nullptr;
+        return wait_for_response<typename RequestType::ResponseType>(request_id.value(), MayCancel::Yes, deadline);
     }
 
     // Waits for a message from the peer and handles none of the others meanwhile, which stay queued in order. None if
@@ -166,6 +164,14 @@ protected:
         return {};
     }
 
+    template<typename ResponseType>
+    OwnPtr<ResponseType> wait_for_response(u64 request_id, MayCancel may_cancel, Optional<MonotonicTime> deadline = {})
+    {
+        if (auto message = wait_for_specific_endpoint_message_impl(ResponseType::ENDPOINT_MAGIC, ResponseType::static_message_id(), may_cancel, deadline, request_id))
+            return message.template release_nonnull<ResponseType>();
+        return {};
+    }
+
     explicit ConnectionBase(IPC::Stub&, NonnullOwnPtr<Transport>, u32 local_endpoint_magic);
 
     virtual void shutdown_with_error(Error const&);
@@ -179,9 +185,10 @@ protected:
     void set_message_readiness_check(Function<bool(Message const&)>);
     void resume_handling_messages();
 
-    ErrorOr<void> post_sync_request(Message const&);
-    ErrorOr<void> post_sync_request(MessageBuffer&);
-    OwnPtr<IPC::Message> wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel = MayCancel::No, Optional<MonotonicTime> deadline = {});
+    // Answers with the request ID that the response will carry.
+    ErrorOr<u64> post_sync_request(Message const&);
+    ErrorOr<u64> post_sync_request(MessageBuffer&);
+    OwnPtr<IPC::Message> wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel = MayCancel::No, Optional<MonotonicTime> deadline = {}, u64 request_id = 0);
     void wait_for_transport_to_become_readable(Optional<MonotonicTime> deadline = {});
     enum class PeerEOF {
         No,
@@ -207,6 +214,7 @@ protected:
     Vector<Span<OwnPtr<Message>>> m_dispatching_message_batches;
     Function<bool(Message const&)> m_is_message_ready;
 
+    u64 m_last_request_id { 0 };
     u32 m_local_endpoint_magic { 0 };
     bool m_dispatch_paused { false };
     bool m_dispatch_deferred { false };
@@ -228,29 +236,37 @@ protected:
     virtual OwnPtr<Message> try_parse_message(ReceivedMessageBytes const& received_bytes, Queue<Attachment>& attachments) override
     {
         auto bytes = received_bytes.bytes();
-        if (auto header = RawMessage::read_header(bytes); header.has_value()) {
-            Optional<StringView> message_name;
-            if (header->endpoint_magic == LocalEndpoint::static_magic())
-                message_name = LocalEndpoint::name_of_request_that_arrives_raw(header->message_id);
-            else if (header->endpoint_magic == PeerEndpoint::static_magic())
-                message_name = PeerEndpoint::name_of_response_that_arrives_raw(header->message_id);
-            if (message_name.has_value()) {
-                Vector<Attachment> attachments_of_message;
-                while (!attachments.is_empty())
-                    attachments_of_message.append(attachments.dequeue());
-                auto message = make<RawMessage>(*header, *message_name, received_bytes, move(attachments_of_message));
-                did_parse_raw_message(*message);
-                return message;
-            }
+        auto header = MessageHeader::read(bytes);
+        if (!header.has_value()) {
+            dbgln("Failed to parse IPC message: It has no header");
+            return nullptr;
+        }
+
+        Optional<StringView> message_name;
+        if (header->endpoint_magic == LocalEndpoint::static_magic())
+            message_name = LocalEndpoint::name_of_request_that_arrives_raw(header->message_id);
+        else if (header->endpoint_magic == PeerEndpoint::static_magic())
+            message_name = PeerEndpoint::name_of_response_that_arrives_raw(header->message_id);
+        if (message_name.has_value()) {
+            Vector<Attachment> attachments_of_message;
+            while (!attachments.is_empty())
+                attachments_of_message.append(attachments.dequeue());
+            auto message = make<RawMessage>(*header, *message_name, received_bytes, move(attachments_of_message));
+            did_parse_raw_message(*message);
+            return message;
         }
 
         auto local_message = LocalEndpoint::decode_message(bytes, attachments);
-        if (!local_message.is_error())
+        if (!local_message.is_error()) {
+            local_message.value()->set_request_id(header->request_id);
             return local_message.release_value();
+        }
 
         auto peer_message = PeerEndpoint::decode_message(bytes, attachments);
-        if (!peer_message.is_error())
+        if (!peer_message.is_error()) {
+            peer_message.value()->set_request_id(header->request_id);
             return peer_message.release_value();
+        }
 
         dbgln("Failed to parse IPC message:");
         dbgln("  Local endpoint error: {}", local_message.error());

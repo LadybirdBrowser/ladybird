@@ -15,8 +15,8 @@ use crate::Attachment;
 use crate::response_router::{ResponseKey, ResponseRouter, ResponseSlot, WaitError};
 use crate::transport::{OutgoingPayload, ReceivedMessage, Transport, lock};
 use crate::wire::{
-    Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint, EndpointMessage, Misbehavior, SyncMessage,
-    decode_message_header,
+    Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint, EndpointMessage, MessageHeader, Misbehavior,
+    SyncMessage, decode_message_header, set_request_id,
 };
 
 /// Messages that arrived for a `Dispatcher` to take.
@@ -74,8 +74,6 @@ pub struct Connection<Local: Endpoint, Peer: Endpoint> {
     transport: Transport,
     response_router: Arc<ResponseRouter>,
     messages_taken_for_dispatch: Mutex<VecDeque<ReceivedMessage>>,
-    // Held from making a request's response slot until the request is posted, so that slots queue in wire order.
-    request_order: Mutex<()>,
     was_closed: AtomicBool,
     peer_misbehavior: Mutex<Option<String>>,
     endpoints: PhantomData<fn() -> (Local, Peer)>,
@@ -104,7 +102,6 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             transport,
             response_router,
             messages_taken_for_dispatch: Mutex::new(VecDeque::new()),
-            request_order: Mutex::new(()),
             was_closed: AtomicBool::new(false),
             peer_misbehavior: Mutex::new(None),
             endpoints: PhantomData,
@@ -225,15 +222,14 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         &self,
         request: Request,
     ) -> Result<Arc<ResponseSlot>, RequestError> {
-        let (bytes, attachments) = request.encode_message().map_err(RequestError::Encode)?;
-        let key = ResponseKey::of::<Request::Response>();
-        let _request_order = lock(&self.request_order);
+        let (mut bytes, attachments) = request.encode_message().map_err(RequestError::Encode)?;
         let slot = self
             .response_router
-            .expect_response(key)
+            .expect_response(ResponseKey::of::<Request::Response>())
             .ok_or(RequestError::Disconnected)?;
+        set_request_id(&mut bytes, slot.request_id());
         if let Err(error) = self.transport.post_message(bytes, attachments) {
-            self.response_router.forget(key, &slot);
+            self.response_router.forget(&slot);
             return Err(RequestError::Transport(error));
         }
         Ok(slot)
@@ -288,6 +284,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
             let Some(message) = self.take_message() else {
                 break;
             };
+            let request_id = MessageHeader::read(message.bytes()).map_or(0, |header| header.request_id);
             let Some(message) = self.decode(message) else {
                 continue;
             };
@@ -296,7 +293,8 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 .and_then(|message| Local::handle(handler, message));
             match outcome {
                 Ok(None) => {}
-                Ok(Some((bytes, attachments))) => {
+                Ok(Some((mut bytes, attachments))) => {
+                    set_request_id(&mut bytes, request_id);
                     let _ = self.connection.transport.post_message(bytes, attachments);
                 }
                 Err(error) => {

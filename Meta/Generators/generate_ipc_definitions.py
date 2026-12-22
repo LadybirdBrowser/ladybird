@@ -772,8 +772,7 @@ def write_message_class(
     body = io.StringIO()
     body.write(f"""IPC::MessageBuffer buffer;
 IPC::Encoder stream(buffer);
-TRY(stream.encode(ENDPOINT_MAGIC));
-TRY(stream.encode((int)MessageID::{pascal_name}));
+TRY(stream.encode(IPC::MessageHeader {{ ENDPOINT_MAGIC, (i32)MessageID::{pascal_name} }}));
 """)
     for parameter in parameters:
         body.write(f"TRY(stream.encode({parameter.name}));\n")
@@ -962,15 +961,13 @@ public:
 """)
     body = io.StringIO()
     body.write("""
-        FixedMemoryStream stream { buffer };
-        auto message_endpoint_magic = TRY(stream.read_value<u32>());
-
-        if (message_endpoint_magic != static_magic())
+        auto header = IPC::MessageHeader::read(buffer);
+        if (!header.has_value() || header->endpoint_magic != static_magic())
             return Error::from_string_literal("Endpoint magic number mismatch, not my message!");
 
-        auto message_id = TRY(stream.read_value<i32>());
+        FixedMemoryStream stream { buffer.slice(IPC::MessageHeader::SIZE) };
 
-        switch (message_id) {""")
+        switch (header->message_id) {""")
 
     for message in endpoint.messages:
         names = [] if message.is_received_in_rust() else [message.name]

@@ -15,12 +15,12 @@ mod rust_panic;
 
 use std::io::Write;
 
-use libipc_rust::EndpointMessage;
 #[cfg(target_vendor = "apple")]
 use libipc_rust::mach::{MachPort, PortRight};
 use libipc_rust::transport::Transport;
 #[cfg(windows)]
 use libipc_rust::transport_windows::OwnedDescriptor;
+use libipc_rust::{EndpointMessage, MessageHeader, set_request_id};
 
 // NB: The generated code names the types RustEchoServer.ipc declares as crate::ipc_types::Namespace_Name.
 mod ipc_types {
@@ -43,14 +43,16 @@ mod dispatcher_slot_tests;
 #[cfg(all(test, unix))]
 mod tests;
 
-fn reply(transport: &Transport, message: impl EndpointMessage) -> std::io::Result<()> {
-    let (bytes, attachments) = message.encode_message().expect("the reply encodes");
+fn reply(transport: &Transport, request_id: u64, message: impl EndpointMessage) -> std::io::Result<()> {
+    let (mut bytes, attachments) = message.encode_message().expect("the reply encodes");
+    set_request_id(&mut bytes, request_id);
     transport.post_message(bytes, attachments)
 }
 
 fn serve(transport: Transport) {
     while let Some(received) = transport.receive() {
         let (bytes, attachments) = received.into_parts();
+        let request_id = MessageHeader::read(bytes.as_ref()).map_or(0, |header| header.request_id);
         let message = match Message::decode(bytes.as_ref(), attachments) {
             Ok(message) => message,
             Err(error) => {
@@ -61,6 +63,7 @@ fn serve(transport: Transport) {
         let replied = match message {
             Message::Echo(echo) => reply(
                 &transport,
+                request_id,
                 EchoResponse {
                     number: echo.number,
                     text: echo.text,
@@ -72,17 +75,18 @@ fn serve(transport: Transport) {
             Message::WriteToFile(request) => {
                 let mut file = std::fs::File::from(request.file.0);
                 file.write_all(&request.contents.0).expect("the file is writable");
-                reply(&transport, WriteToFileResponse)
+                reply(&transport, request_id, WriteToFileResponse)
             }
-            Message::EchoFiles(request) => reply(&transport, EchoFilesResponse { files: request.files }),
+            Message::EchoFiles(request) => reply(&transport, request_id, EchoFilesResponse { files: request.files }),
             Message::EchoUtf8(request) => reply(
                 &transport,
+                request_id,
                 EchoUtf8Response {
                     text: request.text,
                     bytes: request.bytes,
                 },
             ),
-            Message::EchoValue(request) => reply(&transport, EchoValueResponse { value: request.value }),
+            Message::EchoValue(request) => reply(&transport, request_id, EchoValueResponse { value: request.value }),
             Message::Stop(_) => break,
             Message::EchoResponse(_)
             | Message::WriteToFileResponse(_)

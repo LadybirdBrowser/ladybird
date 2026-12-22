@@ -221,7 +221,7 @@ fn a_synchronous_eviction_that_is_cancelled_publishes_nothing_and_keeps_the_conn
     assert_eq!(requests[0].new_data_size, 10);
 
     // The answer that comes too late is dropped, and what the server sends after it is handled.
-    send_response_from_server(eviction_response(42));
+    send_response_from_server(1, eviction_response(42));
     send_from_server(media_client::messages::PlaybackSessionDurationChanged {
         session_id: playback_manager.session_id(),
         duration: Duration::from_seconds(12),

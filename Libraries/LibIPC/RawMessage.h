@@ -31,13 +31,7 @@ static_assert(sizeof(FfiRawMessage) == 7 * sizeof(void*), "RawMessage of libipc_
 
 class RawMessage final : public Message {
 public:
-    struct Header {
-        u32 endpoint_magic { 0 };
-        i32 message_id { 0 };
-    };
-    static Optional<Header> read_header(ReadonlyBytes);
-
-    RawMessage(Header, StringView message_name, ReceivedMessageBytes, Vector<Attachment>);
+    RawMessage(MessageHeader, StringView message_name, ReceivedMessageBytes, Vector<Attachment>);
     virtual ~RawMessage() override;
 
     virtual u32 endpoint_magic() const override { return m_header.endpoint_magic; }
@@ -57,7 +51,7 @@ public:
     void release_payload(Function<void(FfiReceivedMessageBytes, ReadonlySpan<RawAttachment>)> const& hand_over);
 
 private:
-    Header m_header;
+    MessageHeader m_header;
     StringView m_message_name;
     ReceivedMessageBytes m_bytes;
     Vector<Attachment> m_attachments;

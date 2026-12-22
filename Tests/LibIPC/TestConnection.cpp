@@ -53,8 +53,8 @@ public:
     ErrorOr<IPC::MessageBuffer> encode() const override
     {
         IPC::MessageBuffer buffer;
-        u32 id = static_cast<u32>(m_id);
-        TRY(buffer.append_data(reinterpret_cast<u8 const*>(&id), sizeof(id)));
+        IPC::Encoder encoder { buffer };
+        TRY(encoder.encode(IPC::MessageHeader { m_magic, m_id }));
         return buffer;
     }
 
@@ -119,10 +119,10 @@ public:
 protected:
     OwnPtr<IPC::Message> try_parse_message(IPC::ReceivedMessageBytes const& received_bytes, Queue<IPC::Attachment>&) override
     {
-        auto bytes = received_bytes.bytes();
-        if (bytes.size() != sizeof(u32))
+        auto header = IPC::MessageHeader::read(received_bytes.bytes());
+        if (!header.has_value())
             return nullptr;
-        return make<TestMessage>(static_cast<int>(AK::ByteReader::load32(bytes.data())));
+        return make<TestMessage>(header->message_id);
     }
 
 private:

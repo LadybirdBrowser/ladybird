@@ -301,8 +301,7 @@ static IPC::MessageDataType encode_record_message_unchecked(RustEcho::Record con
 {
     IPC::MessageBuffer buffer;
     IPC::Encoder encoder { buffer };
-    MUST(encoder.encode(Messages::RustEchoServer::EchoValue::ENDPOINT_MAGIC));
-    MUST(encoder.encode(Messages::RustEchoServer::EchoValue::static_message_id()));
+    MUST(encoder.encode(IPC::MessageHeader { Messages::RustEchoServer::EchoValue::ENDPOINT_MAGIC, Messages::RustEchoServer::EchoValue::static_message_id() }));
     MUST(encoder.encode<u8>(0));
     MUST(encoder.encode(record.id));
     MUST(encoder.encode(record.label));
@@ -343,12 +342,12 @@ TEST_CASE(declared_types_are_checked_by_cpp_and_rust)
         expect_refused_by_cpp_and_rust(encode_record_message_unchecked(record));
     }
 
-    // NB: The variant's index follows the endpoint magic and message ID, and a shape follows its index.
+    // NB: The variant's index follows the message header, and a shape follows its index.
     auto message = MUST(Messages::RustEchoServer::EchoValue::static_encode(RustEcho::Value { RustEcho::Shape::Square })).take_data();
-    message[9] = 2;
+    message[IPC::MessageHeader::SIZE + 1] = 2;
     expect_refused_by_cpp_and_rust(message);
-    message[8] = 3;
-    message[9] = 0;
+    message[IPC::MessageHeader::SIZE] = 3;
+    message[IPC::MessageHeader::SIZE + 1] = 0;
     expect_refused_by_cpp_and_rust(message);
 }
 

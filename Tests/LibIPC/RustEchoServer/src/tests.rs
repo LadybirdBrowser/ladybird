@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use libipc_rust::DecodeError;
+use libipc_rust::{DecodeError, MessageHeader};
 use rust_echo_server::messages::Stop;
 
 #[test]
@@ -88,13 +88,12 @@ fn generated_utf8_validation_matches_cpp() {
         for (text, bytes) in [(bytes.to_vec(), vec![]), (vec![], bytes.to_vec())] {
             for response in [false, true] {
                 let mut encoded = Encoder::new();
-                encoded.encode(&rust_echo_server::ENDPOINT_MAGIC).unwrap();
-                let id = if response {
-                    EchoUtf8Response::MESSAGE_ID
+                let header = if response {
+                    MessageHeader::of::<EchoUtf8Response>()
                 } else {
-                    EchoUtf8::MESSAGE_ID
+                    MessageHeader::of::<EchoUtf8>()
                 };
-                encoded.encode(&id).unwrap();
+                encoded.encode(&header).unwrap();
                 encoded.encode(&ByteString(text.clone())).unwrap();
                 encoded.encode(&bytes).unwrap();
                 assert!(matches!(
@@ -162,6 +161,7 @@ fn server_flushes_posted_replies_before_returning_on_errors() {
         for number in 0..100u32 {
             reply(
                 &client,
+                0,
                 EchoUtf8 {
                     text: ByteString(number.to_string().into_bytes()),
                     bytes: vec![],
