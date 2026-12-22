@@ -811,8 +811,7 @@ fn frame_inputs(
 /// # Safety
 ///
 /// `host` must be the live document host of the live document `document`, on its document's thread, and the text
-/// fragment ranges must be live. Input arrays and byte buffers must be valid and immutable for this call; fonts for
-/// enabled overlays must be live `Gfx::Font`s.
+/// fragment ranges must be live. Input arrays and byte buffers must be valid and immutable for this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_record_display_list(
     document: &crate::dom::node::NodeCell,
