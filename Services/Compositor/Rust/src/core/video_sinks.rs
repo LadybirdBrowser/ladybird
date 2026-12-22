@@ -14,7 +14,7 @@ use crate::video_frame_holds::VideoFrameHolds;
 use crate::video_presentation::{EffectReceiver, HostedClient};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::{CompositorContextId, VideoSinkHandle};
-use libcompositing_rust::ipc_types::compositor_web_content_client::messages::VideoSinkIsUpToDate;
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::BringVideoSinkUpToDateResponse;
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::video_frame_presentation_page::VideoFramePresentationPage;
 use libcore_rust::core_event_loop::CoreEventLoop;
@@ -38,7 +38,7 @@ struct VideoSinkState {
     requires_updates: bool,
     was_ticking: bool,
     /// A client waits for one request at a time, so the request it waits for is the last one it made.
-    up_to_date_request_token: Option<u64>,
+    up_to_date_reply: Option<libipc_rust::Reply<BringVideoSinkUpToDateResponse>>,
 }
 
 impl VideoSinkState {
@@ -148,7 +148,9 @@ impl CompositorCore {
             sinks.states.remove(&handle)
         };
         // The client gave up on the sink, so it isn't waiting for it either.
-        self.answer_up_to_date_request(client, removed_state.and_then(|state| state.up_to_date_request_token));
+        if let Some(reply) = removed_state.and_then(|state| state.up_to_date_reply) {
+            reply.send(BringVideoSinkUpToDateResponse {});
+        }
         self.host.video_sinks_may_have_caught_up();
     }
 
@@ -171,21 +173,20 @@ impl CompositorCore {
             .is_some_and(|sinks| sinks.holds.release_hold(handle, generation))
     }
 
-    pub fn bring_video_sink_up_to_date(&self, client: WebContentClientId, handle: VideoSinkHandle, token: u64) {
-        let token_to_answer = {
-            let mut clients = self.video_sinks.clients.borrow_mut();
-            match clients.get_mut(&client).and_then(|sinks| sinks.states.get_mut(&handle)) {
-                Some(state) if !state.frame_is_up_to_date() => state.up_to_date_request_token.replace(token),
-                _ => Some(token),
-            }
-        };
-        self.answer_up_to_date_request(client, token_to_answer);
-    }
-
-    fn answer_up_to_date_request(&self, client: WebContentClientId, token: Option<u64>) {
-        if let Some(token) = token {
-            self.host.post_to_web_content(client, VideoSinkIsUpToDate { token });
+    pub fn bring_video_sink_up_to_date(
+        &self,
+        client: WebContentClientId,
+        handle: VideoSinkHandle,
+        reply: libipc_rust::Reply<BringVideoSinkUpToDateResponse>,
+    ) {
+        let mut clients = self.video_sinks.clients.borrow_mut();
+        if let Some(state) = clients.get_mut(&client).and_then(|sinks| sinks.states.get_mut(&handle))
+            && !state.frame_is_up_to_date()
+        {
+            state.up_to_date_reply = Some(reply);
+            return;
         }
+        reply.send(BringVideoSinkUpToDateResponse {});
     }
 
     /// The channel hands over the effects of what it did on a turn of the event loop of its own.
@@ -279,7 +280,7 @@ impl CompositorCore {
         // Whatever changed the sink's frame may also have finished a screenshot's wait for it.
         self.host.video_sinks_may_have_caught_up();
 
-        let token_to_answer = {
+        let reply = {
             let mut clients = self.video_sinks.clients.borrow_mut();
             let Some(VideoSinksOfClient { states, holds, .. }) = clients.get_mut(&client) else {
                 return;
@@ -289,9 +290,11 @@ impl CompositorCore {
             };
             let frame_is_up_to_date = state.frame_is_up_to_date();
             holds.set_frame_is_up_to_date(handle, frame_is_up_to_date);
-            state.up_to_date_request_token.take_if(|_| frame_is_up_to_date)
+            state.up_to_date_reply.take_if(|_| frame_is_up_to_date)
         };
-        self.answer_up_to_date_request(client, token_to_answer);
+        if let Some(reply) = reply {
+            reply.send(BringVideoSinkUpToDateResponse {});
+        }
     }
 
     /// Whether the context draws the sink in its scene, or in the list painted last, which it can still present.
