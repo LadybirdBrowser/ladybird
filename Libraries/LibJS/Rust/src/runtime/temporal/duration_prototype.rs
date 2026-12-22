@@ -14,6 +14,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     RoundingMode, construct, get_options_object, get_rounding_increment_option, get_rounding_mode_option,
 };
@@ -54,6 +55,17 @@ use crate::runtime::temporal::zoned_date_time::{
     add_zoned_date_time, difference_zoned_date_time_with_rounding, difference_zoned_date_time_with_total,
 };
 use crate::utf16::{Utf16StringBuilder, Utf16View};
+
+pub(crate) static YEARS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::years_getter);
+pub(crate) static MONTHS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::months_getter);
+pub(crate) static WEEKS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::weeks_getter);
+pub(crate) static DAYS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::days_getter);
+pub(crate) static HOURS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::hours_getter);
+pub(crate) static MINUTES_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::minutes_getter);
+pub(crate) static SECONDS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::seconds_getter);
+pub(crate) static MILLISECONDS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::milliseconds_getter);
+pub(crate) static MICROSECONDS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::microseconds_getter);
+pub(crate) static NANOSECONDS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::nanoseconds_getter);
 
 // 7.3 Properties of the Temporal.Duration Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-duration-prototype-object
 #[repr(C)]
@@ -132,16 +144,16 @@ impl DurationPrototype {
                 PropertyAttributes::new(Attribute::CONFIGURABLE),
             );
         };
-        define_getter(&names.years, raw_native!(DurationPrototype::years_getter));
-        define_getter(&names.months, raw_native!(DurationPrototype::months_getter));
-        define_getter(&names.weeks, raw_native!(DurationPrototype::weeks_getter));
-        define_getter(&names.days, raw_native!(DurationPrototype::days_getter));
-        define_getter(&names.hours, raw_native!(DurationPrototype::hours_getter));
-        define_getter(&names.minutes, raw_native!(DurationPrototype::minutes_getter));
-        define_getter(&names.seconds, raw_native!(DurationPrototype::seconds_getter));
-        define_getter(&names.milliseconds, raw_native!(DurationPrototype::milliseconds_getter));
-        define_getter(&names.microseconds, raw_native!(DurationPrototype::microseconds_getter));
-        define_getter(&names.nanoseconds, raw_native!(DurationPrototype::nanoseconds_getter));
+        define_getter(&names.years, YEARS_GETTER);
+        define_getter(&names.months, MONTHS_GETTER);
+        define_getter(&names.weeks, WEEKS_GETTER);
+        define_getter(&names.days, DAYS_GETTER);
+        define_getter(&names.hours, HOURS_GETTER);
+        define_getter(&names.minutes, MINUTES_GETTER);
+        define_getter(&names.seconds, SECONDS_GETTER);
+        define_getter(&names.milliseconds, MILLISECONDS_GETTER);
+        define_getter(&names.microseconds, MICROSECONDS_GETTER);
+        define_getter(&names.nanoseconds, NANOSECONDS_GETTER);
         define_getter(&names.sign, raw_native!(DurationPrototype::sign_getter));
         define_getter(&names.blank, raw_native!(DurationPrototype::blank_getter));
 

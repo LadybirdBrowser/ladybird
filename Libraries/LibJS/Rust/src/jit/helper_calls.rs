@@ -11,7 +11,7 @@
 
 use ak::Utf16String;
 use libjs_jit::snapshot::Intrinsic;
-use libjs_jit::snapshot::RegExpFlag;
+use libjs_jit::snapshot::{RegExpFlag, TemporalField};
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
 use crate::bytecode::property_access::{keyed_cache_applies, keyed_cache_property_value};
@@ -70,6 +70,12 @@ use crate::runtime::string_prototype::{
 };
 use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype::SymbolPrototype;
+use crate::runtime::temporal::duration::Duration;
+use crate::runtime::temporal::instant::{Instant, epoch_milliseconds};
+use crate::runtime::temporal::iso_records::Time;
+use crate::runtime::temporal::plain_date_time::PlainDateTime;
+use crate::runtime::temporal::plain_time::PlainTime;
+use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
 use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::typed_array::{
     construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
@@ -128,6 +134,34 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
             RegExpFlag::Unicode => jit_function_address!(regexp_unicode),
             RegExpFlag::UnicodeSets => jit_function_address!(regexp_unicode_sets),
             RegExpFlag::Sticky => jit_function_address!(regexp_sticky),
+        },
+        Intrinsic::TemporalGetter(field) => match field {
+            TemporalField::DurationYears => jit_function_address!(temporal_duration_years),
+            TemporalField::DurationMonths => jit_function_address!(temporal_duration_months),
+            TemporalField::DurationWeeks => jit_function_address!(temporal_duration_weeks),
+            TemporalField::DurationDays => jit_function_address!(temporal_duration_days),
+            TemporalField::DurationHours => jit_function_address!(temporal_duration_hours),
+            TemporalField::DurationMinutes => jit_function_address!(temporal_duration_minutes),
+            TemporalField::DurationSeconds => jit_function_address!(temporal_duration_seconds),
+            TemporalField::DurationMilliseconds => jit_function_address!(temporal_duration_milliseconds),
+            TemporalField::DurationMicroseconds => jit_function_address!(temporal_duration_microseconds),
+            TemporalField::DurationNanoseconds => jit_function_address!(temporal_duration_nanoseconds),
+            TemporalField::InstantEpochMilliseconds => jit_function_address!(temporal_instant_epoch_milliseconds),
+            TemporalField::ZonedDateTimeEpochMilliseconds => {
+                jit_function_address!(temporal_zoned_date_time_epoch_milliseconds)
+            }
+            TemporalField::PlainTimeHour => jit_function_address!(temporal_plain_time_hour),
+            TemporalField::PlainTimeMinute => jit_function_address!(temporal_plain_time_minute),
+            TemporalField::PlainTimeSecond => jit_function_address!(temporal_plain_time_second),
+            TemporalField::PlainTimeMillisecond => jit_function_address!(temporal_plain_time_millisecond),
+            TemporalField::PlainTimeMicrosecond => jit_function_address!(temporal_plain_time_microsecond),
+            TemporalField::PlainTimeNanosecond => jit_function_address!(temporal_plain_time_nanosecond),
+            TemporalField::PlainDateTimeHour => jit_function_address!(temporal_plain_date_time_hour),
+            TemporalField::PlainDateTimeMinute => jit_function_address!(temporal_plain_date_time_minute),
+            TemporalField::PlainDateTimeSecond => jit_function_address!(temporal_plain_date_time_second),
+            TemporalField::PlainDateTimeMillisecond => jit_function_address!(temporal_plain_date_time_millisecond),
+            TemporalField::PlainDateTimeMicrosecond => jit_function_address!(temporal_plain_date_time_microsecond),
+            TemporalField::PlainDateTimeNanosecond => jit_function_address!(temporal_plain_date_time_nanosecond),
         },
         Intrinsic::ArrayPrototypeConcat => jit_function_address!(array_concat),
         Intrinsic::ArrayPrototypeIncludes => jit_function_address!(array_includes),
@@ -1318,6 +1352,194 @@ extern "C" fn regexp_unicode_sets(_vm: &Vm, regexp: u64) -> u64 {
 #[jit_abi]
 extern "C" fn regexp_sticky(_vm: &Vm, regexp: u64) -> u64 {
     regexp_flag(regexp, RegExpFlags::STICKY)
+}
+
+/// A field of the time of a Temporal.PlainTime `this` value, or the empty value if it is no PlainTime.
+fn plain_time_field(plain_time: u64, field: impl FnOnce(&Time) -> i32) -> u64 {
+    this_object::<PlainTime>(plain_time)
+        .map_or(Value::EMPTY, |plain_time| Value::from_i32(field(&plain_time.time())))
+        .0
+}
+
+/// A field of the time of a Temporal.PlainDateTime `this` value, or the empty value if it is no PlainDateTime.
+fn plain_date_time_field(plain_date_time: u64, field: impl FnOnce(&Time) -> i32) -> u64 {
+    this_object::<PlainDateTime>(plain_date_time)
+        .map_or(Value::EMPTY, |plain_date_time| {
+            Value::from_i32(field(&plain_date_time.iso_date_time().time))
+        })
+        .0
+}
+
+/// `duration.years`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_years(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.years()))
+        .0
+}
+
+/// `duration.months`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_months(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.months()))
+        .0
+}
+
+/// `duration.weeks`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_weeks(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.weeks()))
+        .0
+}
+
+/// `duration.days`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_days(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.days()))
+        .0
+}
+
+/// `duration.hours`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_hours(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.hours()))
+        .0
+}
+
+/// `duration.minutes`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_minutes(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.minutes()))
+        .0
+}
+
+/// `duration.seconds`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_seconds(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.seconds()))
+        .0
+}
+
+/// `duration.milliseconds`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_milliseconds(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.milliseconds()))
+        .0
+}
+
+/// `duration.microseconds`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_microseconds(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.microseconds()))
+        .0
+}
+
+/// `duration.nanoseconds`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_duration_nanoseconds(_vm: &Vm, duration: u64) -> u64 {
+    this_object::<Duration>(duration)
+        .map_or(Value::EMPTY, |duration| Value::from_f64(duration.nanoseconds()))
+        .0
+}
+
+/// `instant.epochMilliseconds`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_instant_epoch_milliseconds(_vm: &Vm, instant: u64) -> u64 {
+    this_object::<Instant>(instant)
+        .map_or(Value::EMPTY, |instant| {
+            epoch_milliseconds(instant.epoch_nanoseconds().big_integer())
+        })
+        .0
+}
+
+/// `zonedDateTime.epochMilliseconds`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_zoned_date_time_epoch_milliseconds(_vm: &Vm, zoned_date_time: u64) -> u64 {
+    this_object::<ZonedDateTime>(zoned_date_time)
+        .map_or(Value::EMPTY, |zoned_date_time| {
+            epoch_milliseconds(zoned_date_time.epoch_nanoseconds().big_integer())
+        })
+        .0
+}
+
+/// `plainTime.hour`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_time_hour(_vm: &Vm, plain_time: u64) -> u64 {
+    plain_time_field(plain_time, |time| i32::from(time.hour))
+}
+
+/// `plainTime.minute`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_time_minute(_vm: &Vm, plain_time: u64) -> u64 {
+    plain_time_field(plain_time, |time| i32::from(time.minute))
+}
+
+/// `plainTime.second`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_time_second(_vm: &Vm, plain_time: u64) -> u64 {
+    plain_time_field(plain_time, |time| i32::from(time.second))
+}
+
+/// `plainTime.millisecond`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_time_millisecond(_vm: &Vm, plain_time: u64) -> u64 {
+    plain_time_field(plain_time, |time| i32::from(time.millisecond))
+}
+
+/// `plainTime.microsecond`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_time_microsecond(_vm: &Vm, plain_time: u64) -> u64 {
+    plain_time_field(plain_time, |time| i32::from(time.microsecond))
+}
+
+/// `plainTime.nanosecond`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_time_nanosecond(_vm: &Vm, plain_time: u64) -> u64 {
+    plain_time_field(plain_time, |time| i32::from(time.nanosecond))
+}
+
+/// `plainDateTime.hour`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_date_time_hour(_vm: &Vm, plain_date_time: u64) -> u64 {
+    plain_date_time_field(plain_date_time, |time| i32::from(time.hour))
+}
+
+/// `plainDateTime.minute`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_date_time_minute(_vm: &Vm, plain_date_time: u64) -> u64 {
+    plain_date_time_field(plain_date_time, |time| i32::from(time.minute))
+}
+
+/// `plainDateTime.second`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_date_time_second(_vm: &Vm, plain_date_time: u64) -> u64 {
+    plain_date_time_field(plain_date_time, |time| i32::from(time.second))
+}
+
+/// `plainDateTime.millisecond`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_date_time_millisecond(_vm: &Vm, plain_date_time: u64) -> u64 {
+    plain_date_time_field(plain_date_time, |time| i32::from(time.millisecond))
+}
+
+/// `plainDateTime.microsecond`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_date_time_microsecond(_vm: &Vm, plain_date_time: u64) -> u64 {
+    plain_date_time_field(plain_date_time, |time| i32::from(time.microsecond))
+}
+
+/// `plainDateTime.nanosecond`, or the empty value if the `this` value is no Temporal object of its kind.
+#[jit_abi]
+extern "C" fn temporal_plain_date_time_nanosecond(_vm: &Vm, plain_date_time: u64) -> u64 {
+    plain_date_time_field(plain_date_time, |time| i32::from(time.nanosecond))
 }
 
 /// `array.concat(argument)`, or the empty value where the call needs the ordinary path.

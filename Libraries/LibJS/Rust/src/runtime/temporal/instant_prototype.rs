@@ -14,6 +14,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     RoundingMode, get_options_object, get_rounding_increment_option, get_rounding_mode_option,
 };
@@ -45,6 +46,9 @@ use crate::runtime::temporal::instant::{
 use crate::runtime::temporal::time_zone::to_temporal_time_zone_identifier;
 use crate::runtime::temporal::zoned_date_time::create_temporal_zoned_date_time;
 use crate::utf16::Utf16View;
+
+pub(crate) static EPOCH_MILLISECONDS_GETTER: RawNativeFunctionPointer =
+    raw_native!(InstantPrototype::epoch_milliseconds_getter);
 
 // 8.3 Properties of the Temporal.Instant Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-instant-prototype-object
 #[repr(C)]
@@ -94,7 +98,7 @@ impl InstantPrototype {
             vm,
             realm,
             &names.epochMilliseconds,
-            raw_native!(InstantPrototype::epoch_milliseconds_getter),
+            EPOCH_MILLISECONDS_GETTER,
             None,
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

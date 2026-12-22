@@ -14,6 +14,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     RoundingMode, get_options_object, get_rounding_increment_option, get_rounding_mode_option,
 };
@@ -53,6 +54,15 @@ use crate::runtime::temporal::plain_time::{create_temporal_time, to_time_record_
 use crate::runtime::temporal::time_zone::{get_epoch_nanoseconds_for, to_temporal_time_zone_identifier};
 use crate::runtime::temporal::zoned_date_time::create_temporal_zoned_date_time;
 use crate::utf16::Utf16View;
+
+pub(crate) static HOUR_GETTER: RawNativeFunctionPointer = raw_native!(PlainDateTimePrototype::hour_getter);
+pub(crate) static MINUTE_GETTER: RawNativeFunctionPointer = raw_native!(PlainDateTimePrototype::minute_getter);
+pub(crate) static SECOND_GETTER: RawNativeFunctionPointer = raw_native!(PlainDateTimePrototype::second_getter);
+pub(crate) static MILLISECOND_GETTER: RawNativeFunctionPointer =
+    raw_native!(PlainDateTimePrototype::millisecond_getter);
+pub(crate) static MICROSECOND_GETTER: RawNativeFunctionPointer =
+    raw_native!(PlainDateTimePrototype::microsecond_getter);
+pub(crate) static NANOSECOND_GETTER: RawNativeFunctionPointer = raw_native!(PlainDateTimePrototype::nanosecond_getter);
 
 // 5.3 Properties of the Temporal.PlainDateTime Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-plaindatetime-prototype-object
 #[repr(C)]
@@ -127,21 +137,12 @@ impl PlainDateTimePrototype {
         define_getter(&names.month, raw_native!(PlainDateTimePrototype::month_getter));
         define_getter(&names.monthCode, raw_native!(PlainDateTimePrototype::month_code_getter));
         define_getter(&names.day, raw_native!(PlainDateTimePrototype::day_getter));
-        define_getter(&names.hour, raw_native!(PlainDateTimePrototype::hour_getter));
-        define_getter(&names.minute, raw_native!(PlainDateTimePrototype::minute_getter));
-        define_getter(&names.second, raw_native!(PlainDateTimePrototype::second_getter));
-        define_getter(
-            &names.millisecond,
-            raw_native!(PlainDateTimePrototype::millisecond_getter),
-        );
-        define_getter(
-            &names.microsecond,
-            raw_native!(PlainDateTimePrototype::microsecond_getter),
-        );
-        define_getter(
-            &names.nanosecond,
-            raw_native!(PlainDateTimePrototype::nanosecond_getter),
-        );
+        define_getter(&names.hour, HOUR_GETTER);
+        define_getter(&names.minute, MINUTE_GETTER);
+        define_getter(&names.second, SECOND_GETTER);
+        define_getter(&names.millisecond, MILLISECOND_GETTER);
+        define_getter(&names.microsecond, MICROSECOND_GETTER);
+        define_getter(&names.nanosecond, NANOSECOND_GETTER);
         define_getter(
             &names.dayOfWeek,
             raw_native!(PlainDateTimePrototype::day_of_week_getter),

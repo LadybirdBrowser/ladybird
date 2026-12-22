@@ -22,7 +22,7 @@ use libjs_jit::snapshot::{
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
     NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
     PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, RegExpFlag, Row,
-    ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget,
+    ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TemporalField,
     TypedArraySnapshot,
 };
 
@@ -97,6 +97,9 @@ use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_prototype;
 use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype;
+use crate::runtime::temporal::{
+    duration_prototype, instant_prototype, plain_date_time_prototype, plain_time_prototype, zoned_date_time_prototype,
+};
 use crate::runtime::typed_array::typed_array_constructor_kind;
 use crate::runtime::typed_array_prototype;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
@@ -609,6 +612,102 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (
         &regexp_prototype::STICKY_GETTER,
         Intrinsic::RegExpPrototypeFlag(RegExpFlag::Sticky),
+    ),
+    (
+        &duration_prototype::YEARS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationYears),
+    ),
+    (
+        &duration_prototype::MONTHS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationMonths),
+    ),
+    (
+        &duration_prototype::WEEKS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationWeeks),
+    ),
+    (
+        &duration_prototype::DAYS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationDays),
+    ),
+    (
+        &duration_prototype::HOURS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationHours),
+    ),
+    (
+        &duration_prototype::MINUTES_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationMinutes),
+    ),
+    (
+        &duration_prototype::SECONDS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationSeconds),
+    ),
+    (
+        &duration_prototype::MILLISECONDS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationMilliseconds),
+    ),
+    (
+        &duration_prototype::MICROSECONDS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationMicroseconds),
+    ),
+    (
+        &duration_prototype::NANOSECONDS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::DurationNanoseconds),
+    ),
+    (
+        &instant_prototype::EPOCH_MILLISECONDS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::InstantEpochMilliseconds),
+    ),
+    (
+        &zoned_date_time_prototype::EPOCH_MILLISECONDS_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::ZonedDateTimeEpochMilliseconds),
+    ),
+    (
+        &plain_time_prototype::HOUR_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainTimeHour),
+    ),
+    (
+        &plain_time_prototype::MINUTE_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainTimeMinute),
+    ),
+    (
+        &plain_time_prototype::SECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainTimeSecond),
+    ),
+    (
+        &plain_time_prototype::MILLISECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainTimeMillisecond),
+    ),
+    (
+        &plain_time_prototype::MICROSECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainTimeMicrosecond),
+    ),
+    (
+        &plain_time_prototype::NANOSECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainTimeNanosecond),
+    ),
+    (
+        &plain_date_time_prototype::HOUR_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeHour),
+    ),
+    (
+        &plain_date_time_prototype::MINUTE_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeMinute),
+    ),
+    (
+        &plain_date_time_prototype::SECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeSecond),
+    ),
+    (
+        &plain_date_time_prototype::MILLISECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeMillisecond),
+    ),
+    (
+        &plain_date_time_prototype::MICROSECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeMicrosecond),
+    ),
+    (
+        &plain_date_time_prototype::NANOSECOND_GETTER,
+        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeNanosecond),
     ),
     (&date_constructor::NOW_FUNCTION, Intrinsic::DateNow),
     (&date_prototype::GET_TIME_FUNCTION, Intrinsic::DatePrototypeGetTime),

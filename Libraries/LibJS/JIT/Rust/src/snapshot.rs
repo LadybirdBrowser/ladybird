@@ -1206,6 +1206,8 @@ pub enum Intrinsic {
     RegExpPrototypeTest,
     /// The getter of a flag of `RegExp.prototype`, like `global`.
     RegExpPrototypeFlag(RegExpFlag),
+    /// The getter of a field of a Temporal object (see `TemporalField`), like `Temporal.PlainTime.prototype.hour`.
+    TemporalGetter(TemporalField),
     /// `RegExp.prototype[@@match]`.
     RegExpPrototypeSymbolMatch,
     /// `RegExp.prototype[@@search]`.
@@ -1383,6 +1385,36 @@ pub enum RegExpFlag {
     Unicode,
     UnicodeSets,
     Sticky,
+}
+
+/// The fields of Temporal objects that their prototypes have a getter for, which reads the field without computing
+/// with a calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TemporalField {
+    DurationYears,
+    DurationMonths,
+    DurationWeeks,
+    DurationDays,
+    DurationHours,
+    DurationMinutes,
+    DurationSeconds,
+    DurationMilliseconds,
+    DurationMicroseconds,
+    DurationNanoseconds,
+    InstantEpochMilliseconds,
+    ZonedDateTimeEpochMilliseconds,
+    PlainTimeHour,
+    PlainTimeMinute,
+    PlainTimeSecond,
+    PlainTimeMillisecond,
+    PlainTimeMicrosecond,
+    PlainTimeNanosecond,
+    PlainDateTimeHour,
+    PlainDateTimeMinute,
+    PlainDateTimeSecond,
+    PlainDateTimeMillisecond,
+    PlainDateTimeMicrosecond,
+    PlainDateTimeNanosecond,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -2292,6 +2324,17 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
+            // NB: The helpers decline for receivers that are no Temporal
+            //     object of their kind, which the getters throw for. The
+            //     fields of Temporal objects never change, so the helpers
+            //     read nothing that can change.
+            Intrinsic::TemporalGetter(_) => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
             }),
             // NB: The helper declines for receivers that are no RegExp object,
             //     which the getter throws for, or returns undefined for if

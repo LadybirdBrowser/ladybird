@@ -14,6 +14,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     RoundingMode, get_options_object, get_rounding_increment_option, get_rounding_mode_option,
 };
@@ -69,6 +70,9 @@ use crate::runtime::temporal::zoned_date_time::{
 };
 use crate::unicode::calendar::CalendarDate;
 use crate::utf16::Utf16View;
+
+pub(crate) static EPOCH_MILLISECONDS_GETTER: RawNativeFunctionPointer =
+    raw_native!(ZonedDateTimePrototype::epoch_milliseconds_getter);
 
 // 6.3 Properties of the Temporal.ZonedDateTime Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-zoneddatetime-prototype-object
 #[repr(C)]
@@ -168,10 +172,7 @@ impl ZonedDateTimePrototype {
             &names.nanosecond,
             raw_native!(ZonedDateTimePrototype::nanosecond_getter),
         );
-        define_getter(
-            &names.epochMilliseconds,
-            raw_native!(ZonedDateTimePrototype::epoch_milliseconds_getter),
-        );
+        define_getter(&names.epochMilliseconds, EPOCH_MILLISECONDS_GETTER);
         define_getter(
             &names.epochNanoseconds,
             raw_native!(ZonedDateTimePrototype::epoch_nanoseconds_getter),
