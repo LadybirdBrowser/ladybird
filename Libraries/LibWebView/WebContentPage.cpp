@@ -5343,7 +5343,7 @@ void WebContentPage::did_post_broadcast_channel_message(Web::HTML::PostedBroadca
         WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, client(), client().is_private());
 }
 
-void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request)
+void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request, IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply)
 {
     auto document = document_with_hosted_environment(request.client.id);
     if (!document.has_value())
@@ -5356,38 +5356,38 @@ void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::Service
         client_environment.navigable_id = navigable->id();
         client_environment.top_level_traversable_id = navigable->top_level_traversable().id();
     }
-    client().session().service_worker_registry->schedule_job(client_environment, move(request));
+    client().session().service_worker_registry->schedule_job(client_environment, move(request), move(reply));
 }
 
-void WebContentPage::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)
+void WebContentPage::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, URL::URL client_url, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>> reply)
 {
     auto settings = hosted_environment(environment_id);
     if (!settings.has_value()) {
-        client().async_service_worker_registration_lookup_finished(request_id, {});
+        reply({});
         return;
     }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
     };
-    client().session().service_worker_registry->get_registration(client_environment, request_id, move(client_url));
+    client().session().service_worker_registry->get_registration(client_environment, move(client_url), move(reply));
 }
 
-void WebContentPage::did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id)
+void WebContentPage::did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>> reply)
 {
     auto settings = hosted_environment(environment_id);
     if (!settings.has_value()) {
-        client().async_service_worker_registration_lookup_finished(request_id, {});
+        reply({});
         return;
     }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
     };
-    client().session().service_worker_registry->get_registrations(client_environment, request_id);
+    client().session().service_worker_registry->get_registrations(client_environment, move(reply));
 }
 
-void WebContentPage::did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url)
+void WebContentPage::did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, URL::URL creation_url, IPC::Reply<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> reply)
 {
     auto settings = hosted_environment(environment_id);
     if (!settings.has_value())
@@ -5396,7 +5396,7 @@ void WebContentPage::did_request_service_worker_ready(Web::HTML::EnvironmentId e
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
     };
-    client().session().service_worker_registry->get_ready_registration(client_environment, request_id, move(creation_url));
+    client().session().service_worker_registry->get_ready_registration(client_environment, move(creation_url), move(reply));
 }
 
 void WebContentPage::did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, u64 service_worker_id, Web::HTML::SerializedTransferRecord message)
@@ -5415,19 +5415,19 @@ void WebContentPage::did_post_message_to_service_worker(Web::ServiceWorker::Serv
     client().session().service_worker_registry->post_message_to_service_worker(client_environment, move(source), service_worker_id, move(message));
 }
 
-void WebContentPage::did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request)
+void WebContentPage::did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, Web::ServiceWorker::CacheStorageRequest request, IPC::Reply<Web::ServiceWorker::CacheStorageResult> reply)
 {
     auto settings = hosted_environment(environment_id);
     if (!settings.has_value()) {
         // The environment's process waits for a result, as when a document in a frame that was removed asks.
-        client().async_cache_storage_operation_finished(request_id, Web::ServiceWorker::CacheStorageError::InvalidStateError);
+        reply(Web::ServiceWorker::CacheStorageError::InvalidStateError);
         return;
     }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
     };
-    client().session().service_worker_registry->cache_storage_operation(client_environment, request_id, request);
+    client().session().service_worker_registry->cache_storage_operation(client_environment, request, move(reply));
 }
 
 void WebContentPage::did_release_cache_objects(Web::HTML::EnvironmentId environment_id, Vector<u64> cache_ids)
@@ -5436,18 +5436,18 @@ void WebContentPage::did_release_cache_objects(Web::HTML::EnvironmentId environm
         client().session().service_worker_registry->cache_objects_were_released(environment_id, cache_ids);
 }
 
-void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
+void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>> reply)
 {
     auto settings = hosted_environment(environment_id);
     if (!settings.has_value()) {
-        client().async_navigation_preload_settled(request_id, {});
+        reply({});
         return;
     }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
     };
-    client().session().service_worker_registry->navigation_preload(client_environment, request_id, registration_id, operation, move(header_value));
+    client().session().service_worker_registry->navigation_preload(client_environment, registration_id, operation, move(header_value), move(reply));
 }
 
 void WebContentPage::did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply)

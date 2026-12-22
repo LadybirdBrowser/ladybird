@@ -96,7 +96,6 @@
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
@@ -121,6 +120,8 @@
 #include <WebContent/WebDriverBiDi.h>
 #include <WebContent/WebDriverConnection.h>
 #include <WebContent/Worker/WorkerThread.h>
+
+GC_UNTRACED_CAPTURE(IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Utf16String>>);
 
 namespace WebContent {
 
@@ -4197,16 +4198,6 @@ void ConnectionFromClient::broadcast_channel_message(Web::HTML::BroadcastChannel
     Web::HTML::deliver_broadcast_channel_message_locally(move(message));
 }
 
-void ConnectionFromClient::service_worker_job_settled(u64 request_id, Web::ServiceWorker::ServiceWorkerJobResult result)
-{
-    Web::ServiceWorker::service_worker_job_settled(request_id, move(result));
-}
-
-void ConnectionFromClient::service_worker_registration_lookup_finished(u64 request_id, Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
-{
-    Web::ServiceWorker::service_worker_registration_lookup_finished(request_id, move(registrations));
-}
-
 void ConnectionFromClient::service_worker_registration_state_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> source)
 {
     Web::ServiceWorker::service_worker_registration_state_changed(registration_id, target, move(source));
@@ -4222,31 +4213,15 @@ void ConnectionFromClient::service_worker_registration_update_via_cache_changed(
     Web::ServiceWorker::service_worker_registration_update_via_cache_changed(registration_id, update_via_cache);
 }
 
-void ConnectionFromClient::service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration)
+void ConnectionFromClient::request_service_worker_client_snapshots(Vector<Web::HTML::EnvironmentId> client_ids, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply)
 {
-    Web::ServiceWorker::service_worker_ready(request_id, move(registration));
+    reply(Web::ServiceWorker::service_worker_client_snapshots(client_ids));
 }
 
-void ConnectionFromClient::navigation_preload_settled(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState> state)
+void ConnectionFromClient::navigate_service_worker_client(Web::HTML::EnvironmentId client_id, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Utf16String>> reply)
 {
-    Web::ServiceWorker::navigation_preload_settled(request_id, state);
-}
-
-void ConnectionFromClient::cache_storage_operation_finished(u64 request_id, Web::ServiceWorker::CacheStorageResult result)
-{
-    Web::ServiceWorker::cache_storage_operation_finished(request_id, move(result));
-}
-
-void ConnectionFromClient::request_service_worker_client_snapshots(Web::PageId page_id, u64 gather_id, Vector<Web::HTML::EnvironmentId> client_ids)
-{
-    async_did_provide_service_worker_client_snapshots(page_id, gather_id, Web::ServiceWorker::service_worker_client_snapshots(client_ids));
-}
-
-void ConnectionFromClient::navigate_service_worker_client(Web::PageId page_id, u64 navigation_id, Web::HTML::EnvironmentId client_id, URL::URL url)
-{
-    Web::ServiceWorker::navigate_window_client(client_id, url, GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, navigation_id), [](auto& weak_this, auto& page_id, auto& navigation_id, Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> client, Optional<Utf16String> started_navigation_id) {
-        if (auto connection = weak_this.strong_ref())
-            connection->async_did_navigate_service_worker_client(page_id, navigation_id, error, move(client), move(started_navigation_id));
+    Web::ServiceWorker::navigate_window_client(client_id, url, GC::create_function(GC::Heap::the(), GC::captures(move(reply)), [](auto& reply, Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Utf16String> started_navigation_id) {
+        reply(error, started_navigation_id);
     }));
 }
 

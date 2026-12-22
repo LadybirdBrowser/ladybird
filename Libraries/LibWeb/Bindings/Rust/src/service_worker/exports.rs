@@ -7,6 +7,7 @@
 //! The C ABI of the service worker interfaces, which Libraries/LibWeb/ServiceWorker/RustIntegration.cpp declares.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use libjs_rust::api::Vm;
 
@@ -22,8 +23,9 @@ use crate::service_worker::service_worker::{
     ServiceWorker, ServiceWorkerState, get_the_service_worker_object, service_worker_state_changed,
 };
 use crate::service_worker::service_worker_container::{
-    ServiceWorkerJobResult, add_client_message, enable_client_message_queue, notify_controller_change,
-    service_worker_job_settled, service_worker_ready, service_worker_registration_lookup_finished,
+    ServiceWorkerJobResult, add_client_message, answered_request, enable_client_message_queue,
+    notify_controller_change, service_worker_job_settled, service_worker_ready,
+    service_worker_registration_lookup_finished,
 };
 use crate::service_worker::service_worker_registration::get_the_service_worker_registration_object;
 use crate::service_worker::service_worker_registration::{
@@ -118,14 +120,17 @@ fn snapshot_from_abi(snapshot: &FfiServiceWorkerRegistrationSnapshot<'_>) -> Ser
 /// # Safety
 ///
 /// `registration` must be null or lent for the call.
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_job_settled(
-    request_id: u64,
+    callback: NonNull<c_void>,
     kind: u8,
     registration: *const FfiServiceWorkerRegistrationSnapshot<'_>,
     boolean: bool,
 ) {
     let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
     let result = match kind {
         // SAFETY: The caller lends the registration.
         0 => ServiceWorkerJobResult::Registration(snapshot_from_abi(unsafe { &*registration })),
@@ -134,7 +139,7 @@ pub unsafe extern "C" fn web_rust_service_worker_job_settled(
         3 => ServiceWorkerJobResult::SecurityError,
         _ => unreachable!("C++ passes a kind of job result"),
     };
-    service_worker_job_settled(vm, request_id, result);
+    service_worker_job_settled(vm, request, result);
 }
 
 /// The Hub found the registrations that a request of this process asked for.
@@ -142,14 +147,17 @@ pub unsafe extern "C" fn web_rust_service_worker_job_settled(
 /// # Safety
 ///
 /// The registrations must be lent for the call.
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_registration_lookup_finished(
-    request_id: u64,
+    callback: NonNull<c_void>,
     registrations: ak::Span<'_, FfiServiceWorkerRegistrationSnapshot<'_>>,
 ) {
     let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
     let registrations = registrations.as_slice().iter().map(snapshot_from_abi).collect();
-    service_worker_registration_lookup_finished(vm, request_id, registrations);
+    service_worker_registration_lookup_finished(vm, request, registrations);
 }
 
 /// The Hub set a slot of a registration to the worker, if `worker` exists, or to null.
@@ -206,16 +214,22 @@ pub extern "C" fn web_rust_service_worker_registration_update_via_cache_changed(
 ///
 /// # Safety
 ///
-/// The registration must be lent for the call.
+/// The registration must be null or lent for the call.
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_ready(
-    request_id: u64,
+    callback: NonNull<c_void>,
     registration: *const FfiServiceWorkerRegistrationSnapshot<'_>,
 ) {
     let vm = Vm::of_this_thread();
-    // SAFETY: The caller lends the registration.
-    let registration = unsafe { snapshot_from_abi(&*registration) };
-    service_worker_ready(vm, request_id, registration);
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
+    // SAFETY: The caller lends the registration, if any.
+    let Some(registration) = (unsafe { registration.as_ref() }) else {
+        return;
+    };
+    let registration = snapshot_from_abi(registration);
+    service_worker_ready(vm, request, registration);
 }
 
 /// A service worker posted a message to the service worker client whose realm this is.
@@ -334,16 +348,19 @@ pub unsafe extern "C" fn web_rust_service_worker_id(service_worker: *mut c_void)
 /// # Safety
 ///
 /// The header value must be lent for the call.
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_navigation_preload_settled(
-    request_id: u64,
+    callback: NonNull<c_void>,
     succeeded: bool,
     enabled: bool,
     header_value: ak::Span<'_, u8>,
 ) {
     let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
     let state = succeeded.then(|| (enabled, header_value.as_slice().to_vec()));
-    navigation_preload_settled(vm, request_id, state);
+    navigation_preload_settled(vm, request, state);
 }
 
 /// The Hub found the clients that a request of a Clients object of this process matches.
@@ -351,22 +368,30 @@ pub unsafe extern "C" fn web_rust_service_worker_navigation_preload_settled(
 /// # Safety
 ///
 /// The clients must be lent for the call.
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_clients_matched(
-    request_id: u64,
+    callback: NonNull<c_void>,
     clients: ak::Span<'_, FfiServiceWorkerClientSnapshot<'_>>,
 ) {
     let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
     let clients = clients.as_slice().iter().map(client_snapshot_from_abi).collect();
-    service_worker_clients_matched(vm, request_id, clients);
+    service_worker_clients_matched(vm, request, clients);
 }
 
 /// The Hub ran the substeps of a claim() of this process's service worker, or found that the worker is no longer
 /// an active worker.
+///
+/// # Safety
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_claim_finished(request_id: u64, succeeded: bool) {
+pub unsafe extern "C" fn web_rust_service_worker_claim_finished(callback: NonNull<c_void>, succeeded: bool) {
     let vm = Vm::of_this_thread();
-    service_worker_claim_finished(vm, request_id, succeeded);
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
+    service_worker_claim_finished(vm, request, succeeded);
 }
 
 /// The Hub answered a WindowClient.navigate() of this process's service worker. `error` is 0 for a navigation
@@ -376,13 +401,16 @@ pub extern "C" fn web_rust_service_worker_claim_finished(request_id: u64, succee
 /// # Safety
 ///
 /// `client` null or a client snapshot that is lent for the call.
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_client_navigated(
-    request_id: u64,
+    callback: NonNull<c_void>,
     error: u8,
     client: *const FfiServiceWorkerClientSnapshot<'_>,
 ) {
     let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
     let outcome = match error {
         0 => {
             // SAFETY: The caller lends the client, if there is one, for the call.
@@ -392,5 +420,5 @@ pub unsafe extern "C" fn web_rust_service_worker_client_navigated(
         2 => ClientNavigationOutcome::Rejected(ClientNavigationError::SecurityError),
         _ => ClientNavigationOutcome::Rejected(ClientNavigationError::TypeError),
     };
-    service_worker_client_navigated(vm, request_id, outcome);
+    service_worker_client_navigated(vm, request, outcome);
 }

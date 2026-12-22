@@ -373,7 +373,7 @@ void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadc
         WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, *this, m_is_private);
 }
 
-void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request)
+void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request, IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(request.client.id);
@@ -383,10 +383,10 @@ void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::Servic
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    session->service_worker_registry->schedule_job(client_environment, move(request));
+    session->service_worker_registry->schedule_job(client_environment, move(request), move(reply));
 }
 
-void WebWorkerClient::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)
+void WebWorkerClient::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, URL::URL client_url, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>> reply)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
@@ -396,10 +396,10 @@ void WebWorkerClient::did_request_service_worker_registration(Web::HTML::Environ
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    session->service_worker_registry->get_registration(client_environment, request_id, move(client_url));
+    session->service_worker_registry->get_registration(client_environment, move(client_url), move(reply));
 }
 
-void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id)
+void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>> reply)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
@@ -409,10 +409,10 @@ void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::Enviro
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    session->service_worker_registry->get_registrations(client_environment, request_id);
+    session->service_worker_registry->get_registrations(client_environment, move(reply));
 }
 
-void WebWorkerClient::did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url)
+void WebWorkerClient::did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, URL::URL creation_url, IPC::Reply<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> reply)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
@@ -422,7 +422,7 @@ void WebWorkerClient::did_request_service_worker_ready(Web::HTML::EnvironmentId 
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    session->service_worker_registry->get_ready_registration(client_environment, request_id, move(creation_url));
+    session->service_worker_registry->get_ready_registration(client_environment, move(creation_url), move(reply));
 }
 
 void WebWorkerClient::did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, u64 service_worker_id, Web::HTML::SerializedTransferRecord message)
@@ -466,7 +466,7 @@ void WebWorkerClient::did_release_cache_objects(Web::HTML::EnvironmentId environ
         session->service_worker_registry->cache_objects_were_released(environment_id, cache_ids);
 }
 
-void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request)
+void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, Web::ServiceWorker::CacheStorageRequest request, IPC::Reply<Web::ServiceWorker::CacheStorageResult> reply)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
@@ -476,10 +476,10 @@ void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::Environment
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    session->service_worker_registry->cache_storage_operation(client_environment, request_id, request);
+    session->service_worker_registry->cache_storage_operation(client_environment, request, move(reply));
 }
 
-void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
+void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>> reply)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
@@ -489,23 +489,13 @@ void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId en
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    session->service_worker_registry->navigation_preload(client_environment, request_id, registration_id, operation, move(header_value));
+    session->service_worker_registry->navigation_preload(client_environment, registration_id, operation, move(header_value), move(reply));
 }
 
-void WebWorkerClient::did_request_service_worker_clients(u64 request_id, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type)
+void WebWorkerClient::did_request_service_worker_clients(String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply)
 {
     if (auto* registry = service_worker_registry_of_this_service_worker("did_request_service_worker_clients"sv))
-        registry->service_worker_did_request_clients(m_agent_id, request_id, client_id, is_get, include_uncontrolled, type);
-}
-
-void WebWorkerClient::did_provide_service_worker_client_snapshots(u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots)
-{
-    auto session = m_session.strong_ref();
-    if (!session)
-        return;
-
-    snapshots.remove_all_matching([&](auto const& snapshot) { return !hosted_environment(snapshot.id).has_value(); });
-    session->service_worker_registry->client_did_provide_service_worker_client_snapshots(gather_id, ServiceWorkerClientConnection { *this }, move(snapshots));
+        registry->service_worker_did_request_clients(m_agent_id, client_id, is_get, include_uncontrolled, type, move(reply));
 }
 
 void WebWorkerClient::did_request_service_worker_match(Web::HTML::EnvironmentId reserved_client, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>> reply)
@@ -546,16 +536,16 @@ void WebWorkerClient::did_fetch_subresource_with_service_worker(Web::HTML::Envir
         session->service_worker_registry->client_did_fetch_subresource(ServiceWorkerClientConnection { *this }, client_id, service_worker_id);
 }
 
-void WebWorkerClient::did_request_service_worker_claim(u64 request_id)
+void WebWorkerClient::did_request_service_worker_claim(IPC::Reply<bool> reply)
 {
     if (auto* registry = service_worker_registry_of_this_service_worker("did_request_service_worker_claim"sv))
-        registry->service_worker_did_request_claim(m_agent_id, request_id);
+        registry->service_worker_did_request_claim(m_agent_id, move(reply));
 }
 
-void WebWorkerClient::did_request_service_worker_client_navigation(u64 request_id, String client_id, URL::URL url)
+void WebWorkerClient::did_request_service_worker_client_navigation(String client_id, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply)
 {
     if (auto* registry = service_worker_registry_of_this_service_worker("did_request_service_worker_client_navigation"sv))
-        registry->service_worker_did_request_client_navigation(m_agent_id, request_id, client_id, url);
+        registry->service_worker_did_request_client_navigation(m_agent_id, client_id, url, move(reply));
 }
 
 void WebWorkerClient::did_change_service_worker_pending_events(bool has_pending_events)

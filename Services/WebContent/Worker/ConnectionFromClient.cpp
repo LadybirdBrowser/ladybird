@@ -34,7 +34,6 @@
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
-#include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 #include <LibWeb/WebRTC/RTCTransformEvent.h>
@@ -256,9 +255,8 @@ void ConnectionFromClient::release_agent_state()
 
     m_transformers.clear();
     m_pending_transform_inits.clear();
-    // The callbacks can hold roots in the heap that goes away next.
-    m_requests.cancel_all();
-    m_agent_requests.clear();
+    // The callbacks can hold roots in the heap that goes away next. What still runs before that can make requests.
+    m_agent_requests.close();
     m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
         m_compositor_connection->on_compositor_lost = nullptr;
@@ -276,10 +274,9 @@ void ConnectionFromClient::finish_shutdown()
 
 void ConnectionFromClient::request_file(Web::FileRequest request)
 {
-    async_did_request_file(request.path(), m_requests.track([finish = move(request.on_file_request_finish)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestFileResponse> reply) {
+    async_did_request_file(request.path(), agent_requests().track([finish = move(request.on_file_request_finish)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestFileResponse> reply) {
         if (reply.is_error()) {
-            if (reply.error() != IPC::ReplyError::Cancelled)
-                finish(Error::from_errno(EIO));
+            finish(Error::from_errno(EIO));
             return;
         }
         auto& result = reply.value();
@@ -292,10 +289,10 @@ void ConnectionFromClient::request_file(Web::FileRequest request)
 
 void ConnectionFromClient::request_extension_resource(URL::URL const& url, StringView method, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback on_complete)
 {
-    async_did_request_extension_resource(url, method, url_that_redirected, web_request_type, m_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestExtensionResourceResponse> reply) {
+    async_did_request_extension_resource(url, method, url_that_redirected, web_request_type, agent_requests().track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestExtensionResourceResponse> reply) {
         if (!reply.is_error())
             on_complete(reply.value().take_data(), reply.value().take_response_headers());
-        else if (reply.error() != IPC::ReplyError::Cancelled)
+        else
             on_complete({}, {});
     }));
 }
@@ -425,16 +422,6 @@ void ConnectionFromClient::report_violation_of_environment(Web::HTML::Environmen
     Web::ContentSecurityPolicy::report_a_violation_found_in_another_process(*settings, policy_index, directive, move(resource));
 }
 
-void ConnectionFromClient::service_worker_job_settled(u64 request_id, Web::ServiceWorker::ServiceWorkerJobResult result)
-{
-    Web::ServiceWorker::service_worker_job_settled(request_id, move(result));
-}
-
-void ConnectionFromClient::service_worker_registration_lookup_finished(u64 request_id, Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
-{
-    Web::ServiceWorker::service_worker_registration_lookup_finished(request_id, move(registrations));
-}
-
 void ConnectionFromClient::service_worker_registration_state_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> source)
 {
     if (m_service_worker_host)
@@ -454,11 +441,6 @@ void ConnectionFromClient::service_worker_registration_update_via_cache_changed(
     Web::ServiceWorker::service_worker_registration_update_via_cache_changed(registration_id, update_via_cache);
 }
 
-void ConnectionFromClient::service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration)
-{
-    Web::ServiceWorker::service_worker_ready(request_id, move(registration));
-}
-
 void ConnectionFromClient::service_worker_state_changed(Web::ServiceWorker::ServiceWorkerDescriptor worker)
 {
     if (m_service_worker_host)
@@ -472,24 +454,9 @@ void ConnectionFromClient::dispatch_service_worker_lifecycle_event(Web::ServiceW
         m_service_worker_host->dispatch_lifecycle_event(event, AK::Duration::from_milliseconds(timeout_ms), move(reply));
 }
 
-void ConnectionFromClient::navigation_preload_settled(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState> state)
+void ConnectionFromClient::request_service_worker_client_snapshots(Vector<Web::HTML::EnvironmentId> client_ids, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply)
 {
-    Web::ServiceWorker::navigation_preload_settled(request_id, state);
-}
-
-void ConnectionFromClient::cache_storage_operation_finished(u64 request_id, Web::ServiceWorker::CacheStorageResult result)
-{
-    Web::ServiceWorker::cache_storage_operation_finished(request_id, move(result));
-}
-
-void ConnectionFromClient::request_service_worker_client_snapshots(u64 gather_id, Vector<Web::HTML::EnvironmentId> client_ids)
-{
-    async_did_provide_service_worker_client_snapshots(gather_id, Web::ServiceWorker::service_worker_client_snapshots(client_ids));
-}
-
-void ConnectionFromClient::service_worker_clients_matched(u64 request_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> clients)
-{
-    Web::ServiceWorker::service_worker_clients_matched(request_id, clients);
+    reply(Web::ServiceWorker::service_worker_client_snapshots(client_ids));
 }
 
 void ConnectionFromClient::service_worker_heartbeat(IPC::Reply<> reply)
@@ -511,16 +478,6 @@ void ConnectionFromClient::service_worker_message_to_client(Web::HTML::Environme
 void ConnectionFromClient::service_worker_controller_changed(Web::HTML::EnvironmentId client_id, Web::ServiceWorker::ServiceWorkerDescriptor controller)
 {
     Web::ServiceWorker::service_worker_controller_changed(client_id, move(controller));
-}
-
-void ConnectionFromClient::service_worker_claim_finished(u64 request_id, bool succeeded)
-{
-    Web::ServiceWorker::service_worker_claim_finished(request_id, succeeded);
-}
-
-void ConnectionFromClient::service_worker_client_navigated(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> client)
-{
-    Web::ServiceWorker::service_worker_client_navigated(request_id, error, client);
 }
 
 void ConnectionFromClient::connect_service_worker_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id)

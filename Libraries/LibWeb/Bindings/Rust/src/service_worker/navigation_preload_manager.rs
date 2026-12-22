@@ -7,6 +7,7 @@
 //! NavigationPreloadManager, https://w3c.github.io/ServiceWorker/#navigationpreloadmanager
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, PropertyKey, Realm, Trace, Value, Vm};
@@ -22,14 +23,14 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::service_worker::service_worker_container::{
-    ServiceWorkerRequestKind, add_pending_request, take_pending_request,
+    PendingRequestRef, ServiceWorkerRequestKind, add_pending_request,
 };
 
 unsafe extern "C" {
     /// Asks the Hub to run the operation on the registration's navigation preload state.
     fn web_service_worker_request_navigation_preload(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         registration_id: u64,
         operation: u8,
         header_value: ak::Span<'_, u8>,
@@ -88,12 +89,12 @@ impl NavigationPreloadManager {
         } else {
             ServiceWorkerRequestKind::NavigationPreloadUpdate
         };
-        let request_id = add_pending_request(vm, promise, kind);
+        let callback = add_pending_request(vm, promise, kind);
         // SAFETY: The realm is live, and the header value is lent for the call.
         unsafe {
             web_service_worker_request_navigation_preload(
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-                request_id,
+                callback.as_non_null().cast(),
                 self.registration_id,
                 operation as u8,
                 ak::Span::new(header_value),
@@ -178,18 +179,8 @@ impl EmbedderValue for NavigationPreloadAnswer {
     const CLASS: &'static EmbedderClass<Self> = &NAVIGATION_PRELOAD_ANSWER_CLASS;
 }
 
-pub(crate) fn navigation_preload_settled(vm: &Vm, request_id: u64, state: Option<(bool, Vec<u8>)>) {
-    let (request, is_state_request) = if let Some((request, _)) =
-        take_pending_request(vm, request_id, ServiceWorkerRequestKind::NavigationPreloadUpdate)
-    {
-        (request, false)
-    } else if let Some((request, _)) =
-        take_pending_request(vm, request_id, ServiceWorkerRequestKind::NavigationPreloadState)
-    {
-        (request, true)
-    } else {
-        return;
-    };
+pub(crate) fn navigation_preload_settled(vm: &Vm, request: PendingRequestRef, state: Option<(bool, Vec<u8>)>) {
+    let is_state_request = request.kind() == ServiceWorkerRequestKind::NavigationPreloadState;
     let promise = request.promise;
     let answer = NAVIGATION_PRELOAD_ANSWER_CLASS.allocate(vm, |_| NavigationPreloadAnswer {
         promise,
