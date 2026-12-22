@@ -12,6 +12,7 @@
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/WebRTC/IncomingAudioThread.h>
+#include <LibWeb/WebRTC/PeerConnectionMedia.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/RTCPeerConnection.h>
 #include <LibWeb/WebRTC/WebRTCAgent.h>
@@ -46,13 +47,6 @@ WebRTCClient::Client* WebRTCAgent::client()
 void WebRTCAgent::register_peer_connection(u64 pc_id, GC::Ref<RTCPeerConnection> pc)
 {
     m_peer_connections.set(pc_id, pc);
-}
-
-GC::Ptr<RTCPeerConnection> WebRTCAgent::find_peer_connection(u64 pc_id)
-{
-    if (auto connection = m_peer_connections.get(pc_id); connection.has_value())
-        return connection->ptr();
-    return nullptr;
 }
 
 void WebRTCAgent::unregister_peer_connection(u64 pc_id)
@@ -136,6 +130,12 @@ void WebRTCAgent::ensure_client()
             (*pc)->method(forward<decltype(args)>(args)...);         \
     };
 
+#define ROUTE_MEDIA_EVENT(slot, method)                              \
+    m_client->slot = [this](u64 pc_id, auto&&... args) {             \
+        if (auto pc = m_peer_connections.get(pc_id); pc.has_value()) \
+            (*pc)->media().method(forward<decltype(args)>(args)...); \
+    };
+
 void WebRTCAgent::wire_event_handlers()
 {
     ROUTE_PC_EVENT(on_signaling_state_change, on_signaling_state_event);
@@ -147,12 +147,13 @@ void WebRTCAgent::wire_event_handlers()
     ROUTE_PC_EVENT(on_negotiation_needed_event, on_negotiation_needed_received);
     ROUTE_PC_EVENT(on_track_event, on_remote_track_added);
     ROUTE_PC_EVENT(on_track_ended_event, on_remote_track_ended);
-    ROUTE_PC_EVENT(on_encoded_video_frame_event, on_encoded_video_frame_received);
-    ROUTE_PC_EVENT(on_audio_track_added_event, on_sender_track_ready);
-    ROUTE_PC_EVENT(on_video_track_added_event, on_sender_track_ready);
-    ROUTE_PC_EVENT(on_video_sender_codec_event, on_video_sender_codec);
-    ROUTE_PC_EVENT(on_key_frame_requested_event, on_key_frame_requested);
     ROUTE_PC_EVENT(on_data_channel_event, on_remote_data_channel_received);
+
+    ROUTE_MEDIA_EVENT(on_encoded_video_frame_event, on_encoded_video_frame_received);
+    ROUTE_MEDIA_EVENT(on_audio_track_added_event, on_sender_track_ready);
+    ROUTE_MEDIA_EVENT(on_video_track_added_event, on_sender_track_ready);
+    ROUTE_MEDIA_EVENT(on_video_sender_codec_event, on_video_sender_codec);
+    ROUTE_MEDIA_EVENT(on_key_frame_requested_event, on_key_frame_requested);
 
     m_client->on_data_channel_open_event = [this](u64 channel_id) {
         if (auto channel = m_data_channels.get(channel_id); channel.has_value())
@@ -191,6 +192,7 @@ void WebRTCAgent::wire_event_handlers()
     };
 }
 
+#undef ROUTE_MEDIA_EVENT
 #undef ROUTE_PC_EVENT
 
 }
