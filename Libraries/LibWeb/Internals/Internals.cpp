@@ -4154,6 +4154,13 @@ void web_internals_set_navigator_compatibility_mode(Internals&, Bindings::Intern
 void web_internals_load_url(Internals&, FlatPtr url);
 bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException*, Internals&, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie);
 void web_internals_set_environments_top_level_url(Internals&, FlatPtr url);
+void web_internals_set_geolocation_emulated_position(Internals&, double latitude, double longitude, double accuracy, double const* altitude, double const* altitude_accuracy, double const* heading, double const* speed);
+void web_internals_set_geolocation_emulated_position_unavailable(Internals&);
+WebIDL::Promise* web_internals_request_permission(DOM::RustFFI::HookException*, Internals&, FlatPtr name);
+WebIDL::Promise* web_internals_set_permission(Internals&, FlatPtr name, FlatPtr state);
+WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException*, Internals&, bool monitors, bool windows);
+WebIDL::Promise* web_internals_advance_permission_clock(Internals&, u64 milliseconds);
+void web_internals_permission_cache_origins(Internals&, void* strings, void (*append)(void*, FlatPtr));
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5127,6 +5134,55 @@ bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException* exception, In
 void web_internals_set_environments_top_level_url(Internals& internals, FlatPtr url)
 {
     internals.set_environments_top_level_url(Utf16String::from_raw(url));
+}
+
+static Optional<double> optional_double(double const* value)
+{
+    if (!value)
+        return {};
+    return *value;
+}
+
+void web_internals_set_geolocation_emulated_position(Internals& internals, double latitude, double longitude, double accuracy, double const* altitude, double const* altitude_accuracy, double const* heading, double const* speed)
+{
+    internals.set_geolocation_emulated_position(latitude, longitude, accuracy, optional_double(altitude), optional_double(altitude_accuracy), optional_double(heading), optional_double(speed));
+}
+
+void web_internals_set_geolocation_emulated_position_unavailable(Internals& internals)
+{
+    internals.set_geolocation_emulated_position_unavailable();
+}
+
+WebIDL::Promise* web_internals_request_permission(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr name)
+{
+    auto result = internals.request_permission(Utf16String::from_raw(name));
+    if (!DOM::completed_normally(*exception, result))
+        return nullptr;
+    return result.release_value().ptr();
+}
+
+WebIDL::Promise* web_internals_set_permission(Internals& internals, FlatPtr name, FlatPtr state)
+{
+    return internals.set_permission(Utf16String::from_raw(name), Utf16String::from_raw(state)).ptr();
+}
+
+WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException* exception, Internals& internals, bool monitors, bool windows)
+{
+    auto result = internals.request_display_capture(monitors, windows);
+    if (!DOM::completed_normally(*exception, result))
+        return nullptr;
+    return result.release_value().ptr();
+}
+
+WebIDL::Promise* web_internals_advance_permission_clock(Internals& internals, u64 milliseconds)
+{
+    return internals.advance_permission_clock(milliseconds).ptr();
+}
+
+void web_internals_permission_cache_origins(Internals& internals, void* strings, void (*append)(void*, FlatPtr))
+{
+    for (auto const& string : internals.permission_cache_origins())
+        append(strings, Utf16String::from_utf8(string).into_raw());
 }
 
 }

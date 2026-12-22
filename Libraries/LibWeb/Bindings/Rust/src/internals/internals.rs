@@ -549,6 +549,35 @@ unsafe extern "C" {
         has_cookie: &mut bool,
     ) -> bool;
     fn web_internals_set_environments_top_level_url(internals: *mut c_void, url: usize);
+    fn web_internals_set_geolocation_emulated_position(
+        internals: *mut c_void,
+        latitude: f64,
+        longitude: f64,
+        accuracy: f64,
+        altitude: Option<&f64>,
+        altitude_accuracy: Option<&f64>,
+        heading: Option<&f64>,
+        speed: Option<&f64>,
+    );
+    fn web_internals_set_geolocation_emulated_position_unavailable(internals: *mut c_void);
+    fn web_internals_request_permission(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        name: usize,
+    ) -> *mut c_void;
+    fn web_internals_set_permission(internals: *mut c_void, name: usize, state: usize) -> *mut c_void;
+    fn web_internals_request_display_capture(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        monitors: bool,
+        windows: bool,
+    ) -> *mut c_void;
+    fn web_internals_advance_permission_clock(internals: *mut c_void, milliseconds: u64) -> *mut c_void;
+    fn web_internals_permission_cache_origins(
+        internals: *mut c_void,
+        strings: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, usize),
+    );
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -4378,4 +4407,104 @@ pub(crate) fn set_environments_top_level_url(
     // SAFETY: The Internals object is live, and the URL is lent for the call.
     unsafe { web_internals_set_environments_top_level_url(this.cell().as_ptr(), url.raw_identity()) };
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
+pub(crate) fn set_geolocation_emulated_position(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    latitude: f64,
+    longitude: f64,
+    accuracy: f64,
+    altitude: Option<f64>,
+    altitude_accuracy: Option<f64>,
+    heading: Option<f64>,
+    speed: Option<f64>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_set_geolocation_emulated_position(
+            this.cell().as_ptr(),
+            latitude,
+            longitude,
+            accuracy,
+            altitude.as_ref(),
+            altitude_accuracy.as_ref(),
+            heading.as_ref(),
+            speed.as_ref(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn set_geolocation_emulated_position_unavailable(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_geolocation_emulated_position_unavailable(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn request_permission<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    name: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    let mut exception = HookException::new();
+    // SAFETY: The Internals object is live, the slot holds no exception, and the name is lent for the call.
+    let promise =
+        unsafe { web_internals_request_permission(&raw mut exception, this.cell().as_ptr(), name.raw_identity()) };
+    if promise.is_null() {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn set_permission<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    name: Utf16String,
+    state: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live, and the name and the state are lent for the call.
+    let promise =
+        unsafe { web_internals_set_permission(this.cell().as_ptr(), name.raw_identity(), state.raw_identity()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn request_display_capture<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    monitors: bool,
+    windows: bool,
+) -> WebIdlResult<world::Promise<'w>> {
+    let mut exception = HookException::new();
+    // SAFETY: The Internals object is live, and the slot holds no exception.
+    let promise =
+        unsafe { web_internals_request_display_capture(&raw mut exception, this.cell().as_ptr(), monitors, windows) };
+    if promise.is_null() {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn advance_permission_clock<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    milliseconds: u64,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_advance_permission_clock(this.cell().as_ptr(), milliseconds) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn permission_cache_origins(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Vec<Utf16String>> {
+    let mut strings: Vec<Utf16String> = Vec::new();
+    // SAFETY: The Internals object is live, and the strings are lent for the call.
+    unsafe { web_internals_permission_cache_origins(this.cell().as_ptr(), (&raw mut strings).cast(), append_string) };
+    Ok(strings)
 }
