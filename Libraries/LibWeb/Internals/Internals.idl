@@ -397,11 +397,11 @@ interface Internals {
     [ImplementedIn=Rust] undefined pumpGamepadEvents();
 
     [ImplementedIn=Rust] undefined setEnvironmentsTopLevelURL(USVString url);
-    undefined setGeolocationEmulatedPosition(double latitude, double longitude, optional double accuracy = 100, optional double? altitude = null, optional double? altitudeAccuracy = null, optional double? heading = null, optional double? speed = null);
-    undefined setGeolocationEmulatedPositionUnavailable();
+    [ImplementedIn=Rust] undefined setGeolocationEmulatedPosition(double latitude, double longitude, optional double accuracy = 100, optional double? altitude = null, optional double? altitudeAccuracy = null, optional double? heading = null, optional double? speed = null);
+    [ImplementedIn=Rust] undefined setGeolocationEmulatedPositionUnavailable();
 
-    Promise<DOMString> requestPermission(DOMString name);
-    Promise<undefined> setPermission(DOMString name, DOMString state);
+    [ImplementedIn=Rust] Promise<DOMString> requestPermission(DOMString name);
+    [ImplementedIn=Rust] Promise<undefined> setPermission(DOMString name, DOMString state);
     [ImplementedIn=Rust] undefined setNextPermissionPromptOutcome(DOMString name, DOMString outcome, optional boolean held = false);
     [ImplementedIn=Rust] undefined setPastePopupAnswer(DOMString answer, optional unsigned long reads = 1);
     [ImplementedIn=Rust] undefined setSystemMicrophoneAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
@@ -413,7 +413,7 @@ interface Internals {
     // Asks the UI process to capture a display for this window's document, as getDisplayMedia() does, and resolves with
     // "granted " and the kind of the source the user selected, or with "denied " and the reason. Nothing captures the
     // session that is granted, which lasts until its document goes away.
-    Promise<DOMString> requestDisplayCapture(optional boolean monitors = true, optional boolean windows = true);
+    [ImplementedIn=Rust] Promise<DOMString> requestDisplayCapture(optional boolean monitors = true, optional boolean windows = true);
     // What the next selection of the ScreenCaptureServer of this process yields, whose sources are synthetic in tests:
     // "monitor", "window", "window-whose-streams-fail-to-open", "cancelled-by-user", "failure", or "stays-pending" until
     // it is cancelled.
@@ -448,8 +448,8 @@ interface Internals {
     // received from a peer does.
     MediaStreamTrack createEncodedVideoTrack(BufferSource media);
     [ImplementedIn=Rust] undefined releaseHeldPermissionPrompt(optional unsigned long waiters = 1);
-    Promise<undefined> advancePermissionClock(unsigned long long milliseconds);
-    sequence<DOMString> permissionCacheOrigins();
+    [ImplementedIn=Rust] Promise<undefined> advancePermissionClock(unsigned long long milliseconds);
+    [ImplementedIn=Rust] sequence<DOMString> permissionCacheOrigins();
 
     // What the UI process's recording notification backend has seen, as JSON: the notifications shown (with the
     // browser's id of each), the ids closed, the pages focused by a click, and the URLs opened by a click on a
