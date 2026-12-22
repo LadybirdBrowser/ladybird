@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
@@ -122,11 +121,6 @@ Length::FontMetrics::FontMetrics(double font_size, Gfx::FFI::FfiFontPixelMetrics
     , zero_advance(pixel_metrics.advance_of_ascii_zero)
     , line_height(line_height)
 {
-}
-
-Length Length::percentage_of(Percentage const& percentage) const
-{
-    return Length { percentage.as_fraction() * raw_value(), m_unit };
 }
 
 double Length::font_relative_length_to_px_without_rounding(Length::FontMetrics const& font_metrics, Length::FontMetrics const& root_font_metrics) const
@@ -305,23 +299,6 @@ void Length::serialize(Utf16StringBuilder& builder, SerializationMode serializat
     }
     serialize_a_number(builder, m_value);
     builder.append(CSS::to_string(m_unit));
-}
-
-Length Length::from_style_value(NonnullRefPtr<StyleValue const> const& style_value, Optional<Length> percentage_basis)
-{
-    if (style_value->is_length())
-        return style_value->as_length().length();
-
-    if (style_value->is_calculated())
-        return style_value->as_calculated().resolve_length({ .percentage_basis = percentage_basis }).value();
-
-    if (style_value->is_percentage()) {
-        VERIFY(percentage_basis.has_value());
-
-        return percentage_basis.value().percentage_of(style_value->as_percentage().percentage());
-    }
-
-    VERIFY_NOT_REACHED();
 }
 
 static double ratio_between_font_relative_unit_and_px(LengthUnit font_relative_unit, Length::FontMetrics const& font_metrics, Length::FontMetrics const& root_font_metrics)

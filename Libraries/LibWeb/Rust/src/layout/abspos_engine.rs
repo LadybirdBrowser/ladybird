@@ -949,7 +949,7 @@ impl AbsposEngine<'_> {
                 Some(resolve_anchor_non_math_function),
             )
         };
-        result.resolved.then(|| CssPixels::truncated_value_for(result.value))
+        result.map(CssPixels::truncated_value_for)
     }
 
     fn resolve_anchor_insets(

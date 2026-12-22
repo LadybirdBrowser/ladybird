@@ -46,7 +46,6 @@ public:
 
     [[nodiscard]] static Length make_px(double value) { return Length(value, LengthUnit::Px); }
     [[nodiscard]] static Length make_px(CSSPixels value) { return make_px(value.to_double()); }
-    Length percentage_of(Percentage const&) const;
 
     bool is_px() const { return m_unit == LengthUnit::Px; }
 
@@ -174,8 +173,6 @@ public:
     double font_relative_length_to_px_without_rounding(FontMetrics const& font_metrics, FontMetrics const& root_font_metrics) const;
     double viewport_relative_length_to_px_without_rounding(CSSPixelRect const& viewport_rect, bool inline_axis_is_horizontal) const;
     double container_relative_length_to_px_without_rounding(ResolutionContext const&) const;
-
-    static Length from_style_value(NonnullRefPtr<StyleValue const> const&, Optional<Length> percentage_basis);
 
 private:
     LengthUnit m_unit;

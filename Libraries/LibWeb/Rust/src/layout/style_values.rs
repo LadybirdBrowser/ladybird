@@ -713,7 +713,7 @@ fn unresolvable_anchor_size_or<'a>(size: &'a ComputedSize, initial: &'static Com
             Some(resolve_unresolvable_anchor_function),
         )
     };
-    if resolved.resolved { size } else { initial }
+    if resolved.is_some() { size } else { initial }
 }
 
 /// A px calc node, holding one reference for the external-resolution snapshot that releases it.
@@ -762,10 +762,7 @@ pub(crate) unsafe fn anchor_function_fallback_node(
                     Some(resolve_non_math_function),
                 )
             };
-            if !resolved.resolved {
-                return std::ptr::null();
-            }
-            calc_node_create_px_dimension(resolved.value)
+            resolved.map_or(std::ptr::null(), calc_node_create_px_dimension)
         }
         // SAFETY: The outer anchor function shell retains the nested one for this synchronous resolution.
         Some(StyleValueData::Anchor { .. } | StyleValueData::AnchorSize { .. }) => unsafe {
@@ -813,15 +810,14 @@ pub(crate) fn resolve_calc_with_unresolvable_anchor_functions_if_valid(
     mut percentage_basis: CssPixels,
 ) -> Option<f64> {
     // SAFETY: The callback context is the percentage basis, live for this synchronous resolution.
-    let resolved = unsafe {
+    unsafe {
         resolve_calc_with_external_resolutions(
             calculated,
             percentage_basis,
             (&raw mut percentage_basis).cast(),
             Some(resolve_unresolvable_anchor_function),
         )
-    };
-    resolved.resolved.then_some(resolved.value)
+    }
 }
 
 pub(crate) unsafe fn resolve_calc_with_external_resolutions(
@@ -829,13 +825,12 @@ pub(crate) unsafe fn resolve_calc_with_external_resolutions(
     percentage_basis: CssPixels,
     callback_context: *mut c_void,
     resolve_non_math_function: Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> *const c_void>,
-) -> crate::css::calc::FfiResolvedCalc {
+) -> Option<f64> {
     use crate::css::calc::{
         CalcExternalResolutionKind, CalcNode, calc_root_from_calculated, collect_external_resolutions,
         resolve_calculated,
     };
 
-    let context = px_calc_resolution_context(percentage_basis);
     let root = unsafe { &*calc_root_from_calculated(calculated) };
     let mut externals = Vec::new();
     collect_external_resolutions(root, &mut externals);
@@ -851,8 +846,7 @@ pub(crate) unsafe fn resolve_calc_with_external_resolutions(
     }
     resolve_calculated(
         unsafe { &*calculated.cast::<crate::css::style_value::StyleValueData>() },
-        &context,
+        percentage_basis.to_double(),
         &externals,
-        true,
     )
 }

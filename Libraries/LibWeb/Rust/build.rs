@@ -4035,10 +4035,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NodeFlag".to_string(),
         "NodeKind".to_string(),
     ];
-    tree_builder_config.export.exclude = vec![
-        "ladybird_layout_node_shell_destroy".to_string(),
-        "rust_calc_resolve".to_string(),
-    ];
+    tree_builder_config.export.exclude = vec!["ladybird_layout_node_shell_destroy".to_string()];
     // The groups of a style record are opaque to C++, which holds them by pointer.
     declare_style_record_groups_of_computed_values_header(&mut tree_builder_config);
     expose_css_pixel_types_as_web_types(&mut tree_builder_config);
@@ -4271,7 +4268,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     let mut layout_config = base_config;
     layout_config.namespaces = Some(vec!["Web".to_string(), "Layout".to_string(), "RustFFI".to_string()]);
     layout_config.export.exclude = vec![
-        "rust_calc_resolve".to_string(),
         "rust_calc_root_from_calculated".to_string(),
         "rust_calc_external_resolutions".to_string(),
         "rust_calc_external_resolutions_release".to_string(),
