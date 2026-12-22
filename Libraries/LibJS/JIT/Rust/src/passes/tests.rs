@@ -1832,3 +1832,59 @@ fn checks_known_from_different_paths_stay() {
     assert!(graph.blocks[3].body.contains(&shaped));
     assert_eq!(graph.node(shaped).inputs[0], is_object);
 }
+
+/// A check that makes no value is no input of the loads that rely on it, so loads after one that stays in a loop stay
+/// too, and those before it move out.
+#[test]
+fn loads_do_not_move_above_checks_without_a_value() {
+    use crate::ir::Locations;
+    let mut graph = Graph::default();
+    for predecessors in [vec![], vec![BlockId(0), BlockId(1)], vec![BlockId(1)]] {
+        graph.add_block(Block {
+            predecessors: graph.list(&predecessors),
+            ..Block::default()
+        });
+    }
+    let object = node(&mut graph, Op::LoadSlot { slot: 0 }, vec![], Some(Repr::Tagged));
+    let address = node(&mut graph, Op::CellAddress, vec![object], Some(Repr::Pointer));
+    let enter = node(&mut graph, Op::Jump { target: BlockId(1) }, vec![], None);
+    graph.blocks[0].body.extend([object, address]);
+    graph.blocks[0].control = Some(enter);
+    let mut load = |offset| {
+        node(
+            &mut graph,
+            Op::LoadNamed {
+                offset,
+                holds_data: true,
+            },
+            vec![object, address],
+            Some(Repr::Tagged),
+        )
+    };
+    let (before, after) = (load(0), load(1));
+    let assume = node(&mut graph, Op::AssumeValid, vec![], None);
+    graph.nodes[assume.index()].frame_state = Some(graph.add_frame_state(empty_frame_state()));
+    // NB: The code stays valid for as long as nothing the loop writes can change that.
+    let store = node(&mut graph, Op::StoreSlot { slot: 1 }, vec![object], None);
+    assert!(!graph.node(store).op.properties().writes.intersects(Locations::NAMED));
+    let more = node(
+        &mut graph,
+        Op::Branch {
+            condition: BranchCondition::Undefined,
+            if_true: BlockId(1),
+            if_false: BlockId(2),
+        },
+        vec![after],
+        None,
+    );
+    graph.blocks[1].is_loop_header = true;
+    graph.blocks[1].body.extend([before, assume, after, store]);
+    graph.blocks[1].control = Some(more);
+    let ret = node(&mut graph, Op::Return, vec![before], None);
+    graph.blocks[2].control = Some(ret);
+    verify(&graph).unwrap();
+
+    run_with_dominators(super::licm::run, &mut graph);
+    assert!(graph.blocks[0].body.contains(&before));
+    assert_eq!(graph.blocks[1].body, vec![assume, after, store]);
+}
