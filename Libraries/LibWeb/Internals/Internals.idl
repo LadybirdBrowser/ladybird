@@ -29,18 +29,18 @@ interface Internals {
     [ImplementedIn=Rust] readonly attribute boolean hadUserEdits;
     // Freezes the font display clock at the given elapsed time, without starting a font load.
     undefined setFontDisplayTime(FontFace fontFace, unsigned long milliseconds);
-    DOMString setTimeZone(DOMString timeZone);
+    [ImplementedIn=Rust] DOMString setTimeZone(DOMString timeZone);
 
-    undefined gc();
-    undefined releaseMemory();
+    [ImplementedIn=Rust] undefined gc();
+    [ImplementedIn=Rust] undefined releaseMemory();
 
     // How many worker agents are alive in this process. One that a worker's owner let go of still counts until its
     // thread has shut it down.
-    unsigned long workerAgentCount();
+    [ImplementedIn=Rust] unsigned long workerAgentCount();
     // How many network body pumps made on this agent's thread are alive.
-    unsigned long networkBodyPumpCount();
+    [ImplementedIn=Rust] unsigned long networkBodyPumpCount();
     // Collects garbage once the current task is over. With moveCells, the collection moves every cell it can.
-    [CreatesPromise] Promise<undefined> gcAsync(optional boolean moveCells = false);
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> gcAsync(optional boolean moveCells = false);
     // Discards every decoded image frame that can be decoded again, and returns how many were discarded.
     [ImplementedIn=Rust] unsigned long long discardDecodedImageFrames();
     // The size of the frame an image element is shown with, as "<width>x<height>", or the empty string if it has none.
@@ -100,7 +100,7 @@ interface Internals {
 
     // Text replacements
     [ImplementedIn=Rust] Promise<undefined> textReplacementSettled();
-    Promise<DOMString> activateSpellingMenuItem(SpellingMenuItem item, optional unsigned long guessIndex = 0);
+    [ImplementedIn=Rust] Promise<DOMString> activateSpellingMenuItem(SpellingMenuItem item, optional unsigned long guessIndex = 0);
 
     const unsigned short MOD_NONE = 0;
     const unsigned short MOD_ALT = 1;
@@ -201,7 +201,7 @@ interface Internals {
     [ImplementedIn=Rust] undefined setClipboardText(DOMString text);
 
     // Test-only entry point for the browser's "Copy Link to Highlight" generator.
-    DOMString? generateTextFragmentURL(Range range, USVString currentURL);
+    [ImplementedIn=Rust] DOMString? generateTextFragmentURL(Range range, USVString currentURL);
     [ImplementedIn=Rust] DOMString devtoolsGrip(any value);
     [ImplementedIn=Rust] DOMString devtoolsProperties(any value);
     [ImplementedIn=Rust] DOMString devtoolsLog(sequence<any> arguments);
@@ -209,7 +209,7 @@ interface Internals {
     [ImplementedIn=Rust] DOMString devtoolsLogTable(object tableData);
     // Whether errors keep long stack traces, as they do while a DevTools client or a WebDriver BiDi session is attached.
     [ImplementedIn=Rust] undefined setLongStackTracesEnabled(boolean enabled);
-    sequence<DOMString>? completeConsoleInput(DOMString input);
+    [ImplementedIn=Rust] sequence<DOMString>? completeConsoleInput(DOMString input);
 
     // Drive marked/preedit-text composition via the same path platform input methods use. setMarkedTextFromInputMethod
     // updates the inline preedit — replacing any previous preedit. commitText finalizes the composition with the given
@@ -221,7 +221,7 @@ interface Internals {
 
     // Returns the bounds of the current text caret in viewport-relative CSS pixels — or null if no editable element is
     // focused. Used for verifying the data the platform UI feeds into IME overlay positioning.
-    DOMRect? currentCaretRect();
+    [ImplementedIn=Rust] DOMRect? currentCaretRect();
 
     boolean dispatchUserActivatedEvent(EventTarget target, Event event);
     undefined spoofCurrentURL(USVString url);
@@ -500,7 +500,7 @@ interface Internals {
     // time} records a closed tab for the extension with that ID. Resolves with the empty string, or with why it could not.
     [ImplementedIn=Rust] Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);
     // How many speculative connections, lookups and prefetches this process made so far.
-    unsigned long long speculativeRequestCount();
+    [ImplementedIn=Rust] unsigned long long speculativeRequestCount();
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
     [ImplementedIn=Rust] Promise<DOMString> clickExtensionAction(DOMString id);

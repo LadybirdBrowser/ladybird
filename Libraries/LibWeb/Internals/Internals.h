@@ -152,7 +152,6 @@ public:
     // NB: The objects that the DevTools methods of the Rust bindings keep, in a cell of the Rust bindings.
     GC::Ptr<GC::ForeignCell> devtools_objects() const { return m_devtools_objects; }
     void set_devtools_objects(GC::Ref<GC::ForeignCell> devtools_objects) { m_devtools_objects = devtools_objects; }
-    Optional<Vector<String>> complete_console_input(Utf16String const& input);
 
     void find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive, bool dim_page);
     void find_in_page_next_match();
