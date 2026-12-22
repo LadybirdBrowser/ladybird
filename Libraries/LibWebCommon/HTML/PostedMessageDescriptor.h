@@ -28,7 +28,8 @@ struct PostedMessageDescriptor {
     SerializedTransferRecord serialize_with_transfer_result;
     Variant<Utf16String, URL::Origin> target_origin;
     EnvironmentId incumbent_settings_id;
-    URL::Origin source_origin;
+    // Another environment the posting process shows that is same origin with the incumbent settings object.
+    Optional<EnvironmentId> same_origin_settings_id;
     Optional<CrossProcessId> source_navigable_id;
 };
 

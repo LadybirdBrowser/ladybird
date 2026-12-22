@@ -78,7 +78,6 @@ unsafe extern "C" {
         settings: *mut c_void,
         record: *mut c_void,
         target_origin: *const FfiOrigin,
-        source_origin: *const FfiOrigin,
         source: *mut c_void,
     );
 }
@@ -175,9 +174,6 @@ pub(crate) fn window_post_message_steps(
     let serialize_with_transfer_result = structured_serialize_with_transfer(cx, message, transfer)?;
 
     // NB: The task queued by step 8 reads incumbentSettings in its steps 2 and 3. Snapshot those values here.
-    // 8.2. Let origin be incumbentSettings's origin.
-    let origin = origin_of(&incumbent_settings, web_window_post_message_settings_origin);
-
     // 8.3. Let source be the WindowProxy object corresponding to incumbentSettings's global object (a Window object).
     // SAFETY: The settings object is live, and C++ returns its live WindowProxy.
     let source = unsafe { CppCell::from_raw(web_window_post_message_source(incumbent_settings.as_ptr())) };
@@ -188,27 +184,29 @@ pub(crate) fn window_post_message_steps(
         //     process, which forwards it there. That process represents the source's navigable, which names the source.
         //     A source whose [[Window]] has no navigable is null there.
         let serialize_with_transfer_result = TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm());
-        FfiOrigin::with_origin(&origin, |origin| {
-            let send = |target_origin| {
-                // SAFETY: Every cell and origin is live, and the call takes over the record's contents.
-                unsafe {
-                    web_window_post_message_send_remote(
-                        target_window.as_ptr(),
-                        incumbent_settings.as_ptr(),
-                        serialize_with_transfer_result.record().as_raw(),
-                        target_origin,
-                        origin,
-                        source.as_ptr(),
-                    );
-                }
-            };
-            match &target_origin {
-                Some(target_origin) => FfiOrigin::with_origin(target_origin, |target_origin| send(target_origin)),
-                None => send(core::ptr::null()),
+        let send = |target_origin| {
+            // SAFETY: Every cell and origin is live, and the call takes over the record's contents.
+            unsafe {
+                web_window_post_message_send_remote(
+                    target_window.as_ptr(),
+                    incumbent_settings.as_ptr(),
+                    serialize_with_transfer_result.record().as_raw(),
+                    target_origin,
+                    source.as_ptr(),
+                );
             }
-        });
+        };
+        match &target_origin {
+            Some(target_origin) => FfiOrigin::with_origin(target_origin, |target_origin| send(target_origin)),
+            None => send(core::ptr::null()),
+        }
         return Ok(());
     }
+
+    // 8.2. Let origin be incumbentSettings's origin.
+    // NB: The Hub determines the origin of a message to a remote window.
+    let origin = origin_of(&incumbent_settings, web_window_post_message_settings_origin);
+
     queue_posted_message(
         cx.vm(),
         PostedMessage {

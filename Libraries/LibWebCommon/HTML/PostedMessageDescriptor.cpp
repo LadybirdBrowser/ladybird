@@ -38,7 +38,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::PostedMessageDescriptor const&
     TRY(encoder.encode(message.serialize_with_transfer_result));
     TRY(encoder.encode(message.target_origin));
     TRY(encoder.encode(message.incumbent_settings_id));
-    TRY(encoder.encode(message.source_origin));
+    TRY(encoder.encode(message.same_origin_settings_id));
     TRY(encoder.encode(message.source_navigable_id));
     return {};
 }
@@ -51,7 +51,7 @@ ErrorOr<Web::HTML::PostedMessageDescriptor> decode(Decoder& decoder)
         .serialize_with_transfer_result = TRY(decoder.decode<Web::HTML::SerializedTransferRecord>()),
         .target_origin = TRY(decoder.decode<TargetOrigin>()),
         .incumbent_settings_id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
-        .source_origin = TRY(decoder.decode<URL::Origin>()),
+        .same_origin_settings_id = TRY(decoder.decode<Optional<Web::HTML::EnvironmentId>>()),
         .source_navigable_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
     };
 }
