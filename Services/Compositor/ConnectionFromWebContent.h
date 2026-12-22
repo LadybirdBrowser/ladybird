@@ -13,8 +13,6 @@
 #include <Compositor/CompositorWebContentClientEndpoint.h>
 #include <Compositor/CompositorWebContentServerEndpoint.h>
 #include <Compositor/RenderClockConnection.h>
-#include <Compositor/VideoFrameHolds.h>
-#include <Compositor/VideoPresentationClient.h>
 #include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/DisplayList/RegisteredImageFrames.h>
@@ -35,23 +33,16 @@ public:
     void notify_compositor_lost();
     void set_on_death(Function<void(ConnectionFromWebContent&)> handler) { m_on_death = move(handler); }
 
-    // The Browser makes these channels and hands each end to the process it belongs to.
-    void install_video_presentation_channel(IPC::TransportHandle);
+    // The Browser makes this channel and hands each end to the process it belongs to.
     void install_render_clock_channel(IPC::TransportHandle);
 
     WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
     void resume_after_preparing_message() { resume_handling_messages(); }
     void post_message_to_render_clock(IPC::MessageBuffer&);
-    void create_video_edge(Media::VideoSinkHandle);
-    void release_video_edge(Media::VideoSinkHandle);
     void request_animated_image_frames(AnimatedImage::FrameRequest const&);
-    void video_sink_presented_frame(Media::VideoSinkHandle, Optional<RetainedVideoFrame>, VideoSinkFrameCounts);
-    void video_sink_counted_frames(Media::VideoSinkHandle, VideoSinkFrameCounts);
-    void video_sink_frame_freshness_changed(Media::VideoSinkHandle, bool frame_is_up_to_date);
     // The owner of this client's canvases, which are the only ones its contexts may draw.
     Compositing::CanvasSurfaceOwnerId canvas_surface_owner_id() const { return m_canvas_host.canvas_surface_owner_id(); }
     CanvasHost& canvas_host() { return m_canvas_host; }
-    VideoFrameHolds const& video_frame_holds() const { return m_video_frame_holds; }
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
 private:
@@ -66,10 +57,6 @@ private:
     virtual void start_animated_image(u64 frame_id) override;
     virtual void stop_animated_image(u64 frame_id) override;
     virtual Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse animated_image_state_for_testing(u64 frame_id) override;
-    virtual void add_video_sink(Media::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>) override;
-    virtual void remove_video_sink(Media::VideoSinkHandle) override;
-    virtual void release_video_frame_hold(Media::VideoSinkHandle, u64 generation) override;
-    virtual void bring_video_sink_up_to_date(Media::VideoSinkHandle, u64 token) override;
     virtual void destroy_context(Web::CompositorContextId) override;
     virtual void register_typeface(Compositing::TypefaceRegistration) override;
     virtual void unregister_typeface(u64 typeface_id) override;
@@ -94,15 +81,12 @@ private:
 
     NonnullRefPtr<CompositorState> m_compositor_state;
     WebContentClientId m_web_content_client_id;
-    VideoFrameHolds m_video_frame_holds;
     CanvasHost m_canvas_host;
     Compositing::RegisteredTypefaces m_registered_typefaces;
     Compositing::RegisteredImageFrames m_registered_image_frames;
 
     Function<void(ConnectionFromWebContent&)> m_on_death;
 
-    // The presentation client end of this WebContent's video presentation channel (connect-only for now).
-    OwnPtr<VideoPresentationClient> m_video_presentation_connection;
     void drop_image_decoder();
 
     RefPtr<ImageDecoderClient::Client> m_image_decoder;

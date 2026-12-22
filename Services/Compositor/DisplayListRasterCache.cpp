@@ -237,9 +237,9 @@ sk_sp<SkImage> DisplayListRasterCache::image_for_image_frame(Gfx::DecodedImageFr
     return cached->image;
 }
 
-void DisplayListRasterCache::forget_video_sink(Media::VideoSinkHandle handle)
+void DisplayListRasterCache::keep_only_video_sinks(ReadonlySpan<u64> drawn_video_sink_handles)
 {
-    m_video_sink_images.remove(handle.value());
+    m_video_sink_images.remove_all_matching([&](auto handle, auto const&) { return !drawn_video_sink_handles.contains_slow(handle); });
 }
 
 sk_sp<SkImage> DisplayListRasterCache::image_for_video_sink(Media::VideoSinkHandle handle, RetainedVideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context, Gfx::IntSize& visible_size)
