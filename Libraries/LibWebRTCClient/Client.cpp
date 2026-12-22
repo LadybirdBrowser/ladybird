@@ -20,12 +20,6 @@ Client::~Client()
     m_message_poster->detach_from_transport();
 }
 
-void Client::on_stats(u64 pc_id, u64 request_id, String reports, String error)
-{
-    if (on_stats_result)
-        on_stats_result(pc_id, request_id, move(reports), move(error));
-}
-
 void Client::die()
 {
     m_message_poster->detach_from_transport();
@@ -117,36 +111,6 @@ void Client::on_key_frame_requested(u64 pc_id, u64 sender_id)
         on_key_frame_requested_event(pc_id, sender_id);
 }
 
-void Client::on_create_offer_result(u64 pc_id, u64 request_id, bool ok, String sdp_type, String sdp, String error_kind, String error_message)
-{
-    if (on_create_offer_completion)
-        on_create_offer_completion(pc_id, request_id, ok, move(sdp_type), move(sdp), move(error_kind), move(error_message));
-}
-
-void Client::on_create_answer_result(u64 pc_id, u64 request_id, bool ok, String sdp_type, String sdp, String error_kind, String error_message)
-{
-    if (on_create_answer_completion)
-        on_create_answer_completion(pc_id, request_id, ok, move(sdp_type), move(sdp), move(error_kind), move(error_message));
-}
-
-void Client::on_set_local_description_result(u64 pc_id, u64 request_id, bool ok, String error_kind, String error_message, Vector<TransceiverState> transceivers)
-{
-    if (on_set_local_description_completion)
-        on_set_local_description_completion(pc_id, request_id, ok, move(error_kind), move(error_message), move(transceivers));
-}
-
-void Client::on_set_remote_description_result(u64 pc_id, u64 request_id, bool ok, String error_kind, String error_message, Vector<TransceiverState> transceivers)
-{
-    if (on_set_remote_description_completion)
-        on_set_remote_description_completion(pc_id, request_id, ok, move(error_kind), move(error_message), move(transceivers));
-}
-
-void Client::on_add_ice_candidate_result(u64 pc_id, u64 request_id, bool ok, String error_kind, String error_message)
-{
-    if (on_add_ice_candidate_completion)
-        on_add_ice_candidate_completion(pc_id, request_id, ok, move(error_kind), move(error_message));
-}
-
 void Client::on_data_channel(u64 pc_id, u64 channel_id, String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, String protocol, bool negotiated, Optional<u16> id)
 {
     if (on_data_channel_event)
@@ -195,12 +159,12 @@ void Client::on_data_channel_buffered_amount_low(u64 channel_id)
         on_data_channel_buffered_amount_low_event(channel_id);
 }
 
-void Client::resolve_host(u64 request_id, String host)
+void Client::resolve_host(String host, IPC::Reply<Vector<String>> reply)
 {
     if (on_resolve_host)
-        on_resolve_host(request_id, move(host));
+        on_resolve_host(move(host), move(reply));
     else
-        async_resolved_host(request_id, {});
+        reply({});
 }
 
 }

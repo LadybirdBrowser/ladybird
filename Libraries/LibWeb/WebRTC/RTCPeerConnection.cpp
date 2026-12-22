@@ -296,15 +296,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::chain_operation(GC::Ref<WebIDL::Reac
 void RTCPeerConnection::on_helper_died()
 {
     HTML::TemporaryExecutionContext context(relevant_settings_object());
-    for (auto& [_, promise] : m_pending_void_requests)
-        WebIDL::reject_promise(relevant_settings_object(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
-    for (auto& [_, promise] : m_pending_description_requests)
-        WebIDL::reject_promise(relevant_settings_object(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
-    m_pending_void_requests.clear();
-    m_pending_description_requests.clear();
-    m_pending_description_payloads.clear();
-    m_held_ice_events.clear();
-    m_held_signaling_state.clear();
+    m_operations.cancel_all();
     close();
     dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::connectionstatechange));
 }
@@ -356,9 +348,7 @@ void RTCPeerConnection::close_the_connection_algorithm(bool disappear)
         stop_outgoing_video_for_sender(sender_id);
     m_sender_video_codecs.clear();
     m_last_operation = nullptr;
-    m_pending_void_requests.clear();
-    m_pending_description_requests.clear();
-    m_pending_description_payloads.clear();
+    m_operations.cancel_all();
     m_held_ice_events.clear();
     m_held_signaling_state.clear();
     for (auto const& [receiver_id, _] : m_remote_receivers_by_id)
@@ -403,6 +393,17 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_offer_impl(RTCOfferOptions co
     return create_an_offer();
 }
 
+static Bindings::RTCSdpType parse_sdp_type(StringView s)
+{
+    if (s == "answer"sv)
+        return Bindings::RTCSdpType::Answer;
+    if (s == "pranswer"sv)
+        return Bindings::RTCSdpType::Pranswer;
+    if (s == "rollback"sv)
+        return Bindings::RTCSdpType::Rollback;
+    return Bindings::RTCSdpType::Offer;
+}
+
 // https://www.w3.org/TR/webrtc/#create-an-offer
 GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_offer()
 {
@@ -416,13 +417,24 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_offer()
     // 2. Let p be a new promise.
     auto p = WebIDL::create_promise_for(settings_object);
     // 3. In parallel, begin the in-parallel steps to create an offer given connection and p.
-    //    Service-side equivalents (in parallel + the final-step queued task) are run by the rust
-    //    WebRTCClient; result arrives via on_create_offer_result.
-    auto& agent = WebRTCAgent::the();
-    auto request_id = agent.next_request_id();
-    m_pending_description_requests.set(request_id, p);
-    if (auto* client = agent.client())
-        client->async_create_offer(m_pc_id, request_id, m_restart_ice);
+    auto* client = WebRTCAgent::the().client();
+    if (!client) {
+        WebIDL::reject_promise(settings_object, p, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        return p;
+    }
+    client->async_create_offer(m_pc_id, m_restart_ice, m_operations.track([this, promise = GC::make_root(p)](IPC::ReplyOr<Messages::WebRTCClientServer::CreateOfferResponse> reply) {
+        if (m_is_closed)
+            return;
+        auto& settings = relevant_settings_object();
+        HTML::TemporaryExecutionContext context(settings);
+        if (reply.is_error() || reply.value().error().has_value()) {
+            auto error = reply.is_error() ? "WebRTC helper disconnected"_utf16 : Utf16String::from_utf8(*reply.value().error());
+            WebIDL::reject_promise(settings, *promise, WebIDL::OperationError::create(move(error)));
+            return;
+        }
+        m_last_created_offer = Utf16String::from_utf8(reply.value().sdp());
+        web_rust_rtc_resolve_promise_with_session_description_init(*promise, parse_sdp_type(reply.value().sdp_type()), Utf16String { m_last_created_offer }.into_raw());
+    }));
     // 4. Return p.
     return p;
 }
@@ -462,13 +474,24 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_answer()
     // 2. Let p be a new promise.
     auto p = WebIDL::create_promise_for(settings_object);
     // 3. In parallel, begin the in-parallel steps to create an answer given connection and p.
-    //    Service-side equivalents (in parallel + the final-step queued task) are run by the rust
-    //    WebRTCClient; result arrives via on_create_answer_result.
-    auto& agent = WebRTCAgent::the();
-    auto request_id = agent.next_request_id();
-    m_pending_description_requests.set(request_id, p);
-    if (auto* client = agent.client())
-        client->async_create_answer(m_pc_id, request_id);
+    auto* client = WebRTCAgent::the().client();
+    if (!client) {
+        WebIDL::reject_promise(settings_object, p, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        return p;
+    }
+    client->async_create_answer(m_pc_id, m_operations.track([this, promise = GC::make_root(p)](IPC::ReplyOr<Messages::WebRTCClientServer::CreateAnswerResponse> reply) {
+        if (m_is_closed)
+            return;
+        auto& settings = relevant_settings_object();
+        HTML::TemporaryExecutionContext context(settings);
+        if (reply.is_error() || reply.value().error().has_value()) {
+            auto error = reply.is_error() ? "WebRTC helper disconnected"_utf16 : Utf16String::from_utf8(*reply.value().error());
+            WebIDL::reject_promise(settings, *promise, WebIDL::OperationError::create(move(error)));
+            return;
+        }
+        m_last_created_answer = Utf16String::from_utf8(reply.value().sdp());
+        web_rust_rtc_resolve_promise_with_session_description_init(*promise, parse_sdp_type(reply.value().sdp_type()), Utf16String { m_last_created_answer }.into_raw());
+    }));
     // 4. Return p.
     return p;
 }
@@ -573,17 +596,36 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_a_local_description(Bindings::RT
 {
     auto& settings_object = relevant_settings_object();
     auto p = WebIDL::create_promise_for(settings_object);
-    auto& agent = WebRTCAgent::the();
-    auto request_id = agent.next_request_id();
-    m_pending_void_requests.set(request_id, p);
-    m_pending_description_payloads.set(request_id, PendingDescription { type, sdp, true });
+    auto* client = WebRTCAgent::the().client();
+    if (!client) {
+        WebIDL::reject_promise(settings_object, p, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        return p;
+    }
     // The backend requires its last created description, so it only checks that a modified one is well-formed.
     auto const& last_created = type == Bindings::RTCSdpType::Offer ? m_last_created_offer : m_last_created_answer;
     auto is_modified = type != Bindings::RTCSdpType::Rollback && sdp != last_created;
     if (is_modified)
         report_modifications_of_local_description(type, last_created, sdp);
-    if (auto* client = agent.client())
-        client->async_set_local_description(m_pc_id, request_id, sdp_type_to_string(type), sdp.to_well_formed_utf8(), is_modified);
+    m_setting_local_description = true;
+    client->async_set_local_description(m_pc_id, sdp_type_to_string(type), sdp.to_well_formed_utf8(), is_modified, m_operations.track([this, promise = GC::make_root(p), type, sdp](IPC::ReplyOr<Messages::WebRTCClientServer::SetLocalDescriptionResponse> reply) {
+        m_setting_local_description = false;
+        if (m_is_closed)
+            return;
+        if (reply.is_error()) {
+            HTML::TemporaryExecutionContext context(relevant_settings_object());
+            WebIDL::reject_promise(relevant_settings_object(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+            return;
+        }
+        if (!reply.value().error().has_value())
+            update_transceivers(reply.value().transceivers());
+        settle_description(*promise, DescriptionSide::Local, type, sdp, reply.value().error());
+        // Deliver candidates after the page sees the description and its promise reactions run.
+        if (!m_setting_local_description) {
+            auto events = move(m_held_ice_events);
+            for (auto& event : events)
+                event();
+        }
+    }));
     return p;
 }
 
@@ -614,12 +656,25 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_a_remote_description(RTCSessionD
 {
     auto& settings_object = relevant_settings_object();
     auto p = WebIDL::create_promise_for(settings_object);
-    auto& agent = WebRTCAgent::the();
-    auto request_id = agent.next_request_id();
-    m_pending_void_requests.set(request_id, p);
-    m_pending_description_payloads.set(request_id, PendingDescription { description.type, description.sdp, false });
-    if (auto* client = agent.client())
-        client->async_set_remote_description(m_pc_id, request_id, sdp_type_to_string(description.type), description.sdp.to_well_formed_utf8());
+    auto* client = WebRTCAgent::the().client();
+    if (!client) {
+        WebIDL::reject_promise(settings_object, p, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        return p;
+    }
+    m_setting_remote_description = true;
+    client->async_set_remote_description(m_pc_id, sdp_type_to_string(description.type), description.sdp.to_well_formed_utf8(), m_operations.track([this, promise = GC::make_root(p), type = description.type, sdp = description.sdp](IPC::ReplyOr<Messages::WebRTCClientServer::SetRemoteDescriptionResponse> reply) {
+        m_setting_remote_description = false;
+        if (m_is_closed)
+            return;
+        if (reply.is_error()) {
+            HTML::TemporaryExecutionContext context(relevant_settings_object());
+            WebIDL::reject_promise(relevant_settings_object(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+            return;
+        }
+        if (!reply.value().error().has_value())
+            update_transceivers(reply.value().transceivers());
+        settle_description(*promise, DescriptionSide::Remote, type, sdp, reply.value().error());
+    }));
     return p;
 }
 
@@ -692,21 +747,30 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate_impl(RTCIceCandida
     // FIXME: 4.4. If either candidate.sdpMid or candidate.sdpMLineIndex indicate a media description in remoteDescription whose associated transceiver is stopped, return a promise resolved with undefined.
     // FIXME: 4.5. If candidate.usernameFragment is not null, and is not equal to any username fragment present in the corresponding media description of an applied remote description, return a promise rejected with a newly created OperationError.
     // 4.6. Let p be a new promise.
-    // 4.7. In parallel, if the candidate is not administratively prohibited, add the ICE candidate
-    //      candidate as described in [RFC9429] (section 4.1.19.). The service runs the in-parallel
-    //      branch and queues the result task; it lands here via on_add_ice_candidate_result.
-    auto& agent = WebRTCAgent::the();
-    auto request_id = agent.next_request_id();
-    m_pending_void_requests.set(request_id, p);
-    if (auto* client = agent.client()) {
-        client->async_add_ice_candidate(
-            m_pc_id,
-            request_id,
-            candidate.candidate.to_well_formed_utf8(),
-            candidate.sdp_mid.map([](Utf16String const& v) { return v.to_well_formed_utf8(); }),
-            candidate.sdp_m_line_index.map([](u16 v) { return static_cast<u32>(v); }),
-            candidate.username_fragment.map([](Utf16String const& v) { return v.to_well_formed_utf8(); }));
+    // 4.7. In parallel, if the candidate is not administratively prohibited, add the ICE candidate.
+    auto* client = WebRTCAgent::the().client();
+    if (!client) {
+        WebIDL::reject_promise(settings_object, p, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        return p;
     }
+    client->async_add_ice_candidate(
+        m_pc_id,
+        candidate.candidate.to_well_formed_utf8(),
+        candidate.sdp_mid.map([](Utf16String const& v) { return v.to_well_formed_utf8(); }),
+        candidate.sdp_m_line_index.map([](u16 v) { return static_cast<u32>(v); }),
+        candidate.username_fragment.map([](Utf16String const& v) { return v.to_well_formed_utf8(); }),
+        m_operations.track([this, promise = GC::make_root(p)](IPC::ReplyOr<Optional<String>> reply) {
+            if (m_is_closed)
+                return;
+            auto& settings = relevant_settings_object();
+            HTML::TemporaryExecutionContext context(settings);
+            if (reply.is_error() || reply.value().has_value()) {
+                auto error = reply.is_error() ? "WebRTC helper disconnected"_utf16 : Utf16String::from_utf8(*reply.value());
+                WebIDL::reject_promise(settings, *promise, WebIDL::OperationError::create(move(error)));
+            } else {
+                WebIDL::resolve_promise(*promise);
+            }
+        }));
     // 4.8. Return p.
     return p;
 }
@@ -994,25 +1058,20 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::get_stats(GC::Ptr<MediaCapture::Medi
         VERIFY(resolved);
         return promise;
     }
-    auto request_id = WebRTCAgent::the().next_request_id();
-    m_pending_description_requests.set(request_id, promise);
-    client->async_get_stats(m_pc_id, request_id);
+    client->async_get_stats(m_pc_id, m_operations.track([this, promise = GC::make_root(promise)](IPC::ReplyOr<Messages::WebRTCClientServer::GetStatsResponse> reply) {
+        if (m_is_closed)
+            return;
+        auto& settings = relevant_settings_object();
+        HTML::TemporaryExecutionContext context(settings);
+        if (reply.is_error() || !reply.value().error().is_empty()) {
+            auto error = reply.is_error() ? "WebRTC helper disconnected"_utf16 : Utf16String::from_utf8(reply.value().error());
+            WebIDL::reject_promise(settings, *promise, WebIDL::OperationError::create(move(error)));
+            return;
+        }
+        if (!web_rust_rtc_stats_report_resolve_promise(*promise, reply.value().reports().bytes()))
+            WebIDL::reject_promise(settings, *promise, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
+    }));
     return promise;
-}
-
-void RTCPeerConnection::on_stats_received(u64 request_id, String reports, String error)
-{
-    auto pending = m_pending_description_requests.take(request_id);
-    if (!pending.has_value())
-        return;
-    auto& settings_object = relevant_settings_object();
-    HTML::TemporaryExecutionContext context(settings_object);
-    if (!error.is_empty()) {
-        WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create(Utf16String::from_utf8(error)));
-        return;
-    }
-    if (!web_rust_rtc_stats_report_resolve_promise(**pending, reports.bytes()))
-        WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
 }
 
 static Optional<Bindings::RTCSignalingState> parse_signaling_state(StringView s)
@@ -1088,7 +1147,7 @@ void RTCPeerConnection::on_signaling_state_event(String state)
         return;
     // https://w3c.github.io/webrtc-pc/#set-description
     // The helper reports the state change early. Defer it so signalingstatechange handlers see the new description.
-    if (!m_pending_description_payloads.is_empty()) {
+    if (m_setting_local_description || m_setting_remote_description) {
         m_held_signaling_state = *parsed;
         return;
     }
@@ -1128,7 +1187,7 @@ void RTCPeerConnection::on_ice_gathering_state_event(String state)
     if (m_is_closed)
         return;
     // Gathering starts as the local description is set; see on_ice_candidate_received().
-    if (is_setting_local_description()) {
+    if (m_setting_local_description) {
         m_held_ice_events.append([this, state = move(state)]() mutable { on_ice_gathering_state_event(move(state)); });
         return;
     }
@@ -1158,7 +1217,7 @@ void RTCPeerConnection::on_ice_candidate_received(Optional<String> candidate, Op
     // page must only see them once setLocalDescription() has resolved, or it may have nowhere to send them yet: a
     // peer without a remote description rejects them.
     // https://w3c.github.io/webrtc-pc/#dom-peerconnection-setlocaldescription
-    if (is_setting_local_description()) {
+    if (m_setting_local_description) {
         m_held_ice_events.append([this, candidate = move(candidate), sdp_mid = move(sdp_mid), sdp_mline_index]() mutable {
             on_ice_candidate_received(move(candidate), move(sdp_mid), sdp_mline_index);
         });
@@ -2011,52 +2070,6 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
     });
 }
 
-static Bindings::RTCSdpType parse_sdp_type(StringView s)
-{
-    if (s == "answer"sv)
-        return Bindings::RTCSdpType::Answer;
-    if (s == "pranswer"sv)
-        return Bindings::RTCSdpType::Pranswer;
-    if (s == "rollback"sv)
-        return Bindings::RTCSdpType::Rollback;
-    return Bindings::RTCSdpType::Offer;
-}
-
-void RTCPeerConnection::on_create_offer_result_received(u64 request_id, bool ok, String sdp_type, String sdp, String, String error_message)
-{
-    auto promise = m_pending_description_requests.take(request_id);
-    if (!promise.has_value())
-        return;
-    auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(relevant_settings_object());
-    if (!ok) {
-        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
-        return;
-    }
-    m_last_created_offer = Utf16String::from_utf8(sdp);
-    web_rust_rtc_resolve_promise_with_session_description_init(promise_ref, parse_sdp_type(sdp_type), Utf16String { m_last_created_offer }.into_raw());
-}
-
-void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok, String sdp_type, String sdp, String, String error_message)
-{
-    auto promise = m_pending_description_requests.take(request_id);
-    if (!promise.has_value())
-        return;
-    auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(relevant_settings_object());
-    if (!ok) {
-        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
-        return;
-    }
-    m_last_created_answer = Utf16String::from_utf8(sdp);
-    web_rust_rtc_resolve_promise_with_session_description_init(promise_ref, parse_sdp_type(sdp_type), Utf16String { m_last_created_answer }.into_raw());
-}
-
-bool RTCPeerConnection::is_setting_local_description() const
-{
-    return any_of(m_pending_description_payloads, [](auto const& entry) { return entry.value.is_local; });
-}
-
 void RTCPeerConnection::update_transceivers(Vector<WebRTCClient::TransceiverState> const& states)
 {
     for (auto const& state : states) {
@@ -2087,111 +2100,35 @@ void RTCPeerConnection::apply_transceiver_state(RTCRtpTransceiver& transceiver, 
     transceiver.set_current_direction(current_direction);
 }
 
-void RTCPeerConnection::on_set_local_description_result_received(u64 request_id, bool ok, String, String error_message, Vector<WebRTCClient::TransceiverState> transceivers)
+void RTCPeerConnection::settle_description(WebIDL::Promise& promise, DescriptionSide side, Bindings::RTCSdpType type, Utf16String const& sdp, Optional<String> const& error)
 {
-    if (ok)
-        update_transceivers(transceivers);
-    settle_local_description(request_id, ok, error_message);
-
-    // The page has seen the description by now, along with whatever its promise's reactions did with it, so the
-    // candidates gathered for it can follow.
-    if (!is_setting_local_description()) {
-        auto held_events = move(m_held_ice_events);
-        for (auto& event : held_events)
-            event();
-    }
-}
-
-void RTCPeerConnection::settle_local_description(u64 request_id, bool ok, String const& error_message)
-{
-    auto promise = m_pending_void_requests.take(request_id);
-    auto payload = m_pending_description_payloads.take(request_id);
-    if (!promise.has_value())
-        return;
-    auto& settings_object = relevant_settings_object();
-    auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(settings_object);
-    if (!ok) {
+    auto& settings = relevant_settings_object();
+    HTML::TemporaryExecutionContext context(settings);
+    if (error.has_value()) {
         apply_held_signaling_state();
-        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
+        WebIDL::reject_promise(settings, promise, WebIDL::OperationError::create(Utf16String::from_utf8(*error)));
         return;
     }
-    if (payload.has_value() && payload->is_local) {
-        auto description = RTCSessionDescription::create(payload->type, payload->sdp);
-        switch (payload->type) {
-        case Bindings::RTCSdpType::Offer:
-        case Bindings::RTCSdpType::Pranswer:
-            m_pending_local_description = description;
-            break;
-        case Bindings::RTCSdpType::Answer:
-            m_current_local_description = description;
-            m_current_remote_description = m_pending_remote_description;
-            m_pending_local_description = nullptr;
-            m_pending_remote_description = nullptr;
-            m_restart_ice = false;
-            break;
-        case Bindings::RTCSdpType::Rollback:
-            m_pending_local_description = nullptr;
-            m_pending_remote_description = nullptr;
-            break;
-        }
+    auto description = RTCSessionDescription::create(type, sdp);
+    auto& pending = side == DescriptionSide::Local ? m_pending_local_description : m_pending_remote_description;
+    switch (type) {
+    case Bindings::RTCSdpType::Offer:
+    case Bindings::RTCSdpType::Pranswer:
+        pending = description;
+        break;
+    case Bindings::RTCSdpType::Answer:
+        pending = description;
+        m_current_local_description = m_pending_local_description;
+        m_current_remote_description = m_pending_remote_description;
+        m_restart_ice = false;
+        [[fallthrough]];
+    case Bindings::RTCSdpType::Rollback:
+        m_pending_local_description = nullptr;
+        m_pending_remote_description = nullptr;
+        break;
     }
     apply_held_signaling_state();
-    WebIDL::resolve_promise(promise_ref);
-}
-
-void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id, bool ok, String, String error_message, Vector<WebRTCClient::TransceiverState> transceivers)
-{
-    if (ok)
-        update_transceivers(transceivers);
-    auto promise = m_pending_void_requests.take(request_id);
-    auto payload = m_pending_description_payloads.take(request_id);
-    if (!promise.has_value())
-        return;
-    auto& settings_object = relevant_settings_object();
-    auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(settings_object);
-    if (!ok) {
-        apply_held_signaling_state();
-        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
-        return;
-    }
-    if (payload.has_value() && !payload->is_local) {
-        auto description = RTCSessionDescription::create(payload->type, payload->sdp);
-        switch (payload->type) {
-        case Bindings::RTCSdpType::Offer:
-        case Bindings::RTCSdpType::Pranswer:
-            m_pending_remote_description = description;
-            break;
-        case Bindings::RTCSdpType::Answer:
-            m_current_remote_description = description;
-            m_current_local_description = m_pending_local_description;
-            m_pending_local_description = nullptr;
-            m_pending_remote_description = nullptr;
-            m_restart_ice = false;
-            break;
-        case Bindings::RTCSdpType::Rollback:
-            m_pending_local_description = nullptr;
-            m_pending_remote_description = nullptr;
-            break;
-        }
-    }
-    apply_held_signaling_state();
-    WebIDL::resolve_promise(promise_ref);
-}
-
-void RTCPeerConnection::on_add_ice_candidate_result_received(u64 request_id, bool ok, String, String error_message)
-{
-    auto promise = m_pending_void_requests.take(request_id);
-    if (!promise.has_value())
-        return;
-    auto& settings_object = relevant_settings_object();
-    auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(settings_object);
-    if (!ok)
-        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
-    else
-        WebIDL::resolve_promise(promise_ref);
+    WebIDL::resolve_promise(promise);
 }
 
 void RTCPeerConnection::on_remote_data_channel_received(u64 channel_id, String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, String protocol, bool negotiated, Optional<u16> id)

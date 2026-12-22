@@ -14,6 +14,7 @@
 #include <AK/Vector.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibGC/RootVector.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibJS/Forward.h>
 #include <LibMedia/Forward.h>
 #include <LibWeb/Bindings/Forward.h>
@@ -168,7 +169,6 @@ public:
     u64 pc_id() const { return m_pc_id; }
 
     // Inbound IPC event hooks (called by WebRTCAgent's dispatch).
-    void on_stats_received(u64 request_id, String reports, String error);
     void on_signaling_state_event(String state);
     void on_connection_state_event(String state);
     void on_ice_gathering_state_event(String state);
@@ -182,11 +182,6 @@ public:
     void on_sender_track_ready(u64 sender_id, u32 ssrc);
     void on_video_sender_codec(u64 sender_id, String codec, u8 payload_type);
     void on_key_frame_requested(u64 sender_id);
-    void on_create_offer_result_received(u64 request_id, bool ok, String sdp_type, String sdp, String error_kind, String error_message);
-    void on_create_answer_result_received(u64 request_id, bool ok, String sdp_type, String sdp, String error_kind, String error_message);
-    void on_set_local_description_result_received(u64 request_id, bool ok, String error_kind, String error_message, Vector<WebRTCClient::TransceiverState>);
-    void on_set_remote_description_result_received(u64 request_id, bool ok, String error_kind, String error_message, Vector<WebRTCClient::TransceiverState>);
-    void on_add_ice_candidate_result_received(u64 request_id, bool ok, String error_kind, String error_message);
     void on_remote_data_channel_received(u64 channel_id, String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, String protocol, bool negotiated, Optional<u16> id);
 
 private:
@@ -230,8 +225,7 @@ private:
     // [[LastCreatedOffer]]
     Utf16String m_last_created_offer;
     u64 m_pc_id { 0 };
-    HashMap<u64, GC::Root<WebIDL::Promise>> m_pending_void_requests;
-    HashMap<u64, GC::Root<WebIDL::Promise>> m_pending_description_requests;
+    IPC::ReplyScope m_operations;
 
     HashMap<String, GC::Ref<MediaCapture::MediaStream>> m_remote_streams;
     HashMap<u64, GC::Ref<RTCRtpReceiver>> m_remote_receivers_by_id;
@@ -244,14 +238,11 @@ public:
     void on_sender_transform_changed(RTCRtpSender&);
 
 private:
-    struct PendingDescription {
-        Bindings::RTCSdpType type;
-        Utf16String sdp;
-        bool is_local;
-    };
-    HashMap<u64, PendingDescription> m_pending_description_payloads;
-    bool is_setting_local_description() const;
-    void settle_local_description(u64 request_id, bool ok, String const& error_message);
+    bool m_setting_local_description { false };
+    bool m_setting_remote_description { false };
+    enum class DescriptionSide { Local,
+        Remote };
+    void settle_description(WebIDL::Promise&, DescriptionSide, Bindings::RTCSdpType, Utf16String const&, Optional<String> const& error);
     void apply_held_signaling_state();
     void update_transceivers(Vector<WebRTCClient::TransceiverState> const&);
     static void apply_transceiver_state(RTCRtpTransceiver&, WebRTCClient::TransceiverState const&);

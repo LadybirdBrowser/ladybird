@@ -1,13 +1,5 @@
-// Where one of the renderer's transceivers stands once a session description has been applied.
-struct WebRTCClient::TransceiverState {
-    u64 transceiver_id;
-    Optional<String> mid;
-    Optional<String> current_direction;
-}
-
 endpoint WebRTCClientClient
 {
-    on_stats(u64 pc_id, u64 request_id, String reports, String error) =|
     on_signaling_state(u64 pc_id, String state) =|
     on_connection_state(u64 pc_id, String state) =|
     on_ice_gathering_state(u64 pc_id, String state) =|
@@ -34,12 +26,6 @@ endpoint WebRTCClientClient
     // The end receiving a sender's video can't go on decoding it without a key frame.
     on_key_frame_requested(u64 pc_id, u64 sender_id) =|
 
-    on_create_offer_result(u64 pc_id, u64 request_id, bool ok, String sdp_type, String sdp, String error_kind, String error_message) =|
-    on_create_answer_result(u64 pc_id, u64 request_id, bool ok, String sdp_type, String sdp, String error_kind, String error_message) =|
-    on_set_local_description_result(u64 pc_id, u64 request_id, bool ok, String error_kind, String error_message, Vector<WebRTCClient::TransceiverState> transceivers) =|
-    on_set_remote_description_result(u64 pc_id, u64 request_id, bool ok, String error_kind, String error_message, Vector<WebRTCClient::TransceiverState> transceivers) =|
-    on_add_ice_candidate_result(u64 pc_id, u64 request_id, bool ok, String error_kind, String error_message) =|
-
     on_data_channel(u64 pc_id, u64 channel_id, String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, String protocol, bool negotiated, Optional<u16> id) =|
     on_data_channel_open(u64 channel_id) =|
     on_data_channel_message_text(u64 channel_id, String data) =|
@@ -51,5 +37,5 @@ endpoint WebRTCClientClient
 
     // The helper has no resolver of its own, so that STUN and TURN servers are looked up like everything else the
     // browser connects to.
-    resolve_host(u64 request_id, String host) =|
+    resolve_host(String host) => async (Vector<String> addresses)
 }

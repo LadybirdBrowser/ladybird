@@ -39,7 +39,6 @@ public:
     void close_connections_for_global(DOM::EventTarget&);
 
     u64 next_pc_id() { return ++m_next_pc_id; }
-    u64 next_request_id() { return ++m_next_request_id; }
     u64 next_sender_id() { return ++m_next_sender_id; }
     u64 next_channel_id() { return ++m_next_channel_id; }
     // Start above the small SSRC values webrtc-rs tends to allocate to avoid collisions.
@@ -65,7 +64,6 @@ private:
     HashMap<u64, GC::Root<RTCDataChannel>> m_data_channels;
 
     u64 m_next_pc_id { 0 };
-    u64 m_next_request_id { 0 };
     u64 m_next_sender_id { 0 };
     u64 m_next_channel_id { 0 };
     u32 m_next_ssrc { 0xa0000000 };
