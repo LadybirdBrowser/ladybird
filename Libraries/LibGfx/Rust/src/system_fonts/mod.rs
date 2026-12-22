@@ -7,19 +7,25 @@
 //! The installed fonts: the service of the UI process that finds, matches and opens them, and the providers through which
 //! `FontDatabase` answers from them.
 //!
-//! NB: On Linux, only LibGfx's copy of the crate has this module, as it calls Fontconfig. C++ reaches the functions here
+//! NB: On Linux and Windows, only LibGfx's copy of the crate has this module, as it calls Fontconfig or DirectWrite. C++ reaches the functions here
 //!     through that library alone, so the state here exists once in a process.
 
 mod catalog;
 mod client;
+#[cfg(any(feature = "direct-write", test))]
+mod code_point_text;
+#[cfg(any(feature = "direct-write", test))]
+mod direct_write_rules;
 mod font_data;
 mod font_files;
 mod host;
 pub(crate) mod ipc_types;
 mod matcher;
+#[cfg(all(feature = "direct-write", not(test)))]
+mod matcher_direct_write;
 #[cfg(all(feature = "fontconfig", not(test)))]
 mod matcher_fontconfig;
-#[cfg(all(any(target_os = "macos", windows), not(test)))]
+#[cfg(all(target_os = "macos", not(test)))]
 mod matcher_platform;
 mod path_font_provider;
 mod service;
@@ -43,7 +49,8 @@ unsafe extern "C" {
     fn ladybird_gfx_process_install_font_database(database: *const c_void);
 }
 
-/// The UTF-8 that Fontconfig, CoreText and DirectWrite take a name as.
+/// The UTF-8 that Fontconfig and CoreText take a name as.
+#[cfg(any(feature = "fontconfig", target_os = "macos", test))]
 fn to_utf8(name: &Utf16FlyString) -> String {
     String::from_utf16_lossy(&name.to_utf16())
 }

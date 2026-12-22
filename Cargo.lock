@@ -2117,6 +2117,8 @@ dependencies = [
  "libipc_rust",
  "png",
  "rustc-demangle",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
  "yuv",
 ]
 

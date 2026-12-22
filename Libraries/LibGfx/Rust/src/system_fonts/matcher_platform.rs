@@ -4,19 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Matches installed fonts with CoreText and DirectWrite, which C++ calls in SystemFontMatcherCoreText.cpp and
-//! SystemFontMatcherDirectWrite.cpp.
+//! Matches installed fonts with CoreText, which C++ calls in SystemFontMatcherCoreText.cpp.
 
-#[cfg(target_os = "macos")]
-use super::matcher::PlatformFontName;
-use super::matcher::{SystemFontMatch, loadable_file};
+use super::matcher::{PlatformFontName, SystemFontMatch, loadable_file};
 use super::to_utf8;
 use crate::face::FfiFaceStyle;
-#[cfg(target_os = "macos")]
 use crate::typeface::{FfiSystemFontIdentifier, Typeface};
 use ak::{Span, Utf16FlyString};
 use std::ffi::c_void;
-#[cfg(target_os = "macos")]
 use std::sync::Arc;
 
 /// Takes the face of a font file that matches, and returns whether a typeface loads from it.
@@ -44,10 +39,8 @@ unsafe extern "C" {
     /// Gives the word of an `AK::Utf16FlyString` that the caller takes over, or zero.
     safe fn ladybird_gfx_resolve_family(family: Span<u8>, weight: u16, slope: u8) -> usize;
     /// Calls `visit` with each directory or file that has installed fonts.
-    #[cfg(target_os = "macos")]
     fn ladybird_gfx_visit_installed_font_paths(context: *mut c_void, visit: extern "C" fn(*mut c_void, Span<u8>));
     /// Gives the typeface of the font with a PostScript name, with a reference that the caller takes over, or null.
-    #[cfg(target_os = "macos")]
     fn ladybird_gfx_open_platform_font(
         postscript_name: Span<u8>,
         system_font_identifier: Option<&FfiSystemFontIdentifier>,
@@ -63,16 +56,11 @@ extern "C" fn receive_file(result: *mut c_void, path: Span<u8>, ttc_index: u32) 
     true
 }
 
-#[cfg(target_os = "macos")]
 extern "C" fn receive_platform_font(result: *mut c_void, postscript_name: Span<u8>) {
     let name = String::from_utf8_lossy(postscript_name.as_slice()).into_owned();
     // SAFETY: As in receive_file().
     unsafe { *result.cast::<Option<SystemFontMatch>>() = Some(SystemFontMatch::PlatformFont(PlatformFontName(name))) };
 }
-
-/// DirectWrite gives no font by name.
-#[cfg(windows)]
-extern "C" fn receive_platform_font(_result: *mut c_void, _postscript_name: Span<u8>) {}
 
 pub(super) fn match_family_style(family: &Utf16FlyString, style: FfiFaceStyle) -> Option<SystemFontMatch> {
     let mut result = None::<SystemFontMatch>;
@@ -117,7 +105,6 @@ pub(super) fn resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) ->
     (name != 0).then(|| unsafe { Utf16FlyString::from_raw_owned(name) })
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {
     extern "C" fn append(paths: *mut c_void, path: Span<u8>) {
         // SAFETY: These are the paths below, which nothing else uses during the call.
@@ -130,7 +117,6 @@ pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {
     paths
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn open_platform_font(
     name: &PlatformFontName,
     system_font_identifier: Option<FfiSystemFontIdentifier>,

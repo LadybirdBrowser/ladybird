@@ -34,6 +34,7 @@ ALLOWED = {
     "Libraries/LibFetch/Rust/src/cpp.rs:HTTP_CACHE": "the HTTP memory cache of the agent on the thread, in the module that only LibFetch's copy of the crate has, under its `cpp` feature; LibWeb's copy leaves the module out",
     "Libraries/LibGfx/Rust/src/fontconfig.rs:CONFIGURATION": "the Fontconfig configuration of the process, in a module that only LibGfx's copy of the crate has, under its `fontconfig` feature",
     "Libraries/LibGfx/Rust/src/system_fonts/matcher_fontconfig.rs:MATCHER": "what matching installed fonts keeps, behind a mutex, in a module that only LibGfx's copy of the crate has, under its `fontconfig` feature",
+    "Libraries/LibGfx/Rust/src/system_fonts/matcher_direct_write.rs:DIRECT_WRITE": "the system fonts of DirectWrite, in a module that only LibGfx's copy of the crate has, under its `direct-write` feature",
     "Libraries/LibGfx/Rust/src/system_fonts/matcher.rs:MATCH_CACHES": "memo of which installed font files load, for the matcher of the font database and the font service, which both come from LibGfx's copy of the crate; a second copy costs memory, never an answer",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:NEXT_ID": "test stub for LibGfx's C++ counters, in the cargo test binary that has no C++ side",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:FLY_STRINGS": "test stub for AK's table of fly strings, in the cargo test binary that has no C++ side",
