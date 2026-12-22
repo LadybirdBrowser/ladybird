@@ -9,6 +9,26 @@
 #include <LibURL/URL.h>
 #include <RequestServer/IsPrivate.h>
 
+// What the webRequest listeners of extensions decided for a request.
+[RustDerive=Default]
+struct Requests::WebRequestDecision {
+    bool cancel;
+    Optional<URL::URL> redirect_url;
+    // Answers a request that is redirected to a data: URL in place of the network.
+    Optional<ByteBuffer> response_body;
+    ByteString response_content_type;
+    // Replaces the headers of the request before it goes out, or those of its response.
+    Optional<Vector<HTTP::Header>> headers;
+    // The name the UI process gives the request, which later events of the request carry.
+    u64 extension_request_id;
+    // The response body goes to the UI process, and the client gets what the UI process writes for this filter.
+    Optional<u64> response_body_filter_id;
+    // Answers a 401 response of this request alone. They are secrets: never log them, nor send them to a process of
+    // pages.
+    Optional<ByteString> supplied_username;
+    ByteString supplied_password;
+}
+
 endpoint RequestServerControlClient
 {
     // A client is gone for good: its ID is never handed out again.
@@ -23,24 +43,24 @@ endpoint RequestServerControlClient
     prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) => async (Optional<u64> entry_id)
     close_prompt_for_credentials(int client_id, u64 prompt_id) =|
     store_url_credentials(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
-    // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
+    // A request that the webRequest listeners of extensions may see is about to start.
     // web_request_chain_id: the random ID that the client gave the request, which it keeps across its redirects, or 0.
     // The body of a request whose URL the request body URL patterns match, as listeners read it, is one of:
     // request_body_form_data, the names and values of a form in turn; request_body_bytes, its first bytes, of
     // request_body_size in all; or request_body_error, why the form could not be read.
-    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error) =|
-    // A request that the webRequest listeners of extensions may see is about to go out with the headers, and waits for
-    // decided_web_request(). extension_request_id: what the UI process named the request with, or 0 if it did not yet.
-    web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) =|
-    // The headers of the response to a request that the webRequest listeners of extensions may see arrived, and the
-    // response waits for decided_web_request(). extension_request_id: what the UI process named the request with, or 0.
+    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error) => async (Requests::WebRequestDecision decision)
+    // A request that the webRequest listeners of extensions may see is about to go out with the headers.
+    // extension_request_id: what the UI process named the request with, or 0 if it did not yet.
+    web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) => async (Requests::WebRequestDecision decision)
+    // The headers of the response to a request that the webRequest listeners of extensions may see arrived.
+    // extension_request_id: what the UI process named the request with, or 0.
     // from_cache: whether the response is one that the HTTP cache stored, also one that a 304 response freshened.
-    // takes_supplied_credentials: whether the response is a 401 that decided_web_request() may answer with credentials.
-    web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, ByteString status_line, ByteString ip, Vector<HTTP::Header> response_headers, bool from_cache, bool takes_supplied_credentials) =|
+    // takes_supplied_credentials: whether the response is a 401 that an extension may answer with credentials.
+    web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, ByteString status_line, ByteString ip, Vector<HTTP::Header> response_headers, bool from_cache, bool takes_supplied_credentials) => async (Requests::WebRequestDecision decision)
     // A request that the webRequest listeners of extensions may see finished, with the error that it failed with, if it
     // did. status_code: that of the response, or 0 if there was none. extension_request_id: as for the other events.
     web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, ByteString status_line, ByteString ip, Vector<HTTP::Header> response_headers, Optional<Requests::NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache) =|
-    // More of the body of a filtered response, see filter_response_body(). At most 64 KiB at a time, and at most 1 MiB
+    // More of the body of a filtered response. At most 64 KiB at a time, and at most 1 MiB
     // that the UI process has yet to acknowledge.
     response_body_filter_data(u64 filter_id, ByteBuffer data) =|
     // All of the body of a filtered response arrived, and was sent.

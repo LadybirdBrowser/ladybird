@@ -416,23 +416,18 @@ async fn intercept_start(service: &mut TestService) {
 }
 
 async fn redirect_start(service: &mut TestService, target: &str) {
-    let web_request_id = service
-        .wait_for(|message| match message {
-            request_server_control_client::Message::WebRequestWillStart(start) => Some(start.web_request_id),
+    let to = service
+        .wait_for_request(|message, to| match message {
+            request_server_control_client::Message::WebRequestWillStart(_) => Some(to),
             _ => None,
         })
         .await;
-    service.post(request_server_control::messages::DecidedWebRequest {
-        web_request_id,
-        cancel: false,
-        redirect_url: Some(wire_url(target)),
-        response_body: None,
-        response_content_type: Default::default(),
-        replaces_headers: false,
-        headers: Vec::new(),
-        extension_request_id: 1,
-        supplied_username: None,
-        supplied_password: Default::default(),
+    libipc_rust::Reply::new(to).send(request_server_control_client::messages::WebRequestWillStartResponse {
+        decision: crate::ipc_types::Requests_WebRequestDecision {
+            redirect_url: Some(wire_url(target)),
+            extension_request_id: 1,
+            ..Default::default()
+        },
     });
 }
 
@@ -1651,23 +1646,19 @@ fn cookies_stored_after_listener(
         client.post(cacheable_request(1));
         let finished = client.wait_for_request_finished(1);
         let finished = service
-            .handle_messages_until(finished, |service, message, to| match message {
+            .handle_messages_until(finished, |_, message, to| match message {
                 request_server_control_client::Message::RetrieveHttpCookie(_) => {
                     answer_cookie_request(to);
                 }
                 request_server_control_client::Message::WebRequestHeadersReceived(received) => {
-                    service.post(request_server_control::messages::DecidedWebRequest {
-                        web_request_id: received.web_request_id,
-                        cancel: false,
-                        redirect_url: None,
-                        response_body: None,
-                        response_content_type: Default::default(),
-                        replaces_headers: true,
-                        headers: listen(&received.response_headers),
-                        extension_request_id: 0,
-                        supplied_username: None,
-                        supplied_password: Default::default(),
-                    });
+                    libipc_rust::Reply::new(to).send(
+                        request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                            decision: crate::ipc_types::Requests_WebRequestDecision {
+                                headers: Some(listen(&received.response_headers)),
+                                ..Default::default()
+                            },
+                        },
+                    );
                 }
                 request_server_control_client::Message::StoreResponseCookiesAndHstsPolicy(storage_request) => {
                     stored_in_test.borrow_mut().extend(

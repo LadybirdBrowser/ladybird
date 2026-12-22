@@ -279,7 +279,7 @@ async fn fetch_from(service: &mut TestService, server: &TlsServer, hostname: &st
     //     request failed, so that is among what the UI process hears before the answer to what it asks now.
     let mut rejected_certificate = None;
     service
-        .observe_until_messages_are_handled(|message| {
+        .observe_until_messages_are_handled(|(message, _)| {
             if let request_server_control_client::Message::RejectedCertificate(rejected) = message {
                 assert_eq!(rejected.host.0, hostname.as_bytes());
                 assert_eq!(rejected.port, server.port());

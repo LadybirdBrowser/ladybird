@@ -64,24 +64,21 @@ async fn fetch_with_credentials(service: &mut TestService, url: &str, fetch: Fet
         ..start_request(1, url)
     });
     let log = RefCell::new(Vec::new());
-    let answer = |service: &TestService, message: request_server_control_client::Message, to| {
+    let answer = |_: &TestService, message: request_server_control_client::Message, to| {
         use request_server_control_client::Message;
         match message {
             Message::WebRequestHeadersReceived(received) => {
                 log.borrow_mut()
                     .push(format!("headers {}", received.takes_supplied_credentials));
-                service.post(request_server_control::messages::DecidedWebRequest {
-                    web_request_id: received.web_request_id,
-                    cancel: false,
-                    redirect_url: None,
-                    response_body: None,
-                    response_content_type: Default::default(),
-                    replaces_headers: false,
-                    headers: Vec::new(),
-                    extension_request_id: 0,
-                    supplied_username: Some(ByteString(b"user".to_vec())),
-                    supplied_password: ByteString(b"secret".to_vec()),
-                });
+                libipc_rust::Reply::new(to).send(
+                    request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                        decision: crate::ipc_types::Requests_WebRequestDecision {
+                            supplied_username: Some(ByteString(b"user".to_vec())),
+                            supplied_password: ByteString(b"secret".to_vec()),
+                            ..Default::default()
+                        },
+                    },
+                );
             }
             Message::RetrieveHttpCookie(_) => {
                 log.borrow_mut().push("cookie".to_owned());
@@ -244,26 +241,22 @@ async fn fetch_with_stored_and_supplied_credentials(
         (FIRST_STORED_AUTHORIZATION, 41),
     ]);
     let log = RefCell::new(Vec::new());
-    let answer = |service: &TestService, message: request_server_control_client::Message, to| {
+    let answer = |_: &TestService, message: request_server_control_client::Message, to| {
         use request_server_control_client::Message;
         match message {
             Message::WebRequestHeadersReceived(received) => {
                 log.borrow_mut()
                     .push(format!("headers {}", received.takes_supplied_credentials));
-                service.post(request_server_control::messages::DecidedWebRequest {
-                    web_request_id: received.web_request_id,
-                    cancel: false,
-                    redirect_url: None,
-                    response_body: None,
-                    response_content_type: Default::default(),
-                    replaces_headers: replaced_challenge.is_some(),
-                    headers: replaced_challenge
-                        .map(|challenge| vec![header("WWW-Authenticate", challenge)])
-                        .unwrap_or_default(),
-                    extension_request_id: 0,
-                    supplied_username: Some(ByteString(b"user".to_vec())),
-                    supplied_password: ByteString(b"secret".to_vec()),
-                });
+                libipc_rust::Reply::new(to).send(
+                    request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                        decision: crate::ipc_types::Requests_WebRequestDecision {
+                            headers: replaced_challenge.map(|challenge| vec![header("WWW-Authenticate", challenge)]),
+                            supplied_username: Some(ByteString(b"user".to_vec())),
+                            supplied_password: ByteString(b"secret".to_vec()),
+                            ..Default::default()
+                        },
+                    },
+                );
             }
             Message::RetrieveHttpCookie(request) => {
                 log.borrow_mut().push(format!("cookie {}", request.wants_authorization));
@@ -404,24 +397,22 @@ fn rejected_stored_credentials_are_reported_when_a_listener_drops_the_response()
                 ..start_request(1, &server.url("/dropped"))
             });
             let log = RefCell::new(Vec::new());
-            let answer = |service: &TestService, message: request_server_control_client::Message, to| {
+            let answer = |_: &TestService, message: request_server_control_client::Message, to| {
                 use request_server_control_client::Message;
                 match message {
-                    Message::WebRequestHeadersReceived(received) => {
-                        service.post(request_server_control::messages::DecidedWebRequest {
-                            web_request_id: received.web_request_id,
-                            cancel: !redirects,
-                            redirect_url: redirects.then(|| wire_url(&server.url("/elsewhere"))),
-                            response_body: None,
-                            response_content_type: Default::default(),
-                            replaces_headers: replaced_realm.is_some(),
-                            headers: replaced_realm
-                                .map(|realm| vec![header("WWW-Authenticate", &format!("Basic realm=\"{realm}\""))])
-                                .unwrap_or_default(),
-                            extension_request_id: 0,
-                            supplied_username: None,
-                            supplied_password: Default::default(),
-                        });
+                    Message::WebRequestHeadersReceived(_) => {
+                        libipc_rust::Reply::new(to).send(
+                            request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                                decision: crate::ipc_types::Requests_WebRequestDecision {
+                                    cancel: !redirects,
+                                    redirect_url: redirects.then(|| wire_url(&server.url("/elsewhere"))),
+                                    headers: replaced_realm.map(|realm| {
+                                        vec![header("WWW-Authenticate", &format!("Basic realm=\"{realm}\""))]
+                                    }),
+                                    ..Default::default()
+                                },
+                            },
+                        );
                     }
                     Message::RetrieveHttpCookie(_) => {
                         libipc_rust::Reply::new(to).send(

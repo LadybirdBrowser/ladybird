@@ -216,7 +216,7 @@ impl<Local: Endpoint, Peer: Endpoint> TestConnection<Local, Peer> {
         &mut self,
         timeout: Duration,
         request: Request,
-        mut observe: impl FnMut(Local::Message),
+        mut observe: impl FnMut((Local::Message, ReplyTo)),
     ) -> Request::Response
     where
         Request: AsyncMessage<Endpoint = Peer>,
@@ -231,7 +231,7 @@ impl<Local: Endpoint, Peer: Endpoint> TestConnection<Local, Peer> {
             .expect("the service is there to take the request");
         let wait = async {
             loop {
-                let message = self.dispatcher.next_message();
+                let message = self.dispatcher.next_message_with_reply();
                 if let Ok(response) = response.try_recv() {
                     // NB: The dispatcher only goes on to a message that came after the response.
                     if let Ok(Some(message)) = message {
@@ -381,7 +381,7 @@ impl TestService {
     /// As `wait_until_messages_are_handled()`, but observes what the service sends before then.
     pub async fn observe_until_messages_are_handled(
         &mut self,
-        observe: impl FnMut(request_server_control_client::Message),
+        observe: impl FnMut((request_server_control_client::Message, ReplyTo)),
     ) {
         // NB: The service answers this message whatever state it is in, and answers it after the messages before it.
         let request = request_server_control::messages::EstimateCacheSizeAccessedSince {

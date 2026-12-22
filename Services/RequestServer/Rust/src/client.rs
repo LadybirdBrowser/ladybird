@@ -8,7 +8,6 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -116,12 +115,7 @@ impl PendingWebSocket {
     }
 }
 
-/// A WebSocket that waits for what the webRequest listeners of extensions decide before it connects.
-pub struct WebSocketAwaitingWebRequest {
-    web_request_id: u64,
-    step: WebSocketWebRequestStep,
-    pending: PendingWebSocket,
-}
+type OpeningWebSocket = Rc<Cell<Option<(u64, PendingWebSocket)>>>;
 
 const MAX_AIA_RESPONSE_SIZE: usize = 64 * 1024;
 const AIA_FETCH_TIMEOUT_IN_SECONDS: c_long = 10;
@@ -189,9 +183,7 @@ pub struct Client {
 
     pub websockets: RefCell<HashMap<u64, Rc<WebSocket>>>,
     /// The WebSockets that are not open yet: they wait for their cookies, or for a host to be looked up.
-    pub pending_websockets: RefCell<HashMap<u64, Rc<Cell<Option<PendingWebSocket>>>>>,
-    /// The WebSockets that wait for what the webRequest listeners of extensions decide before they connect.
-    pub websocket_web_requests: RefCell<HashMap<u64, WebSocketAwaitingWebRequest>>,
+    pub pending_websockets: RefCell<HashMap<u64, OpeningWebSocket>>,
     /// What the webRequest listeners of extensions saw of each WebSocket whose hosts are being looked up. The client
     /// keeps it, so that the UI process learns that the WebSocket stopped before it learns that the client is gone.
     pub websocket_lookup_web_requests: RefCell<HashMap<u64, WebSocketWebRequest>>,
@@ -266,7 +258,6 @@ impl Client {
             request_bursts: BurstCounter::default(),
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),
-            websocket_web_requests: RefCell::default(),
             websocket_lookup_web_requests: RefCell::default(),
             aia_fetches: RefCell::default(),
             pending_aia_lookups: RefCell::default(),
@@ -437,39 +428,31 @@ impl Client {
             let Some(web_request) = pending.web_request.as_mut() else {
                 break;
             };
-            if let Some(web_request_id) = web_request.ask(server, self.id, step, &headers) {
-                server.wait_for_websocket_web_request_decision(web_request_id, self.id, websocket_id);
-                self.websocket_web_requests.borrow_mut().insert(
-                    websocket_id,
-                    WebSocketAwaitingWebRequest {
-                        web_request_id,
-                        step,
-                        pending,
-                    },
-                );
+            let socket = self.pending_websockets.borrow()[&websocket_id].clone();
+            let weak_socket = Rc::downgrade(&socket);
+            let this = self.this.clone();
+            if let Some(web_request_id) = web_request.ask(server, self.id, step, &headers, move |decision| {
+                let Some(client) = this.upgrade() else { return };
+                let Some(server) = client.server.upgrade() else { return };
+                if let Some((_, pending)) = weak_socket.upgrade().and_then(|socket| socket.take()) {
+                    client.websocket_web_request_decided(&server, websocket_id, pending, step, decision);
+                }
+            }) {
+                socket.set(Some((web_request_id, pending)));
                 return;
             }
         }
         self.retrieve_cookies_and_connect_websocket(server, websocket_id, pending);
     }
 
-    /// Goes on opening a WebSocket with what the webRequest listeners of extensions decided.
-    pub fn websocket_web_request_decided(&self, server: &Rc<Server>, websocket_id: u64, decision: WebRequestDecision) {
-        let awaiting = {
-            let mut web_requests = self.websocket_web_requests.borrow_mut();
-            match web_requests.entry(websocket_id) {
-                Entry::Occupied(entry) if entry.get().web_request_id == decision.web_request_id => Some(entry.remove()),
-                _ => None,
-            }
-        };
-        let Some(WebSocketAwaitingWebRequest { step, mut pending, .. }) = awaiting else {
-            // NB: The decision may be about the response of a WebSocket that connected, or one the client closed.
-            let websocket = self.websockets.borrow().get(&websocket_id).cloned();
-            if let Some(websocket) = websocket {
-                websocket.notify_web_request_decided(decision);
-            }
-            return;
-        };
+    fn websocket_web_request_decided(
+        &self,
+        server: &Rc<Server>,
+        websocket_id: u64,
+        mut pending: PendingWebSocket,
+        step: WebSocketWebRequestStep,
+        decision: WebRequestDecision,
+    ) {
         if let Some(web_request) = pending.web_request.as_mut() {
             web_request.note_extension_request_id(decision.extension_request_id);
         }
@@ -523,7 +506,7 @@ impl Client {
             .call_local(message, move |response| {
                 let Some(client) = this.upgrade() else { return };
                 let Some(server) = client.server.upgrade() else { return };
-                let Some(mut pending) = weak_socket.upgrade().and_then(|socket| socket.take()) else {
+                let Some((_, mut pending)) = weak_socket.upgrade().and_then(|socket| socket.take()) else {
                     return;
                 };
                 let Ok(response) = response else {
@@ -549,22 +532,19 @@ impl Client {
                 Requests_NetworkError::Unknown,
             );
         }
-        socket.set(Some(pending));
+        socket.set(Some((0, pending)));
     }
 
     /// Forgets a WebSocket that the client closed before it connected, and tells the UI process that the client stopped
     /// it, if the webRequest listeners of extensions saw it.
     pub fn forget_websocket_before_connecting(&self, server: &Server, websocket_id: u64) {
-        let cookie_request = self
+        let Some((awaited_web_request_id, mut pending)) = self
             .pending_websockets
             .borrow()
             .get(&websocket_id)
-            .and_then(|socket| socket.take());
-        let awaiting = self.websocket_web_requests.borrow_mut().remove(&websocket_id);
-        let (mut pending, awaited_web_request_id) = match (cookie_request, awaiting) {
-            (Some(pending), _) => (pending, 0),
-            (None, Some(awaiting)) => (awaiting.pending, awaiting.web_request_id),
-            (None, None) => return,
+            .and_then(|socket| socket.take())
+        else {
+            return;
         };
         if let Some(web_request) = pending.web_request.as_mut() {
             web_request.report_finish(server, self.id, Vec::new(), None, true, awaited_web_request_id);

@@ -11,8 +11,10 @@ use libhttp_rust::header::Header;
 use libipc_rust::wire::ByteString;
 
 use crate::ipc_types::{HTTP_Header, Requests_NetworkError, URL_URL, request_server_control_client::messages};
-use crate::request::WebRequestHints;
+use crate::request::{WebRequestDecision, WebRequestHints};
+use crate::response_body_filter::FilterFailure;
 use crate::server::Server;
+use std::rc::Rc;
 
 /// The status of the response that accepts an opening handshake.
 pub const SWITCHING_PROTOCOLS: u32 = 101;
@@ -84,10 +86,11 @@ impl WebSocketWebRequest {
     /// ID of the decision to wait for.
     pub fn ask(
         &mut self,
-        server: &Server,
+        server: &Rc<Server>,
         client_id: i32,
         step: WebSocketWebRequestStep,
         headers: &[Header],
+        on_decision: impl FnOnce(WebRequestDecision) + 'static,
     ) -> Option<u64> {
         let interception = server.websocket_interception(&self.url);
         let is_intercepted = match step {
@@ -106,58 +109,74 @@ impl WebSocketWebRequest {
         let document_url = self.hints.document_url.clone();
         let document_namespace_id = self.hints.document_id.map(|(namespace_id, _)| namespace_id);
         let document_local_id = self.hints.document_id.map(|(_, local_id)| local_id);
-        let is_sent = match step {
-            WebSocketWebRequestStep::BeforeRequest => server.post_to_control(messages::WebRequestWillStart {
-                client_id,
-                page_id,
-                web_request_id,
-                web_request_chain_id: 0,
-                url,
-                method,
-                resource_type,
-                document_url,
-                document_namespace_id,
-                document_local_id,
-                request_body_form_data: None,
-                request_body_bytes: None,
-                request_body_size: 0,
-                request_body_error: None,
-            }),
-            WebSocketWebRequestStep::BeforeSendHeaders => server.post_to_control(messages::WebRequestWillSendHeaders {
-                client_id,
-                page_id,
-                web_request_id,
-                extension_request_id: self.extension_request_id,
-                url,
-                method,
-                resource_type,
-                document_url,
-                document_namespace_id,
-                document_local_id,
-                request_headers: to_wire_headers(headers),
-            }),
-            WebSocketWebRequestStep::HeadersReceived => server.post_to_control(messages::WebRequestHeadersReceived {
-                client_id,
-                page_id,
-                web_request_id,
-                extension_request_id: self.extension_request_id,
-                url,
-                method,
-                resource_type,
-                document_url,
-                document_namespace_id,
-                document_local_id,
-                status_code: SWITCHING_PROTOCOLS,
-                response_headers: to_wire_headers(headers),
-                status_line: ByteString::default(),
-                ip: ByteString::default(),
-                from_cache: false,
-                takes_supplied_credentials: false,
-            }),
+        let weak_server = Rc::downgrade(server);
+        let decide = move |decision: WebRequestDecision| {
+            let Some(server) = weak_server.upgrade() else { return };
+            let decision = server.check_web_request_decision(decision);
+            if let Some(id) = decision.response_body_filter_id {
+                server.post_response_body_filter_failed(id, FilterFailure::Failed);
+            }
+            on_decision(decision);
         };
-        if !is_sent {
-            return None;
+        match step {
+            WebSocketWebRequestStep::BeforeRequest => server.control.call_local(
+                messages::WebRequestWillStart {
+                    client_id,
+                    page_id,
+                    web_request_id,
+                    web_request_chain_id: 0,
+                    url,
+                    method,
+                    resource_type,
+                    document_url,
+                    document_namespace_id,
+                    document_local_id,
+                    request_body_form_data: None,
+                    request_body_bytes: None,
+                    request_body_size: 0,
+                    request_body_error: None,
+                },
+                move |response| decide(response.map(|reply| reply.decision).unwrap_or_default()),
+            ),
+            WebSocketWebRequestStep::BeforeSendHeaders => server.control.call_local(
+                messages::WebRequestWillSendHeaders {
+                    client_id,
+                    page_id,
+                    web_request_id,
+                    extension_request_id: self.extension_request_id,
+                    url,
+                    method,
+                    resource_type,
+                    document_url,
+                    document_namespace_id,
+                    document_local_id,
+                    request_headers: to_wire_headers(headers),
+                },
+                move |response| decide(response.map(|reply| reply.decision).unwrap_or_default()),
+            ),
+            WebSocketWebRequestStep::HeadersReceived => server.control.call_local(
+                messages::WebRequestHeadersReceived {
+                    client_id,
+                    page_id,
+                    web_request_id,
+                    extension_request_id: self.extension_request_id,
+                    url,
+                    method,
+                    resource_type,
+                    document_url,
+                    document_namespace_id,
+                    document_local_id,
+                    status_code: SWITCHING_PROTOCOLS,
+                    response_headers: to_wire_headers(headers),
+                    status_line: ByteString::default(),
+                    ip: ByteString::default(),
+                    from_cache: false,
+                    takes_supplied_credentials: false,
+                },
+                move |response| decide(response.map(|reply| reply.decision).unwrap_or_default()),
+            ),
         }
+        .ok()?;
         self.was_seen = true;
         Some(web_request_id)
     }
