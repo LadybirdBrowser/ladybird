@@ -162,6 +162,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
         Intrinsic::GetArrayIterator => jit_function_address!(get_array_iterator),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
+        Intrinsic::ArrayPrototypeSlice => jit_function_address!(array_slice),
         Intrinsic::ObjectValues => jit_function_address!(object_values),
         Intrinsic::ObjectEntries => jit_function_address!(object_entries),
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
@@ -227,7 +228,6 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::ArrayOf
         | Intrinsic::ArrayPrototypePush
         | Intrinsic::ArrayPrototypePop
-        | Intrinsic::ArrayPrototypeSlice
         | Intrinsic::ArrayPrototypeSplice
         | Intrinsic::ObjectPrototypeHasOwnProperty
         | Intrinsic::ObjectPrototypeIsPrototypeOf
@@ -1319,6 +1319,19 @@ fn bigint_modulo(
         Ok(result) => Value::from_bigint(BigInt::create(vm, result)).0,
         Err(_) => Value::EMPTY.0,
     }
+}
+
+/// `array.slice(start, end)` of a simple packed array, or the empty value where the call needs the ordinary path.
+#[jit_abi]
+extern "C" fn array_slice(vm: &Vm, receiver: u64, start: i32, end: i32) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    crate::runtime::array_prototype::try_slice_packed_array(vm, realm, receiver.as_object(), start, end)
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// `array.shift()`, or the empty value where the call needs the ordinary path.

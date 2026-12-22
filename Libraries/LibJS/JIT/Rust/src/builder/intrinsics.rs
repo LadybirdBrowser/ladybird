@@ -2594,6 +2594,20 @@ impl<'a> GraphBuilder<'a, '_> {
                     let condition = BranchCondition::ElementsKind(ElementsKind::Packed);
                     self.branch_to_slow_path(&mut slow_paths, condition, &[value], true)
                 }
+                (Some(operand), HelperOperand::PackedArrayWithoutNamedProperties) => {
+                    let value = self.read(operand)?;
+                    let condition = BranchCondition::ElementsKind(ElementsKind::Packed);
+                    let object = self.branch_to_slow_path(&mut slow_paths, condition, &[value], true);
+                    let address = self.cell_address(object);
+                    self.embed(self.runtime.array_prototype);
+                    self.branch_to_slow_path(
+                        &mut slow_paths,
+                        BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties,
+                        &[address],
+                        true,
+                    );
+                    object
+                }
                 (Some(operand), HelperOperand::Int32 { .. }) => {
                     let value = self.read(operand)?;
                     self.int32_or_slow_path(&mut slow_paths, value)

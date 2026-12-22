@@ -308,6 +308,12 @@ pub fn array_species_is_unchanged(vm: &Vm, realm: Gc<Realm>) -> bool {
     realm.storage.array_species.holds(vm, realm, watch_array_species)
 }
 
+/// Whether the realm knows that ArraySpeciesCreate makes a plain array for an array of the realm that has no own
+/// constructor, without watching anew, which may change the shapes of %Array.prototype% and %Array%.
+pub fn array_species_is_known_unchanged(realm: Gc<Realm>) -> bool {
+    realm.storage.array_species.is_known_to_hold()
+}
+
 /// The set that stays valid while ArraySpeciesCreate makes a plain array for an array of the realm that has no own
 /// constructor, if it does.
 fn watch_array_species(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
