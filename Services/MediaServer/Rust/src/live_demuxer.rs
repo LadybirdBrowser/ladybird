@@ -176,6 +176,7 @@ impl LiveDemuxer {
             Utf16String::default(),
         );
         track.set_audio_data(AudioData { sample_specification });
+        track.set_parsed_codec(ParsedCodec::new(CodecID::F32LE));
         Self::new(event_loop, track)
     }
 
@@ -460,6 +461,10 @@ impl LiveDemuxer {
 
         Self::follow_video_format_while_locked(&mut state, codec_id, &data);
         let codec_configuration = state.video_codec_configuration.clone();
+        if !state.video_track_is_known {
+            let codec = *state.video_format_tracker.as_ref().unwrap().parsed_codec();
+            state.track.set_parsed_codec(codec);
+        }
 
         let is_keyframe = has_flag(flags, FrameFlags::Keyframe);
         let mut keyframe_size: Option<IntSize> = None;
@@ -526,6 +531,9 @@ impl LiveDemuxer {
         let mut state = self.lock();
         if state.ended || Self::is_too_far_past_the_live_position(captured_at) {
             return;
+        }
+        if !state.video_track_is_known {
+            state.track.set_parsed_codec(ParsedCodec::new(CodecID::RawYUV));
         }
         if !state.enabled {
             Self::note_video_size_while_locked(&mut state, format.size);
