@@ -22,7 +22,6 @@ class ConnectionFromPresentation;
 class ConnectionFromWebContent;
 class CompositorState;
 class DisplayListRasterCache;
-class OwnedCanvasSurfaces;
 class SkiaPainter;
 
 }

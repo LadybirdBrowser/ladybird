@@ -31,12 +31,13 @@ use ak::time::{Duration, MonotonicTime};
 use damage::{FrameDamage, PaintedFrame, StoreDamage};
 use layer_overlay::LayerOverlaySwitch;
 use layers::ContextLayers;
-use libcompositing_rust::display_list::commands::{CompositorContextId, VideoSinkHandle};
+use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, VideoSinkHandle};
 use libcompositing_rust::display_list::layers::SpaceToFrame;
 use libcompositing_rust::display_list::raster_caches::RasterCaches;
 use libcompositing_rust::display_list::replay::{
-    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, OpaqueVideoFrame, ReplayCanvas,
-    ReplayFrame, ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
+    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, OpaqueSurface,
+    OpaqueVideoFrame, ReplayCanvas, ReplayFrame, ReplaySelection, ResolvedCompositedContext, composite_inside_effects,
+    replay_display_list,
 };
 use libcompositing_rust::host::{FfiRaster, FfiRasterPainter};
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
@@ -100,6 +101,11 @@ impl PresentingEnvironment<'_> {
             .raster
             .current_video_frame(self.web_content_client_id, sink_handle)?;
         Some(frame)
+    }
+
+    fn current_canvas_surface(&self, canvas_id: CanvasId) -> Option<OpaqueSurface> {
+        let surface = self.raster.canvas_surface(self.web_content_client_id, canvas_id)?;
+        Some(surface)
     }
 
     pub fn window_server_of_remote_layer(&self) -> Option<&dyn WindowServer> {
@@ -1758,6 +1764,7 @@ pub(crate) fn replay_with_scroll_offsets(
                 time_ns: frame_inputs.painted_at.nanoseconds(),
                 composited_contexts: env.nested_contexts,
                 current_video_frame: &|sink_handle| env.current_video_frame(sink_handle),
+                current_canvas_surface: &|canvas_id| env.current_canvas_surface(canvas_id),
             };
             let storage = display_list.storage();
             let tree = &frame_inputs.visual_context_tree;
@@ -1791,6 +1798,7 @@ pub(crate) fn composite_inside_effects_of_frame(
             time_ns: frame_inputs.painted_at.nanoseconds(),
             composited_contexts: env.nested_contexts,
             current_video_frame: &|sink_handle| env.current_video_frame(sink_handle),
+            current_canvas_surface: &|canvas_id| env.current_canvas_surface(canvas_id),
         };
         let storage = display_list.storage();
         let tree = &frame_inputs.visual_context_tree;

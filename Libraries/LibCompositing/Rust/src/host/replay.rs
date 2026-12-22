@@ -5,7 +5,7 @@
  */
 
 use crate::display_list::commands::{
-    CanvasId, ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId,
+    ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId,
     OptionalAffineTransform, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
 use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape, UseImage};
@@ -18,6 +18,7 @@ use libgfx_rust::{
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Pixels of a surface of the compositor, such as a tile of a layer, drawn without resampling where the two rects have
@@ -209,10 +210,10 @@ pub enum ImageSourceKind {
 pub struct FfiImageSource {
     pub kind: ImageSourceKind,
     pub image_frame: ImageFrameSource,
-    pub canvas_id: CanvasId,
     pub video_sink_handle: VideoSinkHandle,
     /// What an `OpaqueVideoFrame` points to, lent for the call.
     pub video_frame: Option<NonNull<c_void>>,
+    /// The surface of a canvas or of the frame of another context, lent for the call.
     pub surface: Option<NonNull<c_void>>,
 }
 
@@ -526,9 +527,9 @@ fn ffi_image_source(source: &ImageSource) -> FfiImageSource {
             image_frame,
             ..Default::default()
         },
-        ImageSource::Canvas(canvas_id) => FfiImageSource {
+        ImageSource::Canvas(ref surface) => FfiImageSource {
             kind: ImageSourceKind::Canvas,
-            canvas_id,
+            surface: NonNull::new(Rc::as_ptr(surface).cast_mut().cast()),
             ..Default::default()
         },
         ImageSource::VideoFrame { sink_handle, ref frame } => FfiImageSource {
