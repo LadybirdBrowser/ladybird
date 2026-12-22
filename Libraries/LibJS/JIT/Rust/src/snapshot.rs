@@ -1027,6 +1027,8 @@ pub enum Intrinsic {
     GetPrototypeOf,
     /// `Object.create`.
     ObjectCreate,
+    /// `Object.assign` with at most one source.
+    ObjectAssign,
     /// `Object.getOwnPropertyNames`.
     ObjectGetOwnPropertyNames,
     /// `Object.defineProperty`.
@@ -1620,6 +1622,18 @@ impl Intrinsic {
                 arguments: &[HelperOperand::Value; 3],
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
+                writes: Locations::NAMED,
+            }),
+            // NB: The helper declines, before it copies anything, where the
+            //     target does not take all properties of the source in one
+            //     go (see `ObjectCreate`). Copying changes the shape of the
+            //     target without a transition, and keeps a copy plan, with
+            //     the shapes it makes, on the shape of the source.
+            Intrinsic::ObjectAssign => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NAMED.union(Locations::ELEMENT_COUNTS),
                 writes: Locations::NAMED,
             }),
             // NB: The helper declines where binding may run other code. The

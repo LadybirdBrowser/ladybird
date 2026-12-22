@@ -62,6 +62,7 @@ pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(Object
 pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_extensible);
 pub(crate) static IS_FROZEN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_frozen);
 pub(crate) static IS_SEALED_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_sealed);
+pub(crate) static ASSIGN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::assign);
 pub(crate) static DEFINE_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::define_property);
 pub(crate) static GET_OWN_PROPERTY_NAMES_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_names);
@@ -140,7 +141,7 @@ impl ObjectConstructor {
         define_native_function(&names.entries, ENTRIES_FUNCTION, 1);
         define_native_function(&names.create, CREATE_FUNCTION, 2);
         define_native_function(&names.hasOwn, HAS_OWN_FUNCTION, 2);
-        define_native_function(&names.assign, raw_native!(ObjectConstructor::assign), 2);
+        define_native_function(&names.assign, ASSIGN_FUNCTION, 2);
 
         object.define_direct_property(
             vm,
