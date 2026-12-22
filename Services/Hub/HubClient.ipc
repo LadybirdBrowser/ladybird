@@ -2,6 +2,7 @@
 #include <LibHTTP/Header.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/GeolocationAuthorization.h>
+#include <LibCore/GeolocationProvider.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
 #include <LibGfx/DrmRenderNode.h>
@@ -43,6 +44,31 @@
 #include <LibWebView/Translator.h>
 #include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ViewImplementation.h>
+
+[ExistingCpp]
+struct WebView::MakeDefaultBrowserResult {
+    bool failed;
+    Optional<String> system_message;
+}
+
+[ExistingCpp]
+struct Core::GeolocationCoordinates {
+    double latitude;
+    double longitude;
+    double accuracy;
+    Optional<double> altitude;
+    Optional<double> altitude_accuracy;
+    Optional<double> heading;
+    Optional<double> speed;
+}
+
+[ExistingCpp]
+struct Core::GeolocationError {
+    Core::GeolocationError::Type type;
+    String message;
+}
+
+variant Hub::GeolocationResult { Position Core::GeolocationCoordinates, Error Core::GeolocationError }
 
 [ExistingCpp]
 struct WebView::DisplayCaptureChoice {
@@ -439,7 +465,7 @@ endpoint HubClient
     notification_close(u64 id) =|
     media_session_update(Optional<Web::MediaSession::MediaSessionState> state) =|
     geolocation_start() =|
-    geolocation_request_position(u64 id) =|
+    geolocation_request_position(u64 id) => async (Hub::GeolocationResult result)
     geolocation_cancel_position_request(u64 id) =|
     geolocation_start_watching(u64 id) =|
     geolocation_stop_watching(u64 id) =|
@@ -450,8 +476,8 @@ endpoint HubClient
     translator_close_session(u64 session_id) =|
     translator_translate(u64 session_id, Web::TranslationUnit unit) => async (Optional<Vector<Web::TranslationRun>> runs)
     translator_open_language_download_settings() =|
-    capture_request_authorization(WebView::CaptureDevice device) =|
-    default_browser_make_default() =|
+    capture_request_authorization(WebView::CaptureDevice device) => async (WebView::CaptureAuthorization authorization)
+    default_browser_make_default() => async (WebView::MakeDefaultBrowserResult result)
     gamepad_start(bool ignore_system_gamepads) =|
     gamepad_set_polling(bool polling) =|
     gamepad_rumble(u32 handle, u16 low_frequency_magnitude, u16 high_frequency_magnitude, u32 duration_ms) =|

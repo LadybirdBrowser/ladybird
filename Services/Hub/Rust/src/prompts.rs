@@ -8,12 +8,8 @@
 //! the whole group, including when a callback immediately starts another request.
 
 use crate::browser::Browser;
-use crate::connection::Callback;
-use crate::connection::Service;
-use crate::ipc_types::hub_client::messages as events;
-use crate::ipc_types::hub_server::messages::DefaultBrowserMakeDefaultFinished;
+use crate::connection::{Callback, Service};
 use crate::rust_panic::abort_on_panic;
-use ak::Span;
 use libipc_rust::{Decode, Encode};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -38,16 +34,10 @@ pub enum CaptureAuthorization {
 unsafe extern "C" {
     pub fn hub_ensure_capture_authorizer();
     pub fn hub_complete_capture_request(callback: *mut c_void, authorization: CaptureAuthorization);
-    pub fn hub_complete_default_browser_request(
-        callback: *mut c_void,
-        failed: bool,
-        has_message: bool,
-        message: Span<'_, u8>,
-    );
 }
 
 #[derive(Default)]
-pub(crate) struct Prompt(RefCell<Vec<Callback>>);
+struct Prompt(RefCell<Vec<Callback>>);
 
 impl Prompt {
     fn request(&self, callback: Callback) -> bool {
@@ -66,6 +56,7 @@ impl Prompt {
 struct Device {
     authorization: Cell<CaptureAuthorization>,
     pending: Prompt,
+    generation: Cell<u64>,
 }
 
 impl Device {
@@ -73,12 +64,14 @@ impl Device {
         Self {
             authorization: Cell::new(authorization),
             pending: Prompt::default(),
+            generation: Cell::new(1),
         }
     }
 
     fn update(&self, authorization: CaptureAuthorization, invoke: impl FnMut(*mut c_void)) {
         self.authorization.set(authorization);
         if authorization != CaptureAuthorization::NotDetermined {
+            self.generation.set(self.generation.get() + 1);
             self.pending.complete(invoke);
         }
     }
@@ -134,27 +127,35 @@ pub unsafe extern "C" fn hub_request_capture_authorization(
     service: &Service,
     device: CaptureDevice,
     callback: Callback,
-) {
+) -> u64 {
     abort_on_panic(|| {
-        let authorizer = service
+        let device = service
             .browser
             .capture
             .get()
-            .expect("Capture authorizer is initialized");
-        if authorizer.device(device).pending.request(callback) {
-            service.post(events::CaptureRequestAuthorization { device });
+            .expect("Capture authorizer is initialized")
+            .device(device);
+        if device.pending.request(callback) {
+            device.generation.get()
+        } else {
+            0
         }
-    });
+    })
 }
 
-/// # Safety
-///
-/// The default browser proxy must supply an owned result callback.
+// A change reported independently can already have completed this group.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn hub_make_default_browser(service: &Service, callback: Callback) {
+pub extern "C" fn hub_finish_capture_authorization(
+    service: &Service,
+    device: CaptureDevice,
+    generation: u64,
+    authorization: CaptureAuthorization,
+) {
     abort_on_panic(|| {
-        if service.default_browser.request(callback) {
-            service.post(events::DefaultBrowserMakeDefault);
+        if let Some(authorizer) = service.browser.capture.get()
+            && authorizer.device(device).generation.get() == generation
+        {
+            service.update_capture_authorization(device, authorization);
         }
     });
 }
@@ -170,21 +171,6 @@ impl Service {
                 unsafe { hub_complete_capture_request(callback, authorization) };
             });
         }
-    }
-
-    pub(crate) fn finish_making_default(&self, result: DefaultBrowserMakeDefaultFinished) {
-        let message = result.system_message.as_ref().map(|message| message.as_bytes());
-        self.default_browser.complete(|callback| {
-            // SAFETY: Only hub_make_default_browser registers these callbacks. The message lives through the call.
-            unsafe {
-                hub_complete_default_browser_request(
-                    callback,
-                    result.failed,
-                    message.is_some(),
-                    Span::new(message.unwrap_or_default()),
-                );
-            };
-        });
     }
 }
 

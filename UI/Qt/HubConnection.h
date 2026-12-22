@@ -55,7 +55,11 @@ private:
     size_t m_pending_download_paths { 0 };
     Optional<QEventLoopLocker> m_download_path_quit_lock;
     OwnPtr<Core::GeolocationProvider> m_geolocation_provider;
-    HashMap<u64, Core::GeolocationProvider::RequestId> m_geolocation_requests;
+    struct PositionRequest {
+        Core::GeolocationProvider::RequestId provider_id;
+        IPC::Reply<Hub::GeolocationResult> reply;
+    };
+    HashMap<u64, PositionRequest> m_geolocation_requests;
     HashMap<u64, Core::GeolocationProvider::WatchId> m_geolocation_watches;
     HashMap<u64, WebView::Translator::SessionId> m_translator_sessions;
 
@@ -103,7 +107,7 @@ private:
     virtual void notification_close(u64 id) override;
     virtual void media_session_update(Optional<Web::MediaSession::MediaSessionState>) override;
     virtual void geolocation_start() override;
-    virtual void geolocation_request_position(u64 id) override;
+    virtual void geolocation_request_position(u64 id, IPC::Reply<Hub::GeolocationResult> reply) override;
     virtual void geolocation_cancel_position_request(u64 id) override;
     virtual void geolocation_start_watching(u64 id) override;
     virtual void geolocation_stop_watching(u64 id) override;
@@ -114,8 +118,8 @@ private:
     virtual void translator_close_session(u64 session_id) override;
     virtual void translator_translate(u64 session_id, Web::TranslationUnit unit, IPC::Reply<Optional<Vector<Web::TranslationRun>>> reply) override;
     virtual void translator_open_language_download_settings() override;
-    virtual void capture_request_authorization(WebView::CaptureDevice device) override;
-    virtual void default_browser_make_default() override;
+    virtual void capture_request_authorization(WebView::CaptureDevice device, IPC::Reply<WebView::CaptureAuthorization> reply) override;
+    virtual void default_browser_make_default(IPC::Reply<WebView::MakeDefaultBrowserResult> reply) override;
     virtual void gamepad_start(bool ignore_system_gamepads) override;
     virtual void gamepad_set_polling(bool polling) override;
     virtual void gamepad_rumble(u32 handle, u16 low_frequency_magnitude, u16 high_frequency_magnitude, u32 duration_ms) override;

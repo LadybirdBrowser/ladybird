@@ -64,7 +64,6 @@ def bind_outgoing(parameters):
 # Rust decodes these requests in full. They do not need a generated adapter.
 RUST_ONLY = {
     "capture_authorization_changed",
-    "default_browser_make_default_finished",
     "ui_did_start",
     "pip_did_close",
     "pip_did_resize",
@@ -175,9 +174,9 @@ def write_call(rust, cpp, operations, header, message):
 extern "C" void {function}(Service const*, {view_param}ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>, Callback, void (*)(void*, void*, bool));
 {signature}
 {{
-    auto message = MUST(Messages::HubClient::{name}::static_encode({arguments}));
-    auto attachments = IPC::release_raw_attachments(message.take_attachments());
-    {function}(&service, {view_arg}message.data().span(), attachments, take(move(on_reply)), [](void* object, void* value, bool abandoned) {{
+    auto buffer = MUST(Messages::HubClient::{name}::static_encode({arguments}));
+    auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
+    {function}(&service, {view_arg}buffer.data().span(), attachments, take(move(on_reply)), [](void* object, void* value, bool abandoned) {{
         auto& callback = *static_cast<{callback}*>(object);
         if (value)
             callback({values});
