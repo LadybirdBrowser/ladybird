@@ -159,7 +159,8 @@ impl ResponseSlot {
 }
 
 /// Gets the response to an asynchronous request, or why there is none, and answers whether the response decoded.
-type ResponseCallback = Box<dyn FnOnce(Result<ReceivedMessage, CallError>) -> Result<(), DecodeError> + Send>;
+pub(crate) type ResponseCallback =
+    Box<dyn FnOnce(Result<ReceivedMessage, CallError>) -> Result<(), DecodeError> + Send>;
 
 /// An asynchronous request whose response has not come.
 pub(crate) struct PendingCall {
@@ -215,16 +216,24 @@ impl ResponseRouter {
 
     /// As `expect_response()`, for a response that the dispatcher takes to the callback. Answers with the number the
     /// request has to be sent with.
-    pub(crate) fn expect_call(&self, key: ResponseKey, on_response: ResponseCallback) -> Option<u64> {
+    pub(crate) fn expect_call(&self, key: ResponseKey, on_response: ResponseCallback) -> Result<u64, ResponseCallback> {
         let mut slots = lock(&self.slots);
         if slots.is_over {
-            return None;
+            return Err(on_response);
         }
         slots.last_request_id += 1;
         let request_id = slots.last_request_id;
         let call = PendingCall { key, on_response };
         slots.by_request.insert(request_id, Waiting::Call(call));
-        Some(request_id)
+        Ok(request_id)
+    }
+
+    /// The callback of an asynchronous request that was never sent, unless the end of the connection has taken it.
+    pub(crate) fn take_back_call(&self, request_id: u64) -> Option<ResponseCallback> {
+        match lock(&self.slots).by_request.remove(&request_id)? {
+            Waiting::Call(call) => Some(call.on_response),
+            Waiting::Thread(_) => None,
+        }
     }
 
     /// Removes what waits for the response to a request that was never sent.

@@ -14,7 +14,7 @@ use libcore_rust::event_loop_handle::ThreadBound;
 
 use crate::Attachment;
 use crate::reply::{ReplyPoster, ReplyTo};
-use crate::response_router::{ResponseKey, ResponseRouter, ResponseSlot, WaitError};
+use crate::response_router::{ResponseCallback, ResponseKey, ResponseRouter, ResponseSlot, WaitError};
 use crate::transport::{OutgoingPayload, ReceivedMessage, Transport, lock};
 use crate::wire::{
     ABANDONED_REQUEST_MESSAGE_ID, AsyncMessage, Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint,
@@ -57,6 +57,31 @@ pub enum CallError {
     Disconnected,
     /// The peer let go of the request without answering it.
     Abandoned,
+}
+
+/// An asynchronous request that was not sent. Dropping this drops the callback without a call.
+pub struct UnsentCall {
+    error: PostError,
+    on_response: Option<ResponseCallback>,
+}
+
+impl UnsentCall {
+    fn new(error: PostError, on_response: Option<ResponseCallback>) -> Self {
+        Self { error, on_response }
+    }
+
+    /// Calls the callback here, as if the connection was over before the response arrived.
+    pub fn fail(self) {
+        if let Some(on_response) = self.on_response {
+            let _ = on_response(Err(CallError::Disconnected));
+        }
+    }
+}
+
+impl std::fmt::Debug for UnsentCall {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(formatter)
+    }
 }
 
 /// Cancels the wait for the response to one request. Any thread may use it.
@@ -163,25 +188,32 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
     }
 
     /// Sends a request that the peer answers when it can. The dispatcher calls `on_response` once, in order with the
-    /// messages it hands out, or after `peer_disconnected()` if the connection is over first. The callback is dropped
-    /// instead if this fails, or if the dispatcher is dropped before that.
+    /// messages it hands out, or after `peer_disconnected()` if the connection is over first. It is dropped if the
+    /// dispatcher is dropped before that. If the request cannot be sent, the caller gets the callback back.
     pub fn call<Request: AsyncMessage<Endpoint = Peer>>(
         &self,
         request: Request,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
-    ) -> Result<(), PostError> {
-        let (bytes, attachments) = request.encode_message().map_err(PostError::Encode)?;
-        self.call_encoded::<Request>(bytes, attachments, on_response)
+    ) -> Result<(), UnsentCall> {
+        self.send_call::<Request>(request.encode_message().map_err(PostError::Encode), on_response)
     }
 
     /// As `call()`, for a request already encoded by a C++ proxy.
     pub fn call_encoded<Request: AsyncMessage<Endpoint = Peer>>(
         &self,
-        mut bytes: Vec<u8>,
+        bytes: Vec<u8>,
         attachments: Vec<Attachment>,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
-    ) -> Result<(), PostError> {
-        let on_response = Box::new(move |response: Result<ReceivedMessage, CallError>| {
+    ) -> Result<(), UnsentCall> {
+        self.send_call::<Request>(Ok((bytes, attachments)), on_response)
+    }
+
+    fn send_call<Request: AsyncMessage<Endpoint = Peer>>(
+        &self,
+        encoded_request: Result<(Vec<u8>, Vec<Attachment>), PostError>,
+        on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
+    ) -> Result<(), UnsentCall> {
+        let on_response: ResponseCallback = Box::new(move |response: Result<ReceivedMessage, CallError>| {
             let decoded = response.map(|response| {
                 let (bytes, attachments) = response.into_parts();
                 let mut decoder = Decoder::new(bytes.as_ref(), attachments);
@@ -197,15 +229,27 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             }
             Ok(())
         });
-        let key = ResponseKey::of::<Request::Response>();
-        let Some(request_id) = self.response_router.expect_call(key, on_response) else {
-            return Err(PostError::Transport(std::io::ErrorKind::NotConnected.into()));
+        let (mut bytes, attachments) = match encoded_request {
+            Ok(encoded) => encoded,
+            Err(error) => return Err(UnsentCall::new(error, Some(on_response))),
         };
+        let key = ResponseKey::of::<Request::Response>();
+        let request_id = self
+            .response_router
+            .expect_call(key, on_response)
+            .map_err(|on_response| {
+                UnsentCall::new(
+                    PostError::Transport(std::io::ErrorKind::NotConnected.into()),
+                    Some(on_response),
+                )
+            })?;
         set_request_id(&mut bytes, request_id);
-        self.transport
-            .post_message(bytes, attachments)
-            .inspect_err(|_| self.response_router.forget(request_id))
-            .map_err(PostError::Transport)
+        self.transport.post_message(bytes, attachments).map_err(|error| {
+            UnsentCall::new(
+                PostError::Transport(error),
+                self.response_router.take_back_call(request_id),
+            )
+        })
     }
 
     /// As `call()`, when the dispatcher runs on the calling thread.
@@ -213,7 +257,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         &self,
         request: Request,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + 'static,
-    ) -> Result<(), PostError> {
+    ) -> Result<(), UnsentCall> {
         let callback = ThreadBound::new(on_response);
         self.call(request, move |response| callback.into_inner()(response))
     }
