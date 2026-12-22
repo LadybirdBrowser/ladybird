@@ -263,6 +263,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::ObjectIsExtensible
         | Intrinsic::ReflectIsExtensible
         | Intrinsic::ObjectPrototypeValueOf
+        | Intrinsic::NumberPrototypeValueOf
+        | Intrinsic::BooleanPrototypeValueOf
         | Intrinsic::DateNow
         | Intrinsic::DatePrototypeGetTime
         | Intrinsic::DatePrototypeGetter(_)
