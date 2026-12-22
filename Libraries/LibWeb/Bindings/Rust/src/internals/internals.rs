@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object,
-    PropertyKey, Realm, Strict, Throw, Trace, Value, Vm, can_be_held_weakly,
+    PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException, MediaFlag};
@@ -28,7 +28,7 @@ use crate::bindings::dom_node::{dom_exception, hook_exception, wrap_node_in_real
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::{Inherits, allocate, with_temporary_execution_context};
+use crate::bindings::interface::{Inherits, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context};
 use crate::bindings::promise::{promise_from_abi, promise_object};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::world_realms::principal_realm_of_window;
@@ -37,15 +37,18 @@ use crate::css::font_computer::FontComputerRef;
 use crate::dom::document::CppDocument;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
+use crate::dom::range::Range;
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
+use crate::html::console_input_completion;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::message_port::MessagePort;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::html::window_proxy::web_html_window_proxy_window;
+use crate::infra::json::utf16_string_of_utf8;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 use crate::notifications_api::notification::Notification;
 use crate::service_worker::service_worker::ServiceWorker;
@@ -61,6 +64,15 @@ use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::editing::spelling;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum SpellingMenuItem {
+    None,
+    Guess,
+    Ignore,
+    Learn,
+}
 
 unsafe extern "C" {
     /// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the
@@ -487,6 +499,29 @@ unsafe extern "C" {
     fn web_internals_writing_suggestion_settled(internals: *mut c_void) -> *mut c_void;
     fn web_internals_writing_suggestion_request_sent(internals: *mut c_void) -> *mut c_void;
     fn web_internals_text_replacement_settled(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_gc(internals: *mut c_void);
+    fn web_internals_release_memory(internals: *mut c_void);
+    fn web_internals_gc_async(internals: *mut c_void, move_cells: bool, promise: *mut c_void);
+    fn web_internals_worker_agent_count(internals: *mut c_void) -> u32;
+    fn web_internals_network_body_pump_count(internals: *mut c_void) -> u32;
+    fn web_internals_speculative_request_count(internals: *mut c_void) -> u64;
+    fn web_internals_set_time_zone(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        time_zone: usize,
+        previous_time_zone: &mut usize,
+    ) -> bool;
+    fn web_internals_generate_text_fragment_url(
+        internals: *mut c_void,
+        range: *mut c_void,
+        current_url: usize,
+    ) -> usize;
+    fn web_internals_current_caret_rect(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_activate_spelling_menu_item(
+        internals: *mut c_void,
+        item: SpellingMenuItem,
+        guess_index: u32,
+    ) -> *mut c_void;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -1213,7 +1248,8 @@ pub(crate) fn evaluate_in_world(
     let vm = cx.vm();
     // SAFETY: The Internals object is live, and the name is lent for the call.
     let cell = unsafe { web_internals_world_realm_execution_context(this.cell().as_ptr(), world_name.raw_identity()) };
-    // SAFETY: LibWeb returns the RealmExecutionContext cell of the world, which the window of the Internals object keeps
+    // SAFETY: LibWeb returns the RealmExecutionContext cell of the world, which the window of the Internals object
+    // keeps
     //         alive.
     let execution_context = unsafe { realm_execution_context_of_cell(cell) };
     // SAFETY: The Internals object keeps the context and its realm alive.
@@ -4105,5 +4141,121 @@ pub(crate) fn text_replacement_settled<'w>(
 ) -> WebIdlResult<world::Promise<'w>> {
     // SAFETY: The Internals object is live.
     let promise = unsafe { web_internals_text_replacement_settled(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn gc(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_gc(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn release_memory(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_release_memory(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn gc_async(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    move_cells: bool,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The Internals object and the promise are live.
+    unsafe { web_internals_gc_async(this.cell().as_ptr(), move_cells, promise.as_ptr().cast()) };
+    Ok(())
+}
+
+pub(crate) fn worker_agent_count(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_worker_agent_count(this.cell().as_ptr()) })
+}
+
+pub(crate) fn network_body_pump_count(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_network_body_pump_count(this.cell().as_ptr()) })
+}
+
+pub(crate) fn speculative_request_count(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_speculative_request_count(this.cell().as_ptr()) })
+}
+
+pub(crate) fn set_time_zone(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    time_zone: Utf16String,
+) -> WebIdlResult<Utf16String> {
+    let mut previous_time_zone = 0;
+    // SAFETY: The Internals object is live, the slot holds no exception, and the time zone is lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_set_time_zone(
+            exception,
+            this.cell().as_ptr(),
+            time_zone.raw_identity(),
+            &mut previous_time_zone,
+        )
+    })?;
+    // SAFETY: The callee gives up the string when it succeeds.
+    Ok(unsafe { Utf16String::from_raw_owned(previous_time_zone) })
+}
+
+pub(crate) fn generate_text_fragment_url(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    range: Ref<Range>,
+    current_url: UsvString,
+) -> WebIdlResult<Option<Utf16String>> {
+    let current_url = Utf16String::from(current_url);
+    // SAFETY: The Internals object and the range are live, the URL is lent for the call, and the callee gives up the
+    // string, if any.
+    Ok(unsafe {
+        nullable_string(web_internals_generate_text_fragment_url(
+            this.cell().as_ptr(),
+            cell_into_abi(range),
+            current_url.raw_identity(),
+        ))
+    })
+}
+
+pub(crate) fn complete_console_input(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    input: Utf16String,
+) -> WebIdlResult<Option<Vec<Utf16String>>> {
+    let realm = settings_object_of_realm(cx.vm(), cx.realm()).realm();
+    let input = Utf16View::of_string(&input).to_wtf8();
+    let completion = with_temporary_execution_context(realm, || {
+        console_input_completion::complete_console_input(cx.vm(), realm, &input)
+    });
+    Ok(completion.map(|completion| {
+        completion
+            .matches
+            .iter()
+            .map(|name| utf16_string_of_utf8(ak::Span::new(name)))
+            .collect()
+    }))
+}
+
+pub(crate) fn current_caret_rect(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Option<Ref<DOMRect>>> {
+    // SAFETY: The Internals object is live.
+    let rect = unsafe { web_internals_current_caret_rect(this.cell().as_ptr()) };
+    // SAFETY: C++ returns a live DOMRect, or null.
+    Ok((!rect.is_null()).then(|| unsafe { cell_from_abi(rect) }))
+}
+
+pub(crate) fn activate_spelling_menu_item<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    item: SpellingMenuItem,
+    guess_index: u32,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_activate_spelling_menu_item(this.cell().as_ptr(), item, guess_index) };
     Ok(cpp_promise(cx, promise))
 }

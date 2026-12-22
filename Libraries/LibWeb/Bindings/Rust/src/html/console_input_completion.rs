@@ -250,12 +250,12 @@ impl Matches {
 }
 
 /// The names that complete the input, in the order a console lists them, and the end of the input that each replaces.
-struct ConsoleInputCompletion {
-    matches: Vec<Vec<u8>>,
+pub(crate) struct ConsoleInputCompletion {
+    pub(crate) matches: Vec<Vec<u8>>,
     match_prop: Vec<u8>,
 }
 
-fn complete_console_input(vm: &Vm, realm: Gc<Realm>, input: &[u8]) -> Option<ConsoleInputCompletion> {
+pub(crate) fn complete_console_input(vm: &Vm, realm: Gc<Realm>, input: &[u8]) -> Option<ConsoleInputCompletion> {
     // NB: The names are cut out of the input as it is, so that a lone surrogate in one still matches a property. Only
     //     finding where the names are looks at characters, where a lone surrogate counts as U+FFFD.
     let input_code_points = code_points_of_input(input);

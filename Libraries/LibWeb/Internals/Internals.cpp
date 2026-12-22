@@ -81,7 +81,6 @@
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
-#include <LibWeb/HTML/Scripting/ConsoleInputCompletion.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -1313,14 +1312,6 @@ Optional<Utf16String> Internals::generate_text_fragment_url(DOM::Range& range, U
     if (!generated_url.has_value())
         return {};
     return Utf16String::from_utf8(generated_url->serialize());
-}
-
-Optional<Vector<String>> Internals::complete_console_input(Utf16String const& input)
-{
-    auto completion = HTML::complete_console_input(HTML::relevant_settings_object(window()), input.to_utf8_but_should_be_ported_to_utf16());
-    if (!completion.has_value())
-        return {};
-    return move(completion->matches);
 }
 
 void Internals::set_marked_text_from_input_method(Utf16String const& text)
@@ -4144,6 +4135,16 @@ FlatPtr web_internals_writing_suggestion(Internals&);
 WebIDL::Promise* web_internals_writing_suggestion_settled(Internals&);
 WebIDL::Promise* web_internals_writing_suggestion_request_sent(Internals&);
 WebIDL::Promise* web_internals_text_replacement_settled(Internals&);
+void web_internals_gc(Internals&);
+void web_internals_release_memory(Internals&);
+void web_internals_gc_async(Internals&, bool move_cells, WebIDL::Promise&);
+u32 web_internals_worker_agent_count(Internals&);
+u32 web_internals_network_body_pump_count(Internals&);
+u64 web_internals_speculative_request_count(Internals&);
+bool web_internals_set_time_zone(DOM::RustFFI::HookException*, Internals&, FlatPtr time_zone, FlatPtr& previous_time_zone);
+FlatPtr web_internals_generate_text_fragment_url(Internals&, DOM::Range& range, FlatPtr current_url);
+Geometry::DOMRect* web_internals_current_caret_rect(Internals&);
+WebIDL::Promise* web_internals_activate_spelling_menu_item(Internals&, Bindings::SpellingMenuItem item, u32 guess_index);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5014,6 +5015,60 @@ WebIDL::Promise* web_internals_writing_suggestion_request_sent(Internals& intern
 WebIDL::Promise* web_internals_text_replacement_settled(Internals& internals)
 {
     return internals.text_replacement_settled().ptr();
+}
+
+void web_internals_gc(Internals& internals)
+{
+    internals.gc();
+}
+
+void web_internals_release_memory(Internals& internals)
+{
+    internals.release_memory();
+}
+
+void web_internals_gc_async(Internals& internals, bool move_cells, WebIDL::Promise& promise)
+{
+    internals.gc_async(move_cells, promise);
+}
+
+u32 web_internals_worker_agent_count(Internals& internals)
+{
+    return internals.worker_agent_count();
+}
+
+u32 web_internals_network_body_pump_count(Internals& internals)
+{
+    return internals.network_body_pump_count();
+}
+
+u64 web_internals_speculative_request_count(Internals& internals)
+{
+    return internals.speculative_request_count();
+}
+
+bool web_internals_set_time_zone(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr time_zone, FlatPtr& previous_time_zone)
+{
+    auto result = internals.set_time_zone(Utf16String::from_raw(time_zone));
+    if (!DOM::completed_normally(*exception, result))
+        return false;
+    previous_time_zone = result.release_value().into_raw();
+    return true;
+}
+
+FlatPtr web_internals_generate_text_fragment_url(Internals& internals, DOM::Range& range, FlatPtr current_url)
+{
+    return raw_nullable_string(internals.generate_text_fragment_url(range, Utf16String::from_raw(current_url)));
+}
+
+Geometry::DOMRect* web_internals_current_caret_rect(Internals& internals)
+{
+    return internals.current_caret_rect().ptr();
+}
+
+WebIDL::Promise* web_internals_activate_spelling_menu_item(Internals& internals, Bindings::SpellingMenuItem item, u32 guess_index)
+{
+    return internals.activate_spelling_menu_item(item, guess_index).ptr();
 }
 
 }
