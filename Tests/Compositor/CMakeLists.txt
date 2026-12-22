@@ -6,7 +6,6 @@ set(TEST_SOURCES
     TestCanvas2DDrawImage.cpp
     TestCanvasSurfaceRegistry.cpp
     TestOpenGLContext.cpp
-    TestVideoFrameHolds.cpp
     TestVSyncScheduler.cpp
 )
 

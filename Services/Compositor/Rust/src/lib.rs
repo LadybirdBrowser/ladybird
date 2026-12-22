@@ -45,6 +45,7 @@ pub mod scrollbar_controller;
 pub mod scrollers_in_use;
 pub mod surfaces;
 pub mod video_frame_ffi;
+pub mod video_frame_holds;
 pub mod video_presentation;
 pub mod webgl;
 pub mod wheel_gesture_routing;

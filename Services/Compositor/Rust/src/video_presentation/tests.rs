@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use ak::time::MonotonicTime;
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use libipc_rust::{Connection, Dispatcher};
 use libmedia_rust::color::color_metadata::ColorMetadata;
@@ -12,41 +13,45 @@ use libmedia_rust::gfx::IntSize;
 use libmedia_rust::ipc_types::video_presentation_client::{self, messages as client_messages};
 use libmedia_rust::ipc_types::video_presentation_server;
 use libmedia_rust::media_time::MediaTimeProgression;
+use libmedia_rust::sinks::displaying_video_sink::DisplayingVideoSinkFrameCounts;
 use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::test_support::{AnchoredClock, create_test_frame_pixels};
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
+use libmedia_rust::video_presentation::video_presentation_client_connection::{
+    VideoPresentationSink, VideoPresentationSinkEffect,
+};
 use libmedia_rust::video_sink_handle::allocate_video_sink_handle;
-use std::sync::atomic::AtomicUsize;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 type ClientEndpoint = video_presentation_client::Endpoint;
 type ServerEndpoint = video_presentation_server::Endpoint;
 
-// What the C++ host does with the effects: on PresentNeeded, it reports the sink's current frame and frame counts.
+// What the core does with the effects: on PresentNeeded, it takes the sink's current frame and frame counts.
 #[derive(Default)]
 struct TestHost {
-    sink: Option<Box<FfiVideoPresentationSink>>,
-    presented_frames: Vec<(Duration, FfiVideoSinkFrameCounts)>,
+    sink: Option<VideoPresentationSink>,
+    presented_frames: Vec<(Duration, DisplayingVideoSinkFrameCounts)>,
 }
 
-unsafe extern "C" fn receive_effect(context: *mut c_void, effect: FfiVideoPresentationEffect) {
-    // SAFETY: The test keeps its host alive for as long as the client can hand over effects.
-    let host = unsafe { &*context.cast::<RefCell<TestHost>>() };
-    let mut host = host.borrow_mut();
-    match effect.kind {
-        FfiVideoPresentationEffectKind::SinkReady => {
-            // SAFETY: A SinkReady effect hands over its sink.
-            host.sink = Some(unsafe { Box::from_raw(effect.sink) });
+impl TestHost {
+    fn receive_effect(&mut self, effect: VideoPresentationClientEffect) {
+        match effect {
+            VideoPresentationClientEffect::SinkReady { sink, .. } => self.sink = Some(sink),
+            VideoPresentationClientEffect::Sink {
+                effect: VideoPresentationSinkEffect::PresentNeeded,
+                ..
+            } => {
+                let sink = self.sink.as_ref().unwrap();
+                let frame = sink.current_frame().unwrap();
+                self.presented_frames
+                    .push((frame.timestamp(), sink.take_frame_counts()));
+            }
+            VideoPresentationClientEffect::Sink {
+                effect: VideoPresentationSinkEffect::FreshnessChanged,
+                ..
+            } => {}
         }
-        FfiVideoPresentationEffectKind::PresentNeeded => {
-            let sink = host.sink.as_ref().unwrap();
-            let frame = compositor_video_presentation_sink_current_frame(sink);
-            assert!(!frame.is_null());
-            // SAFETY: The frame was handed over with one reference.
-            let frame = unsafe { Arc::from_raw(frame) };
-            let frame_counts = compositor_video_presentation_sink_take_frame_counts(sink);
-            host.presented_frames.push((frame.timestamp(), frame_counts));
-        }
-        FfiVideoPresentationEffectKind::FreshnessChanged => {}
     }
 }
 
@@ -81,7 +86,7 @@ impl EventLoop for ArrivalCountingEventLoop {
 
 struct TestClient {
     client: Rc<HostedClient>,
-    host: Box<RefCell<TestHost>>,
+    host: Rc<RefCell<TestHost>>,
     arrived_message_count: Arc<AtomicUsize>,
     dispatched_message_count: Cell<usize>,
     event_loop: Arc<ManuallyPumpedEventLoop>,
@@ -106,7 +111,7 @@ impl TestClient {
         drop(transport.set_incoming_message_observer(Some(observer)));
         let arrived_message_count = Arc::new(AtomicUsize::new(0));
         let next_sender_id = AtomicU64::new(1);
-        let host = Box::new(RefCell::new(TestHost::default()));
+        let host = Rc::new(RefCell::new(TestHost::default()));
         let client = HostedClient::create(
             &EventLoopHandle::new(Arc::new(ArrivalCountingEventLoop {
                 event_loop: event_loop.clone(),
@@ -115,10 +120,10 @@ impl TestClient {
             })),
             transport,
             Box::new(move || next_sender_id.fetch_add(1, Ordering::Relaxed)),
-            FfiVideoPresentationEffectReceiver {
-                context: std::ptr::from_ref(host.as_ref()).cast_mut().cast(),
-                receive: receive_effect,
-            },
+            Box::new({
+                let host = host.clone();
+                move |effect| host.borrow_mut().receive_effect(effect)
+            }),
         );
         Self {
             client,
@@ -191,7 +196,7 @@ fn each_lent_frame_in_one_arrival_is_reported_as_presented() {
     let clock = AnchoredClock::new(Duration::from_milliseconds(50), MediaTimeProgression::Stopped);
 
     let handle = allocate_video_sink_handle();
-    test.client.connection.borrow_mut().create_edge(handle).unwrap();
+    test.client.create_edge(handle).unwrap();
     let video_presentation_server::Message::CreateVideoEdge(create_video_edge) = test.next_message_from_client() else {
         panic!("Expected the edge to be asked for");
     };
@@ -226,21 +231,18 @@ fn each_lent_frame_in_one_arrival_is_reported_as_presented() {
         [
             (
                 Duration::zero(),
-                FfiVideoSinkFrameCounts {
+                DisplayingVideoSinkFrameCounts {
                     presented: 1,
                     dropped: 0
                 }
             ),
             (
                 Duration::from_milliseconds(40),
-                FfiVideoSinkFrameCounts {
+                DisplayingVideoSinkFrameCounts {
                     presented: 1,
                     dropped: 0
                 }
             ),
         ]
     );
-
-    test.host.borrow_mut().sink = None;
-    test.client.effect_receiver.set(None);
 }

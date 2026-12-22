@@ -20,10 +20,8 @@ set(SOURCES
     SkiaBackendContext.cpp
     SkiaPainter.cpp
     SkiaUtils.cpp
-    VideoFrameHolds.cpp
     VideoFrameSkia.cpp
     VideoFrameView.cpp
-    VideoPresentationClient.cpp
     VSyncScheduler.cpp
 )
 

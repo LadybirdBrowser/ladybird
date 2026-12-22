@@ -42,16 +42,17 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting, BeginInputTraceForTestingResponse,
-    CaptureCanvas, CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
-    CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext,
-    DestroyWebglContext, HurryRenderingOpportunity, InvalidateKeyboardScrollState,
-    InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList,
-    RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels,
-    ReadBackCanvas2dPixelsResponse, ReleaseSnapshot, RequestRenderingOpportunity, ReserveCanvasIds,
-    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
-    ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopCanvasCapture,
-    StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
+    AddVideoSink, ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting,
+    BeginInputTraceForTestingResponse, BringVideoSinkUpToDate, CaptureCanvas, CaptureImageFrame,
+    ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse, CreateCanvas2dContext, CreateSnapshot,
+    CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
+    HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
+    InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
+    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleaseSnapshot,
+    ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse,
+    RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse, ScrollStateForTesting,
+    ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopCanvasCapture, StopPresentingToClient,
+    TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
     TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
     UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
     WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
@@ -558,6 +559,35 @@ impl MessagesFromWebContent<'_> {
 }
 
 impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
+    fn add_video_sink(&mut self, message: AddVideoSink) -> Result<(), Misbehavior> {
+        self.core
+            .add_video_sink(self.client_id, message.video_sink_handle, message.presentation_page);
+        Ok(())
+    }
+
+    fn remove_video_sink(&mut self, message: RemoveVideoSink) -> Result<(), Misbehavior> {
+        self.core.remove_video_sink(self.client_id, message.video_sink_handle);
+        Ok(())
+    }
+
+    fn release_video_frame_hold(&mut self, message: ReleaseVideoFrameHold) -> Result<(), Misbehavior> {
+        let released =
+            self.core
+                .release_video_frame_hold(self.client_id, message.video_sink_handle, message.generation);
+        if !released {
+            return Err(Misbehavior(
+                "WebContent released a video frame hold that it did not take",
+            ));
+        }
+        Ok(())
+    }
+
+    fn bring_video_sink_up_to_date(&mut self, message: BringVideoSinkUpToDate) -> Result<(), Misbehavior> {
+        self.core
+            .bring_video_sink_up_to_date(self.client_id, message.video_sink_handle, message.token);
+        Ok(())
+    }
+
     fn reserve_canvas_ids(&mut self, _: ReserveCanvasIds) -> Result<ReserveCanvasIdsResponse, Misbehavior> {
         let reserved_ids = self
             .core

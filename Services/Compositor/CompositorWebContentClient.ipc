@@ -18,7 +18,7 @@ endpoint CompositorWebContentClient
     // The parent of a nested context draws it at another scale: how many pixels of what the parent paints into each of
     // the context's own device pixels spreads over, which the context is rastered at.
     [RustSender] raster_scale_of_embedding_changed(Web::CompositorContextId context_id, double raster_scale) =|
-    video_sink_is_up_to_date(u64 token) =|
+    [RustSender] video_sink_is_up_to_date(u64 token) =|
     paint_contexts_for_screenshot(u64 preparation_id, Vector<Web::CompositorContextId> context_ids) =|
     remote_descendants_prepared_for_screenshot(Compositing::ScreenshotRequestId request_id) =|
     did_lose_compositor() =|

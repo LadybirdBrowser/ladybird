@@ -100,25 +100,4 @@ void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family,
     receive(receiver, &label);
 }
 
-bool ContextRasterTargets::set_drawn_video_sinks(ReadonlySpan<u64> scene_handles, ReadonlySpan<u64> previous_handles)
-{
-    m_scene_video_sinks.clear();
-    for (auto handle : scene_handles)
-        m_scene_video_sinks.set(Media::VideoSinkHandle { handle });
-    auto drawn_video_sinks = m_scene_video_sinks;
-    for (auto handle : previous_handles)
-        drawn_video_sinks.set(Media::VideoSinkHandle { handle });
-    bool changed = drawn_video_sinks.size() != m_drawn_video_sinks.size();
-    for (auto handle : m_drawn_video_sinks) {
-        if (drawn_video_sinks.contains(handle))
-            continue;
-        m_raster_cache.forget_video_sink(handle);
-        changed = true;
-    }
-    if (!changed)
-        return false;
-    m_drawn_video_sinks = move(drawn_video_sinks);
-    return true;
-}
-
 }

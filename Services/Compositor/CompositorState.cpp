@@ -7,7 +7,6 @@
 #include <AK/Math.h>
 #include <AK/Random.h>
 #include <AK/StdLibExtras.h>
-#include <AK/TemporaryChange.h>
 #include <AK/kmalloc.h>
 #include <Compositor/BackingStoreFactory.h>
 #include <Compositor/CanvasHost.h>
@@ -260,7 +259,6 @@ void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebC
         destroy_context(context_id);
     }
 
-    m_video_sink_states.remove(&client);
     m_animated_images.remove(&client);
     m_staged_rasterizations.remove(client.web_content_client_id());
 
@@ -426,7 +424,6 @@ void CompositorState::destroy_context(Web::CompositorContextId context_id)
     VERIFY(presented_context_if_present(context_id));
     RustFFI::compositor_core_destroy_context(m_core, context_id.value(), now_nanoseconds());
     m_presented_contexts.remove(context_id);
-    update_unpainted_video_update_scheduling();
 }
 
 bool CompositorState::describe_display_list_fonts(Web::CompositorContextId context_id, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, Compositing::RegisteredTypefaces const& registered_typefaces)
@@ -434,151 +431,13 @@ bool CompositorState::describe_display_list_fonts(Web::CompositorContextId conte
     return presented_context(context_id).raster_targets.describe_display_list_fonts(fonts, registered_typefaces);
 }
 
-CompositorState::VideoSinkState* CompositorState::video_sink_state(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
+void CompositorState::connect_video_presentation(WebContentClientId client_id, IPC::TransportHandle handle)
 {
-    auto client_sinks = m_video_sink_states.get(&client);
-    if (!client_sinks.has_value())
-        return nullptr;
-    auto sink_state = client_sinks->get(handle);
-    if (!sink_state.has_value())
-        return nullptr;
-    return &sink_state.value();
-}
-
-Optional<RetainedVideoFrame> CompositorState::current_video_frame(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
-{
-    auto* sink_state = video_sink_state(client, handle);
-    if (!sink_state || !sink_state->sink)
-        return {};
-    return sink_state->sink->current_frame();
-}
-
-void CompositorState::add_video_sink(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
-{
-    auto& sinks = m_video_sink_states.ensure(&client, [] { return HashMap<Media::VideoSinkHandle, VideoSinkState> {}; });
-    if (sinks.contains(handle))
-        return;
-    sinks.set(handle, VideoSinkState { .sink = nullptr, .requires_updates = false, .was_ticking = false, .published_frame_is_up_to_date = false, .up_to_date_request_token = {} });
-    client.create_video_edge(handle);
-}
-
-void CompositorState::create_video_edges(ConnectionFromWebContent& client)
-{
-    auto client_sinks = m_video_sink_states.get(&client);
-    if (!client_sinks.has_value())
-        return;
-    for (auto& sink_entry : *client_sinks)
-        client.create_video_edge(sink_entry.key);
-}
-
-void CompositorState::remove_video_sink(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
-{
-    if (auto client_sinks = m_video_sink_states.get(&client); client_sinks.has_value()) {
-        // The client gave up on the sink, so it isn't waiting for it either.
-        if (auto sink_state = client_sinks->get(handle); sink_state.has_value() && sink_state->up_to_date_request_token.has_value())
-            client.async_video_sink_is_up_to_date(*sink_state->up_to_date_request_token);
-        client_sinks->remove(handle);
-    }
-    client.release_video_edge(handle);
-    paint_screenshots_whose_sinks_have_caught_up();
-}
-
-void CompositorState::video_sink_freshness_changed(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
-{
-    auto* sink_state = video_sink_state(client, handle);
-    if (!sink_state || !sink_state->sink)
-        return;
-    auto is_ticking = sink_state->sink->is_ticking();
-    if (is_ticking != exchange(sink_state->was_ticking, is_ticking)) {
-        if (is_ticking)
-            present_contexts_drawing_video_sink(client, handle);
-        update_unpainted_video_update_scheduling();
-    }
-    publish_video_sink_freshness(client, handle, *sink_state);
-}
-
-void CompositorState::publish_video_sink_freshness(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, VideoSinkState& sink_state)
-{
-    // Whatever changed the sink's frame may also have finished a screenshot's wait for it.
-    paint_screenshots_whose_sinks_have_caught_up();
-
-    auto frame_is_up_to_date = sink_state.sink && sink_state.sink->frame_is_up_to_date();
-    if (frame_is_up_to_date != sink_state.published_frame_is_up_to_date) {
-        sink_state.published_frame_is_up_to_date = frame_is_up_to_date;
-        client.video_sink_frame_freshness_changed(handle, frame_is_up_to_date);
-    }
-    if (!frame_is_up_to_date)
-        return;
-    if (auto token = exchange(sink_state.up_to_date_request_token, {}); token.has_value())
-        client.async_video_sink_is_up_to_date(*token);
-}
-
-void CompositorState::bring_video_sink_up_to_date(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, u64 token)
-{
-    auto* sink_state = video_sink_state(client, handle);
-    if (!sink_state || (sink_state->sink && sink_state->sink->frame_is_up_to_date())) {
-        client.async_video_sink_is_up_to_date(token);
-        return;
-    }
-    if (auto superseded_token = exchange(sink_state->up_to_date_request_token, token); superseded_token.has_value())
-        client.async_video_sink_is_up_to_date(*superseded_token);
-}
-
-// The sink's owner decides on ticking, and the sink hears of it across its edge. A sink with no edge yet cannot be
-// ticked, which can only delay ticking rather than stop it.
-bool CompositorState::video_sink_updates_are_needed(VideoSinkState const& sink_state)
-{
-    return sink_state.sink != nullptr && sink_state.sink->is_ticking();
-}
-
-void CompositorState::on_video_sink_ready(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, NonnullOwnPtr<VideoPresentationSink> sink)
-{
-    auto* sink_state = video_sink_state(client, handle);
-    if (!sink_state)
-        return;
-    sink_state->sink = move(sink);
-    present_contexts_drawing_video_sink(client, handle);
-    update_unpainted_video_update_scheduling();
-    publish_video_sink_freshness(client, handle, *sink_state);
-}
-
-void CompositorState::apply_video_sink_effect(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, VideoSinkEffect effect)
-{
-    switch (effect) {
-    case VideoSinkEffect::PresentNeeded:
-        video_sink_present_needed(client, handle);
-        return;
-    case VideoSinkEffect::FreshnessChanged:
-        video_sink_freshness_changed(client, handle);
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void CompositorState::video_sink_present_needed(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
-{
-    auto* sink_state = video_sink_state(client, handle);
-    if (sink_state && sink_state->sink)
-        client.video_sink_presented_frame(handle, sink_state->sink->current_frame(), sink_state->sink->take_frame_counts());
-    present_contexts_drawing_video_sink(client, handle);
-    update_unpainted_video_update_scheduling();
-    if (sink_state)
-        publish_video_sink_freshness(client, handle, *sink_state);
-}
-
-void CompositorState::update_unpainted_video_update_scheduling()
-{
-    for (auto& client_entry : m_video_sink_states) {
-        for (auto& sink_entry : client_entry.value) {
-            auto& sink_state = sink_entry.value;
-            if (!video_sink_updates_are_needed(sink_state))
-                continue;
-            if (!video_sink_is_painted_by_any_context(client_entry.key, sink_entry.key)) {
-                schedule_unpainted_video_updates();
-                return;
-            }
-        }
-    }
+    auto handed_over = handle.hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
+        RustFFI::compositor_core_connect_video_presentation(m_core, client_id.value(), ffi_handle);
+    });
+    if (handed_over.is_error())
+        dbgln("Compositor: Could not take up a video presentation channel: {}", handed_over.error());
 }
 
 void CompositorState::add_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, AnimatedImage::Description description)
@@ -736,94 +595,6 @@ void CompositorState::schedule_animated_image_update(AK::Duration delay)
     m_animated_image_update_timer->restart(delay);
 }
 
-void CompositorState::present_contexts_drawing_video_sink(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
-{
-    for (auto& [context_id, context] : m_presented_contexts) {
-        if (context->web_content_client.web_content_client_id() != client.web_content_client_id() || !context->raster_targets.draws_video_sink(handle))
-            continue;
-        // NB: While the video sinks are updated for a display tick, the tick presents the contexts it is told about.
-        if (m_contexts_with_new_video_frames)
-            m_contexts_with_new_video_frames->append(context_id.value());
-        else
-            RustFFI::compositor_core_context_content_changed(m_core, context_id.value(), now_nanoseconds());
-    }
-}
-
-bool CompositorState::video_sink_is_painted_by_any_context(ConnectionFromWebContent* client, Media::VideoSinkHandle handle) const
-{
-    for (auto const& [_, context] : m_presented_contexts) {
-        if (context->web_content_client.web_content_client_id() == client->web_content_client_id() && context->raster_targets.draws_video_sink(handle))
-            return true;
-    }
-    return false;
-}
-
-int CompositorState::unpainted_video_update_interval_ms() const
-{
-    return max(1, static_cast<int>(1000.0 / m_maximum_display_refresh_rate));
-}
-
-void CompositorState::set_maximum_display_refresh_rate(double refresh_rate)
-{
-    if (m_maximum_display_refresh_rate == refresh_rate)
-        return;
-    m_maximum_display_refresh_rate = refresh_rate;
-    if (m_unpainted_video_update_timer)
-        m_unpainted_video_update_timer->set_interval(AK::Duration::from_milliseconds(unpainted_video_update_interval_ms()));
-}
-
-void CompositorState::schedule_unpainted_video_updates()
-{
-    if (!m_unpainted_video_update_timer) {
-        m_unpainted_video_update_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(unpainted_video_update_interval_ms()), [this] {
-            update_unpainted_video_sinks();
-        });
-    }
-    if (!m_unpainted_video_update_timer->is_active())
-        m_unpainted_video_update_timer->start();
-}
-
-void CompositorState::update_unpainted_video_sinks()
-{
-    if (update_all_video_sinks() == VideoSinkUpdateResult::NoUnpaintedSinkRequiresUpdates && m_unpainted_video_update_timer)
-        m_unpainted_video_update_timer->stop();
-}
-
-CompositorState::VideoSinkUpdateResult CompositorState::update_all_video_sinks()
-{
-    auto now = MonotonicTime::now();
-    auto result = VideoSinkUpdateResult::NoUnpaintedSinkRequiresUpdates;
-    for (auto& client_entry : m_video_sink_states) {
-        for (auto& sink_entry : client_entry.value) {
-            auto& sink_state = sink_entry.value;
-            auto is_painted = video_sink_is_painted_by_any_context(client_entry.key, sink_entry.key);
-            sink_state.requires_updates = video_sink_updates_are_needed(sink_state)
-                && sink_state.sink->update(now, [&](VideoSinkEffect effect) { apply_video_sink_effect(*client_entry.key, sink_entry.key, effect); }).may_require_updates;
-            VideoSinkFrameCounts frame_counts;
-            if (sink_state.sink)
-                frame_counts = sink_state.sink->take_frame_counts();
-            if (!frame_counts.is_zero())
-                client_entry.key->video_sink_counted_frames(sink_entry.key, frame_counts);
-            publish_video_sink_freshness(*client_entry.key, sink_entry.key, sink_state);
-            if (!is_painted && sink_state.requires_updates)
-                result = VideoSinkUpdateResult::UnpaintedSinkRequiresUpdates;
-        }
-    }
-    return result;
-}
-
-bool CompositorState::context_video_sinks_require_updates(Web::CompositorContextId context_id)
-{
-    auto* context = presented_context_if_present(context_id);
-    if (!context)
-        return false;
-    for (auto handle : context->raster_targets.drawn_video_sinks()) {
-        if (auto* sink_state = video_sink_state(context->web_content_client, handle); sink_state && sink_state->requires_updates)
-            return true;
-    }
-    return false;
-}
-
 void CompositorState::set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility)
 {
     if (!presented_context_if_present(context_id))
@@ -872,6 +643,7 @@ void CompositorState::cancel_screenshot(Compositing::ScreenshotRequestId request
         if (screenshot.frame.request_id != request_id)
             continue;
         screenshot.deadline->stop();
+        RustFFI::compositor_core_forget_video_sinks_caught_up_for_screenshot(m_core, screenshot_id);
         m_pending_screenshots.remove(screenshot_id);
         finish_screenshot(request_id, {});
         return;
@@ -897,82 +669,16 @@ void CompositorState::take_screenshot_of_frame(ScreenshotFrame frame)
     }
     auto target_bitmap = Gfx::ShareableBitmap { bitmap_or_error.release_value(), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
 
-    PendingScreenshot screenshot { frame, move(target_bitmap), {}, {} };
-    catch_up_newly_drawn_screenshot_sinks(screenshot);
-
     auto screenshot_id = m_next_pending_screenshot_id++;
+    (void)RustFFI::compositor_core_catch_up_video_sinks_for_screenshot(m_core, screenshot_id, frame.context_id.value(), now_nanoseconds());
+
+    PendingScreenshot screenshot { frame, move(target_bitmap), {} };
     screenshot.deadline = Core::Timer::create_single_shot(SCREENSHOT_VIDEO_SINK_LIMIT, [this, screenshot_id] {
         paint_pending_screenshot(screenshot_id);
     });
     screenshot.deadline->start();
     m_pending_screenshots.set(screenshot_id, move(screenshot));
     paint_screenshots_whose_sinks_have_caught_up();
-}
-
-// The screenshot draws the video sinks of its context and of the contexts nested in it, which can change while it waits.
-// Each sink is caught up once, as a sink that isn't ticking falls behind its clock again as soon as it plays on.
-void CompositorState::catch_up_newly_drawn_screenshot_sinks(PendingScreenshot& screenshot)
-{
-    for (auto& sink : screenshot.sinks)
-        sink.is_drawn = false;
-    HashMap<Web::CompositorContextId, Vector<Web::CompositorContextId>> children;
-    for (auto const& [child_id, _] : m_presented_contexts) {
-        if (u64 parent_context_id = 0; RustFFI::compositor_core_parent_context(m_core, child_id.value(), &parent_context_id))
-            children.ensure(Web::CompositorContextId { parent_context_id }).append(child_id);
-    }
-    HashTable<Web::CompositorContextId> visited;
-    Vector<Web::CompositorContextId> to_visit { screenshot.frame.context_id };
-    while (!to_visit.is_empty()) {
-        auto id = to_visit.take_last();
-        if (visited.set(id) != HashSetResult::InsertedNewEntry)
-            continue;
-        auto* context = presented_context_if_present(id);
-        if (!context)
-            continue;
-        for (auto handle : context->raster_targets.scene_video_sinks()) {
-            auto client_id = context->web_content_client.web_content_client_id();
-            auto* sink_state = video_sink_state(context->web_content_client, handle);
-            if (!sink_state)
-                continue;
-            auto index = screenshot.sinks.find_first_index_if([&](auto const& sink) { return sink.client == client_id && sink.handle == handle; });
-            if (!index.has_value()) {
-                index = screenshot.sinks.size();
-                screenshot.sinks.append({ client_id, handle });
-            }
-            screenshot.sinks[*index].is_drawn = true;
-            auto& screenshot_sink = screenshot.sinks[*index];
-            // A sink found before its edge attached or its ticking was decided is caught up once it can be.
-            if (screenshot_sink.was_asked_to_catch_up || !sink_state->sink || !sink_state->sink->ticking_is_decided())
-                continue;
-            screenshot_sink.was_asked_to_catch_up = true;
-            if (!sink_state->sink->frame_is_up_to_date()) {
-                sink_state->sink->catch_up_to_clock([&](VideoSinkEffect effect) {
-                    apply_video_sink_effect(context->web_content_client, handle, effect);
-                });
-            }
-        }
-        if (auto child_ids = children.find(id); child_ids != children.end())
-            to_visit.extend(child_ids->value);
-    }
-}
-
-CompositorState::VideoSinkState* CompositorState::screenshot_sink_state(ScreenshotSink const& sink)
-{
-    auto* client = web_content_client_if_present(sink.client);
-    if (!client)
-        return nullptr;
-    return video_sink_state(*client, sink.handle);
-}
-
-bool CompositorState::screenshot_sinks_have_caught_up(PendingScreenshot const& screenshot)
-{
-    return all_of(screenshot.sinks, [&](auto const& sink) {
-        if (!sink.is_drawn)
-            return true;
-        // A sink without an edge, or one whose input has yet to start, has no frame to catch up.
-        auto* sink_state = screenshot_sink_state(sink);
-        return !sink_state || !sink_state->sink || !sink_state->sink->is_catching_up();
-    });
 }
 
 // Painting may update the sinks, so it waits until whatever found them caught up is done with them.
@@ -985,8 +691,7 @@ void CompositorState::paint_screenshots_whose_sinks_have_caught_up()
         self->m_screenshot_check_is_scheduled = false;
         Vector<u64> screenshots_to_paint;
         for (auto& [screenshot_id, screenshot] : self->m_pending_screenshots) {
-            self->catch_up_newly_drawn_screenshot_sinks(screenshot);
-            if (self->screenshot_sinks_have_caught_up(screenshot))
+            if (RustFFI::compositor_core_catch_up_video_sinks_for_screenshot(self->m_core, screenshot_id, screenshot.frame.context_id.value(), now_nanoseconds()))
                 screenshots_to_paint.append(screenshot_id);
         }
         for (auto screenshot_id : screenshots_to_paint)
@@ -1000,6 +705,7 @@ void CompositorState::paint_pending_screenshot(u64 screenshot_id)
     if (!screenshot.has_value())
         return;
     screenshot->deadline->stop();
+    RustFFI::compositor_core_forget_video_sinks_caught_up_for_screenshot(m_core, screenshot_id);
 
     auto const& frame = screenshot->frame;
     auto painted = false;
@@ -1258,8 +964,7 @@ void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, R
     auto& raster_targets = presented_context(context_id).raster_targets;
     raster_targets.retain_only_fonts(resources.font_ids, resources.keep_described_fonts);
     raster_targets.retain_only_image_frames(resources.image_frame_ids);
-    if (raster_targets.set_drawn_video_sinks(resources.video_sink_handles, resources.previous_video_sink_handles))
-        update_unpainted_video_update_scheduling();
+    raster_targets.raster_cache().keep_only_video_sinks(resources.video_sink_handles);
     raster_targets.raster_cache().keep_only_clip_paths(resources.clip_path_identities);
     raster_targets.raster_cache().keep_only_layer_filters(resources.layer_filter_cache_keys);
 }
@@ -1734,6 +1439,7 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             if (has_font_family)
                 font_family_view = StringView { font_family };
             context->raster_targets.shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
+        .video_sinks_may_have_caught_up = [](void* host) { state_of(host).paint_screenshots_whose_sinks_have_caught_up(); },
     };
 }
 
@@ -1783,12 +1489,6 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
 #endif
         },
         .live_content = [](void* host, u64 context_id, ReadonlySpan<u64> canvas_ids, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*)) { state_of(host).report_live_content(Context { context_id }, canvas_ids, receiver, receive); },
-        .current_video_frame = [](void* host, u64 client_id, u64 sink_handle) -> LadybirdMediaRustVideoFrame const* {
-            auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id });
-            if (!client)
-                return nullptr;
-            auto frame = state_of(host).current_video_frame(*client, Media::VideoSinkHandle { sink_handle });
-            return frame.has_value() ? frame.value().retained_for_rust() : nullptr; },
         .submit_frame = [](void* host, u64, Gfx::PaintingSurface const* surface) { return state_of(host).submit_frame(const_cast<Gfx::PaintingSurface*>(surface)); },
         .hand_off_once_gpu_work_is_scheduled = [](void* host, u64 token) { state_of(host).hand_off_once_gpu_work_is_scheduled(token); },
         .window_server_gpu_device = [](void* host, RustFFI::FfiWindowServerGpuDevice* device) { return state_of(host).window_server_gpu_device(*device); },
@@ -1809,16 +1509,6 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             *tick_time_nanoseconds = tick_time->nanoseconds();
             return true; },
         .did_receive_input_that_next_frame_shows = [](void* host, bool has_display_id, u64 display_id) { state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).did_receive_input_that_next_frame_shows(); },
-        .update_video_sinks = [](void* host, void* receiver, void (*receive)(void*, ReadonlySpan<u64>)) {
-            auto& state = state_of(host);
-            Vector<u64> contexts_with_new_video_frames;
-            {
-                TemporaryChange collecting { state.m_contexts_with_new_video_frames, &contexts_with_new_video_frames };
-                (void)state.update_all_video_sinks();
-            }
-            receive(receiver, contexts_with_new_video_frames.span()); },
-        .context_video_sinks_require_updates = [](void* host, u64 context_id) { return state_of(host).context_video_sinks_require_updates(Context { context_id }); },
-        .set_maximum_display_refresh_rate = [](void* host, double refresh_rate) { state_of(host).set_maximum_display_refresh_rate(refresh_rate); },
         .shared_memory_mapper = {
             .map = [](Core::Handle::NativeType descriptor, u64 size, u8** data, size_t* data_size) -> void* {
                 auto buffer = Core::AnonymousBuffer::create_from_handle(Core::Handle::adopt(descriptor), size);
@@ -1908,15 +1598,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
                 return false;
             *size = *read_size;
             return true; },
-        .held_video_frame = [](void* host, u64 client, u64 sink_handle, u64 generation, LadybirdMediaRustVideoFrame const** frame, Gfx::IntSize* size) {
-            auto const* web_content_client = state_of(host).web_content_client_if_present(WebContentClientId { client });
-            VERIFY(web_content_client);
-            auto held_frame = web_content_client->video_frame_holds().held_frame(Media::VideoSinkHandle { sink_handle }, generation);
-            if (!held_frame.has_value())
-                return false;
-            *size = size_of(held_frame.value().view());
-            *frame = held_frame.value().retained_for_rust();
-            return true; },
+        .forget_canvas_2d_image_of_video_sink = [](void* host, u64 client, u64 sink_handle) { state_of(host).canvas_host_of(WebContentClientId { client }).forget_video_sink(Media::VideoSinkHandle { sink_handle }); },
         .canvas_2d_image = [](void* host, u64 client, Compositing::CanvasId canvas_id, RustFFI::FfiCppObject* image, Gfx::IntSize* size) {
             auto surface = state_of(host).canvas_host_of(WebContentClientId { client }).canvas_2d_surface(canvas_id);
             if (!surface)

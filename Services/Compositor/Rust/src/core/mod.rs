@@ -14,6 +14,7 @@ pub mod messages;
 pub mod presenting;
 mod remote_layers;
 mod testing;
+pub mod video_sinks;
 mod wheel;
 
 use crate::client_work_queues::ClientWorkQueues;
@@ -43,10 +44,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use video_sinks::VideoSinks;
 
 pub struct CompositorCore {
     host: Rc<Host>,
     raster: RasterHost,
+    video_sinks: Rc<VideoSinks>,
     raster_caches_of_contexts: RasterCachesOfContexts,
     has_gpu: bool,
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
@@ -135,13 +138,14 @@ pub(crate) fn with_drawn_resources(
     let ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| summary.map_or(&[][..], ids_of);
     let previous_ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| previous_summary.map_or(&[][..], ids_of);
     let font_ids = union_of_drawn_ids(ids(|s| &s.font_ids), previous_ids(|s| &s.font_ids));
+    let video_sink_handles =
+        union_of_drawn_ids(ids(|s| &s.video_sink_handles), previous_ids(|s| &s.video_sink_handles));
     image_frame_ids.extend_from_slice(previous_ids(|s| &s.image_frame_ids));
     retain(FfiDrawnResources {
         keep_described_fonts,
         font_ids: ak::Span::new(&font_ids),
         image_frame_ids: ak::Span::new(&image_frame_ids),
-        video_sink_handles: ak::Span::new(ids(|s| &s.video_sink_handles)),
-        previous_video_sink_handles: ak::Span::new(previous_ids(|s| &s.video_sink_handles)),
+        video_sink_handles: ak::Span::new(&video_sink_handles),
         clip_path_identities: ak::Span::new(clip_path_identities),
         layer_filter_cache_keys: ak::Span::new(layer_filter_cache_keys),
     });
@@ -168,6 +172,7 @@ impl CompositorCore {
         work_queue_host: ClientWorkQueueHost,
         host: Rc<Host>,
         raster: RasterHost,
+        video_sinks: Rc<VideoSinks>,
         scrollbars_always_shown: bool,
         has_gpu: bool,
     ) -> Self {
@@ -182,6 +187,7 @@ impl CompositorCore {
         Self {
             host,
             raster,
+            video_sinks,
             raster_caches_of_contexts: RasterCachesOfContexts::default(),
             has_gpu,
             contexts: HashMap::new(),
@@ -289,8 +295,7 @@ impl CompositorCore {
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));
         self.display_list_chunk_stores.forget_context(context_id);
         self.update_scroll_capabilities(now);
-        self.raster
-            .set_maximum_display_refresh_rate(self.maximum_display_refresh_rate());
+        self.schedule_update_of_unpainted_video_sinks_if_needed();
         self.finish_entry(now);
     }
 
@@ -571,8 +576,6 @@ impl CompositorCore {
         if pending_present_frame_scheduled {
             self.schedule_pending_present_frame(context_id, now);
         }
-        self.raster
-            .set_maximum_display_refresh_rate(self.maximum_display_refresh_rate());
         // The contexts nested in it that know no display of their own are shown on its display too.
         self.resume_display_ticks_of_contexts_nested_in(context_id, now);
         if headroom_changed && self.window_server_may_show_high_dynamic_range.get() {
@@ -810,6 +813,7 @@ impl CompositorCore {
                 previous_summary.map_or(&[][..], |summary| &summary.vector_image_ids[..]),
             ),
         );
+        self.schedule_update_of_unpainted_video_sinks_if_needed();
     }
 
     // Returns false for a tree that does not fit the installed display list, of which only the scroll state is taken.
@@ -890,6 +894,7 @@ impl CompositorCore {
             }
             Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
             Some(Timer::CanvasFrameIsDueForCapture) => self.capture_due_canvas_frames(now),
+            Some(Timer::UnpaintedVideoSinksAreDueForUpdate) => self.unpainted_video_sinks_are_due_for_update(now),
             None => {}
         }
         self.finish_entry(now);
