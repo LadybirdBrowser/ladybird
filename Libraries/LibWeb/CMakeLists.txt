@@ -462,7 +462,12 @@ generate_picture_in_picture_implementation()
 
 generate_web_extensions_implementation()
 
+compile_ipc(../../Services/WebRTCClient/ReceivedAudioReader.ipc ../../Services/WebRTCClient/ReceivedAudioReaderEndpoint.h)
+compile_ipc(../../Services/WebRTCClient/ReceivedAudioWriter.ipc ../../Services/WebRTCClient/ReceivedAudioWriterEndpoint.h)
+
 set(GENERATED_SOURCES
+    ../../Services/WebRTCClient/ReceivedAudioReaderEndpoint.h
+    ../../Services/WebRTCClient/ReceivedAudioWriterEndpoint.h
     CSS/DescriptorID.cpp
     CSS/Enums.cpp
     CSS/GeneratedCSSNumericFactoryMethods.idl
@@ -485,7 +490,7 @@ target_sources(LibWeb PRIVATE $<TARGET_OBJECTS:LibJSObjects>)
 target_compile_definitions(LibWeb PRIVATE LibJS_EXPORTS)
 target_link_libraries(LibWeb PUBLIC LibCompositing LibFetch LibWebCommon LibJSHeaders)
 
-target_link_libraries(LibWeb PRIVATE LibCore LibCrypto LibHTTP LibGfx LibIPC LibRegex LibSyntax LibTextCodec LibUnicode LibAudio LibCamera LibMedia LibMediaCodecs LibXML LibURL LibRequests LibGC LibImageDecoderClient LibThreading LibWebRTCClient)
+target_link_libraries(LibWeb PRIVATE LibCore LibCrypto LibHTTP LibGfx LibIPC LibRegex LibSyntax LibTextCodec LibUnicode LibAudio LibCamera LibMedia LibMediaCodecs LibXML LibURL LibRequests LibGC LibImageDecoderClient LibThreading)
 
 # libweb_rust writes the prefix of a node, and the id of its class in the cell header, before C++ constructs the node
 # over them with a constructor that leaves them as they are (see DOM::RustMadePrefix and GC::Cell's
