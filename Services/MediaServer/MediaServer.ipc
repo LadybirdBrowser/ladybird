@@ -54,10 +54,9 @@ endpoint MediaServer
     // Takes the source's track out of playback, and forgets the source.
     remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) =|
 
-    // A track supplies interleaved float PCM once, in the producer's format. Its time counts dropped samples too.
-    create_live_audio_source(u64 audio_source_id) =|
+    // The samples come from whichever thread of the renderer produces them, so they have a channel of their own.
+    create_live_audio_source(u64 audio_source_id, IPC::TransportHandle samples) =|
     destroy_live_audio_source(u64 audio_source_id) =|
-    add_samples_to_live_audio_source(u64 audio_source_id, MonotonicTime captured_at, i64 start_time_ns, u32 sample_rate, u8 channel_count, ByteBuffer interleaved_samples) =|
     // The playback learns whether the source was available through live_source_added or live_source_failed.
     play_live_audio_source(u64 session_id, u64 source_id, u64 audio_source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
 

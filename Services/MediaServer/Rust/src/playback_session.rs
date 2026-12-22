@@ -349,7 +349,7 @@ impl PlaybackSession {
     pub(crate) fn play_live_audio_source(
         &self,
         source_id: u64,
-        source: Option<&mut LiveAudioSource>,
+        source: Option<&Rc<LiveAudioSource>>,
         format: SampleSpecification,
         label: Utf16String,
     ) -> Result<(), Misbehavior> {

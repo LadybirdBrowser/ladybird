@@ -9,5 +9,7 @@
 pub use libaudio_rust::playback_group_id::PlaybackGroupId as Audio_PlaybackGroupId;
 pub use libmedia_rust::ipc_types::*;
 
+include!(concat!(env!("OUT_DIR"), "/LiveAudioFeedReaderEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/LiveAudioFeedWriterEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/MediaClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/MediaServerEndpoint.rs"));

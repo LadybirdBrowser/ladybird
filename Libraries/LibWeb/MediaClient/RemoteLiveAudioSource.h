@@ -8,7 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
-#include <AK/NonnullOwnPtr.h>
+#include <AK/OwnPtr.h>
 #include <AK/Span.h>
 #include <AK/Time.h>
 #include <LibWeb/MediaClient/Forward.h>
@@ -21,7 +21,7 @@ class RemoteLiveAudioSource {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
-    static NonnullOwnPtr<RemoteLiveAudioSource> create(Client const&, Function<void()> on_connection_lost);
+    static OwnPtr<RemoteLiveAudioSource> create(Client const&, Function<void()> on_connection_lost);
     ~RemoteLiveAudioSource();
 
     RustFFI::RemoteLiveAudioSource const& rust_source() const { return *m_source; }
