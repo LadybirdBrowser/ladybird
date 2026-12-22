@@ -57,7 +57,7 @@ const ARRAY_CELL_SIZES: [u32; ARRAY_INLINE_NAMED_CAPACITIES.len()] = {
 };
 
 pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
-    internal_get_own_property: Array::internal_get_own_property,
+    internal_get_own_property: Some(Array::internal_get_own_property),
     has_own_index: Some(|object, key| {
         // Like [[GetOwnProperty]], consult the shape only for dictionary storage.
         if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
@@ -67,11 +67,11 @@ pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
         }
     }),
     is_cacheable_for_absence_of: |_, _, property_key| !property_key.is_number() && *property_key != NAMES.length,
-    internal_set: Array::internal_set,
-    internal_define_own_property: Array::internal_define_own_property,
-    internal_has_property: Array::internal_has_property,
-    internal_delete: Array::internal_delete,
-    internal_own_property_keys: Array::internal_own_property_keys,
+    internal_set: Some(Array::internal_set),
+    internal_define_own_property: Some(Array::internal_define_own_property),
+    internal_has_property: Some(Array::internal_has_property),
+    internal_delete: Some(Array::internal_delete),
+    internal_own_property_keys: Some(Array::internal_own_property_keys),
     ..ORDINARY_OBJECT_METHODS
 };
 
@@ -389,7 +389,7 @@ impl Array {
         array.ordinary_get_own_property(vm, property_key)
     }
 
-    fn internal_set(
+    pub(crate) fn internal_set(
         object: &Object,
         vm: &Vm,
         property_key: &PropertyKey,
@@ -445,7 +445,7 @@ impl Array {
     }
 
     // 10.4.2.1 [[DefineOwnProperty]] ( P, Desc ), https://tc39.es/ecma262/#sec-array-exotic-objects-defineownproperty-p-desc
-    fn internal_define_own_property(
+    pub(crate) fn internal_define_own_property(
         object: &Object,
         vm: &Vm,
         property_key: &PropertyKey,
@@ -529,7 +529,7 @@ impl Array {
     }
 
     // NON-STANDARD: Used to reject deletes to ephemeral (non-configurable) length property
-    fn internal_delete(object: &Object, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
+    pub(crate) fn internal_delete(object: &Object, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
         let array = as_array(object);
         if property_key.is_string() && property_key.as_string() == NAMES.length.as_string() {
             return Ok(false);

@@ -80,7 +80,7 @@ unsafe impl Trace for EcmascriptFunctionObjectStorage {
 }
 
 pub static ECMASCRIPT_FUNCTION_OBJECT_METHODS: ObjectMethods = ObjectMethods {
-    internal_get_own_property: EcmascriptFunctionObject::internal_get_own_property,
+    internal_get_own_property: Some(EcmascriptFunctionObject::internal_get_own_property),
     // NB: Functions answer for "length", "name" and "prototype" before creating them lazily, whatever their shape
     //     holds. They answer for other names like ordinary objects.
     is_cacheable_for_absence_of: |_, _, property_key| {
@@ -93,7 +93,7 @@ pub static ECMASCRIPT_FUNCTION_OBJECT_METHODS: ObjectMethods = ObjectMethods {
                 | ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION,
         )
     }),
-    internal_own_property_keys: EcmascriptFunctionObject::internal_own_property_keys,
+    internal_own_property_keys: Some(EcmascriptFunctionObject::internal_own_property_keys),
     internal_call: Some(EcmascriptFunctionObject::internal_call),
     internal_construct: Some(EcmascriptFunctionObject::internal_construct),
     has_constructor: |object| as_ecmascript_function(object).has_constructor(),

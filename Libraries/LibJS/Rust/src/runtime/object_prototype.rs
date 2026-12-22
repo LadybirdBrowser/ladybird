@@ -50,7 +50,7 @@ pub struct ObjectPrototype {
 
 define_object_class!(ObjectPrototype, extends: [Object], methods: {
     initialize: ObjectPrototype::initialize,
-    internal_set_prototype_of: ObjectPrototype::internal_set_prototype_of,
+    internal_set_prototype_of: Some(ObjectPrototype::internal_set_prototype_of),
     ..ORDINARY_OBJECT_METHODS
 });
 
