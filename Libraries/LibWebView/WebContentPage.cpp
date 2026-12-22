@@ -780,9 +780,8 @@ void WebContentPage::close(WebContentProcessLost process_lost)
     }
     set_audibility(Audio::Audibility::Inaudible);
     m_web_ui = nullptr;
-    auto owed_replies = move(m_owed_replies);
-    for (auto owed : owed_replies)
-        owe_reply(owed);
+    if (!m_history_requests.is_empty())
+        Core::deferred_invoke([page = NonnullRefPtr { *this }] { page->m_history_requests.cancel_all(); });
 }
 
 void WebContentPage::set_web_ui(RefPtr<WebUI> web_ui)
@@ -795,23 +794,6 @@ void WebContentPage::web_ui_disconnected(Badge<WebUI>, WebUI& web_ui)
 {
     if (m_web_ui == &web_ui)
         m_web_ui = nullptr;
-}
-
-void WebContentPage::owe_reply(OwedReply owed)
-{
-    if (m_is_open) {
-        m_owed_replies.set(owed);
-        return;
-    }
-    Core::deferred_invoke([traversable = m_traversable, owed] {
-        if (traversable)
-            traversable->did_not_receive_reply(owed);
-    });
-}
-
-bool WebContentPage::take_owed_reply(OwedReply owed)
-{
-    return m_owed_replies.remove(owed);
 }
 
 static bool may_navigate_to_a_local_file(WebContentClient& requesting_client);
@@ -3620,26 +3602,6 @@ void WebContentPage::revoke_history_operation(Web::HTML::CrossProcessId operatio
     traversable().revoke_history_operation(*this, operation_id);
 }
 
-void WebContentPage::beforeunload_check_result(Web::HTML::CrossProcessId operation_id, Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown unload_prompt_shown)
-{
-    traversable().did_receive_beforeunload_check_result(*this, operation_id, result, unload_prompt_shown);
-}
-
-void WebContentPage::changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::NavigationSourceSnapshot> active_document_source_snapshot_params)
-{
-    traversable().did_receive_changing_navigable_history_job_reached_population(*this, operation_id, navigable_id, move(active_document_source_snapshot_params));
-}
-
-void WebContentPage::changing_navigable_history_job_ready(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition, bool update_only)
-{
-    traversable().did_receive_changing_navigable_history_job_ready(*this, operation_id, navigable_id, disposition, update_only);
-}
-
-void WebContentPage::descendant_unload_task_complete(Web::HTML::CrossProcessId unload_id, Web::HTML::CrossProcessId navigable_id)
-{
-    traversable().did_receive_descendant_unload_task_complete(*this, unload_id, navigable_id);
-}
-
 void WebContentPage::request_navigable_document_abort(Web::HTML::CrossProcessId navigable_id)
 {
     auto navigable = traversable().find(navigable_id);
@@ -3722,16 +3684,6 @@ void WebContentPage::request_child_navigable_unload(Web::HTML::CrossProcessId na
     if (auto navigable = traversable().find(navigable_id); navigable.has_value() && !holds_container_of(*navigable, "request_child_navigable_unload"sv))
         return;
     traversable().did_receive_child_navigable_unload_request(*this, navigable_id);
-}
-
-void WebContentPage::changing_navigable_continuation_applied(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state)
-{
-    traversable().did_receive_changing_navigable_continuation_applied(*this, operation_id, navigable_id, move(activated_navigable_state), move(previous_entry_persisted_state));
-}
-
-void WebContentPage::nonchanging_navigable_history_state_updated(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id)
-{
-    traversable().did_receive_nonchanging_navigable_history_state_updated(*this, operation_id, navigable_id);
 }
 
 void WebContentPage::did_request_close_of_traversable(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId source_navigable_id, Web::HTML::NavigationSourceSnapshot source_snapshot)
@@ -4978,7 +4930,7 @@ void WebContentPage::answer_before_unload_prompt_for_testing(String const& origi
 void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_id, String source, IPC::Reply<bool> reply)
 {
     // A close may already have moved on while this process was unresponsive.
-    if (!m_owed_replies.contains({ OwedReply::Kind::BeforeunloadCheck, check_id, {} })) {
+    if (!traversable().is_waiting_for_beforeunload(*this, check_id)) {
         reply(false);
         return;
     }

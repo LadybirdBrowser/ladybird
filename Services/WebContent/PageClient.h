@@ -208,7 +208,6 @@ private:
     virtual void request_sequential_focus_navigation_in_remote_parent(Web::HTML::LocalNavigable&, bool forward) override;
     virtual void request_window_focus_of_remote_navigable(Web::HTML::RemoteNavigable&) override;
     virtual void request_set_opener_of_remote_navigable(Web::HTML::RemoteNavigable&, Web::HTML::Navigable const& opener) override;
-    virtual void changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::NavigationSourceSnapshot>) override;
     virtual void navigation_population_failed(Web::HTML::CrossProcessId, Utf16String const&, Web::HTML::ResponseBodyAdopted) override;
     virtual void navigation_stopped(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id) override;
     virtual void page_did_change_hosted_navigable_state(Web::HTML::CrossProcessId navigable_id, Web::HTML::HostedNavigableState const&) override;

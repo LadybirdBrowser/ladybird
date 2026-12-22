@@ -411,11 +411,6 @@ void PageClient::report_navigation_response_violation(Web::HTML::CrossProcessId 
     Web::ContentSecurityPolicy::report_a_navigation_response_violation(navigable->active_window()->relevant_settings_object(), policy, directive, move(resource));
 }
 
-void PageClient::changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::NavigationSourceSnapshot> active_document_source_snapshot_params)
-{
-    client().async_changing_navigable_history_job_reached_population(m_id, operation_id, navigable_id, move(active_document_source_snapshot_params));
-}
-
 void PageClient::navigation_population_failed(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id, Web::HTML::ResponseBodyAdopted response_body_adopted)
 {
     client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id, response_body_adopted);

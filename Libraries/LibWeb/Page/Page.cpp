@@ -3246,11 +3246,6 @@ void PageClient::request_navigation_start(HTML::LocalNavigable&, URL::URL const&
     VERIFY_NOT_REACHED();
 }
 
-void PageClient::changing_navigable_history_job_reached_population(HTML::CrossProcessId, HTML::CrossProcessId, Optional<HTML::NavigationSourceSnapshot>)
-{
-    VERIFY_NOT_REACHED();
-}
-
 Audio::PlaybackGroupId PageClient::audio_context_playback_group()
 {
     VERIFY_NOT_REACHED();
