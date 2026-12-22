@@ -321,7 +321,7 @@ void TranslatorInUI::detect_language(Web::TranslationLanguageSample const& sampl
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     FFI::async_translator_detect_language(ui->service(), sample, [on_complete = move(on_complete)](IPC::ReplyOr<Optional<String>> reply) {
         on_complete(reply.is_error() ? Optional<String> {} : reply.release_value());
     });
@@ -331,7 +331,7 @@ void TranslatorInUI::target_languages(String const& source_language, Vector<Stri
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     FFI::async_translator_target_languages(ui->service(), source_language, candidates, [on_complete = move(on_complete)](IPC::ReplyOr<Vector<WebView::Translator::TargetLanguage>> reply) {
         on_complete(reply.is_error() ? Vector<WebView::Translator::TargetLanguage> {} : reply.release_value());
     });
@@ -363,7 +363,7 @@ void TranslatorInUI::translate(SessionId session_id, Web::TranslationUnit unit, 
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     auto session = m_sessions.get(session_id);
     if (!session.has_value())
         return;
@@ -399,7 +399,7 @@ void SpellCheckerInUI::check(DocumentTag tag, Utf16String const& text, Function<
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     FFI::async_spell_checker_check(ui->service(), tag, text, [on_complete = move(on_complete)](IPC::ReplyOr<Vector<Web::SpellingError>> reply) {
         on_complete(reply.is_error() ? Vector<Web::SpellingError> {} : reply.release_value());
     });
@@ -409,7 +409,7 @@ void SpellCheckerInUI::guesses(DocumentTag tag, Utf16String const& word, Functio
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     FFI::async_spell_checker_guesses(ui->service(), tag, word, [on_complete = move(on_complete)](IPC::ReplyOr<Vector<Utf16String>> reply) {
         on_complete(reply.is_error() ? Vector<Utf16String> {} : reply.release_value());
     });
@@ -431,7 +431,7 @@ void SpellCheckerInUI::suggest(DocumentTag tag, Utf16String const& text, u32 car
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     FFI::async_spell_checker_suggest(ui->service(), tag, text, caret_offset, [on_complete = move(on_complete)](IPC::ReplyOr<Optional<Web::WritingSuggestion>> reply) {
         on_complete(reply.is_error() ? Optional<Web::WritingSuggestion> {} : reply.release_value());
     });
@@ -441,7 +441,7 @@ void SpellCheckerInUI::find_text_replacement(DocumentTag tag, Utf16String const&
 {
     auto* ui = ConnectionFromUI::the();
     if (!ui)
-        return;
+        return on_complete({});
     FFI::async_spell_checker_find_text_replacement(ui->service(), tag, text, [on_complete = move(on_complete)](IPC::ReplyOr<Optional<Web::TextReplacement>> reply) {
         on_complete(reply.is_error() ? Optional<Web::TextReplacement> {} : reply.release_value());
     });
