@@ -20,7 +20,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/MediaCapture/BlackVideoSource.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
@@ -29,6 +28,7 @@
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWeb/WebRTC/FrameSourceLog.h>
 #include <LibWeb/WebRTC/OutgoingAudioSender.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
@@ -1932,7 +1932,7 @@ void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssr
         return;
     }
 
-    (*receiver)->received_frame(ssrc, rtp_timestamp, csrcs);
+    FrameSourceLog::of(**receiver).received_frame(ssrc, rtp_timestamp, csrcs);
     EncodedFrame frame {
         .payload = move(payload),
         .ssrc = ssrc,
@@ -2005,7 +2005,7 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
     RefPtr source = (*receiver)->encoded_video_source();
     if (!source)
         return;
-    (*receiver)->delivered_frame(frame.ssrc, frame.rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_settings_object()) + HighResolutionTime::current_high_resolution_time(relevant_settings_object()));
+    FrameSourceLog::of(**receiver).delivered_frame(frame.ssrc, frame.rtp_timestamp);
     source->deliver({
         .codec_id = video.codec,
         .is_key_frame = video.is_key_frame,
@@ -2020,7 +2020,7 @@ void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssr
     if (!receiver_iter.has_value())
         return;
     auto receiver = *receiver_iter;
-    receiver->received_frame(ssrc, rtp_timestamp, csrcs, audio_level, csrc_levels);
+    FrameSourceLog::of(*receiver).received_frame(ssrc, rtp_timestamp, csrcs, audio_level, csrc_levels);
 
     auto script_transform = receiver->script_transform();
     if (!script_transform) {
@@ -2089,7 +2089,7 @@ void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload
     m_decoded_audio_scratch.resize(block.sample_count());
     block.copy_to_interleaved(m_decoded_audio_scratch.span());
     dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: decoded audio receiver={} frames={} spec={}", receiver_id, block.frame_count(), block.sample_specification());
-    (*receiver)->delivered_frame(ssrc, rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_settings_object()) + HighResolutionTime::current_high_resolution_time(relevant_settings_object()));
+    FrameSourceLog::of(**receiver).delivered_frame(ssrc, rtp_timestamp);
     (*receiver)->track()->media().deliver_audio_frames(m_decoded_audio_scratch.data(), block.frame_count(), block.channel_count(), block.sample_specification().sample_rate(), captured_at);
 }
 

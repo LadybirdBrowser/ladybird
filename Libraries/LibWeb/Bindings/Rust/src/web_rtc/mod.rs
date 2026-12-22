@@ -7,6 +7,7 @@
 //! WebRTC, https://w3c.github.io/webrtc-pc/, and WebRTC Encoded Transform,
 //! https://w3c.github.io/webrtc-encoded-transform/
 
+mod frame_source_log;
 pub(crate) mod key_frame_request_event;
 pub(crate) mod rtc_certificate;
 pub(crate) mod rtc_data_channel;

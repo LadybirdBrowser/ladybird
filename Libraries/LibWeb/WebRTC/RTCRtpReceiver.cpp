@@ -18,8 +18,6 @@ extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_rtp_receiver.rs.
 RTCRtpReceiver* web_rust_rtc_rtp_receiver_create(Bindings::MediaStreamTrackKind);
 MediaCapture::MediaStreamTrack* web_rust_rtc_rtp_receiver_track(RTCRtpReceiver const*);
-void web_rust_rtc_rtp_receiver_received_frame(RTCRtpReceiver*, u32 ssrc, u32 rtp_timestamp, ReadonlySpan<u32> csrcs, i32 audio_level, ReadonlyBytes csrc_levels);
-void web_rust_rtc_rtp_receiver_delivered_frame(RTCRtpReceiver*, u32 ssrc, u32 rtp_timestamp, double timestamp);
 bool web_rust_rtc_rtp_receiver_has_transform(RTCRtpReceiver const*);
 RTCRtpScriptTransform* web_rust_rtc_rtp_receiver_script_transform(RTCRtpReceiver const*);
 void web_rust_rtc_rtp_receiver_for_each_associated_remote_stream(RTCRtpReceiver const*, void* context, void (*callback)(void*, MediaCapture::MediaStream*));
@@ -40,16 +38,6 @@ GC::Ref<RTCRtpReceiver> RTCRtpReceiver::create(Bindings::MediaStreamTrackKind ki
 GC::Ref<MediaCapture::MediaStreamTrack> RTCRtpReceiver::track() const
 {
     return *web_rust_rtc_rtp_receiver_track(this);
-}
-
-void RTCRtpReceiver::received_frame(u32 ssrc, u32 rtp_timestamp, ReadonlySpan<u32> csrcs, Optional<u8> audio_level, ReadonlyBytes csrc_levels)
-{
-    web_rust_rtc_rtp_receiver_received_frame(this, ssrc, rtp_timestamp, csrcs, audio_level.has_value() ? static_cast<i32>(*audio_level) : -1, csrc_levels);
-}
-
-void RTCRtpReceiver::delivered_frame(u32 ssrc, u32 rtp_timestamp, double timestamp)
-{
-    web_rust_rtc_rtp_receiver_delivered_frame(this, ssrc, rtp_timestamp, timestamp);
 }
 
 bool RTCRtpReceiver::has_transform() const
