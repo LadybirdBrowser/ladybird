@@ -259,6 +259,7 @@ void ConnectionFromClient::release_agent_state()
     m_pending_transform_inits.clear();
     // The callbacks can hold roots in the heap that goes away next.
     m_requests.cancel_all();
+    m_agent_requests.clear();
     m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
         m_compositor_connection->on_compositor_lost = nullptr;
@@ -396,12 +397,12 @@ void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type
     m_worker_host->run(page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself, move(active_service_worker));
 }
 
-void ConnectionFromClient::start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest request)
+void ConnectionFromClient::start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest request, IPC::Reply<Web::ServiceWorker::RunServiceWorkerResult, Vector<String>> reply)
 {
     if (!m_page_host)
         return;
 
-    m_service_worker_host = make_ref_counted<ServiceWorkerHost>(move(request));
+    m_service_worker_host = make_ref_counted<ServiceWorkerHost>(move(request), move(reply));
     m_service_worker_host->start(page());
 }
 
@@ -466,16 +467,10 @@ void ConnectionFromClient::service_worker_state_changed(Web::ServiceWorker::Serv
     Web::ServiceWorker::service_worker_state_changed(move(worker));
 }
 
-void ConnectionFromClient::dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms)
+void ConnectionFromClient::dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms, IPC::Reply<bool> reply)
 {
     if (m_service_worker_host)
-        m_service_worker_host->dispatch_lifecycle_event(event, AK::Duration::from_milliseconds(timeout_ms));
-}
-
-void ConnectionFromClient::service_worker_skip_waiting_finished(u64 request_id)
-{
-    if (m_service_worker_host)
-        m_service_worker_host->skip_waiting_finished(request_id);
+        m_service_worker_host->dispatch_lifecycle_event(event, AK::Duration::from_milliseconds(timeout_ms), move(reply));
 }
 
 void ConnectionFromClient::navigation_preload_settled(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState> state)
@@ -498,9 +493,9 @@ void ConnectionFromClient::service_worker_clients_matched(u64 request_id, Vector
     Web::ServiceWorker::service_worker_clients_matched(request_id, clients);
 }
 
-void ConnectionFromClient::service_worker_heartbeat(u64 heartbeat_id)
+void ConnectionFromClient::service_worker_heartbeat(IPC::Reply<> reply)
 {
-    async_did_respond_to_service_worker_heartbeat(heartbeat_id);
+    reply();
 }
 
 void ConnectionFromClient::dispatch_service_worker_message_event(Web::ServiceWorker::ServiceWorkerMessageSource source, URL::Origin origin, Web::HTML::SerializedTransferRecord message, u64 timeout_ms)

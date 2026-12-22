@@ -110,15 +110,12 @@ public:
     virtual void did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_change_service_worker_pending_events(bool has_pending_events) override;
-    virtual void did_respond_to_service_worker_heartbeat(u64 heartbeat_id) override;
     virtual void did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value) override;
     virtual void did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request) override;
     virtual void did_release_cache_objects(Web::HTML::EnvironmentId environment_id, Vector<u64> cache_ids) override;
     virtual void did_request_service_worker_clients(u64 request_id, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type) override;
     virtual void did_provide_service_worker_client_snapshots(u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots) override;
-    virtual void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle) override;
-    virtual void did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded) override;
-    virtual void did_call_service_worker_skip_waiting(u64 request_id) override;
+    virtual void did_call_service_worker_skip_waiting(IPC::Reply<> reply) override;
 
 private:
     virtual void did_misbehave(StringView message_name, StringView reason) override;

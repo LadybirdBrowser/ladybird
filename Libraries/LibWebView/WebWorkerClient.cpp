@@ -459,12 +459,6 @@ void WebWorkerClient::did_post_message_to_service_worker_client(String client_id
         registry->service_worker_did_post_message_to_client(m_agent_id, client_id, move(message));
 }
 
-void WebWorkerClient::did_respond_to_service_worker_heartbeat(u64 heartbeat_id)
-{
-    if (auto* registry = service_worker_registry_of_this_service_worker("did_respond_to_service_worker_heartbeat"sv))
-        registry->service_worker_did_respond_to_heartbeat(m_agent_id, heartbeat_id);
-}
-
 void WebWorkerClient::did_release_cache_objects(Web::HTML::EnvironmentId environment_id, Vector<u64> cache_ids)
 {
     auto session = m_session.strong_ref();
@@ -603,22 +597,10 @@ void WebWorkerClient::did_fetch_imported_service_worker_script_from_network()
         registry->service_worker_did_fetch_imported_script_from_network(m_agent_id);
 }
 
-void WebWorkerClient::did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle)
-{
-    if (auto* registry = service_worker_registry_of_this_service_worker("did_run_service_worker"sv))
-        registry->service_worker_did_run(m_agent_id, result, move(event_types_to_handle));
-}
-
-void WebWorkerClient::did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, bool succeeded)
-{
-    if (auto* registry = service_worker_registry_of_this_service_worker("did_finish_service_worker_lifecycle_event"sv))
-        registry->service_worker_did_finish_lifecycle_event(m_agent_id, event, succeeded);
-}
-
-void WebWorkerClient::did_call_service_worker_skip_waiting(u64 request_id)
+void WebWorkerClient::did_call_service_worker_skip_waiting(IPC::Reply<> reply)
 {
     if (auto* registry = service_worker_registry_of_this_service_worker("did_call_service_worker_skip_waiting"sv))
-        registry->service_worker_did_call_skip_waiting(m_agent_id, request_id);
+        registry->service_worker_did_call_skip_waiting(m_agent_id, move(reply));
 }
 
 void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)

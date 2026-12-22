@@ -35,7 +35,7 @@ class ServiceWorkerHost
 public:
     GC_HOLDS_NO_CELL_EDGES;
 
-    explicit ServiceWorkerHost(Web::ServiceWorker::ServiceWorkerStartRequest);
+    explicit ServiceWorkerHost(Web::ServiceWorker::ServiceWorkerStartRequest, IPC::Reply<Web::ServiceWorker::RunServiceWorkerResult, Vector<String>>);
     ~ServiceWorkerHost();
 
     void start(GC::Ref<Web::Page>);
@@ -46,9 +46,8 @@ public:
     void service_worker_state_changed(Web::ServiceWorker::ServiceWorkerDescriptor const&);
     void registration_state_changed(Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> const& source);
     void registration_update_via_cache_changed(Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerUpdateViaCache);
-    void dispatch_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, AK::Duration timeout);
+    void dispatch_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, AK::Duration timeout, IPC::Reply<bool>);
     void dispatch_message_event(Web::ServiceWorker::ServiceWorkerMessageSource, URL::Origin const&, Web::HTML::SerializedTransferRecord, AK::Duration timeout);
-    void skip_waiting_finished(Web::ServiceWorker::ServiceWorkerRequestId);
 
     void connect_fetch_channel(IPC::TransportHandle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client);
     void fetch_connection_closed(ServiceWorkerFetchConnection&);
@@ -61,16 +60,17 @@ public:
 
 private:
     void set_up_service_worker_global_scope(GC::Ref<Web::Page>);
-    void run_service_worker_from_its_script_resources(GC::Ref<Web::Page>);
+    void run_service_worker_from_its_script_resources();
     bool finish_setting_up_service_worker_global_scope(GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
-    void run_module_service_worker(GC::Ref<Web::Page>, GC::Ref<Web::Fetch::Infrastructure::ResponseView>, Core::ImmutableBytes);
-    void run_service_worker(GC::Ref<Web::Page>, GC::Ref<Web::HTML::Script>, GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
+    void run_module_service_worker(GC::Ref<Web::Fetch::Infrastructure::ResponseView>, Core::ImmutableBytes);
+    void run_service_worker(GC::Ref<Web::HTML::Script>, GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
     void lifecycle_event_finished(bool failed);
     void pending_events_changed(bool has_pending_events);
     void extended_event_did_end(u64 event_id);
     void report_pending_events();
 
     Web::ServiceWorker::ServiceWorkerStartRequest m_request;
+    IPC::Reply<Web::ServiceWorker::RunServiceWorkerResult, Vector<String>> m_start_reply;
 
     GC::Root<Web::Page> m_page;
     GC::Root<Web::ServiceWorker::ServiceWorkerGlobalScope> m_global_scope;
@@ -127,7 +127,7 @@ private:
     bool m_has_active_extended_events { false };
     bool m_reported_pending_events { false };
 
-    Optional<Web::ServiceWorker::ServiceWorkerLifecycleEvent> m_lifecycle_event_in_flight;
+    Optional<IPC::Reply<bool>> m_lifecycle_reply;
     RefPtr<Core::Timer> m_lifecycle_event_deadline_timer;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_extended_event_deadline_timers;
 };
