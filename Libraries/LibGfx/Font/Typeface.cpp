@@ -11,7 +11,6 @@
 #include <AK/Atomic.h>
 #include <AK/Diagnostics.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/ScopeGuard.h>
 #include <LibCore/File.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
@@ -46,22 +45,24 @@ Optional<String> Typeface::postscript_name() const
 
 Utf16FlyString const& Typeface::family() const
 {
-    return description().family();
+    // NB: The face lends the word of its family name, which it keeps for as long as it lives.
+    static_assert(sizeof(Utf16FlyString) == sizeof(FFI::FfiFaceFacts::family));
+    return reinterpret_cast<Utf16FlyString const&>(face_facts().family);
 }
 
 u16 Typeface::weight() const
 {
-    return fixed_style().value_or(description().style()).weight;
+    return style_for_variations({}).weight;
 }
 
 u16 Typeface::width() const
 {
-    return fixed_style().value_or(description().style()).width;
+    return style_for_variations({}).width;
 }
 
 u8 Typeface::slope() const
 {
-    return fixed_style().value_or(description().style()).slope;
+    return style_for_variations({}).slope;
 }
 
 ReadonlyBytes Typeface::FontDataBacking::bytes() const
@@ -71,54 +72,12 @@ ReadonlyBytes Typeface::FontDataBacking::bytes() const
         [](NonnullOwnPtr<Core::MappedFile> const& mapped_file) { return mapped_file->bytes(); });
 }
 
-// https://learn.microsoft.com/en-us/typography/opentype/spec/fvar#instancerecord
-// The number of named instances that the upper 16 bits of a face index can select. If no instance of a face has the
-// default coordinates, FreeType adds an instance with them after the others. It gives a face with only CFF outlines
-// no named instances.
-static u32 named_instance_count(hb_face_t* face)
-{
-    if (face_has_table(face, FourCC { "CFF " }) && !face_has_table(face, FourCC { "glyf" }) && !face_has_table(face, FourCC { "CFF2" }))
-        return 0;
-    auto axis_count = hb_ot_var_get_axis_count(face);
-    if (axis_count == 0)
-        return 0;
-
-    Vector<hb_ot_var_axis_info_t> axes;
-    axes.resize(axis_count);
-    hb_ot_var_get_axis_infos(face, 0, &axis_count, axes.data());
-
-    auto instance_count = hb_ot_var_get_named_instance_count(face);
-    Vector<float> coordinates;
-    coordinates.resize(axis_count);
-    for (unsigned instance = 0; instance < instance_count; ++instance) {
-        auto coordinate_count = axis_count;
-        hb_ot_var_named_instance_get_design_coords(face, instance, &coordinate_count, coordinates.data());
-        bool has_default_coordinates = coordinate_count == axis_count;
-        for (unsigned index = 0; has_default_coordinates && index < axis_count; ++index)
-            has_default_coordinates = coordinates[index] == axes[index].default_value;
-        if (has_default_coordinates)
-            return instance_count;
-    }
-    return instance_count + 1;
-}
-
-// Font data must have a face that FreeType loads as an SFNT font and that HarfBuzz reads. The Rust code checks the
-// rules by which FreeType loads the tables of a face, and HarfBuzz tells which faces and named instances it reads.
+// Font data must have a face that FreeType loads as an SFNT font and that HarfBuzz reads.
 static ErrorOr<void> validate_face(ReadonlyBytes bytes, u32 ttc_index)
 {
-    auto face_index = ttc_index & 0xFFFF;
     size_t error_length = 0;
-    if (auto const* error = FFI::sfnt_rust_validate_face(bytes.data(), bytes.size(), face_index, &error_length))
+    if (auto const* error = FFI::face_rust_validate(bytes.data(), bytes.size(), ttc_index, &error_length))
         return Error::from_string_view(StringView { error, error_length });
-
-    auto* blob = hb_blob_create(reinterpret_cast<char const*>(bytes.data()), bytes.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
-    ScopeGuard destroy_blob = [&] { hb_blob_destroy(blob); };
-    if (face_index >= hb_face_count(blob))
-        return Error::from_string_literal("Font data has no face that HarfBuzz can read");
-    auto* face = hb_face_create(blob, ttc_index);
-    ScopeGuard destroy_face = [&] { hb_face_destroy(face); };
-    if ((ttc_index >> 16) > named_instance_count(face))
-        return Error::from_string_literal("Font face has no such named instance");
     return {};
 }
 
@@ -171,10 +130,8 @@ Typeface::~Typeface()
 {
     if (auto observer = s_destruction_observer.load(AK::MemoryOrder::memory_order_acquire))
         observer(m_id);
-    if (m_harfbuzz_face)
-        hb_face_destroy(m_harfbuzz_face);
-    if (m_harfbuzz_blob)
-        hb_blob_destroy(m_harfbuzz_blob);
+    if (m_face)
+        FFI::face_rust_destroy(m_face);
 }
 
 namespace {
@@ -254,31 +211,43 @@ Optional<u16> Typeface::color_palette_usable_with(PaletteBackground background) 
     return {};
 }
 
+// NB: Recording asks for this while the document thread may ask the same typeface for it, so call_once publishes it.
+FFI::Face const& Typeface::face() const
+{
+    call_once(m_face_once, [&] {
+        m_face = FFI::face_rust_create(create_harfbuzz_face());
+    });
+    return *m_face;
+}
+
+FFI::FfiFaceFacts const& Typeface::face_facts() const
+{
+    return *FFI::face_rust_facts(&face());
+}
+
 hb_face_t* Typeface::harfbuzz_typeface() const
 {
-    call_once(m_harfbuzz_face_once, [&] {
-        m_harfbuzz_face = create_harfbuzz_face();
-        hb_face_make_immutable(m_harfbuzz_face);
-    });
-    return m_harfbuzz_face;
+    return static_cast<hb_face_t*>(face_facts().harfbuzz_face);
 }
 
 u32 Typeface::glyph_count() const
 {
-    return hb_face_get_glyph_count(harfbuzz_typeface());
+    return face_facts().glyph_count;
 }
 
 u16 Typeface::units_per_em() const
 {
-    return hb_face_get_upem(harfbuzz_typeface());
+    return face_facts().units_per_em;
 }
 
-FaceDescription const& Typeface::description() const
+bool Typeface::is_symbol_font() const
 {
-    call_once(m_description_once, [&] {
-        m_description = FaceDescription::read(harfbuzz_typeface());
-    });
-    return *m_description;
+    return face_facts().is_symbol_font;
+}
+
+bool Typeface::has_slope_axis() const
+{
+    return face_facts().has_slope_axis;
 }
 
 // NB: A slant of 90 degrees has an infinite skew, so a synthetic oblique stops just short of it.
@@ -291,56 +260,48 @@ FontSynthesis Typeface::synthesis_for(FontSynthesisRequest const& request, FontV
     synthesis.allows_small_caps = request.allows_small_caps;
     // A face that is lighter than bold is drawn bolder for a bold request. A variable face whose weight axis stops
     // short of the weight asked for is drawn at the end of its axis instead, as its designer made it.
-    if (request.allows_weight && request.weight >= 600 && style.weight < 600 && !description().has_axis(FourCC("wght").to_u32()))
+    if (request.allows_weight && request.weight >= 600 && style.weight < 600 && !face_facts().has_weight_axis)
         synthesis.bold = true;
     // An upright face is slanted for an italic or oblique request, unless its axes give it a slant of its own.
-    if (request.allows_style && request.slope != 0 && style.slope == 0
-        && !description().has_axis(FourCC("ital").to_u32()) && !description().has_axis(FourCC("slnt").to_u32()))
+    if (request.allows_style && request.slope != 0 && style.slope == 0 && !has_slope_axis())
         synthesis.oblique_angle = clamp(request.oblique_angle, -max_synthetic_oblique_angle, max_synthetic_oblique_angle);
     return synthesis;
+}
+
+// NB: Rust reads the axes of a variation as these.
+static_assert(sizeof(FFI::FfiVariationAxis) == sizeof(FontVariationAxis));
+static_assert(alignof(FFI::FfiVariationAxis) == alignof(FontVariationAxis));
+static_assert(offsetof(FFI::FfiVariationAxis, tag) == offsetof(FontVariationAxis, tag));
+static_assert(offsetof(FFI::FfiVariationAxis, value) == offsetof(FontVariationAxis, value));
+
+static FaceStyle face_style(FFI::FfiFaceStyle const& style)
+{
+    return { .weight = style.weight, .width = style.width, .slope = style.slope };
 }
 
 FaceStyle Typeface::style_for_variations(ReadonlySpan<FontVariationAxis> variations) const
 {
     if (auto style = fixed_style(); style.has_value())
         return *style;
-    return description().style_for_variations(variations);
+    if (variations.is_empty())
+        return face_style(face_facts().style);
+    FFI::FfiFaceStyle style {};
+    FFI::face_rust_style_for_variations(&face(), reinterpret_cast<FFI::FfiVariationAxis const*>(variations.data()), variations.size(), &style);
+    return face_style(style);
 }
 
-// Recording asks for this while the document thread may ask the same typeface for it, so the
-// read of a half-written memo has to be impossible. The same `call_once` the HarfBuzz face uses
-// above publishes it.
 Typeface::BoundingBoxInFontUnits Typeface::bounding_box_in_font_units() const
 {
-    call_once(m_bounding_box_once, [&] {
-        auto* face = harfbuzz_typeface();
-        auto* head_table = hb_face_reference_table(face, HB_TAG('h', 'e', 'a', 'd'));
-        unsigned head_table_length = 0;
-        auto const* head_table_data = reinterpret_cast<u8 const*>(hb_blob_get_data(head_table, &head_table_length));
-
-        // https://learn.microsoft.com/en-us/typography/opentype/spec/head
-        // xMin, yMin, xMax and yMax are big-endian int16 values at byte offsets 36, 38, 40 and 42 of a 54-byte table.
-        constexpr unsigned head_table_size = 54;
-        if (head_table_data && head_table_length >= head_table_size) {
-            auto read_i16 = [&](unsigned offset) {
-                return static_cast<i16>((head_table_data[offset] << 8) | head_table_data[offset + 1]);
-            };
-            m_bounding_box_in_font_units.x_min = read_i16(36);
-            m_bounding_box_in_font_units.y_min = read_i16(38);
-            m_bounding_box_in_font_units.x_max = read_i16(40);
-            m_bounding_box_in_font_units.y_max = read_i16(42);
-            m_bounding_box_in_font_units.units_per_em = hb_face_get_upem(face);
-        }
-        hb_blob_destroy(head_table);
-    });
-    return m_bounding_box_in_font_units;
+    auto const& box = face_facts().bounding_box;
+    return { .x_min = box.x_min, .y_min = box.y_min, .x_max = box.x_max, .y_max = box.y_max, .units_per_em = box.units_per_em };
 }
 
 hb_face_t* Typeface::create_harfbuzz_face() const
 {
-    if (!m_harfbuzz_blob)
-        m_harfbuzz_blob = hb_blob_create(reinterpret_cast<char const*>(font_data().data()), font_data().size(), HB_MEMORY_MODE_READONLY, nullptr, [](void*) { });
-    return hb_face_create(m_harfbuzz_blob, m_ttc_index);
+    auto* blob = hb_blob_create(reinterpret_cast<char const*>(font_data().data()), font_data().size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+    auto* face = hb_face_create(blob, m_ttc_index);
+    hb_blob_destroy(blob);
+    return face;
 }
 
 void Typeface::encode_font_data_for_ipc(IPC::Encoder& encoder) const

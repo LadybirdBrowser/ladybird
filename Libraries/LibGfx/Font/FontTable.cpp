@@ -5,13 +5,12 @@
  */
 
 #include <AK/Assertions.h>
-#include <AK/NumericLimits.h>
 #include <AK/Optional.h>
+#include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibGfx/Font/FontTable.h>
 #include <LibGfx/RustFFI.h>
 
-#include <harfbuzz/hb-ot.h>
 #include <harfbuzz/hb.h>
 
 namespace Gfx {
@@ -65,34 +64,10 @@ bool face_has_table(hb_face_t* face, FourCC tag)
 
 Optional<String> face_name(hb_face_t* face, u16 name_id)
 {
-    unsigned entry_count = 0;
-    auto const* entries = hb_ot_name_list_names(face, &entry_count);
-    hb_language_t language = HB_LANGUAGE_INVALID;
-    for (unsigned index = 0; index < entry_count; ++index) {
-        auto const& entry = entries[index];
-        if (entry.name_id != name_id)
-            continue;
-        if (language == HB_LANGUAGE_INVALID)
-            language = entry.language;
-        if (entry.language == hb_language_from_string("en", -1) || entry.language == hb_language_from_string("en-us", -1)) {
-            language = entry.language;
-            break;
-        }
-    }
-    if (language == HB_LANGUAGE_INVALID)
+    auto name = FFI::face_rust_name(face, name_id);
+    if (name == 0)
         return {};
-    auto length = hb_ot_name_get_utf8(face, name_id, language, nullptr, nullptr);
-    if (length == 0 || length == NumericLimits<unsigned>::max())
-        return {};
-    Vector<char> name;
-    if (name.try_resize(length + 1).is_error())
-        return {};
-    auto capacity = length + 1;
-    hb_ot_name_get_utf8(face, name_id, language, &capacity, name.data());
-    auto result = String::from_utf8({ name.data(), capacity });
-    if (result.is_error())
-        return {};
-    return result.release_value();
+    return Utf16String::adopt_raw(name).to_utf8();
 }
 
 FontTable::FontTable(hb_face_t* face, FourCC tag)

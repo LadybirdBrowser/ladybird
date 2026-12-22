@@ -10,7 +10,7 @@
 //! CMake found for LibGfx, so that there is one HarfBuzz in a process. LibGfx/TextLayout.cpp checks the layouts and
 //! values here against the HarfBuzz headers.
 
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, c_void};
 
 /// `hb_buffer_t`
 #[repr(C)]
@@ -27,6 +27,12 @@ pub struct HbFont {
 /// `hb_face_t`
 #[repr(C)]
 pub struct HbFace {
+    _private: [u8; 0],
+}
+
+/// `hb_blob_t`
+#[repr(C)]
+pub struct HbBlob {
     _private: [u8; 0],
 }
 
@@ -101,6 +107,30 @@ pub struct HbOtMathGlyphPart {
     pub end_connector_length: i32,
     pub full_advance: i32,
     pub flags: u32,
+}
+
+/// `hb_ot_name_entry_t`
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct HbOtNameEntry {
+    pub name_id: c_uint,
+    pub var: u32,
+    /// An `hb_language_t`.
+    pub language: *const c_void,
+}
+
+/// `hb_ot_var_axis_info_t`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HbOtVarAxisInfo {
+    pub axis_index: c_uint,
+    pub tag: u32,
+    pub name_id: c_uint,
+    pub flags: u32,
+    pub min_value: f32,
+    pub default_value: f32,
+    pub max_value: f32,
+    pub reserved: c_uint,
 }
 
 /// `hb_draw_state_t`
@@ -222,7 +252,34 @@ pub const OT_MATH_CONSTANT_RADICAL_DEGREE_BOTTOM_RAISE_PERCENT: u32 = 55;
 /// `HB_OT_MATH_GLYPH_PART_FLAG_EXTENDER` of `hb_ot_math_glyph_part_flags_t`
 pub const OT_MATH_GLYPH_PART_FLAG_EXTENDER: u32 = 0x1;
 
-/// `HB_OT_METRICS_TAG_UNDERLINE_SIZE` of `hb_ot_metrics_tag_t`, the tag `unds`
+/// `HB_MEMORY_MODE_READONLY` of `hb_memory_mode_t`
+pub const MEMORY_MODE_READONLY: u32 = 1;
+
+/// `HB_OT_NAME_ID_FONT_FAMILY` of `hb_ot_name_id_predefined_t`
+pub const OT_NAME_ID_FONT_FAMILY: u32 = 1;
+/// `HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY`
+pub const OT_NAME_ID_TYPOGRAPHIC_FAMILY: u32 = 16;
+/// `HB_OT_NAME_ID_WWS_FAMILY`
+pub const OT_NAME_ID_WWS_FAMILY: u32 = 21;
+
+/// `HB_OT_TAG_VAR_AXIS_ITALIC`, the tag `ital`
+pub const OT_TAG_VAR_AXIS_ITALIC: u32 = 0x6974616C;
+/// `HB_OT_TAG_VAR_AXIS_SLANT`, the tag `slnt`
+pub const OT_TAG_VAR_AXIS_SLANT: u32 = 0x736C6E74;
+/// `HB_OT_TAG_VAR_AXIS_WEIGHT`, the tag `wght`
+pub const OT_TAG_VAR_AXIS_WEIGHT: u32 = 0x77676874;
+/// `HB_OT_TAG_VAR_AXIS_WIDTH`, the tag `wdth`
+pub const OT_TAG_VAR_AXIS_WIDTH: u32 = 0x77647468;
+
+/// `HB_OT_METRICS_TAG_HORIZONTAL_ASCENDER` of `hb_ot_metrics_tag_t`, the tag `hasc`
+pub const OT_METRICS_TAG_HORIZONTAL_ASCENDER: u32 = 0x68617363;
+/// `HB_OT_METRICS_TAG_HORIZONTAL_DESCENDER`, the tag `hdsc`
+pub const OT_METRICS_TAG_HORIZONTAL_DESCENDER: u32 = 0x68647363;
+/// `HB_OT_METRICS_TAG_HORIZONTAL_LINE_GAP`, the tag `hlgp`
+pub const OT_METRICS_TAG_HORIZONTAL_LINE_GAP: u32 = 0x686C6770;
+/// `HB_OT_METRICS_TAG_X_HEIGHT`, the tag `xhgt`
+pub const OT_METRICS_TAG_X_HEIGHT: u32 = 0x78686774;
+/// `HB_OT_METRICS_TAG_UNDERLINE_SIZE`, the tag `unds`
 pub const OT_METRICS_TAG_UNDERLINE_SIZE: u32 = 0x756E6473;
 
 /// `HB_TAG()`: the four characters of a tag, the first in the highest byte.
@@ -314,6 +371,29 @@ mod ffi {
 
         pub fn hb_shape(font: *mut HbFont, buffer: *mut HbBuffer, features: *const HbFeature, num_features: c_uint);
 
+        pub fn hb_blob_create(
+            data: *const c_char,
+            length: c_uint,
+            mode: u32,
+            user_data: *mut c_void,
+            destroy: Option<HbDestroyFunc>,
+        ) -> *mut HbBlob;
+        pub fn hb_blob_destroy(blob: *mut HbBlob);
+        pub fn hb_blob_get_data(blob: *mut HbBlob, length: *mut c_uint) -> *const c_char;
+
+        pub fn hb_face_count(blob: *mut HbBlob) -> c_uint;
+        pub fn hb_face_create(blob: *mut HbBlob, index: c_uint) -> *mut HbFace;
+        pub fn hb_face_destroy(face: *mut HbFace);
+        pub fn hb_face_make_immutable(face: *mut HbFace);
+        pub fn hb_face_get_index(face: *const HbFace) -> c_uint;
+        pub fn hb_face_get_upem(face: *const HbFace) -> c_uint;
+        pub fn hb_face_get_glyph_count(face: *const HbFace) -> c_uint;
+        pub fn hb_face_reference_blob(face: *mut HbFace) -> *mut HbBlob;
+        pub fn hb_face_reference_table(face: *const HbFace, tag: u32) -> *mut HbBlob;
+
+        pub fn hb_font_create(face: *mut HbFace) -> *mut HbFont;
+        pub fn hb_font_destroy(font: *mut HbFont);
+        pub fn hb_font_set_var_coords_normalized(font: *mut HbFont, coords: *const c_int, coords_length: c_uint);
         pub fn hb_font_get_face(font: *mut HbFont) -> *mut HbFace;
         pub fn hb_font_get_scale(font: *mut HbFont, x_scale: *mut c_int, y_scale: *mut c_int);
         pub fn hb_font_get_nominal_glyph(font: *mut HbFont, code_point: u32, glyph: *mut u32) -> c_int;
@@ -375,6 +455,31 @@ mod ffi {
             italics_correction: *mut i32,
         ) -> c_uint;
         pub fn hb_ot_metrics_get_position(font: *mut HbFont, metrics_tag: u32, position: *mut i32) -> c_int;
+        pub fn hb_ot_metrics_get_position_with_fallback(font: *mut HbFont, metrics_tag: u32, position: *mut i32);
+
+        pub fn hb_ot_name_list_names(face: *mut HbFace, num_entries: *mut c_uint) -> *const HbOtNameEntry;
+        pub fn hb_ot_name_get_utf16(
+            face: *mut HbFace,
+            name_id: c_uint,
+            language: *const c_void,
+            text_size: *mut c_uint,
+            text: *mut u16,
+        ) -> c_uint;
+
+        pub fn hb_ot_var_get_axis_count(face: *mut HbFace) -> c_uint;
+        pub fn hb_ot_var_get_axis_infos(
+            face: *mut HbFace,
+            start_offset: c_uint,
+            axes_count: *mut c_uint,
+            axes_array: *mut HbOtVarAxisInfo,
+        ) -> c_uint;
+        pub fn hb_ot_var_get_named_instance_count(face: *mut HbFace) -> c_uint;
+        pub fn hb_ot_var_named_instance_get_design_coords(
+            face: *mut HbFace,
+            instance_index: c_uint,
+            coords_length: *mut c_uint,
+            coords: *mut f32,
+        ) -> c_uint;
 
         pub fn hb_unicode_funcs_get_default() -> *mut HbUnicodeFuncs;
         pub fn hb_unicode_script(unicode_funcs: *mut HbUnicodeFuncs, code_point: u32) -> u32;

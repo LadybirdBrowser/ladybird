@@ -138,7 +138,7 @@ ErrorOr<void> FontService::build_catalog()
                 .width = typeface->width(),
                 .slope = typeface->slope(),
                 .format = format,
-                .is_symbol_font = typeface->description().is_symbol_font(),
+                .is_symbol_font = typeface->is_symbol_font(),
             });
             FontSource source { .path = path, .ttc_index = ttc_index, .format = format };
             m_face_id_by_source.set(source, face_id);

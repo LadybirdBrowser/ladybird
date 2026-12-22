@@ -15,10 +15,10 @@
 #include <AK/QuickSort.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Variant.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/MappedFile.h>
-#include <LibGfx/Font/FaceDescription.h>
 #include <LibGfx/Font/FontPalette.h>
 #include <LibGfx/Font/FontVariationSettings.h>
 #include <LibGfx/Forward.h>
@@ -29,7 +29,6 @@
 #define POINTS_PER_INCH 72.0f
 #define DEFAULT_DPI 96
 
-struct hb_blob_t;
 struct hb_face_t;
 struct hb_font_t;
 
@@ -37,6 +36,22 @@ namespace Gfx {
 
 class Font;
 struct TypefaceRasterizerData;
+
+namespace FFI {
+
+struct Face;
+struct FfiFaceFacts;
+
+}
+
+// The weight and the width use the scales of the OS/2 table. The slope is 0 for upright, 1 for italic and 2 for oblique.
+struct FaceStyle {
+    u16 weight { 400 };
+    u16 width { 5 };
+    u8 slope { 0 };
+
+    bool operator==(FaceStyle const&) const = default;
+};
 
 struct SystemFontIdentifier {
     u64 generation { 0 };
@@ -216,7 +231,14 @@ public:
     void set_file_path(ByteString file_path) { m_file_path = move(file_path); }
 
     hb_face_t* harfbuzz_typeface() const;
-    FaceDescription const& description() const;
+    // What the tables of the face say about it.
+    FFI::FfiFaceFacts const& face_facts() const;
+
+    // Whether the face has a cmap subtable of the Windows symbol encoding, which marks a font of symbols rather than of
+    // text, even where its other subtables map letters (to ornaments, e.g.).
+    bool is_symbol_font() const;
+    // Whether the face has an axis that makes it italic or slanted.
+    bool has_slope_axis() const;
 
     // How a font of this typeface, with these variations, has to be synthesized to show the weight and the slope that
     // the request asks for.
@@ -271,6 +293,8 @@ private:
 
     friend class Font;
 
+    FFI::Face const& face() const;
+
     template<typename T>
     friend ErrorOr<void> IPC::encode(IPC::Encoder&, T const&);
 
@@ -292,13 +316,8 @@ private:
     mutable Mutex m_fonts_mutex;
     // The fonts that are alive. A font does not keep itself here, so it holds its typeface without a reference cycle.
     mutable HashMap<FontCacheKey, Font*> m_fonts;
-    mutable OnceFlag m_harfbuzz_face_once;
-    mutable hb_blob_t* m_harfbuzz_blob { nullptr };
-    mutable hb_face_t* m_harfbuzz_face { nullptr };
-    mutable OnceFlag m_description_once;
-    mutable Optional<FaceDescription> m_description;
-    mutable OnceFlag m_bounding_box_once;
-    mutable BoundingBoxInFontUnits m_bounding_box_in_font_units;
+    mutable OnceFlag m_face_once;
+    mutable FFI::Face* m_face { nullptr };
     RasterizerDataSlot<TypefaceRasterizerData> m_rasterizer_data;
 };
 
