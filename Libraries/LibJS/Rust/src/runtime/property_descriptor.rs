@@ -19,6 +19,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::Object;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::shape::Shape;
 use crate::utf16::Utf16Display;
 
 // 6.2.5.4 FromPropertyDescriptor ( Desc ), https://tc39.es/ecma262/#sec-frompropertydescriptor
@@ -31,35 +32,14 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
         .expect("there is a current realm to create the descriptor object in");
     let function_or_undefined =
         |function: Option<Gc<FunctionObject>>| function.map_or(Value::UNDEFINED, Value::from_object);
-
-    // OPTIMIZATION: A complete descriptor always defines the same four properties in the same order.
-    //               Use the shape of that object in the current realm and fill the four slots directly.
-    //               A partial descriptor, such as a proxy trap can receive, must omit absent fields.
-    let desc = property_descriptor;
-    if let (Some(enumerable), Some(configurable)) = (desc.enumerable, desc.configurable) {
-        let complete = match (desc.value, desc.writable, desc.get, desc.set) {
-            (Some(value), Some(writable), None, None) => Some((
-                realm.intrinsics().data_property_descriptor_shape(vm),
-                value,
-                Value::from_bool(writable),
-            )),
-            (None, None, Some(get), Some(set)) => Some((
-                realm.intrinsics().accessor_property_descriptor_shape(vm),
-                function_or_undefined(get),
-                function_or_undefined(set),
-            )),
-            _ => None,
-        };
-        if let Some((shape, first, second)) = complete {
-            let object = Object::create_with_premade_shape(vm, shape);
-            object.initialize_direct_values(&[
-                first,
-                second,
-                Value::from_bool(enumerable),
-                Value::from_bool(configurable),
-            ]);
-            return Value::from_object(object);
-        }
+    if let Some(object) = complete_descriptor_object(vm, property_descriptor, |is_accessor| {
+        let intrinsics = realm.intrinsics();
+        Some(match is_accessor {
+            false => intrinsics.data_property_descriptor_shape(vm),
+            true => intrinsics.accessor_property_descriptor_shape(vm),
+        })
+    }) {
+        return object;
     }
 
     let object = Object::create(vm, realm, Some(realm.object_prototype()));
@@ -92,6 +72,52 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
             .must();
     }
     Value::from_object(object)
+}
+
+/// FromPropertyDescriptor(Desc) where Desc is undefined or complete, and the current realm has made the shape of the
+/// descriptor object; None otherwise, having made nothing. This makes no shape, so JIT code calls it without a native
+/// frame.
+pub fn from_property_descriptor_with_premade_shape(
+    vm: &Vm,
+    property_descriptor: &Option<PropertyDescriptor>,
+) -> Option<Value> {
+    let Some(property_descriptor) = property_descriptor else {
+        return Some(Value::UNDEFINED);
+    };
+    let intrinsics = vm.current_realm()?.intrinsics();
+    complete_descriptor_object(vm, property_descriptor, |is_accessor| match is_accessor {
+        false => intrinsics.data_property_descriptor_shape_if_made(),
+        true => intrinsics.accessor_property_descriptor_shape_if_made(),
+    })
+}
+
+/// OPTIMIZATION: A complete descriptor always defines the same four properties in the same order. The object gets the
+///               shape of such objects that `shape` gives for a data (false) or accessor (true) descriptor, and its
+///               four slots are filled directly. A partial descriptor, such as a proxy trap can receive, must omit
+///               absent fields, so it gets None, as does a descriptor for which `shape` gives none.
+fn complete_descriptor_object(
+    vm: &Vm,
+    descriptor: &PropertyDescriptor,
+    shape: impl FnOnce(bool) -> Option<Gc<Shape>>,
+) -> Option<Value> {
+    let function_or_undefined =
+        |function: Option<Gc<FunctionObject>>| function.map_or(Value::UNDEFINED, Value::from_object);
+    let (Some(enumerable), Some(configurable)) = (descriptor.enumerable, descriptor.configurable) else {
+        return None;
+    };
+    let (shape, first, second) = match (descriptor.value, descriptor.writable, descriptor.get, descriptor.set) {
+        (Some(value), Some(writable), None, None) => (shape(false)?, value, Value::from_bool(writable)),
+        (None, None, Some(get), Some(set)) => (shape(true)?, function_or_undefined(get), function_or_undefined(set)),
+        _ => return None,
+    };
+    let object = Object::create_with_premade_shape(vm, shape);
+    object.initialize_direct_values(&[
+        first,
+        second,
+        Value::from_bool(enumerable),
+        Value::from_bool(configurable),
+    ]);
+    Some(Value::from_object(object))
 }
 
 // 6.2.5.5 ToPropertyDescriptor ( Obj ), https://tc39.es/ecma262/#sec-topropertydescriptor

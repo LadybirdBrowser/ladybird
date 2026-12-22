@@ -360,6 +360,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::ObjectGetOwnPropertyNames,
     ),
     (
+        &object_constructor::GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION,
+        Intrinsic::ObjectGetOwnPropertyDescriptor,
+    ),
+    (
         &crate::runtime::iterator_prototype::SYMBOL_ITERATOR_FUNCTION,
         Intrinsic::ReturnsThisValue,
     ),

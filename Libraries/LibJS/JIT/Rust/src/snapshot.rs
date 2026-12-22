@@ -1031,6 +1031,8 @@ pub enum Intrinsic {
     ObjectAssign,
     /// `Object.getOwnPropertyNames`.
     ObjectGetOwnPropertyNames,
+    /// `Object.getOwnPropertyDescriptor`.
+    ObjectGetOwnPropertyDescriptor,
     /// `Object.defineProperty`.
     ObjectDefineProperty,
     /// `Reflect.defineProperty`.
@@ -1594,6 +1596,17 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::SHAPES,
                 writes: Locations::SHAPES,
+            }),
+            // NB: The helper declines for an object key, where the object
+            //     lacks the ordinary internal methods, and where the realm
+            //     has not made the shape of the descriptor object yet. It reads a property and makes an
+            //     object, which changes nothing that compiled code caches.
+            Intrinsic::ObjectGetOwnPropertyDescriptor => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value; 2],
+                result: HelperResult::Value,
+                reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
             }),
             // NB: The helpers decline, before they define anything, where the
             //     fields of the attributes are not data properties of
