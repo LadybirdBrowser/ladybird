@@ -12,6 +12,7 @@
 #include <AK/StringView.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
+#include <LibIPC/Reply.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -27,9 +28,8 @@ struct ExtensionHistoryPage {
 };
 
 // What the Hub asks the UI to find in the history for history.search(): at most max_results pages whose URL or title
-// contain each word of the text, last visited in the range, both ends included, the most recently visited first. The UI answers with history_search_done().
+// contain each word of the text, last visited in the range, both ends included, the most recently visited first.
 struct ExtensionHistorySearch {
-    u64 id { 0 };
     String text;
     UnixDateTime visited_since;
     UnixDateTime visited_until;
@@ -47,26 +47,15 @@ namespace WebView::ExtensionPlaces {
 
 void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
 
-// Sends the searches of extensions to the UI, which connected, or with no function, disconnected, which rejects the
-// searches that it did not answer. With no UI, extensions find nothing, and their calls reject.
-WEBVIEW_API void set_ui_history_search_handler(Function<void(ExtensionHistorySearch const&)>);
-// The UI found the pages for the search with the ID.
-WEBVIEW_API void history_search_done(u64 search_id, Vector<ExtensionHistoryPage> const&);
+struct UI {
+    Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Vector<ExtensionHistoryPage>>)>)> search_history;
+    Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
+    Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
+    Function<void(Optional<u64> closed_tab_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_tab;
+};
 
-// Sends the requests of extensions for the bookmarks to the UI, as for set_ui_history_search_handler(). The UI answers
-// with bookmarks_read().
-WEBVIEW_API void set_ui_bookmarks_handler(Function<void(u64 request_id)>);
-// The UI gave its bookmarks for the request with the ID, as the JSON of its items, see Rust/src/web_extensions/bookmarks.rs.
-WEBVIEW_API void bookmarks_read(u64 request_id, String const& items_json);
+WEBVIEW_API void set_ui(UI);
 
-// Sends the calls of extensions of the sessions API to the UI, as for set_ui_history_search_handler(): to read the tabs
-// that were closed outside private windows, which the UI answers with closed_tabs_read(), or to reopen the one with the
-// ID, or else the most recently closed tab, which the UI answers with closed_tab_restored().
-WEBVIEW_API void set_ui_sessions_handler(Function<void(u64 request_id, bool restore, Optional<u64> closed_tab_id)>);
-// The most closed tabs that the UI tells of, most recently closed first, as a JSON array of {id, url, closedAt}.
-WEBVIEW_API void closed_tabs_read(u64 request_id, String const& closed_tabs_json);
-// The UI reopened the closed tab in the tab with the ID, or failed to.
-WEBVIEW_API void closed_tab_restored(u64 request_id, Optional<String> const& error, u64 tab_id);
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();
 

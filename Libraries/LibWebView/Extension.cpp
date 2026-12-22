@@ -825,7 +825,6 @@ ErrorOr<ExtensionHistorySearch, String> Extension::history_search(StringView arg
         m_extension, bytes_of(arguments_json), now, &context,
         [](void* context, FFI::FfiBytes text, i64 start_time, i64 end_time, u32 max_results) {
             static_cast<Context*>(context)->search = ExtensionHistorySearch {
-                .id = 0,
                 .text = string_of(text),
                 .visited_since = UnixDateTime::from_milliseconds_since_epoch(start_time),
                 .visited_until = UnixDateTime::from_milliseconds_since_epoch(end_time),

@@ -574,26 +574,11 @@ void close_tab(ViewImplementation& view)
         weak_view->on_close();
 }
 
-using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
+static NeverDestroyed<WindowRequestHandler> s_ui_window_request_handler;
 
-// A request to the UI that it did not answer yet, with the view of the page of the test that plays the part of the UI
-// for it, if one does.
-struct PendingWindowRequest {
-    Optional<u64> test_view_id;
-    WindowRequest request;
-    WindowRequestCallback on_done;
-};
-
-static HashMap<u64, PendingWindowRequest>& pending_window_requests()
+void set_ui_window_request_handler(WindowRequestHandler handler)
 {
-    static NeverDestroyed<HashMap<u64, PendingWindowRequest>> requests;
-    return *requests;
-}
-
-static Function<void(WindowRequest const&)>& ui_window_request_handler()
-{
-    static NeverDestroyed<Function<void(WindowRequest const&)>> handler;
-    return *handler;
+    *s_ui_window_request_handler = move(handler);
 }
 
 // The windows that the pages of tests reported, by their keys, with the views of those pages.
@@ -608,6 +593,11 @@ struct TestUi {
     HashTable<String> extension_uuids;
     Vector<String> requests;
     Function<void(String)> waiting;
+    struct Pending {
+        WindowRequest request;
+        WindowRequestCallback on_done;
+    };
+    HashMap<u64, Pending> pending;
     // NB: The tabs that the page opens wait for their place in a window until it releases them, as tabs wait for the UI.
     bool holds_tab_placement { false };
     Vector<WeakPtr<ViewImplementation>> held_tabs;
@@ -643,11 +633,11 @@ static Optional<u64> last_focused_window_for_testing(ViewImplementation const& v
     return {};
 }
 
-static String window_request_json(WindowRequest const& request)
+static String window_request_json(u64 id, WindowRequest const& request)
 {
     static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv };
     JsonObject object;
-    object.set("id"sv, request.id);
+    object.set("id"sv, id);
     object.set("kind"sv, kind_names[to_underlying(request.kind)]);
     JsonArray moves;
     for (auto const& tab_move : request.moves) {
@@ -702,58 +692,29 @@ static void send_to_test_ui(u64 test_view_id, String request_json)
 static void send_window_request(u64 window_key, WindowRequest request, WindowRequestCallback on_done)
 {
     auto test_view_id = test_window_owners().get(window_key);
-    if (!test_view_id.has_value() && !ui_window_request_handler()) {
-        on_done("The window cannot be changed"_string, {});
-        return;
-    }
-    static u64 s_next_request_id = 1;
-    request.id = s_next_request_id++;
-    if (test_view_id.has_value())
-        send_to_test_ui(*test_view_id, window_request_json(request));
-    else
-        ui_window_request_handler()(request);
-    pending_window_requests().set(request.id, { test_view_id, move(request), move(on_done) });
-}
+    if (!test_view_id.has_value() && !*s_ui_window_request_handler)
+        return on_done("The window cannot be changed"_string, {});
 
-static void finish_window_request(u64 request_id, Optional<u64> test_view_id, Optional<String> error, Optional<u64> window_key)
-{
-    auto pending = pending_window_requests().get(request_id);
-    if (!pending.has_value() || pending->test_view_id != test_view_id)
-        return;
-    auto finished = pending_window_requests().take(request_id).release_value();
-    Core::deferred_invoke([on_done = move(finished.on_done), error = move(error), window_key] {
-        on_done(error, window_key);
-    });
-}
+    auto finish = [on_done = move(on_done)](Optional<String> error, Optional<u64> window_key) mutable {
+        Core::deferred_invoke([on_done = move(on_done), error = move(error), window_key] {
+            on_done(error, window_key);
+        });
+    };
+    if (!test_view_id.has_value())
+        return (*s_ui_window_request_handler)(request, move(finish));
 
-// Fails the requests that the page of the test, or else the UI, did not answer, as it is gone.
-static void fail_unanswered_window_requests(Optional<u64> test_view_id)
-{
-    Vector<u64> unanswered;
-    for (auto const& [id, pending] : pending_window_requests()) {
-        if (pending.test_view_id == test_view_id)
-            unanswered.append(id);
-    }
-    for (auto id : unanswered)
-        finish_window_request(id, test_view_id, "The browser window is gone"_string, {});
-}
-
-void set_ui_window_request_handler(Function<void(WindowRequest const&)> handler)
-{
-    ui_window_request_handler() = move(handler);
-    if (!ui_window_request_handler())
-        fail_unanswered_window_requests({});
-}
-
-void window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key)
-{
-    finish_window_request(request_id, {}, move(error), window_key);
+    static u64 s_next_test_request_id = 1;
+    auto id = s_next_test_request_id++;
+    auto json = window_request_json(id, request);
+    test_uis().ensure(*test_view_id).pending.set(id, { move(request), move(finish) });
+    send_to_test_ui(*test_view_id, move(json));
 }
 
 // The page of a test that played the UI is gone, and with it its windows and the answers to its requests.
 static void test_ui_did_close(u64 test_view_id)
 {
-    if (auto ui = test_uis().take(test_view_id); ui.has_value() && !ui->held_tabs.is_empty()) {
+    auto ui = test_uis().take(test_view_id);
+    if (ui.has_value() && !ui->held_tabs.is_empty()) {
         // NB: The view of the page may be on its way out, so the tabs are placed once the event loop runs.
         Core::deferred_invoke([held_tabs = move(ui->held_tabs)] {
             for (auto const& tab : held_tabs)
@@ -771,7 +732,10 @@ static void test_ui_did_close(u64 test_view_id)
         FFI::web_extensions_window_model_forget_window(&window_model(), key, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
     }
     placement_did_change(move(events), DeliverEvents::Later);
-    fail_unanswered_window_requests(test_view_id);
+    if (ui.has_value()) {
+        for (auto& pending : ui->pending)
+            pending.value.on_done("The browser window is gone"_string, {});
+    }
 }
 
 // The page of a test owns a window from the first report of it that the browser takes. A report holds the window for its
@@ -949,8 +913,8 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
     }
     auto const& object = parsed.value().as_object();
     auto request_id = object.get_u64("id"sv).value_or(0);
-    auto pending = pending_window_requests().get(request_id);
-    if (!pending.has_value() || pending->test_view_id != view.view_id()) {
+    auto pending = test_uis().ensure(view.view_id()).pending.take(request_id);
+    if (!pending.has_value()) {
         answer("There is no such request"_string);
         return;
     }
@@ -962,7 +926,7 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
         if (auto tab = ViewImplementation::find_view_by_id(*request.view_id); tab.has_value())
             tab->set_pinned(request.pinned);
     }
-    finish_window_request(request_id, view.view_id(), move(error), object.get_u64("window"sv));
+    pending->on_done(move(error), object.get_u64("window"sv));
     answer({});
 }
 

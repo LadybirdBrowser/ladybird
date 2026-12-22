@@ -57,8 +57,7 @@ struct TabMove {
 };
 
 // What the Hub asks the UI to do with its tabs and windows for extensions. The UI does it, reports each window that
-// changed, and then answers once with window_request_done(), with an error if it could not, and with the key of the new
-// window for OpenWindow.
+// changed, then answers with an error if it could not, or with the key of the new window for OpenWindow.
 struct WindowRequest {
     enum class Kind : u8 {
         MoveTabs,
@@ -71,7 +70,6 @@ struct WindowRequest {
         RemoveWindow,
     };
     Kind kind { Kind::MoveTabs };
-    u64 id { 0 };
     Vector<TabMove> moves;
     // The tab that ActivateTab shows, that SetTabPinned pins, and that OpenWindow moves.
     Optional<u64> view_id;
@@ -129,11 +127,9 @@ Optional<u64> focused_window();
 // The UI reported one of its windows. Returns whether the Hub took the report.
 WEBVIEW_API bool window_did_report(WindowReport const&);
 
-// Sends the requests of extensions to the UI, which connected, or with no function, disconnected, which rejects the
-// requests that it did not answer.
-WEBVIEW_API void set_ui_window_request_handler(Function<void(WindowRequest const&)>);
-// The UI did the request with the ID, or failed to with the error.
-WEBVIEW_API void window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key);
+using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
+using WindowRequestHandler = Function<void(WindowRequest const&, WindowRequestCallback)>;
+WEBVIEW_API void set_ui_window_request_handler(WindowRequestHandler);
 
 // Plays the part of the UI for the tests of the page in the view, which does the requests for the windows that it
 // reported. With "window-report", it reports a window as the UI would, from the JSON of

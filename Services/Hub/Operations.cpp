@@ -693,12 +693,6 @@ void hub_window_did_report(Arguments::WindowDidReport& arguments)
     (void)WebView::ExtensionTabs::window_did_report(report);
 }
 
-void hub_window_request_done(u64 request_id, Arguments::WindowRequestDone& arguments)
-{
-    auto& [error, window_key] = arguments;
-    WebView::ExtensionTabs::window_request_done(request_id, move(error), window_key);
-}
-
 void hub_update_settings(u64 change_id, Arguments::UpdateSettings& arguments)
 {
     auto& changes_json = arguments.changes_json;

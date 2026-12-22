@@ -115,12 +115,8 @@ DOWNLOAD_METHODS = {
 }
 
 EXTENSION_PLACES_METHODS = {
-    "extension_history_search_done",
     "history_page_visited",
     "history_pages_removed",
-    "extension_bookmarks_read",
-    "extension_closed_tabs_read",
-    "extension_closed_tab_restored",
     "closed_tabs_changed",
 }
 
