@@ -131,65 +131,6 @@ static JsonObject parse_json(StringView json, StringView name)
     return move(parsed_tree.release_value().as_object());
 }
 
-static JsonArray parse_json_array(StringView json, StringView name)
-{
-    auto parsed_tree = JsonValue::from_string(json);
-    if (parsed_tree.is_error()) {
-        dbgln("Unable to parse {}: {}", name, parsed_tree.error());
-        return {};
-    }
-
-    if (!parsed_tree.value().is_array()) {
-        dbgln("Expected {} to be an array: {}", name, parsed_tree.value());
-        return {};
-    }
-
-    return move(parsed_tree.release_value().as_array());
-}
-
-static Optional<JsonObject> parse_optional_json_object(StringView json, StringView name)
-{
-    auto parsed_tree = JsonValue::from_string(json);
-    if (parsed_tree.is_error()) {
-        dbgln("Unable to parse {}: {}", name, parsed_tree.error());
-        return {};
-    }
-
-    if (parsed_tree.value().is_null())
-        return {};
-
-    if (!parsed_tree.value().is_object()) {
-        dbgln("Expected {} to be an object or null: {}", name, parsed_tree.value());
-        return {};
-    }
-
-    return move(parsed_tree.release_value().as_object());
-}
-
-static ErrorOr<Vector<DevTools::DevToolsDelegate::StorageItem>> parse_storage_items(String const& storage_items)
-{
-    auto parsed_items = JsonValue::from_string(storage_items);
-    if (parsed_items.is_error())
-        return Error::from_string_literal("Unable to parse storage items");
-
-    if (!parsed_items.value().is_array())
-        return Error::from_string_literal("Expected storage items to be an array");
-
-    Vector<DevTools::DevToolsDelegate::StorageItem> items;
-    parsed_items.value().as_array().for_each([&](auto const& item) {
-        if (!item.is_object())
-            return;
-
-        auto name = item.as_object().get_string("name"sv);
-        auto value = item.as_object().get_string("value"sv);
-        if (!name.has_value() || !value.has_value())
-            return;
-
-        items.append({ name.release_value(), value.release_value() });
-    });
-    return items;
-}
-
 static Optional<LexicalPath> choose_download_destination_or_report_error(URL::URL const& url, ByteString const& suggested_filename)
 {
     auto destination = Application::the().default_path_for_downloaded_file(suggested_filename);
@@ -1307,53 +1248,6 @@ void WebContentPage::handle_external_url_from_navigation(URL::URL const& url, UR
         view->handle_external_url({}, url, initiator_origin, has_transient_activation);
 }
 
-void WebContentPage::did_inspect_storage(u64 request_id, String storage_items)
-{
-    if (displays_tab()) {
-        auto handler = view().on_received_storage_items.take(request_id);
-        if (handler.has_value())
-            (*handler)(parse_storage_items(storage_items));
-    }
-}
-
-void WebContentPage::did_inspect_grid_layouts(String grid_layouts)
-{
-    if (displays_tab()) {
-        if (view().on_received_grid_layouts)
-            view().on_received_grid_layouts(parse_json_array(grid_layouts, "grid layouts"sv));
-    }
-}
-
-void WebContentPage::did_inspect_current_grid(String grid_layout)
-{
-    if (displays_tab()) {
-        if (view().on_received_current_grid)
-            view().on_received_current_grid(parse_optional_json_object(grid_layout, "current grid"sv));
-    }
-}
-
-void WebContentPage::did_inspect_current_flexbox(String flexbox_layout)
-{
-    if (displays_tab()) {
-        if (view().on_received_current_flexbox)
-            view().on_received_current_flexbox(parse_optional_json_object(flexbox_layout, "current flexbox"sv));
-    }
-}
-
-void WebContentPage::did_inspect_indexed_database(u64 request_id, String result)
-{
-    if (displays_tab())
-        view().did_receive_indexed_database_inspection(request_id, parse_json(result, "IndexedDB inspection result"sv));
-}
-
-void WebContentPage::did_inspect_accessibility_tree(String accessibility_tree)
-{
-    if (displays_tab()) {
-        if (view().on_received_accessibility_tree)
-            view().on_received_accessibility_tree(parse_json(accessibility_tree, "accessibility tree"sv));
-    }
-}
-
 void WebContentPage::did_get_accessibility_tree(u64 sequence, EncodedAccessibilityTree tree)
 {
     if (displays_tab()) {
@@ -1378,47 +1272,6 @@ void WebContentPage::did_accessibility_focus_change(i64 focused_node_id)
     }
 }
 
-void WebContentPage::did_get_node_id_at_position(u64 request_id, Web::UniqueNodeID node_id)
-{
-    if (displays_tab()) {
-        view().did_receive_node_hit_test(request_id, node_id);
-    }
-}
-
-void WebContentPage::did_list_style_sheets(Vector<Web::CSS::StyleSheetIdentifier> stylesheets)
-{
-    if (displays_tab()) {
-        if (view().on_received_style_sheet_list)
-            view().on_received_style_sheet_list(stylesheets);
-    }
-}
-
-void WebContentPage::did_get_style_sheet_source(Web::CSS::StyleSheetIdentifier identifier, URL::URL base_url, Utf16String source)
-{
-    if (displays_tab()) {
-        if (view().on_received_style_sheet_source)
-            view().on_received_style_sheet_source(identifier, base_url, source);
-    }
-}
-
-void WebContentPage::did_list_devtools_sources(u64 request_id, Vector<Web::HTML::ScriptRegistryDescription> sources)
-{
-    if (displays_tab()) {
-        auto handler = view().on_received_devtools_sources.take(request_id);
-        if (handler.has_value())
-            (*handler)(move(sources));
-    }
-}
-
-void WebContentPage::did_get_devtools_source(Web::HTML::ScriptRegistryIdentifier source_id, Optional<Web::HTML::ScriptRegistryContent> source)
-{
-    if (displays_tab()) {
-        auto handler = view().on_received_devtools_source.take(source_id);
-        if (handler.has_value())
-            (*handler)(move(source));
-    }
-}
-
 void WebContentPage::did_add_devtools_source(Web::HTML::ScriptRegistryDescription source)
 {
     if (displays_tab()) {
@@ -1440,12 +1293,6 @@ void WebContentPage::did_resume_debugger()
 {
     if (displays_tab())
         view().did_resume_debugger({});
-}
-
-void WebContentPage::did_complete_debugger_breakpoint_operation(u64 request_id, Optional<String> error)
-{
-    if (displays_tab())
-        view().did_complete_debugger_breakpoint_operation(request_id, move(error));
 }
 
 void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
@@ -1476,14 +1323,6 @@ void WebContentPage::did_get_dictionary_lookup(u64 request_id, Optional<Dictiona
     if (lookup.has_value() && lookup->baseline_origin.has_value())
         lookup->baseline_origin->translate_by(view().traversable().focused_navigable_host_offset().to_type<int>());
     view().did_receive_dictionary_lookup({}, *this, request_id, move(lookup));
-}
-
-void WebContentPage::did_execute_js_console_input(DebuggerValue result)
-{
-    if (displays_tab()) {
-        if (view().on_received_js_console_result)
-            view().on_received_js_console_result(move(result));
-    }
 }
 
 void WebContentPage::did_output_js_console_message(ConsoleOutput console_output)
@@ -4026,61 +3865,11 @@ void WebContentPage::did_request_close_of_traversable(Web::HTML::CrossProcessId 
     endpoint->async_close_traversable_from_script(navigable_id);
 }
 
-void WebContentPage::did_inspect_dom_tree(String dom_tree)
-{
-    if (displays_tab()) {
-        if (view().on_received_dom_tree)
-            view().on_received_dom_tree(parse_json(dom_tree, "DOM tree"sv));
-    }
-}
-
-void WebContentPage::did_inspect_dom_node(DOMNodeProperties properties)
-{
-    if (displays_tab()) {
-        if (view().on_received_dom_node_properties)
-            view().on_received_dom_node_properties(move(properties));
-    }
-}
-
-void WebContentPage::did_finish_editing_dom_node(Optional<Web::UniqueNodeID> node_id)
-{
-    if (displays_tab()) {
-        if (view().on_finished_editing_dom_node)
-            view().on_finished_editing_dom_node(node_id);
-    }
-}
-
 void WebContentPage::did_mutate_dom(Mutation mutation)
 {
     if (displays_tab()) {
         if (view().on_dom_mutation_received)
             view().on_dom_mutation_received(move(mutation));
-    }
-}
-
-void WebContentPage::did_get_dom_node_html(String html)
-{
-    if (displays_tab()) {
-        if (view().on_received_dom_node_html)
-            view().on_received_dom_node_html(move(html));
-    }
-}
-
-void WebContentPage::did_resolve_dom_node_url(u64 request_id, String resolved_url)
-{
-    if (displays_tab()) {
-        auto handler = view().on_resolved_dom_node_url.take(request_id);
-        if (handler.has_value())
-            (*handler)(move(resolved_url));
-    }
-}
-
-void WebContentPage::did_complete_js_console_input(u64 request_id, Optional<Vector<String>> matches, String match_prop)
-{
-    if (displays_tab()) {
-        auto handler = view().on_completed_js_console_input.take(request_id);
-        if (handler.has_value())
-            (*handler)(DevTools::DevToolsDelegate::ConsoleInputCompletion { move(matches), move(match_prop) });
     }
 }
 
@@ -5241,71 +5030,6 @@ void WebContentPage::did_get_highlighted_source(String html)
     if (auto new_tab = Application::the().open_blank_new_tab(Web::HTML::ActivateTab::Yes, related_view); new_tab.has_value()) {
         new_tab->did_start_showing_page_source();
         new_tab->load_html(html);
-    }
-}
-
-void WebContentPage::did_get_debugger_environments(u64 request_id, Optional<String> error, Vector<DebuggerEnvironment> environments)
-{
-    if (displays_tab()) {
-        auto callback = view().m_pending_debugger_environments_requests.take(request_id);
-        if (!callback.has_value()) {
-            if (view().m_cancelled_debugger_environments_requests.remove(request_id))
-                return;
-            client().did_misbehave("did_get_debugger_environments"sv, "unexpected request ID"sv);
-            return;
-        }
-        if (error.has_value())
-            (*callback)(Error::from_string_view(error->bytes_as_string_view()));
-        else
-            (*callback)(move(environments));
-    }
-}
-
-void WebContentPage::did_evaluate_javascript_in_debugger_frame(u64 request_id, Optional<String> error, DebuggerEvaluationResult result)
-{
-    if (displays_tab()) {
-        auto callback = view().m_pending_debugger_evaluation_requests.take(request_id);
-        if (!callback.has_value()) {
-            if (view().m_cancelled_debugger_evaluation_requests.remove(request_id))
-                return;
-            client().did_misbehave("did_evaluate_javascript_in_debugger_frame"sv, "unexpected request ID"sv);
-            return;
-        }
-        if (error.has_value())
-            (*callback)(error.release_value());
-        else
-            (*callback)(move(result));
-    }
-}
-
-void WebContentPage::did_get_debugger_object_properties(u64 request_id, Optional<String> error, DebuggerObjectProperties properties)
-{
-    if (displays_tab()) {
-        auto callback = view().m_pending_debugger_object_properties_requests.take(request_id);
-        if (!callback.has_value()) {
-            if (view().m_cancelled_debugger_object_properties_requests.remove(request_id))
-                return;
-            client().did_misbehave("did_get_debugger_object_properties"sv, "unexpected request ID"sv);
-            return;
-        }
-        if (error.has_value())
-            (*callback)(error.release_value());
-        else
-            (*callback)(move(properties));
-    }
-}
-
-void WebContentPage::did_get_debugger_source_positions(u64 request_id, Vector<DebuggerSourcePosition> positions)
-{
-    if (displays_tab()) {
-        auto callback = view().m_pending_debugger_source_positions_requests.take(request_id);
-        if (!callback.has_value()) {
-            if (view().m_cancelled_debugger_source_positions_requests.remove(request_id))
-                return;
-            client().did_misbehave("did_get_debugger_source_positions"sv, "unexpected request ID"sv);
-            return;
-        }
-        (*callback)(move(positions));
     }
 }
 

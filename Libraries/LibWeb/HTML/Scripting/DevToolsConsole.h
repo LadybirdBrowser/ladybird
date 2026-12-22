@@ -25,8 +25,8 @@ namespace Web::HTML {
 //     Returns whether the document has a DevTools console.
 WEB_API bool attach_devtools_console(DOM::Document&);
 
-// NB: Runs the console input as a classic script of the document, and hands its result to the client of the page.
-WEB_API void run_devtools_console_input(DOM::Document&, StringView source);
+// NB: Runs the console input as a classic script of the document.
+WEB_API Optional<WebView::DebuggerValue> run_devtools_console_input(DOM::Document&, StringView source);
 WEB_API void log_console_warning(DOM::Document&, String message);
 
 WEB_API bool devtools_console_has_object(DOM::Document&, u64 object_id);

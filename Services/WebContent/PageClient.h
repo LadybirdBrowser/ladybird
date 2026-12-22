@@ -130,9 +130,8 @@ public:
     virtual bool devtools_takes_console_errors() const override { return m_devtools_takes_console_errors; }
 
     void for_each_document_with_devtools_console(Function<void(Web::DOM::Document&)> const&);
-    void js_console_input(StringView js_source);
+    Optional<WebView::DebuggerValue> js_console_input(StringView js_source);
     Optional<Web::HTML::ConsoleInputCompletion> complete_js_console_input(StringView input);
-    virtual void did_execute_js_console_input(WebView::DebuggerValue const&) override;
     ErrorOr<WebView::DebuggerObjectProperties> console_object_properties(u64 object_id);
     void run_javascript(StringView js_source);
     virtual void did_output_js_console_message(WebView::ConsoleOutput const&) override;

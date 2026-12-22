@@ -68,11 +68,11 @@ bool attach_devtools_console(DOM::Document& document)
     return true;
 }
 
-void run_devtools_console_input(DOM::Document& document, StringView source)
+Optional<WebView::DebuggerValue> run_devtools_console_input(DOM::Document& document, StringView source)
 {
     auto console = document.devtools_console();
     if (!console)
-        return;
+        return {};
 
     auto& settings = document.relevant_settings_object();
     auto script = ClassicScript::create("(console)", Utf16String::from_utf8(source), settings, settings.api_base_url());
@@ -80,7 +80,8 @@ void run_devtools_console_input(DOM::Document& document, StringView source)
     // FIXME: Add parse error printouts back once ClassicScript can report parse errors.
     WebView::DebuggerValue result;
     if (web_html_devtools_console_run_input(*console, script, result))
-        document.page().client().did_execute_js_console_input(result);
+        return result;
+    return {};
 }
 
 bool devtools_console_has_object(DOM::Document& document, u64 object_id)

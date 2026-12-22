@@ -899,25 +899,14 @@ public:
         callback(make_accessibility_tree());
     }
 
-    virtual void listen_for_dom_properties(DevTools::TabDescription const&, OnDOMNodePropertiesReceived callback) const override
-    {
-        ++listen_for_dom_properties_call_count;
-        on_dom_node_properties = move(callback);
-    }
-
-    virtual void stop_listening_for_dom_properties(DevTools::TabDescription const&) const override
-    {
-        ++stop_listening_for_dom_properties_call_count;
-    }
-
-    virtual void inspect_dom_node(DevTools::TabDescription const&, WebView::DOMNodeProperties::Type type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonObject options = {}) const override
+    virtual void inspect_dom_node(DevTools::TabDescription const&, WebView::DOMNodeProperties::Type type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonObject options, OnDOMNodePropertiesReceived on_dom_node_properties) const override
     {
         ++inspect_dom_node_call_count;
         last_inspected_dom_node = node_id;
         last_inspected_pseudo_element = pseudo_element;
         last_inspected_dom_node_options = move(options);
 
-        Core::deferred_invoke([this, type] {
+        Core::deferred_invoke([on_dom_node_properties = move(on_dom_node_properties), type] {
             VERIFY(on_dom_node_properties);
             if (type == WebView::DOMNodeProperties::Type::AppliedStyleRules)
                 on_dom_node_properties(make_applied_style_rules());
@@ -1120,22 +1109,14 @@ public:
         callback(move(style_sheets));
     }
 
-    virtual void retrieve_style_sheet_source(DevTools::TabDescription const&, Web::CSS::StyleSheetIdentifier const&) const override
+    virtual void retrieve_style_sheet_source(DevTools::TabDescription const&, Web::CSS::StyleSheetIdentifier const&, OnStyleSheetSourceReceived on_style_sheet_source) const override
     {
         ++retrieve_style_sheet_source_call_count;
-        Core::deferred_invoke([this] {
+        Core::deferred_invoke([on_style_sheet_source = move(on_style_sheet_source)] {
             VERIFY(on_style_sheet_source);
-            on_style_sheet_source(fixture_style_sheet(), "body { color: red; }"_utf16);
+            on_style_sheet_source("body { color: red; }"_utf16);
         });
     }
-
-    virtual void listen_for_style_sheet_sources(DevTools::TabDescription const&, OnStyleSheetSourceReceived callback) const override
-    {
-        ++listen_for_style_sheet_sources_call_count;
-        on_style_sheet_source = move(callback);
-    }
-
-    virtual void stop_listening_for_style_sheet_sources(DevTools::TabDescription const&) const override { ++stop_listening_for_style_sheet_sources_call_count; }
 
     virtual void retrieve_sources(DevTools::TabDescription const&, OnSourcesReceived callback) const override
     {
@@ -1592,9 +1573,7 @@ public:
             listener.value(update);
     }
 
-    mutable Function<void(WebView::DOMNodeProperties)> on_dom_node_properties;
     mutable Function<void(WebView::Mutation)> on_dom_mutation;
-    mutable Function<void(Web::CSS::StyleSheetIdentifier const&, Utf16String)> on_style_sheet_source;
     mutable Function<void(WebView::ConsoleOutput)> on_console_message;
     mutable Function<void(DevToolsDelegate::NetworkRequestData)> on_network_request_started;
     mutable Function<void(DevToolsDelegate::NetworkResponseData)> on_network_response_headers_received;
@@ -1670,8 +1649,6 @@ public:
     mutable bool fail_clear_indexed_database_object_store { false };
     mutable bool fail_delete_indexed_database_record { false };
     mutable size_t inspect_accessibility_tree_call_count { 0 };
-    mutable size_t listen_for_dom_properties_call_count { 0 };
-    mutable size_t stop_listening_for_dom_properties_call_count { 0 };
     mutable size_t inspect_dom_node_call_count { 0 };
     mutable size_t clear_inspected_dom_node_call_count { 0 };
     mutable size_t start_node_picker_call_count { 0 };
@@ -1701,8 +1678,6 @@ public:
     mutable size_t remove_dom_node_call_count { 0 };
     mutable size_t retrieve_style_sheets_call_count { 0 };
     mutable size_t retrieve_style_sheet_source_call_count { 0 };
-    mutable size_t listen_for_style_sheet_sources_call_count { 0 };
-    mutable size_t stop_listening_for_style_sheet_sources_call_count { 0 };
     mutable size_t retrieve_sources_call_count { 0 };
     mutable size_t retrieve_source_call_count { 0 };
     mutable size_t listen_for_sources_call_count { 0 };

@@ -22,19 +22,6 @@ StyleSheetsActor::StyleSheetsActor(DevToolsServer& devtools, String name, WeakPt
     : Actor(devtools, move(name))
     , m_tab(move(tab))
 {
-    if (auto tab = m_tab.strong_ref()) {
-        devtools.delegate().listen_for_style_sheet_sources(
-            tab->description(),
-            weak_callback(*this, [](auto& self, Web::CSS::StyleSheetIdentifier const& style_sheet, Utf16String source) {
-                self.style_sheet_source_received(style_sheet, move(source));
-            }));
-    }
-}
-
-StyleSheetsActor::~StyleSheetsActor()
-{
-    if (auto tab = m_tab.strong_ref())
-        devtools().delegate().stop_listening_for_style_sheet_sources(tab->description());
 }
 
 String StyleSheetsActor::resource_id_for_index(StringView actor_name, size_t index)
@@ -56,8 +43,13 @@ void StyleSheetsActor::handle_message(Message const& message)
         }
 
         if (auto tab = m_tab.strong_ref()) {
-            devtools().delegate().retrieve_style_sheet_source(tab->description(), m_style_sheets[*index]);
-            m_pending_style_sheet_source_requests.set(*index, { .id = message.id });
+            devtools().delegate().retrieve_style_sheet_source(tab->description(), m_style_sheets[*index],
+                weak_callback(*this, [id = message.id](auto& self, Utf16String source) {
+                    // FIXME: Use longString for large style sheets.
+                    JsonObject response;
+                    response.set("text"sv, source.to_utf8());
+                    self.send_response({ .id = id }, move(response));
+                }));
         }
 
         return;
@@ -77,23 +69,6 @@ Optional<String> StyleSheetsActor::resource_id_for(Web::CSS::StyleSheetIdentifie
     if (!index.has_value())
         return {};
     return resource_id_for_index(name(), *index);
-}
-
-void StyleSheetsActor::style_sheet_source_received(Web::CSS::StyleSheetIdentifier const& style_sheet, Utf16String source)
-{
-    auto index = m_style_sheets.find_first_index(style_sheet);
-    if (!index.has_value())
-        return;
-
-    auto pending_message = m_pending_style_sheet_source_requests.take(*index);
-    if (!pending_message.has_value())
-        return;
-
-    // FIXME: Support the `longString` message type so that we don't have to send the entire style sheet
-    //        source at once for large sheets.
-    JsonObject response;
-    response.set("text"sv, source.to_utf8());
-    send_response(*pending_message, move(response));
 }
 
 }

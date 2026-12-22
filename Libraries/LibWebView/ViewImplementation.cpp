@@ -24,6 +24,7 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibIPC/ReplyPromise.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
@@ -219,7 +220,7 @@ ViewImplementation::~ViewImplementation()
     on_dismiss_passkey_prompt = nullptr;
     on_request_pin = nullptr;
     on_show_passkey_message = nullptr;
-    answer_pending_console_input_completions();
+    cancel_page_requests();
     TabPerformanceMonitor::forget_view(view_id());
     // Leave the views before the permission manager hears: a one-time grant that ends with this view has it revoke
     // location in every view that shows the site, and this one is on its way out.
@@ -2755,19 +2756,45 @@ void ViewImplementation::report_website_issue()
         on_request_website_issue_report();
 }
 
-void ViewImplementation::inspect_dom_tree()
+void ViewImplementation::inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspectionComplete on_complete)
 {
-    page().async_inspect_dom_tree();
+    page().async_inspect_dom_tree(m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<String> reply) {
+        if (reply.is_error())
+            on_complete(IPC::error_from_reply_error(reply.error()));
+        else
+            on_complete(JsonValue::from_string(reply.value()));
+    }));
 }
 
-void ViewImplementation::inspect_storage(Web::StorageAPI::StorageEndpointType storage_endpoint, u64 request_id)
+void ViewImplementation::inspect_storage(Web::StorageAPI::StorageEndpointType storage_endpoint, DevTools::DevToolsDelegate::OnStorageItemsReceived on_complete)
 {
-    page().async_inspect_storage(storage_endpoint, request_id);
+    page().async_inspect_storage(storage_endpoint, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        if (reply.is_error() || !reply.value().is_array()) {
+            on_complete(Error::from_string_literal("Unable to read storage items"));
+            return;
+        }
+
+        Vector<DevTools::DevToolsDelegate::StorageItem> items;
+        reply.value().as_array().for_each([&](auto const& item) {
+            if (!item.is_object())
+                return;
+            auto name = item.as_object().get_string("name"sv);
+            auto value = item.as_object().get_string("value"sv);
+            if (name.has_value() && value.has_value())
+                items.append({ name.release_value(), value.release_value() });
+        });
+        on_complete(move(items));
+    }));
 }
 
-void ViewImplementation::inspect_accessibility_tree()
+void ViewImplementation::inspect_accessibility_tree(DevTools::DevToolsDelegate::OnAccessibilityTreeInspectionComplete on_complete)
 {
-    page().async_inspect_accessibility_tree();
+    page().async_inspect_accessibility_tree(m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<String> reply) {
+        if (reply.is_error())
+            on_complete(IPC::error_from_reply_error(reply.error()));
+        else
+            on_complete(JsonValue::from_string(reply.value()));
+    }));
 }
 
 void ViewImplementation::request_accessibility_tree()
@@ -2785,7 +2812,7 @@ void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePic
 {
     m_node_picker_active = true;
     m_node_picker_hovered_node_id.clear();
-    m_pending_node_picker_requests.clear();
+    ++m_node_picker_generation;
     m_on_node_picker_event = move(on_node_picker_event);
 }
 
@@ -2796,7 +2823,7 @@ void ViewImplementation::stop_node_picker()
 
     clear_node_picker();
     m_node_picker_active = false;
-    m_pending_node_picker_requests.clear();
+    ++m_node_picker_generation;
     m_on_node_picker_event = nullptr;
 }
 
@@ -2839,34 +2866,15 @@ void ViewImplementation::request_node_picker_hit_test(NodePickerRequestType type
     if (!m_node_picker_active)
         return;
 
-    auto request_id = m_next_node_hit_test_request_id++;
-    m_pending_node_picker_requests.set(request_id, type);
-    page().async_get_node_id_at_position(request_id, position);
+    page().async_get_node_id_at_position(position, m_page_requests.track([this, generation = m_node_picker_generation, type](IPC::ReplyOr<Web::UniqueNodeID> node_id) {
+        if (!node_id.is_error() && generation == m_node_picker_generation)
+            did_receive_node_picker_hit_test(type, node_id.value());
+    }));
 }
 
-void ViewImplementation::did_receive_node_hit_test(u64 request_id, Web::UniqueNodeID node_id)
+void ViewImplementation::did_receive_node_picker_hit_test(NodePickerRequestType request_type, Web::UniqueNodeID node_id)
 {
-    if (request_id == m_inspect_element_hit_test_request_id) {
-        m_inspect_element_hit_test_request_id.clear();
-        if (node_id != 0)
-            m_inspect_element_node_id = node_id;
-
-        // The user chose Inspect Element before the hit test came back.
-        if (exchange(m_inspect_element_activated_before_hit_test, false) && m_inspect_element_node_id.has_value() && on_inspect_element_request)
-            on_inspect_element_request(*m_inspect_element_node_id);
-        return;
-    }
-
-    did_receive_node_picker_hit_test(request_id, node_id);
-}
-
-void ViewImplementation::did_receive_node_picker_hit_test(u64 request_id, Web::UniqueNodeID node_id)
-{
-    auto request_type = m_pending_node_picker_requests.take(request_id);
-    if (!request_type.has_value() || !m_node_picker_active)
-        return;
-
-    if (*request_type == NodePickerRequestType::Hovered) {
+    if (request_type == NodePickerRequestType::Hovered) {
         if (node_id == m_node_picker_hovered_node_id.value_or(0))
             return;
 
@@ -2883,7 +2891,7 @@ void ViewImplementation::did_receive_node_picker_hit_test(u64 request_id, Web::U
         return;
 
     DevTools::DevToolsDelegate::NodePickerEvent::Type event_type;
-    switch (*request_type) {
+    switch (request_type) {
     case NodePickerRequestType::Hovered:
         event_type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Hovered;
         break;
@@ -2901,88 +2909,98 @@ void ViewImplementation::did_receive_node_picker_hit_test(u64 request_id, Web::U
     });
 }
 
-void ViewImplementation::inspect_dom_node(Web::UniqueNodeID node_id, DOMNodeProperties::Type property_type, Optional<Web::CSS::PseudoElement> pseudo_element, JsonValue options)
+void ViewImplementation::inspect_dom_node(Web::UniqueNodeID node_id, DOMNodeProperties::Type property_type, Optional<Web::CSS::PseudoElement> pseudo_element, JsonValue options, DevTools::DevToolsDelegate::OnDOMNodePropertiesReceived on_complete)
 {
-    page().async_inspect_dom_node(property_type, node_id, pseudo_element, move(options));
+    page().async_inspect_dom_node(property_type, node_id, pseudo_element, move(options), m_page_requests.track([property_type, on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        on_complete({ property_type, reply.is_error() ? JsonValue {} : reply.release_value() });
+    }));
 }
 
-void ViewImplementation::inspect_grid_layouts(Web::UniqueNodeID root_node_id)
+void ViewImplementation::inspect_grid_layouts(Web::UniqueNodeID root_node_id, DevTools::DevToolsDelegate::OnGridLayoutsReceived on_complete)
 {
-    page().async_inspect_grid_layouts(root_node_id);
+    page().async_inspect_grid_layouts(root_node_id, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        if (reply.is_error() || !reply.value().is_array())
+            on_complete({});
+        else
+            on_complete(move(reply.value().as_array()));
+    }));
 }
 
-void ViewImplementation::inspect_current_grid(Web::UniqueNodeID node_id)
+void ViewImplementation::inspect_current_grid(Web::UniqueNodeID node_id, DevTools::DevToolsDelegate::OnCurrentGridReceived on_complete)
 {
-    page().async_inspect_current_grid(node_id);
+    page().async_inspect_current_grid(node_id, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        if (reply.is_error() || !reply.value().is_object())
+            on_complete({});
+        else
+            on_complete(move(reply.value().as_object()));
+    }));
 }
 
-void ViewImplementation::inspect_current_flexbox(Web::UniqueNodeID node_id, bool only_look_at_parents)
+void ViewImplementation::inspect_current_flexbox(Web::UniqueNodeID node_id, bool only_look_at_parents, DevTools::DevToolsDelegate::OnCurrentFlexboxReceived on_complete)
 {
-    page().async_inspect_current_flexbox(node_id, only_look_at_parents);
+    page().async_inspect_current_flexbox(node_id, only_look_at_parents, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        if (reply.is_error() || !reply.value().is_object())
+            on_complete({});
+        else
+            on_complete(move(reply.value().as_object()));
+    }));
+}
+
+static ErrorOr<JsonObject> indexed_database_inspection_result(IPC::ReplyOr<JsonValue> reply)
+{
+    if (reply.is_error() || !reply.value().is_object() || reply.value().as_object().has_string("error"sv))
+        return Error::from_string_literal("IndexedDB operation failed");
+    return move(reply.value().as_object());
 }
 
 void ViewImplementation::inspect_indexed_database_storage(DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    auto request_id = m_next_indexed_database_inspection_request_id++;
-    m_pending_indexed_database_inspection_requests.set(request_id, move(on_complete));
-    page().async_inspect_indexed_database_storage(request_id);
+    page().async_inspect_indexed_database_storage(m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        on_complete(indexed_database_inspection_result(move(reply)));
+    }));
 }
 
 void ViewImplementation::inspect_indexed_database_objects(String const& host, Optional<JsonArray> names, JsonObject options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    auto request_id = m_next_indexed_database_inspection_request_id++;
-    m_pending_indexed_database_inspection_requests.set(request_id, move(on_complete));
-    if (names.has_value())
-        page().async_inspect_indexed_database_objects(request_id, host, JsonValue { names.release_value() }, JsonValue { move(options) });
-    else
-        page().async_inspect_indexed_database_objects(request_id, host, JsonValue {}, JsonValue { move(options) });
+    page().async_inspect_indexed_database_objects(host, names.has_value() ? JsonValue { names.release_value() } : JsonValue {}, move(options), m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        on_complete(indexed_database_inspection_result(move(reply)));
+    }));
 }
 
 void ViewImplementation::delete_indexed_database(String const& host, String const& name, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    auto request_id = m_next_indexed_database_inspection_request_id++;
-    m_pending_indexed_database_inspection_requests.set(request_id, move(on_complete));
-    page().async_delete_indexed_database(request_id, host, name);
+    page().async_delete_indexed_database(host, name, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        on_complete(indexed_database_inspection_result(move(reply)));
+    }));
 }
 
 void ViewImplementation::clear_indexed_database_object_store(String const& host, String const& name, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    auto request_id = m_next_indexed_database_inspection_request_id++;
-    m_pending_indexed_database_inspection_requests.set(request_id, move(on_complete));
-    page().async_clear_indexed_database_object_store(request_id, host, name);
+    page().async_clear_indexed_database_object_store(host, name, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        on_complete(indexed_database_inspection_result(move(reply)));
+    }));
 }
 
 void ViewImplementation::delete_indexed_database_record(String const& host, String const& name, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    auto request_id = m_next_indexed_database_inspection_request_id++;
-    m_pending_indexed_database_inspection_requests.set(request_id, move(on_complete));
-    page().async_delete_indexed_database_record(request_id, host, name);
-}
-
-void ViewImplementation::did_receive_indexed_database_inspection(u64 request_id, JsonObject result)
-{
-    auto callback = m_pending_indexed_database_inspection_requests.take(request_id);
-    if (!callback.has_value())
-        return;
-
-    if (result.has_string("error"sv)) {
-        (*callback)(Error::from_string_literal("IndexedDB operation failed"));
-        return;
-    }
-
-    (*callback)(move(result));
+    page().async_delete_indexed_database_record(host, name, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        on_complete(indexed_database_inspection_result(move(reply)));
+    }));
 }
 
 void ViewImplementation::retrieve_devtools_sources(DevTools::DevToolsDelegate::OnSourcesReceived on_complete)
 {
-    auto request_id = m_next_devtools_sources_request_id++;
-    on_received_devtools_sources.set(request_id, move(on_complete));
-    page().async_list_devtools_sources(request_id);
+    page().async_list_devtools_sources(m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
-void ViewImplementation::request_devtools_source(Web::HTML::ScriptRegistryIdentifier const& source_id)
+void ViewImplementation::request_devtools_source(Web::HTML::ScriptRegistryIdentifier const& source_id, DevTools::DevToolsDelegate::OnSourceReceived on_complete)
 {
-    page().async_request_devtools_source(source_id);
+    page().async_request_devtools_source(source_id, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Optional<Web::HTML::ScriptRegistryContent>> reply) {
+        if (reply.is_error() || !reply.value().has_value())
+            on_complete(Error::from_string_literal("Unable to locate source"));
+        else
+            on_complete(reply.value().release_value());
+    }));
 }
 
 void ViewImplementation::attach_debugger(DevTools::DevToolsDelegate::OnDebuggerPaused on_paused, DevTools::DevToolsDelegate::OnDebuggerResumed on_resumed)
@@ -3000,7 +3018,7 @@ void ViewImplementation::configure_debugger(DebuggerConfiguration configuration)
 
 void ViewImplementation::detach_debugger()
 {
-    fail_pending_debugger_requests();
+    m_debugger_requests.cancel_all();
     m_debugger_is_attached = false;
     on_debugger_paused = nullptr;
     on_debugger_resumed = nullptr;
@@ -3017,27 +3035,10 @@ void ViewImplementation::resume_debugger(DebuggerResumeMode mode)
     page().async_resume_debugger(mode);
 }
 
-template<typename Callback, typename ErrorFactory>
-static void fail_pending_debugger_request_map(HashMap<u64, Callback>& requests, HashTable<u64>* cancelled_requests, ErrorFactory make_error)
+void ViewImplementation::cancel_page_requests()
 {
-    auto requests_to_fail = move(requests);
-    requests = {};
-
-    for (auto& request : requests_to_fail) {
-        if (cancelled_requests)
-            cancelled_requests->set(request.key);
-        request.value(make_error());
-    }
-}
-
-void ViewImplementation::fail_pending_debugger_requests()
-{
-    auto make_error = [] { return Error::from_string_literal("WebContent process was replaced"); };
-    fail_pending_debugger_request_map(m_pending_debugger_breakpoint_requests, nullptr, make_error);
-    fail_pending_debugger_request_map(m_pending_debugger_environments_requests, &m_cancelled_debugger_environments_requests, make_error);
-    fail_pending_debugger_request_map(m_pending_debugger_evaluation_requests, &m_cancelled_debugger_evaluation_requests, [] { return "WebContent process was replaced"_string; });
-    fail_pending_debugger_request_map(m_pending_debugger_object_properties_requests, &m_cancelled_debugger_object_properties_requests, [] { return "WebContent process was replaced"_string; });
-    fail_pending_debugger_request_map(m_pending_debugger_source_positions_requests, &m_cancelled_debugger_source_positions_requests, make_error);
+    m_page_requests.cancel_all();
+    m_debugger_requests.cancel_all();
 }
 
 void ViewImplementation::did_pause_debugger(Badge<WebContentPage>)
@@ -3426,81 +3427,82 @@ void ViewImplementation::update_debugger_blackboxing(Utf16String url, Vector<Deb
 
 void ViewImplementation::set_debugger_breakpoint(DebuggerBreakpointLocation location, DebuggerBreakpointOptions options, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete on_complete)
 {
-    auto request_id = m_next_debugger_breakpoint_request_id++;
-    m_pending_debugger_breakpoint_requests.set(request_id, move(on_complete));
-    page().async_set_debugger_breakpoint(request_id, move(location), move(options));
+    page().async_set_debugger_breakpoint(move(location), move(options), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
+        if (reply.is_error())
+            on_complete(IPC::error_from_reply_error(reply.error()));
+        else if (!reply.value())
+            on_complete(Error::from_string_literal("Debugger breakpoint operation failed"));
+        else
+            on_complete({});
+    }));
 }
 
 void ViewImplementation::remove_debugger_breakpoint(DebuggerBreakpointLocation location, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete on_complete)
 {
-    auto request_id = m_next_debugger_breakpoint_request_id++;
-    m_pending_debugger_breakpoint_requests.set(request_id, move(on_complete));
-    page().async_remove_debugger_breakpoint(request_id, move(location));
-}
-
-void ViewImplementation::did_complete_debugger_breakpoint_operation(u64 request_id, Optional<String> error)
-{
-    auto callback = m_pending_debugger_breakpoint_requests.take(request_id);
-    if (!callback.has_value())
-        return;
-
-    if (error.has_value()) {
-        (*callback)(Error::from_string_literal("Debugger breakpoint operation failed"));
-        return;
-    }
-
-    (*callback)({});
+    page().async_remove_debugger_breakpoint(move(location), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
+        if (reply.is_error())
+            on_complete(IPC::error_from_reply_error(reply.error()));
+        else if (!reply.value())
+            on_complete(Error::from_string_literal("Debugger breakpoint operation failed"));
+        else
+            on_complete({});
+    }));
 }
 
 void ViewImplementation::retrieve_debugger_environments(u64 frame_id, DevTools::DevToolsDelegate::OnDebuggerEnvironmentsReceived on_complete)
 {
-    auto request_id = m_next_debugger_environments_request_id++;
-    m_pending_debugger_environments_requests.set(request_id, move(on_complete));
-    page().async_get_debugger_environments(request_id, frame_id);
+    page().async_get_debugger_environments(frame_id, m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebContentServer::GetDebuggerEnvironmentsResponse> reply) {
+        if (reply.is_error())
+            on_complete(IPC::error_from_reply_error(reply.error()));
+        else if (reply.value().error().has_value())
+            on_complete(Error::from_string_view(reply.value().error()->bytes_as_string_view()));
+        else
+            on_complete(reply.value().take_environments());
+    }));
 }
 
 void ViewImplementation::evaluate_javascript_in_debugger_frame(u64 frame_id, String const& source_text, DevTools::DevToolsDelegate::OnDebuggerEvaluationComplete on_complete)
 {
-    auto request_id = m_next_debugger_evaluation_request_id++;
-    m_pending_debugger_evaluation_requests.set(request_id, move(on_complete));
-    page().async_evaluate_javascript_in_debugger_frame(request_id, frame_id, Utf16String::from_utf8(source_text));
+    page().async_evaluate_javascript_in_debugger_frame(frame_id, Utf16String::from_utf8(source_text), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebContentServer::EvaluateJavascriptInDebuggerFrameResponse> reply) {
+        if (reply.is_error())
+            on_complete("WebContent process was replaced"_string);
+        else if (reply.value().error().has_value())
+            on_complete(reply.value().take_error().release_value());
+        else
+            on_complete(reply.value().take_result());
+    }));
 }
 
 void ViewImplementation::retrieve_debugger_object_properties(u64 object_id, DebuggerObjectScope scope, DevTools::DevToolsDelegate::OnDebuggerObjectPropertiesReceived on_complete)
 {
-    auto request_id = m_next_debugger_object_properties_request_id++;
-    m_pending_debugger_object_properties_requests.set(request_id, move(on_complete));
-    page().async_get_debugger_object_properties(request_id, object_id, scope);
+    page().async_get_debugger_object_properties(object_id, scope, m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebContentServer::GetDebuggerObjectPropertiesResponse> reply) {
+        if (reply.is_error())
+            on_complete("WebContent process was replaced"_string);
+        else if (reply.value().error().has_value())
+            on_complete(reply.value().take_error().release_value());
+        else
+            on_complete(reply.value().take_properties());
+    }));
 }
 
 void ViewImplementation::retrieve_debugger_source_positions(Web::HTML::ScriptRegistryIdentifier source_id, DevTools::DevToolsDelegate::OnDebuggerSourcePositionsReceived on_complete)
 {
-    auto request_id = m_next_debugger_source_positions_request_id++;
-    m_pending_debugger_source_positions_requests.set(request_id, move(on_complete));
-    page().async_get_debugger_source_positions(request_id, source_id);
-}
-
-// A DevTools client waits for the answer to each console input completion request before the next, so a request that
-// its page can no longer answer gets no completions instead.
-void ViewImplementation::answer_pending_console_input_completions()
-{
-    auto pending_console_input_completions = move(on_completed_js_console_input);
-    for (auto& pending : pending_console_input_completions)
-        pending.value(DevTools::DevToolsDelegate::ConsoleInputCompletion {});
+    page().async_get_debugger_source_positions(source_id, m_debugger_requests.track(IPC::settling(move(on_complete))));
 }
 
 void ViewImplementation::complete_js_console_input(String const& input, DevTools::DevToolsDelegate::OnConsoleInputCompleted on_complete)
 {
-    auto request_id = m_next_js_console_completion_request_id++;
-    on_completed_js_console_input.set(request_id, move(on_complete));
-    page().async_complete_js_console_input(request_id, input);
+    page().async_complete_js_console_input(input, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebContentServer::CompleteJsConsoleInputResponse> reply) {
+        if (reply.is_error())
+            on_complete(DevTools::DevToolsDelegate::ConsoleInputCompletion {});
+        else
+            on_complete(DevTools::DevToolsDelegate::ConsoleInputCompletion { reply.value().take_matches(), reply.value().take_match_prop() });
+    }));
 }
 
 void ViewImplementation::resolve_dom_node_url(Optional<Web::UniqueNodeID> node_id, String const& url, DevTools::DevToolsDelegate::OnResolvedURLReceived on_complete)
 {
-    auto request_id = m_next_resolve_dom_node_url_request_id++;
-    on_resolved_dom_node_url.set(request_id, move(on_complete));
-    page().async_resolve_dom_node_url(request_id, node_id, url);
+    page().async_resolve_dom_node_url(node_id, url, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
 void ViewImplementation::clear_inspected_dom_node()
@@ -3564,69 +3566,71 @@ void ViewImplementation::did_disconnect_devtools_client()
     page().async_set_has_devtools_client(false);
 }
 
-void ViewImplementation::get_dom_node_inner_html(Web::UniqueNodeID node_id)
+void ViewImplementation::get_dom_node_inner_html(Web::UniqueNodeID node_id, DevTools::DevToolsDelegate::OnDOMNodeHTMLReceived on_complete)
 {
-    page().async_get_dom_node_inner_html(node_id);
+    page().async_get_dom_node_inner_html(node_id, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
-void ViewImplementation::get_dom_node_outer_html(Web::UniqueNodeID node_id)
+void ViewImplementation::get_dom_node_outer_html(Web::UniqueNodeID node_id, DevTools::DevToolsDelegate::OnDOMNodeHTMLReceived on_complete)
 {
-    page().async_get_dom_node_outer_html(node_id);
+    page().async_get_dom_node_outer_html(node_id, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
-void ViewImplementation::set_dom_node_outer_html(Web::UniqueNodeID node_id, String const& html)
+void ViewImplementation::set_dom_node_outer_html(Web::UniqueNodeID node_id, String const& html, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_set_dom_node_outer_html(node_id, html);
+    page().async_set_dom_node_outer_html(node_id, html, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::set_dom_node_text(Web::UniqueNodeID node_id, String const& text)
+void ViewImplementation::set_dom_node_text(Web::UniqueNodeID node_id, String const& text, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_set_dom_node_text(node_id, text);
+    page().async_set_dom_node_text(node_id, text, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::set_dom_node_tag(Web::UniqueNodeID node_id, Utf16FlyString const& name)
+void ViewImplementation::set_dom_node_tag(Web::UniqueNodeID node_id, Utf16FlyString const& name, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_set_dom_node_tag(node_id, name);
+    page().async_set_dom_node_tag(node_id, name, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::add_dom_node_attributes(Web::UniqueNodeID node_id, ReadonlySpan<Attribute> attributes)
+void ViewImplementation::add_dom_node_attributes(Web::UniqueNodeID node_id, ReadonlySpan<Attribute> attributes, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_add_dom_node_attributes(node_id, attributes);
+    page().async_add_dom_node_attributes(node_id, attributes, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::replace_dom_node_attribute(Web::UniqueNodeID node_id, Utf16FlyString const& name, ReadonlySpan<Attribute> replacement_attributes)
+void ViewImplementation::replace_dom_node_attribute(Web::UniqueNodeID node_id, Utf16FlyString const& name, ReadonlySpan<Attribute> replacement_attributes, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_replace_dom_node_attribute(node_id, name, replacement_attributes);
+    page().async_replace_dom_node_attribute(node_id, name, replacement_attributes, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::create_child_element(Web::UniqueNodeID node_id)
+void ViewImplementation::create_child_element(Web::UniqueNodeID node_id, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_create_child_element(node_id);
+    page().async_create_child_element(node_id, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::insert_dom_node_before(Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id)
+void ViewImplementation::insert_dom_node_before(Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_insert_dom_node_before(node_id, parent_node_id, sibling_node_id);
+    page().async_insert_dom_node_before(node_id, parent_node_id, sibling_node_id, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::clone_dom_node(Web::UniqueNodeID node_id)
+void ViewImplementation::clone_dom_node(Web::UniqueNodeID node_id, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_clone_dom_node(node_id);
+    page().async_clone_dom_node(node_id, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::remove_dom_node(Web::UniqueNodeID node_id)
+void ViewImplementation::remove_dom_node(Web::UniqueNodeID node_id, Function<void(IPC::ReplyOr<Optional<Web::UniqueNodeID>>)> on_complete)
 {
-    page().async_remove_dom_node(node_id);
+    page().async_remove_dom_node(node_id, m_page_requests.track(move(on_complete)));
 }
 
-void ViewImplementation::list_style_sheets()
+void ViewImplementation::list_style_sheets(DevTools::DevToolsDelegate::OnStyleSheetsReceived on_complete)
 {
-    page().async_list_style_sheets();
+    page().async_list_style_sheets(m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
-void ViewImplementation::request_style_sheet_source(Web::CSS::StyleSheetIdentifier const& identifier)
+void ViewImplementation::request_style_sheet_source(Web::CSS::StyleSheetIdentifier const& identifier, DevTools::DevToolsDelegate::OnStyleSheetSourceReceived on_complete)
 {
-    page().async_request_style_sheet_source(identifier);
+    page().async_request_style_sheet_source(identifier, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Utf16String> reply) {
+        on_complete(reply.is_error() ? Utf16String {} : reply.release_value());
+    }));
 }
 
 // The page names what it blocked, so its kind is taken only from those the content blocker names, and the list of what
@@ -3713,9 +3717,9 @@ void ViewImplementation::run_javascript(String const& js_source)
     page().async_run_javascript(js_source);
 }
 
-void ViewImplementation::js_console_input(String const& js_source)
+void ViewImplementation::js_console_input(String const& js_source, DevTools::DevToolsDelegate::OnScriptEvaluationComplete on_complete)
 {
-    page().async_js_console_input(js_source);
+    page().async_js_console_input(js_source, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
 void ViewImplementation::exit_fullscreen()
@@ -5027,8 +5031,7 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     if (auto pending_info_request = move(m_pending_info_request))
         pending_info_request->reject(Error::from_string_literal("The displayed page changed before sending its info"));
 
-    // So did console input completion requests.
-    answer_pending_console_input_completions();
+    cancel_page_requests();
 
     auto& page = this->page();
     if (previous_page) {
@@ -5041,7 +5044,6 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
                 on_debugger_resumed();
         }
         m_debugger_overlay_pointer_state.reset();
-        fail_pending_debugger_requests();
         reject_pending_selection_requests();
         reset_page_media_state();
 
@@ -5850,7 +5852,6 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
             pending_screenshot->reject(Error::from_string_literal("The tab closed before taking the screenshot"));
         if (auto pending_info_request = move(m_pending_info_request))
             pending_info_request->reject(Error::from_string_literal("The tab closed before sending its page info"));
-        answer_pending_console_input_completions();
         m_pending_webdriver_crash_commands = move(pending_crash_commands);
         finish_closing_browsing_context();
         Core::deferred_invoke([weak_view = make_weak_ptr()] {
@@ -5881,7 +5882,6 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
 bool ViewImplementation::respawn_web_content_process_after_crash()
 {
     // Nothing answers the crashed page's requests.
-    fail_pending_debugger_requests();
     reject_pending_selection_requests();
     // A queued test-state reset awaiting the crashed process's reply can never complete.
     if (auto queue_promise = move(m_pending_test_state_reset_queue_promise))
@@ -6571,7 +6571,7 @@ void ViewImplementation::send_context_menu_request(ContextMenuRequest request, G
 
 void ViewImplementation::inspect_context_menu_element()
 {
-    if (m_inspect_element_hit_test_request_id.has_value())
+    if (m_inspect_element_hit_test_pending)
         m_inspect_element_activated_before_hit_test = true;
     else if (m_inspect_element_node_id.has_value() && on_inspect_element_request)
         on_inspect_element_request(*m_inspect_element_node_id);
@@ -6885,15 +6885,23 @@ void ViewImplementation::did_generate_text_fragment_url(u64 request_id, Optional
 void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
 {
     m_inspect_element_node_id.clear();
-    m_inspect_element_hit_test_request_id.clear();
     m_inspect_element_activated_before_hit_test = false;
-
-    if (!on_inspect_element_request)
+    ++m_inspect_element_generation;
+    m_inspect_element_hit_test_pending = !!on_inspect_element_request;
+    if (!m_inspect_element_hit_test_pending)
         return;
 
-    auto request_id = m_next_node_hit_test_request_id++;
-    m_inspect_element_hit_test_request_id = request_id;
-    page().async_get_node_id_at_position(request_id, { content_position.x(), content_position.y() });
+    page().async_get_node_id_at_position({ content_position.x(), content_position.y() }, m_page_requests.track([this, generation = m_inspect_element_generation](IPC::ReplyOr<Web::UniqueNodeID> node_id) {
+        if (generation != m_inspect_element_generation)
+            return;
+        m_inspect_element_hit_test_pending = false;
+        if (node_id.value_or(0) != 0)
+            m_inspect_element_node_id = node_id.value();
+
+        // The user chose Inspect Element before the hit test came back.
+        if (exchange(m_inspect_element_activated_before_hit_test, false) && m_inspect_element_node_id.has_value() && on_inspect_element_request)
+            on_inspect_element_request(*m_inspect_element_node_id);
+    }));
 }
 
 void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id)
