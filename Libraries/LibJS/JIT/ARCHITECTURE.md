@@ -596,6 +596,12 @@ where it could inline none of them. Callees that are small but for moves and jum
 (`OpCode::is_free_when_inlined()`) are always inlined, whatever the budget, except as cases of
 such calls, which may each inline several and nest.
 
+A call whose callee the code does not know, at a site that saw several callees, builds the builtins
+among the first callee the site saw (its call feedback's) and the last one (its call cache's) that
+have a runtime helper or return their `this` value, where they are of the realm of the code: it
+branches on whether the callee is each of them, and makes the call generically for any other
+callee, without exits. The call cache holds the last callee anyway, so this costs no memory.
+
 **Fresh closures.** When a call targets a closure allocated in the graph, inlining can also remove
 the allocation. If any of the instruction budget remains, the builder can inline such a call even
 if the callee uses more than remains. The per-callee size limit still applies and the full cost

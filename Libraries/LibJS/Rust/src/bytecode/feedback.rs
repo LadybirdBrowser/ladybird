@@ -20,7 +20,7 @@ use crate::gc::primitive_storage::{OwnedPrimitiveStorage, ZeroFillNewBytes};
 use crate::gc::sweep::Sweep;
 use crate::gc::weak::SweptAfterCollection;
 use crate::layout::cell::{CellHeader, Gc};
-use crate::layout::executable::CallCache;
+use crate::layout::executable::{CALL_CACHE_EMPTY_CALLEE, CallCache};
 pub use crate::layout::feedback::*;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -372,6 +372,13 @@ impl CallSite<'_> {
     /// Takes an object, as the interpreter reads the first callee as one.
     pub fn set_target(&self, target: Gc<Object>) {
         self.cache.first_callee.set(Some(Value::from_object(target).as_cell()));
+    }
+
+    /// The callee the site's call cache was linked to last, if it is linked: the last function the site called that
+    /// the interpreter calls without the help of the runtime (see `CallCache`).
+    pub fn last_linked_callee(&self) -> Option<Gc<CellHeader>> {
+        let callee = self.cache.callee.get();
+        (callee != CALL_CACHE_EMPTY_CALLEE).then(|| Value::from_bits(callee).as_cell())
     }
 
     /// The function the first callee forwarded the first call through it to, if it is still alive.
