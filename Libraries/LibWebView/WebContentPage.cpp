@@ -4314,12 +4314,14 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
 {
     if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client.id || !page.hosts_active_document_of(navigable))
         return {};
+    auto hosted_extension = page.client().hosted_extension();
     return SourceOfNavigation {
         .page = page,
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .content_script_precursor = navigable.active_document().content_script_precursor(),
         .allows_downloading = navigable.active_document().allows_downloading(),
         .embedder_policy = navigable.active_document().embedder_policy(),
+        .hosted_extension_uuid = hosted_extension ? Optional<String> { hosted_extension->uuid() } : Optional<String> {},
     };
 }
 
@@ -4430,10 +4432,8 @@ static ExtensionNavigationAccess extension_navigation_access(WebContentClient co
         requester.origin = source->client_context->origin;
     if (held_extension_uuid.has_value())
         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {}, is_private };
-    if (source.has_value()) {
-        if (auto extension = source->page->client().hosted_extension())
-            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {}, is_private };
-    }
+    if (source.has_value() && source->hosted_extension_uuid.has_value())
+        return { Scope::OneExtension, *source->hosted_extension_uuid, move(requester), {}, {}, is_private };
     return { Scope::WebAccessibleResources, {}, move(requester), {}, {}, is_private };
 }
 

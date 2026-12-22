@@ -117,6 +117,9 @@ public:
         String content_script_precursor;
         bool allows_downloading;
         Web::HTML::EmbedderPolicy embedder_policy;
+        // The extension whose pages the source's process hosts, taken when the source is found: A held source can
+        // outlive that process.
+        Optional<String> hosted_extension_uuid;
     };
     // The source whose active document is the navigable's, if the page hosts it and the fetch client is its environment.
     static Optional<SourceOfNavigation> source_of_navigation(CanonicalNavigable const&, WebContentPage&, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);

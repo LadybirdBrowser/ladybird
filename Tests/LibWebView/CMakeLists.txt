@@ -207,6 +207,7 @@ if (NOT WIN32)
         TestGamepadExposure.cpp
         TestHTTPAuthentication.cpp
         TestHeadlessTestEnvironment.cpp
+        TestHeldNavigationSource.cpp
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp
         TestInspectDOMTree.cpp
