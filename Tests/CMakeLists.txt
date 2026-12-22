@@ -64,13 +64,12 @@ if (NOT WIN32)
     # And libyuv where cameraserver_service converts frames; see its build script.
     list(APPEND rust_test_env "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
 
-    # The unit tests of the RequestServer crate run the service in-process, and so link the C++ libraries that it
-    # calls into. A test binary has no sanitizer runtime for libraries that are built with one.
+    # The Rust tests need shared libraries to call into C++, and have no sanitizer runtime. An empty build directory
+    # leaves out those tests in the media and audio crates, but RequestServer's tests always link the service.
     set(rust_test_exclusions)
-    # The MediaServer crate's tests of the C++ it calls into link the libraries of this directory. They are left out
-    # when the directory is empty.
     set(rust_test_cpp_library_directory "")
-    if (ENABLE_ADDRESS_SANITIZER OR ENABLE_MEMORY_SANITIZER OR ENABLE_THREAD_SANITIZER OR ENABLE_UNDEFINED_SANITIZER)
+    if (NOT BUILD_SHARED_LIBS OR ENABLE_ADDRESS_SANITIZER OR ENABLE_MEMORY_SANITIZER
+        OR ENABLE_THREAD_SANITIZER OR ENABLE_UNDEFINED_SANITIZER)
         list(APPEND rust_test_exclusions --exclude requestserver_service)
     elseif (TARGET LibMediaCodecs)
         set(rust_test_cpp_library_directory "${CMAKE_BINARY_DIR}")
