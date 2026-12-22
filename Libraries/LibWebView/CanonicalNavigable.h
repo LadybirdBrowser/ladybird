@@ -254,10 +254,6 @@ public:
     void did_lose_active_document();
     void update_hosted_state(Web::HTML::HostedNavigableState);
     void did_set_opener_browsing_context(Optional<Web::HTML::CrossProcessId> opener_navigable_id);
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#has-cross-site-ancestor
-    bool active_document_has_cross_site_ancestor() const;
-    // NB: document is the navigable's active document, or one that is to take its place.
-    URL::Origin site_for_cookies(CanonicalDocument const& document) const;
     // Whether the navigable's active session history entry is among its session history entries.
     bool is_script_closable() const;
     void document_completely_finished_loading(CanonicalDocument&);
@@ -270,7 +266,7 @@ public:
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
     RefPtr<CanonicalSessionHistoryEntry> const& active_session_history_entry() const { return m_active_session_history_entry; }
-    void set_active_session_history_entry(RefPtr<CanonicalSessionHistoryEntry> entry) { m_active_session_history_entry = move(entry); }
+    void set_active_session_history_entry(RefPtr<CanonicalSessionHistoryEntry>);
 
     bool current_session_history_entry_is(CanonicalSessionHistoryEntry const&) const;
     bool active_document_is(CanonicalSessionHistoryEntry const&) const;

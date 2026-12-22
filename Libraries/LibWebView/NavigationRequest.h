@@ -14,13 +14,10 @@
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
-#include <LibWebCommon/MixedContent/ProhibitsMixedSecurityContexts.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
 namespace WebView {
-
-Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(CanonicalNavigable const&, CanonicalDocument const&);
 
 // What the UI process records of the environment of the source navigable's active document, which the fetch client
 // names.

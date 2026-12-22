@@ -6,11 +6,13 @@
 
 #pragma once
 
+#include <AK/Badge.h>
 #include <AK/HashTable.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
+#include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
@@ -141,6 +143,12 @@ public:
 
     bool is_top_level() const;
 
+    // The navigable whose active document this is, or which this is awaiting activation in, or null.
+    CanonicalNavigable* navigable() const;
+    void set_navigable(Badge<CanonicalNavigable>, CanonicalNavigable*);
+
+    URL::Origin site_for_cookies() const;
+
     // Whether this top-level document may be hosted by one process with the tabs of its origin. A cross-origin isolated
     // document may not. Other opener policies only keep cross-origin windows away.
     bool may_share_a_process_with_tabs_of_its_origin() const;
@@ -181,6 +189,7 @@ private:
     Vector<URL::URL> m_favicon_redirect_sources;
     URL::Origin m_origin;
     NonnullRefPtr<CanonicalBrowsingContext> m_browsing_context;
+    WeakPtr<CanonicalNavigable> m_navigable;
     NonnullRefPtr<CanonicalWindow> m_relevant_global_object;
     Web::HTML::SandboxingFlagSet m_active_sandboxing_flag_set {};
     IsInitialAboutBlank m_is_initial_about_blank { IsInitialAboutBlank::No };

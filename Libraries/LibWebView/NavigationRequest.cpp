@@ -7,12 +7,10 @@
 #include <AK/NeverDestroyed.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/Header.h>
-#include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -23,11 +21,6 @@
 
 namespace WebView {
 
-static bool is_potentially_trustworthy(URL::Origin const& origin)
-{
-    return Web::SecureContexts::is_origin_potentially_trustworthy(origin) == Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy;
-}
-
 // https://whatpr.org/html/13110/webappapis.html#secure-context
 static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_context(URL::URL const& top_level_creation_url, Optional<URL::Origin> const& top_level_origin)
 {
@@ -35,31 +28,6 @@ static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_cont
     if (Web::HTML::is_secure_context(top_level_creation_url, top_level_origin))
         return Web::Fetch::Infrastructure::ClientContext::IsSecureContext::Yes;
     return Web::Fetch::Infrastructure::ClientContext::IsSecureContext::No;
-}
-
-// https://w3c.github.io/webappsec-mixed-content/#categorize-settings-object
-Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(CanonicalNavigable const& navigable, CanonicalDocument const& document)
-{
-    // 1. If settings' origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
-    // INTEROP: The origin of a WebExtension is potentially trustworthy, but as in other browsers, it does not prohibit
-    //          mixed security contexts by itself.
-    auto const& origin = document.origin();
-    auto is_origin_of_an_extension = !origin.is_opaque() && URL::is_extension_scheme(origin.scheme().value_or({}));
-    if (!is_origin_of_an_extension && is_potentially_trustworthy(origin))
-        return Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
-
-    // 2. If settings' global object is a window, then:
-    //    1. Set document to settings' global object's associated Document.
-    //    2. For each navigable navigable in document's ancestor navigables:
-    for (auto const* ancestor = navigable.parent(); ancestor; ancestor = ancestor->parent()) {
-        // 1. If navigable's active document's origin is a potentially trustworthy origin, then return "Prohibits Mixed
-        //    Security Contexts".
-        if (is_potentially_trustworthy(ancestor->active_document().origin()))
-            return Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
-    }
-
-    // 3. Return "Does Not Restrict Mixed Security Contexts".
-    return Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts;
 }
 
 // NB: Values the UI process does not record come from the source snapshot params.
@@ -77,7 +45,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
 
     return make_ref_counted<Web::Fetch::Infrastructure::ClientContextSnapshot>(Web::Fetch::Infrastructure::ClientContext {
         .origin = document.origin(),
-        .site_for_cookies = source_navigable.site_for_cookies(document),
+        .site_for_cookies = settings_object.site_for_cookies(),
         .environment = {
             .creation_url = document.creation_url(),
             .top_level_creation_url = top_level_creation_url,
@@ -88,10 +56,10 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .is_window_of_a_decoded_svg_image = Web::Fetch::Infrastructure::ClientContext::IsWindowOfADecodedSVGImage::No,
         .is_part_of_the_browser = Web::HTML::is_url_of_an_about_page_of_the_browser(document.creation_url()) ? Web::Fetch::Infrastructure::ClientContext::IsPartOfTheBrowser::Yes : Web::Fetch::Infrastructure::ClientContext::IsPartOfTheBrowser::No,
         .is_service_worker = Web::Fetch::Infrastructure::ClientContext::IsServiceWorker::No,
-        .has_cross_site_ancestor = source_navigable.active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
+        .has_cross_site_ancestor = settings_object.has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = fetch_client.cross_origin_isolated_capability,
-        .is_secure_context = is_secure_context(*top_level_creation_url, settings_object.top_level_origin()),
-        .prohibits_mixed_security_contexts = does_settings_prohibit_mixed_security_contexts(source_navigable, document),
+        .is_secure_context = settings_object.is_secure_context() ? Web::Fetch::Infrastructure::ClientContext::IsSecureContext::Yes : Web::Fetch::Infrastructure::ClientContext::IsSecureContext::No,
+        .prohibits_mixed_security_contexts = settings_object.prohibits_mixed_security_contexts(),
         .cache_mode_while_loading = HTTP::CacheMode::Default,
         .time_origin = fetch_client.time_origin,
         .navigable_id = source_navigable.id(),
@@ -348,7 +316,7 @@ NavigationReservedClient create_a_navigation_reserved_client(CanonicalNavigable 
     if (parent) {
         environment.parent = Context::Parent {
             .active_document_origin = parent->active_document().origin(),
-            .active_document_has_cross_site_ancestor = parent->active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
+            .active_document_has_cross_site_ancestor = parent->active_document().relevant_global_object().relevant_settings_object().has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         };
     }
     auto is_secure = is_secure_context(*top_level_creation_url, top_level_origin);

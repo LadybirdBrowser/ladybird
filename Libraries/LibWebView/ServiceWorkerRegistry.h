@@ -65,7 +65,6 @@ private:
 struct ServiceWorkerClientEnvironment {
     ServiceWorkerClientConnection connection;
     CanonicalEnvironmentSettingsObject const& settings;
-    bool has_cross_site_ancestor { false };
     Optional<Web::HTML::CrossProcessId> navigable_id {};
     Optional<Web::HTML::CrossProcessId> top_level_traversable_id {};
 };
@@ -354,7 +353,6 @@ private:
     struct HostedClient {
         ServiceWorkerClientConnection connection;
         CanonicalEnvironmentSettingsObject const& settings;
-        bool has_cross_site_ancestor { false };
         bool is_window { false };
         Optional<Web::HTML::AgentType> agent_type;
         Optional<Web::HTML::EnvironmentId> outside_settings_id;
@@ -441,7 +439,7 @@ private:
     Web::ServiceWorker::ServiceWorkerRegistrationSnapshot snapshot_of(Registration const&) const;
     Optional<Web::ServiceWorker::ServiceWorkerDescriptor> descriptor_of(Optional<Web::ServiceWorker::ServiceWorkerId>) const;
 
-    static Optional<Partition> partition_of(CanonicalEnvironmentSettingsObject const&, bool has_cross_site_ancestor);
+    static Optional<Partition> partition_of(CanonicalEnvironmentSettingsObject const&);
     static RegistrationKey registration_key(Partition const&, URL::URL const& scope_url);
 
     BrowsingSession& m_session;

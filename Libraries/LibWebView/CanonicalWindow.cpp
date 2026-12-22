@@ -59,6 +59,15 @@ CanonicalDocument const& CanonicalWindow::associated_document() const
     return *m_associated_document;
 }
 
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigable
+CanonicalNavigable* CanonicalWindow::navigable() const
+{
+    // A Window's navigable is the navigable whose active document is the Window's associated Document's, or null if
+    // there is no such navigable.
+    // NB: The window of a document awaiting activation has the navigable that the document is created in.
+    return associated_document().navigable();
+}
+
 void CanonicalWindow::set_associated_document(Badge<CanonicalDocument>, CanonicalDocument& document)
 {
     m_associated_document = document;

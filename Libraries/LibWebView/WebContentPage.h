@@ -144,12 +144,9 @@ public:
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, StartedInBrowserUI, Optional<String> const& held_extension_uuid, Function<void(NavigationPopulationResult)> completion_steps);
     Optional<CanonicalEnvironmentSettingsObject const&> hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
 
-    // Whether the document of an environment the page hosts has a cross-site ancestor, or nothing if the page hosts no
-    // such environment.
-    Optional<bool> hosted_environment_has_cross_site_ancestor(Web::HTML::EnvironmentId const& environment_id) const;
     Optional<bool> hosted_environment_is_cross_origin_isolated(Web::HTML::EnvironmentId const& environment_id) const;
     bool hosts_an_environment_with_storage_key(Web::StorageAPI::StorageKey const&) const;
-    void for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&, bool has_cross_site_ancestor)> const&) const;
+    void for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&)> const&) const;
     Optional<CanonicalNavigable const&> navigable_of_hosted_environment(Web::HTML::EnvironmentId const&) const;
     void spoof_document_origin_for_testing(Web::HTML::EnvironmentId const& environment_id, URL::Origin);
     // Clears the bottle an environment of this page names, the way the browser's own clearing does: through the jar.
@@ -300,14 +297,8 @@ private:
     Optional<CanonicalNavigable&> population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const;
     bool holds_container_of(CanonicalNavigable const& child_frame, StringView message_name);
     Optional<ViewImplementation&> view_for_network_activity(u64 request_id) const;
-    // A document the page hosts, and its navigable, whose active document it may not be yet.
-    struct HostedDocument {
-        CanonicalNavigable const& navigable;
-        CanonicalDocument& document;
-    };
-    void for_each_hosted_document(Function<IterationDecision(CanonicalNavigable const&, CanonicalDocument&)> const&) const;
-    Optional<HostedDocument> document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
-    static Web::HTML::SerializedEnvironmentSettingsObject serialize_settings_of(CanonicalNavigable const&, CanonicalDocument const&, Web::HTML::SerializedEnvironmentSettingsObject const& snapshot);
+    void for_each_hosted_document(Function<IterationDecision(CanonicalDocument&)> const&) const;
+    Optional<CanonicalDocument&> document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
     StorageJar* storage_jar(Web::StorageAPI::StorageEndpointType) const;
     Optional<String> canonical_storage_key(Web::HTML::EnvironmentId const&) const;
     struct ViewPosition {

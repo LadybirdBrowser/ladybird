@@ -10,6 +10,8 @@
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
@@ -77,6 +79,57 @@ Optional<URL::Origin> CanonicalDocument::top_level_origin() const
 bool CanonicalDocument::is_top_level() const
 {
     return &m_browsing_context->top_level_browsing_context() == m_browsing_context.ptr();
+}
+
+CanonicalNavigable* CanonicalDocument::navigable() const
+{
+    return m_navigable.ptr();
+}
+
+void CanonicalDocument::set_navigable(Badge<CanonicalNavigable>, CanonicalNavigable* navigable)
+{
+    m_navigable = navigable;
+}
+
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#document-requests
+URL::Origin CanonicalDocument::site_for_cookies() const
+{
+    // NB: The URL of a document only changes to one of the same origin.
+    auto origin_for_cookies = [](CanonicalDocument const& document) {
+        if (has_flag(document.active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedOrigin))
+            return document.creation_url().origin();
+        return document.origin();
+    };
+
+    // NB: A document whose navigable is gone has no ancestors left to compare, and gets the stricter answer.
+    auto const* navigable = this->navigable();
+    if (!navigable)
+        return URL::Origin::create_opaque();
+
+    // NB: This document may be awaiting activation, and stands in for its navigable's active document.
+    auto active_document_of = [&](CanonicalNavigable const& item) -> CanonicalDocument const& {
+        return &item == navigable ? *this : item.active_document();
+    };
+
+    // 1. Let top-document be the active document in document's navigable's top-level traversable.
+    auto const& top_document = active_document_of(navigable->top_level_traversable());
+
+    // 2. Let top-origin be the origin of top-document's URI if top-document's sandboxed origin browsing context flag
+    //    is set, and top-document's origin otherwise.
+    auto top_origin = origin_for_cookies(top_document);
+
+    // 3. Let documents be a list consisting of the active documents of document's inclusive ancestor navigables.
+    // 4. For each item in documents:
+    for (auto const* ancestor = navigable; ancestor; ancestor = ancestor->parent()) {
+        // 1. Let origin be the origin of item's URI if item's sandboxed origin browsing context flag is set, and
+        //    item's origin otherwise.
+        // 2. If origin is not same-site with top-origin, return an origin set to an opaque origin.
+        if (!origin_for_cookies(active_document_of(*ancestor)).is_same_site(top_origin))
+            return URL::Origin::create_opaque();
+    }
+
+    // 5. Return top-origin.
+    return top_origin;
 }
 
 bool CanonicalDocument::may_share_a_process_with_tabs_of_its_origin() const

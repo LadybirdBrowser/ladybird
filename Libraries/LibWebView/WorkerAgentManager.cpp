@@ -79,7 +79,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         .url = request.url,
         .name = Utf16String::from_utf8(request.name),
         .top_level_site = network_isolation_top_level_site(outside_settings),
-        .has_cross_site_ancestor = request.outside_settings.has_cross_site_ancestor,
+        .has_cross_site_ancestor = outside_settings.has_cross_site_ancestor(),
     };
     if (auto agent_id = m_shared_workers.get(key); agent_id.has_value()) {
         if (auto agent = m_agents.find(*agent_id); agent != m_agents.end() && !agent->value.closing)
@@ -258,13 +258,6 @@ void WorkerAgentManager::register_dedicated_worker(DedicatedWorkerOwner const& o
     start_worker(*client, move(request), outside_settings, owner.may_read_local_files, false);
 }
 
-URL::Origin WorkerAgentManager::site_for_cookies_of(Web::HTML::SerializedEnvironmentSettingsObject const& settings)
-{
-    return settings.global.visit(
-        [](Web::HTML::SerializedWindow const& window) { return window.associated_document.site_for_cookies; },
-        [](Web::HTML::SerializedWorkerGlobalScope const& worker_global_scope) { return worker_global_scope.site_for_cookies; });
-}
-
 // NB: A top-level site may run only so many workers at once, wherever its documents and workers start them. An opaque
 //     top-level origin is a site of its own. A worker counts until its thread is gone, and one whose creator's browsing
 //     context has been discarded, leaving it no top-level origin, does not start.
@@ -380,9 +373,9 @@ NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> WorkerAgentManager::set_
     // NB: The "site for cookies" of a worker that owns this one already stands for the Documents of that worker. Every
     //     later owner of a shared worker would give the same result, as its SharedWorkerKey decides it.
     // AD-HOC: A shared worker without owners keeps this result, for which the steps would return the worker's origin.
-    auto owner_site_for_cookies = site_for_cookies_of(request.outside_settings);
+    auto owner_site_for_cookies = outside_settings.site_for_cookies();
     auto site_for_cookies = worker_site_for_cookies(origin, { &owner_site_for_cookies, 1 });
-    auto prohibits_mixed_security_contexts = does_worker_prohibit_mixed_security_contexts(origin, request.outside_settings.prohibits_mixed_security_contexts);
+    auto prohibits_mixed_security_contexts = does_worker_prohibit_mixed_security_contexts(origin, outside_settings.prohibits_mixed_security_contexts());
 
     // 4. Let settings object be a new environment settings object whose algorithms are defined as follows:
     // NB: A worker is a secure context if the first of its owners is, which is the owner that starts it.
@@ -390,9 +383,9 @@ NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> WorkerAgentManager::set_
         .origin = move(origin),
         .creation_url = {},
         .top_level_origin = {},
-        .has_cross_site_ancestor = worker_has_cross_site_ancestor(request.outside_settings.has_cross_site_ancestor, request.url),
+        .has_cross_site_ancestor = worker_has_cross_site_ancestor(outside_settings.has_cross_site_ancestor(), request.url),
         .is_secure_context = outside_settings.is_secure_context(),
-        .is_part_of_the_browser = request.outside_settings.is_part_of_the_browser,
+        .is_part_of_the_browser = outside_settings.is_part_of_the_browser(),
         .prohibits_mixed_security_contexts = prohibits_mixed_security_contexts,
         .site_for_cookies = move(site_for_cookies),
     };
