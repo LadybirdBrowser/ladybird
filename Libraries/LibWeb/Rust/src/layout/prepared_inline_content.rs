@@ -142,6 +142,13 @@ impl PreparedItem {
         self.node
     }
 
+    pub(super) fn at_offset(&self, offset_in_node: u32) -> Self {
+        Self {
+            offset_in_node,
+            ..self.clone()
+        }
+    }
+
     pub(super) fn offset_in_node(&self) -> usize {
         self.offset_in_node as usize
     }

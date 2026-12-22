@@ -3536,14 +3536,15 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
         node: Node,
         style: StyleValues<'_>,
-        mut item_index: usize,
+        item_index: usize,
     ) {
         let Some(mut remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
             return;
         };
-        let mut added_struts = false;
-        while let [space, word, tail @ ..] = iterator.remaining_items() {
-            let prepared = iterator.prepared_content();
+        let prepared = iterator.prepared_content();
+        let items = iterator.remaining_items();
+        let mut count = 0;
+        while let [space, word, tail @ ..] = &items[count..] {
             let plain_text = |item: &inline_level_iterator::Item| {
                 item.node == node
                     && item.type_ == inline_level_iterator::ItemType::Text
@@ -3555,6 +3556,7 @@ impl<'context> InlineFormattingContext<'context> {
             if !plain_text(space)
                 || !plain_text(word)
                 || !space.is_whitespace(self, prepared)
+                || space.is_collapsible_whitespace != items[0].is_collapsible_whitespace
                 || space.collapses_into_preceding_space(prepared)
                 || word.is_whitespace(self, prepared)
                 || word.trailing_whitespace.length_in_code_units != 0
@@ -3577,18 +3579,20 @@ impl<'context> InlineFormattingContext<'context> {
             }
             remaining -= space.inline_size;
             remaining -= word.inline_size;
-            // This space follows a word on the same line, so it survives collapsing.
-            // Every pair here belongs to the same node on the same line. A strut
-            // keeps the position of the first space that added it.
-            if space.is_collapsible_whitespace && !added_struts {
-                line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
-                added_struts = true;
-            }
-            item_index += 2;
-            self.set_current_line_start_offset(item_index, word.offset_in_node);
-            line_builder.append_fitting_pair(space, word, prepared, style);
-            iterator.skip_items(2);
+            count += 2;
         }
+        if count == 0 {
+            return;
+        }
+        // All these pairs belong to the same node and line. Only the first
+        // collapsible space sets a strut's position, and no new line can
+        // observe the intermediate item positions.
+        if items[0].is_collapsible_whitespace {
+            line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
+        }
+        self.set_current_line_start_offset(item_index + count, items[count - 1].offset_in_node);
+        line_builder.append_fitting_text(&items[..count], prepared, style);
+        iterator.skip_items(count);
     }
 
     #[allow(clippy::too_many_arguments)]

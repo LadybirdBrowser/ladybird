@@ -1112,18 +1112,17 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
     }
 
-    /// The preceding word already started this line. Borrow both items from the queue,
-    /// since neither needs splitting or tracking for a clamp.
-    pub(super) fn append_fitting_pair(
+    /// The preceding word started this line. Borrow all the following spaces
+    /// and words that fit, and update the line's block size once.
+    pub(super) fn append_fitting_text(
         &mut self,
-        space: &inline_level_iterator::Item,
-        word: &inline_level_iterator::Item,
+        items: &[inline_level_iterator::Item],
         prepared: &prepared_inline_content::PreparedInlineContent,
         style: StyleValues,
     ) {
         debug_assert!(!self.context().parent.has_line_clamp());
         let mut line = self.line_mut(self.line_count() - 1);
-        for item in [space, word] {
+        for item in items {
             let glyphs = item.glyph_run(prepared).expect("a text item has a glyph run");
             self.add_text_fragment(
                 &mut line,

@@ -1478,6 +1478,7 @@ struct TextNodeContext<'pass, 'chunks> {
     text: &'pass [u16],
     cursor: TextChunkCursor,
     space_shape: Option<(u16, u8, libgfx_rust::text_layout::SharedShape)>,
+    interior_space: Option<(u16, u8, PreparedItem)>,
     independent_chunks_until: usize,
     can_memoize_independent_chunks: bool,
     style: StyleValues<'pass>,
@@ -2034,6 +2035,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             text: &content.text,
             cursor: TextChunkCursor::default(),
             space_shape: None,
+            interior_space: None,
             independent_chunks_until,
             can_memoize_independent_chunks,
             style,
@@ -2119,6 +2121,27 @@ impl<'pass> InlineContentPreparer<'pass> {
 
         let is_set_upright =
             |text: &[u16]| text_is_set_upright(text_context.writing_mode, text_context.text_orientation, text);
+
+        // Interior spaces in the same font and direction share their shape, whitespace flags and
+        // index in the prepared font list. Keep the item before collapsing adjacent spaces. Leave
+        // edges, wrap opportunities and grapheme continuations to the normal path.
+        let interior_space = chunk.is_all_whitespace
+            && chunk.length == 1
+            && !is_first_chunk
+            && !is_last_chunk
+            && chunk.wraps == SoftWraps::None
+            && chunk.grapheme_continuation == GraphemeContinuation::None
+            && !self.previous_chunk_can_break_after
+            && text_context.text[chunk.start()] == 0x20;
+        if interior_space
+            && let Some((font, level, item)) = &text_context.interior_space
+            && *font == chunk.font_index
+            && *level == chunk.bidi_level
+        {
+            self.previous_node = None;
+            self.previous_text = None;
+            return Some(item.at_offset(chunk.start));
+        }
 
         // A possible line break doesn't end the shaping context. Keep compatible non-whitespace chunks together,
         // and retain their break offsets so that line fitting can reshape the text at a break it actually takes.
@@ -2411,14 +2434,18 @@ impl<'pass> InlineContentPreparer<'pass> {
             self.buffers.tab_stops.push(tab_stop);
         }
         let font_index = text_chunker::index_of_font(&mut self.buffers.fonts, std::borrow::Cow::Borrowed(font));
-        Some(PreparedItem::text(
+        let item = PreparedItem::text(
             text_node,
             chunk.start()..chunk.start() + chunk.length(),
             shape,
             text_type,
             font_index,
             flags,
-        ))
+        );
+        if interior_space {
+            text_context.interior_space = Some((chunk.font_index, chunk.bidi_level, item.clone()));
+        }
+        Some(item)
     }
 
     fn prepare_items(&mut self) {
