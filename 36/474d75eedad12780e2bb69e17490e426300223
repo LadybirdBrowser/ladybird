@@ -1,0 +1,23 @@
+Ladybird reports support for conditional mediation even when no
+user-verifying platform authenticator is available. On localhost,
+headless Firefox 151.0 reported no such authenticator, and Chrome
+159.0.8154.108 reported one. Both returned true for conditionalGet
+and isConditionalMediationAvailable(). A conditional get() stayed
+pending for three seconds in both, then rejected with AbortError
+when the page aborted the request.
+
+On desktop, Gecko’s PublicKeyCredential::GetClientCapabilities()
+and IsConditionalMediationAvailable() both use the preference for
+conditional mediation. Blink’s PublicKeyCredential forwards both
+queries to the browser. AuthenticatorCommonImpl uses the result of
+IsConditionalMediationAvailable() for conditionalGet. On desktop it
+returns true unless an override supplies the answer or an active
+request proxy rules out conditional requests.
+
+WebKit 26.5 reported conditionalGet as true on the same page, but
+isConditionalMediationAvailable() returned false and get() rejected
+with NotAllowedError. On Cocoa, WebAuthenticatorCoordinatorProxy
+checks passkey access and use of the alternate credential store for
+isConditionalMediationAvailable(), and gets the capabilities from
+the system separately. Ladybird keeps the two answers in agreement,
+as the WebAuthn specification requires.
