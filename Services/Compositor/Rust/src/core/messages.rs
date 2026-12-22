@@ -62,8 +62,9 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     WebglReadBufferSubDataResponse, WebglReadPixels, WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall,
     WebglSyncCallResponse, WheelEventCanceled, WheelEventLetThrough, WheelEventLetThroughResponse,
 };
-use libcompositing_rust::ipc_types::render_clock_client::messages::WorkerDisplayTickRefused;
-use libcompositing_rust::ipc_types::render_clock_server::messages::{RequestClockTick, RequestWorkerDisplayTick};
+use libcompositing_rust::ipc_types::render_clock_server::messages::{
+    RequestClockTick, RequestWorkerDisplayTick, RequestWorkerDisplayTickResponse,
+};
 use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind, Compositing_WebGL_WebGLVersion,
     Compositing_WheelEventAnswer as WheelEventAnswer, Compositing_WheelStepLetThrough as WheelStepLetThrough,
@@ -1290,18 +1291,15 @@ impl render_clock_server::Stub for MessagesFromWebContent<'_> {
         Ok(())
     }
 
-    fn request_worker_display_tick(&mut self, message: RequestWorkerDisplayTick) -> Result<(), Misbehavior> {
-        if self.context_is_owned_by_sender(message.context_id)?
-            && self.core.request_worker_display_tick(message.context_id, self.now)
-        {
-            return Ok(());
+    fn request_worker_display_tick(
+        &mut self,
+        message: RequestWorkerDisplayTick,
+        reply: libipc_rust::Reply<RequestWorkerDisplayTickResponse>,
+    ) -> Result<(), Misbehavior> {
+        if self.context_is_owned_by_sender(message.context_id)? {
+            self.core
+                .request_worker_display_tick(message.context_id, self.now, reply);
         }
-        self.core.host.post_to_render_clock_of_web_content(
-            self.client_id,
-            WorkerDisplayTickRefused {
-                context_id: message.context_id,
-            },
-        );
         Ok(())
     }
 }

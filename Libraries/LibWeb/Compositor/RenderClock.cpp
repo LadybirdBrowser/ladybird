@@ -36,23 +36,21 @@ private:
     virtual void die() override
     {
         if (!m_detached)
-            m_clock.did_lose_channel();
+            m_clock.drop_channel();
     }
 
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage& message) override
     {
         if (m_detached)
             return nullptr;
-        RustFFI::FfiWorkerDisplayTickAnswer worker_display_tick_answer { RustFFI::FfiWorkerDisplayTickAnswerKind::NotForWorkers, 0 };
         auto outcome = message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-            worker_display_tick_answer = RustFFI::render_clock_lanes_handle_message(&m_clock.m_lanes, raw_message, m_clock.is_manual_for_testing());
+            RustFFI::render_clock_lanes_handle_message(&m_clock.m_lanes, raw_message, m_clock.is_manual_for_testing());
         });
         if (outcome.misbehavior.has_value()) {
             dbgln("RenderClock: Disconnecting the Compositor after {}: {}", message.message_name(), *outcome.misbehavior);
             shutdown();
             return nullptr;
         }
-        m_clock.answer_workers_waiting_for_display_tick(worker_display_tick_answer);
         return nullptr;
     }
 
@@ -156,7 +154,10 @@ ErrorOr<void> RenderClock::replace_channel(IPC::TransportHandle handle)
 
 void RenderClock::drop_channel()
 {
-    refuse_every_worker_waiting_for_display_tick();
+    for (auto& [_, workers] : exchange(m_workers_waiting_for_display_tick, {})) {
+        for (auto& link : workers->links)
+            link->display_tick_was_refused();
+    }
     RustFFI::render_clock_lanes_drop_channel(&m_lanes);
     if (auto poster = move(m_poster_of_channel))
         poster->detach_from_transport();
@@ -183,21 +184,31 @@ void RenderClock::forget_context(Web::CompositorContextId context_id)
 {
     (void)invoke_on_clock_thread([this, context_id] {
         RustFFI::render_clock_lanes_forget_context(&m_lanes, context_id.value());
-        refuse_workers_waiting_for_display_tick(context_id);
+        if (auto workers = m_workers_waiting_for_display_tick.get(context_id); workers.has_value())
+            (*workers)->tick.cancel_all();
     });
 }
 
 void RenderClock::wait_for_display_tick(Web::CompositorContextId context_id, HTML::DedicatedWorkerThreadLink& link)
 {
     auto invoked = invoke_on_clock_thread([this, context_id, link = NonnullRefPtr { link }]() mutable {
-        auto& waiting_workers = m_workers_waiting_for_display_tick.ensure(context_id);
-        bool const tick_is_already_requested = !waiting_workers.is_empty();
-        if (!tick_is_already_requested && !RustFFI::render_clock_lanes_request_worker_display_tick(&m_lanes, context_id.value())) {
-            m_workers_waiting_for_display_tick.remove(context_id);
+        if (!m_channel) {
             link->display_tick_was_refused();
             return;
         }
-        waiting_workers.append(move(link));
+        auto& workers = m_workers_waiting_for_display_tick.ensure(context_id, [] { return make<WaitingWorkers>(); });
+        workers->links.append(move(link));
+        if (workers->links.size() > 1)
+            return;
+        m_channel->async_request_worker_display_tick(context_id, workers->tick.track([this, context_id](IPC::ReplyOr<void> tick) {
+            auto workers = m_workers_waiting_for_display_tick.take(context_id).release_value();
+            for (auto& link : workers->links) {
+                if (tick.is_error())
+                    link->display_tick_was_refused();
+                else
+                    link->display_ticked();
+            }
+        }));
     });
     if (!invoked)
         link.display_tick_was_refused();
@@ -207,41 +218,10 @@ void RenderClock::stop_waiting_for_display_tick(HTML::DedicatedWorkerThreadLink&
 {
     (void)invoke_on_clock_thread([this, link = NonnullRefPtr { link }] {
         m_workers_waiting_for_display_tick.remove_all_matching([&](auto const&, auto& waiting_workers) {
-            waiting_workers.remove_all_matching([&](auto const& waiting_worker) { return waiting_worker.ptr() == link.ptr(); });
-            return waiting_workers.is_empty();
+            waiting_workers->links.remove_all_matching([&](auto const& waiting_worker) { return waiting_worker.ptr() == link.ptr(); });
+            return waiting_workers->links.is_empty();
         });
     });
-}
-
-void RenderClock::answer_workers_waiting_for_display_tick(RustFFI::FfiWorkerDisplayTickAnswer const& answer)
-{
-    auto context_id = Web::CompositorContextId { answer.context_id };
-    switch (answer.kind) {
-    case RustFFI::FfiWorkerDisplayTickAnswerKind::NotForWorkers:
-        return;
-    case RustFFI::FfiWorkerDisplayTickAnswerKind::Ticked:
-        for (auto& link : m_workers_waiting_for_display_tick.take(context_id).value_or({}))
-            link->display_ticked();
-        return;
-    case RustFFI::FfiWorkerDisplayTickAnswerKind::Refused:
-        refuse_workers_waiting_for_display_tick(context_id);
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void RenderClock::refuse_workers_waiting_for_display_tick(Web::CompositorContextId context_id)
-{
-    for (auto& link : m_workers_waiting_for_display_tick.take(context_id).value_or({}))
-        link->display_tick_was_refused();
-}
-
-void RenderClock::refuse_every_worker_waiting_for_display_tick()
-{
-    for (auto& waiting_workers : exchange(m_workers_waiting_for_display_tick, {})) {
-        for (auto& link : waiting_workers.value)
-            link->display_tick_was_refused();
-    }
 }
 
 // Runs `job` on the clock thread, and waits for it. The clock thread never waits for the caller's, and goes away only with
@@ -278,16 +258,6 @@ void RenderClock::hand_pointer_move(Web::CompositorContextId context_id, Optiona
         run_on_clock_thread_and_wait(move(pointer_move));
     else
         (void)invoke_on_clock_thread(move(pointer_move));
-}
-
-void RenderClock::did_lose_channel()
-{
-    refuse_every_worker_waiting_for_display_tick();
-    RustFFI::render_clock_lanes_drop_channel(&m_lanes);
-    if (auto poster = move(m_poster_of_channel))
-        poster->detach_from_transport();
-    // The channel is dying from inside its own handler, which keeps it alive until it returns.
-    m_channel = nullptr;
 }
 
 }

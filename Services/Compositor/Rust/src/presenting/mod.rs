@@ -41,6 +41,7 @@ use libcompositing_rust::display_list::replay::{
 };
 use libcompositing_rust::host::{FfiRaster, FfiRasterPainter};
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
+use libcompositing_rust::ipc_types::render_clock_server::messages::RequestWorkerDisplayTickResponse;
 use libcompositing_rust::scrolling::DisplayList;
 use libgfx_rust::{
     AffineTransform, Color, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntPoint, IntRect, IntSize,
@@ -386,6 +387,7 @@ pub struct ContextPresenting {
     pub rendering_opportunity_request: PacedTickRequest,
     pub clock_tick_request: PacedTickRequest,
     pub worker_display_tick_request: PacedTickRequest,
+    pub worker_display_tick_reply: Option<libipc_rust::Reply<RequestWorkerDisplayTickResponse>>,
 
     viewport_size: IntSize,
     device_pixel_ratio: f64,
@@ -427,6 +429,12 @@ pub struct ContextPresenting {
 }
 
 impl ContextPresenting {
+    pub fn deliver_worker_display_tick(&mut self) {
+        if let Some(reply) = self.worker_display_tick_reply.take() {
+            reply.send(RequestWorkerDisplayTickResponse {});
+        }
+    }
+
     pub fn quantized_high_dynamic_range_headroom(&self) -> Option<f32> {
         let headroom = self.display_high_dynamic_range_headroom?;
         // Round down in sixteenths of a stop so small variations do not invalidate tiles.
@@ -448,6 +456,7 @@ impl ContextPresenting {
             rendering_opportunity_request: PacedTickRequest::default(),
             clock_tick_request: PacedTickRequest::default(),
             worker_display_tick_request: PacedTickRequest::default(),
+            worker_display_tick_reply: None,
             viewport_size: IntSize::default(),
             device_pixel_ratio: 1.0,
             window_resize_in_progress: false,

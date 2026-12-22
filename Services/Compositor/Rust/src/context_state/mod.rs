@@ -854,24 +854,6 @@ impl ContextState {
         );
     }
 
-    pub fn post_worker_display_tick(&self) {
-        self.host.post_to_render_clock_of_web_content(
-            self.web_content_client_id,
-            render_clock_client::messages::WorkerDisplayTick {
-                context_id: self.context_id,
-            },
-        );
-    }
-
-    pub fn post_worker_display_tick_refused(&self) {
-        self.host.post_to_render_clock_of_web_content(
-            self.web_content_client_id,
-            render_clock_client::messages::WorkerDisplayTickRefused {
-                context_id: self.context_id,
-            },
-        );
-    }
-
     pub fn dispatch_mouse_event_to_web_content(
         &self,
         event: &MouseEvent,

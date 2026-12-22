@@ -18,7 +18,4 @@ endpoint RenderClockClient
 
     // The compositor scrolled the context's scroll nodes to `scroll_offsets`, past what the display list it shows holds.
     [RustReceiver, RustSender] display_list_coverage_runs_out(Web::CompositorContextId context_id, Vector<Web::CompositorScrollOffset> scroll_offsets) =|
-
-    [RustReceiver, RustSender] worker_display_tick(Web::CompositorContextId context_id) =|
-    [RustReceiver, RustSender] worker_display_tick_refused(Web::CompositorContextId context_id) =|
 }

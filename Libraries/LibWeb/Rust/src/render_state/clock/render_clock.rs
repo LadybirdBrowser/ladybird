@@ -163,16 +163,6 @@ impl RenderClockLanes {
         }
     }
 
-    fn request_worker_display_tick(&self, context_id: CompositorContextId) -> bool {
-        let Some(channel_to_compositor) = &self.channel_to_compositor else {
-            return false;
-        };
-        matches!(
-            channel_to_compositor.try_post(render_clock_server::messages::RequestWorkerDisplayTick { context_id }),
-            Ok(true)
-        )
-    }
-
     fn display_list_coverage_runs_out(
         &self,
         context_id: CompositorContextId,
@@ -225,25 +215,9 @@ fn scrollers_of(scroll_offsets: &[Web_CompositorScrollOffset]) -> Vec<FfiScrollO
         .collect()
 }
 
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum FfiWorkerDisplayTickAnswerKind {
-    NotForWorkers,
-    Ticked,
-    Refused,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiWorkerDisplayTickAnswer {
-    pub kind: FfiWorkerDisplayTickAnswerKind,
-    pub context_id: u64,
-}
-
 struct MessagesFromCompositor<'a> {
     lanes: &'a mut RenderClockLanes,
     lanes_are_ticked: LanesAreTicked,
-    worker_display_tick_answer: FfiWorkerDisplayTickAnswer,
 }
 
 impl render_clock_client::Stub for MessagesFromCompositor<'_> {
@@ -299,28 +273,6 @@ impl render_clock_client::Stub for MessagesFromCompositor<'_> {
     ) -> Result<(), Misbehavior> {
         self.lanes
             .display_list_coverage_runs_out(runs_out.context_id, &runs_out.scroll_offsets, self.lanes_are_ticked);
-        Ok(())
-    }
-
-    fn worker_display_tick(
-        &mut self,
-        tick: render_clock_client::messages::WorkerDisplayTick,
-    ) -> Result<(), Misbehavior> {
-        self.worker_display_tick_answer = FfiWorkerDisplayTickAnswer {
-            kind: FfiWorkerDisplayTickAnswerKind::Ticked,
-            context_id: tick.context_id.0,
-        };
-        Ok(())
-    }
-
-    fn worker_display_tick_refused(
-        &mut self,
-        refused: render_clock_client::messages::WorkerDisplayTickRefused,
-    ) -> Result<(), Misbehavior> {
-        self.worker_display_tick_answer = FfiWorkerDisplayTickAnswer {
-            kind: FfiWorkerDisplayTickAnswerKind::Refused,
-            context_id: refused.context_id.0,
-        };
         Ok(())
     }
 }
@@ -379,11 +331,6 @@ pub extern "C" fn render_clock_lanes_forget_context(lanes: &mut RenderClockLanes
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_request_worker_display_tick(lanes: &RenderClockLanes, context_id: u64) -> bool {
-    lanes.request_worker_display_tick(CompositorContextId(context_id))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn render_clock_lanes_disarm_all(lanes: &mut RenderClockLanes) {
     lanes.armed_contexts.clear();
 }
@@ -420,14 +367,10 @@ pub unsafe extern "C" fn render_clock_lanes_handle_message(
     lanes: &mut RenderClockLanes,
     message: RawMessage<'_>,
     lanes_are_ticked_by_hand_for_a_test: bool,
-) -> FfiWorkerDisplayTickAnswer {
+) {
     let mut stub = MessagesFromCompositor {
         lanes,
         lanes_are_ticked: lanes_are_ticked(lanes_are_ticked_by_hand_for_a_test),
-        worker_display_tick_answer: FfiWorkerDisplayTickAnswer {
-            kind: FfiWorkerDisplayTickAnswerKind::NotForWorkers,
-            context_id: 0,
-        },
     };
     // SAFETY: The caller hands over a message of the render clock channel.
     unsafe {
@@ -435,5 +378,4 @@ pub unsafe extern "C" fn render_clock_lanes_handle_message(
             render_clock_client::dispatch(&mut stub, bytes, attachments, reply_to)
         });
     };
-    stub.worker_display_tick_answer
 }
