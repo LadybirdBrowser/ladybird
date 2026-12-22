@@ -33,9 +33,6 @@ public:
 
     GC::Ref<MediaCapture::MediaStreamTrack> track() const;
 
-    void received_frame(u32 ssrc, u32 rtp_timestamp, ReadonlySpan<u32> csrcs, Optional<u8> audio_level = {}, ReadonlyBytes csrc_levels = {});
-    void delivered_frame(u32 ssrc, u32 rtp_timestamp, double timestamp);
-
     bool has_transform() const;
     GC::Ptr<RTCRtpScriptTransform> script_transform() const;
 
