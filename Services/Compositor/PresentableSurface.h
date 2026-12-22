@@ -18,10 +18,6 @@
 
 namespace Compositor {
 
-// The Rust core's halves of a weak surface reference and of a pool, which only it defines.
-struct FfiWeakPresentableSurface;
-struct FfiPresentableSurfacePool;
-
 // A surface whose content the window server can show as it is, instead of after it is composited into a frame. While the
 // core holds it busy, as for a frame on its way to the window server and for the layer that shows it, or while the
 // window server still reads it, its content must stay as it is. A pointer to it is the Rust core's surface itself, which
@@ -31,6 +27,8 @@ class PresentableSurface {
     AK_MAKE_NONMOVABLE(PresentableSurface);
 
 public:
+    // A surface the window server can show by itself where it can, and one in memory or on the GPU otherwise.
+    static ErrorOr<NonnullRefPtr<PresentableSurface>> try_create(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::PixelRange = Gfx::PixelRange::Standard);
     // Over memory that the window server cannot read.
     static NonnullRefPtr<PresentableSurface> create(NonnullRefPtr<Gfx::PaintingSurface>, Gfx::PaintingSurface::Origin);
     // A surface for the stores that remote layers show frames from, or an error where no window server shows them.
@@ -60,46 +58,6 @@ public:
 
     PresentableSurface() = delete;
     ~PresentableSurface() = delete;
-};
-
-// A weak reference to a surface, which tells whether anything still holds it.
-class WeakPresentableSurface {
-    AK_MAKE_NONCOPYABLE(WeakPresentableSurface);
-
-public:
-    WeakPresentableSurface() = default;
-    explicit WeakPresentableSurface(PresentableSurface const&);
-    WeakPresentableSurface(WeakPresentableSurface&&);
-    WeakPresentableSurface& operator=(WeakPresentableSurface&&);
-    ~WeakPresentableSurface();
-
-    RefPtr<PresentableSurface> strong_ref() const;
-
-private:
-    FfiWeakPresentableSurface* m_weak { nullptr };
-};
-
-// The surfaces that one piece of content, such as a canvas, is presented from in turn. The content goes into its
-// latest surface again unless that one is busy, so content that is only ever composited into frames keeps a single
-// surface.
-class PresentableSurfacePool {
-    AK_MAKE_NONCOPYABLE(PresentableSurfacePool);
-
-public:
-    PresentableSurfacePool();
-    PresentableSurfacePool(PresentableSurfacePool&&);
-    PresentableSurfacePool& operator=(PresentableSurfacePool&&);
-    ~PresentableSurfacePool();
-
-    // A surface of the size for the next content, which is never one that is busy. Fails when every surface is busy and
-    // the pool is full, or when no surface can be allocated, and the content then has to wait for a later turn.
-    ErrorOr<NonnullRefPtr<PresentableSurface>> surface_for_next_content(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
-
-    // A surface the window server can show by itself where it can, and one in memory or on the GPU otherwise.
-    static ErrorOr<NonnullRefPtr<PresentableSurface>> create_surface(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::PixelRange = Gfx::PixelRange::Standard);
-
-private:
-    FfiPresentableSurfacePool* m_pool { nullptr };
 };
 
 }

@@ -79,8 +79,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("ImageFrameResourceId", "Compositing::ImageFrameResourceId"),
         ("PaintingSurface", "Gfx::PaintingSurface"),
         ("PresentableSurface", "Compositor::PresentableSurface"),
-        ("WeakPresentableSurface", "Compositor::FfiWeakPresentableSurface"),
-        ("PresentableSurfacePool", "Compositor::FfiPresentableSurfacePool"),
         ("NativeHandle", "Core::Handle::NativeType"),
         ("VideoFrame", "LadybirdMediaRustVideoFrame"),
         ("FfiTransportHandle", "LadybirdIPCTransportHandle"),
@@ -92,8 +90,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         [
             "PaintingSurface",
             "PresentableSurface",
-            "WeakPresentableSurface",
-            "PresentableSurfacePool",
             "NativeHandle",
             "FfiReceivedMessageBytes",
             "VideoFrame",

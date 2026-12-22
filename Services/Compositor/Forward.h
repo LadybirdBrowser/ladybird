@@ -16,7 +16,6 @@ class SkiaBackendContext;
 namespace Compositor {
 
 class CanvasHost;
-class CanvasSurfaceRegistry;
 class ConnectionFromClient;
 class ConnectionFromPresentation;
 class ConnectionFromWebContent;
