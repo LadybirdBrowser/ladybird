@@ -584,7 +584,7 @@ impl ResolvedValueBox<'_> {
         resolve_color_style_value(
             &self.computed(property),
             Rgba::from_packed(used_color),
-            Some(&ColorResolutionInput::for_style(self.style)),
+            Some(&crate::css::computed_color::for_style(self.style)),
         )
     }
 
@@ -817,7 +817,7 @@ impl ResolvedValueBox<'_> {
         let style = self.style;
         let current_color = style.current_color();
         let current = Rgba::from_packed(current_color);
-        let color_input = ColorResolutionInput::for_style(style);
+        let color_input = crate::css::computed_color::for_style(style);
         let principal_surround = self.principal_style.surround();
         let surround = style.surround();
         let inset = &principal_surround.inset;
@@ -860,7 +860,7 @@ impl ResolvedValueBox<'_> {
             property_id::COLOR => resolve_color_style_value(
                 &self.computed(property),
                 Rgba::from_packed(self.element_style.current_color()),
-                Some(&ColorResolutionInput::for_style(self.element_style)),
+                Some(&crate::css::computed_color::for_style(self.element_style)),
             ),
             property_id::FILL | property_id::FLOOD_COLOR | property_id::STOP_COLOR | property_id::STROKE => {
                 resolve_svg_color_style_value(&self.computed(property), &color_input)
@@ -1209,7 +1209,7 @@ pub(crate) fn resolved_value_of_style(record: &Record, boxless: BoxlessStyle, pr
     );
     let current_color = text.color;
     let current = Rgba::from_packed(current_color);
-    let color_input = ColorResolutionInput::for_style(style);
+    let color_input = crate::css::computed_color::for_style(style);
     let property = physical_property(property, style.writing_mode(), style.direction());
     let computed_for =
         |property_id: u16| computed_style_value(record, property_id).expect("a longhand has a computed value");

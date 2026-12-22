@@ -289,7 +289,7 @@ fn unscale_by_zoom(frames: &mut [CssKeyframe], zoom: f64) {
             ) {
                 continue;
             }
-            let unscaled = crate::css::style_value::rust_style_value_unscaled_by_zoom(value.data(), zoom);
+            let unscaled = crate::css::absolutize::rust_style_value_unscaled_by_zoom(value.data(), zoom);
             if !unscaled.is_null() {
                 // SAFETY: The unscaled value is retained for the caller.
                 *value = unsafe { RetainedStyleValueData::from_retained_pointer(unscaled) };

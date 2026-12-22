@@ -7,9 +7,8 @@
 //! What the style engine models of selectors beside their components: which pseudo-classes are
 //! boolean element state facts, and where an `@scope` with no `<scope-start>` roots.
 
-use super::input_types::StateFact;
 use super::tree::StyleNodeID;
-use crate::css::selector::PseudoClassType;
+pub(super) use libweb_css_parser::css::style::input_types::state_fact_for;
 
 /// Where an `@scope` with no `<scope-start>` roots.
 ///
@@ -23,8 +22,3 @@ pub enum ImplicitScopeRoot {
     Node(StyleNodeID),
     ContainingTree,
 }
-
-// The pseudo-classes StyleEngine models as boolean element state facts.
-//
-// Returning `None` means the pseudo-class is an operator instead, not that it lacks a state fact.
-include!(concat!(env!("OUT_DIR"), "/style_state_fact_compiler_generated.rs"));

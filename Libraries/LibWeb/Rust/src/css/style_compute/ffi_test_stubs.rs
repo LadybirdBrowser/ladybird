@@ -7,12 +7,8 @@
 //! The standalone cargo test binary has no C++ side, so release callbacks are
 //! stubbed out here.
 
-use std::ffi::c_void;
-
 use crate::css::style::reaction_application::{HostElement, HostStyleReactionApplication};
 
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_fly_string_unref(_raw: usize) {}
 #[unsafe(no_mangle)]
 extern "C" fn web_css_style_reaction_element(
     _application: *mut HostStyleReactionApplication,
@@ -48,97 +44,6 @@ extern "C" fn web_css_begin_style_update_pass(_application: *mut HostStyleReacti
     unreachable!("no unit test applies style reactions");
 }
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_unref(_raw: usize) {}
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_create_uninitialized(length: usize, has_latin1_storage: bool) -> usize {
-    // The unref stub above is a no-op, so this allocation lives until the test process exits.
-    let unit_size = if has_latin1_storage { 1 } else { size_of::<u16>() };
-    let bytes = size_of::<ak::Utf16StringDataHeader>() + length * unit_size;
-    let storage = Box::leak(vec![0_u64; bytes.div_ceil(size_of::<u64>())].into_boxed_slice());
-    let header = storage.as_mut_ptr().cast::<ak::Utf16StringDataHeader>();
-    unsafe {
-        header.write(ak::Utf16StringDataHeader {
-            reference_count: std::sync::atomic::AtomicU32::new(1),
-            length_in_code_units: u32::try_from(length).unwrap(),
-            length_in_code_points: std::sync::atomic::AtomicU32::new(u32::MAX),
-            hash: std::sync::atomic::AtomicU32::new(0),
-            flags: std::sync::atomic::AtomicU32::new(if has_latin1_storage { 0 } else { ak::HAS_UTF16_STORAGE }),
-        });
-    }
-    header as usize
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf8(data: *const u8, length: usize) -> usize {
-    let bytes = unsafe { ak::slice_from_raw_parts(data, length) };
-    let units = std::str::from_utf8(bytes).unwrap().encode_utf16().collect::<Vec<_>>();
-    unsafe { ladybird_utf16_fly_string_from_utf16(units.as_ptr(), units.len()) }
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize {
-    let units = unsafe { ak::Utf16String::from_raw_borrowed(raw) }
-        .to_utf16()
-        .into_owned();
-    unsafe { ladybird_utf16_fly_string_from_utf16(units.as_ptr(), units.len()) }
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize {
-    // Keep a process-wide test atom table with AK's header layout so worker-parsed
-    // names remain alive after the worker exits.
-    #[repr(C, align(8))]
-    struct Header {
-        references: std::sync::atomic::AtomicU32,
-        length: u32,
-        code_points: std::sync::atomic::AtomicU32,
-        hash: std::sync::atomic::AtomicU32,
-        flags: std::sync::atomic::AtomicU32,
-        reserved: u32,
-    }
-    const _: () = assert!(size_of::<Header>() == 24);
-    let units = unsafe { ak::slice_from_raw_parts(data, length) };
-    // NB: A short string or a static string is the same word here as in a browser process, so that a name made here
-    //     equals the constant of that name.
-    if units.iter().all(|&unit| unit < 0x80) {
-        let ascii: String = units.iter().map(|&unit| char::from(unit as u8)).collect();
-        if let Some(raw) = ak::utf16_constant_fly_string_raw(&ascii) {
-            return raw;
-        }
-    }
-    // NB: The table looks a name up without a copy of it, as the table of the engine does, so that a measurement of
-    //     the parser does not count an allocation for each name.
-    type Table = hashbrown::HashMap<Box<[u16]>, Box<[u64]>, foldhash::fast::FixedState>;
-    static FLY_STRINGS: std::sync::LazyLock<std::sync::Mutex<Table>> =
-        std::sync::LazyLock::new(|| std::sync::Mutex::new(Table::default()));
-    {
-        let mut strings = FLY_STRINGS.lock().unwrap();
-        if !strings.contains_key(units) {
-            let bytes = size_of::<Header>().checked_add(size_of_val(units)).unwrap();
-            let mut storage = vec![0_u64; bytes.div_ceil(size_of::<u64>())].into_boxed_slice();
-            unsafe {
-                storage.as_mut_ptr().cast::<Header>().write(Header {
-                    references: std::sync::atomic::AtomicU32::new(1),
-                    length: u32::try_from(length).unwrap(),
-                    code_points: std::sync::atomic::AtomicU32::new(u32::MAX),
-                    hash: std::sync::atomic::AtomicU32::new(0),
-                    flags: std::sync::atomic::AtomicU32::new(1),
-                    reserved: 0,
-                });
-                storage
-                    .as_mut_ptr()
-                    .cast::<Header>()
-                    .add(1)
-                    .cast::<u16>()
-                    .copy_from_nonoverlapping(units.as_ptr(), length);
-            }
-            strings.insert(units.into(), storage);
-        }
-        let storage = &strings[units];
-        let raw = storage.as_ptr() as usize;
-        // The table retains its own reference for the process's lifetime.
-        unsafe { ak::reference_utf16_string(raw) };
-        raw
-    }
-}
-#[unsafe(no_mangle)]
 unsafe extern "C" fn ladybird_gfx_decoded_image_frame_retain(
     frame: *const std::ffi::c_void,
     out_snapshot: *mut libgfx_rust::image_frame::FfiImageFrameSnapshot,
@@ -154,21 +59,6 @@ unsafe extern "C" fn ladybird_gfx_decoded_image_frame_retain(
 }
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_decoded_image_frame_release(_frame: *mut std::ffi::c_void) {}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn unicode_rust_idna_to_ascii(
-    domain: *const u8,
-    domain_length: usize,
-    _options: *const c_void,
-    context: *mut c_void,
-    on_success: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) {
-    // The style tests only need ASCII URL hosts. The production build uses LibUnicode's C++
-    // implementation for the full IDNA algorithm.
-    let domain = unsafe { ak::slice_from_raw_parts(domain, domain_length) };
-    if domain.is_ascii() {
-        unsafe { on_success(context, domain.as_ptr(), domain.len()) };
-    }
-}
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_process_next_structural_epoch() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);

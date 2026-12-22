@@ -1714,11 +1714,6 @@ pub(crate) fn names_a_state(kind: PseudoClassType) -> bool {
     super::compiler::state_fact_for(kind).is_some()
 }
 
-/// The state of the element the pseudo-class `kind` tests, where it tests one.
-pub(crate) fn state_tested_by(kind: PseudoClassType) -> Option<super::input_types::StateFact> {
-    super::compiler::state_fact_for(kind)
-}
-
 /// Whether `simple` holds a `:has()`, in itself or in a list it takes.
 pub(crate) fn mentions_relative(simple: &SimpleSelector<'_>) -> bool {
     mentions(
@@ -1900,33 +1895,5 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 .map(|parent| tree.host_of(parent).unwrap_or(parent));
         }
         u32::MAX
-    }
-}
-
-/// https://drafts.csswg.org/css-namespaces/#css-qnames
-/// A qualified name with a prefix that has not been previously declared as a namespace prefix is invalid. The parser
-/// rejects such a selector, so one that reaches matching anyway matches nothing rather than every namespace.
-pub(crate) struct UndeclaredPrefix;
-
-impl crate::css::selector_arena::SheetNamespaces<'_> {
-    /// The namespace a qualified name constrains its subject to, none being the absence of one, where it constrains
-    /// it at all, or an error for a prefix the sheet never declared. The empty string is the namespace an element in no
-    /// namespace has, so declaring it names exactly those.
-    pub(crate) fn test_for(
-        self,
-        namespace_type: NamespaceType,
-        prefix: Option<StyleAtomID>,
-    ) -> Result<Option<StyleAtomID>, UndeclaredPrefix> {
-        Ok(match namespace_type {
-            // `*|x` names every namespace, so it constrains nothing.
-            NamespaceType::Any => None,
-            // `|x` names the absence of one.
-            NamespaceType::None => Some(StyleAtomID::NONE),
-            NamespaceType::Default => self.default,
-            NamespaceType::Named => prefix
-                .and_then(|prefix| self.namespace_of(prefix))
-                .ok_or(UndeclaredPrefix)?
-                .into(),
-        })
     }
 }

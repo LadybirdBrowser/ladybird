@@ -75,7 +75,6 @@ pub struct FfiImageRasterization {
 ///
 /// What `image` points at must be live for the call.
 unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, DisplayListResources) {
-    use crate::css::color_resolution::ColorResolutionInput;
     use crate::painting::display_list::device_pixels::DevicePixelConverter;
     use crate::painting::display_list::recorder::{DisplayListRecorder, ImageBlend};
     use crate::painting::record::paint::gradient_resolution::{
@@ -120,7 +119,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                     &*image
                         .gradient_style_value
                         .cast::<crate::css::style_value::StyleValueData>(),
-                    ColorResolutionInput::for_ffi_style(image.gradient_stop_color_resolution_style.cast()),
+                    crate::css::computed_color::for_ffi_style(image.gradient_stop_color_resolution_style.cast()),
                 )
             };
             let resolved =

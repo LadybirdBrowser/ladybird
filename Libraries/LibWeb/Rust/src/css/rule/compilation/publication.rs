@@ -250,7 +250,7 @@ impl<'a> Publisher<'a> {
             if matches!(kind, CompiledRuleKind::Style { .. }) {
                 for &container in &context.containers {
                     // SAFETY: The rule the traversal borrows holds the container conditions, as an Arc.
-                    unsafe { &*container }.note_attr_names_read(host);
+                    super::super::function::note_attr_names_read(unsafe { &*container }, host);
                 }
             }
         }

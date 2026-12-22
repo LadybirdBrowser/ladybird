@@ -3,6 +3,9 @@ name = "libweb_css_syntax"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+standalone = []
+
 [dependencies]
 ak = { path = "../../../../../AK/Rust" }
 libwebcommon_rust = { path = "../../../../LibWebCommon/Rust" }

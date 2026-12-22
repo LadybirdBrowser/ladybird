@@ -29,7 +29,6 @@ use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
 use crate::css::animation::FfiCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
-use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -128,7 +127,7 @@ pub fn parse_pseudo_element_selector(text: &ak::Utf16String) -> Option<ParsedPse
     use crate::css::selector::PseudoElementType;
     let units = text.to_utf16();
     let (selector, pseudo_element) =
-        crate::css::selector_parser::parse_pseudo_element_selector_from_utf16(&units).ok()?;
+        crate::css::selector_parser::parse_pseudo_element_selector(units.as_ref().into(), false).ok()?;
     // NB: The host's enum has KnownPseudoElementCount between the known pseudo-elements and UnknownWebKit.
     let kind = if pseudo_element == PseudoElementType::UnknownWebKit {
         pseudo_element as u8 + 1
@@ -825,7 +824,7 @@ pub fn view_timeline_inset_has_relative_length(value: &StyleValue) -> bool {
 /// A style value that script gave, computed as the values of `document` that are not of an element are.
 pub fn absolutize_style_value(cx: impl OnMainThread, document: &NodeCell, value: &StyleValue) -> StyleValue {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    let length = FfiLengthResolutionContext::of_document(&mut main_thread, document);
+    let length = crate::css::style_compute::length_context_of_document(&mut main_thread, document);
     match absolutize_with_element_facts(value.data(), &length, None, &[], None) {
         Some(Absolutized::Changed(computed)) => computed,
         Some(Absolutized::Unchanged) | None => value.clone_retained(),

@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::css::computed_value_types::text_decoration_thickness_kind;
-use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext};
+use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::used_transform;
 use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
@@ -4503,8 +4503,8 @@ fn length_resolution_context(pass: &LayoutPass<'_>, node: Node, unit: u8) -> Ffi
             pass.initial_containing_block_inline_size.to_double(),
             pass.initial_containing_block_block_size.to_double(),
         ),
-        (FfiFontMetrics::of(style.font()), false),
-        (FfiFontMetrics::of(root_style.font()), false),
+        (crate::css::style_compute::font_metrics_of(style.font()), false),
+        (crate::css::style_compute::font_metrics_of(root_style.font()), false),
         style.writing_mode() == writing_mode::HORIZONTAL_TB,
     );
     if let Some(bases) = container_bases {

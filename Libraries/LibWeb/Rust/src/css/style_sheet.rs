@@ -1022,6 +1022,7 @@ pub extern "C" fn rust_style_sheet_set_flag(sheet: &NativeStyleSheet, flag: Nati
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css::declaration_block::SharedDeclarationBlock;
     use crate::css::parser::syntax_parser::{ParsedStyleSheet, parse_shared_stylesheet};
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::rule::rust_rule_list_count;
@@ -1045,6 +1046,114 @@ mod tests {
         sheet
             .media
             .set_text(crate::css::css_tokenizer::TokenizerInput::Utf16(&units));
+    }
+
+    #[test]
+    fn native_publication_keeps_style_data_immutable() {
+        use crate::css::style::StyleEngine;
+        use crate::css::style::pipeline::rule_store::{CascadeOrigin, RuleKind};
+        let rules = NativeRuleList::from_parsed(parse(".文字 { width: 13px; transition: width 1s; }"));
+        let rule = &rules.rule_at(0);
+        let style = rule.style_rule();
+        assert!(style.declarations.is_immutable());
+        let declarations = rule.cascade_declarations().unwrap();
+        assert!(SharedDeclarationBlock::ptr_eq(
+            &declarations,
+            &style.declarations.data()
+        ));
+        assert!(
+            declarations
+                .properties()
+                .entries()
+                .iter()
+                .any(|entry| { crate::css::property_metadata::property_defines_a_css_transition(entry.property()) })
+        );
+        let mut engine = StyleEngine::new();
+        let sheet = engine.add_sheet(CascadeOrigin::Author);
+        let id = engine.add_non_matching_rule(sheet, None, RuleKind::Style);
+        engine.publish_block_declarations(id, &declarations);
+        assert!(style.declarations.is_immutable());
+    }
+
+    #[test]
+    fn cascade_targets_retain_immutable_snapshots_without_promoting_style_owners() {
+        use crate::css::property_metadata::property_id;
+        use crate::css::style::StyleEngine;
+        use crate::css::style::pipeline::rule_store::{CascadeOrigin, RuleKind};
+        use crate::css::style::rule_writes::publish_native_rule_declarations;
+
+        let rules = NativeRuleList::from_parsed(parse(".文字 { width: 13px; --幅: 19px; }"));
+        let media = MediaList::new(Default::default());
+        let source = NativeStyleSheet::new(rules.clone(), media);
+        let source_lifetime = Rc::downgrade(&source);
+        let source_identity = source.identity();
+        let rule = rules.rule_at(0);
+        let retained_rule = Rc::clone(&rule);
+        let rule_lifetime = Rc::downgrade(&retained_rule);
+        drop(retained_rule);
+        let style = rule.style_rule();
+        let mut engine = StyleEngine::new();
+        let sheet = engine.add_sheet(CascadeOrigin::Author);
+        let id = engine.add_non_matching_rule(sheet, None, RuleKind::Style);
+        engine.register_native_rule(
+            id,
+            rule.cssom_identity(),
+            source.identity(),
+            std::sync::Arc::default(),
+            Box::default(),
+            false,
+        );
+        // NB: The engine reads the declarations through the rule, which holds the block published to it.
+        publish_native_rule_declarations(&mut engine, rule.cascade_declarations(), id);
+        let source_of = |engine: &StyleEngine| engine.rule_source(id);
+        let target = source_of(&engine).unwrap();
+        let snapshot = target.declarations;
+        assert_eq!(target.sheet_identity, source_identity);
+        assert!(style.declarations.is_immutable());
+        assert!(SharedDeclarationBlock::ptr_eq(&snapshot, &style.declarations.data()));
+        let identity = target.identity;
+
+        let declarations = style.declarations.clone();
+        assert!(declarations.remove(property_id::WIDTH));
+        let owner = rule
+            .declaration_owner_identity()
+            .and_then(|identity| engine.native_rule_id(identity))
+            .expect("the rule owns its declarations");
+        publish_native_rule_declarations(&mut engine, rule.cascade_declarations(), owner);
+        let target = source_of(&engine).unwrap();
+        let edited_snapshot = target.declarations;
+        assert_eq!(target.identity, identity);
+        assert!(!SharedDeclarationBlock::ptr_eq(&snapshot, &edited_snapshot));
+        drop(declarations);
+        drop(rule);
+        rules.clear();
+        drop(source);
+        drop(rules);
+        assert!(source_lifetime.upgrade().is_none());
+        assert!(rule_lifetime.upgrade().is_none());
+        // The program reads its published snapshot, not a live document-local rule record.
+        let target = source_of(&engine).unwrap();
+        assert!(SharedDeclarationBlock::ptr_eq(&edited_snapshot, &target.declarations));
+        assert_eq!(target.identity, identity);
+        assert_eq!(target.sheet_identity, source_identity);
+        engine.remove_style_rule(id);
+        assert!(source_of(&engine).is_none());
+        drop(engine);
+        assert!(
+            snapshot
+                .properties()
+                .iter()
+                .any(|property| property.property_id == property_id::WIDTH)
+        );
+        assert!(edited_snapshot.properties().is_empty());
+        assert_eq!(
+            snapshot.custom_properties().get(0).unwrap().name.units(),
+            "--幅".encode_utf16().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            edited_snapshot.custom_properties().get(0).unwrap().name.units(),
+            snapshot.custom_properties().get(0).unwrap().name.units()
+        );
     }
 
     #[test]
@@ -1228,7 +1337,7 @@ mod tests {
         let counter = sheet(&parse(
             "@media all { @counter-style custom { system: cyclic; symbols: x; } }",
         ));
-        let has_counter_styles = crate::css::rule::read::rust_rule_list_has_counter_style_rules;
+        let has_counter_styles = crate::css::rule::read::rule_list_has_counter_style_rules;
         assert!(has_counter_styles(counter.rules()));
         first.rules.insert(0, counter.rules.rule_at(0));
         assert!(has_counter_styles(first.rules()));

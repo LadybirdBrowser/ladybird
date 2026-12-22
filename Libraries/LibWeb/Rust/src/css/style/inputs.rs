@@ -331,24 +331,6 @@ impl RetainedState {
         &self.rules
     }
 
-    /// The process-global atom for one interned name identity.
-    ///
-    /// Selector names and DOM facts intern through here and nowhere else. Two tables keyed by the
-    /// same word but assigning their own sequences would compare unequal for the same name, which
-    /// is a silent failure to match rather than a loud one.
-    pub fn intern_atom(&mut self, raw: usize) -> StyleAtomID {
-        self.atoms.intern_raw(raw)
-    }
-
-    /// The document-local atom for a name qualified by a namespace.
-    ///
-    /// `[ns|x]` names an attribute that `[x]` does not, and one element can carry both. So the
-    /// qualified form is a name of its own: the attribute is published under it as well as under
-    /// its local name, and the selector that names a namespace tests only this one.
-    pub fn intern_qualified_atom(&mut self, namespace: StyleAtomID, name: StyleAtomID) -> StyleAtomID {
-        self.atoms.intern_qualified(namespace, name)
-    }
-
     /// Record what a custom property's name atom spells, and the fly string it is.
     ///
     /// # Safety
@@ -423,13 +405,6 @@ impl RetainedState {
         }
         Arc::make_mut(&mut self.attribute_value_text_names).extend(summary.attribute_value_text_names);
         self.attribute_value_text_requirements_version += 1;
-    }
-
-    /// Starts the keys over from `keys`, as a sweep that reclaimed some of their atoms leaves them.
-    pub(super) fn replace_relational_arrival_keys(&mut self, keys: HashSet<DispatchKey>) {
-        self.relational_arrival_keys = Arc::default();
-        self.unresolved_relational_arrival_keys = keys;
-        self.relational_arrival_keys_version += 1;
     }
 
     /// Resolves the keys rules added since the host last learned them to what it compares an element's names and

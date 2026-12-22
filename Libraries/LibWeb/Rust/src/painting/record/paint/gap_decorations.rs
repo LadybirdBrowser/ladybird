@@ -98,7 +98,7 @@ pub(crate) fn gap_decorations(
         return Vec::new();
     };
     let misc_layout = style.misc_layout();
-    let color_input = ColorResolutionInput::for_style(style);
+    let color_input = crate::css::computed_color::for_style(style);
     let current_color = style.current_color();
 
     // The grid's columns run along the horizontal axis of the frame it was laid out in, unless its writing mode is

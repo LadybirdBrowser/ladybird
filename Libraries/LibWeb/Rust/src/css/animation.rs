@@ -26,6 +26,7 @@ use crate::css::custom_properties::CustomPropertyValueToFinalize;
 use crate::css::easing::{Easing, FfiEasingDescriptor, FfiLinearEasingPoint};
 use crate::css::property_metadata::{property_animation_type, property_numeric_ranges};
 use crate::css::style::effect_descriptions::PublishedEffect;
+pub(crate) use crate::css::style_compute::FontMetricReads;
 use crate::css::style_value::{
     BasicShapeData, ColorBase, CssString, CssStringList, FILTER_KIND_BLUR, FILTER_KIND_COLOR, FILTER_KIND_DROP_SHADOW,
     FILTER_KIND_HUE_ROTATE, GridTrackEntryKind, OwnedBasicShapeData, RetainedGridTrackEntry,
@@ -789,15 +790,6 @@ fn resolve_animation_declarations(
         unfixed_random_sharings,
         ..ResolvedAnimationDeclarations::default()
     }
-}
-
-/// Which first available fonts the keyframe values of an element's effects resolve lengths against
-/// a metric of: the element's own, its parent's for its font-size, or the document element's.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct FontMetricReads {
-    pub(crate) own: bool,
-    pub(crate) parent: bool,
-    pub(crate) root: bool,
 }
 
 /// The declarations of the effects an element samples, resolved into what the animation core

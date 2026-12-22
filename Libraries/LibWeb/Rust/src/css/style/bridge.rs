@@ -27,6 +27,7 @@
 use super::engine_calls::with_engine;
 use super::rule_writes::RuleWrite;
 use crate::render_state::DocumentHost;
+pub use libweb_css_parser::css::style::input_types::{FfiStateFact, decode_state_fact};
 use std::ffi::c_void;
 
 use crate::abort_on_panic;
@@ -51,7 +52,6 @@ use super::input_types::ElementDeclarationKind;
 use super::input_types::InputKey;
 #[cfg(test)]
 use super::input_types::InputValue;
-use super::input_types::StateFact;
 use super::input_types::TreeRelations;
 use super::instrumentation::Counter;
 use super::pipeline::rule_store::RuleID;
@@ -993,10 +993,6 @@ pub struct FfiLocalFeatureDelta {
     pub new_atom: u32,
 }
 
-// An element or document state fact. Values mirror `StateFact` one for one, so the boundary can
-// publish every boolean pseudo-class the parser can produce.
-include!(concat!(env!("OUT_DIR"), "/ffi_state_fact_generated.rs"));
-
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiStateDelta {
@@ -1365,7 +1361,7 @@ fn collect_native_custom_declarations(
         .iter()
         .map(|property| {
             let name = property.name.to_fly_string();
-            let atom = engine.atoms.intern_raw(name.raw());
+            let atom = engine.atoms.intern_retained(&name);
             // SAFETY: The fly string is live for the call, and the engine takes a reference of its own.
             unsafe { engine.note_custom_property_name(atom, name.raw()) };
             let declaration = &property.declaration;
@@ -1647,7 +1643,7 @@ pub enum FfiNodeRecordReads {
 /// Interns the UTF-16 name `units` in `engine` as a native style atom.
 pub(crate) fn intern_native_text(engine: &mut StyleEngine, units: &[u16]) -> StyleAtomID {
     let name = ak::Utf16FlyString::from_utf16(units);
-    engine.atoms.intern_raw(name.raw_identity())
+    engine.atoms.intern(&name)
 }
 
 /// Takes the pending style update under `root` and answers its rows.
@@ -1715,6 +1711,7 @@ pub(crate) unsafe fn borrow<'a, T>(pointer: *const T, count: usize) -> &'a [T] {
 mod tests {
     use super::*;
     use crate::css::style::index::AttributeFact;
+    use crate::css::style::input_types::StateFact;
     use crate::css::style::instrumentation::Counter;
     use crate::css::style::pipeline::projection::ElementChange;
 

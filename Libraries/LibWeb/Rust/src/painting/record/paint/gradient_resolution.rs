@@ -865,7 +865,7 @@ pub(crate) fn resolve_gradient_paint(
     gradient_value: &StyleValueData,
     tile_size: CssPixelSize,
 ) -> ResolvedGradientPaint {
-    resolve_gradient_paint_with_input(gradient_value, tile_size, &ColorResolutionInput::for_style(style))
+    resolve_gradient_paint_with_input(gradient_value, tile_size, &crate::css::computed_color::for_style(style))
 }
 
 pub(crate) fn resolve_gradient_paint_with_input(

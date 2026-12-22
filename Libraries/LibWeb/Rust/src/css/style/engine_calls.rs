@@ -11,7 +11,7 @@
 //! change.
 
 use super::StyleEngine;
-use super::atoms::{AtomKey, AtomLease};
+use super::atoms::AtomLease;
 use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
     FfiRecordDemand, FfiRecordDemandAnswer, borrow,
@@ -306,15 +306,7 @@ impl EngineWrite {
                         .map_or(Default::default(), |data| data.custom_properties()),
                 );
             }
-            Self::AdoptAtom(lease) => {
-                debug_assert!(lease.is_of(engine.retained.atoms.process_atoms()));
-                let atom = match lease.key() {
-                    AtomKey::Raw(raw) => engine.intern_atom(raw).0,
-                    AtomKey::Qualified(namespace, name) => engine.intern_qualified_atom(namespace, name).0,
-                };
-                // The engine took a reference of its own, so the global atom stays the one the lease held.
-                assert_eq!(atom, lease.atom().0, "a document adopts the atom its host interned");
-            }
+            Self::AdoptAtom(lease) => engine.atoms.adopt(lease),
             Self::ParkRandomBaseValues { node, slot } => {
                 *slot.lock().expect("a parked row is never poisoned") =
                     engine.random_base_values.take_element_values(node);

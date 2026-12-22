@@ -22,10 +22,10 @@ use crate::css::calc::{
     resolve_calculated_percentage_without_context,
 };
 use crate::css::color_conversion;
-pub use crate::css::color_resolution::FfiColorResolutionStyle;
 use crate::css::color_resolution::{
     ColorResolutionInput, PREFERRED_COLOR_SCHEME_LIGHT, Rgba, resolve_color_for_interpolation, to_color,
 };
+pub use crate::css::computed_color::FfiColorResolutionStyle;
 use crate::css::computed_value_types::{InheritedTextValues, InheritedUIValues};
 use crate::css::css_enums::{font_style_keyword, keyword};
 use crate::css::css_pixels::CssPixels;
@@ -192,7 +192,7 @@ impl<'a> CanvasColorStyle<'a> {
 
     /// What a color resolves against in the style.
     fn color_resolution_input(self) -> ColorResolutionInput<'a> {
-        ColorResolutionInput::for_style_groups(self.inherited_ui_values, self.inherited_text_values)
+        crate::css::computed_color::for_style_groups(self.inherited_ui_values, self.inherited_text_values)
     }
 }
 

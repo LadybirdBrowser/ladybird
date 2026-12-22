@@ -21,7 +21,7 @@ use super::pipeline::Record;
 use super::publication::pseudo_kind;
 use super::reaction_application::FfiStyleUpdateMode;
 use crate::animations::timeline_source::{referenced_element, row_of};
-use crate::css::color_resolution::ColorResolutionInput;
+use crate::css::computed_color;
 use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{keyword, positioning};
@@ -133,7 +133,7 @@ fn is_keyword(value: &StyleValueData, expected: u16) -> bool {
 /// https://drafts.csswg.org/css-viewport/#zoom-om
 fn unscaled_by_zoom(property: u16, value: StyleValueArc, zoom: f32) -> RetainedStyleValueData {
     if zoom != 1.0 && property != property_id::ZOOM {
-        let unscaled = crate::css::style_value::rust_style_value_unscaled_by_zoom(&value, f64::from(zoom));
+        let unscaled = crate::css::absolutize::rust_style_value_unscaled_by_zoom(&value, f64::from(zoom));
         if !unscaled.is_null() {
             // SAFETY: The call hands over one strong reference.
             return RetainedStyleValueData::from_arc(unsafe { StyleValueArc::from_raw(unscaled) });
@@ -469,7 +469,7 @@ impl AbstractElement {
             | property_id::MIN_HEIGHT
             | property_id::MIN_INLINE_SIZE
             | property_id::MIN_WIDTH => computed_style_value(record, property)
-                .is_some_and(|value| crate::css::calc::rust_style_value_contains_anchor_function(&value)),
+                .is_some_and(|value| crate::css::calc::style_value_contains_anchor_function(&value)),
 
             _ => false,
         }
@@ -907,8 +907,8 @@ impl ComputedStyleDeclarations {
             }
         };
         let color_input = record.map_or_else(
-            || ColorResolutionInput::for_style_groups(None, None),
-            |record| ColorResolutionInput::for_style(record.computed_values()),
+            || computed_color::for_style_groups(None, None),
+            |record| computed_color::for_style(record.computed_values()),
         );
         Some(custom_property_resolved_value(&value, &color_input))
     }

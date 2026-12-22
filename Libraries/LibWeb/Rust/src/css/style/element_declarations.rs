@@ -690,7 +690,7 @@ impl ElementDeclarationStore {
         let block = self.inline_block(node)?;
         // NB: The element's block is immutable, and what is derived from it is made by the first thread to read it, as
         //     an element nothing styles costs nothing here.
-        block.make_cascade_data(super::pipeline::rule_store::BlockCascadeData::new);
+        block.make_cascade_data();
         Some(ElementDeclarations::of_block(block))
     }
 

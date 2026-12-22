@@ -28,6 +28,9 @@ use crate::css::custom_properties::{
 use crate::css::rule::CompiledFunction;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, custom_property_references};
 use custom_property_environments::{CustomPropertyName, retained_store};
+pub(super) use libweb_css_parser::css::style::{
+    substituted_tokens, unresolved_reading_attributes, value_reads_attributes,
+};
 
 static EMPTY_CUSTOM_FUNCTIONS: CustomFunctionRegistry<'static> = CustomFunctionRegistry::empty();
 
@@ -347,18 +350,6 @@ pub(super) fn engine_resolution_context<'a>(
     }
 }
 
-/// The token stream a written value substitutes: itself, or the shorthand a longhand pending its
-/// substitution takes its part of.
-fn substituted_tokens(value: &StyleValueData) -> &StyleValueData {
-    match value {
-        StyleValueData::PendingSubstitution {
-            original_shorthand_value,
-            ..
-        } => substituted_tokens(original_shorthand_value.data()),
-        value => value,
-    }
-}
-
 /// Custom property names, sorted and without duplicates.
 pub(crate) type CustomPropertyNames = Arc<[Arc<[u16]>]>;
 
@@ -494,19 +485,6 @@ pub(super) fn sorted_custom_property_names(mut names: Vec<Arc<[u16]>>) -> Custom
     names.sort_unstable();
     names.dedup();
     names.into()
-}
-
-/// Whether a written value substitutes `attr()`, which reads the element's attributes.
-pub(super) fn value_reads_attributes(value: &StyleValueData) -> bool {
-    unresolved_reading_attributes(value).is_some()
-}
-
-/// The tokens a written value substitutes, where they substitute `attr()`.
-pub(super) fn unresolved_reading_attributes(value: &StyleValueData) -> Option<&crate::css::style_value::UnresolvedBox> {
-    match substituted_tokens(value) {
-        StyleValueData::Unresolved(unresolved) if unresolved.presence().attr => Some(unresolved),
-        _ => None,
-    }
 }
 
 /// Whether a written value substitutes `inherit()`, which reads the custom-property environment

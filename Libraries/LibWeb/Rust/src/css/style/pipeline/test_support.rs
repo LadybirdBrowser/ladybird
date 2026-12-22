@@ -80,7 +80,7 @@ thread_local! {
 /// The atom of `name`, as the host interns the names elements carry and selectors test.
 pub(super) fn atom(engine: &mut StyleEngine, name: &str) -> StyleAtomID {
     let string = ak::Utf16FlyString::from_utf16(&name.encode_utf16().collect::<Vec<_>>());
-    let atom = engine.intern_atom(string.raw_identity());
+    let atom = engine.atoms.intern(&string);
     // NB: Each engine has atoms of its own, so the name of an atom is the one interned last.
     NAMES.with_borrow_mut(|names| {
         names.strings.push(string);

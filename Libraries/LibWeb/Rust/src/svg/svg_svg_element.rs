@@ -10,7 +10,7 @@
 use crate::css::css_pixels::CssPixels;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
-use crate::css::style_compute::{FfiLengthResolutionContext, absolutize_length};
+use crate::css::style_compute::absolutize_length;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
@@ -89,7 +89,7 @@ fn active_view_box_of_svg_view(main_thread: &MainThread<'_>, svg: NodeRef) -> Op
 /// The length that `length` resolves to in pixels where nothing but the document gives it a context.
 fn document_length_to_px(main_thread: &mut MainThread<'_>, document: NodeRef, (value, unit): (f64, u8)) -> Option<f64> {
     // NB: Nothing in the document is a query container for the svg element, whose parent is the document.
-    let context = FfiLengthResolutionContext::of_document(main_thread, document);
+    let context = crate::css::style_compute::length_context_of_document(main_thread, document);
     let length = absolutize_length(value, usize::from(unit), &context);
     length
         .handled

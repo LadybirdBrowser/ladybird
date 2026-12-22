@@ -430,7 +430,7 @@ pub(crate) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &m
 }
 
 fn has_counter_style_rules(sheet: &NativeStyleSheet) -> bool {
-    let mut has = crate::css::rule::read::rust_rule_list_has_counter_style_rules(sheet.rules());
+    let mut has = crate::css::rule::read::rule_list_has_counter_style_rules(sheet.rules());
     sheet.for_each_loaded_import(|imported| has = has || has_counter_style_rules(imported));
     has
 }
@@ -455,7 +455,7 @@ pub(super) fn invalidate_rule_caches_of_owners(sheet: &NativeStyleSheet) {
 }
 
 fn invalidate_rule_cache_after_style_sheet_change(scope: NodeRef, sheet: &NativeStyleSheet) {
-    if sheet.rules().len() == 0 {
+    if sheet.rules().is_empty() {
         return;
     }
     scope_sheet_changed(scope, has_counter_style_rules(sheet));
@@ -1437,7 +1437,7 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
         let mut main_thread = MainThread::of(unsafe { crate::dom::bindings::OnMainThreadByContract::new() });
         let length_context = FfiLengthResolutionContext {
             resolved_viewport_relative_length: &raw mut reads_the_viewport,
-            ..FfiLengthResolutionContext::of_document(&mut main_thread, document)
+            ..crate::css::style_compute::length_context_of_document(&mut main_thread, document)
         };
         counter_styles = crate::css::counter_style::resolve_counter_styles(
             rules,

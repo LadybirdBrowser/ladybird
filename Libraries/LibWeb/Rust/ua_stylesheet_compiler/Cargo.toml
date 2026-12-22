@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ak = { path = "../../../../AK/Rust" }
-libweb_rust = { path = ".." }
+libweb_css_parser = { path = "../../CSS/Parser/Rust" }
+libweb_css_syntax = { path = "../../CSS/Syntax/Rust", features = ["standalone"] }
 
 [lints]
 workspace = true

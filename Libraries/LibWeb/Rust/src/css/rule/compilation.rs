@@ -1024,10 +1024,10 @@ mod tests {
         let frames = keyframes.child_rules().unwrap();
         let frame = frames.rule_at(1);
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), before + 4);
-        assert!(frames.rules.borrow().is_none());
-        assert_eq!(frames.exposed_rules.borrow().len(), 1);
-        assert!(list.rules.borrow().is_none());
-        assert!(children.rules.borrow().is_none());
+        assert!(!frames.is_materialized());
+        assert_eq!(frames.exposed_rule_count(), 1);
+        assert!(!list.is_materialized());
+        assert!(!children.is_materialized());
 
         list.clear();
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), before + 4);
@@ -1050,19 +1050,19 @@ mod tests {
         replacement.rules().remove_imports();
         old.rules().replace(replacement.rules());
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), before);
-        assert!(old.rules().rules.borrow().is_none());
-        assert!(replacement.rules().rules.borrow().is_none());
+        assert!(!old.rules().is_materialized());
+        assert!(!replacement.rules().is_materialized());
         assert!(media.parent().is_none());
         assert_eq!(child.parent().unwrap().identity, media.identity);
         let new_media = old.rules().rule_at(0);
         assert_eq!(new_media.identity, expected_identity);
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), before + 1);
-        assert!(new_media.child_rules().unwrap().rules.borrow().is_none());
+        assert!(!new_media.child_rules().unwrap().is_materialized());
     }
 
     #[test]
     fn shared_rule_traversal_preserves_identities_without_materializing_owners() {
-        use crate::css::rule::{RuleRef, rust_rule_list_count};
+        use crate::css::rule::{read::RuleRef, rust_rule_list_count};
         use std::ops::ControlFlow;
 
         fn collect(rule: RuleRef<'_>, result: &mut Vec<(u64, u16)>) {
@@ -1102,7 +1102,7 @@ mod tests {
                 .evaluate_media_queries(environment.borrow(), &mut media_state, &mut |_, _| {})
                 .any_changed
         );
-        assert!(rules.rules.borrow().is_none());
+        assert!(!rules.is_materialized());
 
         rules.materialized_rules();
         assert_eq!(identities(rules), before);
@@ -1346,8 +1346,8 @@ mod tests {
                 FontRule::FontValues(families) => assert_eq!(families.len(), 1),
             }
         }
-        assert!(source.rules().rules.borrow().is_none());
-        assert!(child.rules().rules.borrow().is_none());
+        assert!(!source.rules().is_materialized());
+        assert!(!child.rules().is_materialized());
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), rule_owners);
         assert_eq!(DECLARATION_OWNER_ALLOCATIONS.get(), declaration_owners);
         assert_eq!(
@@ -1360,9 +1360,9 @@ mod tests {
         let layer = source.rules().rule_at(1);
         let style = layer.child_rules().unwrap().rule_at(0);
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), rule_owners + 2);
-        assert!(source.rules().rules.borrow().is_none());
-        assert!(layer.child_rules().unwrap().rules.borrow().is_none());
-        assert!(style.child_rules().unwrap().rules.borrow().is_none());
+        assert!(!source.rules().is_materialized());
+        assert!(!layer.child_rules().unwrap().is_materialized());
+        assert!(!style.child_rules().unwrap().is_materialized());
         let exposed_host = crate::render_state::TestHost::new();
         let exposed_sheet = add_sheet(&exposed_host);
         let exposed_publication = NativeStylePublication {
