@@ -1407,13 +1407,13 @@ Messages::WebContentClient::StartWorkerAgentResponse WebContentClient::start_wor
     if (auto* page = this->page(page_id))
         return page->start_worker_agent(move(request));
 
-    return { Web::HTML::WorkerAgentId {}, Optional<IPC::TransportHandle> {}, false };
+    return { Web::HTML::WorkerAgentId {}, Optional<IPC::ChannelEnd<WebWorkerServerEndpoint>> {}, false };
 }
 
-void WebContentClient::register_dedicated_worker(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
+void WebContentClient::register_dedicated_worker(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
     if (auto* page = this->page(page_id))
-        page->register_dedicated_worker(move(request), move(worker_transport));
+        page->register_dedicated_worker(move(request), move(end));
 }
 
 void WebContentClient::did_close_browsing_context(Web::PageId page_id)

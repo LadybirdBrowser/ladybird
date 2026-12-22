@@ -593,12 +593,12 @@ void WebWorkerClient::did_call_service_worker_skip_waiting(IPC::Reply<> reply)
         registry->service_worker_did_call_skip_waiting(m_agent_id, move(reply));
 }
 
-void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
+void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
     auto outside_settings = hosted_environment(request.outside_settings.id);
     if (!outside_settings.has_value())
         return;
-    WorkerAgentManager::the().register_dedicated_worker(*this, *outside_settings, move(request), move(worker_transport));
+    WorkerAgentManager::the().register_dedicated_worker(*this, *outside_settings, move(request), move(end));
 }
 
 Messages::WebWorkerClient::ConnectToIndexedDbResponse WebWorkerClient::connect_to_indexed_db(Web::HTML::EnvironmentId environment_id)

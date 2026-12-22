@@ -217,7 +217,7 @@ RefPtr<Web::HTML::DedicatedWorkerThreadLink> PageHost::start_dedicated_worker(We
         dbgln("Unable to start a dedicated worker: {}", started_thread.error());
         return {};
     }
-    m_client.async_register_dedicated_worker(move(request), move(started_thread.value().browser_end_of_worker_connection));
+    m_client.async_register_dedicated_worker(move(request), move(started_thread.value().browser_end));
     return move(started_thread.value().link);
 }
 
