@@ -54,7 +54,12 @@ void VideoPictureSource::ensure_remote_source(Subscription* joining)
     }
 
     if (!m_remote_source || m_remote_source->has_lost_connection() || m_remote_source->generation() != client.value()->generation()) {
-        m_remote_source = MediaClient::RemoteLivePictureSource::create(*client.value(), [weak_self = make_weak_ptr()] {
+        m_remote_source = MediaClient::RemoteLivePictureSource::create(*client.value(), [weak_self = make_weak_ptr(), client = client.value()] {
+            // Another attempt right after one that did not start a server would only fail again, over and over.
+            if (!client->did_server_start()) {
+                dbgln("VideoPictureSource: The media server did not start");
+                return;
+            }
             Core::EventLoop::current().deferred_invoke([weak_self] {
                 if (auto self = weak_self.strong_ref())
                     self->ensure_remote_source();

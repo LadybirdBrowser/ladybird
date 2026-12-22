@@ -7,7 +7,7 @@
 use super::*;
 use crate::connection::scripted_peer::{
     answer_next_request, connections_made, disconnect_server, disconnect_server_after_next_message,
-    fail_to_connect_with, send_bytes_from_server, send_from_server, send_response_from_server, take_posted,
+    have_no_way_to_reach_the_browser, send_bytes_from_server, send_from_server, send_response_from_server, take_posted,
     take_posted_message_ids, take_request_ids,
 };
 use crate::event_loop::testing::{pump, pump_until};
@@ -57,12 +57,9 @@ fn a_thread_reuses_its_client_until_the_client_is_forgotten() {
 }
 
 #[test]
-fn acquiring_fails_with_the_reason_of_the_transport_factory() {
-    fail_to_connect_with("No media server transport factory is installed");
-    assert_eq!(
-        Client::acquire().err().as_deref(),
-        Some("No media server transport factory is installed")
-    );
+fn acquiring_fails_on_a_thread_with_no_way_to_reach_the_browser() {
+    have_no_way_to_reach_the_browser();
+    assert!(Client::acquire().is_err());
     assert!(Client::current_client_of_this_thread().is_none());
 }
 

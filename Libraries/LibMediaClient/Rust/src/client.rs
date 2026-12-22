@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::connection::{CancellableWait, ServerConnection, ServerDispatcherSlot, request_transport};
+use crate::connection::{CancellableWait, ServerConnection, ServerDispatcherSlot, ServerEnd, connect_to_server};
 use crate::event_loop::current_event_loop;
 use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
@@ -148,6 +148,7 @@ fn demuxed_video_frames_from_reply(
 pub struct Client {
     pub(crate) connection: Arc<ServerConnection>,
     dispatcher: ServerDispatcherSlot,
+    server_has_started: Cell<bool>,
     has_died: Cell<bool>,
     creation_event_loop: EventLoopHandle,
     generation: u64,
@@ -172,14 +173,17 @@ impl Client {
             return Ok(client);
         }
 
-        let transport = request_transport()?;
+        let (transport, server_end) = ServerEnd::with_transport_of_peer().map_err(|error| error.to_string())?;
+        if !connect_to_server(server_end) {
+            return Err("This thread has no way to reach a media server".to_string());
+        }
         let client = Client::new(transport);
         CLIENT.with(|current_client| *current_client.borrow_mut() = Some(Rc::clone(&client)));
         client.update_idle_timer();
         Ok(client)
     }
 
-    // The transport factory of this thread is gone, and with it the client.
+    // The server connector of this thread is gone, and with it the client.
     pub fn forget_client_of_this_thread() {
         let client = CLIENT.with(|client| client.borrow_mut().take());
         drop(client);
@@ -194,6 +198,7 @@ impl Client {
             Self {
                 connection,
                 dispatcher,
+                server_has_started: Cell::new(false),
                 has_died: Cell::new(false),
                 creation_event_loop,
                 generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
@@ -223,6 +228,12 @@ impl Client {
         self.verify_event_loop();
         if self.has_died.replace(true) {
             return;
+        }
+        // NB: A wait can notice the loss before the first message of the server, which says that it started, is handled.
+        if !self.server_has_started.get() {
+            self.dispatcher.take_arrived().dispatch_next(&mut MessagesFromServer {
+                client: Rc::clone(self),
+            });
         }
         self.dispatcher.close();
         self.die();
@@ -273,6 +284,10 @@ impl Client {
                 None
             }
         }
+    }
+
+    pub fn did_server_start(&self) -> bool {
+        self.server_has_started.get()
     }
 
     fn die(self: &Rc<Self>) {
@@ -690,6 +705,11 @@ struct MessagesFromServer {
 }
 
 impl media_client::Handler for MessagesFromServer {
+    fn server_started(&mut self, _: media_client::messages::ServerStarted) -> Result<(), Misbehavior> {
+        self.client.server_has_started.set(true);
+        Ok(())
+    }
+
     fn media_stream_data_requested(
         &mut self,
         message: media_client::messages::MediaStreamDataRequested,

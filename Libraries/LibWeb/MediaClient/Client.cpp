@@ -14,32 +14,22 @@
 namespace MediaClient {
 
 // A connection serves the thread that made it, so each agent has one of its own.
-static thread_local NeverDestroyed<Client::TransportFactory> s_transport_factory;
+static thread_local NeverDestroyed<Client::ServerConnector> s_server_connector;
 
-void Client::set_transport_factory(TransportFactory factory)
+void Client::set_server_connector(ServerConnector connector)
 {
-    *s_transport_factory = move(factory);
-    if (!*s_transport_factory)
+    *s_server_connector = move(connector);
+    if (!*s_server_connector)
         RustFFI::media_client_forget_client_of_this_thread();
 }
 
-static ErrorOr<void> hand_media_server_transport_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over)
+bool RustFFI::media_client_connect_to_server(LadybirdIPCTransportHandle client)
 {
-    if (!*s_transport_factory)
-        return Error::from_string_literal("No media server transport factory is installed");
-    auto handle = TRY((*s_transport_factory)());
-    return handle.hand_over_to_rust(hand_over);
-}
-
-void RustFFI::media_client_request_media_server_transport(void* receiver, void (*receive)(void* receiver, LadybirdIPCTransportHandle handle), void (*fail)(void* receiver, ReadonlyBytes error))
-{
-    auto result = hand_media_server_transport_to_rust([&](LadybirdIPCTransportHandle handle) {
-        receive(receiver, handle);
-    });
-    if (result.is_error()) {
-        auto description = ByteString::formatted("{}", result.error());
-        fail(receiver, description.bytes());
-    }
+    IPC::ChannelEnd<MediaServerEndpoint> end { IPC::transport_handle_from_ffi(client) };
+    if (!*s_server_connector)
+        return false;
+    (*s_server_connector)(move(end));
+    return true;
 }
 
 RustFFI::CancellableWaitStart RustFFI::media_client_begin_cancellable_wait(void* context, void (*cancel)(void* context))
@@ -84,6 +74,11 @@ Client::~Client()
 u64 Client::generation() const
 {
     return RustFFI::media_client_generation(m_client);
+}
+
+bool Client::did_server_start() const
+{
+    return RustFFI::media_client_did_server_start(m_client);
 }
 
 void Client::shutdown()

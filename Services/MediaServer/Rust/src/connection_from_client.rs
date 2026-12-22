@@ -9,7 +9,7 @@ use crate::decode_audio_stream::decode_entire_audio_stream;
 use crate::decoders::registry::decoder_capabilities;
 use crate::ipc_types::media_client::messages as client_messages;
 use crate::ipc_types::media_server::{self, messages};
-use crate::ipc_types::{media_client, media_server as media_server_endpoint};
+use crate::ipc_types::{media_client, media_server as media_server_endpoint, video_presentation_server};
 use crate::live_audio_source::LiveAudioSource;
 use crate::live_picture_source::LivePictureSource;
 use crate::media_source_extensions::source_buffer_processor::{Command, commands};
@@ -21,7 +21,6 @@ use crate::sinks::audio_output_factory::AudioOutputFactory;
 use crate::thread_pool;
 use crate::video_encoder::VideoEncoder;
 use crate::video_presentation::video_presentation_server_connection::VideoPresentationServerConnection;
-use ak::error::ErrorOr;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libaudio_rust::output_session::OutputSession;
@@ -30,7 +29,7 @@ use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping, Writa
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, Reply, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot, Reply};
 use libmedia_rust::codec_id::{ALL_CODEC_IDS, CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
@@ -70,8 +69,19 @@ fn allocate_client_id() -> i32 {
     })
 }
 
-pub(crate) fn find_connection(client_id: i32) -> Option<Rc<ConnectionFromClient>> {
+#[cfg(all(test, cpp_media_libraries))]
+fn find_connection(client_id: i32) -> Option<Rc<ConnectionFromClient>> {
     CONNECTIONS.with_borrow(|connections| connections.get(&client_id).cloned())
+}
+
+// The connection of the renderer that was connected last.
+pub(crate) fn newest_connection() -> Option<Rc<ConnectionFromClient>> {
+    CONNECTIONS.with_borrow(|connections| {
+        connections
+            .iter()
+            .max_by_key(|(client_id, _)| **client_id)
+            .map(|(_, connection)| connection.clone())
+    })
 }
 
 // Unit tests supply different hooks.
@@ -101,11 +111,6 @@ pub struct ConnectionFromClient {
     process_hooks: ProcessHooks,
     client_id: i32,
     weak_self: LoopBoundWeak<ConnectionFromClient>,
-}
-
-pub(crate) struct RendererConnection {
-    pub(crate) handle: TransportHandle,
-    pub(crate) client_id: i32,
 }
 
 impl messages::DecodeAudioDataResponse {
@@ -177,6 +182,7 @@ impl ConnectionFromClient {
             }
         });
         CONNECTIONS.with_borrow_mut(|connections| connections.insert(client_id, connection.clone()));
+        let _ = connection.connection.post(client_messages::ServerStarted);
         connection
     }
 
@@ -218,24 +224,11 @@ impl ConnectionFromClient {
         drop(connection);
     }
 
-    pub(crate) fn create_renderer_connection(
-        event_loop: &EventLoopHandle,
-        process_hooks: ProcessHooks,
-    ) -> ErrorOr<RendererConnection> {
-        let (local_transport, remote_handle) = Transport::create_paired()?;
-        let handle = TransportHandle(remote_handle);
-
-        // The static connection map owns this connection until its peer disconnects.
-        let client = ConnectionFromClient::create(local_transport, event_loop.clone(), process_hooks);
-
-        Ok(RendererConnection {
-            handle,
-            client_id: client.client_id,
-        })
-    }
-
-    pub(crate) fn install_video_presentation_channel(&self, handle: TransportHandle) {
-        let transport = match Transport::from_handle(handle.0) {
+    pub(crate) fn install_video_presentation_channel(
+        &self,
+        client: ChannelEnd<{ video_presentation_server::ENDPOINT_MAGIC }>,
+    ) {
+        let transport = match client.into_transport() {
             Ok(transport) => transport,
             Err(error) => {
                 ak::dbgln!("MediaServer: Could not take up a video presentation channel: {}", error);

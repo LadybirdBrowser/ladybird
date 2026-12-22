@@ -14,7 +14,7 @@ endpoint CompositorControlServer
 
     connect_web_content() => (IPC::TransportHandle handle, i32 web_content_connection_id)
     connect_render_clock(i32 web_content_connection_id, IPC::TransportHandle handle) =|
-    connect_video_presentation(i32 web_content_connection_id, IPC::TransportHandle handle) =|
+    connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end) =|
     create_presentation_connection(bool synthesizes_scroll_momentum, bool scrolls_elastically) => (IPC::TransportHandle handle, u64 presentation_id)
     [RustReceiver] bind_presentation(Web::CompositorContextId context_id, u64 presentation_id) => ()
     // The host handle's kind is None where the presentation has no remote layers.

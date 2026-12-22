@@ -34,7 +34,7 @@ endpoint WebWorkerClient {
     did_request_file(ByteString path) => async (i32 error, Optional<IPC::File> file)
     did_request_extension_resource(URL::URL url, ByteString method, Optional<URL::URL> url_that_redirected, ByteString web_request_type) => async (Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
     did_request_permission_snapshot() => (Web::Permissions::PermissionSnapshot snapshot)
-    request_media_server_connection() => deferred (Optional<IPC::TransportHandle> handle)
+    request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client) =|
     request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
     request_compositor_connection() => deferred (IPC::TransportHandle handle, u64 compositor_generation)
     did_release_image_decoder() =|

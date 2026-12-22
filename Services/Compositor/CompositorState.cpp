@@ -320,9 +320,9 @@ bool CompositorState::describe_display_list_fonts(Web::CompositorContextId conte
     return presented_context(context_id).raster_targets.describe_display_list_fonts(fonts, registered_typefaces);
 }
 
-void CompositorState::connect_video_presentation(WebContentClientId client_id, IPC::TransportHandle handle)
+void CompositorState::connect_video_presentation(WebContentClientId client_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> const& end)
 {
-    auto handed_over = handle.hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
+    auto handed_over = end.handle().hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
         RustFFI::compositor_core_connect_video_presentation(m_core, client_id.value(), ffi_handle);
     });
     if (handed_over.is_error())

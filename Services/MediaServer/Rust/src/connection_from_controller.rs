@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::connection_from_client::{ConnectionFromClient, ProcessHooks, find_connection};
+use crate::connection_from_client::{ConnectionFromClient, ProcessHooks, newest_connection};
 use crate::ipc_types::media_server_control::{self, messages};
 use crate::ipc_types::media_server_control_client::{self, messages as client_messages};
 use ak::error::Error;
@@ -12,7 +12,7 @@ use libaudio_rust::client_connection::AudioServerEnd;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::{Transport, TransportCallback};
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{Connection, DispatcherSlot, Reply, TransportHandle};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -110,36 +110,29 @@ impl ConnectionFromController {
 impl media_server_control::Handler for Rc<ConnectionFromController> {
     fn connect_new_client(
         &mut self,
-        _: messages::ConnectNewClient,
-    ) -> Result<messages::ConnectNewClientResponse, Misbehavior> {
-        let connection = match ConnectionFromClient::create_renderer_connection(&self.event_loop, self.process_hooks) {
-            Ok(connection) => connection,
-            Err(error) => {
-                ak::dbgln!("Failed to connect a media client: {}", error);
-                return Ok(messages::ConnectNewClientResponse {
-                    handle: None,
-                    client_id: -1,
-                });
+        message: messages::ConnectNewClient,
+        reply: Reply<messages::ConnectNewClientResponse>,
+    ) -> Result<(), Misbehavior> {
+        match message.client.into_transport() {
+            // The connections of this thread own the new one until its peer disconnects.
+            Ok(transport) => {
+                ConnectionFromClient::create(transport, self.event_loop.clone(), self.process_hooks);
             }
-        };
-        Ok(messages::ConnectNewClientResponse {
-            handle: Some(connection.handle),
-            client_id: connection.client_id,
-        })
+            Err(error) => ak::dbgln!("Failed to connect a media client: {}", error),
+        }
+        reply.send(messages::ConnectNewClientResponse);
+        Ok(())
     }
 
     fn connect_video_presentation_channel(
         &mut self,
         message: messages::ConnectVideoPresentationChannel,
     ) -> Result<(), Misbehavior> {
-        let Some(renderer) = find_connection(message.client_id) else {
-            ak::dbgln!(
-                "MediaServer: No renderer connection {} to take a video presentation channel",
-                message.client_id
-            );
+        let Some(renderer) = newest_connection() else {
+            ak::dbgln!("MediaServer: No renderer connection to take a video presentation channel");
             return Ok(());
         };
-        renderer.install_video_presentation_channel(message.handle);
+        renderer.install_video_presentation_channel(message.client);
         Ok(())
     }
 

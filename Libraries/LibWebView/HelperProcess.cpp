@@ -891,42 +891,30 @@ struct AudioServerConnectorHolder : public RefCounted<AudioServerConnectorHolder
 
 }
 
-ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate is_private, AudioServerConnector connect_audio_server)
+ErrorOr<void> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate is_private, IPC::ChannelEnd<MediaServerEndpoint> client, AudioServerConnector connect_audio_server)
 {
+    // A server serves one client and exits with it, so each client gets a server of its own.
+    controller = TRY(launch_media_server_process(owner_child_id, is_private));
+
     auto audio_server_connector = make_ref_counted<AudioServerConnectorHolder>(move(connect_audio_server));
-    auto launch = [&]() -> ErrorOr<void> {
-        controller = TRY(launch_media_server_process(owner_child_id, is_private));
-        controller->on_request_audio_server_connection = [audio_server_connector](auto client) { return audio_server_connector->connect(move(client)); };
-        // Each MediaServer has a VideoDecoderServer of its own, which lives as long as the controller holding it. The
-        // server is launched once the Compositor has named the GPU that hardware decoders must output to, and once this
-        // launch's probe has decided what the server may use there.
-        auto video_decoder_server = make_ref_counted<VideoDecoderServerHolder>();
-        controller->on_video_decoder_server_unresponsive = [video_decoder_server] {
-            end_unresponsive_video_decoder_server(video_decoder_server->controller);
-        };
-        controller->on_request_video_decoder_server_connection = [video_decoder_server, owner_child_id, is_private](auto answer) {
-            Application::the().when_compositor_gpu_device_is_known([video_decoder_server, owner_child_id, is_private, answer = move(answer)](auto const& gpu_device) mutable {
-                Application::the().when_platform_features_are_current([video_decoder_server, owner_child_id, is_private, gpu_device, answer = move(answer)] {
-                    answer(connect_new_video_decoder_server_client(video_decoder_server->controller, owner_child_id, is_private, gpu_device));
-                });
+    controller->on_request_audio_server_connection = [audio_server_connector](auto client) { return audio_server_connector->connect(move(client)); };
+    // Each MediaServer has a VideoDecoderServer of its own, which lives as long as the controller holding it. The
+    // server is launched once the Compositor has named the GPU that hardware decoders must output to, and once this
+    // launch's probe has decided what the server may use there.
+    auto video_decoder_server = make_ref_counted<VideoDecoderServerHolder>();
+    controller->on_video_decoder_server_unresponsive = [video_decoder_server] {
+        end_unresponsive_video_decoder_server(video_decoder_server->controller);
+    };
+    controller->on_request_video_decoder_server_connection = [video_decoder_server, owner_child_id, is_private](auto answer) {
+        Application::the().when_compositor_gpu_device_is_known([video_decoder_server, owner_child_id, is_private, answer = move(answer)](auto const& gpu_device) mutable {
+            Application::the().when_platform_features_are_current([video_decoder_server, owner_child_id, is_private, gpu_device, answer = move(answer)] {
+                answer(connect_new_video_decoder_server_client(video_decoder_server->controller, owner_child_id, is_private, gpu_device));
             });
-        };
-        return {};
+        });
     };
 
-    if (!controller || !controller->is_open())
-        TRY(launch());
-
-    auto response = send_sync_to_helper<Messages::MediaServerControl::ConnectNewClient>(*controller);
-    // A server exits once its last renderer has gone, which this process only notices later, so a server that is
-    // already exiting can get the request. One that does not answer is replaced by a new one, which is asked instead.
-    if (!response) {
-        TRY(launch());
-        response = send_sync_to_helper<Messages::MediaServerControl::ConnectNewClient>(*controller);
-    }
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("Failed to connect to MediaServer");
-    return MediaServerClientConnection { response->take_handle().release_value(), response->client_id() };
+    controller->async_connect_new_client(client, expect_helper_to_reply(*controller));
+    return {};
 }
 
 }

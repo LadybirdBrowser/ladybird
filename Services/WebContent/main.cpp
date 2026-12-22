@@ -368,8 +368,8 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         [webcontent_client] { return webcontent_client->connect_to_image_decoder(); },
         [webcontent_client] { webcontent_client->async_did_release_image_decoder(); }));
 
-    MediaClient::Client::set_transport_factory([webcontent_client] {
-        return webcontent_client->request_media_server_transport_handle();
+    MediaClient::Client::set_server_connector([webcontent_client](auto client) {
+        webcontent_client->async_request_media_server_connection(client);
     });
     // Microphones and the list of devices are reached through the AudioServer; this process never opens a device.
     Audio::ClientConnection::set_server_connector([webcontent_client](auto client) {

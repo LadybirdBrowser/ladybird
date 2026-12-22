@@ -174,7 +174,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_delete_all_cookies(Web::PageId page_id, URL::URL url) => async ()
 
     did_lose_request_server_connection(Optional<Utf16String> top_level_site) => (Optional<IPC::TransportHandle> handle)
-    request_media_server_connection() => deferred (Optional<IPC::TransportHandle> handle)
+    request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client) =|
     request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) =|
     request_camera_server_connection(IPC::ChannelEnd<CameraServerEndpoint> client) =|
     // Connects the renderer to its ScreenCaptureServer, which takes up one client in its life. The client is dropped

@@ -165,6 +165,11 @@ pub extern "C" fn media_client_generation(client: &Client) -> u64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn media_client_did_server_start(client: &Client) -> bool {
+    client.did_server_start()
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_shutdown(client: *const Client) {
     // SAFETY: The caller holds a reference to the client.
     let client = unsafe { borrow_rc(client) };

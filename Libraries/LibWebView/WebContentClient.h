@@ -82,6 +82,7 @@
 class AudioServerEndpoint;
 class CameraServerEndpoint;
 class ImageDecoderServerEndpoint;
+class MediaServerEndpoint;
 class ScreenCaptureServerEndpoint;
 class WebWorkerClientEndpoint;
 
@@ -339,7 +340,7 @@ private:
     virtual void register_dedicated_worker(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) override;
     virtual void did_update_cookie(HTTP::Cookie::Cookie) override;
     virtual Messages::WebContentClient::DidLoseRequestServerConnectionResponse did_lose_request_server_connection(Optional<Utf16String> top_level_site) override;
-    virtual void request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
+    virtual void request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client) override;
     virtual void request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) override;
     virtual void request_camera_server_connection(IPC::ChannelEnd<CameraServerEndpoint> client) override;
     virtual void request_screen_capture_server_connection(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client) override;
@@ -456,7 +457,6 @@ private:
     // The controller connections to the MediaServer and AudioServer spawned for this process, from its first media use
     // until it exits. The AudioServer mixes for this process alone, so a compromised one hears only its own site.
     RefPtr<MediaClient::MediaServerControllerClient> m_media_server_client;
-    Optional<int> m_media_server_client_id;
     RefPtr<AudioServerControlClient> m_audio_server_client;
     u64 m_audio_tab_id { 0 };
     // The pages the user let capture audio, and whether an open page is one of them; the AudioServer is told of the latter,
