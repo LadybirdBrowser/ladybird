@@ -740,27 +740,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             let operands = call.arguments();
             let mut storage = ArgumentStorage::empty();
             storage.fill_from(vm, operands.iter().map(|operand| load(*operand)));
-            let arguments = storage.values();
-            let callee = load(call.callee);
-            if let Some(function) = value_as_ecmascript_function_object(callee)
-                && constructs_in_inline_frame(vm, function)
-            {
-                return construct_ecmascript_function_from_jit(
-                    vm,
-                    &site,
-                    function,
-                    function.as_function_object_gc(),
-                    &arguments,
-                )
-                .0;
-            }
-            let mut values = op::CallConstructValues {
-                dst: Value::EMPTY,
-                callee,
-                arguments: [],
-            };
-            let control = slow_paths::calls::call_construct_impl(vm, pc, call, &mut values, &arguments);
-            finish_generic_call(vm, &site, control, values.dst)
+            construct_from_jit(vm, &site, call, load(call.callee), &storage.values())
         }
         _ if opcode == OpCode::SuperCall as u8 => {
             let call = instruction!(SuperCall);
@@ -870,6 +850,29 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
         _ => unreachable!("libjs_jit_call runs call instructions only"),
     };
     control.0
+}
+
+/// Runs the CallConstruct instruction `call` at the site with `callee` and `arguments` to completion, like
+/// `libjs_jit_call()` does.
+fn construct_from_jit(
+    vm: &Vm,
+    site: &JitCallSite,
+    call: &op::CallConstruct,
+    callee: Value,
+    arguments: &[Value],
+) -> SlowPathControl {
+    if let Some(function) = value_as_ecmascript_function_object(callee)
+        && constructs_in_inline_frame(vm, function)
+    {
+        return construct_ecmascript_function_from_jit(vm, site, function, function.as_function_object_gc(), arguments);
+    }
+    let mut values = op::CallConstructValues {
+        dst: Value::EMPTY,
+        callee,
+        arguments: [],
+    };
+    let control = slow_paths::calls::call_construct_impl(vm, site.pc, call, &mut values, arguments);
+    finish_generic_call(vm, site, control, values.dst)
 }
 
 /// Steps 1, 2, 5 and 6 of the evaluation of `super(...)` from JIT code. A super constructor that is an ECMAScript
@@ -1163,58 +1166,72 @@ pub unsafe extern "C" fn libjs_jit_prepare_construct(
     let slots = frame_ref.slots();
     let load = |operand: Operand| slots[operand.0 as usize].get();
     let opcode = executable.bytecode()[pc as usize];
-    let site = construct_site(frame_pointer, pc);
     let takes_frame = |function: Gc<EcmascriptFunctionObject>| {
         constructs_in_inline_frame(vm_ref, function)
             && (function.constructor_kind() == ConstructorKind::Base
                 || !function.shared_data().function_environment_has_this_binding())
     };
-
-    let mut storage = ArgumentStorage::empty();
-    let construct = if opcode == OpCode::CallConstruct as u8 {
-        let call = instruction_at::<op::CallConstruct>(&executable, pc);
-        match value_as_ecmascript_function_object(load(call.callee)) {
-            Some(function) if takes_frame(function) => {
-                storage.fill_from(vm_ref, call.arguments().iter().map(|operand| load(*operand)));
-                Some((function, function.as_function_object_gc()))
-            }
-            _ => None,
-        }
-    } else {
-        // NB: The arguments of a SuperCallWithForwardedArguments are the passed arguments of the frame.
-        let (super_constructor, call_feedback, argument_operands) = if opcode == OpCode::SuperCall as u8 {
-            let call = instruction_at::<op::SuperCall>(&executable, pc);
-            (load(call.super_constructor), call.call_feedback, Some(call.arguments()))
-        } else {
-            let call = instruction_at::<op::SuperCallWithForwardedArguments>(&executable, pc);
-            (load(call.super_constructor), call.call_feedback, None)
-        };
-        match value_as_ecmascript_function_object(super_constructor) {
-            Some(function) if takes_frame(function) => {
-                match argument_operands {
-                    Some(operands) => storage.fill_from(vm_ref, operands.iter().map(|operand| load(*operand))),
-                    None => storage.fill_from_passed_arguments(vm_ref, frame_ref),
-                }
-                let new_target = vm_ref.get_new_target();
-                assert!(new_target.is_object());
-                slow_paths::feedback::record_call(
-                    vm_ref,
-                    call_feedback,
-                    super_constructor,
-                    crate::bytecode::feedback::call_feedback_flags::SAW_CONSTRUCT,
-                );
-                Some((function, new_target.as_function()))
-            }
-            _ => None,
-        }
+    let site = |dst: Operand, length: u32| JitCallSite {
+        frame: frame_pointer,
+        pc,
+        return_pc: pc + length,
+        dst: dst.0.into(),
     };
     let done = |control: SlowPathControl| PreparedConstruct {
         callee_frame: 0,
         value: control.0 as u64,
     };
-    let Some((function, new_target)) = construct else {
-        // SAFETY: The caller's pointers are live.
-        return done(SlowPathControl(unsafe { libjs_jit_call(vm, frame, pc) }));
+
+    // NB: Constructs without a frame run to completion here, with the instruction decoded once.
+    let mut storage = ArgumentStorage::empty();
+    let (site, function, new_target) = if opcode == OpCode::CallConstruct as u8 {
+        let call = instruction_at::<op::CallConstruct>(&executable, pc);
+        let site = site(call.dst, call.length());
+        storage.fill_from(vm_ref, call.arguments().iter().map(|operand| load(*operand)));
+        let callee = load(call.callee);
+        match value_as_ecmascript_function_object(callee) {
+            Some(function) if takes_frame(function) => (site, function, function.as_function_object_gc()),
+            _ => return done(construct_from_jit(vm_ref, &site, call, callee, &storage.values())),
+        }
+    } else {
+        // NB: The arguments of a SuperCallWithForwardedArguments are the passed arguments of the frame.
+        let (site, super_constructor, call_feedback) = if opcode == OpCode::SuperCall as u8 {
+            let call = instruction_at::<op::SuperCall>(&executable, pc);
+            storage.fill_from(vm_ref, call.arguments().iter().map(|operand| load(*operand)));
+            (
+                site(call.dst, call.length()),
+                load(call.super_constructor),
+                call.call_feedback,
+            )
+        } else {
+            let call = instruction_at::<op::SuperCallWithForwardedArguments>(&executable, pc);
+            storage.fill_from_passed_arguments(vm_ref, frame_ref);
+            (
+                site(call.dst, op::SuperCallWithForwardedArguments::LENGTH),
+                load(call.super_constructor),
+                call.call_feedback,
+            )
+        };
+        let Some(function) =
+            value_as_ecmascript_function_object(super_constructor).filter(|function| takes_frame(*function))
+        else {
+            return done(super_call_from_jit(
+                vm_ref,
+                &site,
+                call_feedback,
+                super_constructor,
+                &storage.values(),
+            ));
+        };
+        let new_target = vm_ref.get_new_target();
+        assert!(new_target.is_object());
+        slow_paths::feedback::record_call(
+            vm_ref,
+            call_feedback,
+            super_constructor,
+            crate::bytecode::feedback::call_feedback_flags::SAW_CONSTRUCT,
+        );
+        (site, function, new_target.as_function())
     };
     match push_construct_frame(vm_ref, &site, function, new_target, &storage.values()) {
         Ok(pushed) => {
