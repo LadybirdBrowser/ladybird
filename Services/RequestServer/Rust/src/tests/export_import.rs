@@ -385,7 +385,7 @@ fn stopping_an_imported_request_aborts_the_transfer() {
         target
             .read_messages_until(|target| target.body_size_so_far(30) >= 16 * KIB)
             .await;
-        assert!(target.stop_request(30).await);
+        target.stop_request(30).await;
 
         http_server.wait_until_peer_closed(0).await;
         assert_eq!(http_server.connection_count_when_finished(0), None);

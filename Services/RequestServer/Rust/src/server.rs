@@ -1394,7 +1394,7 @@ impl request_server::Handler for ClientHandler {
         Ok(())
     }
 
-    fn stop_request(&mut self, message: messages::StopRequest) -> Result<messages::StopRequestResponse, Misbehavior> {
+    fn stop_request(&mut self, message: messages::StopRequest) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
         let request = client.requests.borrow_mut().remove(&message.request_id);
         // NB: A request that another client adopted goes on.
@@ -1406,9 +1406,7 @@ impl request_server::Handler for ClientHandler {
         if let Some(transfer_lease) = request.as_ref().and_then(|request| request.borrow().transfer_lease()) {
             server.transfer_leases.borrow_mut().remove(&transfer_lease);
         }
-        Ok(messages::StopRequestResponse {
-            success: request.is_some(),
-        })
+        Ok(())
     }
 
     fn export_request(
