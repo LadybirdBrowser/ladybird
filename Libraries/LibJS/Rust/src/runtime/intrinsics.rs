@@ -1588,6 +1588,11 @@ impl Intrinsics {
         shape
     }
 
+    /// The shape of a new promise with %Promise.prototype%, once something has made a promise with it.
+    pub fn new_promise_shape_if_created(&self) -> Option<Gc<Shape>> {
+        self.new_promise_shape.get()
+    }
+
     /// The shape of a new array with %Array.prototype%, once CreateIntrinsics has created it.
     pub fn new_array_shape_if_created(&self) -> Option<Gc<Shape>> {
         self.new_array_shape.get()

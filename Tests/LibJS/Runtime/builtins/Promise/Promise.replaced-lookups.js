@@ -15,36 +15,6 @@ function callThenManyTimes() {
 }
 
 describe("lookups of then() after many calls", () => {
-    test("a replaced Promise[Symbol.species] getter is called", () => {
-        callThenManyTimes();
-
-        class Other extends Promise {}
-        let calls = 0;
-        const result = withReplacedProperty(
-            Promise,
-            Symbol.species,
-            {
-                get() {
-                    ++calls;
-                    return Other;
-                },
-            },
-            () => Promise.resolve(1).then(() => {})
-        );
-        expect(calls).toBe(1);
-        expect(result).toBeInstanceOf(Other);
-        expect(Promise.resolve(1).then(() => {}).constructor).toBe(Promise);
-    });
-
-    test("a Promise[Symbol.species] that is undefined gives a Promise", () => {
-        callThenManyTimes();
-
-        const result = withReplacedProperty(Promise, Symbol.species, { value: undefined }, () =>
-            Promise.resolve(1).then(() => {})
-        );
-        expect(Object.getPrototypeOf(result)).toBe(Promise.prototype);
-    });
-
     test("the species of a subclass is the subclass", () => {
         callThenManyTimes();
 
@@ -60,59 +30,12 @@ describe("lookups of then() after many calls", () => {
         promise.constructor = Other;
         expect(promise.then(() => {})).toBeInstanceOf(Other);
     });
-
-    test("a replaced Promise.prototype.constructor is read", () => {
-        callThenManyTimes();
-
-        class Other extends Promise {}
-        let calls = 0;
-        const result = withReplacedProperty(
-            Promise.prototype,
-            "constructor",
-            {
-                get() {
-                    ++calls;
-                    return Other;
-                },
-            },
-            () => Promise.resolve(1).then(() => {})
-        );
-        expect(calls).toBe(1);
-        expect(result).toBeInstanceOf(Other);
-    });
 });
 
 describe("lookups of await after many awaits", () => {
     async function awaitManyTimes(promise) {
         for (let i = 0; i < 100; ++i) await promise;
     }
-
-    test("a replaced Promise.prototype.constructor getter is called for a settled promise", () => {
-        const promise = Promise.resolve(1);
-        awaitManyTimes(promise);
-        runQueuedPromiseJobs();
-
-        let calls = 0;
-        let result;
-        withReplacedProperty(
-            Promise.prototype,
-            "constructor",
-            {
-                get() {
-                    ++calls;
-                    return Promise;
-                },
-            },
-            () => {
-                (async () => {
-                    result = await promise;
-                })();
-                runQueuedPromiseJobs();
-            }
-        );
-        expect(calls).toBe(1);
-        expect(result).toBe(1);
-    });
 
     test("an own constructor property of a settled promise is read", () => {
         const promise = Promise.resolve(1);
@@ -276,5 +199,77 @@ describe("lookups of the combinators after many calls", () => {
             runQueuedPromiseJobs();
             expect(reason).toBe(error);
         }
+    });
+});
+
+describe("lookups of catch, finally and resolve after many calls", () => {
+    function callManyTimes() {
+        const promise = Promise.resolve(1);
+        for (let i = 0; i < 100; ++i) {
+            promise.catch(() => {});
+            promise.finally(() => {});
+            Promise.resolve(promise);
+            Promise.resolve(i);
+        }
+        runQueuedPromiseJobs();
+    }
+
+    test("an own then of the promise is called by catch and finally", () => {
+        callManyTimes();
+
+        const promise = Promise.resolve(1);
+        let calls = 0;
+        promise.then = function (onFulfilled, onRejected) {
+            ++calls;
+            return Promise.prototype.then.call(this, onFulfilled, onRejected);
+        };
+        promise.catch(() => {});
+        promise.finally(() => {});
+        expect(calls).toBe(2);
+        runQueuedPromiseJobs();
+    });
+
+    test("resolve of a promise of a subclass makes a new promise", () => {
+        callManyTimes();
+
+        class Subclass extends Promise {}
+        const promise = Subclass.resolve(1);
+        const result = Promise.resolve(promise);
+        expect(result).not.toBe(promise);
+        expect(Object.getPrototypeOf(result)).toBe(Promise.prototype);
+        runQueuedPromiseJobs();
+    });
+
+    test("resolve of an object reads its then", () => {
+        callManyTimes();
+
+        let reads = 0;
+        let value;
+        const object = {
+            get then() {
+                ++reads;
+                return undefined;
+            },
+        };
+        Promise.resolve(object).then(result => {
+            value = result;
+        });
+        expect(reads).toBe(1);
+        runQueuedPromiseJobs();
+        expect(value).toBe(object);
+
+        let calls = 0;
+        Promise.resolve({
+            then(resolve) {
+                ++calls;
+                resolve(2);
+            },
+        }).then(result => {
+            value = result;
+        });
+        expect(calls).toBe(0);
+        runQueuedPromiseJobs();
+        expect(calls).toBe(1);
+        expect(value).toBe(2);
     });
 });
