@@ -45,7 +45,9 @@ libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
 libweb_rust = { path = "../../Rust" }
 libweb_webaudio = { path = "../../WebAudio/Rust" }
 libwebcommon_rust = { path = "../../../LibWebCommon/Rust" }
+libwebrtcclient_rust = { path = "../../../LibWebRTCClient/Rust" }
 rustc-demangle = "0.1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
 
 [build-dependencies]
@@ -53,7 +55,6 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
 libgfx_rust = { path = "../../../LibGfx/Rust", default-features = false, features = ["link-harfbuzz"] }
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [lints]
 workspace = true

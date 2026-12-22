@@ -18,15 +18,12 @@
 use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicPtr, Ordering};
 
-use libjs_rust::api::{Gc, JSHostClass, Object, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{Gc, Object, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::callback::event_handler_value;
-use crate::bindings::dom_event_target::{
-    this_event_target_of_host_class, this_global_scope, this_window, window_of_this_value,
-};
+use crate::bindings::dom_event_target::{this_global_scope, this_window, window_of_this_value};
 use crate::bindings::dom_node::this_node;
 use crate::bindings::generated::event_handler_attributes::{
     EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
@@ -45,9 +42,6 @@ pub(crate) enum EventHandlerReceiver {
     Window,
     /// The worker global scopes that have the EventTarget core flag.
     GlobalScope(u8),
-    /// The event targets whose wrappers are of the wrapper host class that the C++ bindings pass when they define the
-    /// attribute, or of one that derives from it.
-    Object,
 }
 
 /// The event target whose event handler an attribute gets and sets, given the object that the attribute is on.
@@ -138,11 +132,6 @@ macro_rules! event_handler_attributes {
 }
 pub(crate) use event_handler_attributes;
 
-/// The wrapper host classes by the numbers of the attributes whose receiver is EventHandlerReceiver::Object, which
-/// web_rust_define_event_handler_attribute() records before it defines the attribute.
-static HOST_CLASSES: [AtomicPtr<JSHostClass>; EVENT_HANDLER_ATTRIBUTES.len()] =
-    [const { AtomicPtr::new(core::ptr::null_mut()) }; EVENT_HANDLER_ATTRIBUTES.len()];
-
 /// The raw word of the interned event type of the attribute of the number.
 #[inline(always)]
 fn event_type<const NUMBER: usize>() -> usize {
@@ -170,17 +159,6 @@ fn this_object<const NUMBER: usize>(vm: &Vm, check_type: SecurityCheckType) -> T
         EventHandlerReceiver::GlobalScope(flag) => {
             let (global_scope, _) = this_global_scope(vm, flag, interface)?;
             NonNull::from(global_scope.cell()).cast().as_ptr()
-        }
-        EventHandlerReceiver::Object => {
-            let host_class = HOST_CLASSES[NUMBER].load(Ordering::Relaxed);
-            debug_assert!(
-                !host_class.is_null(),
-                "the host class is recorded before the attribute is defined"
-            );
-            // SAFETY: The C++ bindings pass a host class that lives for as long as the program runs.
-            let host_class = unsafe { &*host_class };
-            let (target, _) = this_event_target_of_host_class(vm, host_class, interface, name, check_type)?;
-            NonNull::from(target.cell()).cast().as_ptr()
         }
     })
 }
@@ -264,20 +242,9 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
 }
 
 /// Defines the event handler IDL attribute of the number on an interface prototype object, or on the global object
-/// for Window, given the wrapper host class of the interface where the attribute's receiver is
-/// EventHandlerReceiver::Object.
-pub(crate) fn define_event_handler_attribute(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    object: Gc<Object>,
-    number: usize,
-    host_class: Option<&'static JSHostClass>,
-) {
+/// for Window.
+pub(crate) fn define_event_handler_attribute(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, number: usize) {
     let attribute = &EVENT_HANDLER_ATTRIBUTES[number];
-    if let EventHandlerReceiver::Object = attribute.receiver {
-        let host_class = host_class.expect("the bindings pass the host class of the interface");
-        HOST_CLASSES[number].store(core::ptr::from_ref(host_class).cast_mut(), Ordering::Relaxed);
-    }
     let [getter, setter]: [RawNativeFunctionPointer; 2] = EVENT_HANDLER_ATTRIBUTE_ACCESSORS[number];
     define_attribute(vm, realm, object, attribute.name, getter, setter);
 }

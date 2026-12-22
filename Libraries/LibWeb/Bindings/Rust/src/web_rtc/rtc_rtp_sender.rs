@@ -6,18 +6,19 @@
 
 //! RTCRtpSender, https://w3c.github.io/webrtc-pc/#rtcrtpsender-interface
 //!
-//! NB: C++ encodes the media of a sender and hands it to the WebRTC process, see WebRTC/RTCPeerConnection.cpp.
+//! NB: C++ encodes the media of a sender and hands it to the WebRTC process, see WebRTC/PeerConnectionMedia.cpp.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libwebrtcclient_rust::webrtc_client_server::messages;
 
-use super::rtc_peer_connection::CppPeerConnection;
+use super::agent;
+use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_capabilities::capabilities_for_sending;
 use super::rtc_rtp_script_transform::{RTCRtpScriptTransform, RTCRtpSenderTransform};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
@@ -25,12 +26,8 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::{BrandedCallContext, StoredPromise, Value};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
-
-unsafe extern "C" {
-    /// Asks the WebRTC process which SSRC the sender sends under, and returns 0 if it does not know one.
-    safe fn web_rtc_rtp_sender_query_ssrc(sender_id: u64) -> u32;
-}
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpparameters
 #[derive(Clone, Default)]
@@ -128,7 +125,7 @@ pub(crate) struct RTCSetParameterOptions {}
 // https://w3c.github.io/webrtc-pc/#rtcrtpsender-interface
 #[derive(Trace)]
 pub(crate) struct RTCRtpSender {
-    connection: CppPeerConnection,
+    connection: Ref<RTCPeerConnection>,
     /// The ID under which the WebRTC process knows the sender.
     #[gc(untraced)]
     sender_id: u64,
@@ -168,7 +165,7 @@ struct SetParametersSteps {
 }
 
 impl RTCRtpSender {
-    fn create(vm: &Vm, connection: CppPeerConnection, sender_id: u64, ssrc: u32) -> Ref<Self> {
+    pub(super) fn create(vm: &Vm, connection: Ref<RTCPeerConnection>, sender_id: u64, ssrc: u32) -> Ref<Self> {
         // Seed [[SendEncodings]] with a single encoding mirroring the wire-side SSRC. This is what consumers like
         // Discord's EncryptionWorker read out of `getParameters().encodings[0].ssrc` to register their userId mapping.
         let encoding = RTCRtpEncodingParameters {
@@ -188,6 +185,27 @@ impl RTCRtpSender {
         })
     }
 
+    pub(super) fn connection(&self) -> Ref<RTCPeerConnection> {
+        self.connection
+    }
+
+    pub(super) fn track_value(&self) -> Option<AnyMediaStreamTrack> {
+        self.track.get()
+    }
+
+    /// Associates the sender with the streams, https://w3c.github.io/webrtc-pc/#dfn-create-an-rtcrtpsender
+    pub(super) fn set_associated_media_streams(&self, streams: &[Ref<MediaStream>]) {
+        // Set sender.[[AssociatedMediaStreamIds]] to an empty set.
+        let mut ids: Vec<Utf16String> = Vec::new();
+        // For each stream in streams, add stream.id to [[AssociatedMediaStreamIds]] if it's not already there.
+        for stream in streams {
+            if !ids.contains(stream.id_value()) {
+                ids.push(stream.id_value().clone());
+            }
+        }
+        self.associated_media_stream_ids.replace(ids);
+    }
+
     pub(super) fn sender_id(&self) -> u64 {
         self.sender_id
     }
@@ -205,9 +223,9 @@ impl RTCRtpSender {
         self.last_returned_parameters.replace(None);
     }
 
-    fn set_track(this: &Ref<Self>, track: Option<AnyMediaStreamTrack>) {
+    pub(super) fn set_track(this: &Ref<Self>, track: Option<AnyMediaStreamTrack>) {
         this.track.set(track);
-        this.connection.on_sender_track_changed(*this);
+        this.connection.media().on_sender_track_changed(*this);
     }
 
     fn script_transform(&self) -> Option<Ref<RTCRtpScriptTransform>> {
@@ -240,7 +258,7 @@ impl RTCRtpSender {
             old_script_transform.detach();
         }
         this.transform.set(value);
-        this.connection.on_sender_transform_changed(*this);
+        this.connection.media().on_sender_transform_changed(*this);
         Ok(())
     }
 
@@ -286,7 +304,7 @@ impl RTCRtpSender {
         queue_a_task(cx.vm(), TaskSource::Networking, steps, |vm, steps| {
             let sender = steps.sender;
             // NB: Resolving the promise needs a running execution context, which tasks do not come with.
-            with_temporary_execution_context(sender.connection.settings_object().realm(), || {
+            with_temporary_execution_context(sender.connection.realm(), || {
                 // 8.1. If the media stack is successfully configured with parameters, queue a task to run the following steps:
                 //   8.1.1. Set sender.[[LastReturnedParameters]] to null.
                 sender.last_returned_parameters.replace(None);
@@ -317,7 +335,13 @@ impl RTCRtpSender {
         // Applications can read encodings immediately after addTrack, before the asynchronous acknowledgement. DAVE
         // must register the actual wire SSRC.
         if !this.ssrc_confirmed.get() && !this.connection.is_closed() {
-            let ssrc = web_rtc_rtp_sender_query_ssrc(this.sender_id);
+            let request = messages::GetSenderSsrc {
+                sender_id: this.sender_id,
+            };
+            // NB: The WebRTC process answers with 0 if it does not know one.
+            let ssrc = agent::existing_helper()
+                .and_then(|helper| helper.request(request))
+                .map_or(0, |response| response.ssrc);
             if ssrc != 0 {
                 this.set_ssrc(ssrc);
             }
@@ -390,25 +414,6 @@ impl RTCRtpSender {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_sender_create(
-    connection: &LentCppCell<cpp_class::RTCPeerConnection>,
-    sender_id: u64,
-    ssrc: u32,
-) -> *mut c_void {
-    cell_into_abi(RTCRtpSender::create(
-        Vm::of_this_thread(),
-        CppPeerConnection::from_lent(connection),
-        sender_id,
-        ssrc,
-    ))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_sender_connection(sender: &InterfaceCell) -> *mut c_void {
-    sender.implementation::<RTCRtpSender>().connection.as_ptr()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_rtp_sender_id(sender: &InterfaceCell) -> u64 {
     sender.implementation::<RTCRtpSender>().sender_id
 }
@@ -428,29 +433,6 @@ pub extern "C" fn web_rust_rtc_rtp_sender_set_ssrc(sender: &InterfaceCell, ssrc:
 pub extern "C" fn web_rust_rtc_rtp_sender_track(sender: &InterfaceCell) -> *mut c_void {
     let track = sender.implementation::<RTCRtpSender>().track.get();
     track.map_or(core::ptr::null_mut(), AnyMediaStreamTrack::as_abi)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_sender_set_track(sender: &InterfaceCell, track: Option<&InterfaceCell>) {
-    RTCRtpSender::set_track(&sender.object(), track.map(AnyMediaStreamTrack::from_abi));
-}
-
-/// Takes over the strings of the IDs.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_sender_set_associated_media_stream_ids(
-    sender: &InterfaceCell,
-    ids: ak::Span<'_, usize>,
-) {
-    let ids = ids
-        .as_slice()
-        .iter()
-        // SAFETY: The caller hands over the IDs.
-        .map(|&id| unsafe { Utf16String::from_raw_owned(id) })
-        .collect();
-    sender
-        .implementation::<RTCRtpSender>()
-        .associated_media_stream_ids
-        .replace(ids);
 }
 
 #[unsafe(no_mangle)]

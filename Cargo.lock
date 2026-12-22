@@ -2480,6 +2480,7 @@ dependencies = [
  "libweb_rust",
  "libweb_webaudio",
  "libwebcommon_rust",
+ "libwebrtcclient_rust",
  "rustc-demangle",
  "serde_json",
  "smallvec",

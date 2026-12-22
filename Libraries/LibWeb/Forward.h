@@ -163,17 +163,12 @@ namespace Web::WebRTC {
 class IncomingAudioReceiver;
 class OutgoingAudioSender;
 class PeerConnectionMedia;
-class RTCDataChannel;
 class RTCEncodedAudioFrame;
 class RTCEncodedVideoFrame;
-class RTCPeerConnection;
 class RTCRtpReceiver;
 class RTCRtpScriptTransform;
 class RTCRtpScriptTransformer;
 class RTCRtpSender;
-class RTCRtpTransceiver;
-class RTCSctpTransport;
-class RTCSessionDescription;
 class RTCSFrameReceiverTransform;
 class RTCSFrameSenderTransform;
 class TransformedAudioSink;

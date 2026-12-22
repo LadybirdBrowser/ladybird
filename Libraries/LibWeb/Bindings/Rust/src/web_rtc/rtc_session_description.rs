@@ -6,29 +6,34 @@
 
 //! RTCSessionDescription, https://w3c.github.io/webrtc-pc/#rtcsessiondescription-class
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Must, PrimitiveString, PropertyKey, Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_into_abi, create_dictionary_object, set_dictionary_member,
-};
-use crate::bindings::promise::promise_from_abi;
+use crate::bindings::interface::{Ref, Wrappable, allocate, create_dictionary_object, set_dictionary_member};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcsdptype
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RTCSdpType {
     Offer,
     Pranswer,
     Answer,
     Rollback,
+}
+
+impl RTCSdpType {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Offer => "offer",
+            Self::Pranswer => "pranswer",
+            Self::Answer => "answer",
+            Self::Rollback => "rollback",
+        }
+    }
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescriptioninit
@@ -55,6 +60,10 @@ pub(crate) struct RTCSessionDescription {
 impl Wrappable for RTCSessionDescription {}
 
 impl RTCSessionDescription {
+    pub(super) fn create(vm: &Vm, r#type: RTCSdpType, sdp: Utf16String) -> Ref<Self> {
+        allocate(vm, |_| Self { r#type, sdp })
+    }
+
     // https://w3c.github.io/webrtc-pc/#dom-sessiondescription
     pub(crate) fn construct(
         cx: &BrandedCallContext<'_>,
@@ -85,39 +94,19 @@ impl RTCSessionDescription {
     }
 }
 
-/// A new RTCSessionDescription of the type and the SDP. Takes over the SDP.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_session_description_create(r#type: RTCSdpType, sdp: Utf16String) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |_| RTCSessionDescription { r#type, sdp }))
-}
-
 /// Resolves the promise with a new RTCSessionDescriptionInit of the type and the SDP, whose object is created in the
-/// realm of the promise. Takes over the SDP.
-///
-/// # Safety
-///
-/// The promise must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_resolve_promise_with_session_description_init(
-    promise: *mut c_void,
+/// realm of the promise.
+pub(super) fn resolve_promise_with_session_description_init(
+    vm: &Vm,
+    promise: StoredPromise,
     r#type: RTCSdpType,
-    sdp: Utf16String,
+    sdp: &Utf16String,
 ) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live promise.
-    let promise = StoredPromise::from(unsafe { promise_from_abi(promise) });
     with_call_context(vm, promise.realm(), |cx| {
         // NB: The object has its type before its sdp, unlike that of a converted dictionary, whose members are in
         //     lexicographical order.
         let init = create_dictionary_object(cx);
-        let type_name: &str = match r#type {
-            RTCSdpType::Offer => "offer",
-            RTCSdpType::Pranswer => "pranswer",
-            RTCSdpType::Answer => "answer",
-            RTCSdpType::Rollback => "rollback",
-        };
-        let type_value = Value::from_string(PrimitiveString::create_from_ascii(vm, type_name.as_bytes()));
+        let type_value = Value::from_string(PrimitiveString::create_from_ascii(vm, r#type.as_str().as_bytes()));
         set_dictionary_member(
             cx,
             init,
@@ -125,7 +114,7 @@ pub unsafe extern "C" fn web_rust_rtc_resolve_promise_with_session_description_i
             type_value,
         )
         .must();
-        let sdp_value = sdp.to_js(cx).must();
+        let sdp_value = sdp.clone().to_js(cx).must();
         set_dictionary_member(cx, init, const { &PropertyKey::from_constant_string("sdp") }, sdp_value).must();
         promise.resolve(vm, Value::from_object(init));
     });

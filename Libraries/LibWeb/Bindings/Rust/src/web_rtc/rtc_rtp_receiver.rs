@@ -6,7 +6,7 @@
 
 //! RTCRtpReceiver, https://w3c.github.io/webrtc-pc/#rtcrtpreceiver-interface
 //!
-//! NB: C++ gives the media of a receiver to its track, see WebRTC/RTCPeerConnection.cpp for its video and
+//! NB: C++ gives the media of a receiver to its track, see WebRTC/PeerConnectionMedia.cpp for its video and
 //!     WebRTC/IncomingAudioReceiver.cpp for its audio.
 
 use core::cell::{Cell, RefCell};
@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
 
 use super::frame_source_log::{DeliveredSource, DeliveredSources, FrameSourceLog};
@@ -24,7 +24,7 @@ use super::rtc_rtp_script_transform::{RTCRtpReceiverTransform, RTCRtpScriptTrans
 use super::rtc_rtp_sender::RTCRtpCapabilities;
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrack, MediaStreamTrackKind};
@@ -35,6 +35,8 @@ unsafe extern "C" {
     safe fn web_rtc_rtp_receiver_currently_running_task() -> u64;
     /// Lets go of a reference to a MediaCapture::EncodedVideoSource.
     fn web_rtc_rtp_receiver_release_encoded_video_source(source: NonNull<c_void>);
+    /// A reference to a new IncomingAudioReceiver, which takes audio to the track of the receiver.
+    fn web_rtc_rtp_receiver_create_incoming_audio(receiver: *mut c_void) -> NonNull<c_void>;
     /// Lets go of a reference to an IncomingAudioReceiver.
     fn web_rtc_rtp_receiver_release_incoming_audio(incoming_audio: NonNull<c_void>);
     fn web_rtc_rtp_receiver_transform_changed(receiver: *mut c_void);
@@ -123,9 +125,9 @@ pub(crate) struct RTCRtpReceiver {
 impl Wrappable for RTCRtpReceiver {}
 
 impl RTCRtpReceiver {
-    fn create(vm: &Vm, kind: MediaStreamTrackKind) -> Ref<Self> {
+    pub(super) fn create(vm: &Vm, kind: MediaStreamTrackKind) -> Ref<Self> {
         let track = MediaStreamTrack::create(vm, kind, Utf16String::default(), false);
-        allocate(vm, |_| Self {
+        let receiver = allocate(vm, |_| Self {
             frame_source_log: Arc::default(),
             sources_at_last_query: RefCell::default(),
             last_query_task: Cell::new(None),
@@ -134,7 +136,27 @@ impl RTCRtpReceiver {
             associated_remote_streams: GcRefCell::default(),
             encoded_video_source: RefCell::new(None),
             incoming_audio: RefCell::new(None),
-        })
+        });
+        if kind == MediaStreamTrackKind::Audio {
+            // SAFETY: The receiver is live, and C++ hands over the reference that it returns.
+            let incoming_audio = unsafe { web_rtc_rtp_receiver_create_incoming_audio(cell_into_abi(receiver)) };
+            receiver
+                .incoming_audio
+                .replace(Some(CppIncomingAudioReceiver(incoming_audio)));
+        }
+        receiver
+    }
+
+    pub(super) fn associated_remote_streams<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Ref<MediaStream>> {
+        let streams = MarkedVec::new(vm);
+        streams.extend_from_slice(&self.associated_remote_streams.borrow());
+        streams
+    }
+
+    pub(super) fn set_associated_remote_streams(&self, vm: &Vm, streams: &[Ref<MediaStream>]) {
+        let mut associated_remote_streams = self.associated_remote_streams.borrow_mut(vm);
+        associated_remote_streams.clear();
+        associated_remote_streams.extend_from_slice(streams);
     }
 
     pub(super) fn track_value(&self) -> AnyMediaStreamTrack {
@@ -219,11 +241,6 @@ impl RTCRtpReceiver {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_receiver_create(kind: MediaStreamTrackKind) -> *mut c_void {
-    cell_into_abi(RTCRtpReceiver::create(Vm::of_this_thread(), kind))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_rtp_receiver_track(receiver: &InterfaceCell) -> *mut c_void {
     receiver.implementation::<RTCRtpReceiver>().track.as_abi()
 }
@@ -246,41 +263,6 @@ pub extern "C" fn web_rust_rtc_rtp_receiver_has_transform(receiver: &InterfaceCe
 pub extern "C" fn web_rust_rtc_rtp_receiver_script_transform(receiver: &InterfaceCell) -> *mut c_void {
     let script_transform = receiver.implementation::<RTCRtpReceiver>().script_transform();
     script_transform.map_or(core::ptr::null_mut(), cell_into_abi)
-}
-
-/// Calls `callback` with each stream in [[AssociatedRemoteMediaStreams]].
-///
-/// # Safety
-///
-/// `context` must be valid for `callback`, which must not set the streams.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_for_each_associated_remote_stream(
-    receiver: &InterfaceCell,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
-) {
-    let receiver = receiver.implementation::<RTCRtpReceiver>();
-    for &stream in receiver.associated_remote_streams.borrow().iter() {
-        // SAFETY: The caller passes a context that is valid for the callback, and the stream is live.
-        unsafe { callback(context, cell_into_abi(stream)) };
-    }
-}
-
-/// # Safety
-///
-/// The streams must be live cells of MediaStreams.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_set_associated_remote_streams(
-    receiver: &InterfaceCell,
-    streams: ak::Span<'_, *mut c_void>,
-) {
-    let receiver = receiver.implementation::<RTCRtpReceiver>();
-    let mut associated_remote_streams = receiver.associated_remote_streams.borrow_mut(Vm::of_this_thread());
-    associated_remote_streams.clear();
-    for &stream in streams.as_slice() {
-        // SAFETY: The caller passes live cells.
-        associated_remote_streams.push(unsafe { cell_from_abi::<MediaStream>(stream) });
-    }
 }
 
 /// The MediaCapture::EncodedVideoSource that the receiver receives video from, or null.
@@ -317,18 +299,4 @@ pub extern "C" fn web_rust_rtc_rtp_receiver_incoming_audio(receiver: &InterfaceC
         .borrow()
         .as_ref()
         .map_or(core::ptr::null_mut(), |incoming_audio| incoming_audio.0.as_ptr())
-}
-
-/// # Safety
-///
-/// `incoming_audio` must be a reference to an IncomingAudioReceiver that the caller hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_set_incoming_audio(
-    receiver: &InterfaceCell,
-    incoming_audio: NonNull<c_void>,
-) {
-    receiver
-        .implementation::<RTCRtpReceiver>()
-        .incoming_audio
-        .replace(Some(CppIncomingAudioReceiver(incoming_audio)));
 }

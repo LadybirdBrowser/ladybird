@@ -125,6 +125,10 @@ impl MediaStream {
         self.tracks.borrow().contains(&track)
     }
 
+    pub(crate) fn id_value(&self) -> &Utf16String {
+        &self.id
+    }
+
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-id
     pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.id.clone())
@@ -194,7 +198,7 @@ impl MediaStream {
     }
 
     // https://w3c.github.io/mediacapture-main/#dfn-add-a-track
-    fn add_a_track(&self, vm: &Vm, track: AnyMediaStreamTrack) {
+    pub(crate) fn add_a_track(&self, vm: &Vm, track: AnyMediaStreamTrack) {
         // 1. If track is already in stream's track set, then abort these steps.
         if self.contains(track) {
             return;
@@ -222,7 +226,7 @@ impl MediaStream {
     }
 
     // https://w3c.github.io/mediacapture-main/#dfn-remove-a-track
-    fn remove_a_track(&self, vm: &Vm, track: AnyMediaStreamTrack) {
+    pub(crate) fn remove_a_track(&self, vm: &Vm, track: AnyMediaStreamTrack) {
         // 1. If track is not in stream's track set, then abort these steps.
         // 2. Remove track from stream's track set.
         if !self.remove_from_track_set(vm, track) {

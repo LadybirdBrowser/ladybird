@@ -184,6 +184,10 @@ impl MediaStreamTrack {
         &self.id
     }
 
+    pub(crate) fn is_muted(&self) -> bool {
+        self.muted.get()
+    }
+
     pub(crate) fn is_live(&self) -> bool {
         self.ready_state.get() == MediaStreamTrackState::Live
     }
@@ -258,7 +262,7 @@ impl MediaStreamTrack {
     }
 
     /// https://w3c.github.io/mediacapture-main/#set-track-muted
-    fn set_muted(&self, vm: &Vm, muted: bool) {
+    pub(crate) fn set_muted(&self, vm: &Vm, muted: bool) {
         // 1. If track.[[Muted]] is already newState, then abort these steps.
         if self.muted.get() == muted {
             return;

@@ -204,7 +204,6 @@
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebLocks/AbstractOperations.h>
-#include <LibWeb/WebRTC/WebRTCAgent.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Bindings/Document.h>
 #include <LibWebCommon/CSS/SystemColor.h>
@@ -248,6 +247,9 @@ bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 // Defined in Bindings/Rust/src/html/timers.rs.
 void web_html_window_timers_document_visibility_state_changed(HTML::Window&);
 void web_html_window_timers_document_audio_play_state_changed(HTML::Window&);
+
+// Defined in Bindings/Rust/src/web_rtc/agent.rs.
+void web_rust_rtc_close_peer_connections(HTML::EnvironmentSettingsObject&);
 
 // Defined in Bindings/Rust/src/css/image_resources.rs.
 void* web_rust_css_image_resources_create(Document&);
@@ -5154,7 +5156,7 @@ void Document::run_unloading_cleanup_steps()
     //         opt not to follow the spec exactly in regards to this, instead letting the connection stay open until
     //         GC collects it. However, we need to be proactive about this when navigating for the sake of test-web.
     window.close_all_idb_connections();
-    WebRTC::WebRTCAgent::the().close_connections_for_global(window.this_impl());
+    web_rust_rtc_close_peer_connections(HTML::relevant_settings_object(window));
 
     // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
     window.clear_objects_with_pending_activity();
