@@ -394,7 +394,7 @@ fn symbol_species_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
     Ok(vm.this_value())
 }
 
-fn cached_species_getter_is_builtin(vm: &Vm, constructor: Gc<Object>, cache: &PropertyLookupCache) -> bool {
+pub(crate) fn cached_species_getter_is_builtin(vm: &Vm, constructor: Gc<Object>, cache: &PropertyLookupCache) -> bool {
     if constructor.is_proxy_object() {
         return false;
     }

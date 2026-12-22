@@ -72,9 +72,13 @@ use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::typed_array::{
-    construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
+    ContentType, construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length,
+    typed_array_length_fits,
 };
-use crate::runtime::typed_array_prototype::{typed_array_byte_length_value, typed_array_byte_offset_value};
+use crate::runtime::typed_array_prototype::{
+    clamped_relative_index, fill_typed_array, set_typed_array_without_running_code, subarray_without_running_code,
+    typed_array_byte_length_value, typed_array_byte_offset_value,
+};
 use crate::runtime::value_conversions::{NumericOperationError, to_integer_or_infinity};
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
@@ -203,6 +207,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::DataViewPrototypeByteOffset => jit_function_address!(data_view_byte_offset),
         Intrinsic::ArrayBufferPrototypeByteLength => jit_function_address!(array_buffer_byte_length),
         Intrinsic::NewTypedArray => jit_function_address!(new_typed_array),
+        Intrinsic::TypedArrayPrototypeSet => jit_function_address!(typed_array_set),
+        Intrinsic::TypedArrayPrototypeFill => jit_function_address!(typed_array_fill),
+        Intrinsic::TypedArrayPrototypeSubarray => jit_function_address!(typed_array_subarray),
         Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
         Intrinsic::DataViewPrototypeGetBigInt64 => jit_function_address!(data_view_get_big_int64),
         Intrinsic::DataViewPrototypeGetBigUint64 => jit_function_address!(data_view_get_big_uint64),
@@ -954,8 +961,8 @@ extern "C" fn string_trim_end(vm: &Vm, string_value: u64) -> u64 {
     trim_primitive_string(vm, string(string_value).as_string(), TrimMode::Right).0
 }
 
-/// The empty value, for a helper that takes the steps of a String or RegExp builtin where they run no code and that
-/// declines, which JIT code then calls the builtin for. Counted for tests (see `jit.helperDeclineCount()`).
+/// The empty value, for a helper that takes the steps of a builtin where they run no code and that declines, which JIT
+/// code then calls the builtin for. Counted for tests (see `jit.helperDeclineCount()`).
 fn declined(vm: &Vm) -> u64 {
     vm.jit.count_helper_decline();
     Value::EMPTY.0
@@ -1999,6 +2006,80 @@ extern "C" fn new_typed_array(vm: &Vm, constructor_value: u64, length: i32) -> u
     construct_typed_array_of_length(vm, realm, kind, length, constructor)
         .map_or(Value::EMPTY, Value::from_object)
         .0
+}
+
+/// `typed_array.set(source, target_offset)` for an int32 target offset, or the empty value if the `this` value is no
+/// typed array, the offset is negative, or the steps would run code, clone a buffer or throw.
+#[jit_abi]
+extern "C" fn typed_array_set(vm: &Vm, typed_array_value: u64, source: u64, target_offset: i32) -> u64 {
+    let (Some(typed_array), Ok(target_offset)) = (
+        this_object::<TypedArrayBase>(typed_array_value),
+        usize::try_from(target_offset),
+    ) else {
+        return declined(vm);
+    };
+    if !set_typed_array_without_running_code(vm, &typed_array, target_offset, Value::from_bits(source)) {
+        return declined(vm);
+    }
+    Value::UNDEFINED.0
+}
+
+/// `typed_array.fill(value, start, end)` for an int32 start and an int32 or undefined end (the empty value if the call
+/// passes none), or the empty value if the `this` value is no typed array or is out of bounds, or the value is not of
+/// the type of its elements or the end of another type, which take steps that may run code.
+#[jit_abi]
+extern "C" fn typed_array_fill(vm: &Vm, typed_array_value: u64, value: u64, start: i32, end: u64) -> u64 {
+    let Some(typed_array) = this_object::<TypedArrayBase>(typed_array_value) else {
+        return declined(vm);
+    };
+    let (value, end) = (Value::from_bits(value), Value::from_bits(end));
+    // NB: ToBigInt of a BigInt, ToNumber of a Number and ToIntegerOrInfinity of an int32 are the values themselves.
+    let converts_to_itself = if typed_array.content_type() == ContentType::BigInt {
+        value.is_bigint()
+    } else {
+        value.is_number()
+    };
+    if !converts_to_itself || !(end.is_empty() || end.is_undefined() || end.is_int32()) {
+        return declined(vm);
+    }
+    let Some(typed_array_record) = typed_array_record_if_valid(&typed_array, Order::SeqCst) else {
+        return declined(vm);
+    };
+    let length = typed_array_length(&typed_array_record);
+    let relative_end = if end.is_int32() {
+        f64::from(end.as_i32())
+    } else {
+        length as f64
+    };
+    let k = clamped_relative_index(f64::from(start), length);
+    let final_ = clamped_relative_index(relative_end, length);
+    if !fill_typed_array(vm, &typed_array, value, k, final_) {
+        return declined(vm);
+    }
+    typed_array_value
+}
+
+/// `typed_array.subarray(begin, end)` for an int32 begin and an int32 or undefined end (the empty value if the call
+/// passes none), or the empty value if the `this` value is no typed array or is out of bounds, the end is of another
+/// type, or the steps would run code to find the constructor of the new view (see `subarray_without_running_code()`).
+#[jit_abi]
+extern "C" fn typed_array_subarray(vm: &Vm, typed_array_value: u64, begin: i32, end: u64) -> u64 {
+    let Some(typed_array) = this_object::<TypedArrayBase>(typed_array_value) else {
+        return declined(vm);
+    };
+    let end = Value::from_bits(end);
+    let end = if end.is_empty() || end.is_undefined() {
+        None
+    } else if end.is_int32() {
+        Some(end.as_i32())
+    } else {
+        return declined(vm);
+    };
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    running_no_code(
+        vm,
+        subarray_without_running_code(vm, realm, typed_array, begin, end).map(Value::from_object),
+    )
 }
 
 /// `data_view.get<type>(index, little_endian)` of the element type `element_type`, for an index and a byte order (not

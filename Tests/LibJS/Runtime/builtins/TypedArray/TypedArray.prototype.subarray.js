@@ -201,3 +201,25 @@ test("subclass without overriding Symbol.species invokes the subclass constructo
         expect(constructorCalls).toEqual([3]);
     });
 });
+
+test("constructor and species lookups", () => {
+    const array = new Int16Array([1, 2, 3, 4]);
+    array.constructor = Uint8Array;
+    const own = array.subarray(1, 3);
+    expect(own).toBeInstanceOf(Uint8Array);
+    expect(own.byteOffset).toBe(2);
+    expect(own.length).toBe(2);
+
+    const prototype = Object.getPrototypeOf(Int16Array);
+    const species = Object.getOwnPropertyDescriptor(prototype, Symbol.species);
+    try {
+        Object.defineProperty(prototype, Symbol.species, { get: () => Int32Array, configurable: true });
+        const replaced = new Int16Array([1, 2, 3, 4]).subarray(0, 1);
+        expect(replaced).toBeInstanceOf(Int32Array);
+        expect(Array.from(replaced)).toEqual([131073]);
+        expect(() => new Int16Array(4).subarray(2)).toThrow(RangeError);
+    } finally {
+        Object.defineProperty(prototype, Symbol.species, species);
+    }
+    expect(new Int16Array(4).subarray(1)).toBeInstanceOf(Int16Array);
+});
