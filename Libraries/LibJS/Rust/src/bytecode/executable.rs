@@ -1430,7 +1430,8 @@ impl ExternalMemorySize for Executable {
         };
         let cache_data_size =
             self.head.property_lookup_caches.len().min(usize::from(UNCACHED_SITE)) * size_of::<MonomorphicData>();
-        code_size + self.tables_memory_size() + cache_data_size + size_of_val(self.call_caches())
+        let feedback_size = self.feedback().map_or(0, ExecutableFeedback::external_memory_size);
+        code_size + self.tables_memory_size() + cache_data_size + feedback_size
     }
 }
 
