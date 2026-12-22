@@ -99,20 +99,6 @@ struct FontSynthesis {
     bool operator==(FontSynthesis const&) const = default;
 };
 
-// https://drafts.csswg.org/css-fonts-4/#font-synthesis-weight
-// https://drafts.csswg.org/css-fonts-4/#font-synthesis-style
-// What a request for text at this weight and slope (0 normal, 1 italic, 2 oblique) asks to be synthesized of a font
-// made of the typeface with these variations, where the request allows synthesis of weight and of style.
-struct FontSynthesisRequest {
-    int weight { 400 };
-    int slope { 0 };
-    // The angle of the oblique style the request asks for, in degrees.
-    float oblique_angle { 14 };
-    bool allows_weight { true };
-    bool allows_style { true };
-    bool allows_small_caps { true };
-};
-
 // https://drafts.csswg.org/css-fonts-4/#font-metrics-override-desc
 // The ascent, descent and line gap that an @font-face rule gives its face, as fractions of the font's size.
 struct FontMetricsOverrides {
@@ -203,16 +189,6 @@ public:
     // A font that measures and shapes text like font() but draws nothing. Each call makes a new font.
     [[nodiscard]] NonnullRefPtr<Font> invisible_font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}, FontMetricsOverrides const& metrics_overrides = {}, FontPalette const& palette = {}) const;
 
-    // https://learn.microsoft.com/en-us/typography/opentype/spec/cpal
-    // How many palettes the face's CPAL table has, and the first of them that is usable with a light or a dark
-    // background, if any.
-    u16 color_palette_count() const;
-    enum class PaletteBackground : u8 {
-        Light,
-        Dark,
-    };
-    Optional<u16> color_palette_usable_with(PaletteBackground) const;
-
     Optional<SystemFontIdentifier> system_font_identifier() const;
 
     hb_face_t* harfbuzz_typeface() const { return static_cast<hb_face_t*>(facts().harfbuzz_face); }
@@ -222,10 +198,6 @@ public:
     bool is_symbol_font() const { return facts().is_symbol_font; }
     // Whether the face has an axis that makes it italic or slanted.
     bool has_slope_axis() const { return facts().has_slope_axis; }
-
-    // How a font of this typeface, with these variations, has to be synthesized to show the weight and the slope that
-    // the request asks for.
-    FontSynthesis synthesis_for(FontSynthesisRequest const&, FontVariationSettings const&) const;
 
     Optional<String> postscript_name() const;
 

@@ -1136,7 +1136,7 @@ pub unsafe extern "C" fn rust_rule_payload(rule: &NativeRule) -> FfiRulePayload<
         }
         RulePayload::Namespace(data) => result.namespace_rule = StaticArc::as_ptr(data),
         RulePayload::CounterStyle(data) => result.counter_style = &raw const **data,
-        // NB: C++ reads an @font-palette-values rule through rust_rule_view_font_palette_values().
+        // NB: The style engine reads what an @font-palette-values rule declares.
         RulePayload::FontPaletteValues(_) => {}
         RulePayload::Supports(data) => result.supports = Arc::as_ptr(data),
         RulePayload::FontFeatureValues(data) => result.font_feature_values = &raw const **data,

@@ -9,7 +9,9 @@ use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::css_string::CssString;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
+use crate::css::ffi_support::FfiUtf16View;
 use crate::css::font_feature_values::FontFeatureValuesData;
+use crate::css::font_palette_values::font_palette_values_families;
 use crate::css::function_signature::FunctionSignature;
 use crate::css::import_rule::ImportRuleData;
 use crate::css::layer_names::LayerNames;
@@ -168,18 +170,31 @@ pub extern "C" fn rust_rule_materialize_import(
     ))
 }
 
+/// Visits the families that an @font-feature-values or @font-palette-values rule declares values for.
+///
+/// # Safety
+/// `visit` must accept `context`, and must not retain the borrowed text.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_font_feature_values(view: &NativeRuleView<'_>) -> *const FontFeatureValuesData {
-    let data = match view.rule {
-        RuleRef::Shared(rule, _) => rule.font_feature_values().unwrap(),
-        RuleRef::Materialized(rule) => {
-            let RulePayload::FontFeatureValues(values) = &rule.payload else {
-                unreachable!()
-            };
-            values.snapshot()
+pub unsafe extern "C" fn rust_rule_view_visit_font_values_families(
+    view: &NativeRuleView<'_>,
+    context: *mut std::ffi::c_void,
+    visit: unsafe extern "C" fn(*mut std::ffi::c_void, FfiUtf16View),
+) {
+    let visit_all = |families: &[CssString]| {
+        for family in families {
+            // SAFETY: Guaranteed by the caller.
+            unsafe { visit(context, FfiUtf16View::from_utf16(family.units())) };
         }
     };
-    Arc::into_raw(data)
+    match view.rule.font_feature_values() {
+        Some(values) => visit_all(&values.families),
+        None => visit_all(&font_palette_values_families(
+            &view
+                .rule
+                .descriptors()
+                .expect("a @font-palette-values rule has descriptors"),
+        )),
+    }
 }
 
 impl NativeRuleView<'_> {
@@ -305,6 +320,16 @@ impl<'a> RuleRef<'a> {
         start -= 1;
         buffer[start] = u16::from(b'#');
         Some(Cow::Owned(buffer[start..].to_vec()))
+    }
+
+    pub(crate) fn font_feature_values(self) -> Option<Arc<FontFeatureValuesData>> {
+        match self {
+            Self::Materialized(rule) => match &rule.payload {
+                RulePayload::FontFeatureValues(values) => Some(values.snapshot()),
+                _ => None,
+            },
+            Self::Shared(rule, _) => rule.font_feature_values(),
+        }
     }
 
     pub(crate) fn definition_name(self) -> Option<CssString> {

@@ -16,6 +16,7 @@ use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
     FfiRecordDemand, FfiRecordDemandAnswer, borrow,
 };
+use super::font_computer::FontComputerState;
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::identities::MintedElements;
 use super::inputs::RetainedCustomPropertyData;
@@ -340,32 +341,14 @@ pub(super) fn queue(host: &DocumentHost, write: EngineWrite) {
     host.queue_change(ArenaChange::Engine(write));
 }
 
-/// Publishes the document's `@font-face` table and the memo of the cascades resolved from it, which every later font
-/// resolution of the engine reads. Takes one reference to each. The shadow tree scopes that declare
-/// `@font-feature-values` are the ones whose values the table carries beside the document's.
-///
-/// # Safety
-/// `host` must be a live document host, `snapshot` and `memo` a live `Web::CSS::FontFaceSnapshot` and
-/// `FontCascadeMemo`, and `feature_values_shadow_scopes` must point at `feature_values_shadow_scope_count` scopes.
+/// Publishes the `@font-face` table that a font computer published last and the memo of the cascades resolved from it,
+/// which every later font resolution of the engine reads.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_publish_font_faces(
-    host: &DocumentHost,
-    snapshot: *const c_void,
-    memo: *const c_void,
-    feature_values_shadow_scopes: *const u32,
-    feature_values_shadow_scope_count: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let font_faces = unsafe { PublishedFontFaces::adopt(snapshot, memo) };
-    // SAFETY: Guaranteed by the caller.
-    let feature_values_shadow_scopes =
-        unsafe { borrow(feature_values_shadow_scopes, feature_values_shadow_scope_count) }
-            .iter()
-            .map(|&scope| TreeScopeID(scope))
-            .collect();
+pub extern "C" fn style_engine_publish_font_faces(host: &DocumentHost, font_computer: &FontComputerState) {
+    let font_faces = font_computer.font_faces().clone();
     let write = EngineWrite::PublishFontFaces {
+        feature_values_shadow_scopes: font_faces.snapshot.feature_values_shadow_scopes(),
         font_faces,
-        feature_values_shadow_scopes,
     };
     host.queue_change(ArenaChange::Engine(write));
 }

@@ -9,7 +9,6 @@
 #include <AK/Utf16FlyString.h>
 #include <LibWeb/Bindings/CSSFontFeatureValuesRule.h>
 #include <LibWeb/CSS/CSSRule.h>
-#include <LibWeb/CSS/RustFontFeatureValues.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::CSS {

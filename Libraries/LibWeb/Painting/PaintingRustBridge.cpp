@@ -378,20 +378,18 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
 // The platform default font at an overlay label's CSS size and at that size in device pixels, kept alive for the
 // recording call.
 struct OverlayLabelFonts {
-    RefPtr<Gfx::Font> css_font;
-    RefPtr<Gfx::Font> device_font;
+    RefPtr<Gfx::Font const> css_font;
+    RefPtr<Gfx::Font const> device_font;
 
     Layout::RustFFI::FfiOverlayLabelFonts ffi() const { return { .css_font = css_font.ptr(), .device_font = device_font.ptr() }; }
 };
 
 static OverlayLabelFonts overlay_label_fonts(float css_size, double device_pixels_per_css_pixel)
 {
-    OverlayLabelFonts fonts {
-        .css_font = Platform::FontPlugin::the().default_font(css_size),
-        .device_font = Platform::FontPlugin::the().default_font(css_size * static_cast<float>(device_pixels_per_css_pixel)),
+    return {
+        .css_font = Platform::FontPlugin::default_font(css_size),
+        .device_font = Platform::FontPlugin::default_font(css_size * static_cast<float>(device_pixels_per_css_pixel)),
     };
-    VERIFY(fonts.css_font && fonts.device_font);
-    return fonts;
 }
 
 }

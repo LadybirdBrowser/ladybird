@@ -37,6 +37,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Platform/Timer.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
 namespace Web::CSS {
@@ -326,6 +327,7 @@ FontFaceState::FontFaceState(GC::Ref<HTML::EnvironmentSettingsObject> environmen
     : m_id(s_next_font_face_id.fetch_add(1))
     , m_environment(environment)
     , m_status(FontFaceLoadStatus::Unloaded)
+    , m_rendering_typeface(StyleEngineFFI::font_face_rendering_typeface_create())
 {
     font_faces_by_id().set(m_id, this);
     // NB: A cascade names its pending faces by number, and resolves them through this.
@@ -345,6 +347,7 @@ FontFaceState::FontFaceState(GC::Ref<HTML::EnvironmentSettingsObject> environmen
 FontFaceState::~FontFaceState()
 {
     font_faces_by_id().remove(m_id);
+    StyleEngineFFI::font_face_rendering_typeface_destroy(m_rendering_typeface);
 }
 
 GC::Root<FontFaceState::Handle> FontFaceState::with_id(u64 id)
@@ -558,7 +561,7 @@ void FontFaceState::update_font_display_period()
         // NB: This failure only affects rendering. The Font Loading API can still finish loading the font.
         m_font_display_period = FontDisplayPeriod::Failure;
         m_font_display_failed = true;
-        m_rendering_typeface->set(nullptr);
+        StyleEngineFFI::font_face_rendering_typeface_set(m_rendering_typeface, nullptr);
     } else if (elapsed < block_period) {
         m_font_display_period = FontDisplayPeriod::Block;
         next_deadline = block_period;
@@ -616,7 +619,51 @@ void FontFaceState::set_font_display_time_for_testing(u32 milliseconds)
 void FontFaceState::set_parsed_font(RefPtr<Gfx::Typeface const> typeface)
 {
     m_parsed_font = move(typeface);
-    m_rendering_typeface->set(m_font_display_failed ? nullptr : m_parsed_font);
+    StyleEngineFFI::font_face_rendering_typeface_set(m_rendering_typeface, m_font_display_failed ? nullptr : m_parsed_font.ptr());
+}
+
+StyleEngineFFI::FfiFontFace FontFaceState::to_ffi(FontFaceKey const& key) const
+{
+    auto data_of = [](RefPtr<StyleValue const> const& value) { return value ? value->rust_style_value_data() : nullptr; };
+    auto const width_descriptor = m_width_descriptor.value_or({});
+    return {
+        .family = &key.family_name,
+        .weight_min = key.weight.min,
+        .weight_max = key.weight.max,
+        .slope = key.slope,
+        .width = key.width,
+        .id = m_id,
+        .typeface = m_parsed_font.ptr(),
+        .rendering_typeface = m_rendering_typeface,
+        .rendering_state = to_underlying(rendering_state_without_requesting()),
+        .unicode_range = data_of(m_unicode_range),
+        .feature_settings = data_of(m_feature_settings),
+        .variation_settings = data_of(m_variation_settings),
+        .size_adjust = m_size_adjust,
+        .ascent_override = m_metrics_overrides.ascent.value_or(NAN),
+        .descent_override = m_metrics_overrides.descent.value_or(NAN),
+        .line_gap_override = m_metrics_overrides.line_gap.value_or(NAN),
+        .has_urls = has_urls(),
+        .is_unusable = is_unusable_for_rendering(),
+        .weight_descriptor_is_auto = m_weight_descriptor_is_auto,
+        .has_width_descriptor = m_width_descriptor.has_value(),
+        .width_descriptor_min = width_descriptor.min,
+        .width_descriptor_max = width_descriptor.max,
+    };
+}
+
+bool FontFaceState::unicode_ranges_include_any_of(Utf16View text) const
+{
+    if (!m_unicode_range)
+        return false;
+    for (auto code_point : text) {
+        for (auto const& range : m_unicode_range->as_value_list().values()) {
+            auto const& data = range->rust_style_value_data()->unicode_range;
+            if (data.min_code_point <= code_point && code_point <= data.max_code_point)
+                return true;
+        }
+    }
+    return false;
 }
 
 void FontFaceState::set_descriptor(DescriptorID descriptor, StyleValue const& value)
@@ -677,17 +724,10 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         m_cached_width = compute_width(*absolutized());
         m_width_descriptor = compute_width_descriptor(*absolutized());
         break;
-    case DescriptorID::UnicodeRange: {
+    case DescriptorID::UnicodeRange:
         text = serialize_style_value_to_utf16(value);
-        auto const& ranges = value.as_value_list().values();
-        m_unicode_ranges.clear_with_capacity();
-        m_unicode_ranges.ensure_capacity(ranges.size());
-        for (auto const& range : ranges) {
-            auto const& data = range->rust_style_value_data()->unicode_range;
-            m_unicode_ranges.unchecked_append(Gfx::UnicodeRange(data.min_code_point, data.max_code_point));
-        }
+        m_unicode_range = value;
         break;
-    }
     case DescriptorID::SizeAdjust: {
         auto computed_value = absolutized();
         m_size_adjust = computed_value->is_percentage()
@@ -716,27 +756,12 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
     }
     case DescriptorID::FontFeatureSettings:
         text = serialize_style_value_to_utf16(value);
-        m_feature_settings.clear();
-        Parser::ValueParserFFI::rust_font_feature_settings(value.absolutized(computation_context())->rust_style_value_data(), &m_feature_settings, [](void* features, u32 tag, u32 setting) {
-            auto four_cc = Gfx::FourCC::from_u32(tag);
-            auto& feature_list = *static_cast<Gfx::ShapeFeatures*>(features);
-            // https://drafts.csswg.org/css-fonts-4/#font-feature-settings-prop
-            // If the same feature tag appears more than once, the value associated with the last appearance supersedes
-            // any previous value for that axis.
-            feature_list.remove_all_matching([&](auto const& feature) { return memcmp(feature.tag, four_cc.cc, 4) == 0; });
-            feature_list.append({ { four_cc.cc[0], four_cc.cc[1], four_cc.cc[2], four_cc.cc[3] }, setting });
-        });
+        m_feature_settings = value.absolutized(computation_context());
         break;
-    case DescriptorID::FontVariationSettings: {
+    case DescriptorID::FontVariationSettings:
         text = serialize_style_value_to_utf16(value);
-        Vector<Gfx::FontVariationAxis> axes;
-        Parser::ValueParserFFI::rust_font_variation_axes(value.absolutized(computation_context())->rust_style_value_data(), &axes, [](void* axes, u32 tag, double axis_value) {
-            static_cast<Vector<Gfx::FontVariationAxis>*>(axes)->append({ Gfx::FourCC::from_u32(tag), static_cast<float>(axis_value) });
-        });
-        m_variation_settings = {};
-        m_variation_settings.set_all(axes);
+        m_variation_settings = value.absolutized(computation_context());
         break;
-    }
     case DescriptorID::FontDisplay:
         text = serialize_style_value_to_utf16(value);
         m_font_display = keyword_to_font_display(value.to_keyword()).value_or(FontDisplay::Auto);
@@ -896,15 +921,7 @@ FlatPtr web_css_font_face_family_name(void* state)
 
 bool web_css_font_face_unicode_ranges_include_any_of(void* state, FlatPtr raw_text)
 {
-    auto text = Utf16String::adopt_raw(raw_text);
-    auto const& ranges = state_from_abi(state).unicode_ranges();
-    for (auto code_point : text.utf16_view()) {
-        for (auto const& range : ranges) {
-            if (range.contains(code_point))
-                return true;
-        }
-    }
-    return false;
+    return state_from_abi(state).unicode_ranges_include_any_of(Utf16String::adopt_raw(raw_text));
 }
 
 FlatPtr web_css_font_face_descriptor(void* state, u8 descriptor)

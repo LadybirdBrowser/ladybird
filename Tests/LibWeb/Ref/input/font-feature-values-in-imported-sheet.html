@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/font-feature-values-within-grouping-rules-ref.html">
+<link rel="help" href="https://drafts.csswg.org/css-fonts/#font-feature-values">
+<style>
+    @import url("data:text/css,@font-feature-values FeatureFont { @stylistic { fancy: 1; } }");
+
+    @font-face {
+        font-family: FeatureFont;
+        src: url("wpt-import/css/css-fonts/support/fonts/FontWithFancyFeatures.otf");
+    }
+
+    p {
+        font-family: FeatureFont;
+        font-size: 2em;
+        font-variant-alternates: stylistic(fancy);
+    }
+</style>
+<p>Xnophijklmqrstuvwxyz</p>

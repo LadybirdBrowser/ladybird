@@ -40,12 +40,12 @@ TEST_CASE(a_question_from_another_thread_is_answered_while_the_main_thread_is_bl
     // The document thread's loop exists and is not running, exactly as it will be during a join.
     Core::EventLoop event_loop;
 
-    auto cascade = make_fallback_cascade(load_test_font(), 400);
-    IGNORE_USE_IN_ESCAPING_LAMBDA RefPtr<Gfx::Font const> fallback;
+    IGNORE_USE_IN_ESCAPING_LAMBDA auto base_font = load_test_font();
+    IGNORE_USE_IN_ESCAPING_LAMBDA RefPtr<Gfx::Typeface> fallback;
     IGNORE_USE_IN_ESCAPING_LAMBDA RefPtr<Gfx::Font> cold_family;
     IGNORE_USE_IN_ESCAPING_LAMBDA RefPtr<Gfx::Typeface> local_font;
     run_on_another_thread([&] {
-        fallback = fallback_font(cascade, 'A');
+        fallback = fallback_typeface('A', base_font);
         // A catalog face carries a face id and no font data, so the first use of any system family has to ask the font
         // service to open the file, from whichever thread uses it first.
         cold_family = Gfx::FontDatabase::get("Collection Test"_utf16_fly_string, 12, 700, Gfx::FontWidth::Normal, 0);
@@ -74,11 +74,11 @@ TEST_CASE(code_point_fallback_searches_the_fallback_fonts_of_the_base_family)
     EXPECT(base_font);
     if (!base_font)
         return;
-    auto fallback = fallback_font(make_fallback_cascade(*base_font, 400, 0, 10.5f), 0x2024);
+    auto fallback = fallback_typeface(0x2024, *base_font);
     EXPECT(fallback);
     if (!fallback)
         return;
-    EXPECT_APPROXIMATE_WITH_ERROR(fallback->horizontal_advance_of_code_point(0x2024).value_or(0), base_font->horizontal_advance_of_code_point('A').value_or(0), 0.1f);
+    EXPECT_APPROXIMATE_WITH_ERROR(fallback->font(10.5f)->horizontal_advance_of_code_point(0x2024).value_or(0), base_font->horizontal_advance_of_code_point('A').value_or(0), 0.1f);
 }
 
 TEST_CASE(code_point_fallback_finds_a_glyph_for_historic_site)
@@ -87,18 +87,18 @@ TEST_CASE(code_point_fallback_finds_a_glyph_for_historic_site)
     EXPECT(base_font);
     if (!base_font)
         return;
-    auto fallback = fallback_font(make_fallback_cascade(*base_font, 400, 0, 24), 0x26ec);
+    auto fallback = fallback_typeface(0x26ec, *base_font);
     EXPECT(fallback);
     if (fallback)
-        EXPECT(fallback->horizontal_advance_of_code_point(0x26ec).has_value());
+        EXPECT(fallback->font(24)->horizontal_advance_of_code_point(0x26ec).has_value());
 }
 
 TEST_CASE(code_point_fallback_in_text_presentation_avoids_the_color_emoji_font)
 {
     // U+267F WHEELCHAIR SYMBOL defaults to emoji presentation, and a monochrome font has it too.
-    auto cascade = make_fallback_cascade(load_test_font(), 400);
-    auto color_font = fallback_font(cascade, 0x267F, Gfx::EmojiPresentation::Emoji);
-    auto text_font = fallback_font(cascade, 0x267F);
+    auto base_font = load_test_font();
+    auto color_font = fallback_typeface(0x267F, base_font, 400, 0, Gfx::EmojiPresentation::Emoji);
+    auto text_font = fallback_typeface(0x267F, base_font);
     EXPECT(color_font);
     EXPECT(text_font);
     if (!color_font || !text_font)

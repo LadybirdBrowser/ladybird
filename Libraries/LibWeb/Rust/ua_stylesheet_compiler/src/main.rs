@@ -98,9 +98,6 @@ extern "C" fn hb_font_destroy(_raw: *mut c_void) {}
 extern "C" fn hb_face_destroy(_raw: *mut c_void) {}
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_pending_face_font_release(_raw: *const c_void) {}
-
-#[unsafe(no_mangle)]
 extern "C" fn unicode_layout_segmenter_destroy(_raw: *const c_void) {}
 
 fn main() {

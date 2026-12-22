@@ -10,10 +10,10 @@
 //! reference matcher.
 
 use super::super::bridge::{
-    BoundScopeChain, FfiDocumentStyleComputationInputs, FfiFontResolutionRequest, FfiHostHandle, FfiResolvedFont,
-    element_adjustment_fact, publish_style_rule,
+    BoundScopeChain, FfiDocumentStyleComputationInputs, FfiHostHandle, ResolvedFont, element_adjustment_fact,
+    publish_style_rule,
 };
-use super::super::font_resolution::{FontResolverHost, PublishedFontFaces};
+use super::super::font_resolution::{FontResolverHost, HeldResolvedFont};
 use super::super::*;
 use super::records::Record;
 use super::write_once::WriteOnce;
@@ -22,12 +22,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 /// Every request resolves to one font with these metrics, which nothing follows the handles of.
-unsafe extern "C" fn resolve_font(
-    _memo: *const std::ffi::c_void,
-    _snapshot: *const std::ffi::c_void,
-    _request: FfiFontResolutionRequest,
-) -> FfiResolvedFont {
-    FfiResolvedFont {
+fn resolve_font() -> HeldResolvedFont {
+    HeldResolvedFont(ResolvedFont {
         first_available_font: FfiHostHandle::from_pointer(std::ptr::dangling()),
         font_cascade_list: FfiHostHandle::from_pointer(std::ptr::null()),
         ascent: 12.0,
@@ -37,7 +33,7 @@ unsafe extern "C" fn resolve_font(
         cap_height: 11.0,
         zero_advance: 8.0,
         font_size_adjust_from_font: 0.0,
-    }
+    })
 }
 
 /// An engine hosted as a document's is, as far as computing records goes: it has a font resolver
@@ -46,9 +42,7 @@ unsafe extern "C" fn resolve_font(
 pub(super) fn hosted_engine() -> StyleEngine {
     let mut engine = StyleEngine::new();
     engine.share_the_process_style_for_test();
-    // SAFETY: The test build's host object references and unreferences do nothing.
-    let font_faces = unsafe { PublishedFontFaces::adopt(std::ptr::dangling(), std::ptr::dangling()) };
-    engine.host.font_resolver = Some(FontResolverHost::with_callbacks(resolve_font, resolve_font, font_faces));
+    engine.host.font_resolver = Some(FontResolverHost::answering_with(resolve_font));
     engine.retained.font_resolution = Some(Default::default());
     // NB: CSS pixels count in 64ths of a pixel raw.
     engine.retained.document_style_computation_inputs = FfiDocumentStyleComputationInputs {

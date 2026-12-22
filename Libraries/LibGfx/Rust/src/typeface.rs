@@ -41,12 +41,15 @@ pub struct FfiSystemFontIdentifier {
     pub face_id: u64,
 }
 
-/// A `Gfx::FontSynthesisRequest`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiFontSynthesisRequest {
+/// https://drafts.csswg.org/css-fonts-4/#font-synthesis-weight
+/// https://drafts.csswg.org/css-fonts-4/#font-synthesis-style
+/// What a request for text at this weight and slope (0 normal, 1 italic, 2 oblique) asks to be synthesized of a font,
+/// where the request allows synthesis of weight and of style.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FontSynthesisRequest {
     pub weight: i32,
-    pub slope: i32,
+    pub slope: u8,
+    /// The angle of the oblique style the request asks for, in degrees.
     pub oblique_angle: f32,
     pub allows_weight: bool,
     pub allows_style: bool,
@@ -244,6 +247,19 @@ impl Typeface {
         }))
     }
 
+    /// A reference to a typeface that C++ lends.
+    ///
+    /// # Safety
+    /// `typeface` must be null or a live `Gfx::Typeface`.
+    pub unsafe fn retain(typeface: *const c_void) -> Option<Arc<Self>> {
+        let typeface = typeface.cast::<Self>();
+        // SAFETY: Guaranteed by the caller.
+        (!typeface.is_null()).then(|| unsafe {
+            Arc::increment_strong_count(typeface);
+            Arc::from_raw(typeface)
+        })
+    }
+
     /// The facts, whose font data is lent no longer than the typeface is.
     pub(crate) fn facts(&self) -> &TypefaceFacts<'_> {
         &self.facts
@@ -281,7 +297,7 @@ impl Typeface {
 
     pub(crate) fn synthesis_for(
         &self,
-        request: &FfiFontSynthesisRequest,
+        request: &FontSynthesisRequest,
         variations: &[FfiVariationAxis],
     ) -> FfiFontSynthesis {
         // NB: A slant of 90 degrees has an infinite skew, so a synthetic oblique stops just short of it.
@@ -394,18 +410,6 @@ pub unsafe extern "C" fn typeface_rust_ref(typeface: *const Typeface) {
 pub unsafe extern "C" fn typeface_rust_unref(typeface: *const Typeface) {
     // SAFETY: Guaranteed by the caller.
     unsafe { Arc::decrement_strong_count(typeface) };
-}
-
-/// Writes how a font of the typeface, with these variations, has to be synthesized to show the weight and the slope that
-/// the request asks for.
-#[unsafe(no_mangle)]
-pub extern "C" fn typeface_rust_synthesis_for(
-    typeface: &Typeface,
-    request: &FfiFontSynthesisRequest,
-    variations: Span<FfiVariationAxis>,
-    synthesis: &mut FfiFontSynthesis,
-) {
-    *synthesis = typeface.synthesis_for(request, variations.as_slice());
 }
 
 /// The font of the typeface that the request asks for, whose reference the caller gets.

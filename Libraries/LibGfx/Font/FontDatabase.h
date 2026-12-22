@@ -7,24 +7,15 @@
 #pragma once
 
 #include <AK/Error.h>
-#include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/Utf16FlyString.h>
-#include <AK/Variant.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/Forward.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
 
 namespace Gfx {
-
-struct SystemFontFace {
-    u16 weight { 0 };
-    u16 width { 0 };
-    u8 slope { 0 };
-    Variant<NonnullRefPtr<Typeface>, SystemFontIdentifier> typeface;
-};
 
 // The installed fonts of this process, which libgfx_rust keeps. A process installs its fonts once, before anything asks
 // for one. Any thread may ask.
@@ -36,16 +27,15 @@ ErrorOr<void> install_font_service(IPC::TransportHandle, IPC::File catalog, u64 
 void install_fonts_of_this_process(Optional<StringView> uri = {});
 bool is_installed();
 
-RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope, Optional<FontVariationSettings> const& = {}, Optional<ShapeFeatures> const& = {});
+RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope);
 RefPtr<Typeface> get_typeface_by_id(SystemFontIdentifier);
 RefPtr<Typeface> get_typeface_by_local_name(Utf16FlyString const&);
 // The installed family that the platform matches for a family name: for a generic family, such as 'sans-serif', or for
 // a family that the platform substitutes another for, such as a metric-compatible family for 'Arial'.
 Optional<Utf16FlyString> resolve_family(Utf16FlyString const& family_name, u16 weight, u8 slope);
-// NB: The callback must not ask for fonts.
-void for_each_face_with_family_name(Utf16FlyString const& family_name, Function<void(SystemFontFace const&)>);
 bool has_typeface_with_family_name(Utf16FlyString const& family_name);
-RefPtr<Typeface> load_face(SystemFontFace const&);
+// The installed font that has a code point which text in the base font lacks.
+RefPtr<Typeface> fallback_typeface(u32 code_point, Font const& base_font, FaceStyle, bool prefer_color_emoji);
 
 // How many code points and styles the fallback fonts are remembered for.
 size_t fallback_typeface_count();

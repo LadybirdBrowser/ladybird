@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/font-feature-values-stop-applying-ref.html">
+<link rel="help" href="https://drafts.csswg.org/css-fonts/#font-feature-values">
+<style>
+    @font-face {
+        font-family: FeatureFont;
+        src: url("wpt-import/css/css-fonts/support/fonts/FontWithFancyFeatures.otf");
+    }
+
+    p {
+        font-family: FeatureFont;
+        font-size: 2em;
+        font-variant-alternates: stylistic(fancy);
+    }
+</style>
+<style id="importing">
+    @import url("data:text/css,@font-feature-values FeatureFont { @stylistic { fancy: 1; } }");
+</style>
+<p id="target">Xnophijklmqrstuvwxyz</p>
+<script>
+    onload = async () => {
+        await document.fonts.ready;
+        target.getBoundingClientRect();
+        importing.sheet.disabled = true;
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>

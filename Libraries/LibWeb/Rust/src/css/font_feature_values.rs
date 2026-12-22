@@ -5,13 +5,13 @@
  */
 
 use crate::css::css_string::CssString;
-use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
+use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
-use crate::css::style_value::StyleValueData;
-use crate::css::style_value::{FunctionPayload, OpenTypeTaggedPayload};
+use crate::css::style::bridge::FontResolutionFeatureInput;
+use crate::css::style_value::{FunctionPayload, StyleValueData};
+use libgfx_rust::font::{FfiShapeFeature, FfiVariationAxis};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,11 @@ impl FontFeatureValuesData {
             map.indices.insert(name.clone(), map.entries.len());
             map.entries.push(FeatureValueEntry { name, values });
         }
+    }
+
+    pub(crate) fn get(&self, kind: FontFeatureValuesRuleKind, name: &[u16]) -> Option<&[u32]> {
+        let map = &self.maps[kind as usize];
+        Some(&map.entries[*map.indices.get(name)?].values)
     }
 }
 
@@ -131,46 +136,7 @@ impl FontFeatureValuesRule {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_feature_values_data_release(data: OwnedArc<FontFeatureValuesData>) {
-    drop(data);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_feature_values_data_family_count(data: &FontFeatureValuesData) -> usize {
-    data.families.len()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_feature_values_data_family_at(
-    data: &FontFeatureValuesData,
-    index: usize,
-) -> FfiUtf16View<'_> {
-    FfiUtf16View::from_utf16(data.families[index].units())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_feature_values_data_count(
-    data: &FontFeatureValuesData,
-    kind: FontFeatureValuesRuleKind,
-) -> usize {
-    data.maps[kind as usize].entries.len()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_feature_values_data_at(
-    data: &FontFeatureValuesData,
-    kind: FontFeatureValuesRuleKind,
-    index: usize,
-) -> FfiFeatureValueEntry<'_> {
-    let entry = &data.maps[kind as usize].entries[index];
-    FfiFeatureValueEntry {
-        name: FfiUtf16View::from_utf16(&entry.name),
-        values: entry.values.as_ptr(),
-        count: entry.values.len(),
-    }
-}
-
+#[cfg(test)]
 #[repr(C)]
 pub struct FfiFeatureValueEntry<'a> {
     pub name: FfiUtf16View<'a>,
@@ -277,20 +243,17 @@ pub extern "C" fn rust_font_feature_values_clear(owner: &FontFeatureValuesRule, 
     owner.clear_values(kind);
 }
 
-/// The OpenType features a style asks of a font, by tag, the later setting of a tag winning.
+/// The OpenType features that a style asks of a font. A later setting of a tag wins.
 #[derive(Default)]
-/// Each feature's tag, its value, whether font-feature-settings set it, and whether font-variant-caps asks for it.
-/// Each feature's tag, its value, whether font-feature-settings set it, whether font-variant-caps asks
-/// for it, and whether only the features enabled by default set it.
-struct ShapeFeatures(Vec<(u32, u32, bool, bool, bool)>);
+pub(crate) struct ShapeFeatures {
+    pub(crate) features: Vec<FfiShapeFeature>,
+    /// For each of the features, whether only the features enabled by default set it.
+    pub(crate) set_by_default: Vec<bool>,
+}
 
 impl ShapeFeatures {
     fn set(&mut self, tag: &[u8; 4], value: u32) {
-        self.set_from(tag, value, false);
-    }
-
-    fn set_from(&mut self, tag: &[u8; 4], value: u32, set_by_feature_settings: bool) {
-        self.store(tag, value, set_by_feature_settings, false);
+        self.store(tag, value, false, false);
     }
 
     /// Sets a feature that is enabled by default, which the font-feature-settings descriptor of an
@@ -300,22 +263,30 @@ impl ShapeFeatures {
     }
 
     fn store(&mut self, tag: &[u8; 4], value: u32, set_by_feature_settings: bool, set_by_default: bool) {
-        let tag = u32::from_be_bytes(*tag);
         // NB: A later setting of the feature changes its value, but font-variant-caps still asks for it.
-        match self.0.iter_mut().find(|(existing, ..)| *existing == tag) {
-            Some(feature) => (feature.1, feature.2, feature.4) = (value, set_by_feature_settings, set_by_default),
-            None => self
-                .0
-                .push((tag, value, set_by_feature_settings, false, set_by_default)),
+        match self.features.iter().position(|feature| feature.tag == *tag) {
+            Some(index) => {
+                let feature = &mut self.features[index];
+                (feature.value, feature.set_by_feature_settings) = (value, set_by_feature_settings);
+                self.set_by_default[index] = set_by_default;
+            }
+            None => {
+                self.features.push(FfiShapeFeature {
+                    tag: *tag,
+                    value,
+                    set_by_feature_settings,
+                    requested_by_font_variant_caps: false,
+                });
+                self.set_by_default.push(set_by_default);
+            }
         }
     }
 
     /// Turns on a feature that font-variant-caps asks for.
     fn request_for_font_variant_caps(&mut self, tag: &[u8; 4]) {
         self.set(tag, 1);
-        let tag = u32::from_be_bytes(*tag);
-        if let Some(feature) = self.0.iter_mut().find(|(existing, ..)| *existing == tag) {
-            feature.3 = true;
+        if let Some(feature) = self.features.iter_mut().find(|feature| feature.tag == *tag) {
+            feature.requested_by_font_variant_caps = true;
         }
     }
 }
@@ -349,31 +320,15 @@ fn integer_of(value: &StyleValueData) -> Option<i32> {
     }
 }
 
-/// The OpenType features the computed values of a font resolution request ask for, by
-/// `FontResolutionFeatureInput` and null for a property with its initial value. The names in
-/// `font-variant-alternates` are looked up in a family's `@font-feature-values` through `lookup`,
-/// when `family_values` is not null. Each feature goes to `append` as a big-endian tag, a value,
-/// whether font-feature-settings set it, whether font-variant-caps asks for it, and whether only the
-/// features enabled by default set it.
+/// The OpenType features that the computed values of a font resolution request ask for, each none for a property with
+/// its initial value. `lookup` finds the names in `font-variant-alternates` in the `@font-feature-values` of a family.
 /// https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
-///
-/// # Safety
-///
-/// `values` must address `FONT_RESOLUTION_FEATURE_INPUT_COUNT` null or live style values, and the
-/// callbacks must accept `family_values` and `features`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_font_shape_features(
-    values: *const *const c_void,
-    family_values: *const c_void,
-    lookup: unsafe extern "C" fn(*const c_void, FontFeatureValuesRuleKind, FfiUtf16View, &mut usize) -> *const u32,
-    features: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, u32, u32, bool, bool, bool),
-) {
+pub(crate) fn font_shape_features<'values>(
+    value: impl Fn(FontResolutionFeatureInput) -> Option<&'values StyleValueData>,
+    lookup: impl Fn(FontFeatureValuesRuleKind, &[u16]) -> Option<&'values [u32]>,
+) -> ShapeFeatures {
     use crate::css::css_enums::keyword::*;
-    use crate::css::style::bridge::{FONT_RESOLUTION_FEATURE_INPUT_COUNT, FontResolutionFeatureInput as Input};
-    // SAFETY: Guaranteed by the caller.
-    let values = unsafe { ak::slice_from_raw_parts(values, FONT_RESOLUTION_FEATURE_INPUT_COUNT) };
-    let value = |input: Input| unsafe { values[input as usize].cast::<StyleValueData>().as_ref() };
+    use FontResolutionFeatureInput as Input;
     let mut shape = ShapeFeatures::default();
 
     // 10. Font features implied by the value of the font-variant property, the related font-variant
@@ -495,18 +450,12 @@ pub unsafe extern "C" fn rust_font_shape_features(
                 StyleValueData::String { string, .. } => string.units(),
                 _ => continue,
             };
-            if family_values.is_null() {
+            let Some(feature_values) = lookup(kind, feature_name) else {
                 continue;
-            }
-            let mut count = 0;
-            // SAFETY: The callback answers with `count` values that live through this call.
-            let feature_values =
-                unsafe { lookup(family_values, kind, FfiUtf16View::from_utf16(feature_name), &mut count) };
-            if feature_values.is_null() || count == 0 {
+            };
+            let Some(&first) = feature_values.first() else {
                 continue;
-            }
-            let feature_values = unsafe { ak::slice_from_raw_parts(feature_values, count) };
-            let first = feature_values[0];
+            };
             match kind {
                 // https://drafts.csswg.org/css-fonts/#multi-value-features
                 // Values between 1 and 99 enable OpenType features ss01 through ss99 and cv01
@@ -541,27 +490,14 @@ pub unsafe extern "C" fn rust_font_shape_features(
     }
 
     // 13. Font features implied by the value of font-feature-settings property are applied.
-    for (tag, setting) in feature_settings_of(value(Input::FontFeatureSettings)) {
-        shape.set_from(&tag.to_be_bytes(), setting, true);
+    for (tag, setting) in font_feature_settings(value(Input::FontFeatureSettings)) {
+        shape.store(&tag, setting, true, false);
     }
-
-    for (tag, value, set_by_feature_settings, requested_by_font_variant_caps, set_by_default) in shape.0 {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            append(
-                features,
-                tag,
-                value,
-                set_by_feature_settings,
-                requested_by_font_variant_caps,
-                set_by_default,
-            );
-        }
-    }
+    shape
 }
 
-/// The features that a font-feature-settings value sets, as big-endian tags and values.
-fn feature_settings_of(value: Option<&StyleValueData>) -> impl Iterator<Item = (u32, u32)> + '_ {
+/// The features that a font-feature-settings value sets.
+pub(crate) fn font_feature_settings(value: Option<&StyleValueData>) -> impl Iterator<Item = ([u8; 4], u32)> + '_ {
     let settings = match value {
         Some(StyleValueData::ValueList { values, .. }) => values.as_slice(),
         _ => &[],
@@ -569,29 +505,9 @@ fn feature_settings_of(value: Option<&StyleValueData>) -> impl Iterator<Item = (
     settings.iter().filter_map(|setting| match setting.data() {
         // NB: A feature setting is kept as one byte.
         StyleValueData::OpenTypeTagged(open_type_tagged) => integer_of(open_type_tagged.value.data())
-            .map(|setting| (open_type_tagged.packed_tag, u32::from(setting as u8))),
+            .map(|setting| (open_type_tagged.packed_tag.to_be_bytes(), u32::from(setting as u8))),
         _ => None,
     })
-}
-
-/// Hands each feature that a font-feature-settings value sets to `append`, as a big-endian tag and a
-/// value.
-///
-/// # Safety
-///
-/// `value` must be null or a live style value, and `append` must accept `features`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_font_feature_settings(
-    value: *const c_void,
-    features: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, u32, u32),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { value.cast::<StyleValueData>().as_ref() };
-    for (tag, setting) in feature_settings_of(value) {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append(features, tag, setting) };
-    }
 }
 
 /// `ss01` through `ss99` and `cv01` through `cv99`.
@@ -604,34 +520,23 @@ fn numbered_tag(prefix: &[u8; 2], index: u32) -> [u8; 4] {
     ]
 }
 
-/// The font variation axes a computed `font-variation-settings` value sets, in order, each handed
-/// to `append` as a big-endian tag and a value.
-///
-/// # Safety
-///
-/// `value` must be null or point to a live style value, and `append` must accept `axes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_font_variation_axes(
-    value: *const c_void,
-    axes: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, u32, f64),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let Some(StyleValueData::ValueList { values, .. }) = (unsafe { value.cast::<StyleValueData>().as_ref() }) else {
-        return;
+/// The axes that a computed `font-variation-settings` value sets, in order.
+pub(crate) fn font_variation_axes(value: Option<&StyleValueData>) -> impl Iterator<Item = FfiVariationAxis> + '_ {
+    let settings = match value {
+        Some(StyleValueData::ValueList { values, .. }) => values.as_slice(),
+        _ => &[],
     };
-    for setting in values.as_slice() {
-        let StyleValueData::OpenTypeTagged(open_type_tagged_payload) = setting.data() else {
-            continue;
+    settings.iter().filter_map(|setting| {
+        let StyleValueData::OpenTypeTagged(open_type_tagged) = setting.data() else {
+            return None;
         };
-        let OpenTypeTaggedPayload { packed_tag, value, .. } = &**open_type_tagged_payload;
-        let value = match value.data() {
-            StyleValueData::Number { value } => Some(*value),
-            calculated => crate::css::calc::resolve_calculated_number_without_context(calculated),
+        let value = match open_type_tagged.value.data() {
+            StyleValueData::Number { value } => *value,
+            calculated => crate::css::calc::resolve_calculated_number_without_context(calculated)?,
         };
-        if let Some(value) = value {
-            // SAFETY: Guaranteed by the caller.
-            unsafe { append(axes, *packed_tag, value) };
-        }
-    }
+        Some(FfiVariationAxis {
+            tag: open_type_tagged.packed_tag.to_be_bytes(),
+            value: value as f32,
+        })
+    })
 }

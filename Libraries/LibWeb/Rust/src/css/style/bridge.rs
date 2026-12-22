@@ -416,16 +416,15 @@ pub enum GenericFontLanguage {
 pub const FONT_RESOLUTION_FEATURE_INPUT_COUNT: usize = 12;
 const _: () = assert!(FontResolutionFeatureInput::FontPalette as usize + 1 == FONT_RESOLUTION_FEATURE_INPUT_COUNT);
 
-/// The bits of `FfiFontResolutionRequest::font_synthesis`.
+/// The bits of `FontResolutionRequest::font_synthesis`.
 pub const FONT_SYNTHESIS_NO_WEIGHT: u8 = 1;
 pub const FONT_SYNTHESIS_STYLE_SHIFT: u8 = 1;
 pub const FONT_SYNTHESIS_STYLE_NONE: u8 = 1;
 pub const FONT_SYNTHESIS_STYLE_OBLIQUE_ONLY: u8 = 2;
 pub const FONT_SYNTHESIS_NO_SMALL_CAPS: u8 = 1 << 3;
 
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FfiFontResolutionRequest {
+pub struct FontResolutionRequest {
     pub font_family: FfiHostHandle,
     /// The computed values the resolver reads beside the family, by `FontResolutionFeatureInput`,
     /// each null when the property has its initial value. They select shaping features and
@@ -455,7 +454,7 @@ pub struct FfiFontResolutionRequest {
     pub font_environment_generation: u64,
 }
 
-impl FfiFontResolutionRequest {
+impl FontResolutionRequest {
     /// The font size the element's own lengths resolve against: the C++ working set's
     /// `CSSPixels` value, not the computed value's double.
     #[must_use]
@@ -478,11 +477,10 @@ impl FfiFontResolutionRequest {
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct FfiResolvedFont {
+pub struct ResolvedFont {
     /// The two host font objects a resolution names. The engine holds them as handles and hands
-    /// them straight back to C++ when it publishes a record; nothing in Rust follows either.
+    /// them straight back to C++ when it publishes a record.
     pub first_available_font: FfiHostHandle,
     pub font_cascade_list: FfiHostHandle,
     pub ascent: f32,

@@ -110,6 +110,7 @@ public:
     void set_disabled(bool);
     void synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Document>);
     void forget_font_feature_values();
+    void forget_font_feature_values_of_import_graph();
     void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
 
     Optional<Utf16FlyString> default_namespace() const;

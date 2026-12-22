@@ -177,15 +177,15 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
         self.load_brokered_font(&mut state, self.server.match_font(family, style))
     }
 
-    // NB: The callback runs with the lock held.
-    fn for_each_face(&self, family: &Utf16FlyString, callback: &mut dyn FnMut(FfiFaceStyle, FamilyFace)) {
+    fn faces_of_family(&self, family: &Utf16FlyString) -> Vec<(FfiFaceStyle, FamilyFace)> {
         let state = self.state();
-        state.resource_fonts.for_each_face(family, callback);
+        let mut faces = state.resource_fonts.faces_of_family(family);
         for face in self.catalog.faces_of_family(family) {
             if !matches!(state.typefaces.get(&face.face_id), Some(None)) {
-                callback(face.style, FamilyFace::Listed(self.identifier_of(face.face_id)));
+                faces.push((face.style, FamilyFace::Listed(self.identifier_of(face.face_id))));
             }
         }
+        faces
     }
 
     fn has_family(&self, family: &Utf16FlyString) -> bool {
@@ -413,9 +413,7 @@ mod tests {
         assert_eq!(fixture.take_questions(), ["open 17"]);
 
         // A face that does not load is not among the faces of its family.
-        fixture
-            .provider
-            .for_each_face(&name("Brokered Test"), &mut |_, _| panic!("the face failed"));
+        assert!(fixture.provider.faces_of_family(&name("Brokered Test")).is_empty());
     }
 
     #[test]
@@ -425,16 +423,10 @@ mod tests {
         assert!(fixture.provider.has_family(&name("brokered test")));
         assert!(!fixture.provider.has_family(&name("Missing")));
 
-        let mut faces = Vec::new();
-        fixture
-            .provider
-            .for_each_face(&name("Brokered Test"), &mut |style, face| match face {
-                FamilyFace::Listed(identifier) => faces.push((style, identifier)),
-                FamilyFace::Loaded(_) => panic!("the face is not loaded"),
-            });
+        let faces = fixture.provider.faces_of_family(&name("Brokered Test"));
         assert!(fixture.take_questions().is_empty());
-        let [(style, identifier)] = faces[..] else {
-            panic!("the family has one face");
+        let [(style, FamilyFace::Listed(identifier))] = faces[..] else {
+            panic!("the family has one face, which is not loaded");
         };
         assert_eq!(style, REGULAR);
         assert_eq!((identifier.generation, identifier.face_id), (GENERATION, 17));

@@ -13,7 +13,6 @@
 #include <AK/Utf16View.h>
 #include <AK/Vector.h>
 #include <LibGfx/Color.h>
-#include <LibGfx/Font/UnicodeRange.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleProperty.h>
 #include <LibWeb/Export.h>

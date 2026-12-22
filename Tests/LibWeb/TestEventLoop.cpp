@@ -17,8 +17,7 @@
 
 TEST_CASE(nested_pause_handles_keep_the_event_loop_paused)
 {
-    static Web::Platform::FontPlugin font_plugin { false };
-    Web::Platform::FontPlugin::install(font_plugin);
+    Web::Platform::FontPlugin::install(false);
 
     auto* window = &Web::Bindings::create_a_window_for_testing();
     URL::URL url;

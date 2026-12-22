@@ -8,6 +8,7 @@
 
 #include <LibCore/File.h>
 #include <LibGfx/Font/Font.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/FontCascadeList.h>
 
@@ -18,21 +19,8 @@ inline NonnullRefPtr<Gfx::Font> load_test_font()
     return MUST(Gfx::Typeface::try_load_from_temporary_memory(bytes))->font(12);
 }
 
-// A cascade whose own font has none of the code points that a test asks for, so that the installed fonts answer.
-inline NonnullRefPtr<Gfx::FontCascadeList const> make_fallback_cascade(NonnullRefPtr<Gfx::Font> base_font, u16 weight, u8 slope = 0, float point_size = 12, Gfx::ShapeFeatures features = {})
+// The typeface that text in the base font falls back to, or null if no installed font has the code point.
+inline RefPtr<Gfx::Typeface> fallback_typeface(u32 code_point, Gfx::Font const& base_font, u16 weight = 400, u8 slope = 0, Gfx::EmojiPresentation presentation = Gfx::EmojiPresentation::Text)
 {
-    auto builder = Gfx::FontCascadeListBuilder::create();
-    builder->add(base_font, { { 0xffff, 0xffff } });
-    builder->set_last_resort_font(base_font);
-    builder->set_system_fallback_request({ .point_size = point_size, .weight = weight, .width = Gfx::FontWidth::Normal, .slope = slope, .shape_features = move(features) });
-    return builder->build();
-}
-
-// The installed font that a cascade falls back to, or null if no installed font has the code point.
-inline RefPtr<Gfx::Font const> fallback_font(Gfx::FontCascadeList const& cascade, u32 code_point, Gfx::EmojiPresentation presentation = Gfx::EmojiPresentation::Text)
-{
-    auto const& font = cascade.font_for_code_point(code_point, { .presentation = presentation });
-    if (&font == &cascade.first_available_font())
-        return nullptr;
-    return font;
+    return Gfx::FontDatabase::fallback_typeface(code_point, base_font, { .weight = weight, .slope = slope }, presentation == Gfx::EmojiPresentation::Emoji);
 }

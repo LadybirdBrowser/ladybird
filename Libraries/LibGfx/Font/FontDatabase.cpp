@@ -58,16 +58,10 @@ bool is_installed()
     return ladybird_gfx_process_font_database() != nullptr;
 }
 
-RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<ShapeFeatures> const& shape_features)
+RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope)
 {
     FFI::FfiFaceStyle style { .weight = weight, .width = width, .slope = slope };
-    ReadonlySpan<FFI::FfiVariationAxis> variations;
-    if (font_variation_settings.has_value())
-        variations = { reinterpret_cast<FFI::FfiVariationAxis const*>(font_variation_settings->axes.data()), font_variation_settings->axes.size() };
-    ReadonlySpan<FFI::FfiShapeFeature> features;
-    if (shape_features.has_value())
-        features = { reinterpret_cast<FFI::FfiShapeFeature const*>(shape_features->data()), shape_features->size() };
-    auto const* font = FFI::font_database_rust_font(&family, &style, point_size, font_variation_settings.has_value() ? &variations : nullptr, shape_features.has_value() ? &features : nullptr);
+    auto const* font = FFI::font_database_rust_font(&family, &style, point_size);
     if (!font)
         return nullptr;
     return adopt_ref(*const_cast<Font*>(font));
@@ -92,29 +86,15 @@ Optional<Utf16FlyString> resolve_family(Utf16FlyString const& family_name, u16 w
     return Utf16FlyString::adopt_raw(resolved_family);
 }
 
-void for_each_face_with_family_name(Utf16FlyString const& family_name, Function<void(SystemFontFace const&)> callback)
-{
-    FFI::font_database_rust_for_each_face(&family_name, &callback, [](void* callback, FFI::FfiFaceStyle const* style, Typeface const* typeface, FFI::FfiSystemFontIdentifier const* identifier) {
-        using Face = decltype(SystemFontFace::typeface);
-        (*static_cast<Function<void(SystemFontFace const&)>*>(callback))({
-            .weight = style->weight,
-            .width = style->width,
-            .slope = style->slope,
-            .typeface = typeface ? Face { NonnullRefPtr { *const_cast<Typeface*>(typeface) } } : Face { bit_cast<SystemFontIdentifier>(*identifier) },
-        });
-    });
-}
-
 bool has_typeface_with_family_name(Utf16FlyString const& family_name)
 {
     return FFI::font_database_rust_has_family(&family_name);
 }
 
-RefPtr<Typeface> load_face(SystemFontFace const& face)
+RefPtr<Typeface> fallback_typeface(u32 code_point, Font const& base_font, FaceStyle style, bool prefer_color_emoji)
 {
-    return face.typeface.visit(
-        [](NonnullRefPtr<Typeface> const& typeface) -> RefPtr<Typeface> { return typeface; },
-        [&](SystemFontIdentifier const& identifier) { return get_typeface_by_id(identifier); });
+    FFI::FfiFaceStyle ffi_style { .weight = style.weight, .width = style.width, .slope = style.slope };
+    return adopt_typeface_or_null(FFI::font_database_rust_fallback_typeface(code_point, &base_font, &ffi_style, prefer_color_emoji));
 }
 
 size_t fallback_typeface_count()

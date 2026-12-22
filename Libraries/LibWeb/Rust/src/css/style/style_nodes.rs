@@ -184,16 +184,6 @@ impl StyleNodes {
         TreeScopeID(tree_scope)
     }
 
-    /// The shadow root `tree_scope` numbers, while it lives and still belongs to `document`.
-    fn shadow_root_for_tree_scope(&self, document: NodeRef, tree_scope: TreeScopeID) -> Option<NodeRef> {
-        let tree_scopes = self.tree_scopes.borrow();
-        let index = tree_scopes
-            .binary_search_by_key(&tree_scope.0, |entry| entry.tree_scope.0)
-            .ok()?;
-        let shadow_root = tree_scopes[index].shadow_root.get();
-        (!tree_scope_is_retired(document, tree_scope, shadow_root)).then_some(shadow_root?)
-    }
-
     /// The first shadow root numbered after `*tree_scope` and no later than `last`, while it lives and still belongs to
     /// `document`, whose scope it leaves in `*tree_scope`.
     fn next_shadow_root(&self, document: NodeRef, tree_scope: &mut u32, last: u32) -> Option<NodeRef> {
@@ -295,29 +285,6 @@ pub unsafe extern "C" fn style_engine_tree_scope_of(host: &DocumentHost, documen
     host.engine_memo().style_nodes.tree_scope_of(node).0
 }
 
-/// The shadow root `tree_scope` numbers in `document`, the document of `host`, while it lives and still belongs to it,
-/// or null.
-///
-/// # Safety
-///
-/// As for [`style_engine_tree_scope_of`], and the caller roots the shadow root before it next calls into anything that
-/// may collect.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_shadow_root_for_tree_scope(
-    host: &DocumentHost,
-    document: &NodeCell,
-    tree_scope: u32,
-) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    host.engine_memo()
-        .style_nodes
-        .shadow_root_for_tree_scope(document, TreeScopeID(tree_scope))
-        .into()
-}
-
 /// The last tree scope numbered in the document of `host`, or zero.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_last_tree_scope(host: &DocumentHost) -> u32 {
@@ -329,7 +296,8 @@ pub extern "C" fn style_engine_last_tree_scope(host: &DocumentHost) -> u32 {
 ///
 /// # Safety
 ///
-/// As for [`style_engine_shadow_root_for_tree_scope`].
+/// As for [`style_engine_tree_scope_of`], and the caller roots the shadow root before it next calls into anything that
+/// may collect.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_next_numbered_shadow_root(
     host: &DocumentHost,

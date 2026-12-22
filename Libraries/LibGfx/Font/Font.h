@@ -56,7 +56,6 @@ public:
     float pixel_size() const { return facts().pixel_size; }
     FFI::FfiFontPixelMetrics const& pixel_metrics() const { return facts().metrics; }
     Optional<float> horizontal_advance_of_code_point(u32 code_point) const;
-    Optional<float> vertical_advance_of_code_point(u32 code_point) const;
     u8 slope() const { return facts().style.slope; }
     u16 weight() const { return facts().style.weight; }
     u16 width() const { return facts().style.width; }

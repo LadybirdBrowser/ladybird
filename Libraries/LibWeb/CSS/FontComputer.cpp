@@ -16,11 +16,8 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibWeb/CSS/Fetch.h>
 #include <LibWeb/CSS/FontFaceSet.h>
-#include <LibWeb/CSS/FontFaceSnapshot.h>
 #include <LibWeb/CSS/FontFaceState.h>
 #include <LibWeb/CSS/FontLoading.h>
-#include <LibWeb/CSS/FontResolution.h>
-#include <LibWeb/CSS/RustFontFeatureValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
@@ -34,7 +31,6 @@
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 
 namespace Web::CSS {
@@ -42,34 +38,25 @@ namespace Web::CSS {
 GC_DEFINE_ALLOCATOR(FontComputer);
 GC_DEFINE_ALLOCATOR(FontLoader);
 
-}
-
-namespace AK {
-
-template<>
-struct Traits<Web::CSS::FontFeatureValuesCacheKey> : public DefaultTraits<Web::CSS::FontFeatureValuesCacheKey> {
-    static unsigned hash(Web::CSS::FontFeatureValuesCacheKey const& key) { return key.hash(); }
-};
-
-}
-
-namespace Web::CSS {
-
 FontComputer::FontComputer(HTML::EnvironmentSettingsObject& environment_settings_object)
     : m_environment_settings_object(environment_settings_object)
-    , m_font_cascade_memo(FontCascadeMemo::create())
+    , m_state(StyleEngineFFI::font_computer_state_create())
 {
     bump_environment_generation();
 }
 
 FontComputer::FontComputer(DOM::Document& document)
     : m_document(document)
-    , m_font_cascade_memo(FontCascadeMemo::create())
+    , m_state(StyleEngineFFI::font_computer_state_create())
 {
     bump_environment_generation();
 }
 
-FontComputer::~FontComputer() = default;
+void FontComputer::finalize()
+{
+    Base::finalize();
+    StyleEngineFFI::font_computer_state_destroy(exchange(m_state, nullptr));
+}
 
 FontLoader::FontLoader(FontComputer& font_computer, RuleOrDeclaration rule_or_declaration, Vector<Source> sources, GC::Ptr<GC::Function<void(RefPtr<Gfx::Typeface const>)>> on_load)
     : m_font_computer(font_computer)
@@ -265,255 +252,91 @@ static void for_each_nested_font_rule(Parser::ValueParserFFI::NativeRuleList con
     });
 }
 
-// What an @font-palette-values rule declares, and the families it declares it for.
-struct DeclaredFontPaletteValues {
-    Utf16FlyString name;
+static Vector<Utf16FlyString> families_with_font_values_declared_by(RustRuleView const& rule)
+{
     Vector<Utf16FlyString> families;
-    FontPaletteValues values;
-    // Where each palette entry's override is in values.override_colors.
-    HashMap<u16, size_t> override_positions;
-};
-
-static Utf16FlyString fly_string_from_ffi(Parser::ValueParserFFI::FfiUtf16View view)
-{
-    return Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(view.utf16), view.length });
+    Parser::ValueParserFFI::rust_rule_view_visit_font_values_families(&rule.ffi_view(), &families, [](void* families, Parser::ValueParserFFI::FfiUtf16View family) {
+        static_cast<Vector<Utf16FlyString>*>(families)->append(Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(family.utf16), family.length }));
+    });
+    return families;
 }
 
-static DeclaredFontPaletteValues font_palette_values_declared_by(RustRuleView const& rule)
+// Publishes what the @font-feature-values and @font-palette-values rules of the document's tree scope declare, and of
+// each shadow tree scope that declares any itself.
+void FontComputer::publish_font_feature_values() const
 {
-    VERIFY(rule.type() == RustRule::Type::FontPaletteValues);
-    DeclaredFontPaletteValues declared;
-    auto base_palette = Parser::ValueParserFFI::rust_rule_view_font_palette_values(
-        &rule.ffi_view(), &declared,
-        [](void* context, Parser::ValueParserFFI::FfiUtf16View name) {
-            static_cast<DeclaredFontPaletteValues*>(context)->name = fly_string_from_ffi(name);
-        },
-        [](void* context, Parser::ValueParserFFI::FfiUtf16View family) {
-            static_cast<DeclaredFontPaletteValues*>(context)->families.append(fly_string_from_ffi(family));
-        },
-        [](void* context, u16 index, u32 argb) {
-            // NB: A palette has at most 65535 entries, so the last index names none. Of the overrides of one entry, the
-            //     last applies, so at most one per entry is kept.
-            if (index == NumericLimits<u16>::max())
-                return;
-            auto& declared = *static_cast<DeclaredFontPaletteValues*>(context);
-            auto color = Gfx::Color::from_bgra(argb);
-            if (auto position = declared.override_positions.get(index); position.has_value()) {
-                declared.values.override_colors[*position].color = color;
-                return;
-            }
-            declared.override_positions.set(index, declared.values.override_colors.size());
-            declared.values.override_colors.append({ index, color });
-        });
-    declared.values.base_palette = base_palette.kind;
-    declared.values.base_palette_index = base_palette.index;
-    return declared;
-}
-
-static void append_font_feature_values(StyleScope const& style_scope, Utf16FlyString const& family_name, FontFeatureValues& font_feature_values)
-{
-    // https://drafts.csswg.org/css-fonts/#font-feature-values-syntax
-    // For each <family-name> in the @font-feature-values prelude, each font feature value declaration defines a
-    // mapping between a (family name, feature block name, declaration name) tuple and the list of one or more
-    // integers from the declaration’s value. If the same tuple appears more than once in a document (such as if a
-    // single block), the last-defined one is used.
+    StyleEngineFFI::font_computer_state_forget_feature_values(m_state);
+    m_has_published_font_feature_values = true;
+    if (!m_document)
+        return;
 
     // FIXME: We only account for Author stylesheets here, we should also account for UserAgent and User
-    style_scope.for_each_active_css_style_sheet([&](CSS::StyleSheetState const& sheet) {
-        sheet.for_each_effective_rule_data(TraversalOrder::Preorder, [&](RustRuleView const& rule, Utf16View) {
-            // https://drafts.csswg.org/css-fonts-4/#font-palette-values
-            // NB: A later rule of the same name replaces an earlier one, and a rule without a font-family descriptor
-            //     applies to no font.
-            if (rule.type() == RustRule::Type::FontPaletteValues) {
-                auto declared = font_palette_values_declared_by(rule);
-                if (any_of(declared.families, [&](auto const& family) { return family.equals_ignoring_ascii_case(family_name); }))
-                    font_feature_values.palettes.set(move(declared.name), move(declared.values));
-                return;
-            }
-            if (rule.type() != RustRule::Type::FontFeatureValues)
-                return;
-            auto values = rule.font_feature_values();
-            bool matches_family = false;
-            for (size_t index = 0; index < values.family_count(); ++index) {
-                if (values.family_at(index).equals_ignoring_ascii_case(family_name.view())) {
-                    matches_family = true;
-                    break;
-                }
-            }
-            if (!matches_family)
-                return;
-
-            // NB: We don't include historical-forms since it can't be referenced - it seems like it's inclusion in the syntax
-            //     for @font-feature-values was a mistake and isn't supported by Chrome or Firefox. See
-            //     https://github.com/w3c/csswg-drafts/issues/9926#issuecomment-2017241274
-            for (auto kind : { FontFeatureValuesRuleKind::Annotation, FontFeatureValuesRuleKind::Ornaments, FontFeatureValuesRuleKind::Stylistic, FontFeatureValuesRuleKind::Swash, FontFeatureValuesRuleKind::CharacterVariant, FontFeatureValuesRuleKind::Styleset }) {
-                values.for_each_entry(kind, [&](auto key, auto values) {
-                    Vector<u32> copy;
-                    copy.append(values.data(), values.size());
-                    font_feature_values.features.set({ kind, Utf16FlyString::from_utf16(key) }, move(copy));
-                });
-            }
-        });
-    });
-}
-
-FontFeatureValues FontComputer::font_feature_values_in_scope(Utf16FlyString const& family_name, TreeScopeID tree_scope) const
-{
-    FontFeatureValues font_feature_values;
-    if (!m_document)
-        return font_feature_values;
-
-    if (tree_scope == TreeScopeID {}) {
-        append_font_feature_values(m_document->style_scope(), family_name, font_feature_values);
-        return font_feature_values;
-    }
-
-    // https://drafts.csswg.org/css-scoping/#shadow-names
-    // Feature value names are global tree-scoped names: a shadow tree sees the names of the tree its host is in,
-    // and its own declarations take precedence over them.
-    auto const* scope_root = as_if<DOM::ShadowRoot>(StyleEngineFFI::style_engine_shadow_root_for_tree_scope(m_document->style_computer().style_engine().host(), m_document.ptr(), tree_scope.value()));
-    if (!scope_root)
-        return font_feature_values;
-    if (auto const* host = scope_root->host())
-        font_feature_values = font_feature_values_for_family(family_name, host->style_scope().style_engine_tree_scope());
-    append_font_feature_values(scope_root->style_scope(), family_name, font_feature_values);
-    return font_feature_values;
-}
-
-NonnullRefPtr<FontFeatureValuesByScope const> FontComputer::font_feature_values_by_scope() const
-{
-    if (m_font_feature_values_by_scope)
-        return *m_font_feature_values_by_scope;
-    auto by_scope = adopt_ref(*new FontFeatureValuesByScope);
-    HashTable<Utf16FlyString> families;
-    auto declares_any = [&](StyleScope const& style_scope) {
-        bool declares = false;
+    auto add_declared_in = [&](StyleScope const& style_scope) {
+        auto tree_scope = style_scope.style_engine_tree_scope().value();
+        bool declares_any = false;
         style_scope.for_each_active_css_style_sheet([&](CSS::StyleSheetState const& sheet) {
-            for_each_nested_font_rule(sheet.native_rules().handle(), [&](RustRuleView const& rule) {
-                if (rule.type() == RustRule::Type::FontPaletteValues) {
-                    declares = true;
-                    for (auto const& family : font_palette_values_declared_by(rule).families)
-                        families.set(family.to_ascii_lowercase());
-                    return;
-                }
-                if (rule.type() != RustRule::Type::FontFeatureValues)
-                    return;
-                declares = true;
-                auto values = rule.font_feature_values();
-                for (size_t index = 0; index < values.family_count(); ++index)
-                    families.set(Utf16FlyString::from_utf16(values.family_at(index)).to_ascii_lowercase());
-            });
+            declares_any |= StyleEngineFFI::font_computer_state_add_feature_values(m_state, tree_scope, sheet.native_sheet().handle());
         });
-        return declares;
+        return declares_any;
     };
-    if (m_document) {
-        declares_any(m_document->style_scope());
-        m_document->style_computer().for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-            if (declares_any(shadow_root.style_scope()))
-                by_scope->shadow_scopes.append(shadow_root.style_engine_tree_scope());
-        });
-    }
-    auto add_scope = [&](TreeScopeID tree_scope) {
-        auto& scope = by_scope->scopes.ensure(tree_scope);
-        for (auto const& family : families) {
-            if (auto const& values = font_feature_values_for_family(family, tree_scope); !values.is_empty())
-                scope.set(family, values);
+    add_declared_in(m_document->style_scope());
+    m_document->style_computer().for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
+        if (!add_declared_in(shadow_root.style_scope()))
+            return;
+        Vector<u32> enclosing_tree_scopes;
+        for (auto const* host = shadow_root.host(); host;) {
+            enclosing_tree_scopes.append(host->style_scope().style_engine_tree_scope().value());
+            auto const* enclosing_shadow_root = as_if<DOM::ShadowRoot>(host->root());
+            host = enclosing_shadow_root ? enclosing_shadow_root->host() : nullptr;
         }
-    };
-    add_scope({});
-    for (auto tree_scope : by_scope->shadow_scopes)
-        add_scope(tree_scope);
-    m_font_feature_values_by_scope = by_scope;
-    return by_scope;
-}
-
-Function<FontFeatureValues const&(Utf16FlyString const&)> FontComputer::font_feature_values_provider(TreeScopeID tree_scope) const
-{
-    return [this, tree_scope](Utf16FlyString const& family_name) -> FontFeatureValues const& {
-        return font_feature_values_for_family(family_name, tree_scope);
-    };
-}
-
-FontFeatureValues const& FontComputer::font_feature_values_for_family(Utf16FlyString const& family_name, TreeScopeID tree_scope) const
-{
-    FontFeatureValuesCacheKey key { tree_scope, family_name };
-    if (auto it = m_font_feature_values_cache.find(key); it != m_font_feature_values_cache.end())
-        return it->value;
-    // NB: Building a shadow tree's values reads its host tree's through this cache, so the entry is set only after.
-    auto font_feature_values = font_feature_values_in_scope(family_name, tree_scope);
-    return m_font_feature_values_cache.ensure(move(key), [&] { return move(font_feature_values); });
+        StyleEngineFFI::font_computer_state_set_enclosing_tree_scopes(m_state, shadow_root.style_engine_tree_scope().value(), enclosing_tree_scopes.data(), enclosing_tree_scopes.size());
+    });
 }
 
 // The font of the initial values of font-family (serif) and font-size (medium, 16px), which font-relative lengths
 // outside an element, such as those of a media query, use.
 Gfx::Font const& FontComputer::initial_font()
 {
-    static auto const& font = [] -> Gfx::Font const& {
-        auto& plugin = Platform::FontPlugin::the();
-        if (auto font = Gfx::FontDatabase::get(plugin.generic_font_name(Platform::GenericFont::Serif), 12, 400, Gfx::FontWidth::Normal, 0))
-            return font.release_nonnull().leak_ref();
-        return plugin.default_font(12).release_nonnull().leak_ref();
-    }();
-    return font;
+    return *static_cast<Gfx::Font const*>(StyleEngineFFI::font_plugin_initial_font());
 }
 
-static bool computed_font_families_reference_any_family(ReadonlySpan<ComputedFontFamily const> font_families, Vector<Utf16FlyString> const& family_names)
+static void append_font_list(void* font_lists, void const* font_list)
 {
-    return any_of(font_families, [&](ComputedFontFamily const& family) {
-        return family.has<ComputedFontFamilyName>()
-            && any_of(family_names, [&](auto const& family_name) { return family.get<ComputedFontFamilyName>().name.equals_ignoring_ascii_case(family_name); });
-    });
+    static_cast<Vector<Gfx::FontCascadeList const*>*>(font_lists)->append(static_cast<Gfx::FontCascadeList const*>(font_list));
 }
 
 void FontComputer::clear_computed_font_cache(Utf16FlyString const& family_name)
 {
-    Vector<Utf16FlyString> family_names;
-    family_names.append(family_name);
     bump_environment_generation();
     Vector<Gfx::FontCascadeList const*> invalidated_font_lists;
-    m_font_cascade_memo->forget_matching(m_environment_generation, [&](auto const& key, [[maybe_unused]] auto const& font_list) {
-#ifdef AK_OS_MACOS
-        if (generic_font_uses_feature_values_for_family(key, family_name)) {
-            invalidated_font_lists.append(font_list.ptr());
-            return true;
-        }
-#endif
-        return computed_font_families_reference_any_family(key.font_families, family_names);
-    });
-    record_font_input_changes(family_names, invalidated_font_lists);
+    StyleEngineFFI::font_computer_state_forget_family(m_state, m_environment_generation, &family_name, &invalidated_font_lists, append_font_list);
+    record_font_input_changes({ &family_name, 1 }, invalidated_font_lists);
 }
 
 void FontComputer::invalidate_changed_font_cascades(Vector<Utf16FlyString> const& family_names)
 {
     VERIFY(!family_names.is_empty());
     bump_environment_generation();
+    if (!StyleEngineFFI::font_computer_state_begin_change(m_state, m_environment_generation, family_names.data(), family_names.size()))
+        return;
 
-    // NB: Font-face changes can leave a selection unchanged, including its pending subsets. Compare the frozen
-    //     selections before retiring cascades or invalidating their users.
-    Vector<Gfx::FontCascadeList const*> invalidated_font_lists;
-    Vector<LoadedFaceFill> loaded_face_fills;
-    RefPtr<FontFaceSnapshot const> snapshot;
-    m_font_cascade_memo->forget_matching(m_environment_generation, [&](auto const& key, auto const& font_list) {
-        if (!computed_font_families_reference_any_family(key.font_families, family_names))
-            return false;
-        if (!snapshot)
-            snapshot = font_face_snapshot();
-        auto updated_font_list = resolve_font_cascade(*snapshot, key, font_feature_values_provider(key.font_feature_values_scope));
-        if (font_list->equals(*updated_font_list))
-            return false;
-        // NB: A face that finished its load fills in where the cascade waited on it, as a font fallback list resolves
-        //     a loaded face in place: the cascade stays the memo's answer, and the styles naming it stay.
-        if (m_document && font_list->fills_toward(*updated_font_list)) {
-            loaded_face_fills.append({ font_list, move(updated_font_list) });
-            return false;
-        }
-        invalidated_font_lists.append(font_list.ptr());
-        return true;
+    struct ChangedCascades {
+        Vector<Gfx::FontCascadeList const*> invalidated;
+        Vector<LoadedFaceFill> loaded_face_fills;
+    } changed_cascades;
+    publish_font_faces_if_needed();
+    StyleEngineFFI::font_computer_state_update_changed_cascades(m_state, family_names.data(), family_names.size(), has_document(), &changed_cascades, [](void* context, void const* font_list_pointer, void const* resolved) {
+        auto& changed_cascades = *static_cast<ChangedCascades*>(context);
+        auto const& font_list = *static_cast<Gfx::FontCascadeList const*>(font_list_pointer);
+        if (resolved)
+            changed_cascades.loaded_face_fills.append({ font_list, *static_cast<Gfx::FontCascadeList const*>(resolved) });
+        else
+            changed_cascades.invalidated.append(&font_list);
     });
-    if (!loaded_face_fills.is_empty())
-        fill_loaded_font_faces(move(loaded_face_fills));
-    if (!invalidated_font_lists.is_empty() && m_document)
-        record_font_input_changes({}, invalidated_font_lists);
+    if (!changed_cascades.loaded_face_fills.is_empty())
+        fill_loaded_font_faces(move(changed_cascades.loaded_face_fills));
+    if (!changed_cascades.invalidated.is_empty() && m_document)
+        record_font_input_changes({}, changed_cascades.invalidated);
 }
 
 // Has the style engine record an input change for every element whose style uses a font that resolves differently
@@ -590,12 +413,11 @@ void FontComputer::take_in_resolutions_against_older_tables()
     // it holds none for their requests; the elements holding any other, which answers differently now, waits on a
     // face the memo would no longer find it waiting on, or is not the cascade the memo names for the request, are
     // found here.
-    auto resolutions = m_font_cascade_memo->take_resolutions_against_older_tables();
+    if (!StyleEngineFFI::font_computer_state_has_resolutions_against_older_tables(m_state))
+        return;
+    publish_font_faces_if_needed();
     Vector<Gfx::FontCascadeList const*> font_lists;
-    for (auto const& resolution : resolutions) {
-        if (!m_font_cascade_memo->adopt_resolution_against_older_table(*font_face_snapshot(), resolution, font_feature_values_provider(resolution.key.font_feature_values_scope)))
-            font_lists.append(resolution.font_list.ptr());
-    }
+    StyleEngineFFI::font_computer_state_adopt_resolutions_against_older_tables(m_state, &font_lists, append_font_list);
     if (!font_lists.is_empty())
         record_font_input_changes({}, font_lists);
 }
@@ -620,48 +442,31 @@ void FontComputer::bump_environment_generation()
     //     another, for example after a canvas moves to another document.
     static Atomic<u64> s_next_environment_generation { 1 };
     m_environment_generation = s_next_environment_generation.fetch_add(1);
-    m_font_face_snapshot = nullptr;
+    m_has_published_font_faces = false;
 }
 
-NonnullRefPtr<FontFaceSnapshot const> FontComputer::font_face_snapshot() const
+StyleEngineFFI::FontComputerState const& FontComputer::published_state() const
 {
-    if (m_font_face_snapshot)
-        return *m_font_face_snapshot;
-    FontFaceSnapshot::Table table;
-    table.ensure_capacity(m_font_faces.size());
+    publish_font_faces_if_needed();
+    return *m_state;
+}
+
+void FontComputer::publish_font_faces_if_needed() const
+{
+    if (m_has_published_font_faces)
+        return;
+    if (!m_has_published_font_feature_values)
+        publish_font_feature_values();
+
+    Vector<StyleEngineFFI::FfiFontFace> published_faces;
     for (auto const& [key, faces] : m_font_faces) {
-        Vector<FontFaceSnapshot::Face> snapshot_faces;
-        snapshot_faces.ensure_capacity(faces.size());
         // https://drafts.csswg.org/css-fonts-4/#font-style-matching
         // Try the faces of a composite face in reverse order of definition.
-        for (auto const& face : faces.in_reverse()) {
-            snapshot_faces.unchecked_append({
-                .id = face->id(),
-                .typeface = face->typeface(),
-                .rendering_typeface = face->rendering_typeface(),
-                .rendering_state = face->rendering_state_without_requesting(),
-                .unicode_ranges = face->unicode_ranges(),
-                .size_adjust = face->size_adjust(),
-                .metrics_overrides = face->metrics_overrides(),
-                .feature_settings = face->feature_settings(),
-                .variation_settings = face->variation_settings(),
-                .has_urls = face->has_urls(),
-                .is_unusable = face->is_unusable_for_rendering(),
-                .has_non_default_unicode_range = face->has_non_default_unicode_range(),
-                .weight_descriptor_is_auto = face->weight_descriptor_is_auto(),
-                .width_descriptor = face->width_descriptor(),
-            });
-        }
-        table.set(key, move(snapshot_faces));
+        for (auto const& face : faces.in_reverse())
+            published_faces.append(face->to_ffi(key));
     }
-    m_font_face_snapshot = FontFaceSnapshot::create(m_environment_generation, move(table), font_feature_values_by_scope());
-    return *m_font_face_snapshot;
-}
-
-void FontComputer::clear_font_feature_values_cache(Utf16FlyString const& family_name)
-{
-    m_font_feature_values_cache.remove_all_matching([&](auto const& key, auto const&) { return key.family_name.equals_ignoring_ascii_case(family_name); });
-    m_font_feature_values_by_scope = nullptr;
+    StyleEngineFFI::font_computer_state_publish_faces(m_state, m_environment_generation, published_faces.data(), published_faces.size());
+    m_has_published_font_faces = true;
 }
 
 bool FontComputer::should_defer_initial_paint()
@@ -838,29 +643,33 @@ GC::Ptr<FontLoader> FontComputer::load_font_face(ReadonlySpan<FontLoader::Source
     return loader;
 }
 
+void FontComputer::forget_font_feature_values_of(ReadonlySpan<Utf16FlyString> family_names)
+{
+    if (family_names.is_empty())
+        return;
+    // NB: A style update resolves fonts, and publishes the feature values for the current font environment generation.
+    //     One that a geometry read deferred runs before anything is forgotten, so that it does not publish feature
+    //     values that are changing for the generation they have changed by.
+    if (!document().has_flown_style_update())
+        document().flush_deferred_style_change_event();
+    m_has_published_font_feature_values = false;
+    for (auto const& family_name : family_names)
+        clear_computed_font_cache(family_name);
+}
+
 void FontComputer::forget_font_feature_values_declared_by(RustRuleView const& rule)
 {
-    if (rule.type() == RustRule::Type::FontPaletteValues) {
-        for (auto const& family : font_palette_values_declared_by(rule).families) {
-            clear_computed_font_cache(family);
-            clear_font_feature_values_cache(family);
-        }
-        return;
-    }
-    auto values = rule.font_feature_values();
-    for (size_t index = 0; index < values.family_count(); ++index) {
-        auto family = Utf16FlyString::from_utf16(values.family_at(index));
-        clear_computed_font_cache(family);
-        clear_font_feature_values_cache(family);
-    }
+    forget_font_feature_values_of(families_with_font_values_declared_by(rule));
 }
 
 void FontComputer::forget_font_feature_values_declared_in(StyleSheetState const& sheet)
 {
-    for_each_nested_font_rule(sheet.native_rules().handle(), [this](RustRuleView const& rule) {
+    Vector<Utf16FlyString> family_names;
+    for_each_nested_font_rule(sheet.native_rules().handle(), [&](RustRuleView const& rule) {
         if (rule.type() == RustRule::Type::FontFeatureValues || rule.type() == RustRule::Type::FontPaletteValues)
-            forget_font_feature_values_declared_by(rule);
+            family_names.extend(families_with_font_values_declared_by(rule));
     });
+    forget_font_feature_values_of(family_names);
 }
 
 void FontComputer::load_fonts_from_sheet(StyleSheetState& sheet)

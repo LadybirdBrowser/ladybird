@@ -17,10 +17,11 @@ pub mod bsp_tree;
 pub mod color;
 pub mod corner_radii;
 pub mod face;
+pub mod face_font;
 pub mod filter;
 pub mod font;
 mod font_capitals;
-mod font_database;
+pub mod font_database;
 mod font_metrics;
 #[cfg(feature = "fontconfig")]
 mod fontconfig;

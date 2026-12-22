@@ -10,11 +10,13 @@ use crate::css::css_enums::keyword;
 use crate::css::css_string::CssString;
 use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
 use crate::css::descriptor_metadata::descriptor_metadata;
-use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::descriptor_parser::resolve_descriptor_integer;
-use crate::css::rule::read::NativeRuleView;
+use crate::css::rule::read::RuleRef;
 use crate::css::style_value::StyleValueData;
-use std::ffi::c_void;
+use libgfx_rust::face_font::{BasePalette, RequestedPalette};
+use libgfx_rust::font::FfiFontPaletteOverride;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use crate::css::static_data::StaticArc;
@@ -58,22 +60,11 @@ impl FfiFontPaletteValues {
     }
 }
 
-/// What the base-palette descriptor of a rule selects.
-/// https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-base-palette
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FontPaletteValuesBasePalette {
-    /// The rule has no base-palette descriptor.
-    None,
-    Light,
-    Dark,
-    Index,
-}
-
-#[repr(C)]
-pub struct FfiFontPaletteValuesBase {
-    pub kind: FontPaletteValuesBasePalette,
-    pub index: u16,
+/// What an @font-palette-values rule declares, and the families it declares it for.
+pub(crate) struct DeclaredFontPaletteValues {
+    pub(crate) name: CssString,
+    pub(crate) families: Vec<CssString>,
+    pub(crate) palette: RequestedPalette,
 }
 
 fn descriptor_value<'a>(descriptors: &'a DescriptorBlockData, name: &str) -> Option<&'a StyleValueData> {
@@ -106,44 +97,29 @@ fn palette_index(value: &StyleValueData) -> Option<u16> {
     Some(u16::try_from(index).unwrap_or(u16::MAX))
 }
 
-/// Reads an @font-palette-values rule: calls `name` with its name, `family` with each family it applies to and
-/// `override_color` with each entry of its override-colors (an index and a color in ARGB), and answers its base-palette.
-///
-/// # Safety
-/// The view must be of an @font-palette-values rule. The callbacks must not retain the views they are given.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_view_font_palette_values(
-    view: &NativeRuleView<'_>,
-    context: *mut c_void,
-    name: unsafe extern "C" fn(*mut c_void, FfiUtf16View<'_>),
-    family: unsafe extern "C" fn(*mut c_void, FfiUtf16View<'_>),
-    override_color: unsafe extern "C" fn(*mut c_void, u16, u32),
-) -> FfiFontPaletteValuesBase {
-    let rule_name = view
-        .rule
-        .definition_name()
-        .expect("a @font-palette-values rule has a name");
-    // SAFETY: The caller passes a callback that does not retain the view.
-    unsafe { name(context, FfiUtf16View::from_utf16(rule_name.units())) };
+/// The families that an @font-palette-values rule applies to.
+pub(crate) fn font_palette_values_families(descriptors: &DescriptorBlockData) -> Vec<CssString> {
+    let Some(families) = descriptor_value(descriptors, "font-family") else {
+        return Vec::new();
+    };
+    list_items(families)
+        .into_iter()
+        .filter_map(|item| match item {
+            StyleValueData::CustomIdent { custom_ident } => Some(custom_ident.clone()),
+            StyleValueData::String { string, .. } => Some(string.clone()),
+            _ => None,
+        })
+        .collect()
+}
 
-    let descriptors = view
-        .rule
-        .descriptors()
-        .expect("a @font-palette-values rule has descriptors");
-    if let Some(families) = descriptor_value(&descriptors, "font-family") {
-        for item in list_items(families) {
-            let units = match item {
-                StyleValueData::CustomIdent { custom_ident } => custom_ident.units(),
-                StyleValueData::String { string, .. } => string.units(),
-                _ => continue,
-            };
-            // SAFETY: The caller passes a callback that does not retain the view.
-            unsafe { family(context, FfiUtf16View::from_utf16(units)) };
-        }
-    }
+impl DeclaredFontPaletteValues {
+    pub(crate) fn of(rule: RuleRef<'_>) -> Self {
+        let descriptors = rule.descriptors().expect("a @font-palette-values rule has descriptors");
 
-    if let Some(overrides) = descriptor_value(&descriptors, "override-colors") {
-        for item in list_items(overrides) {
+        // https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-override-colors
+        let mut overrides: Vec<FfiFontPaletteOverride> = Vec::new();
+        let mut override_positions = HashMap::<u16, usize>::new();
+        for item in descriptor_value(&descriptors, "override-colors").map_or_else(Vec::new, list_items) {
             let StyleValueData::ValueList { values, .. } = item else {
                 continue;
             };
@@ -158,33 +134,40 @@ pub unsafe extern "C" fn rust_rule_view_font_palette_values(
             ) else {
                 continue;
             };
-            let argb =
+            // NB: A palette has at most 65535 entries, so the last index names none. Of the overrides of one entry, the
+            //     last applies, so at most one per entry is kept.
+            if index == u16::MAX {
+                continue;
+            }
+            let color =
                 u32::from(color.a) << 24 | u32::from(color.r) << 16 | u32::from(color.g) << 8 | u32::from(color.b);
-            // SAFETY: The caller passes a valid callback.
-            unsafe { override_color(context, index, argb) };
+            match override_positions.entry(index) {
+                Entry::Occupied(position) => overrides[*position.get()].color = color,
+                Entry::Vacant(position) => {
+                    position.insert(overrides.len());
+                    overrides.push(FfiFontPaletteOverride { index, color });
+                }
+            }
         }
-    }
 
-    match descriptor_value(&descriptors, "base-palette") {
-        Some(StyleValueData::Keyword {
-            keyword: keyword::LIGHT,
-        }) => FfiFontPaletteValuesBase {
-            kind: FontPaletteValuesBasePalette::Light,
-            index: 0,
-        },
-        Some(StyleValueData::Keyword { keyword: keyword::DARK }) => FfiFontPaletteValuesBase {
-            kind: FontPaletteValuesBasePalette::Dark,
-            index: 0,
-        },
-        value => match value.and_then(palette_index) {
-            Some(index) => FfiFontPaletteValuesBase {
-                kind: FontPaletteValuesBasePalette::Index,
-                index,
+        // https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-base-palette
+        let base = match descriptor_value(&descriptors, "base-palette") {
+            Some(StyleValueData::Keyword {
+                keyword: keyword::LIGHT,
+            }) => BasePalette::Light,
+            Some(StyleValueData::Keyword { keyword: keyword::DARK }) => BasePalette::Dark,
+            value => value
+                .and_then(palette_index)
+                .map_or(BasePalette::Normal, BasePalette::Index),
+        };
+
+        Self {
+            name: rule.definition_name().expect("a @font-palette-values rule has a name"),
+            families: font_palette_values_families(&descriptors),
+            palette: RequestedPalette {
+                base,
+                overrides: overrides.into(),
             },
-            None => FfiFontPaletteValuesBase {
-                kind: FontPaletteValuesBasePalette::None,
-                index: 0,
-            },
-        },
+        }
     }
 }

@@ -1328,12 +1328,8 @@ mod tests {
                     definitions.descriptors.set(definitions.descriptors.get() + 1);
                 }
                 NativeRuleType::FontFeatureValues => {
-                    let data =
-                        unsafe { Arc::from_raw(crate::css::rule::read::rust_rule_view_font_feature_values(rule)) };
-                    assert_eq!(
-                        crate::css::font_feature_values::rust_font_feature_values_data_family_count(&data),
-                        1
-                    );
+                    let data = rule.rule.font_feature_values().unwrap();
+                    assert_eq!(data.families.len(), 1);
                     definitions.font_features.set(definitions.font_features.get() + 1);
                 }
                 _ => {}

@@ -350,7 +350,17 @@ void StyleSheetState::synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Docum
         document->font_computer().unload_fonts_from_sheet(*this);
         document->fonts()->synchronize_css_connected_font_order();
     }
+    forget_font_feature_values_of_import_graph();
+}
+
+// The feature values of a sheet apply only while the sheets that import it are enabled.
+void StyleSheetState::forget_font_feature_values_of_import_graph()
+{
     forget_font_feature_values();
+    for (auto const& import_rule : m_import_rules) {
+        if (auto* imported = import_rule->loaded_style_sheet())
+            imported->forget_font_feature_values_of_import_graph();
+    }
 }
 
 void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope const&)> const& callback) const

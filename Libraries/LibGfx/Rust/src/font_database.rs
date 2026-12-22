@@ -7,7 +7,7 @@
 //! The installed fonts of a process, which every copy of this crate asks for fonts.
 
 use crate::face::FfiFaceStyle;
-use crate::font::{FfiFontRequest, FfiShapeFeature, FfiVariationAxis, Font};
+use crate::font::{FfiFontRequest, FfiShapeFeature, FfiVariationAxis, Font, FontHandle};
 use crate::typeface::{FfiSystemFontIdentifier, Typeface};
 use ak::{FastHasher, Span, Utf16FlyString};
 use hashbrown::HashMap;
@@ -26,7 +26,7 @@ const FALLBACK_DEPENDS_ON_BASE_FAMILY: bool = cfg!(any(target_os = "macos", wind
 
 /// What decides which installed font covers a code point that the fonts of a page do not have.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct FallbackQuery {
+pub struct FallbackQuery {
     pub(crate) code_point: u32,
     /// Empty where the family of the text does not matter.
     pub(crate) base_family: Utf16FlyString,
@@ -35,34 +35,36 @@ pub(crate) struct FallbackQuery {
 }
 
 /// A face of a family: one that is loaded, or what `typeface_by_id()` loads it by.
+#[derive(Clone)]
 #[allow(
     dead_code,
     reason = "only the copies of the crate that have `system_fonts` make these"
 )]
-pub(crate) enum FamilyFace<'a> {
-    Loaded(&'a Typeface),
+pub enum FamilyFace {
+    Loaded(Arc<Typeface>),
     Listed(FfiSystemFontIdentifier),
 }
 
 /// Answers from the installed fonts. Any thread may ask.
 ///
 /// NB: Every copy of the crate calls the provider through its vtable, which is in LibGfx's copy.
-pub(crate) trait SystemFontProvider: Send + Sync {
+pub trait SystemFontProvider: Send + Sync {
     fn typeface(&self, family: &Utf16FlyString, style: FfiFaceStyle) -> Option<Arc<Typeface>>;
-    /// The callback must not ask the provider anything.
-    fn for_each_face(&self, family: &Utf16FlyString, callback: &mut dyn FnMut(FfiFaceStyle, FamilyFace));
+    fn faces_of_family(&self, family: &Utf16FlyString) -> Vec<(FfiFaceStyle, FamilyFace)>;
     fn has_family(&self, family: &Utf16FlyString) -> bool;
     fn typeface_by_id(&self, identifier: FfiSystemFontIdentifier) -> Option<Arc<Typeface>>;
     fn typeface_by_local_name(&self, name: &Utf16FlyString) -> Option<Arc<Typeface>>;
     fn typeface_for_code_point(&self, query: &FallbackQuery) -> Option<Arc<Typeface>>;
+    /// The installed family that the platform matches for a family name: for a generic family, such as `sans-serif`, or
+    /// for a family that the platform substitutes another for, such as a metric-compatible family for `Arial`.
     fn resolve_family(&self, family: &Utf16FlyString, weight: u16, slope: u8) -> Option<Utf16FlyString>;
 }
 
 type FallbackTypefaces = HashMap<FallbackQuery, Option<Arc<Typeface>>, BuildHasherDefault<FastHasher>>;
 
 /// A process has one at most, for as long as it lives.
-pub(crate) struct FontDatabase {
-    pub(crate) provider: Box<dyn SystemFontProvider>,
+pub struct FontDatabase {
+    pub provider: Box<dyn SystemFontProvider>,
     /// The installed font that covers a code point at one style. The answer depends on the query and the font set alone,
     /// never on a document, so one memo serves every document in the process.
     /// A miss is an answer too: without it every code point no family covers asks the provider again on every lookup,
@@ -79,8 +81,25 @@ impl FontDatabase {
     }
 
     /// A process installs its fonts before it uses them.
-    pub(crate) fn of_process() -> &'static Self {
+    pub fn of_process() -> &'static Self {
         Self::installed().expect("the process has no fonts")
+    }
+
+    /// The font of a family at a size and a style, with the variations and the features of text at its size and style with
+    /// no others set, or none if no installed font matches.
+    pub fn font(&self, family: &Utf16FlyString, style: FfiFaceStyle, point_size: f32) -> Option<FontHandle> {
+        // NB: These shape features match those applied when all CSS properties are initial values
+        let features = [*b"clig", *b"kern", *b"liga"].map(|tag| FfiShapeFeature {
+            tag,
+            value: 1,
+            ..Default::default()
+        });
+        let typeface = self.provider.typeface(family, style)?;
+        Some(FontHandle::new(typeface.font(&FfiFontRequest {
+            variations: Span::new(&default_variations(point_size, style)),
+            features: Span::new(&features),
+            ..FfiFontRequest::at_size(point_size)
+        })))
     }
 
     fn fallback_typefaces(&self) -> MutexGuard<'_, FallbackTypefaces> {
@@ -136,48 +155,16 @@ fn default_variations(point_size: f32, style: FfiFaceStyle) -> [FfiVariationAxis
     ]
 }
 
-/// The font of a family at a size and a style, whose reference the caller gets, or null if no installed font matches.
-/// Without variations or features, the font has those of text at its size and style with no others set.
+/// The font that [`FontDatabase::font`] gives, whose reference the caller gets, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn font_database_rust_font(
     family: &Utf16FlyString,
     style: &FfiFaceStyle,
     point_size: f32,
-    variations: Option<&Span<FfiVariationAxis>>,
-    features: Option<&Span<FfiShapeFeature>>,
 ) -> *const Font {
-    let Some(typeface) = FontDatabase::of_process().provider.typeface(family, *style) else {
-        return ptr::null();
-    };
-    let default_variations = default_variations(point_size, *style);
-    // NB: These shape features match those applied when all CSS properties are initial values
-    let default_features = [*b"clig", *b"kern", *b"liga"].map(|tag| FfiShapeFeature {
-        tag,
-        value: 1,
-        ..Default::default()
-    });
-    Arc::into_raw(typeface.font(&FfiFontRequest {
-        variations: variations.copied().unwrap_or(Span::new(&default_variations)),
-        features: features.copied().unwrap_or(Span::new(&default_features)),
-        ..FfiFontRequest::at_size(point_size)
-    }))
-}
-
-/// Calls `visit` with each face of a family: its style, and its typeface if that is loaded, or else its identifier. The
-/// callback must not use the font database.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_for_each_face(
-    family: &Utf16FlyString,
-    context: *mut c_void,
-    visit: extern "C" fn(*mut c_void, &FfiFaceStyle, *const Typeface, &FfiSystemFontIdentifier),
-) {
-    let mut visit_face = |style, face: FamilyFace| match face {
-        FamilyFace::Loaded(typeface) => visit(context, &style, typeface, &FfiSystemFontIdentifier::default()),
-        FamilyFace::Listed(identifier) => visit(context, &style, ptr::null(), &identifier),
-    };
     FontDatabase::of_process()
-        .provider
-        .for_each_face(family, &mut visit_face);
+        .font(family, *style, point_size)
+        .map_or(ptr::null(), |font| Arc::into_raw(font.into_arc()))
 }
 
 #[unsafe(no_mangle)]
@@ -209,6 +196,17 @@ pub extern "C" fn font_database_rust_resolve_family(family: &Utf16FlyString, wei
         .provider
         .resolve_family(family, weight, slope)
         .map_or(0, Utf16FlyString::into_raw)
+}
+
+/// The typeface that text in `base_font` falls back to for a code point, whose reference the caller gets, or null.
+#[unsafe(no_mangle)]
+pub extern "C" fn font_database_rust_fallback_typeface(
+    code_point: u32,
+    base_font: &Font,
+    style: &FfiFaceStyle,
+    prefer_color_emoji: bool,
+) -> *const Typeface {
+    into_raw_or_null(FontDatabase::of_process().fallback_typeface(code_point, base_font, *style, prefer_color_emoji))
 }
 
 /// How many answers the memo of fallback fonts has, which is none before the process installs its fonts.
