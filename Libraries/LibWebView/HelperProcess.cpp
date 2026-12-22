@@ -861,21 +861,17 @@ static void end_unresponsive_video_decoder_server(RefPtr<VideoDecoderServerContr
     controller = nullptr;
 }
 
-static ErrorOr<IPC::TransportHandle> connect_new_video_decoder_server_client(RefPtr<VideoDecoderServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private, Application::CompositorGpuDevice const& gpu_device)
+static ErrorOr<void> connect_new_video_decoder_server_client(RefPtr<VideoDecoderServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private, Application::CompositorGpuDevice const& gpu_device, IPC::ChannelEnd<VideoDecoderServerEndpoint> client, IPC::Reply<> reply)
 {
-    if (!controller || !controller->is_open())
-        controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device.identity, gpu_device.render_node));
-
-    auto response = send_sync_to_helper<Messages::VideoDecoderServerControl::ConnectNewClient>(*controller);
-    // A server exits once its one client has gone, which this process only notices later, so a server that is exiting
-    // or still holds its old client can get the request. One that does not hand out a client is replaced by a new one.
-    if (!response || !response->handle().has_value()) {
-        controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device.identity, gpu_device.render_node));
-        response = send_sync_to_helper<Messages::VideoDecoderServerControl::ConnectNewClient>(*controller);
-    }
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("Failed to connect to VideoDecoderServer");
-    return response->take_handle().release_value();
+    // A server serves one client and exits with it, so each client gets a server of its own.
+    controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device.identity, gpu_device.render_node));
+    controller->async_connect_new_client(client, [did_reply = expect_helper_to_reply(*controller), reply = move(reply)](IPC::ReplyOr<void> result) {
+        auto was_taken_up = !result.is_error();
+        did_reply(move(result));
+        if (was_taken_up)
+            reply();
+    });
+    return {};
 }
 
 namespace {
@@ -905,10 +901,11 @@ ErrorOr<void> connect_new_media_server_client(RefPtr<MediaClient::MediaServerCon
     controller->on_video_decoder_server_unresponsive = [video_decoder_server] {
         end_unresponsive_video_decoder_server(video_decoder_server->controller);
     };
-    controller->on_request_video_decoder_server_connection = [video_decoder_server, owner_child_id, is_private](auto answer) {
-        Application::the().when_compositor_gpu_device_is_known([video_decoder_server, owner_child_id, is_private, answer = move(answer)](auto const& gpu_device) mutable {
-            Application::the().when_platform_features_are_current([video_decoder_server, owner_child_id, is_private, gpu_device, answer = move(answer)] {
-                answer(connect_new_video_decoder_server_client(video_decoder_server->controller, owner_child_id, is_private, gpu_device));
+    controller->on_request_video_decoder_server_connection = [video_decoder_server, owner_child_id, is_private](auto client, auto reply) {
+        Application::the().when_compositor_gpu_device_is_known([video_decoder_server, owner_child_id, is_private, client = move(client), reply = move(reply)](auto const& gpu_device) mutable {
+            Application::the().when_platform_features_are_current([video_decoder_server, owner_child_id, is_private, gpu_device, client = move(client), reply = move(reply)] mutable {
+                if (auto result = connect_new_video_decoder_server_client(video_decoder_server->controller, owner_child_id, is_private, gpu_device, move(client), move(reply)); result.is_error())
+                    warnln("Unable to connect a MediaServer to a VideoDecoderServer: {}", result.error());
             });
         });
     };

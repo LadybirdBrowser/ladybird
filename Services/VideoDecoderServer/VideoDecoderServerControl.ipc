@@ -1,7 +1,6 @@
-#include <LibIPC/TransportHandle.h>
 
 endpoint VideoDecoderServerControl
 {
     // The server serves one client, the MediaServer whose decoders it hosts.
-    connect_new_client() => (Optional<IPC::TransportHandle> handle)
+    connect_new_client(IPC::ChannelEnd<VideoDecoderServerEndpoint> client) => async ()
 }
