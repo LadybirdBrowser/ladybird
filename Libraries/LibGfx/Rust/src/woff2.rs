@@ -9,15 +9,13 @@
 //! https://www.w3.org/TR/WOFF2/
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::num::NonZeroU16;
 
 use libcompress_rust::{Decompressor, Format};
 
 use crate::sfnt::{self, Reader};
-use crate::woff::{SfntAllocator, allocate_sfnt, report};
 
-const SIGNATURE: u32 = tag(b"wOF2");
+pub(crate) const SIGNATURE: u32 = tag(b"wOF2");
 const COLLECTION_FLAVOR: u32 = tag(b"ttcf");
 const COLLECTION_VERSION_1: u32 = 0x0001_0000;
 const COLLECTION_VERSION_2: u32 = 0x0002_0000;
@@ -1132,26 +1130,4 @@ pub fn decode<'a>(woff2: &[u8], allocate: impl FnOnce(usize) -> Option<&'a mut [
     let sfnt = allocate(output.len()).ok_or("Failed to allocate the decoded WOFF2 font")?;
     sfnt.copy_from_slice(&output.bytes);
     Ok(())
-}
-
-/// Decodes a WOFF2 file into the sfnt font it packages, in the buffer that `allocate` gives. Returns null on success,
-/// or else why the file is not valid, which is `error_length` bytes long.
-///
-/// # Safety
-/// - `data` must be valid for `length` bytes.
-/// - `allocate` is called once at most. It must return null, or `size` bytes of initialized memory that stay valid
-///   and are not accessed otherwise until this function returns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn woff2_rust_decode(
-    data: *const u8,
-    length: usize,
-    context: *mut c_void,
-    allocate: SfntAllocator,
-    error_length: &mut usize,
-) -> *const u8 {
-    // SAFETY: The caller guarantees that `data` is valid for `length` bytes.
-    let woff2 = unsafe { ak::slice_from_raw_parts(data, length) };
-    // SAFETY: The caller guarantees that `allocate` keeps the contract of `SfntAllocator`.
-    let result = decode(woff2, |size| unsafe { allocate_sfnt(context, allocate, size) });
-    report(result, error_length)
 }

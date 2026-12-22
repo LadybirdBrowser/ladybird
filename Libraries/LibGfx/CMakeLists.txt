@@ -15,8 +15,6 @@ set(SOURCES
     Font/SystemFallbackFonts.cpp
     Font/SystemFontMatcher.cpp
     Font/Typeface.cpp
-    Font/WOFF/Loader.cpp
-    Font/WOFF2/Loader.cpp
     FontCascadeList.cpp
     GainMap.cpp
     DrmRenderNode.cpp

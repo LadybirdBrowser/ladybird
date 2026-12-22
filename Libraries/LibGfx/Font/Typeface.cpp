@@ -95,10 +95,23 @@ ErrorOr<NonnullRefPtr<Typeface>> Typeface::try_load_from_anonymous_buffer(Core::
 
 ErrorOr<NonnullRefPtr<Typeface>> Typeface::try_load_from_temporary_memory(ReadonlyBytes bytes, u32 ttc_index, Optional<SystemFontIdentifier> system_font_identifier)
 {
-    auto anonymous_buffer = TRY(Core::AnonymousBuffer::create_with_size(bytes.size()));
-    if (!bytes.is_empty())
-        memcpy(anonymous_buffer.data<void>(), bytes.data(), bytes.size());
-    return try_load_from_anonymous_buffer(move(anonymous_buffer), ttc_index, system_font_identifier);
+    return try_load_from_anonymous_buffer(TRY(unpack_font_file(bytes)), ttc_index, system_font_identifier);
+}
+
+static u8* allocate_font_data(void* context, size_t size)
+{
+    auto& font_data = *static_cast<ErrorOr<Core::AnonymousBuffer>*>(context);
+    font_data = Core::AnonymousBuffer::create_with_size(size);
+    return font_data.is_error() ? nullptr : font_data.value().data<u8>();
+}
+
+ErrorOr<Core::AnonymousBuffer> Typeface::unpack_font_file(ReadonlyBytes bytes)
+{
+    ErrorOr<Core::AnonymousBuffer> font_data = Core::AnonymousBuffer {};
+    ReadonlyBytes error;
+    if (!FFI::font_file_rust_unpack(bytes, &font_data, allocate_font_data, &error) && !font_data.is_error())
+        return Error::from_string_view(StringView { error });
+    return font_data;
 }
 
 void Typeface::ref() const
