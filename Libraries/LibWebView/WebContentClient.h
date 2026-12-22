@@ -432,8 +432,8 @@ private:
     bool audio_capture_permitted() const { return page_permitting_audio_capture(); }
     WebContentPage* page_permitting_audio_capture() const;
     bool page_permits_audio_capture(WebContentPage const&) const;
-    void decide_audio_capture_request(u64 request_id, Audio::PlaybackGroupId);
-    void send_audio_capture_decision(u64 request_id, bool allowed);
+    void decide_audio_capture_request(Audio::PlaybackGroupId, IPC::Reply<bool> reply);
+    void send_audio_capture_decision(IPC::Reply<bool> const& reply, bool allowed);
     // Whether the tab the page is part of has the permission, by the site's decision or, for a file, by its own grant.
     bool page_may_capture(WebContentPage const&, Web::Permissions::PermissionName, HashTable<String> const& file_grants) const;
     // Whether the page's documents may use what the tab was granted, too.
@@ -447,7 +447,7 @@ private:
     ErrorOr<void> tell_camera_server_of_capture_permission();
     bool page_permits_camera_capture(WebContentPage const&) const;
     WebContentPage* page_permitting_camera_capture() const;
-    void decide_camera_capture_request(u64 request_id, u64 page_label);
+    void decide_camera_capture_request(u64 page_label, IPC::Reply<bool> reply);
 
     ErrorOr<void> ensure_screen_capture_server();
     void forget_screen_capture_server();

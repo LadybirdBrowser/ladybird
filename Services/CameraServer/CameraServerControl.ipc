@@ -14,7 +14,4 @@ endpoint CameraServerControl
     // The camera the user chose, which is the default one for the clients from here on, while it is there. Empty for
     // the platform's default.
     set_preferred_device(ByteString device_id) =|
-
-    // The answer to capture_requested.
-    capture_decided(u64 request_id, bool allowed) =|
 }

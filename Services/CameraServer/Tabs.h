@@ -34,7 +34,6 @@ public:
     // Whether the tab's pages hold the permission: its clients, present and future, learn the cameras' names only with
     // it, and the capture streams they have are closed without it.
     void set_capture_permission(u64 tab_id, bool granted);
-    void capture_decided(u64 request_id, bool allowed);
     // The camera every tab's clients take for the default one, while it is there.
     void set_preferred_device(ByteString device_id);
 
@@ -58,8 +57,6 @@ private:
     int m_next_client_id { 1 };
 
     WeakPtr<ControlConnection> m_control_connection;
-    HashMap<u64, Function<void(bool)>> m_pending_capture_decisions;
-    u64 m_next_capture_request_id { 1 };
     HashMap<u64, HashMap<u64, size_t>> m_capturing_stream_counts;
 };
 

@@ -241,15 +241,9 @@ void Tabs::request_capture_permission(u64 tab_id, ByteString const& device_id, A
         on_decided(false);
         return;
     }
-    auto request_id = m_next_capture_request_id++;
-    m_pending_capture_decisions.set(request_id, move(on_decided));
-    control_connection->async_capture_requested(tab_id, request_id, device_id, group);
-}
-
-void Tabs::capture_decided(u64 request_id, bool allowed)
-{
-    if (auto on_decided = m_pending_capture_decisions.take(request_id); on_decided.has_value())
-        on_decided.value()(allowed);
+    control_connection->async_capture_requested(tab_id, device_id, group, [on_decided = move(on_decided)](IPC::ReplyOr<bool> allowed) {
+        on_decided(!allowed.is_error() && allowed.value());
+    });
 }
 
 void Tabs::connection_died(u64 tab_id, int client_id)

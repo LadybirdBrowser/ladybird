@@ -24,10 +24,10 @@ void CameraServerControlClient::die()
         on_death();
 }
 
-void CameraServerControlClient::capture_requested(u64 tab_id, u64 request_id, ByteString device_id, u64 page_label)
+void CameraServerControlClient::capture_requested(u64 tab_id, ByteString device_id, u64 page_label, IPC::Reply<bool> reply)
 {
     if (on_capture_requested)
-        on_capture_requested(tab_id, request_id, device_id, page_label);
+        on_capture_requested(tab_id, device_id, page_label, move(reply));
 }
 
 void CameraServerControlClient::devices_changed(Vector<Camera::DeviceInfo> devices)

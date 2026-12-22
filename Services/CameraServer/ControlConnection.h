@@ -29,7 +29,6 @@ private:
     virtual Messages::CameraServerControl::ConnectNewClientResponse connect_new_client(u64 tab_id) override;
     virtual void set_capture_permission(u64 tab_id, bool granted) override;
     virtual void set_preferred_device(ByteString device_id) override;
-    virtual void capture_decided(u64 request_id, bool allowed) override;
 };
 
 }
