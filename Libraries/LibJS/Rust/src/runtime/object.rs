@@ -36,7 +36,7 @@ use crate::runtime::abstract_operations::{
     validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
-use crate::runtime::array::Array;
+use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -993,6 +993,55 @@ impl Object {
         }
     }
 
+    /// Whether [[HasProperty]], [[Get]], [[GetPrototypeOf]] and [[GetOwnProperty]] of this object are the ordinary ones
+    /// for `property_key`, so that its storage tells whether it has the property and what reading it gives, as
+    /// get_if_present_in_storage() tests before it reads the storage.
+    fn has_ordinary_lookups_for(&self, property_key: &PropertyKey) -> bool {
+        let methods = self.methods();
+        methods.internal_has_property.is_none()
+            && methods.internal_get.is_none()
+            && self.has_ordinary_get_prototype_of()
+            && self.has_ordinary_get_own_property_for(property_key)
+    }
+
+    /// The objects whose properties get_if_present() of `property_key` finds in their shapes and their storage: this
+    /// object and its prototypes, at most `N` of them, each with the ordinary lookups for `property_key` (see
+    /// has_ordinary_lookups_for()). None where there are more, or some object needs more. Reading their properties with
+    /// own_data_property() then gives what get_if_present() gives, or tells that it may run code.
+    pub fn prototype_chain_with_ordinary_lookups<const N: usize>(
+        &self,
+        property_key: &PropertyKey,
+    ) -> Option<[Option<Gc<Object>>; N]> {
+        let mut chain = [None; N];
+        let mut next = Some(self.as_gc());
+        for slot in &mut chain {
+            let Some(object) = next else {
+                break;
+            };
+            if !object.has_ordinary_lookups_for(property_key) {
+                return None;
+            }
+            *slot = Some(object);
+            next = object.prototype();
+        }
+        next.is_none().then_some(chain)
+    }
+
+    /// The own property of an object for a property key that is no array index, from its shape and its storage:
+    /// Some(Some(value)) for a data property, Some(None) where it has none, None for an accessor, and for a property
+    /// that may wait for its value.
+    #[inline]
+    pub fn own_data_property(&self, property_key: &PropertyKey) -> Option<Option<Value>> {
+        debug_assert!(!property_key.is_number());
+        let Some(metadata) = self.shape().lookup(property_key) else {
+            return Some(None);
+        };
+        let value = self.get_direct(metadata.offset);
+        // NB: The slot of a property that waits for its value holds undefined or a function placeholder, which is an
+        //     accessor.
+        (!value.is_accessor() && !(value.is_undefined() && self.has_intrinsic_accessors())).then_some(Some(value))
+    }
+
     // 7.3.2 Get ( O, P ), https://tc39.es/ecma262/#sec-get-o-p
     pub fn get_with_cache(
         &self,
@@ -1699,6 +1748,22 @@ impl Object {
             from_shape.note_set_of_properties_creates_them(vm, validity);
         }
         true
+    }
+
+    /// Whether [[GetOwnProperty]], [[DefineOwnProperty]] and [[IsExtensible]] of this object are the ordinary ones for
+    /// `property_key`, with no property that waits for its value. They never throw then, and run no code where the
+    /// object has no intrinsic accessors either. The internal methods of an object never change.
+    pub fn has_ordinary_own_property_methods_for(&self, property_key: &PropertyKey) -> bool {
+        let methods = self.methods();
+        if methods.internal_is_extensible.is_some() {
+            return false;
+        }
+        // NB: Arrays answer "length" and array indices themselves, and other keys like ordinary objects. Arrays of a
+        //     host class with hooks have a method table of their own.
+        if core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS) {
+            return !property_key.is_number() && *property_key != NAMES.length && !self.has_unimplemented_properties();
+        }
+        methods.internal_define_own_property.is_none() && self.has_ordinary_get_own_property_for(property_key)
     }
 
     /// Whether [[GetPrototypeOf]], [[GetOwnProperty]], [[DefineOwnProperty]], [[Set]] and [[IsExtensible]] of this
@@ -2824,7 +2889,40 @@ impl Object {
             }
             return None;
         };
+        Some(self.descriptor_of_own_property(vm, storage_entry, parts))
+    }
 
+    /// The ordinary [[GetOwnProperty]] of `property_key` where it makes nothing, for an object without intrinsic
+    /// accessors: None where the property is an accessor some of whose functions were not made yet (see
+    /// NativeAccessor), having done nothing.
+    #[cfg(feature = "jit")]
+    pub(crate) fn ordinary_get_own_property_making_nothing(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+    ) -> Option<Option<PropertyDescriptor>> {
+        debug_assert!(!self.has_intrinsic_accessors() && !self.has_unimplemented_properties());
+        let Some(storage_entry) = self.storage_get(vm, property_key) else {
+            return Some(None);
+        };
+        if storage_entry.value.is_accessor() && storage_entry.value.as_accessor().has_unmade_functions() {
+            return None;
+        }
+        // NB: An accessor whose functions were all made gives them without making anything.
+        Some(Some(self.descriptor_of_own_property(
+            vm,
+            storage_entry,
+            WantedAccessorParts::Neither,
+        )))
+    }
+
+    /// Steps 2 to 8 of OrdinaryGetOwnProperty for the own property in `storage_entry`.
+    fn descriptor_of_own_property(
+        &self,
+        vm: &Vm,
+        storage_entry: ValueAndAttributes,
+        parts: WantedAccessorParts,
+    ) -> PropertyDescriptor {
         // 2. Let D be a newly created Property Descriptor with no fields.
         let mut descriptor = PropertyDescriptor::default();
 
@@ -2877,7 +2975,7 @@ impl Object {
         descriptor.property_offset = property_offset;
 
         // 8. Return D.
-        Some(descriptor)
+        descriptor
     }
 
     // 10.1.6 [[DefineOwnProperty]] ( P, Desc ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-defineownproperty-p-desc

@@ -62,6 +62,7 @@ pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(Object
 pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_extensible);
 pub(crate) static IS_FROZEN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_frozen);
 pub(crate) static IS_SEALED_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_sealed);
+pub(crate) static DEFINE_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::define_property);
 pub(crate) static GET_OWN_PROPERTY_NAMES_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_names);
 
@@ -93,11 +94,7 @@ impl ObjectConstructor {
         let define_native_function = |property_key: &PropertyKey, function, length| {
             object.define_native_function(vm, realm, property_key, function, length, attr, None);
         };
-        define_native_function(
-            &names.defineProperty,
-            raw_native!(ObjectConstructor::define_property),
-            3,
-        );
+        define_native_function(&names.defineProperty, DEFINE_PROPERTY_FUNCTION, 3);
         define_native_function(
             &names.defineProperties,
             raw_native!(ObjectConstructor::define_properties),
@@ -733,6 +730,46 @@ pub(crate) fn try_own_property_names_from_shape(vm: &Vm, realm: Gc<Realm>, objec
         .shape()
         .with_own_string_keys(vm, |keys, _| array.set_packed_indexed_property_elements(keys));
     Some(Value::from_object(array))
+}
+
+/// The steps of Object.defineProperty(target, key, attributes) and Reflect.defineProperty(target, key, attributes) after
+/// their check that the target is an object, where they run no code and throw nothing other than the TypeError of
+/// Object.defineProperty for a property it cannot define: the key is a string or a symbol, and not an array index,
+/// the fields of the attributes are found without running code (see to_property_descriptor_without_running_code()),
+/// the target has the ordinary internal methods for the key (see has_ordinary_own_property_methods_for()) and no
+/// intrinsic accessors, so they run no code, and the property is no accessor whose functions were not made yet, so
+/// they make none. Returns whether [[DefineOwnProperty]]
+/// defined the property, or None, having done nothing, where the steps need more. This runs no code, so JIT code calls
+/// it without a native frame.
+#[cfg(feature = "jit")]
+pub(crate) fn try_define_property_without_running_code(
+    vm: &Vm,
+    target: Gc<Object>,
+    key: Value,
+    attributes: Value,
+) -> Option<bool> {
+    // NB: Properties that wait for their values, and intrinsic accessors, make their values when [[GetOwnProperty]]
+    //     reads them.
+    if !(key.is_string() || key.is_symbol()) || !attributes.is_object() || target.has_intrinsic_accessors() {
+        return None;
+    }
+    // NB: ToPropertyKey of a string or a symbol runs no code.
+    let key = key.to_property_key(vm).ok().filter(|key| !key.is_number())?;
+    if !target.has_ordinary_own_property_methods_for(&key) {
+        return None;
+    }
+    let mut descriptor =
+        crate::runtime::property_descriptor::to_property_descriptor_without_running_code(&attributes.as_object())?;
+    // NB: The storage of the target decides what its [[GetOwnProperty]] gives for the key. Making the functions of a
+    //     native accessor is left to the builtin.
+    let current = target.ordinary_get_own_property_making_nothing(vm, &key)?;
+    // NB: The ordinary [[IsExtensible]] and [[DefineOwnProperty]] never throw, and ValidateAndApplyPropertyDescriptor
+    //     changes nothing where it returns false.
+    Some(
+        target
+            .internal_define_own_property(vm, &key, &mut descriptor, Some(&current))
+            .must(),
+    )
 }
 
 /// Returns a fresh array of enumerable string keys when the shape supplies all own keys.

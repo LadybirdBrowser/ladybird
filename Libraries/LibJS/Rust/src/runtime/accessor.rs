@@ -99,6 +99,12 @@ impl Accessor {
         self.flags.get() & accessor_flag::SHARED != 0
     }
 
+    /// Whether the accessor is a shared one or one of whose functions was not made yet, so that reading its functions
+    /// for a descriptor makes something.
+    pub fn has_unmade_functions(&self) -> bool {
+        self.flags.get() & (accessor_flag::SHARED | accessor_flag::LAZY_GETTER | accessor_flag::LAZY_SETTER) != 0
+    }
+
     /// Whether the accessor stands in a property for a native method that no lookup has made yet.
     pub fn is_function_placeholder(&self) -> bool {
         self.flags.get() & accessor_flag::FUNCTION_PLACEHOLDER != 0

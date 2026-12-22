@@ -18,6 +18,8 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::Object;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_key::PropertyKey;
+use crate::utf16::Utf16Display;
 
 // 6.2.5.4 FromPropertyDescriptor ( Desc ), https://tc39.es/ecma262/#sec-frompropertydescriptor
 pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDescriptor>) -> Value {
@@ -100,13 +102,48 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     }
 
     let object = argument.as_object();
+    property_descriptor_of_fields(
+        |property_key| object.get_if_present(vm, property_key),
+        |error_type, arguments| vm.throw_completion(ErrorKind::TypeError, error_type, arguments),
+    )
+}
 
+/// ToPropertyDescriptor(Obj) of an object whose fields are data properties of it or of its prototypes, at most three of
+/// them, or missing, where finding them runs no code (see `Object::prototype_chain_with_ordinary_lookups()`); None where
+/// the steps would run code or throw.
+pub fn to_property_descriptor_without_running_code(object: &Object) -> Option<PropertyDescriptor> {
+    // NB: Of the keys, only "length", "name" and "prototype" have lookups of their own on some objects, so the objects
+    //     that have the ordinary lookups for one field have them for all.
+    let chain = object.prototype_chain_with_ordinary_lookups::<3>(&NAMES.enumerable)?;
+    property_descriptor_of_fields(
+        |property_key| {
+            for object in chain.iter().map_while(|object| *object) {
+                match object.own_data_property(property_key) {
+                    Some(None) => continue,
+                    Some(value) => return Ok(value),
+                    None => return Err(()),
+                }
+            }
+            Ok(None)
+        },
+        |_, _| Err(()),
+    )
+    .ok()
+}
+
+/// Steps 2 to 16 of ToPropertyDescriptor, which read the fields of Obj with `get_if_present` (HasProperty, then Get of
+/// a property that is present), and fail with what `throw` makes of a TypeError.
+#[inline(always)]
+fn property_descriptor_of_fields<E>(
+    mut get_if_present: impl FnMut(&PropertyKey) -> Result<Option<Value>, E>,
+    throw: impl Fn(ErrorType, &[&dyn Utf16Display]) -> Result<PropertyDescriptor, E>,
+) -> Result<PropertyDescriptor, E> {
     // 2. Let desc be a new Property Descriptor that initially has no fields.
     let mut descriptor = PropertyDescriptor::default();
 
     // 3. Let hasEnumerable be ? HasProperty(Obj, "enumerable").
     // 4. If hasEnumerable is true, then
-    if let Some(enumerable) = object.get_if_present(vm, &NAMES.enumerable)? {
+    if let Some(enumerable) = get_if_present(&NAMES.enumerable)? {
         // a. Let enumerable be ToBoolean(? Get(Obj, "enumerable")).
         let enumerable = enumerable.to_boolean();
 
@@ -116,7 +153,7 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
 
     // 5. Let hasConfigurable be ? HasProperty(Obj, "configurable").
     // 6. If hasConfigurable is true, then
-    if let Some(configurable) = object.get_if_present(vm, &NAMES.configurable)? {
+    if let Some(configurable) = get_if_present(&NAMES.configurable)? {
         // a. Let configurable be ToBoolean(? Get(Obj, "configurable")).
         let configurable = configurable.to_boolean();
 
@@ -127,14 +164,14 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     // 7. Let hasValue be ? HasProperty(Obj, "value").
     // 8. If hasValue is true, then
     // a. Let value be ? Get(Obj, "value").
-    if let Some(value) = object.get_if_present(vm, &NAMES.value)? {
+    if let Some(value) = get_if_present(&NAMES.value)? {
         // b. Set desc.[[Value]] to value.
         descriptor.value = Some(value);
     }
 
     // 9. Let hasWritable be ? HasProperty(Obj, "writable").
     // 10. If hasWritable is true, then
-    if let Some(writable) = object.get_if_present(vm, &NAMES.writable)? {
+    if let Some(writable) = get_if_present(&NAMES.writable)? {
         // a. Let writable be ToBoolean(? Get(Obj, "writable")).
         let writable = writable.to_boolean();
 
@@ -145,10 +182,10 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     // 11. Let hasGet be ? HasProperty(Obj, "get").
     // 12. If hasGet is true, then
     // a. Let getter be ? Get(Obj, "get").
-    if let Some(getter) = object.get_if_present(vm, &NAMES.get)? {
+    if let Some(getter) = get_if_present(&NAMES.get)? {
         // b. If IsCallable(getter) is false and getter is not undefined, throw a TypeError exception.
         if !getter.is_function() && !getter.is_undefined() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorBadField, &[&"get"]);
+            return throw(ErrorType::AccessorBadField, &[&"get"]);
         }
 
         // c. Set desc.[[Get]] to getter.
@@ -158,10 +195,10 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     // 13. Let hasSet be ? HasProperty(Obj, "set").
     // 14. If hasSet is true, then
     // a. Let setter be ? Get(Obj, "set").
-    if let Some(setter) = object.get_if_present(vm, &NAMES.set)? {
+    if let Some(setter) = get_if_present(&NAMES.set)? {
         // b. If IsCallable(setter) is false and setter is not undefined, throw a TypeError exception.
         if !setter.is_function() && !setter.is_undefined() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorBadField, &[&"set"]);
+            return throw(ErrorType::AccessorBadField, &[&"set"]);
         }
 
         // c. Set desc.[[Set]] to setter.
@@ -172,7 +209,7 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     if descriptor.get.is_some() || descriptor.set.is_some() {
         // a. If desc has a [[Value]] field or desc has a [[Writable]] field, throw a TypeError exception.
         if descriptor.value.is_some() || descriptor.writable.is_some() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorValueOrWritable, &[]);
+            return throw(ErrorType::AccessorValueOrWritable, &[]);
         }
     }
 
