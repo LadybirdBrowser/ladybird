@@ -26,12 +26,11 @@ public:
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_capture/media_stream.rs.
-MediaStream* web_rust_media_stream_create(FlatPtr id);
+MediaStream* web_rust_media_stream_create();
 FlatPtr web_rust_media_stream_id(MediaStream const*);
 bool web_rust_media_stream_active(MediaStream const*);
 void web_rust_media_stream_for_each_track(MediaStream const*, void* context, void (*callback)(void*, MediaStreamTrack*));
-void web_rust_media_stream_add_track(MediaStream*, MediaStreamTrack*, bool fire_event);
-void web_rust_media_stream_remove_a_track(MediaStream*, MediaStreamTrack*);
+void web_rust_media_stream_add_track(MediaStream*, MediaStreamTrack*);
 void web_rust_media_stream_add_observer(MediaStream*, ObserverReference*);
 void web_rust_media_stream_remove_observer(MediaStream*, Observer*);
 
@@ -43,12 +42,7 @@ void web_media_stream_observer_destroy(ObserverReference*);
 
 GC::Ref<MediaStream> MediaStream::create()
 {
-    return *web_rust_media_stream_create(0);
-}
-
-GC::Ref<MediaStream> MediaStream::create_with_id(Utf16String id)
-{
-    return *web_rust_media_stream_create(move(id).into_raw());
+    return *web_rust_media_stream_create();
 }
 
 Utf16String MediaStream::id() const
@@ -79,17 +73,7 @@ GC::RootVector<GC::Ref<MediaStreamTrack>> MediaStream::get_tracks() const
 
 void MediaStream::add_track(GC::Ref<MediaStreamTrack> track)
 {
-    web_rust_media_stream_add_track(this, track.ptr(), false);
-}
-
-void MediaStream::add_a_track(GC::Ref<MediaStreamTrack> track)
-{
-    web_rust_media_stream_add_track(this, track.ptr(), true);
-}
-
-void MediaStream::remove_a_track(GC::Ref<MediaStreamTrack> track)
-{
-    web_rust_media_stream_remove_a_track(this, track.ptr());
+    web_rust_media_stream_add_track(this, track.ptr());
 }
 
 void MediaStream::add_observer(Observer& observer)
