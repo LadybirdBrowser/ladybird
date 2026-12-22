@@ -291,15 +291,12 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.constant("ARITH_FEEDBACK_BOOLEAN", arith_feedback::BOOLEAN);
     w.constant("ARITH_FEEDBACK_INT32_AND_DOUBLE", arith_feedback::INT32 | arith_feedback::DOUBLE);
     w.constant("ARITH_FEEDBACK_INT32_AND_OTHER", arith_feedback::INT32 | arith_feedback::OTHER);
-    offset!(w, "CALL_FEEDBACK_TARGET", CallFeedback, target);
     offset!(w, "CALL_FEEDBACK_FLAGS", CallFeedback, flags);
-    assert_eq!(size_of_field(|feedback: &CallFeedback| &feedback.target), 8);
     assert_eq!(size_of_field(|feedback: &CallFeedback| &feedback.flags), 1);
     w.line(&format!(
-        "field CallFeedback.target u64 CALL_FEEDBACK_TARGET nullable scalar stride {}",
+        "field CallFeedback.flags u8 CALL_FEEDBACK_FLAGS nullable scalar stride {}",
         size_of::<CallFeedback>()
     ));
-    w.line("field CallFeedback.flags u8 CALL_FEEDBACK_FLAGS nullable scalar");
     offset!(w, "CALL_FEEDBACK_VALUE_BUCKET", CallFeedback, value_bucket);
     assert_eq!(size_of_field(|feedback: &CallFeedback| &feedback.value_bucket), 2);
     w.line("field CallFeedback.value_bucket u16 CALL_FEEDBACK_VALUE_BUCKET nullable scalar");
@@ -454,9 +451,11 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.section("CallCache layout");
     offset!(w, "CALL_CACHE_CALLEE", CallCache, callee);
     offset!(w, "CALL_CACHE_TARGET", CallCache, target);
+    offset!(w, "CALL_CACHE_FIRST_CALLEE", CallCache, first_callee);
     size!(w, "CALL_CACHE_SIZE", CallCache);
     w.line("field CallCache.callee u64 CALL_CACHE_CALLEE nullable scalar");
     w.line("field CallCache.target u64 CALL_CACHE_TARGET nullable scalar");
+    w.line("field CallCache.first_callee u64 CALL_CACHE_FIRST_CALLEE nullable scalar");
     w.constant("CALL_CACHE_TARGET_TAG_MASK", CALL_CACHE_TARGET_TAG_MASK);
     w.constant("CALL_CACHE_TARGET_NATIVE_FUNCTION", CALL_CACHE_TARGET_NATIVE_FUNCTION);
     w.constant("CALL_CACHE_TARGET_INDEX_SHIFT", CALL_CACHE_TARGET_INDEX_SHIFT);

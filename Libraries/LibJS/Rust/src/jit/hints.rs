@@ -304,18 +304,18 @@ fn feedback_fingerprint(executable: &Executable) -> u16 {
             add(entry.entry_type.get() as u32 | entry.property_offset.get() << 4);
         }
     }
-    for call in feedback.call() {
-        add(u32::from(call.target.get().is_some())
+    for call in feedback.call_sites() {
+        add(u32::from(call.target().is_some())
             | (u32::from(call.flags.get()) << 1)
             | (u32::from(call.value.get()) << 16));
-        if call.forwarded_target.get().is_some() {
+        if call.forwarded_target().is_some() {
             add(u32::from(call.forwarding.get()) | (u32::from(call.forwarded_argument_count.get()) << 8));
         }
     }
     for entry in feedback.arith() {
         add(u32::from(entry.get()));
     }
-    for entry in feedback.keyed() {
+    for entry in feedback.keyed_sites() {
         add(entry.bits.get());
     }
     for entry in feedback.cache_value().iter().chain(feedback.value()) {

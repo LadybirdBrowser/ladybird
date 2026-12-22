@@ -12,7 +12,7 @@ use libjs_jit::bytecode::{FeedbackSlots, feedback_slots_and_length_at};
 
 use crate::bytecode::executable::Executable;
 use crate::bytecode::feedback::{
-    CallFeedback, CallFeedbackForwarding, KeyedFeedback, arith_feedback, call_feedback_flags, keyed_feedback_bits,
+    CallFeedbackForwarding, CallSite, KeyedSite, arith_feedback, call_feedback_flags, keyed_feedback_bits,
     value_feedback,
 };
 use crate::bytecode::instruction::instruction_name_from_opcode;
@@ -115,7 +115,7 @@ fn append_value_feedback(out: &mut String, bits: u16) {
     );
 }
 
-fn append_call_feedback(out: &mut String, feedback: &CallFeedback) {
+fn append_call_feedback(out: &mut String, feedback: CallSite<'_>) {
     out.push_str("target=");
     append_cell(out, feedback.target());
     out.push_str(" flags=");
@@ -147,7 +147,7 @@ fn append_call_feedback(out: &mut String, feedback: &CallFeedback) {
     append_cell(out, feedback.forwarded_target());
 }
 
-fn append_keyed_feedback(out: &mut String, feedback: &KeyedFeedback) {
+fn append_keyed_feedback(out: &mut String, feedback: KeyedSite<'_>) {
     let bits = feedback.bits.get();
     // NB: The slots of GetIterator record no keys, and one key bit means another thing there.
     let iterated_iterator = if bits & keyed_feedback_bits::ITERATOR_KINDS_MASK != 0 {
@@ -260,14 +260,14 @@ pub fn describe_feedback(executable: &Executable) -> Option<String> {
             }
             if let Some(slot) = slots.call {
                 let _ = write!(out, " call#{slot}: ");
-                let call = &feedback.call()[usize::from(slot)];
+                let call = feedback.call_site(slot);
                 append_call_feedback(&mut out, call);
                 out.push_str(" returned: ");
                 append_value_feedback(&mut out, call.value.get());
             }
             if let Some(slot) = slots.keyed {
                 let _ = write!(out, " keyed#{slot}: ");
-                append_keyed_feedback(&mut out, &feedback.keyed()[usize::from(slot)]);
+                append_keyed_feedback(&mut out, feedback.keyed_site(slot));
             }
             out.push('\n');
         }

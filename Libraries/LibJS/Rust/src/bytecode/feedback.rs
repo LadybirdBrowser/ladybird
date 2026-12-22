@@ -14,15 +14,16 @@
 //! between the remaining sites, which only merges their feedback (see `operand::UNCACHED_SITE`).
 
 use core::cell::{Cell, OnceCell};
-use core::ptr::NonNull;
+use core::ops::Deref;
 
-use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
 use crate::gc::primitive_storage::{OwnedPrimitiveStorage, ZeroFillNewBytes};
 use crate::gc::sweep::Sweep;
+use crate::gc::weak::SweptAfterCollection;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::executable::CallCache;
 pub use crate::layout::feedback::*;
 use crate::layout::object::Object;
+use crate::layout::value::Value;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 
 /// How many feedback slots of each kind an executable's bytecode indexes into.
@@ -58,7 +59,7 @@ fn allocate_feedback_storage(size: usize) -> Option<OwnedPrimitiveStorage> {
 }
 
 /// The feedback of one executable, one array per kind, indexed by the slot indices of its instructions. The arrays
-/// live in primitive storage, outside the GC heap.
+/// live in primitive storage, outside the GC heap, and hold no pointers: anything may overwrite what is there.
 ///
 /// Executables that warm up or that the JIT never compiles only run the profiling handlers of calls, returns and loop
 /// back edges, which write arith and call feedback, and slow paths record keyed and value feedback for them. The value
@@ -75,11 +76,23 @@ pub struct ExecutableFeedback {
     /// once the profiling tier needs them. The interpreter finds both kinds from the start of the others.
     value_bucket_storage: OnceCell<OwnedPrimitiveStorage>,
     /// The call cache of each call site, which `ExecutableHead::call_caches` points at. They hold pointers that the
-    /// interpreter trusts, so they are not in the primitive storage.
+    /// interpreter and the runtime trust, so they are not in the primitive storage.
     call_caches: Box<[CallCache]>,
+    /// The last string or symbol key seen at each site with keyed feedback, which is not in the primitive storage
+    /// either. Weak: cleared when the key dies.
+    last_keys: Box<[LastKey]>,
 }
 
-const _: () = assert!(size_of::<ExecutableFeedback>() == 112);
+const _: () = assert!(size_of::<ExecutableFeedback>() == 128);
+
+/// The last string or symbol key seen at a site, if it is still alive.
+struct LastKey(Cell<Option<Gc<CellHeader>>>);
+
+// SAFETY: ExecutableFeedback::remove_dead_cells() clears the references to dead cells after each collection.
+unsafe impl SweptAfterCollection for LastKey {}
+
+// SAFETY: ExecutableFeedback::remove_dead_cells() clears the references to dead cells after each collection.
+unsafe impl SweptAfterCollection for CallCache {}
 
 impl ExecutableFeedback {
     /// Where the call feedback starts in the storage.
@@ -125,6 +138,21 @@ impl ExecutableFeedback {
         array_in(self.storage.as_ref(), self.call_offset(), self.counts.call as usize)
     }
 
+    /// The call site with call feedback slot `slot`.
+    pub fn call_site(&self, slot: u16) -> CallSite<'_> {
+        CallSite {
+            feedback: &self.call()[usize::from(slot)],
+            cache: &self.call_caches[usize::from(slot)],
+        }
+    }
+
+    pub fn call_sites(&self) -> impl ExactSizeIterator<Item = CallSite<'_>> {
+        self.call()
+            .iter()
+            .zip(&self.call_caches)
+            .map(|(feedback, cache)| CallSite { feedback, cache })
+    }
+
     /// Whether the value buckets exist, which the profiling tier writes. Executables without value feedback slots and
     /// property lookup caches need none, so they count as having them.
     pub fn has_value_buckets(&self) -> bool {
@@ -163,6 +191,24 @@ impl ExecutableFeedback {
 
     pub fn keyed(&self) -> &[KeyedFeedback] {
         array_in(self.storage.as_ref(), self.keyed_offset(), self.counts.keyed as usize)
+    }
+
+    /// The property access with keyed feedback slot `slot`.
+    pub fn keyed_site(&self, slot: u16) -> KeyedSite<'_> {
+        KeyedSite {
+            feedback: &self.keyed()[usize::from(slot)],
+            last_key: &self.last_keys[usize::from(slot)].0,
+        }
+    }
+
+    pub fn keyed_sites(&self) -> impl ExactSizeIterator<Item = KeyedSite<'_>> {
+        self.keyed()
+            .iter()
+            .zip(&self.last_keys)
+            .map(|(feedback, last_key)| KeyedSite {
+                feedback,
+                last_key: &last_key.0,
+            })
     }
 
     /// The value feedback, one per value feedback slot.
@@ -205,22 +251,22 @@ impl ExecutableFeedback {
     pub fn remove_dead_cells(&self, sweep: &Sweep<'_>) {
         self.update_value_feedback();
         let clear_if_dead = |cell: &Cell<Option<Gc<CellHeader>>>| {
-            if decode_weak_reference(cell).is_some_and(|cell| sweep.is_dead_or_moving(cell)) {
+            if cell.get().is_some_and(|cell| sweep.is_dead_or_moving(cell)) {
                 cell.set(None);
                 return true;
             }
             false
         };
-        for (call, cache) in self.call().iter().zip(&self.call_caches) {
+        for cache in &self.call_caches {
             // NB: Feedback tracks the first callee and the cache tracks the last. Cache hits bypass feedback,
             //     so invalidate the cache when the first callee dies to let the next call repopulate it.
-            if clear_if_dead(&call.target) || cache.has_dead_cell(sweep) {
+            if clear_if_dead(&cache.first_callee) || cache.has_dead_cell(sweep) {
                 cache.clear();
             }
-            clear_if_dead(&call.forwarded_target);
+            clear_if_dead(&cache.forwarded_target);
         }
-        for keyed in self.keyed() {
-            clear_if_dead(&keyed.last_key);
+        for last_key in &self.last_keys {
+            clear_if_dead(&last_key.0);
         }
     }
 
@@ -252,6 +298,7 @@ impl ExecutableFeedback {
             property_lookup_cache_count,
             value_bucket_storage: OnceCell::new(),
             call_caches: (0..counts.call).map(|_| CallCache::default()).collect(),
+            last_keys: (0..counts.keyed).map(|_| LastKey(Cell::new(None))).collect(),
         };
         feedback.storage = allocate_feedback_storage(
             feedback.cache_value_offset() + size_of::<Cell<u16>>() * property_lookup_cache_count as usize,
@@ -296,29 +343,35 @@ impl ExecutableFeedback {
     }
 }
 
-/// A weak reference the feedback holds, decoded into the heap region like a cell value. The feedback lives in primitive
-/// storage, where anything may have overwritten it, so the runtime only ever dereferences its references as cells of
-/// the heap region.
-fn decode_weak_reference(reference: &Cell<Option<Gc<CellHeader>>>) -> Option<Gc<CellHeader>> {
-    let cell = reference.get()?;
-    // NB: The heap region base was fixed before any cell existed.
-    let base = crate::layout_forward::heap_region_base() as u64;
-    let address = base + (cell.as_ptr() as u64 & HEAP_REGION_OFFSET_MASK);
-    let address = NonNull::new(core::ptr::with_exposed_provenance_mut::<CellHeader>(address as usize))
-        .expect("the heap region does not start at null");
-    // SAFETY: The address is in the heap region, where the feedback's references to cells that are alive point.
-    Some(unsafe { Gc::from_non_null(address) })
+/// The feedback of a call site, with the callees it is about.
+#[derive(Clone, Copy)]
+pub struct CallSite<'a> {
+    feedback: &'a CallFeedback,
+    cache: &'a CallCache,
 }
 
-impl CallFeedback {
+impl Deref for CallSite<'_> {
+    type Target = CallFeedback;
+
+    fn deref(&self) -> &CallFeedback {
+        self.feedback
+    }
+}
+
+impl CallSite<'_> {
     /// The first callee seen at this site, if it is still alive.
     pub fn target(&self) -> Option<Gc<CellHeader>> {
-        decode_weak_reference(&self.target)
+        self.cache.first_callee.get()
+    }
+
+    /// Takes an object, as the interpreter reads the first callee as one.
+    pub fn set_target(&self, target: Gc<Object>) {
+        self.cache.first_callee.set(Some(Value::from_object(target).as_cell()));
     }
 
     /// The function the first callee forwarded the first call through it to, if it is still alive.
     pub fn forwarded_target(&self) -> Option<Gc<CellHeader>> {
-        decode_weak_reference(&self.forwarded_target)
+        self.cache.forwarded_target.get()
     }
 
     /// Records that the first callee forwarded a call to `target`.
@@ -330,7 +383,7 @@ impl CallFeedback {
     ) {
         let argument_count = u16::try_from(argument_count).unwrap_or(u16::MAX);
         let Some(forwarded_target) = self.forwarded_target() else {
-            self.forwarded_target.set(Some(target));
+            self.cache.forwarded_target.set(Some(target));
             self.forwarding.set(forwarding as u8);
             self.forwarded_argument_count.set(argument_count);
             return;
@@ -360,9 +413,28 @@ pub fn are_closures_of_one_function(first: Gc<CellHeader>, second: Gc<CellHeader
     }
 }
 
-impl KeyedFeedback {
+/// The feedback of a property access, with the last key it is about.
+#[derive(Clone, Copy)]
+pub struct KeyedSite<'a> {
+    feedback: &'a KeyedFeedback,
+    last_key: &'a Cell<Option<Gc<CellHeader>>>,
+}
+
+impl Deref for KeyedSite<'_> {
+    type Target = KeyedFeedback;
+
+    fn deref(&self) -> &KeyedFeedback {
+        self.feedback
+    }
+}
+
+impl KeyedSite<'_> {
     /// The last string or symbol key seen at this site, if it is still alive.
     pub fn last_key(&self) -> Option<Gc<CellHeader>> {
-        decode_weak_reference(&self.last_key)
+        self.last_key.get()
+    }
+
+    pub fn set_last_key(&self, key: Gc<CellHeader>) {
+        self.last_key.set(Some(key));
     }
 }

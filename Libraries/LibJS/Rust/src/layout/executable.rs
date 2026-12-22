@@ -7,7 +7,7 @@
 use core::cell::Cell;
 
 use super::buffer::BlockSlice;
-use super::cell::{CellHeaderTail, Gc};
+use super::cell::{CellHeader, CellHeaderTail, Gc};
 use super::feedback::ExecutableFeedbackHead;
 use super::property_lookup_cache::{EnvironmentCoordinate, GlobalVariableCache, PropertyLookupCache};
 use super::shape::Shape;
@@ -73,30 +73,40 @@ pub const CALL_CACHE_TARGET_EXECUTABLE: u64 = 0;
 pub const CALL_CACHE_TARGET_NATIVE_FUNCTION: u64 = 1;
 pub const CALL_CACHE_TARGET_INDEX_SHIFT: u64 = 3;
 
-/// The function that a call site called last. The interpreter links an entry only to a function that it can call
-/// without the help of the runtime, so a call whose callee value has the bits of `callee` needs no checks.
+/// The functions that a call site called: the last one, which `callee` and `target` are about, and the first one, which
+/// the site's `CallFeedback` is about. The interpreter links an entry only to a function that it can call without the
+/// help of the runtime, so a call whose callee value has the bits of `callee` needs no checks.
 ///
-/// Nothing in it is traced. The VM's sweep callback clears the entry when the callee or its executable dies or moves.
+/// Nothing in it is traced. The VM's sweep callback clears the entry when the callee or its executable dies or moves,
+/// and the other references when what they refer to does.
 #[repr(C)]
 pub struct CallCache {
     /// The bits of the callee value, or `CALL_CACHE_EMPTY_CALLEE`.
     pub callee: Cell<u64>,
     /// The callee's executable, or its tagged native function table index (see `CALL_CACHE_TARGET_TAG_MASK`).
     pub target: Cell<u64>,
+    /// The first object called at this site, function or not: the interpreter reads it as an `Object`. Weak: cleared
+    /// when the callee dies.
+    pub first_callee: Cell<Option<Gc<CellHeader>>>,
+    /// The function the first callee forwarded the first call through it to. Weak: cleared when it dies.
+    pub forwarded_target: Cell<Option<Gc<CellHeader>>>,
 }
 
-const _: () = assert!(size_of::<CallCache>() == 16);
+const _: () = assert!(size_of::<CallCache>() == 32);
 
 impl Default for CallCache {
     fn default() -> Self {
         Self {
             callee: Cell::new(CALL_CACHE_EMPTY_CALLEE),
             target: Cell::new(0),
+            first_callee: Cell::new(None),
+            forwarded_target: Cell::new(None),
         }
     }
 }
 
 impl CallCache {
+    /// Forgets the last callee.
     pub fn clear(&self) {
         self.callee.set(CALL_CACHE_EMPTY_CALLEE);
     }
