@@ -224,6 +224,29 @@ void ExtensionPopover::set_page_size(Gfx::IntSize size)
     TemporaryChange moving_as_page_resizes { m_is_moving_as_page_resizes, true };
     if (on_size_change)
         on_size_change();
+<<<<<<< HEAD
+=======
+    if (m_waiting_for_frame)
+        show_when_ready();
+}
+
+// The Hub can confirm the page's size before the Compositor presents a frame at that size.
+void ExtensionPopover::show_when_ready()
+{
+    if (m_view->has_frame_at_viewport_size()) {
+        show_if_still_open();
+    } else if (!m_waiting_for_frame) {
+        m_waiting_for_frame = true;
+        QTimer::singleShot(1000, this, &ExtensionPopover::show_if_still_open);
+    }
+}
+
+void ExtensionPopover::show_if_still_open()
+{
+    m_waiting_for_frame = false;
+    if (!m_did_show && !m_is_dismissed && on_ready_to_show)
+        on_ready_to_show();
+>>>>>>> 8a13f9c78 (UI/Qt: Open an extension popup that never paints at its final size)
 }
 
 void ExtensionPopover::update_chrome_style(QPalette const& palette)

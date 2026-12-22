@@ -83,6 +83,7 @@ private:
 
     void block_input_for_a_moment();
     void fit_title(int width);
+    void show_if_still_open();
     void tell_hub_it_is_dismissed();
 
     u64 m_view_id { 0 };
