@@ -6,7 +6,7 @@ select: option(one) option(two) undefined true false
 set existing: one,replaced
 set new: one,replaced,,,five
 set null: replaced,,,five
-set div: ,,five 4 div
-set string: TypeError
+set other value: TypeError
+set other value: TypeError
 frame item realm: true false
 frame form item realm: true false

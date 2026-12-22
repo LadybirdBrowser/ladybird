@@ -788,8 +788,7 @@ fn invoke_indexed_property_setter(
         // 3. Let operation be the operation used to declare the indexed property setter.
         // 4. Let T be the type of the second argument of operation.
         // 5. Let value be the result of converting V to an IDL value of type T.
-        // FIXME: T is HTMLOptionElement?, so a value that is another element should throw a TypeError.
-        let value = nullable_element_of_value(value)?;
+        let value = nullable_option_element_of_value(value)?;
 
         // 6. If operation was defined without an identifier, then:
         //    1. If creating is true, then perform the steps listed in the interface description to set the value of a
@@ -847,19 +846,21 @@ fn invoke_indexed_property_setter(
         .map(|_| ())
 }
 
-fn nullable_element_of_value(value: Value) -> ThrowCompletionOr<Option<DomNode>> {
+fn nullable_option_element_of_value(value: Value) -> ThrowCompletionOr<Option<DomNode>> {
     if value.is_nullish() {
         return Ok(None);
     }
-    let element = value
+    let option = value
         .is_object()
         .then(|| value.as_object())
-        .and_then(|object| DomNode::of_wrapper(&object, NodeClassId::Element));
-    match element {
-        Some(element) => Ok(Some(element)),
-        None => {
-            Vm::of_this_thread().throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Element"])
-        }
+        .and_then(|object| DomNode::of_wrapper(&object, NodeClassId::HTMLOptionElement));
+    match option {
+        Some(option) => Ok(Some(option)),
+        None => Vm::of_this_thread().throw_completion(
+            ErrorKind::TypeError,
+            ErrorType::NotAnObjectOfType,
+            &[&"HTMLOptionElement"],
+        ),
     }
 }
 
