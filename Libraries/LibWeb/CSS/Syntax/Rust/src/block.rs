@@ -10,12 +10,12 @@
 //! A scan works on a block of 16 code units narrowed to bytes, where anything above 0xFE saturates to 0xFF. ASCII stays
 //! exact, so the classification is the same for both widths.
 
-use crate::css::css_tokenizer::TokenizerInput;
+use crate::css_tokenizer::TokenizerInput;
 
 /// How many code units a block holds.
 pub(crate) const BLOCK: usize = 16;
 
-pub(crate) trait Unit: Copy + Eq + std::hash::Hash + 'static {
+pub trait Unit: Copy + Eq + std::hash::Hash + 'static {
     /// Whether a code point can take two units.
     const WIDE: bool;
     fn code(self) -> u32;

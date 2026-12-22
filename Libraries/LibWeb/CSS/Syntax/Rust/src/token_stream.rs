@@ -7,7 +7,7 @@
 use std::ops::{Deref, DerefMut};
 
 use super::component_value::{ComponentKind, ComponentValue};
-use crate::css::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition};
+use crate::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition};
 
 /// What a stream reads past its end.
 static END_OF_FILE: ComponentValue = ComponentValue {
@@ -20,52 +20,59 @@ static END_OF_FILE: ComponentValue = ComponentValue {
 };
 
 #[derive(Clone)]
-pub(crate) struct TokenStream<'a> {
-    pub(crate) values: &'a [ComponentValue],
-    pub(crate) position: usize,
+pub struct TokenStream<'a> {
+    pub values: &'a [ComponentValue],
+    pub position: usize,
 }
 
 impl<'a> TokenStream<'a> {
-    pub(crate) fn new(values: &'a [ComponentValue]) -> Self {
+    #[inline]
+    pub fn new(values: &'a [ComponentValue]) -> Self {
         Self { values, position: 0 }
     }
 
     // https://drafts.csswg.org/css-syntax-3/#token-stream-next-token
-    pub(crate) fn next_token(&self) -> &'a ComponentValue {
+    #[inline]
+    pub fn next_token(&self) -> &'a ComponentValue {
         self.values.get(self.position).unwrap_or(&END_OF_FILE)
     }
 
     // https://drafts.csswg.org/css-syntax-3/#token-stream-consume-a-token
-    pub(crate) fn consume_a_token(&mut self) -> &'a ComponentValue {
+    #[inline]
+    pub fn consume_a_token(&mut self) -> &'a ComponentValue {
         let position = self.position;
         self.position += 1;
         self.values.get(position).unwrap_or(&END_OF_FILE)
     }
 
     // https://drafts.csswg.org/css-syntax-3/#token-stream-discard-a-token
-    pub(crate) fn discard_a_token(&mut self) {
+    #[inline]
+    pub fn discard_a_token(&mut self) {
         if self.has_next_token() {
             self.position += 1;
         }
     }
 
     // https://drafts.csswg.org/css-syntax-3/#token-stream-discard-whitespace
-    pub(crate) fn discard_whitespace(&mut self) {
+    #[inline]
+    pub fn discard_whitespace(&mut self) {
         while self.next_token().is_whitespace() {
             self.discard_a_token();
         }
     }
 
-    pub(crate) fn has_next_token(&self) -> bool {
+    #[inline]
+    pub fn has_next_token(&self) -> bool {
         !self.is_empty()
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.next_token()
-            .is(&crate::css::css_tokenizer::ParserTokenKind::EndOfFile)
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.next_token().is(&crate::css_tokenizer::ParserTokenKind::EndOfFile)
     }
 
-    pub(crate) fn begin_transaction(&mut self) -> StateTransaction<'_, 'a> {
+    #[inline]
+    pub fn begin_transaction(&mut self) -> StateTransaction<'_, 'a> {
         StateTransaction {
             saved_position: self.position,
             stream: self,
@@ -73,11 +80,13 @@ impl<'a> TokenStream<'a> {
         }
     }
 
-    pub(crate) fn current_index(&self) -> usize {
+    #[inline]
+    pub fn current_index(&self) -> usize {
         self.position
     }
 
-    pub(crate) fn tokens_since(&self, start: usize) -> &[ComponentValue] {
+    #[inline]
+    pub fn tokens_since(&self, start: usize) -> &[ComponentValue] {
         let end = self.position.min(self.values.len());
         if start > end {
             return &[];
@@ -86,14 +95,15 @@ impl<'a> TokenStream<'a> {
     }
 }
 
-pub(crate) struct StateTransaction<'stream, 'values> {
+pub struct StateTransaction<'stream, 'values> {
     stream: &'stream mut TokenStream<'values>,
     saved_position: usize,
     committed: bool,
 }
 
 impl StateTransaction<'_, '_> {
-    pub(crate) fn commit(&mut self) {
+    #[inline]
+    pub fn commit(&mut self) {
         self.committed = true;
     }
 }
@@ -101,18 +111,21 @@ impl StateTransaction<'_, '_> {
 impl<'values> Deref for StateTransaction<'_, 'values> {
     type Target = TokenStream<'values>;
 
+    #[inline]
     fn deref(&self) -> &Self::Target {
         self.stream
     }
 }
 
 impl DerefMut for StateTransaction<'_, '_> {
+    #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.stream
     }
 }
 
 impl Drop for StateTransaction<'_, '_> {
+    #[inline]
     fn drop(&mut self) {
         if !self.committed {
             self.stream.position = self.saved_position;
@@ -123,10 +136,11 @@ impl Drop for StateTransaction<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::TokenStream;
-    use crate::css::css_tokenizer::{ParserString, ParserTokenKind, tokenize_for_parser};
-    use crate::css::parser::component_value::consume_a_list_of_component_values;
+    use crate::component_value::consume_a_list_of_component_values;
+    use crate::css_tokenizer::{ParserString, ParserTokenKind, tokenize_for_parser};
 
-    fn values(input: &str) -> Vec<crate::css::parser::component_value::ComponentValue> {
+    #[inline]
+    fn values(input: &str) -> Vec<crate::component_value::ComponentValue> {
         consume_a_list_of_component_values(tokenize_for_parser(input.as_bytes())).unwrap()
     }
 
@@ -150,6 +164,7 @@ mod tests {
     }
 
     #[test]
+    #[inline]
     fn committed_transaction_keeps_position() {
         let values = values("one two");
         let mut stream = TokenStream::new(&values);

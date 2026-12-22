@@ -25,7 +25,7 @@ pub mod css_enums;
 pub mod css_path;
 pub use libcompositing_rust::css_pixels;
 pub(crate) mod css_string;
-pub(crate) mod css_tokenizer;
+pub(crate) use libweb_css_syntax::css_tokenizer;
 pub mod custom_properties;
 pub(crate) mod declaration_block;
 pub(crate) mod descriptor_block;

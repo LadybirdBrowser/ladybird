@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#![expect(clippy::result_unit_err, reason = "The only error is exceeding the nesting limit.")]
+
 //! The tokens of a piece of source as rows of a buffer, and views of them as component values. A grammar reads the
 //! views, and no component value is made: a function or a block is the rows from its first token to the token that
 //! closes it, which the first token names.
@@ -13,15 +15,15 @@
 use super::block::Unit;
 use super::component_value::MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH;
 use super::lexer::{Escapes, Kind, Lexer, Token, flag, number_of, string_range, unescape};
-use crate::css::css_tokenizer::TokenizerInput;
+use crate::css_tokenizer::TokenizerInput;
 use smallvec::SmallVec;
 use std::ops::Range;
 
 /// The text of a name or a string, as UTF-16.
-pub(crate) type Name = SmallVec<[u16; 124]>;
+pub type Name = SmallVec<[u16; 124]>;
 
 #[derive(Default)]
-pub(crate) struct Rows {
+pub struct Rows {
     /// The tokens, and after them one end-of-file token, which says whether whitespace or a comment ends the source.
     /// The `part` of a token that starts a function or a block is the row of the token that closes it, or the row of
     /// the end-of-file token if nothing closes it.
@@ -33,7 +35,8 @@ pub(crate) struct Rows {
 
 impl Rows {
     /// Removes all rows, to take the tokens of another source range.
-    pub(crate) fn clear(&mut self) {
+    #[inline]
+    pub fn clear(&mut self) {
         self.tokens.clear();
         self.open.clear();
         self.is_too_deep = false;
@@ -41,7 +44,7 @@ impl Rows {
 
     /// Appends `token`, which follows the tokens that the rows have.
     #[inline]
-    pub(crate) fn push(&mut self, token: Token) {
+    pub fn push(&mut self, token: Token) {
         let row = self.tokens.len() as u32;
         if let Some(&open) = self.open.last()
             && self.tokens[open as usize].kind.closer() == Some(token.kind)
@@ -61,7 +64,7 @@ impl Rows {
 
     /// Ends the rows at `end`, where `next` is the token that follows them or the end of the source. Fails if the
     /// functions and blocks are nested too deep.
-    pub(crate) fn finish(&mut self, next: Token, end: usize) -> Result<(), ()> {
+    pub fn finish(&mut self, next: Token, end: usize) -> Result<(), ()> {
         if self.is_too_deep {
             return Err(());
         }
@@ -90,7 +93,7 @@ impl Rows {
 
     /// Fills the rows with the tokens in `range` of `units`, which are preprocessed text. Fails if the functions and
     /// blocks are nested too deep.
-    pub(crate) fn fill<U: Unit>(&mut self, units: &[U], range: Range<usize>) -> Result<(), ()> {
+    pub fn fill<U: Unit>(&mut self, units: &[U], range: Range<usize>) -> Result<(), ()> {
         self.clear();
         let mut lexer = Lexer::new(units);
         lexer.set_position(range.start);
@@ -107,7 +110,8 @@ impl Rows {
     }
 
     /// Fills the rows with the tokens of `input`, which is preprocessed text.
-    pub(crate) fn fill_from(&mut self, input: TokenizerInput<'_>) -> Result<(), ()> {
+    #[inline]
+    pub fn fill_from(&mut self, input: TokenizerInput<'_>) -> Result<(), ()> {
         match input {
             TokenizerInput::Latin1(units) => self.fill(units, 0..units.len()),
             TokenizerInput::Utf16(units) => self.fill(units, 0..units.len()),
@@ -116,7 +120,8 @@ impl Rows {
 
     /// The component values of the rows, which are tokens of `source`. With `skip_gap`, whitespace before
     /// the first token are not part of them.
-    pub(crate) fn values<'a>(&'a self, source: TokenizerInput<'a>, skip_gap: bool) -> Values<'a> {
+    #[inline]
+    pub fn values<'a>(&'a self, source: TokenizerInput<'a>, skip_gap: bool) -> Values<'a> {
         Values {
             tokens: &self.tokens,
             source,
@@ -131,7 +136,7 @@ impl Rows {
 ///
 /// A row preceded by whitespace contributes one whitespace value, even across comments.
 #[derive(Clone, Copy)]
-pub(crate) struct Values<'a> {
+pub struct Values<'a> {
     tokens: &'a [Token],
     source: TokenizerInput<'a>,
     /// The row of the next value.
@@ -148,7 +153,7 @@ impl<'a> Values<'a> {
     }
 
     #[inline]
-    pub(crate) fn peek(&self) -> Option<Cv<'a>> {
+    pub fn peek(&self) -> Option<Cv<'a>> {
         let token = self.tokens[self.row as usize];
         let is_whitespace = !self.gap_taken && token.has(flag::SPACE_BEFORE);
         if self.row == self.end && !is_whitespace {
@@ -163,7 +168,8 @@ impl<'a> Values<'a> {
     }
 
     /// The value after the next `offset` values.
-    pub(crate) fn peek_n(&self, offset: usize) -> Option<Cv<'a>> {
+    #[inline]
+    pub fn peek_n(&self, offset: usize) -> Option<Cv<'a>> {
         let mut values = *self;
         for _ in 0..offset {
             values.next()?;
@@ -173,7 +179,7 @@ impl<'a> Values<'a> {
 
     #[inline]
     #[allow(clippy::should_implement_trait)]
-    pub(crate) fn next(&mut self) -> Option<Cv<'a>> {
+    pub fn next(&mut self) -> Option<Cv<'a>> {
         let value = self.peek()?;
         if value.is_whitespace {
             self.gap_taken = true;
@@ -196,23 +202,23 @@ impl<'a> Values<'a> {
 
     /// Goes past the next value.
     #[inline]
-    pub(crate) fn skip(&mut self) {
+    pub fn skip(&mut self) {
         self.next();
     }
 
     #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.peek().is_none()
     }
 
     #[inline]
-    pub(crate) fn discard_whitespace(&mut self) {
+    pub fn discard_whitespace(&mut self) {
         self.gap_taken = true;
     }
 
     /// The values from the position up to the next comma, and goes past them and the comma. `None` once the list is
     /// behind the position and no comma was the last value.
-    pub(crate) fn split_at_comma(&mut self, is_first: bool) -> Option<Values<'a>> {
+    pub fn split_at_comma(&mut self, is_first: bool) -> Option<Values<'a>> {
         if !is_first && self.row == self.end && self.gap_taken {
             return None;
         }
@@ -242,7 +248,8 @@ impl<'a> Values<'a> {
     }
 
     /// Where the values from the position on are in the source, without the whitespace before and after them.
-    pub(crate) fn source_range(&self) -> Range<usize> {
+    #[inline]
+    pub fn source_range(&self) -> Range<usize> {
         let mut values = *self;
         values.discard_whitespace();
         let start = self.tokens[values.row as usize].start as usize;
@@ -256,7 +263,8 @@ impl<'a> Values<'a> {
     }
 
     /// The text of the source in `range`.
-    pub(crate) fn source_text(&self, range: Range<usize>) -> Vec<u16> {
+    #[inline]
+    pub fn source_text(&self, range: Range<usize>) -> Vec<u16> {
         let mut text = Vec::new();
         self.source.slice(range).append_to(&mut text);
         text
@@ -265,7 +273,7 @@ impl<'a> Values<'a> {
 
 /// One component value of a list.
 #[derive(Clone, Copy)]
-pub(crate) struct Cv<'a> {
+pub struct Cv<'a> {
     tokens: &'a [Token],
     source: TokenizerInput<'a>,
     row: u32,
@@ -321,40 +329,43 @@ impl<'a> Cv<'a> {
     }
 
     #[inline]
-    pub(crate) fn is_whitespace(&self) -> bool {
+    pub fn is_whitespace(&self) -> bool {
         self.is_whitespace
     }
 
     #[inline]
-    pub(crate) fn is_comma(&self) -> bool {
+    pub fn is_comma(&self) -> bool {
         self.kind() == Some(Kind::Comma)
     }
 
     #[inline]
-    pub(crate) fn is_colon(&self) -> bool {
+    pub fn is_colon(&self) -> bool {
         self.kind() == Some(Kind::Colon)
     }
 
     #[inline]
-    pub(crate) fn is_delim(&self, expected: u8) -> bool {
+    pub fn is_delim(&self, expected: u8) -> bool {
         self.kind() == Some(Kind::Delim) && self.code_at(self.token().start as usize) == u32::from(expected)
     }
 
     #[inline]
-    pub(crate) fn is_ident(&self) -> bool {
+    pub fn is_ident(&self) -> bool {
         self.kind() == Some(Kind::Ident)
     }
 
-    pub(crate) fn ident(&self) -> Option<Name> {
+    #[inline]
+    pub fn ident(&self) -> Option<Name> {
         self.is_ident().then(|| self.name())
     }
 
     /// The value of a hash token that is a valid identifier.
-    pub(crate) fn id(&self) -> Option<Name> {
+    #[inline]
+    pub fn id(&self) -> Option<Name> {
         (self.kind() == Some(Kind::Hash) && self.token().has(flag::ID)).then(|| self.name())
     }
 
-    pub(crate) fn string(&self) -> Option<Name> {
+    #[inline]
+    pub fn string(&self) -> Option<Name> {
         if self.kind() != Some(Kind::String) {
             return None;
         }
@@ -367,12 +378,14 @@ impl<'a> Cv<'a> {
     }
 
     /// The value of a number token, and whether it is written as an integer, and with a sign.
-    pub(crate) fn number(&self) -> Option<(f64, bool, bool)> {
+    #[inline]
+    pub fn number(&self) -> Option<(f64, bool, bool)> {
         (self.kind() == Some(Kind::Number)).then(|| self.numeric_value())
     }
 
     /// The value of a dimension token, whether it is written as an integer, and its unit.
-    pub(crate) fn dimension(&self) -> Option<(f64, bool, Name)> {
+    #[inline]
+    pub fn dimension(&self) -> Option<(f64, bool, Name)> {
         if self.kind() != Some(Kind::Dimension) {
             return None;
         }
@@ -401,12 +414,14 @@ impl<'a> Cv<'a> {
     }
 
     /// The name of a function, and its arguments.
-    pub(crate) fn function(&self) -> Option<(Name, Values<'a>)> {
+    #[inline]
+    pub fn function(&self) -> Option<(Name, Values<'a>)> {
         (self.kind() == Some(Kind::Function)).then(|| (self.name(), self.contents()))
     }
 
     /// What is in a block in square brackets.
-    pub(crate) fn square_block(&self) -> Option<Values<'a>> {
+    #[inline]
+    pub fn square_block(&self) -> Option<Values<'a>> {
         (self.kind() == Some(Kind::OpenSquare)).then(|| self.contents())
     }
 }
@@ -414,8 +429,8 @@ impl<'a> Cv<'a> {
 #[cfg(test)]
 mod tests {
     use super::{Rows, Values};
-    use crate::css::css_tokenizer::{ParserTokenKind, TokenizerInput, filter_code_points, tokenize_for_parser};
-    use crate::css::parser::component_value::{ComponentKind, ComponentValue, consume_a_list_of_component_values};
+    use crate::component_value::{ComponentKind, ComponentValue, consume_a_list_of_component_values};
+    use crate::css_tokenizer::{ParserTokenKind, TokenizerInput, filter_code_points, tokenize_for_parser};
     use std::fmt::Write;
 
     fn old_shape(values: &[ComponentValue], output: &mut String) {
@@ -561,7 +576,7 @@ mod tests {
                 } else {
                     TokenizerInput::Latin1(source.as_bytes())
                 };
-                let values = crate::css::parser::value_parser::component_values_from_source(input).unwrap();
+                let values = crate::component_value::component_values_from_source(input).unwrap();
                 assert_eq!(values.len(), old.len());
                 for (value, original) in values.iter().zip(&old) {
                     assert_eq!(value.start_position, original.start_position);
@@ -609,16 +624,16 @@ mod tests {
 
     #[test]
     fn fails_where_component_values_are_too_deep() {
-        let source = "(".repeat(crate::css::parser::component_value::MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH + 1);
+        let source = "(".repeat(crate::component_value::MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH + 1);
         let tokens = tokenize_for_parser(source.as_bytes());
         assert!(consume_a_list_of_component_values(tokens).is_err());
-        assert!(crate::css::parser::value_parser::component_values_from_source(source.as_bytes()).is_err());
+        assert!(crate::component_value::component_values_from_source(source.as_bytes()).is_err());
         let mut rows = Rows::default();
         assert!(rows.fill_from(TokenizerInput::Latin1(source.as_bytes())).is_err());
         let source = &source[1..];
         let tokens = tokenize_for_parser(source.as_bytes());
         assert!(consume_a_list_of_component_values(tokens).is_ok());
-        assert!(crate::css::parser::value_parser::component_values_from_source(source.as_bytes()).is_ok());
+        assert!(crate::component_value::component_values_from_source(source.as_bytes()).is_ok());
         assert!(rows.fill_from(TokenizerInput::Latin1(source.as_bytes())).is_ok());
     }
 }

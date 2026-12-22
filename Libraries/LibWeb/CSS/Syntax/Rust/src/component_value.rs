@@ -4,45 +4,53 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#![expect(clippy::result_unit_err, reason = "The only error is exceeding the nesting limit.")]
+
 use std::fmt::Write;
 
-use crate::css::css_tokenizer::{
-    ParserSource, ParserString, ParserToken, ParserTokenKind, SourcePosition, TextDetacher,
+use crate::css_tokenizer::{
+    ParserSource, ParserString, ParserToken, ParserTokenKind, SourcePosition, TextDetacher, TokenizerInput,
+    filter_code_points, tokens_without_source,
 };
-use crate::css::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
+use crate::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
 use smallvec::SmallVec;
 
-pub(crate) const MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH: usize = 256;
+pub const MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct ComponentValueList<T = Vec<ComponentValue>> {
+pub struct ComponentValueList<T = Vec<ComponentValue>> {
     values: T,
-    pub(crate) token_count: usize,
+    pub token_count: usize,
 }
 
-pub(crate) type ComponentValueSlice<'a> = ComponentValueList<&'a [ComponentValue]>;
+pub type ComponentValueSlice<'a> = ComponentValueList<&'a [ComponentValue]>;
 
 impl<T: AsRef<[ComponentValue]>> ComponentValueList<T> {
-    pub(crate) fn new(values: T) -> Self {
+    #[inline]
+    pub fn new(values: T) -> Self {
         let token_count = values.as_ref().iter().map(ComponentValue::token_count).sum();
         Self { values, token_count }
     }
 
-    pub(crate) fn with_token_count(values: T, token_count: usize) -> Self {
+    #[inline]
+    pub fn with_token_count(values: T, token_count: usize) -> Self {
         Self { values, token_count }
     }
 
-    pub(crate) fn as_slice(&self) -> ComponentValueSlice<'_> {
+    #[inline]
+    pub fn as_slice(&self) -> ComponentValueSlice<'_> {
         ComponentValueSlice::with_token_count(self.values.as_ref(), self.token_count)
     }
 }
 
 impl ComponentValueList {
-    pub(crate) fn into_vec(self) -> Vec<ComponentValue> {
+    #[inline]
+    pub fn into_vec(self) -> Vec<ComponentValue> {
         self.values
     }
 
-    pub(crate) fn into_boxed(self) -> ComponentValueList<Box<[ComponentValue]>> {
+    #[inline]
+    pub fn into_boxed(self) -> ComponentValueList<Box<[ComponentValue]>> {
         ComponentValueList {
             values: self.values.into_boxed_slice(),
             token_count: self.token_count,
@@ -53,25 +61,29 @@ impl ComponentValueList {
 impl<T: AsRef<[ComponentValue]>> std::ops::Deref for ComponentValueList<T> {
     type Target = [ComponentValue];
 
+    #[inline]
     fn deref(&self) -> &Self::Target {
         self.values.as_ref()
     }
 }
 
 impl<T: AsRef<[ComponentValue]>> From<T> for ComponentValueList<T> {
+    #[inline]
     fn from(values: T) -> Self {
         Self::new(values)
     }
 }
 
 impl<'a, T: AsRef<[ComponentValue]>> From<&'a ComponentValueList<T>> for ComponentValueSlice<'a> {
+    #[inline]
     fn from(values: &'a ComponentValueList<T>) -> Self {
         values.as_slice()
     }
 }
 
 impl ComponentValueSlice<'_> {
-    pub(crate) fn trim_whitespace(self) -> Self {
+    #[inline]
+    pub fn trim_whitespace(self) -> Self {
         let values = trim_whitespace(self.values);
         Self {
             values,
@@ -79,7 +91,8 @@ impl ComponentValueSlice<'_> {
         }
     }
 
-    pub(crate) fn trim_end_whitespace(mut self) -> Self {
+    #[inline]
+    pub fn trim_end_whitespace(mut self) -> Self {
         while self.values.last().is_some_and(ComponentValue::is_whitespace) {
             self.values = &self.values[..self.values.len() - 1];
             self.token_count -= 1;
@@ -87,13 +100,14 @@ impl ComponentValueSlice<'_> {
         self
     }
 
-    pub(crate) fn to_owned(self) -> ComponentValueList {
+    #[inline]
+    pub fn to_owned(self) -> ComponentValueList {
         ComponentValueList::with_token_count(self.values.to_vec(), self.token_count)
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum ComponentKind {
+pub enum ComponentKind {
     Token(ParserTokenKind),
     Function {
         name: ParserString,
@@ -106,7 +120,7 @@ pub(crate) enum ComponentKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ComponentValue {
+pub struct ComponentValue {
     pub kind: ComponentKind,
     pub original_source_text: ParserSource,
     pub opening_source_length: usize,
@@ -118,7 +132,8 @@ pub(crate) struct ComponentValue {
 impl ComponentValue {
     /// An identifier spanning a whole ASCII input. As in tokens_without_source(), retain
     /// the positions but no copy of the source.
-    pub(crate) fn identifier(name: ParserString) -> Self {
+    #[inline]
+    pub fn identifier(name: ParserString) -> Self {
         let column = name.as_ref().len() as u32;
         Self {
             kind: ComponentKind::Token(ParserTokenKind::Ident(name)),
@@ -132,7 +147,7 @@ impl ComponentValue {
 
     /// Copies the value's text out of the sheet's source and token storage, for a value that outlives its parse.
     /// Otherwise the value keeps the text of the whole sheet alive.
-    pub(crate) fn detach(&mut self, detacher: &mut TextDetacher) {
+    pub fn detach(&mut self, detacher: &mut TextDetacher) {
         self.original_source_text.detach(detacher);
         match &mut self.kind {
             ComponentKind::Token(token) => token.detach(detacher),
@@ -147,7 +162,8 @@ impl ComponentValue {
         }
     }
 
-    pub(crate) fn token_count(&self) -> usize {
+    #[inline]
+    pub fn token_count(&self) -> usize {
         match &self.kind {
             ComponentKind::Token(_) => 1,
             // Include closing delimiters even when the component is closed at EOF.
@@ -157,52 +173,62 @@ impl ComponentValue {
         }
     }
 
-    pub(crate) fn is_whitespace(&self) -> bool {
+    #[inline]
+    pub fn is_whitespace(&self) -> bool {
         matches!(self.kind, ComponentKind::Token(ParserTokenKind::Whitespace))
     }
 
-    pub(crate) fn is_comma(&self) -> bool {
+    #[inline]
+    pub fn is_comma(&self) -> bool {
         matches!(self.kind, ComponentKind::Token(ParserTokenKind::Comma))
     }
 
-    pub(crate) fn is_colon(&self) -> bool {
+    #[inline]
+    pub fn is_colon(&self) -> bool {
         matches!(self.kind, ComponentKind::Token(ParserTokenKind::Colon))
     }
 
-    pub(crate) fn is(&self, expected: &ParserTokenKind) -> bool {
+    #[inline]
+    pub fn is(&self, expected: &ParserTokenKind) -> bool {
         matches!(&self.kind, ComponentKind::Token(kind) if is_same_token_kind(kind, expected))
     }
 
-    pub(crate) fn is_delim(&self, expected: u8) -> bool {
+    #[inline]
+    pub fn is_delim(&self, expected: u8) -> bool {
         matches!(self.kind, ComponentKind::Token(ParserTokenKind::Delim(value)) if value == u32::from(expected))
     }
 
-    pub(crate) fn ident(&self) -> Option<&[u16]> {
+    #[inline]
+    pub fn ident(&self) -> Option<&[u16]> {
         self.ident_string().map(AsRef::as_ref)
     }
 
-    pub(crate) fn ident_string(&self) -> Option<&ParserString> {
+    #[inline]
+    pub fn ident_string(&self) -> Option<&ParserString> {
         match &self.kind {
             ComponentKind::Token(ParserTokenKind::Ident(value)) => Some(value),
             _ => None,
         }
     }
 
-    pub(crate) fn string(&self) -> Option<&[u16]> {
+    #[inline]
+    pub fn string(&self) -> Option<&[u16]> {
         match &self.kind {
             ComponentKind::Token(ParserTokenKind::String(value)) => Some(value.as_ref()),
             _ => None,
         }
     }
 
-    pub(crate) fn function(&self) -> Option<(&[u16], &[ComponentValue])> {
+    #[inline]
+    pub fn function(&self) -> Option<(&[u16], &[ComponentValue])> {
         match &self.kind {
             ComponentKind::Function { name, values } => Some((name.as_ref(), values)),
             _ => None,
         }
     }
 
-    pub(crate) fn square_block(&self) -> Option<&[ComponentValue]> {
+    #[inline]
+    pub fn square_block(&self) -> Option<&[ComponentValue]> {
         match &self.kind {
             ComponentKind::SimpleBlock {
                 opening: ParserTokenKind::OpenSquare,
@@ -213,7 +239,7 @@ impl ComponentValue {
     }
 }
 
-pub(crate) fn trim_whitespace(mut values: &[ComponentValue]) -> &[ComponentValue] {
+pub fn trim_whitespace(mut values: &[ComponentValue]) -> &[ComponentValue] {
     while values.first().is_some_and(ComponentValue::is_whitespace) {
         values = &values[1..];
     }
@@ -224,7 +250,7 @@ pub(crate) fn trim_whitespace(mut values: &[ComponentValue]) -> &[ComponentValue
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum ComponentSerializationMode {
+pub enum ComponentSerializationMode {
     Normalized,
     PreserveNumericSource,
     Retokenize,
@@ -367,7 +393,7 @@ fn serialize_token(sink: &mut TextSink, kind: &ParserTokenKind) {
 }
 
 fn append_original_source(sink: &mut TextSink, source: &ParserSource) -> bool {
-    if source.len() == 0 {
+    if source.is_empty() {
         return false;
     }
     source.iter().for_each(|unit| sink.push_code_unit(unit));
@@ -420,13 +446,13 @@ fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: Compon
     // NB: An unterminated token could consume part of the text that follows it after substitution.
     if matches!(mode, ComponentSerializationMode::Retokenize)
         && match &value.kind {
-            ComponentKind::Token(ParserTokenKind::Whitespace) => value.original_source_text.len() != 0,
+            ComponentKind::Token(ParserTokenKind::Whitespace) => !value.original_source_text.is_empty(),
             ComponentKind::Token(ParserTokenKind::String(_)) => string_source_is_closed(&value.original_source_text),
             ComponentKind::Token(ParserTokenKind::Url(_)) => url_source_is_closed(&value.original_source_text),
             ComponentKind::Token(
                 ParserTokenKind::Ident(_) | ParserTokenKind::Hash { .. } | ParserTokenKind::AtKeyword(_),
             ) => {
-                value.original_source_text.len() != 0
+                !value.original_source_text.is_empty()
                     && value.original_source_text.iter().last() != Some(u16::from(b'\\'))
             }
             _ => false,
@@ -511,7 +537,7 @@ fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: Compon
     true
 }
 
-pub(crate) fn serialize_component_values_into(
+pub fn serialize_component_values_into(
     sink: &mut TextSink,
     values: &[ComponentValue],
     mode: ComponentSerializationMode,
@@ -613,12 +639,12 @@ fn consume_a_component_value(
 }
 
 // https://drafts.csswg.org/css-syntax-3/#consume-list-of-component-values
-pub(crate) fn consume_a_list_of_component_values(tokens: Vec<ParserToken>) -> Result<Vec<ComponentValue>, ()> {
+pub fn consume_a_list_of_component_values(tokens: Vec<ParserToken>) -> Result<Vec<ComponentValue>, ()> {
     consume_a_counted_list_of_component_values(tokens).map(ComponentValueList::into_vec)
 }
 
 /// Whether `values` nest deeper than a list of component values consumed from text may.
-pub(crate) fn exceeds_component_value_nesting_limit(values: &[ComponentValue]) -> bool {
+pub fn exceeds_component_value_nesting_limit(values: &[ComponentValue]) -> bool {
     fn exceeds(values: &[ComponentValue], depth: usize) -> bool {
         values.iter().any(|value| match &value.kind {
             ComponentKind::Token(_) => false,
@@ -630,11 +656,11 @@ pub(crate) fn exceeds_component_value_nesting_limit(values: &[ComponentValue]) -
     exceeds(values, 0)
 }
 
-pub(crate) fn consume_a_counted_list_of_component_values(tokens: Vec<ParserToken>) -> Result<ComponentValueList, ()> {
+pub fn consume_a_counted_list_of_component_values(tokens: Vec<ParserToken>) -> Result<ComponentValueList, ()> {
     consume_component_values(&mut tokens.into_iter().peekable(), None, 0)
 }
 
-pub(crate) fn consume_a_small_list_of_component_values(
+pub fn consume_a_small_list_of_component_values(
     tokens: impl Iterator<Item = ParserToken>,
 ) -> Result<SmallVec<[ComponentValue; 8]>, ()> {
     let mut values = SmallVec::new();
@@ -645,14 +671,27 @@ pub(crate) fn consume_a_small_list_of_component_values(
     Ok(values)
 }
 
+pub fn component_values_from_source<'a>(
+    source: impl Into<TokenizerInput<'a>>,
+) -> Result<smallvec::SmallVec<[ComponentValue; 8]>, ()> {
+    let source = source.into();
+    if let Some(name) = source.short_identifier() {
+        return Ok(smallvec::smallvec![ComponentValue::identifier(name)]);
+    }
+    match filter_code_points(source).as_input() {
+        TokenizerInput::Latin1(units) => consume_a_small_list_of_component_values(tokens_without_source(units)),
+        TokenizerInput::Utf16(units) => consume_a_small_list_of_component_values(tokens_without_source(units)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         ComponentKind, ComponentSerializationMode, ComponentValueSlice, consume_a_counted_list_of_component_values,
         consume_a_list_of_component_values, serialize_component_values_into,
     };
-    use crate::css::css_tokenizer::{ParserTokenKind, tokenize_for_parser};
-    use crate::css::serialize::TextSink;
+    use crate::css_tokenizer::{ParserTokenKind, tokenize_for_parser};
+    use crate::serialize::TextSink;
 
     fn parse(input: &str) -> Vec<super::ComponentValue> {
         consume_a_list_of_component_values(tokenize_for_parser(input.as_bytes())).unwrap()

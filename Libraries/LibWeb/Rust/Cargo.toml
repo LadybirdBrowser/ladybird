@@ -34,6 +34,7 @@ libregex_rust = { path = "../../LibRegex/Rust", default-features = false }
 libtextcodec_rust = { path = "../../LibTextCodec/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
 libxml_rust = { path = "../../LibXML/Rust" }
+libweb_css_syntax = { path = "../CSS/Syntax/Rust" }
 libweb_html_tokenizer = { path = "../HTML/Parser/Rust" }
 libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
 rayon = "1.12"

@@ -356,12 +356,7 @@ pub(super) fn serialize(
                                 continue;
                             }
                             let source = text(other, mode);
-                            let input = if source.is_ascii {
-                                TokenizerInput::Latin1(&source.ascii)
-                            } else {
-                                TokenizerInput::Utf16(&source.utf16)
-                            };
-                            if parse(id, input).is_some() {
+                            if parse(id, source.as_input()).is_some() {
                                 include = true;
                                 break;
                             }
@@ -911,7 +906,7 @@ pub(super) fn serialize(
                         serialize_grid_track_size_list(&mut row_text, false, std::slice::from_ref(entry), mode);
                     }
                     GridTrackEntryKind::Size | GridTrackEntryKind::MinMax => {
-                        if row_text.len() != 0 {
+                        if !row_text.is_empty() {
                             row_text.push_ascii(" ");
                         }
                         row_text.push_ascii("\"");

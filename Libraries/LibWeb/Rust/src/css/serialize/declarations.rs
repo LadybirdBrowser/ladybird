@@ -337,7 +337,7 @@ pub(crate) fn serialize_a_css_declaration_block(block: &DeclarationBlockHeader) 
             let value = serialize_a_css_value_of_list(&current_longhands);
 
             // 8. If value is the empty string, continue with the steps labeled shorthand loop.
-            if value.len() == 0 {
+            if value.is_empty() {
                 continue;
             }
 

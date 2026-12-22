@@ -42,6 +42,7 @@ members = [
     "Libraries/LibWebCommon/Rust",
     "Libraries/LibWebView/Rust",
     "Libraries/LibWeb/Bindings/Rust",
+    "Libraries/LibWeb/CSS/Syntax/Rust",
     "Libraries/LibWeb/Rust",
     "Libraries/LibWeb/Rust/ffi_headers",
     "Libraries/LibWeb/Rust/ua_stylesheet_compiler",
