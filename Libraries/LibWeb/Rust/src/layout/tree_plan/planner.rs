@@ -2707,12 +2707,12 @@ impl<'a> Planner<'a> {
             if svg_attributes.is_graphics_element {
                 // NB: The box of an SVG resource a graphics element references is built again with the element's list.
                 let in_unit_list = std::mem::take(&mut self.in_unit_list);
-                self.plan_svg_resources(element, node, *svg_attributes);
+                self.plan_svg_resources(element, node, svg_attributes.style_references());
                 self.in_unit_list = in_unit_list;
             } else if type_facts & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
                 && let Some(clip_path) = self
                     .arena
-                    .element_by_svg_reference(element, svg_attributes.clip_path_reference_atom)
+                    .element_by_svg_reference(element, svg_attributes.style_references().clip_path_reference_atom)
                     .filter(|&resolved| {
                         self.engine.element_adjustment_facts(resolved)
                             & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT
@@ -2768,7 +2768,7 @@ impl<'a> Planner<'a> {
             self.wrap_button_contents_if_needed(node);
         }
         if may_reference_resource && plans_svg_resources {
-            let references = self.arena.style_node_svg_attribute_facts(element);
+            let references = self.arena.style_node_svg_attribute_facts(element).style_references();
             let mask = references.mask_reference_atom;
             let clip = references.clip_path_reference_atom;
             if mask != 0 {
@@ -2955,7 +2955,7 @@ impl<'a> Planner<'a> {
         &mut self,
         referrer: StyleNodeID,
         node: NodeSlotId,
-        svg_attributes: crate::layout::svg_formatting_context::SvgAttributeFacts,
+        references: &crate::layout::svg_formatting_context::SvgStyleReferences,
     ) {
         let reference = |atom, required_fact: u32| {
             self.arena
@@ -2964,21 +2964,21 @@ impl<'a> Planner<'a> {
         };
         let masks = [
             reference(
-                svg_attributes.mask_reference_atom,
+                references.mask_reference_atom,
                 element_adjustment_fact::IS_SVG_MASK_ELEMENT,
             ),
             reference(
-                svg_attributes.clip_path_reference_atom,
+                references.clip_path_reference_atom,
                 element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT,
             ),
         ];
         let patterns = [
             reference(
-                svg_attributes.fill_reference_atom,
+                references.fill_reference_atom,
                 element_adjustment_fact::IS_SVG_PATTERN_ELEMENT,
             ),
             reference(
-                svg_attributes.stroke_reference_atom,
+                references.stroke_reference_atom,
                 element_adjustment_fact::IS_SVG_PATTERN_ELEMENT,
             ),
         ];
@@ -2988,9 +2988,9 @@ impl<'a> Planner<'a> {
         // NB: Only an outermost svg element publishes the masks of more than one mask layer.
         self.plan_css_box_mask_layer_resources(referrer, node);
         let marker_fragments = [
-            svg_attributes.marker_start_reference_atom,
-            svg_attributes.marker_mid_reference_atom,
-            svg_attributes.marker_end_reference_atom,
+            references.marker_start_reference_atom,
+            references.marker_mid_reference_atom,
+            references.marker_end_reference_atom,
         ];
         for (index, &fragment) in marker_fragments.iter().enumerate() {
             // NB: Marker positions that reference the same fragment share one resource box.
@@ -3327,7 +3327,7 @@ impl<'a> Planner<'a> {
             && box_facts & (box_fact::TABLE_INSIDE | box_fact::TABLE_NON_ROOT) == 0
             && style_view.is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()))
         {
-            let references = self.arena.style_node_svg_attribute_facts(element);
+            let references = self.arena.style_node_svg_attribute_facts(element).style_references();
             let atom = if generated_for == GENERATED_FOR_BEFORE {
                 references.before_clip_path_reference_atom
             } else {

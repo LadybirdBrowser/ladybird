@@ -96,12 +96,12 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
         // infinitely must remain zero, while any non-percentage value greater than zero must become +Infinity.
         // AD-HOC: The stroke draws solid, for web compatibility, rather than keeping each zero-length dash or gap at
         //         zero; that's the same stroke for any dash array without a zero in it.
-        let dash_scale = if !geometry.has_path_length || geometry.path_length < 0.0 {
+        let dash_scale = if !geometry.rarer().has_path_length || geometry.rarer().path_length < 0.0 {
             1.0
-        } else if geometry.path_length == 0.0 {
+        } else if geometry.rarer().path_length == 0.0 {
             f32::INFINITY
         } else {
-            path.length() / geometry.path_length
+            path.length() / geometry.rarer().path_length
         };
         let stroke = svg_stroke_style_for_percentage_basis(&style, percentage_basis(shape.viewport_size));
         // https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects

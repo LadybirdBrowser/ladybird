@@ -220,22 +220,26 @@ pub(crate) fn write_viewport_facts(main_thread: &MainThread<'_>, element: NodeRe
         })
     };
     let svg = as_element(main_thread, element);
-    facts.natural_width = to_ffi_length(length_attribute(svg, ak::fly_string_raw!("width"), property_id::WIDTH));
-    facts.natural_height = to_ffi_length(length_attribute(
+    facts.rarer_mut().natural_width =
+        to_ffi_length(length_attribute(svg, ak::fly_string_raw!("width"), property_id::WIDTH));
+    facts.rarer_mut().natural_height = to_ffi_length(length_attribute(
         svg,
         ak::fly_string_raw!("height"),
         property_id::HEIGHT,
     ));
     if let Some((numerator, denominator)) = view_box_natural_aspect_ratio(main_thread, element) {
-        facts.has_view_box_aspect_ratio = true;
-        facts.view_box_aspect_ratio_numerator = numerator;
-        facts.view_box_aspect_ratio_denominator = denominator;
+        facts.rarer_mut().has_view_box_aspect_ratio = true;
+        facts.rarer_mut().view_box_aspect_ratio_numerator = numerator;
+        facts.rarer_mut().view_box_aspect_ratio_denominator = denominator;
     }
     if let Some(active_view_box) = active_view_box(main_thread, element) {
-        facts.has_active_view_box = true;
-        facts.active_view_box = active_view_box;
+        facts.rarer_mut().has_active_view_box = true;
+        facts.rarer_mut().active_view_box = active_view_box;
     }
-    if let Some(view) = svg_svg_state(element) {
+    if let Some(view) = svg_svg_state(element)
+        && view.current_translate.get() != (0.0, 0.0)
+    {
+        let facts = facts.rarer_mut();
         (facts.current_translate_x, facts.current_translate_y) = view.current_translate.get();
     }
 }
