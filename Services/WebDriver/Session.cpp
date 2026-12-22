@@ -336,14 +336,6 @@ void Session::close_all()
         session->close();
 }
 
-void Session::reject_pending_browser_commands()
-{
-    auto pending_browser_commands = move(m_pending_browser_commands);
-    for (auto& command : pending_browser_commands) {
-        command.value->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Browser connection lost"sv));
-    }
-}
-
 void Session::arm_browser_startup_timeout(NonnullRefPtr<ServerPromise> promise)
 {
     m_start_promise = move(promise);
@@ -421,7 +413,7 @@ void Session::close()
 
     // 4. Perform any implementation-specific cleanup steps.
     reject_start_promise(Error::from_string_literal("Session closed during browser startup"));
-    reject_pending_browser_commands();
+    m_browser_commands.cancel_all();
     auto window_handle_callbacks = move(m_window_handle_became_available_callbacks);
     for (auto& callbacks : window_handle_callbacks) {
         for (auto& callback : callbacks.value)
@@ -431,7 +423,6 @@ void Session::close()
         m_browser_connection->on_close = nullptr;
         m_browser_connection->on_did_create_window = nullptr;
         m_browser_connection->on_did_close_window = nullptr;
-        m_browser_connection->on_command_complete = nullptr;
         m_browser_connection->on_bidi_event = nullptr;
         m_browser_connection->async_close_session();
         m_browser_connection = nullptr;
@@ -473,7 +464,6 @@ ErrorOr<void> Session::accept_browser_transport(NonnullOwnPtr<IPC::Transport> tr
         // Prevent close() from sending to the dead connection.
         session->m_browser_connection = nullptr;
         session->reject_start_promise(Error::from_string_literal("Browser connection lost"));
-        session->reject_pending_browser_commands();
         session->close();
     };
     browser_connection->on_did_create_window = [weak_session = make_weak_ref()](String window_handle) {
@@ -494,22 +484,6 @@ ErrorOr<void> Session::accept_browser_transport(NonnullOwnPtr<IPC::Transport> tr
         if (auto session = weak_session.strong_ref())
             session->remove_window(window_handle);
     };
-    browser_connection->on_command_complete = [weak_session = make_weak_ref()](u64 command_id, Web::WebDriver::Response response) {
-        auto session = weak_session.strong_ref();
-        if (!session)
-            return;
-        auto promise = session->m_pending_browser_commands.take(command_id);
-        if (!promise.has_value()) {
-            session->m_browser_connection->did_misbehave("Received response for unknown WebDriver command ID");
-            return;
-        }
-
-        if (response.is_error())
-            promise.value()->reject(response.release_error());
-        else
-            promise.value()->resolve(response.release_value());
-    };
-
     browser_connection->on_bidi_event = [weak_session = make_weak_ref()](String name, JsonValue params, Vector<String> top_level_traversable_ids, Vector<String> user_context_ids) {
         auto session = weak_session.strong_ref();
         if (session && session->m_bidi_session)
@@ -525,18 +499,21 @@ ErrorOr<void> Session::accept_browser_transport(NonnullOwnPtr<IPC::Transport> tr
     return {};
 }
 
-NonnullRefPtr<Session::WebDriverPromise> Session::perform_browser_command(Function<void(u64 command_id)> send_command)
+NonnullRefPtr<Session::WebDriverPromise> Session::perform_browser_command(auto send_command)
 {
     auto promise = WebDriverPromise::construct();
-    if (!m_browser_connection) {
-        promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Browser connection lost"sv));
-        return promise;
-    }
-
-    auto command_id = m_next_browser_command_id++;
-    m_pending_browser_commands.set(command_id, promise);
-
-    send_command(command_id);
+    auto on_complete = m_browser_commands.track([promise](IPC::ReplyOr<Web::WebDriver::Response> reply) {
+        if (reply.is_error())
+            promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Browser connection lost"sv));
+        else if (reply.value().is_error())
+            promise->reject(reply.value().release_error());
+        else
+            promise->resolve(reply.value().release_value());
+    });
+    if (m_browser_connection && !m_closing)
+        send_command(move(on_complete));
+    else
+        on_complete(IPC::ReplyError::PeerDisconnected);
     return promise;
 }
 
@@ -562,8 +539,8 @@ NonnullRefPtr<Session::WebDriverPromise> continue_with_promise(NonnullRefPtr<Ses
 
 NonnullRefPtr<Session::WebDriverPromise> Session::navigate_to(URL::URL url)
 {
-    auto navigate_promise = perform_browser_command([this, url = move(url)](u64 command_id) {
-        m_browser_connection->async_navigate_to(command_id, m_current_window_handle, url);
+    auto navigate_promise = perform_browser_command([this, url = move(url)](auto on_complete) {
+        m_browser_connection->async_navigate_to(m_current_window_handle, url, move(on_complete));
     });
     auto navigation_completion_promise = continue_with_promise(move(navigate_promise), [this_ref = NonnullRefPtr { *this }] {
         return this_ref->wait_for_navigation_completion();
@@ -579,8 +556,8 @@ NonnullRefPtr<Session::WebDriverPromise> Session::navigate_to(URL::URL url)
 
 NonnullRefPtr<Session::WebDriverPromise> Session::refresh()
 {
-    auto refresh_promise = perform_browser_command([this](u64 command_id) {
-        m_browser_connection->async_refresh(command_id, m_current_window_handle);
+    auto refresh_promise = perform_browser_command([this](auto on_complete) {
+        m_browser_connection->async_refresh(m_current_window_handle, move(on_complete));
     });
     auto navigation_completion_promise = continue_with_promise(move(refresh_promise), [this_ref = NonnullRefPtr { *this }] {
         return this_ref->wait_for_navigation_completion();
@@ -601,36 +578,36 @@ NonnullRefPtr<Session::WebDriverPromise> Session::wait_for_navigation_completion
         return promise;
     }
 
-    return perform_browser_command([this](u64 command_id) {
-        m_browser_connection->async_wait_for_navigation_completion(command_id, m_current_window_handle, page_load_timeout());
+    return perform_browser_command([this](auto on_complete) {
+        m_browser_connection->async_wait_for_navigation_completion(m_current_window_handle, page_load_timeout(), move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::traverse_history(i32 delta, HandleUserPrompts handle_user_prompts)
 {
-    return perform_browser_command([this, delta, handle_user_prompts](u64 command_id) {
-        m_browser_connection->async_traverse_history(command_id, m_current_window_handle, delta, handle_user_prompts == HandleUserPrompts::Yes);
+    return perform_browser_command([this, delta, handle_user_prompts](auto on_complete) {
+        m_browser_connection->async_traverse_history(m_current_window_handle, delta, handle_user_prompts == HandleUserPrompts::Yes, move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::set_permission(JsonValue parameters)
 {
-    return perform_browser_command([this, parameters = move(parameters)](u64 command_id) mutable {
-        m_browser_connection->async_set_permission(command_id, m_current_window_handle, move(parameters));
+    return perform_browser_command([this, parameters = move(parameters)](auto on_complete) mutable {
+        m_browser_connection->async_set_permission(m_current_window_handle, move(parameters), move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::session_history()
 {
-    return perform_browser_command([this](u64 command_id) {
-        m_browser_connection->async_get_session_history(command_id, m_current_window_handle);
+    return perform_browser_command([this](auto on_complete) {
+        m_browser_connection->async_get_session_history(m_current_window_handle, move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::load_url(URL::URL url)
 {
-    return perform_browser_command([this, url = move(url)](u64 command_id) {
-        m_browser_connection->async_load_url(command_id, m_current_window_handle, url);
+    return perform_browser_command([this, url = move(url)](auto on_complete) {
+        m_browser_connection->async_load_url(m_current_window_handle, url, move(on_complete));
     });
 }
 
@@ -646,22 +623,22 @@ NonnullRefPtr<Session::WebDriverPromise> Session::run_top_level_content_command(
 
 NonnullRefPtr<Session::WebDriverPromise> Session::run_content_command(Web::WebDriver::SessionBrowsingContext browsing_context, StringView name, JsonValue payload, Vector<String> arguments)
 {
-    return perform_browser_command([this, browsing_context, name = MUST(String::from_utf8(name)), payload = move(payload), arguments = move(arguments)](u64 command_id) mutable {
-        m_browser_connection->async_run_content_command(command_id, m_current_window_handle, browsing_context, move(name), move(payload), move(arguments));
+    return perform_browser_command([this, browsing_context, name = MUST(String::from_utf8(name)), payload = move(payload), arguments = move(arguments)](auto on_complete) mutable {
+        m_browser_connection->async_run_content_command(m_current_window_handle, browsing_context, move(name), move(payload), move(arguments), move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::reset_current_browsing_context()
 {
-    return perform_browser_command([this](u64 command_id) {
-        m_browser_connection->async_set_current_browsing_context_to_top_level(command_id, m_current_window_handle);
+    return perform_browser_command([this](auto on_complete) {
+        m_browser_connection->async_set_current_browsing_context_to_top_level(m_current_window_handle, move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::switch_to_parent_frame()
 {
-    return perform_browser_command([this](u64 command_id) {
-        m_browser_connection->async_switch_to_parent_frame(command_id, m_current_window_handle);
+    return perform_browser_command([this](auto on_complete) {
+        m_browser_connection->async_switch_to_parent_frame(m_current_window_handle, move(on_complete));
     });
 }
 
@@ -854,8 +831,8 @@ NonnullRefPtr<Session::WebDriverPromise> Session::switch_to_window(StringView ha
 
     // 5. Update any implementation-specific state that would result from the user selecting the current
     //    browsing context for interaction, without altering OS-level focus.
-    return perform_browser_command([this](u64 command_id) {
-        m_browser_connection->async_switch_to_window(command_id, m_current_window_handle);
+    return perform_browser_command([this](auto on_complete) {
+        m_browser_connection->async_switch_to_window(m_current_window_handle, move(on_complete));
     });
 }
 
@@ -924,22 +901,22 @@ Vector<String> Session::top_level_traversable_ids() const
 
 NonnullRefPtr<Session::WebDriverPromise> Session::perform_bidi_browser_command(StringView method, JsonValue params)
 {
-    return perform_browser_command([this, method = MUST(String::from_utf8(method)), params = move(params)](u64 command_id) mutable {
-        m_browser_connection->async_bidi_command(command_id, move(method), move(params));
+    return perform_browser_command([this, method = MUST(String::from_utf8(method)), params = move(params)](auto on_complete) mutable {
+        m_browser_connection->async_bidi_command(move(method), move(params), move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::get_bidi_top_level_traversables(Vector<String> navigable_ids)
 {
-    return perform_browser_command([this, navigable_ids = move(navigable_ids)](u64 command_id) mutable {
-        m_browser_connection->async_bidi_get_top_level_traversables(command_id, move(navigable_ids));
+    return perform_browser_command([this, navigable_ids = move(navigable_ids)](auto on_complete) mutable {
+        m_browser_connection->async_bidi_get_top_level_traversables(move(navigable_ids), move(on_complete));
     });
 }
 
 NonnullRefPtr<Session::WebDriverPromise> Session::run_bidi_subscribe_steps(String const& event_name, Vector<String> top_level_traversable_ids)
 {
-    return perform_browser_command([this, event_name, top_level_traversable_ids = move(top_level_traversable_ids)](u64 command_id) mutable {
-        m_browser_connection->async_bidi_run_subscribe_steps(command_id, event_name, move(top_level_traversable_ids));
+    return perform_browser_command([this, event_name, top_level_traversable_ids = move(top_level_traversable_ids)](auto on_complete) mutable {
+        m_browser_connection->async_bidi_run_subscribe_steps(event_name, move(top_level_traversable_ids), move(on_complete));
     });
 }
 

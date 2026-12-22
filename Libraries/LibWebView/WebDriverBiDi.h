@@ -47,17 +47,15 @@ public:
     explicit WebDriverBiDi(WebDriverBrowserConnection&);
     ~WebDriverBiDi();
 
-    void run_command(u64 command_id, String const& method, JsonValue params);
-    void get_top_level_traversables(u64 command_id, Vector<String> const& navigable_ids);
-    void run_subscribe_steps(u64 command_id, String const& event_name, Vector<String> const& top_level_traversable_ids);
+    using CommandResult = Function<void(Web::WebDriver::Response)>;
+    void run_command(String const& method, JsonValue params, CommandResult on_complete);
+    void get_top_level_traversables(Vector<String> const& navigable_ids, CommandResult on_complete);
+    void run_subscribe_steps(String const& event_name, Vector<String> const& top_level_traversable_ids, CommandResult on_complete);
     void set_enabled_events(Vector<String> const& event_names, HashMap<String, Optional<Vector<String>>> event_contexts);
 
     bool is_event_enabled(StringView event_name) const { return m_enabled_events.contains(event_name); }
     Web::WebDriver::BiDiSessionState const& session_state() const { return m_session_state; }
     void push_session_state_for_client(WebContentClient&) const;
-
-    // Completes a command that a process hosting a navigable ran, if this object sent it.
-    bool did_complete_content_command(u64 command_id, Web::WebDriver::Response&);
 
     // https://w3c.github.io/webdriver-bidi/#navigable-id
     WEBVIEW_API static String navigable_id(CanonicalNavigable const&);
@@ -123,10 +121,6 @@ private:
     static bool set_hub_records_of_window_realm(JsonObject& realm_info, CanonicalNavigable const&);
 
     static WebDriverBiDi* s_the;
-
-    using CommandResult = Function<void(Web::WebDriver::Response)>;
-
-    void complete_command(u64 command_id, Web::WebDriver::Response);
 
     void emit_event(StringView name, JsonValue params, Vector<String> top_level_traversable_ids);
     void emit_event_for_navigable(StringView name, JsonValue params, CanonicalNavigable const&);
@@ -208,9 +202,6 @@ private:
     // https://w3c.github.io/webdriver-bidi/#blocked-request-map
     HashMap<String, BlockedNetworkRequest> m_blocked_network_requests;
     void continue_blocked_network_requests_matching(Function<bool(BlockedNetworkRequest const&)> const&);
-
-    u64 m_next_content_command_id;
-    HashMap<u64, CommandResult> m_pending_content_commands;
 
     // https://w3c.github.io/webdriver-bidi/#wait-queue
     struct Waiter {

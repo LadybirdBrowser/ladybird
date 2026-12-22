@@ -47,26 +47,25 @@ void WebDriverBrowserConnection::close_session()
 }
 
 // 10.1 Navigate To, https://w3c.github.io/webdriver/#navigate-to
-void WebDriverBrowserConnection::navigate_to(u64 command_id, String window_handle, URL::URL url)
+void WebDriverBrowserConnection::navigate_to(String window_handle, URL::URL url, IPC::Reply<Web::WebDriver::Response> reply)
 {
     // 1. If the current top-level browsing context is no longer open, return error with error code no such window.
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
     // 4. Handle any user prompts and return its value if it is an error.
-    auto strong_this = NonnullRefPtr { *this };
-    view->run_webdriver_user_prompt_handling([strong_this, command_id, view_id = view->view_id(), url = move(url)](Web::WebDriver::Response response) {
+    view->run_webdriver_user_prompt_handling([reply = move(reply), view_id = view->view_id(), url = move(url)](Web::WebDriver::Response response) {
         if (response.is_error()) {
-            strong_this->async_command_complete(command_id, move(response));
+            reply(response);
             return;
         }
 
         auto view = ViewImplementation::find_view_by_id(view_id);
         if (!view.has_value()) {
-            strong_this->async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+            reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
             return;
         }
 
@@ -91,31 +90,30 @@ void WebDriverBrowserConnection::navigate_to(u64 command_id, String window_handl
         // FIXME: 10. If the current top-level browsing context contains a refresh state pragma directive of time 1 second or less, wait until the refresh timeout has elapsed, a new navigate has begun, and return to the first step of this algorithm.
 
         // 11. Return success with data null.
-        strong_this->async_command_complete(command_id, JsonValue {});
+        reply(JsonValue {});
     });
 }
 
 // 10.5 Refresh, https://w3c.github.io/webdriver/#dfn-refresh
-void WebDriverBrowserConnection::refresh(u64 command_id, String window_handle)
+void WebDriverBrowserConnection::refresh(String window_handle, IPC::Reply<Web::WebDriver::Response> reply)
 {
     // 1. If the current top-level browsing context is no longer open, return error with error code no such window.
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
     // 2. Handle any user prompts and return its value if it is an error.
-    auto strong_this = NonnullRefPtr { *this };
-    view->run_webdriver_user_prompt_handling([strong_this, command_id, view_id = view->view_id()](Web::WebDriver::Response response) {
+    view->run_webdriver_user_prompt_handling([reply = move(reply), view_id = view->view_id()](Web::WebDriver::Response response) {
         if (response.is_error()) {
-            strong_this->async_command_complete(command_id, move(response));
+            reply(response);
             return;
         }
 
         auto view = ViewImplementation::find_view_by_id(view_id);
         if (!view.has_value()) {
-            strong_this->async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+            reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
             return;
         }
 
@@ -128,37 +126,33 @@ void WebDriverBrowserConnection::refresh(u64 command_id, String window_handle)
         // FIXME:     2. Try to run the post-navigation checks.
 
         // 6. Return success with data null.
-        strong_this->async_command_complete(command_id, JsonValue {});
+        reply(JsonValue {});
     });
 }
 
-void WebDriverBrowserConnection::wait_for_navigation_completion(u64 command_id, String window_handle, Optional<u64> page_load_timeout)
+void WebDriverBrowserConnection::wait_for_navigation_completion(String window_handle, Optional<u64> page_load_timeout, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
-    auto strong_this = NonnullRefPtr { *this };
-    view->wait_for_webdriver_navigation_completion(page_load_timeout, [strong_this, command_id](Web::WebDriver::Response response) {
-        strong_this->async_command_complete(command_id, move(response));
-    });
+    view->wait_for_webdriver_navigation_completion(page_load_timeout, move(reply));
 }
 
-void WebDriverBrowserConnection::load_url(u64 command_id, String window_handle, URL::URL url)
+void WebDriverBrowserConnection::load_url(String window_handle, URL::URL url, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
-    auto strong_this = NonnullRefPtr { *this };
-    Core::deferred_invoke([strong_this, command_id, view_id = view->view_id(), url = move(url)]() {
+    Core::deferred_invoke([reply = move(reply), view_id = view->view_id(), url = move(url)]() {
         auto view = ViewImplementation::find_view_by_id(view_id);
         if (!view.has_value()) {
-            strong_this->async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+            reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
             return;
         }
 
@@ -166,30 +160,43 @@ void WebDriverBrowserConnection::load_url(u64 command_id, String window_handle, 
         // completion would end a wait that was armed for the load.
         view->did_start_webdriver_navigation();
         view->load_from_browser_ui(url);
-        strong_this->async_command_complete(command_id, JsonValue {});
+        reply(JsonValue {});
     });
 }
 
-void WebDriverBrowserConnection::run_content_command(u64 command_id, String window_handle, Web::WebDriver::SessionBrowsingContext browsing_context, String name, JsonValue payload, Vector<String> arguments)
+u64 WebDriverBrowserConnection::register_content_command(Function<void(Web::WebDriver::Response)> on_complete)
+{
+    auto command_id = m_next_content_command_id++;
+    m_pending_content_commands.set(command_id, move(on_complete));
+    return command_id;
+}
+
+void WebDriverBrowserConnection::did_complete_content_command(u64 command_id, Web::WebDriver::Response response)
+{
+    if (auto on_complete = m_pending_content_commands.take(command_id); on_complete.has_value())
+        on_complete.value()(move(response));
+}
+
+void WebDriverBrowserConnection::run_content_command(String window_handle, Web::WebDriver::SessionBrowsingContext browsing_context, String name, JsonValue payload, Vector<String> arguments, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
-    view->run_webdriver_content_command(command_id, browsing_context, name, move(payload), move(arguments));
+    view->run_webdriver_content_command(register_content_command(move(reply)), browsing_context, name, move(payload), move(arguments));
 }
 
 // 11.3 Switch to Window, https://w3c.github.io/webdriver/#dfn-switch-to-window
-void WebDriverBrowserConnection::switch_to_window(u64 command_id, String window_handle)
+void WebDriverBrowserConnection::switch_to_window(String window_handle, IPC::Reply<Web::WebDriver::Response> reply)
 {
     // 4. If handle is equal to the associated window handle for some top-level browsing context, let context be the that
     //    browsing context, and set the current top-level browsing context with session and context.
     //    Otherwise, return error with error code no such window.
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
     view->set_webdriver_current_browsing_context_to_top_level();
@@ -199,32 +206,30 @@ void WebDriverBrowserConnection::switch_to_window(u64 command_id, String window_
     if (view->on_activate_tab)
         view->on_activate_tab();
 
-    async_command_complete(command_id, JsonValue {});
+    reply(JsonValue {});
 }
 
-void WebDriverBrowserConnection::switch_to_parent_frame(u64 command_id, String window_handle)
+void WebDriverBrowserConnection::switch_to_parent_frame(String window_handle, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
-    view->switch_webdriver_to_parent_frame([strong_this = NonnullRefPtr { *this }, command_id](Web::WebDriver::Response response) {
-        strong_this->async_command_complete(command_id, move(response));
-    });
+    view->switch_webdriver_to_parent_frame(move(reply));
 }
 
-void WebDriverBrowserConnection::set_current_browsing_context_to_top_level(u64 command_id, String window_handle)
+void WebDriverBrowserConnection::set_current_browsing_context_to_top_level(String window_handle, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
     view->set_webdriver_current_browsing_context_to_top_level();
-    async_command_complete(command_id, JsonValue {});
+    reply(JsonValue {});
 }
 
 void WebDriverBrowserConnection::set_user_prompt_handler(Web::WebDriver::UserPromptHandler user_prompt_handler)
@@ -257,71 +262,64 @@ void WebDriverBrowserConnection::set_timeouts_configuration(JsonValue timeouts)
 
 // 10.3 Back, https://w3c.github.io/webdriver/#dfn-back
 // 10.4 Forward, https://w3c.github.io/webdriver/#dfn-forward
-void WebDriverBrowserConnection::traverse_history(u64 command_id, String window_handle, i32 delta, bool handle_user_prompts)
+void WebDriverBrowserConnection::traverse_history(String window_handle, i32 delta, bool handle_user_prompts, IPC::Reply<Web::WebDriver::Response> reply)
 {
     // 1. If session's current top-level browsing context is no longer open, return error with error code no such window.
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
-    auto strong_this = NonnullRefPtr { *this };
-    auto run_traversal = [strong_this, command_id, view_id = view->view_id(), delta]() {
+    auto run_traversal = [reply = move(reply), view_id = view->view_id(), delta](Web::WebDriver::Response response) mutable {
+        if (response.is_error())
+            return reply(response);
+
         // Defer the traversal, so its cancelation checks can safely call back into the WebContent
         // process whose message dispatch we may currently be inside.
-        Core::deferred_invoke([strong_this, command_id, view_id, delta]() {
+        Core::deferred_invoke([reply = move(reply), view_id, delta]() mutable {
             auto view = ViewImplementation::find_view_by_id(view_id);
             if (!view.has_value()) {
-                strong_this->async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+                reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
                 return;
             }
 
-            view->traverse_the_history_by_delta(delta, [strong_this, command_id]() {
-                strong_this->async_command_complete(command_id, JsonValue {});
+            view->traverse_the_history_by_delta(delta, [reply = move(reply)]() {
+                reply(JsonValue {});
             });
         });
     };
 
-    if (!handle_user_prompts) {
-        run_traversal();
-        return;
-    }
+    if (!handle_user_prompts)
+        return run_traversal(JsonValue {});
 
     // 2. Try to handle any user prompts with session.
-    view->run_webdriver_user_prompt_handling([strong_this, command_id, run_traversal = move(run_traversal)](Web::WebDriver::Response response) mutable {
-        if (response.is_error()) {
-            strong_this->async_command_complete(command_id, move(response));
-            return;
-        }
-
-        run_traversal();
-    });
+    view->run_webdriver_user_prompt_handling(move(run_traversal));
 }
 
-void WebDriverBrowserConnection::get_session_history(u64 command_id, String window_handle)
+void WebDriverBrowserConnection::get_session_history(String window_handle, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
     JsonObject result;
     result.set("ui"sv, view->webdriver_session_history());
-    async_command_complete(command_id, JsonValue { move(result) });
+    reply(JsonValue { move(result) });
 }
 
 // https://w3c.github.io/permissions/#webdriver-command-set-permission
-void WebDriverBrowserConnection::set_permission(u64 command_id, String window_handle, JsonValue parameters)
+void WebDriverBrowserConnection::set_permission(String window_handle, JsonValue parameters, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto invalid_argument = [&](StringView message) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, message));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, message));
     };
 
     auto view = ViewImplementation::find_view_by_handle(window_handle);
     if (!view.has_value()) {
-        async_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
@@ -345,22 +343,22 @@ void WebDriverBrowserConnection::set_permission(u64 command_id, String window_ha
 
     // NB: A permission is kept for the top-level document's origin, whichever frame the session is in.
     view->set_site_permission(view->permission_origin(), **name, decision);
-    async_command_complete(command_id, JsonValue {});
+    reply(JsonValue {});
 }
 
-void WebDriverBrowserConnection::bidi_command(u64 command_id, String method, JsonValue params)
+void WebDriverBrowserConnection::bidi_command(String method, JsonValue params, IPC::Reply<Web::WebDriver::Response> reply)
 {
-    m_webdriver_bidi->run_command(command_id, method, move(params));
+    m_webdriver_bidi->run_command(method, move(params), move(reply));
 }
 
-void WebDriverBrowserConnection::bidi_get_top_level_traversables(u64 command_id, Vector<String> navigable_ids)
+void WebDriverBrowserConnection::bidi_get_top_level_traversables(Vector<String> navigable_ids, IPC::Reply<Web::WebDriver::Response> reply)
 {
-    m_webdriver_bidi->get_top_level_traversables(command_id, navigable_ids);
+    m_webdriver_bidi->get_top_level_traversables(navigable_ids, move(reply));
 }
 
-void WebDriverBrowserConnection::bidi_run_subscribe_steps(u64 command_id, String event_name, Vector<String> top_level_traversable_ids)
+void WebDriverBrowserConnection::bidi_run_subscribe_steps(String event_name, Vector<String> top_level_traversable_ids, IPC::Reply<Web::WebDriver::Response> reply)
 {
-    m_webdriver_bidi->run_subscribe_steps(command_id, event_name, top_level_traversable_ids);
+    m_webdriver_bidi->run_subscribe_steps(event_name, top_level_traversable_ids, move(reply));
 }
 
 void WebDriverBrowserConnection::set_bidi_enabled_events(Vector<String> event_names, HashMap<String, Optional<Vector<String>>> event_contexts)

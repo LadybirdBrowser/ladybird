@@ -27,6 +27,7 @@
 #endif
 #include <LibCore/Process.h>
 #include <LibCore/Promise.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebCommon/WebDriver/Capabilities.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebDriver/Response.h>
@@ -123,14 +124,13 @@ private:
 
     ErrorOr<NonnullRefPtr<ServerPromise>> start(LaunchBrowserCallback const&);
     ErrorOr<void> accept_browser_transport(NonnullOwnPtr<IPC::Transport>);
-    NonnullRefPtr<WebDriverPromise> perform_browser_command(Function<void(u64 command_id)> send_command);
+    NonnullRefPtr<WebDriverPromise> perform_browser_command(auto send_command);
     Optional<u64> page_load_timeout() const;
     NonnullRefPtr<WebDriverPromise> reset_current_browsing_context();
     NonnullRefPtr<WebDriverPromise> run_content_command(Web::WebDriver::SessionBrowsingContext, StringView name, JsonValue payload, Vector<String> arguments);
     ErrorOr<void> create_server();
     void remove_window(StringView window_handle);
     void dispatch_window_handle_became_available_callbacks(String const& window_handle);
-    void reject_pending_browser_commands();
     void arm_browser_startup_timeout(NonnullRefPtr<ServerPromise>);
     void cancel_browser_startup_timeout();
     void reject_start_promise(AK::Error);
@@ -152,8 +152,7 @@ private:
 
     OwnPtr<BiDiSession> m_bidi_session;
 
-    u64 m_next_browser_command_id { 1 };
-    HashMap<u64, NonnullRefPtr<WebDriverPromise>> m_pending_browser_commands;
+    IPC::ReplyScope m_browser_commands;
     RefPtr<ServerPromise> m_start_promise;
     RefPtr<Core::Timer> m_start_timer;
 

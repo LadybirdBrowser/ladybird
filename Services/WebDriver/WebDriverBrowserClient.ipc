@@ -6,25 +6,25 @@
 
 endpoint WebDriverBrowserClient {
     close_session() =|
-    navigate_to(u64 command_id, String window_handle, URL::URL url) =|
-    refresh(u64 command_id, String window_handle) =|
-    wait_for_navigation_completion(u64 command_id, String window_handle, Optional<u64> page_load_timeout) =|
-    traverse_history(u64 command_id, String window_handle, i32 delta, bool handle_user_prompts) =|
-    get_session_history(u64 command_id, String window_handle) =|
-    set_permission(u64 command_id, String window_handle, JsonValue parameters) =|
-    load_url(u64 command_id, String window_handle, URL::URL url) =|
-    run_content_command(u64 command_id, String window_handle, Web::WebDriver::SessionBrowsingContext browsing_context, String name, JsonValue payload, Vector<String> arguments) =|
-    switch_to_window(u64 command_id, String window_handle) =|
-    switch_to_parent_frame(u64 command_id, String window_handle) =|
-    set_current_browsing_context_to_top_level(u64 command_id, String window_handle) =|
+    navigate_to(String window_handle, URL::URL url) => async (Web::WebDriver::Response response)
+    refresh(String window_handle) => async (Web::WebDriver::Response response)
+    wait_for_navigation_completion(String window_handle, Optional<u64> page_load_timeout) => async (Web::WebDriver::Response response)
+    traverse_history(String window_handle, i32 delta, bool handle_user_prompts) => async (Web::WebDriver::Response response)
+    get_session_history(String window_handle) => async (Web::WebDriver::Response response)
+    set_permission(String window_handle, JsonValue parameters) => async (Web::WebDriver::Response response)
+    load_url(String window_handle, URL::URL url) => async (Web::WebDriver::Response response)
+    run_content_command(String window_handle, Web::WebDriver::SessionBrowsingContext browsing_context, String name, JsonValue payload, Vector<String> arguments) => async (Web::WebDriver::Response response)
+    switch_to_window(String window_handle) => async (Web::WebDriver::Response response)
+    switch_to_parent_frame(String window_handle) => async (Web::WebDriver::Response response)
+    set_current_browsing_context_to_top_level(String window_handle) => async (Web::WebDriver::Response response)
     set_user_prompt_handler(Web::WebDriver::UserPromptHandler user_prompt_handler) =|
     set_page_load_strategy(Web::WebDriver::PageLoadStrategy page_load_strategy) =|
     set_strict_file_interactability(bool strict_file_interactability) =|
     set_timeouts_configuration(JsonValue timeouts) =|
 
     // https://w3c.github.io/webdriver-bidi/
-    bidi_command(u64 command_id, String method, JsonValue params) =|
-    bidi_get_top_level_traversables(u64 command_id, Vector<String> navigable_ids) =|
-    bidi_run_subscribe_steps(u64 command_id, String event_name, Vector<String> top_level_traversable_ids) =|
+    bidi_command(String method, JsonValue params) => async (Web::WebDriver::Response response)
+    bidi_get_top_level_traversables(Vector<String> navigable_ids) => async (Web::WebDriver::Response response)
+    bidi_run_subscribe_steps(String event_name, Vector<String> top_level_traversable_ids) => async (Web::WebDriver::Response response)
     set_bidi_enabled_events(Vector<String> event_names, HashMap<String, Optional<Vector<String>>> event_contexts) =|
 }
