@@ -246,6 +246,7 @@ impl Value {
         unsafe { self.cell() }
     }
 
+    #[inline]
     pub fn as_accessor(self) -> Gc<Accessor> {
         assert!(self.is_accessor());
         // SAFETY: The tag says the value holds an accessor.

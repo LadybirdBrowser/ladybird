@@ -55,6 +55,7 @@ impl Accessor {
     }
 
     /// The getter, which a NativeAccessor makes now if it was not made yet.
+    #[inline]
     pub fn getter(&self, vm: &Vm) -> Option<Gc<FunctionObject>> {
         if self.flags.get() & accessor_flag::LAZY_GETTER != 0 {
             self.make_lazy_part(vm, AccessorPart::Getter);
@@ -69,6 +70,7 @@ impl Accessor {
     }
 
     /// The setter, which a NativeAccessor makes now if it was not made yet.
+    #[inline]
     pub fn setter(&self, vm: &Vm) -> Option<Gc<FunctionObject>> {
         if self.flags.get() & accessor_flag::LAZY_SETTER != 0 {
             self.make_lazy_part(vm, AccessorPart::Setter);
