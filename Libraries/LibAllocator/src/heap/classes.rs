@@ -16,7 +16,10 @@ pub(super) const COUNT: usize = PARTITIONS * CLASSES;
 // Threads take slots from separate bins so that they neither wait for one
 // another nor share cache lines in a slab. Bin `shard * COUNT + i` holds
 // class i for its shard.
-pub(super) const SHARDS: usize = 8;
+// NB: Each shard holds partly filled slabs and free runs of its own, which
+//     costs a process with many threads tens of megabytes. Locks are cheap
+//     enough elsewhere for all threads to share one shard.
+pub(super) const SHARDS: usize = if cfg!(windows) { 8 } else { 1 };
 pub(super) const BINS: usize = SHARDS * COUNT;
 
 pub(super) const SIZES: [usize; CLASSES] = {

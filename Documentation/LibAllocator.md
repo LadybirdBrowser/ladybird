@@ -154,10 +154,13 @@ Requests up to 1 KiB with alignment up to 1 KiB use the same
 domain. Each [16 KiB slab](../Libraries/LibAllocator/src/heap/bins.rs)
 belongs permanently to one domain and class.
 
-Each domain and class has eight bins, one for each shard of threads. The
-first thread cache, normally that of the main thread, has a shard to
-itself. A slab stays in one bin, so a slot freed by another thread
-returns to the shard that owns its slab.
+Each domain and class has one bin on Linux and macOS, which all threads
+share. Windows has eight, one for each shard of threads, as waiting for
+a lock costs more there. The first thread cache, normally that of the
+main thread, has a shard to itself. Every shard holds partly filled
+slabs and free runs of its own, so more shards use more memory. A slab
+stays in one bin, so a slot freed by another thread returns to the shard
+that owns its slab.
 
 Two pieces of metadata track a slot independently.
 
@@ -171,9 +174,9 @@ a process that uses a few slabs in many domains touches only a few of
 its pages. The remaining slabs of each domain are contiguous.
 
 Each [thread cache](../Libraries/LibAllocator/src/heap/cache.rs) has one
-stack per domain and class. A stack holds up to 128 slots or 8 KiB of
-slot storage, whichever is smaller. The cache commits stack space on
-first use.
+stack per domain and class. A stack holds up to 128 slots or 4 KiB of
+slot storage (8 KiB on Windows), whichever is smaller. The cache commits
+stack space on first use.
 
 ### Runs and synchronization
 
@@ -182,8 +185,8 @@ Larger or more strictly aligned requests use
 Boundary tags record the length of a run at both ends so the allocator
 can find either neighbor without scanning the region.
 
-The last 7/32 of each run region is split evenly between the seven other
-shards. Their threads use it for requests of up to 64 KiB. Longer
+On Windows, the last 7/32 of each run region is split evenly between the
+seven other shards. Their threads use it for requests of up to 64 KiB. Longer
 requests, and all those of the first shard, share the rest. Layouts too
 small to split keep each region whole.
 
@@ -236,9 +239,8 @@ frees a large structure often builds another. On macOS a bin keeps at
 most two dirty empty slabs.
 
 Each run shard triggers its own collection when its dirty storage
-exceeds a threshold. On macOS the first shard of each domain uses
-4 MiB and each additional shard uses 1 MiB. On Linux and Windows the
-corresponding thresholds are 32 MiB and 8 MiB.
+exceeds a threshold. The threshold is 4 MiB on macOS and 32 MiB on Linux
+and Windows, where each additional shard uses 8 MiB.
 
 Linux uses `MADV_DONTNEED`. Windows uses `MEM_RESET` and then unlocks the
 pages, which takes them out of the working set but leaves them committed.
