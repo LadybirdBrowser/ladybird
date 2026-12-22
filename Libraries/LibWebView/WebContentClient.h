@@ -82,6 +82,7 @@
 class AudioServerEndpoint;
 class CameraServerEndpoint;
 class ImageDecoderServerEndpoint;
+class ScreenCaptureServerEndpoint;
 class WebWorkerClientEndpoint;
 
 namespace WebView {
@@ -341,7 +342,7 @@ private:
     virtual void request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
     virtual void request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) override;
     virtual void request_camera_server_connection(IPC::ChannelEnd<CameraServerEndpoint> client) override;
-    virtual Messages::WebContentClient::RequestScreenCaptureServerConnectionResponse request_screen_capture_server_connection() override;
+    virtual void request_screen_capture_server_connection(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client) override;
     virtual Messages::WebContentClient::RequestWebrtcClientConnectionResponse request_webrtc_client_connection() override;
     virtual void request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) override;
     virtual void did_release_image_decoder() override;

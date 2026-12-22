@@ -22,19 +22,19 @@ static_assert(to_underlying(RustFFI::FfiOpenFailure::Failed) == to_underlying(Sc
 static_assert(to_underlying(RustFFI::FfiOpenFailure::ServerGone) == to_underlying(ScreenCaptureStream::OpenFailure::ServerGone));
 
 // A connection serves the thread that made it.
-static thread_local NeverDestroyed<ScreenCaptureStream::TransportFactory> s_transport_factory;
+static thread_local NeverDestroyed<ScreenCaptureStream::ServerConnector> s_server_connector;
 
-void ScreenCaptureStream::set_transport_factory(TransportFactory factory)
+void ScreenCaptureStream::set_server_connector(ServerConnector connector)
 {
-    *s_transport_factory = move(factory);
+    *s_server_connector = move(connector);
 }
 
-ErrorOr<void> ScreenCaptureStream::hand_transport_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over)
+bool ScreenCaptureStream::connect_to_server(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client)
 {
-    if (!*s_transport_factory)
-        return Error::from_string_literal("No screen capture server transport factory is installed");
-    auto handle = TRY((*s_transport_factory)());
-    return handle.hand_over_to_rust(hand_over);
+    if (!*s_server_connector)
+        return false;
+    (*s_server_connector)(move(client));
+    return true;
 }
 
 static RustFFI::FfiStreamConfiguration configuration_to_ffi(ScreenCapture::StreamConfiguration const& configuration)
@@ -107,13 +107,7 @@ ErrorOr<void> ScreenCaptureStream::attach_reader(IPC::ChannelEnd<PictureFeedServ
 
 }
 
-void ScreenCapture::RustFFI::screen_capture_client_request_transport(void* receiver, void (*receive)(void* receiver, LadybirdIPCTransportHandle handle), void (*fail)(void* receiver, ReadonlyBytes error))
+bool ScreenCapture::RustFFI::screen_capture_client_connect_to_server(LadybirdIPCTransportHandle client)
 {
-    auto result = Web::MediaCapture::ScreenCaptureStream::hand_transport_to_rust([&](LadybirdIPCTransportHandle handle) {
-        receive(receiver, handle);
-    });
-    if (result.is_error()) {
-        auto description = ByteString::formatted("{}", result.error());
-        fail(receiver, description.bytes());
-    }
+    return Web::MediaCapture::ScreenCaptureStream::connect_to_server(IPC::ChannelEnd<ScreenCaptureServerEndpoint> { IPC::transport_handle_from_ffi(client) });
 }

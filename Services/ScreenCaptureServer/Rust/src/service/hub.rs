@@ -14,35 +14,38 @@ use crate::backend::{
     Backend, CancelledSelection, CompletedSelection, PendingSelection, SelectedSource, SelectionCompletion, TestHooks,
 };
 use crate::ipc_types::{
-    IPC_TransportHandle, ScreenCapture_SelectionFailure, ScreenCapture_SelectionResult, screen_capture_server_control,
-    screen_capture_server_control::messages,
+    ScreenCapture_SelectionFailure, ScreenCapture_SelectionResult, screen_capture_server,
+    screen_capture_server_control, screen_capture_server_control::messages,
 };
-use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Reply, TransportHandle};
+use libipc_rust::{ChannelEnd, Reply};
 use libmedia_rust::limits::video_frame_exceeds_limits;
 use std::rc::Rc;
 
 pub(super) struct HubMessages(pub(super) Rc<Service>);
 
 impl Service {
-    fn connect_renderer(&self) -> Result<Option<IPC_TransportHandle>, Misbehavior> {
+    fn connect_renderer(
+        &self,
+        client: ChannelEnd<{ screen_capture_server::ENDPOINT_MAGIC }>,
+    ) -> Result<(), Misbehavior> {
         if self.renderer.get().is_some() {
             return Err(Misbehavior("The screen capture server serves only one renderer"));
         }
-        let (local_transport, remote_handle) = match Transport::create_paired() {
-            Ok(paired_transports) => paired_transports,
-            Err(error) => {
-                ak::dbgln!("Failed to connect a screen capture client: {}", error);
-                return Ok(None);
-            }
-        };
         let dispatching_service = self.weak_self.clone();
-        let (connection, dispatcher) = RendererDispatcherSlot::connect(local_transport, move || {
+        match RendererDispatcherSlot::take_up(client, move || {
             dispatching_service.post(|service| service.dispatch_renderer());
-        });
-        let _ = self.renderer.set(RendererLink { connection, dispatcher });
-        Ok(Some(TransportHandle(remote_handle)))
+        }) {
+            Ok((connection, dispatcher)) => {
+                let _ = self.renderer.set(RendererLink { connection, dispatcher });
+            }
+            // The renderer's one client is lost, so another server has to take the next.
+            Err(error) => {
+                ak::warnln!("Failed to connect a screen capture client: {}", error);
+                (self.terminate_immediately)(1);
+            }
+        }
+        Ok(())
     }
 
     // Starts a session whose source the backend is to select or take, unless the server has as many live sessions as it
@@ -145,11 +148,12 @@ impl Service {
 impl screen_capture_server_control::Handler for HubMessages {
     fn connect_new_client(
         &mut self,
-        _: messages::ConnectNewClient,
-    ) -> Result<messages::ConnectNewClientResponse, Misbehavior> {
-        Ok(messages::ConnectNewClientResponse {
-            handle: self.0.connect_renderer()?,
-        })
+        message: messages::ConnectNewClient,
+        reply: Reply<messages::ConnectNewClientResponse>,
+    ) -> Result<(), Misbehavior> {
+        self.0.connect_renderer(message.client)?;
+        reply.send(messages::ConnectNewClientResponse);
+        Ok(())
     }
 
     fn start_selection(

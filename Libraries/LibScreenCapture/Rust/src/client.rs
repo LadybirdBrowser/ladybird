@@ -15,7 +15,7 @@
 //! The server may be compromised, so it is held to what the renderer asked of it: a stream that the renderer never
 //! opened closes the connection.
 
-use crate::connection::{ServerConnection, ServerDispatcherSlot, request_transport};
+use crate::connection::{ServerConnection, ServerDispatcherSlot, ServerEnd, connect_to_server};
 use crate::event_loop::current_event_loop;
 use crate::ipc_types::{screen_capture_client, screen_capture_server};
 use crate::stream::CaptureStream;
@@ -58,7 +58,11 @@ impl Client {
             client.forget();
         }
 
-        let client = Client::new(request_transport()?);
+        let (transport, server_end) = ServerEnd::with_transport_of_peer().map_err(|error| error.to_string())?;
+        if !connect_to_server(server_end) {
+            return Err("This thread has no way to reach a screen capture server".to_string());
+        }
+        let client = Client::new(transport);
         CLIENT.with(|current_client| *current_client.borrow_mut() = Some(Rc::clone(&client)));
         Ok(client)
     }

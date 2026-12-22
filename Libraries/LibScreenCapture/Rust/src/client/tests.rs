@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::connection::scripted_peer::{connections_made, fail_to_connect_with, send_from_server};
+use crate::connection::scripted_peer::{connections_made, drop_clients, send_from_server};
 use crate::event_loop::testing::pump_until;
 use crate::stream::{OpenFailure, StreamState, SurfaceKind};
 use crate::test_support::{Event, FRAME_RATE, Recorder, open_stream, stream_opened, stream_size_changed};
@@ -32,13 +32,11 @@ fn a_thread_keeps_its_connection_for_as_long_as_the_server_lives() {
 }
 
 #[test]
-fn acquiring_fails_with_the_reason_of_the_transport_factory() {
-    fail_to_connect_with("The Browser did not connect a screen capture server");
-    assert_eq!(
-        Client::acquire().err().as_deref(),
-        Some("The Browser did not connect a screen capture server")
-    );
-    assert!(Client::current_client_of_this_thread().is_none());
+fn a_client_that_hub_drops_goes_away() {
+    drop_clients();
+    let client = Client::acquire().unwrap();
+    assert!(pump_until(|| Client::current_client_of_this_thread().is_none()));
+    assert!(!client.is_open());
 }
 
 #[test]

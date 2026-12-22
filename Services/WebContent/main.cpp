@@ -384,8 +384,8 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         webcontent_client->async_request_camera_server_connection(client);
     });
     // Displays are captured by the ScreenCaptureServer that Hub launches for this process, which Hub connects once.
-    Web::MediaCapture::ScreenCaptureStream::set_transport_factory([webcontent_client] {
-        return webcontent_client->request_screen_capture_server_transport_handle();
+    Web::MediaCapture::ScreenCaptureStream::set_server_connector([webcontent_client](auto client) {
+        webcontent_client->async_request_screen_capture_server_connection(client);
     });
     // The sandbox keeps this process from spawning the WebRTC helper, so the Browser launches one for it.
     Web::WebRTC::WebRTCAgent::set_transport_factory([webcontent_client] {
