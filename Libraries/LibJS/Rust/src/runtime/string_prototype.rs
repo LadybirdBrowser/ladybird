@@ -1256,10 +1256,22 @@ impl StringPrototype {
         Self::replace_string(vm, string, search_string, replace_value, replace_primitive_string)
     }
 
+    /// ToString(replace_value) of the replacement of String.prototype.replace and replaceAll for JIT code, where it runs
+    /// no code and throws nothing: of a primitive that is not a symbol, such as the numbers templates are filled in with.
+    /// None otherwise, also for a function replacement, which the steps call.
+    #[cfg(feature = "jit")]
+    fn replacement_string_running_no_code(vm: &Vm, replace_value: Value) -> Option<Gc<PrimitiveString>> {
+        if replace_value.is_object() || replace_value.is_symbol() {
+            return None;
+        }
+        Some(replace_value.to_primitive_string(vm).must())
+    }
+
     /// OPTIMIZATION: String.prototype.replace(search_value, replace_value) of a string for JIT code, where it runs no
-    ///               code and throws nothing: for a string replacement of a string pattern that makes no string too
-    ///               long, or one without $ substitution patterns of a RegExp object whose @@replace it finds and runs
-    ///               without running code. None otherwise.
+    ///               code and throws nothing: for a replacement that converts to a string without running code (see
+    ///               `replacement_string_running_no_code()`), of a string pattern where that makes no string too long,
+    ///               or without $ substitution patterns of a RegExp object whose @@replace it finds and runs without
+    ///               running code. None otherwise.
     #[cfg(feature = "jit")]
     pub(crate) fn replace_running_no_code(
         vm: &Vm,
@@ -1267,10 +1279,8 @@ impl StringPrototype {
         search_value: Value,
         replace_value: Value,
     ) -> Option<Value> {
-        if !replace_value.is_string() {
-            return None;
-        }
-        let replace_string = replace_value.as_string();
+        let replace_string = Self::replacement_string_running_no_code(vm, replace_value)?;
+        let replace_value = Value::from_string(replace_string);
         if search_value.is_string() {
             if !replacing_string_pattern_cannot_throw(string, replace_string) {
                 return None;
@@ -1295,9 +1305,10 @@ impl StringPrototype {
     }
 
     /// OPTIMIZATION: String.prototype.replaceAll(search_value, replace_value) of a string for JIT code, where it runs
-    ///               no code and throws nothing: for a string replacement of a string pattern that makes no string too
-    ///               long, or one without $ substitution patterns of a global RegExp object whose @@match and @@replace
-    ///               it finds and runs without running code. None otherwise.
+    ///               no code and throws nothing: for a replacement that converts to a string without running code (see
+    ///               `replacement_string_running_no_code()`), of a string pattern where that makes no string too long,
+    ///               or without $ substitution patterns of a global RegExp object whose @@match and @@replace it finds
+    ///               and runs without running code. None otherwise.
     #[cfg(feature = "jit")]
     pub(crate) fn replace_all_running_no_code(
         vm: &Vm,
@@ -1305,10 +1316,8 @@ impl StringPrototype {
         search_value: Value,
         replace_value: Value,
     ) -> Option<Value> {
-        if !replace_value.is_string() {
-            return None;
-        }
-        let replace_string = replace_value.as_string();
+        let replace_string = Self::replacement_string_running_no_code(vm, replace_value)?;
+        let replace_value = Value::from_string(replace_string);
         if search_value.is_string() {
             if !replacing_string_pattern_cannot_throw(string, replace_string) {
                 return None;

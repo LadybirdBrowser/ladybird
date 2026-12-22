@@ -970,32 +970,32 @@ fn running_no_code(vm: &Vm, result: Option<Value>) -> u64 {
     }
 }
 
-/// `string.replace(search_value, replace_string)` of a string replacement, where it runs no code (see
+/// `string.replace(search_value, replace_value)` where it runs no code (see
 /// `StringPrototype::replace_running_no_code()`). The empty value otherwise.
 #[jit_abi]
-extern "C" fn string_replace(vm: &Vm, string_value: u64, search_value: u64, replace_string: u64) -> u64 {
+extern "C" fn string_replace(vm: &Vm, string_value: u64, search_value: u64, replace_value: u64) -> u64 {
     running_no_code(
         vm,
         StringPrototype::replace_running_no_code(
             vm,
             string(string_value).as_string(),
             Value::from_bits(search_value),
-            string(replace_string),
+            Value::from_bits(replace_value),
         ),
     )
 }
 
-/// `string.replaceAll(search_value, replace_string)` of a string replacement, where it runs no code (see
+/// `string.replaceAll(search_value, replace_value)` where it runs no code (see
 /// `StringPrototype::replace_all_running_no_code()`). The empty value otherwise.
 #[jit_abi]
-extern "C" fn string_replace_all(vm: &Vm, string_value: u64, search_value: u64, replace_string: u64) -> u64 {
+extern "C" fn string_replace_all(vm: &Vm, string_value: u64, search_value: u64, replace_value: u64) -> u64 {
     running_no_code(
         vm,
         StringPrototype::replace_all_running_no_code(
             vm,
             string(string_value).as_string(),
             Value::from_bits(search_value),
-            string(replace_string),
+            Value::from_bits(replace_value),
         ),
     )
 }

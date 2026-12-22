@@ -2633,6 +2633,10 @@ impl<'a> GraphBuilder<'a, '_> {
                     let value = self.read(operand)?;
                     self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true)
                 }
+                (Some(operand), HelperOperand::Primitive) => {
+                    let value = self.read(operand)?;
+                    self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], false)
+                }
                 (Some(operand), HelperOperand::PackedElements) => {
                     let value = self.read(operand)?;
                     let condition = BranchCondition::ElementsKind(ElementsKind::Packed);

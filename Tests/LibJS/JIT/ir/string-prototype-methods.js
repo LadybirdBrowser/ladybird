@@ -112,6 +112,23 @@ jit.compile(replaces);
 // CHECK: CallIntrinsic StringPrototypeSplit ({{v[0-9]+}}, {{[^,]+}}, #empty)
 // CHECK-COUNT-0: CallNative
 
+// So do they for replacements that are numbers or other primitives, which
+// convert to strings without running code.
+
+function templates(s, id) {
+    return s.replace("{{id}}", id) + s.replaceAll("{{id}}", null) + s.replace(/{{\w+}}/g, id);
+}
+jit.prepare(templates);
+for (let i = 0; i < 10; ++i) templates("<li id={{id}}>", i);
+jit.compile(templates);
+
+// CHECK-FUNCTION: templates
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeReplace ({{v[0-9]+}}, {{[^,]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeReplaceAll ({{v[0-9]+}}, {{[^,]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeReplace ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
+// CHECK-COUNT-0: CallNative
+
 // So do they for RegExp patterns.
 
 function regexpReplaces(s) {
