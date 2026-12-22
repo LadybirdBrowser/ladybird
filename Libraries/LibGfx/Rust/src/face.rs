@@ -10,9 +10,7 @@ use crate::font::{BoundingBoxInFontUnits, FfiVariationAxis};
 use crate::harfbuzz::{self, HarfBuzzFont, HbBlob, HbFace, HbOtNameEntry, HbOtVarAxisInfo, HbVariation, tag};
 use crate::sfnt;
 use crate::text_shaping::TEXT_SHAPING_RESOLUTION;
-use ak::Utf16String;
 use std::ffi::{CStr, c_int, c_uint, c_void};
-use std::mem::ManuallyDrop;
 use std::ptr::{self, NonNull};
 
 const UPRIGHT_SLOPE: u8 = 0;
@@ -84,13 +82,14 @@ impl FontTable {
     }
 }
 
-/// A reference to an immutable HarfBuzz face, which any number of threads can read at once.
-pub(crate) struct HarfBuzzFace(NonNull<HbFace>);
+/// A reference to an immutable HarfBuzz face, which any number of threads can read at once: an `hb_face_t`.
+#[repr(transparent)]
+pub struct HarfBuzzFace(NonNull<c_void>);
 
 impl Drop for HarfBuzzFace {
     fn drop(&mut self) {
         // SAFETY: This owns the reference that it releases.
-        unsafe { harfbuzz::hb_face_destroy(self.0.as_ptr()) };
+        unsafe { harfbuzz::hb_face_destroy(self.as_ptr()) };
     }
 }
 
@@ -105,18 +104,18 @@ impl HarfBuzzFace {
     /// `face` must be a live face with a reference that the caller gives up, and the font data that it reads must outlive
     /// the result.
     pub(crate) unsafe fn adopt(face: *mut HbFace) -> Self {
-        Self(NonNull::new(face).expect("HarfBuzz gives an empty face rather than null"))
+        Self(NonNull::new(face.cast()).expect("HarfBuzz gives an empty face rather than null"))
     }
 
     /// The face index. The upper 16 bits select a named instance, counting from 1.
     pub(crate) fn index(&self) -> u32 {
         // SAFETY: See above.
-        unsafe { harfbuzz::hb_face_get_index(self.0.as_ptr()) }
+        unsafe { harfbuzz::hb_face_get_index(self.as_ptr()) }
     }
 
     pub(crate) fn table(&self, tag: u32) -> FontTable {
         // SAFETY: See above.
-        let blob = unsafe { Blob::adopt(harfbuzz::hb_face_reference_blob(self.0.as_ptr())) };
+        let blob = unsafe { Blob::adopt(harfbuzz::hb_face_reference_blob(self.as_ptr())) };
         let data = blob.bytes();
         if !data.is_empty() {
             // The upper 16 bits of the index select a named instance, not a face.
@@ -132,7 +131,7 @@ impl HarfBuzzFace {
 
     /// Whether the face has a table, by the same rules as `table`, without reading the table.
     pub(crate) fn has_table(&self, tag: u32) -> bool {
-        let face = self.0.as_ptr();
+        let face = self.as_ptr();
         // SAFETY: See above.
         let blob = unsafe { Blob::adopt(harfbuzz::hb_face_reference_blob(face)) };
         if !blob.bytes().is_empty() {
@@ -152,13 +151,13 @@ impl HarfBuzzFace {
     /// How many palettes the CPAL table of the face has.
     pub(crate) fn color_palette_count(&self) -> u32 {
         // SAFETY: See above.
-        unsafe { harfbuzz::hb_ot_color_palette_get_count(self.0.as_ptr()) }
+        unsafe { harfbuzz::hb_ot_color_palette_get_count(self.as_ptr()) }
     }
 
     /// The first palette of the face that has a flag, which says what backgrounds the palette is usable with.
     pub(crate) fn first_color_palette_with(&self, flag: u32) -> Option<u16> {
         // SAFETY: See above.
-        let flags = |index| unsafe { harfbuzz::hb_ot_color_palette_get_flags(self.0.as_ptr(), index) };
+        let flags = |index| unsafe { harfbuzz::hb_ot_color_palette_get_flags(self.as_ptr(), index) };
         (0..self.color_palette_count())
             .find(|&index| flags(index) & flag != 0)
             .map(|index| index as u16)
@@ -193,17 +192,17 @@ impl HarfBuzzFace {
     }
 
     pub(crate) fn as_ptr(&self) -> *mut HbFace {
-        self.0.as_ptr()
+        self.0.as_ptr().cast()
     }
 
     fn reference_table(&self, tag: u32) -> Blob {
         // SAFETY: See above.
-        unsafe { Blob::adopt(harfbuzz::hb_face_reference_table(self.0.as_ptr(), tag)) }
+        unsafe { Blob::adopt(harfbuzz::hb_face_reference_table(self.as_ptr(), tag)) }
     }
 
     /// A name of the face from its name table, in US English, or else in the first language that the face has it in.
     pub(crate) fn name(&self, name_id: u32) -> Option<Vec<u16>> {
-        let face = self.0.as_ptr();
+        let face = self.as_ptr();
         let mut entry_count: c_uint = 0;
         // SAFETY: See above. HarfBuzz keeps every language that it gives.
         let (entries, english) = unsafe {
@@ -236,31 +235,37 @@ impl HarfBuzzFace {
         Some(name)
     }
 
-    fn axis_infos(&self) -> Vec<HbOtVarAxisInfo> {
+    pub(crate) fn axis_infos(&self) -> Vec<HbOtVarAxisInfo> {
         // SAFETY: See above.
         unsafe {
-            let mut axis_count = harfbuzz::hb_ot_var_get_axis_count(self.0.as_ptr());
+            let mut axis_count = harfbuzz::hb_ot_var_get_axis_count(self.as_ptr());
             let mut infos = vec![HbOtVarAxisInfo::default(); axis_count as usize];
-            harfbuzz::hb_ot_var_get_axis_infos(self.0.as_ptr(), 0, &raw mut axis_count, infos.as_mut_ptr());
+            harfbuzz::hb_ot_var_get_axis_infos(self.as_ptr(), 0, &raw mut axis_count, infos.as_mut_ptr());
             infos.truncate(axis_count as usize);
             infos
         }
     }
 
     /// The coordinates of a named instance, counted from 0, or None if the face has no such instance.
-    fn named_instance_coordinates(&self, instance: u32, axis_count: usize) -> Option<Vec<f32>> {
+    pub(crate) fn named_instance_coordinates(&self, instance: u32, axis_count: usize) -> Option<Vec<f32>> {
         let mut coordinates = vec![0.0; axis_count];
         let mut coordinate_count = axis_count as c_uint;
         // SAFETY: See above.
         let count = unsafe {
             harfbuzz::hb_ot_var_named_instance_get_design_coords(
-                self.0.as_ptr(),
+                self.as_ptr(),
                 instance,
                 &raw mut coordinate_count,
                 coordinates.as_mut_ptr(),
             )
         };
         (count as usize == axis_count).then_some(coordinates)
+    }
+
+    /// How many named instances the face lists.
+    pub(crate) fn listed_instance_count(&self) -> u32 {
+        // SAFETY: See above.
+        unsafe { harfbuzz::hb_ot_var_get_named_instance_count(self.as_ptr()) }
     }
 
     /// The number of named instances that the upper 16 bits of a face index can select. If no instance of a face has the
@@ -278,8 +283,7 @@ impl HarfBuzzFace {
             return 0;
         }
 
-        // SAFETY: See above.
-        let instance_count = unsafe { harfbuzz::hb_ot_var_get_named_instance_count(self.0.as_ptr()) };
+        let instance_count = self.listed_instance_count();
         let has_default_coordinates = |instance| {
             self.named_instance_coordinates(instance, axes.len())
                 .is_some_and(|coordinates| {
@@ -428,7 +432,7 @@ pub(crate) fn read_vertical_metrics(face: &HarfBuzzFace, os2: TableReader) -> Ff
     // A new font has the scale of the face, so positions are in font units.
     // SAFETY: The face is live, and the font is this function's own.
     let font = unsafe {
-        let font = HarfBuzzFont::adopt(harfbuzz::hb_font_create(face.0.as_ptr()));
+        let font = HarfBuzzFont::adopt(harfbuzz::hb_font_create(face.as_ptr()));
         harfbuzz::hb_font_set_var_coords_normalized(font.as_ptr(), ptr::null(), 0);
         font
     };
@@ -575,6 +579,21 @@ pub(crate) fn read_bounding_box(face: &HarfBuzzFace, units_per_em: u16) -> Bound
     }
 }
 
+/// # Safety
+/// The data must outlive the blob and the faces of it.
+unsafe fn reference_data(data: &[u8]) -> Blob {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        Blob::adopt(harfbuzz::hb_blob_create(
+            data.as_ptr().cast(),
+            data.len() as c_uint,
+            harfbuzz::MEMORY_MODE_READONLY,
+            ptr::null_mut(),
+            None,
+        ))
+    }
+}
+
 /// The face of font data that FreeType loads as an SFNT font and that HarfBuzz reads. `sfnt::validate_face`
 /// has the rules by which FreeType loads the tables of a face, and HarfBuzz tells which faces and named instances it
 /// reads. The upper 16 bits of the index select a named instance, from 1.
@@ -585,13 +604,7 @@ pub(crate) fn load(data: &'static [u8], index: u32) -> Result<HarfBuzzFace, &'st
     // SAFETY: The blob reads `data`, which lives forever. Data that is not too large for
     //         `sfnt::validate_face` has a length that a `c_uint` holds.
     let face = unsafe {
-        let blob = Blob::adopt(harfbuzz::hb_blob_create(
-            data.as_ptr().cast(),
-            data.len() as c_uint,
-            harfbuzz::MEMORY_MODE_READONLY,
-            ptr::null_mut(),
-            None,
-        ));
+        let blob = reference_data(data);
         if face_index >= harfbuzz::hb_face_count(blob.0.as_ptr()) {
             return Err("Font data has no face that HarfBuzz can read");
         }
@@ -603,17 +616,33 @@ pub(crate) fn load(data: &'static [u8], index: u32) -> Result<HarfBuzzFace, &'st
     Ok(face)
 }
 
-/// A name of an `hb_face_t` from its name table, in US English, or else in the first language that the face has it in.
-/// Returns the word of an `AK::Utf16String`, which the caller takes over, or 0 if the face does not have the name.
-///
-/// # Safety
-/// `harfbuzz_face` must be a live `hb_face_t`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn face_rust_name(harfbuzz_face: *mut c_void, name_id: u32) -> usize {
-    // SAFETY: Guaranteed by the caller, whose reference this does not release.
-    let face = ManuallyDrop::new(unsafe { HarfBuzzFace::adopt(harfbuzz_face.cast()) });
-    face.name(name_id)
-        .map_or(0, |name| Utf16String::from_utf16(&name).into_raw())
+/// The faces of font data as HarfBuzz reads them, without the rules by which `load` refuses some.
+#[cfg(any(feature = "core-text", test))]
+pub(crate) struct FacesOfData<'a> {
+    blob: Blob,
+    _data: std::marker::PhantomData<&'a [u8]>,
+}
+
+#[cfg(any(feature = "core-text", test))]
+impl<'a> FacesOfData<'a> {
+    pub(crate) fn new(data: &'a [u8]) -> Self {
+        Self {
+            // SAFETY: This borrows the data, and lends its faces only during a call.
+            blob: unsafe { reference_data(data) },
+            _data: std::marker::PhantomData,
+        }
+    }
+
+    pub(crate) fn count(&self) -> u32 {
+        // SAFETY: The blob is live.
+        unsafe { harfbuzz::hb_face_count(self.blob.0.as_ptr()) }
+    }
+
+    /// Calls `read` with a face. The upper 16 bits of the index select a named instance, from 1.
+    pub(crate) fn read<T>(&self, index: u32, read: impl FnOnce(&HarfBuzzFace) -> T) -> T {
+        // SAFETY: The blob is live, and this has the only reference to the face.
+        read(&unsafe { HarfBuzzFace::adopt(harfbuzz::hb_face_create(self.blob.0.as_ptr(), index)) })
+    }
 }
 
 #[cfg(test)]

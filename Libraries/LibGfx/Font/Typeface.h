@@ -26,7 +26,6 @@
 #define POINTS_PER_INCH 72.0f
 #define DEFAULT_DPI 96
 
-struct hb_face_t;
 struct hb_font_t;
 
 namespace Gfx {
@@ -109,9 +108,6 @@ struct FontMetricsOverrides {
     bool operator==(FontMetricsOverrides const&) const = default;
 };
 
-// A name of a face from its name table, in US English, or else in the first language that the face has it in.
-Optional<String> face_name(hb_face_t*, u16 name_id);
-
 // A pointer to a typeface is the typeface of libgfx_rust itself, which counts its references. Only the functions here that
 // load a typeface make one.
 class Typeface {
@@ -119,15 +115,8 @@ class Typeface {
     AK_MAKE_NONMOVABLE(Typeface);
 
 public:
-    // What a typeface was made from, which it keeps alive for as long as it uses the font data or the HarfBuzz face.
-    struct Source : public AtomicRefCounted<Source> {
-        virtual ~Source() = default;
-
-        // Encodes what another process makes the same typeface from.
-        virtual void encode_for_ipc(IPC::Encoder&, u32 ttc_index) const = 0;
-    };
-
-    struct FontDataBacking final : public Source {
+    // The font data that a typeface was made from, which it keeps alive for as long as it uses the data.
+    struct FontDataBacking final : public AtomicRefCounted<FontDataBacking> {
         using Storage = Variant<Core::AnonymousBuffer, NonnullOwnPtr<Core::MappedFile>>;
 
         // Another process can open the font data by its file path, if it has one.
@@ -138,7 +127,8 @@ public:
         }
 
         ReadonlyBytes bytes() const;
-        virtual void encode_for_ipc(IPC::Encoder&, u32 ttc_index) const override;
+        // Encodes what another process makes the same typeface from.
+        void encode_for_ipc(IPC::Encoder&, u32 ttc_index) const;
 
         Storage storage;
         Optional<ByteString> file_path;
@@ -153,10 +143,6 @@ public:
 
     // The SFNT font that a WOFF or a WOFF2 file packages, or a copy of any other font file.
     static ErrorOr<Core::AnonymousBuffer> unpack_font_file(ReadonlyBytes);
-
-    // The face of a HarfBuzz face that comes without its font data, whose reference this takes over. A typeface that the
-    // platform picked for a style answers with that style, whatever its tables say.
-    static NonnullRefPtr<Typeface> create_without_font_data(NonnullRefPtr<Source>, hb_face_t*, Optional<FaceStyle> fixed_style, Optional<SystemFontIdentifier>);
 
     void ref() const;
     void unref() const;
@@ -191,19 +177,24 @@ public:
 
     Optional<SystemFontIdentifier> system_font_identifier() const;
 
-    hb_face_t* harfbuzz_typeface() const { return static_cast<hb_face_t*>(facts().harfbuzz_face); }
-
     // Whether the face has a cmap subtable of the Windows symbol encoding, which marks a font of symbols rather than of
     // text, even where its other subtables map letters (to ornaments, e.g.).
     bool is_symbol_font() const { return facts().is_symbol_font; }
     // Whether the face has an axis that makes it italic or slanted.
     bool has_slope_axis() const { return facts().has_slope_axis; }
 
-    Optional<String> postscript_name() const;
-
     // What a rasterizer keeps with this typeface. The first call makes it.
     template<typename Callback>
     TypefaceRasterizerData& rasterizer_data(Callback make) const { return ensure_rasterizer_data<TypefaceRasterizerData>(facts().rasterizer_data, make); }
+
+#ifdef AK_OS_MACOS
+    // The CTFontRef of a typeface that CoreText gives without font data, which the typeface keeps. Null for any other
+    // typeface.
+    void const* core_text_font() const { return font_data().is_empty() ? facts().source : nullptr; }
+    // The CTFontRef that draws a typeface with font data, where Skia would not make the same one from the data. The
+    // caller releases it. Null for any other typeface.
+    void const* create_core_text_font() const;
+#endif
 
     // How a typeface is encoded for another process.
     enum class FontDataFormat : u8 {

@@ -7,13 +7,20 @@
 //! The installed fonts: the service of the UI process that finds, matches and opens them, and the providers through which
 //! `FontDatabase` answers from them.
 //!
-//! NB: On Linux and Windows, only LibGfx's copy of the crate has this module, as it calls Fontconfig or DirectWrite. C++ reaches the functions here
-//!     through that library alone, so the state here exists once in a process.
+//! NB: Where the platform has a font matcher, only LibGfx's copy of the crate has this module, as it calls Fontconfig,
+//!     CoreText or DirectWrite. C++ reaches the functions here through that library alone, so the state here exists once
+//!     in a process.
 
 mod catalog;
 mod client;
-#[cfg(any(feature = "direct-write", test))]
+#[cfg(any(feature = "core-text", feature = "direct-write", test))]
 mod code_point_text;
+#[cfg(all(feature = "core-text", not(test)))]
+mod core_text;
+#[cfg(all(feature = "core-text", not(test)))]
+mod core_text_font;
+#[cfg(any(feature = "core-text", test))]
+mod core_text_rules;
 #[cfg(any(feature = "direct-write", test))]
 mod direct_write_rules;
 mod font_data;
@@ -21,36 +28,40 @@ mod font_files;
 mod host;
 pub(crate) mod ipc_types;
 mod matcher;
+#[cfg(all(feature = "core-text", not(test)))]
+mod matcher_core_text;
 #[cfg(all(feature = "direct-write", not(test)))]
 mod matcher_direct_write;
 #[cfg(all(feature = "fontconfig", not(test)))]
 mod matcher_fontconfig;
-#[cfg(all(target_os = "macos", not(test)))]
-mod matcher_platform;
 mod path_font_provider;
 mod service;
 mod shared_font_provider;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use crate::face::FfiFaceStyle;
 use crate::font_database::{FontDatabase, SystemFontProvider};
+use crate::typeface::{SystemUiFontKind, Typeface};
 use ak::{Span, Utf16FlyString};
 use client::FontServiceClient;
 use hashbrown::HashMap;
 use libcore_rust::anonymous_buffer::SharedMemoryHandle;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
+use matcher::PlatformFontName;
 use path_font_provider::PathFontProvider;
 use shared_font_provider::SharedFontProvider;
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::ptr;
+use std::sync::{Arc, Mutex};
 
 unsafe extern "C" {
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
     fn ladybird_gfx_process_install_font_database(database: *const c_void);
 }
 
-/// The UTF-8 that Fontconfig and CoreText take a name as.
-#[cfg(any(feature = "fontconfig", target_os = "macos", test))]
+/// The UTF-8 that Fontconfig takes a name as.
+#[cfg(any(feature = "fontconfig", test))]
 fn to_utf8(name: &Utf16FlyString) -> String {
     String::from_utf16_lossy(&name.to_utf16())
 }
@@ -133,4 +144,23 @@ pub unsafe extern "C" fn font_database_rust_install_font_service(
     let client = FontServiceClient::new(transport);
     install(SharedFontProvider::new(catalog, catalog_size, generation, client));
     true
+}
+
+fn into_raw_or_null(typeface: Option<Arc<Typeface>>) -> *const Typeface {
+    typeface.map_or(ptr::null(), Arc::into_raw)
+}
+
+/// The system UI font of a design, by a `SystemUiFontKind`, whose reference the caller gets, or null. The process may not
+/// have installed fonts yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn system_fonts_rust_system_ui_typeface(kind: u8, style: &FfiFaceStyle) -> *const Typeface {
+    into_raw_or_null(SystemUiFontKind::from_repr(kind).and_then(|kind| matcher::system_ui_typeface(kind, *style)))
+}
+
+/// The installed font that has a PostScript name, whose reference the caller gets, or null. The process may not have
+/// installed fonts yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn system_fonts_rust_open_platform_font(postscript_name: Span<u8>) -> *const Typeface {
+    let name = str::from_utf8(postscript_name.as_slice()).ok();
+    into_raw_or_null(name.and_then(|name| matcher::open_platform_font(&PlatformFontName(name.to_string()), None)))
 }

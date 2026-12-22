@@ -86,7 +86,7 @@ extern "C" fn ladybird_gfx_decoded_image_frame_release(_raw: *const c_void) {}
 extern "C" fn ladybird_gfx_process_typeface_destroyed(_typeface_id: u64) {}
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_typeface_source_release(_raw: *const c_void) {}
+extern "C" fn ladybird_gfx_font_data_backing_release(_raw: *const c_void) {}
 
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_rasterizer_data_destroy(_raw: *mut c_void) {}

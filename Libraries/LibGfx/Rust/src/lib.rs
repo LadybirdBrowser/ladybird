@@ -41,7 +41,7 @@ pub mod sfnt;
 #[cfg(any(
     feature = "fontconfig",
     feature = "direct-write",
-    target_vendor = "apple",
+    feature = "core-text",
     target_os = "android",
     test
 ))]
@@ -56,7 +56,7 @@ pub mod yuv;
 #[cfg(any(
     feature = "fontconfig",
     feature = "direct-write",
-    target_vendor = "apple",
+    feature = "core-text",
     target_os = "android",
     test
 ))]

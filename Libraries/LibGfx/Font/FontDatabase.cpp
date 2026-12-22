@@ -97,6 +97,12 @@ RefPtr<Typeface> fallback_typeface(u32 code_point, Font const& base_font, FaceSt
     return adopt_typeface_or_null(FFI::font_database_rust_fallback_typeface(code_point, &base_font, &ffi_style, prefer_color_emoji));
 }
 
+RefPtr<Typeface> system_ui_typeface(SystemUIFontStyle style)
+{
+    FFI::FfiFaceStyle ffi_style { .weight = style.weight, .width = style.width, .slope = style.slope };
+    return adopt_typeface_or_null(FFI::system_fonts_rust_system_ui_typeface(to_underlying(style.kind), &ffi_style));
+}
+
 size_t fallback_typeface_count()
 {
     return FFI::font_database_rust_fallback_count();
@@ -115,7 +121,7 @@ void const* ladybird_gfx_allocate_font_data(size_t size, u8** data);
 size_t ladybird_gfx_casefold(ReadonlySpan<char16_t>);
 }
 
-static Gfx::Typeface::Source const* leak_font_data(NonnullRefPtr<Gfx::Typeface::FontDataBacking> backing, ReadonlyBytes& bytes)
+static Gfx::Typeface::FontDataBacking const* leak_font_data(NonnullRefPtr<Gfx::Typeface::FontDataBacking> backing, ReadonlyBytes& bytes)
 {
     bytes = backing->bytes();
     return &backing.leak_ref();

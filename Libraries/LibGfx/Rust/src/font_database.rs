@@ -8,7 +8,7 @@
 
 use crate::face::FfiFaceStyle;
 use crate::font::{FfiFontRequest, FfiShapeFeature, FfiVariationAxis, Font, FontHandle};
-use crate::typeface::{FfiSystemFontIdentifier, Typeface};
+use crate::typeface::{FfiSystemFontIdentifier, SystemUiFontKind, Typeface};
 use ak::{FastHasher, Span, Utf16FlyString};
 use hashbrown::HashMap;
 use std::ffi::c_void;
@@ -58,6 +58,9 @@ pub trait SystemFontProvider: Send + Sync {
     /// The installed family that the platform matches for a family name: for a generic family, such as `sans-serif`, or
     /// for a family that the platform substitutes another for, such as a metric-compatible family for `Arial`.
     fn resolve_family(&self, family: &Utf16FlyString, weight: u16, slope: u8) -> Option<Utf16FlyString>;
+    /// The typeface that the system draws its user interface in, for a design, if no family name matches it. It answers
+    /// with the style that it was asked for.
+    fn system_ui_typeface(&self, kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>>;
 }
 
 type FallbackTypefaces = HashMap<FallbackQuery, Option<Arc<Typeface>>, BuildHasherDefault<FastHasher>>;

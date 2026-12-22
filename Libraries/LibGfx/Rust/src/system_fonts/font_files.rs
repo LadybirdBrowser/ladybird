@@ -154,15 +154,15 @@ pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {
     // NB: The tests bring their own fonts, and there is no way to list the fonts of the other platforms, such as iOS.
     #[cfg(any(
         test,
-        not(any(feature = "fontconfig", target_os = "macos", target_os = "android", windows))
+        not(any(feature = "fontconfig", feature = "core-text", target_os = "android", windows))
     ))]
     return Vec::new();
 
     #[cfg(all(feature = "fontconfig", not(test)))]
     return crate::fontconfig::font_directories();
 
-    #[cfg(all(target_os = "macos", not(test)))]
-    return super::matcher_platform::installed_font_paths();
+    #[cfg(all(feature = "core-text", not(test)))]
+    return super::matcher_core_text::installed_font_paths();
 
     // FIXME: We should be using the ASystemFontIterator NDK API here.
     // There is no guarantee that this will continue to exist on future versions of Android.

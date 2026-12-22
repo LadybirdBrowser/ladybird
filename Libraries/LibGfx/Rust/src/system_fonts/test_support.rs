@@ -175,12 +175,12 @@ fn into_source(data: Vec<u8>, bytes: &mut Span<'static, u8>) -> *const c_void {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_typeface_source_reference(source: *const c_void) {
+unsafe extern "C" fn ladybird_gfx_font_data_backing_reference(source: *const c_void) {
     unsafe { Arc::increment_strong_count(source.cast::<Vec<u8>>()) };
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_typeface_source_release(source: *const c_void) {
+unsafe extern "C" fn ladybird_gfx_font_data_backing_release(source: *const c_void) {
     unsafe { Arc::decrement_strong_count(source.cast::<Vec<u8>>()) };
 }
 

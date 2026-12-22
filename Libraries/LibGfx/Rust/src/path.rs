@@ -23,7 +23,7 @@ mod arcs;
 mod curves;
 mod encoding;
 pub mod ffi;
-mod geometry;
+pub(crate) mod geometry;
 mod glyph_outlines;
 mod hit_test;
 mod measure;

@@ -499,6 +499,8 @@ mod ffi {
         pub fn hb_face_count(blob: *mut HbBlob) -> c_uint;
         pub fn hb_face_create(blob: *mut HbBlob, index: c_uint) -> *mut HbFace;
         pub fn hb_face_destroy(face: *mut HbFace);
+        #[cfg(feature = "core-text")]
+        pub fn hb_face_set_index(face: *mut HbFace, index: c_uint);
         pub fn hb_face_make_immutable(face: *mut HbFace);
         pub fn hb_face_get_index(face: *const HbFace) -> c_uint;
         pub fn hb_face_get_upem(face: *const HbFace) -> c_uint;
@@ -513,6 +515,8 @@ mod ffi {
             table_tags: *mut u32,
         ) -> c_uint;
 
+        #[cfg(feature = "core-text")]
+        pub fn hb_ot_color_has_png(face: *mut HbFace) -> c_int;
         pub fn hb_ot_color_palette_get_count(face: *mut HbFace) -> c_uint;
         pub fn hb_ot_color_palette_get_flags(face: *mut HbFace, palette_index: c_uint) -> u32;
 

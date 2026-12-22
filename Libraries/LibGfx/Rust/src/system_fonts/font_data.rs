@@ -8,7 +8,7 @@
 //! read it through.
 
 use super::into_raw_file;
-use crate::typeface::{FfiSystemFontIdentifier, FfiTypefaceRequest, Source, Typeface};
+use crate::typeface::{FfiSystemFontIdentifier, FfiTypefaceRequest, FontDataBacking, Typeface};
 use crate::woff;
 use ak::Span;
 use std::ffi::c_void;
@@ -33,21 +33,18 @@ unsafe extern "C" {
     fn ladybird_gfx_font_data_of_file(file: isize, bytes: &mut Span<'static, u8>) -> *const c_void;
     /// Makes shared memory of `size` zeros, and writes where it is to `data`. Gives null if there is no memory.
     fn ladybird_gfx_allocate_font_data(size: usize, data: &mut *mut u8) -> *const c_void;
-    /// Writes to `accepted`, for each index, whether CoreText loads that face of a `Gfx::Typeface::FontDataBacking`.
-    #[cfg(all(target_os = "macos", not(test)))]
-    fn ladybird_gfx_core_text_accepts_faces(source: *const c_void, ttc_indices: Span<u32>, accepted: *mut bool);
 }
 
 #[derive(Clone)]
 pub(crate) struct FontData {
-    source: Source,
-    /// The source keeps the bytes alive.
+    backing: FontDataBacking,
+    /// The backing keeps the bytes alive.
     bytes: Span<'static, u8>,
 }
 
-/// The source whose reference C++ gave, or None if it gave null.
-fn adopt_source(source: *const c_void) -> Option<Source> {
-    NonNull::new(source.cast_mut()).map(Source)
+/// The backing whose reference C++ gave, or None if it gave null.
+fn adopt_backing(backing: *const c_void) -> Option<FontDataBacking> {
+    NonNull::new(backing.cast_mut()).map(FontDataBacking)
 }
 
 /// A file that `visit_font_files()` found.
@@ -60,11 +57,11 @@ impl FoundFontFile<'_> {
     pub(crate) fn into_data(self, canonical_path: &[u8]) -> FontData {
         let mut bytes = Span::default();
         // SAFETY: The resource is live while the file is visited, and this is the only use of its mapped file.
-        let source = unsafe {
+        let backing = unsafe {
             ladybird_gfx_font_data_of_resource(self.resource.as_ptr(), Span::new(canonical_path), &mut bytes)
         };
         FontData {
-            source: adopt_source(source).expect("a visited file is mapped"),
+            backing: adopt_backing(backing).expect("a visited file is mapped"),
             bytes,
         }
     }
@@ -97,8 +94,8 @@ impl FontData {
         let file = into_raw_file(std::fs::File::from(file.0).into());
         let mut bytes = Span::default();
         // SAFETY: C++ takes over the file.
-        let source = adopt_source(unsafe { ladybird_gfx_font_data_of_file(file, &mut bytes) })?;
-        Some(Self { source, bytes })
+        let backing = adopt_backing(unsafe { ladybird_gfx_font_data_of_file(file, &mut bytes) })?;
+        Some(Self { backing, bytes })
     }
 
     /// The SFNT font that a WOFF file packages.
@@ -106,16 +103,21 @@ impl FontData {
         let mut unpacked = None;
         woff::unpack(self.bytes.as_slice(), |size| {
             let mut data = ptr::null_mut();
-            // SAFETY: The caller gets the reference to the source.
-            let source = adopt_source(unsafe { ladybird_gfx_allocate_font_data(size, &mut data) })?;
-            unpacked = Some((source, data.cast_const(), size));
-            // SAFETY: The source keeps the zeros alive, and nothing reads them until the font is unpacked.
+            // SAFETY: The caller gets the reference to the backing.
+            let backing = adopt_backing(unsafe { ladybird_gfx_allocate_font_data(size, &mut data) })?;
+            unpacked = Some((backing, data.cast_const(), size));
+            // SAFETY: The backing keeps the zeros alive, and nothing reads them until the font is unpacked.
             Some(unsafe { ak::slice_from_raw_parts_mut(data, size) })
         })?;
-        let (source, data, size) = unpacked.ok_or("Failed to allocate the font data")?;
-        // SAFETY: The source keeps the font alive, and nothing changes it any more.
+        let (backing, data, size) = unpacked.ok_or("Failed to allocate the font data")?;
+        // SAFETY: The backing keeps the font alive, and nothing changes it any more.
         let bytes = Span::new(unsafe { ak::slice_from_raw_parts(data, size) });
-        Ok(Self { source, bytes })
+        Ok(Self { backing, bytes })
+    }
+
+    #[cfg(all(feature = "core-text", not(test)))]
+    pub(super) fn backing(&self) -> &FontDataBacking {
+        &self.backing
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -128,28 +130,16 @@ impl FontData {
         ttc_index: u32,
         system_font_identifier: Option<FfiSystemFontIdentifier>,
     ) -> Result<Arc<Typeface>, &'static str> {
-        let source = ManuallyDrop::new(self.source.clone());
-        // SAFETY: The typeface takes over the reference to the source, which keeps the font data alive.
+        let backing = ManuallyDrop::new(self.backing.clone());
+        // SAFETY: The typeface takes over the reference to the backing, which keeps the font data alive.
         unsafe {
             Typeface::load(&FfiTypefaceRequest {
-                source: source.0.as_ptr(),
+                backing: backing.0.as_ptr(),
                 font_data: self.bytes,
                 ttc_index,
-                harfbuzz_face: ptr::null_mut(),
-                fixed_style: None,
+
                 system_font_identifier: system_font_identifier.as_ref(),
             })
         }
-    }
-
-    /// Which of the faces with these indices CoreText loads, as the compositor draws them with it.
-    #[cfg(all(target_os = "macos", not(test)))]
-    pub(crate) fn faces_that_core_text_loads(&self, ttc_indices: &[u32]) -> Vec<bool> {
-        let mut accepted = vec![false; ttc_indices.len()];
-        // SAFETY: There is an answer for each index.
-        unsafe {
-            ladybird_gfx_core_text_accepts_faces(self.source.0.as_ptr(), Span::new(ttc_indices), accepted.as_mut_ptr());
-        }
-        accepted
     }
 }

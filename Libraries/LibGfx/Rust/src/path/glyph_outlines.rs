@@ -194,130 +194,23 @@ fn draw_outline(font: &FontHandle, glyph_id: u16, outline: &mut PathGeometry) {
 
 /// Calls `visit` with each glyph and its outline, in pixels with its origin on the baseline.
 pub(super) fn draw_glyph_outlines(font: &FontHandle, glyph_ids: &[u16], mut visit: impl FnMut(u16, &PathGeometry)) {
-    let mut outline = PathGeometry::new();
-
-    #[cfg(target_os = "macos")]
-    if let Some(paths) = core_text::glyph_paths(font, glyph_ids) {
-        for (&glyph_id, path) in glyph_ids.iter().zip(&paths) {
-            outline.clear();
-            if let Some(path) = path {
-                path.append_to(&mut outline);
-            }
-            visit(glyph_id, &outline);
+    // HarfBuzz cannot draw the outlines of some fonts that CoreText gives, such as the hvgl outlines of PingFang.
+    let typeface = font.typeface();
+    if typeface.facts().has_hvgl_table
+        && let Some(platform_font) = typeface.platform_font()
+    {
+        let facts = font.facts();
+        let variations = facts.request.variations.as_slice();
+        if platform_font.visit_glyph_outlines(facts.pixel_size, variations, glyph_ids, &mut visit) {
+            return;
         }
-        return;
     }
 
+    let mut outline = PathGeometry::new();
     for &glyph_id in glyph_ids {
         outline.clear();
         draw_outline(font, glyph_id, &mut outline);
         visit(glyph_id, &outline);
-    }
-}
-
-// NB: cbindgen would copy the declarations of the CoreGraphics functions into RustFFI.h.
-/// cbindgen:ignore
-#[cfg(target_os = "macos")]
-mod core_text {
-    use super::{FloatPoint, FontHandle, PathGeometry};
-    use std::ffi::c_void;
-    use std::ptr::NonNull;
-
-    type CGPathRef = *const c_void;
-
-    // The values of CGPathElementType of CGPath.h.
-    const CG_PATH_ELEMENT_MOVE_TO_POINT: i32 = 0;
-    const CG_PATH_ELEMENT_ADD_LINE_TO_POINT: i32 = 1;
-    const CG_PATH_ELEMENT_ADD_QUAD_CURVE_TO_POINT: i32 = 2;
-    const CG_PATH_ELEMENT_ADD_CURVE_TO_POINT: i32 = 3;
-    const CG_PATH_ELEMENT_CLOSE_SUBPATH: i32 = 4;
-
-    #[repr(C)]
-    struct CGPoint {
-        x: f64,
-        y: f64,
-    }
-
-    #[repr(C)]
-    struct CGPathElement {
-        element_type: i32,
-        points: *mut CGPoint,
-    }
-
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGPathApply(
-            path: CGPathRef,
-            info: *mut c_void,
-            function: unsafe extern "C" fn(info: *mut c_void, element: *const CGPathElement),
-        );
-        fn CGPathRelease(path: CGPathRef);
-    }
-
-    unsafe extern "C" {
-        fn ladybird_gfx_font_core_text_glyph_paths(
-            font: *const c_void,
-            glyph_ids: *const u16,
-            glyph_count: usize,
-            out_paths: *mut CGPathRef,
-        ) -> bool;
-    }
-
-    /// The outline of a glyph from CoreText, of which this holds one reference.
-    #[repr(transparent)]
-    pub(super) struct GlyphPath(NonNull<c_void>);
-
-    impl Drop for GlyphPath {
-        fn drop(&mut self) {
-            // SAFETY: This gives up the reference it holds.
-            unsafe { CGPathRelease(self.0.as_ptr()) };
-        }
-    }
-
-    impl GlyphPath {
-        pub(super) fn append_to(&self, outline: &mut PathGeometry) {
-            // SAFETY: The path is live, and the callback gets the outline, which nothing else uses meanwhile.
-            unsafe { CGPathApply(self.0.as_ptr(), std::ptr::from_mut(outline).cast(), append_element) };
-        }
-    }
-
-    unsafe extern "C" fn append_element(info: *mut c_void, element: *const CGPathElement) {
-        // SAFETY: CGPathApply() hands back the outline that append_to() gave it, and a live element.
-        let (outline, element) = unsafe { (&mut *info.cast::<PathGeometry>(), &*element) };
-        // CoreText gives points in pixels with y up.
-        let point = |index: usize| {
-            // SAFETY: Each type of element below is asked only for as many points as it has.
-            let point = unsafe { &*element.points.add(index) };
-            FloatPoint {
-                x: point.x as f32,
-                y: 0.0 - point.y as f32,
-            }
-        };
-        match element.element_type {
-            CG_PATH_ELEMENT_MOVE_TO_POINT => outline.contour_move_to(point(0)),
-            CG_PATH_ELEMENT_ADD_LINE_TO_POINT => outline.contour_line_to(point(0)),
-            CG_PATH_ELEMENT_ADD_QUAD_CURVE_TO_POINT => outline.contour_quad_to(point(0), point(1)),
-            CG_PATH_ELEMENT_ADD_CURVE_TO_POINT => outline.contour_cubic_to(point(0), point(1), point(2)),
-            CG_PATH_ELEMENT_CLOSE_SUBPATH => outline.contour_close(),
-            _ => {}
-        }
-    }
-
-    /// The outlines of the glyphs of a font that only CoreText draws, each None if the glyph has none. None for a font
-    /// that HarfBuzz draws.
-    pub(super) fn glyph_paths(font: &FontHandle, glyph_ids: &[u16]) -> Option<Vec<Option<GlyphPath>>> {
-        let mut paths: Vec<Option<GlyphPath>> = std::iter::repeat_with(|| None).take(glyph_ids.len()).collect();
-        // SAFETY: The handle keeps the font live. There is room for a path of each glyph, and each path that the call
-        //         gives carries a reference, which its GlyphPath takes over. A null path is None.
-        let core_text_draws_the_font = unsafe {
-            ladybird_gfx_font_core_text_glyph_paths(
-                font.as_raw(),
-                glyph_ids.as_ptr(),
-                glyph_ids.len(),
-                paths.as_mut_ptr().cast(),
-            )
-        };
-        core_text_draws_the_font.then_some(paths)
     }
 }
 

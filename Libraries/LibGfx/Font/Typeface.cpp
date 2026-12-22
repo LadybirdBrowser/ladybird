@@ -4,35 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <harfbuzz/hb-ot.h>
-#include <harfbuzz/hb.h>
-
-#include <AK/Utf16String.h>
 #include <LibCore/File.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/FontVariationSettings.h>
 #include <LibGfx/Font/Typeface.h>
-#ifdef AK_OS_MACOS
-#    include <LibGfx/Font/TypefaceCoreText.h>
-#endif
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 
 namespace Gfx {
-
-Optional<String> face_name(hb_face_t* face, u16 name_id)
-{
-    auto name = FFI::face_rust_name(face, name_id);
-    if (name == 0)
-        return {};
-    return Utf16String::adopt_raw(name).to_utf8();
-}
-
-Optional<String> Typeface::postscript_name() const
-{
-    return face_name(harfbuzz_typeface(), HB_OT_NAME_ID_POSTSCRIPT_NAME);
-}
 
 ReadonlyBytes Typeface::FontDataBacking::bytes() const
 {
@@ -45,17 +25,18 @@ static_assert(sizeof(SystemFontIdentifier) == sizeof(FFI::FfiSystemFontIdentifie
 static_assert(offsetof(SystemFontIdentifier, generation) == offsetof(FFI::FfiSystemFontIdentifier, generation));
 static_assert(offsetof(SystemFontIdentifier, face_id) == offsetof(FFI::FfiSystemFontIdentifier, face_id));
 
-static ErrorOr<NonnullRefPtr<Typeface>> load_typeface(NonnullRefPtr<Typeface::Source> source, ReadonlyBytes font_data, u32 ttc_index, hb_face_t* harfbuzz_face, Optional<FaceStyle> fixed_style, Optional<SystemFontIdentifier> system_font_identifier)
+static_assert(to_underlying(SystemUIFontKind::System) == to_underlying(FFI::SystemUiFontKind::System));
+static_assert(to_underlying(SystemUIFontKind::Serif) == to_underlying(FFI::SystemUiFontKind::Serif));
+static_assert(to_underlying(SystemUIFontKind::Monospace) == to_underlying(FFI::SystemUiFontKind::Monospace));
+static_assert(to_underlying(SystemUIFontKind::Rounded) == to_underlying(FFI::SystemUiFontKind::Rounded));
+
+ErrorOr<NonnullRefPtr<Typeface>> Typeface::try_load_from_font_data(NonnullRefPtr<FontDataBacking> font_data, u32 ttc_index, Optional<SystemFontIdentifier> system_font_identifier)
 {
-    FFI::FfiFaceStyle style {};
-    if (fixed_style.has_value())
-        style = { .weight = fixed_style->weight, .width = fixed_style->width, .slope = fixed_style->slope };
+    auto bytes = font_data->bytes();
     FFI::FfiTypefaceRequest request {
-        .source = &source.leak_ref(),
-        .font_data = font_data,
+        .backing = &font_data.leak_ref(),
+        .font_data = bytes,
         .ttc_index = ttc_index,
-        .harfbuzz_face = harfbuzz_face,
-        .fixed_style = fixed_style.has_value() ? &style : nullptr,
         .system_font_identifier = system_font_identifier.has_value() ? reinterpret_cast<FFI::FfiSystemFontIdentifier const*>(&*system_font_identifier) : nullptr,
     };
     ReadonlyBytes error;
@@ -63,17 +44,6 @@ static ErrorOr<NonnullRefPtr<Typeface>> load_typeface(NonnullRefPtr<Typeface::So
     if (!typeface)
         return Error::from_string_view(StringView { error });
     return adopt_ref(*const_cast<Typeface*>(typeface));
-}
-
-ErrorOr<NonnullRefPtr<Typeface>> Typeface::try_load_from_font_data(NonnullRefPtr<FontDataBacking> font_data, u32 ttc_index, Optional<SystemFontIdentifier> system_font_identifier)
-{
-    auto bytes = font_data->bytes();
-    return load_typeface(move(font_data), bytes, ttc_index, nullptr, {}, system_font_identifier);
-}
-
-NonnullRefPtr<Typeface> Typeface::create_without_font_data(NonnullRefPtr<Source> source, hb_face_t* harfbuzz_face, Optional<FaceStyle> fixed_style, Optional<SystemFontIdentifier> system_font_identifier)
-{
-    return MUST(load_typeface(move(source), {}, 0, harfbuzz_face, fixed_style, system_font_identifier));
 }
 
 ErrorOr<NonnullRefPtr<Typeface>> Typeface::try_load_from_anonymous_buffer(Core::AnonymousBuffer anonymous_buffer, u32 ttc_index, Optional<SystemFontIdentifier> system_font_identifier)
@@ -114,11 +84,17 @@ void Typeface::unref() const
 
 RefPtr<Typeface::FontDataBacking> Typeface::font_data_backing() const
 {
-    // NB: The source of a typeface with font data is always the backing of the data.
     if (font_data().is_empty())
         return {};
-    return static_cast<FontDataBacking*>(const_cast<Source*>(static_cast<Source const*>(facts().source)));
+    return const_cast<FontDataBacking*>(static_cast<FontDataBacking const*>(facts().source));
 }
+
+#ifdef AK_OS_MACOS
+void const* Typeface::create_core_text_font() const
+{
+    return FFI::typeface_rust_create_core_text_font(this);
+}
+#endif
 
 Optional<SystemFontIdentifier> Typeface::system_font_identifier() const
 {
@@ -154,19 +130,19 @@ void Typeface::FontDataBacking::encode_for_ipc(IPC::Encoder& encoder, u32 ttc_in
 // The functions through which Rust keeps and releases what C++ made for a font or a typeface.
 
 extern "C" {
-void ladybird_gfx_typeface_source_reference(void const*);
-void ladybird_gfx_typeface_source_release(void const*);
+void ladybird_gfx_font_data_backing_reference(void const*);
+void ladybird_gfx_font_data_backing_release(void const*);
 void ladybird_gfx_rasterizer_data_destroy(void*);
 }
 
-extern "C" void ladybird_gfx_typeface_source_reference(void const* source)
+extern "C" void ladybird_gfx_font_data_backing_reference(void const* backing)
 {
-    static_cast<Gfx::Typeface::Source const*>(source)->ref();
+    static_cast<Gfx::Typeface::FontDataBacking const*>(backing)->ref();
 }
 
-extern "C" void ladybird_gfx_typeface_source_release(void const* source)
+extern "C" void ladybird_gfx_font_data_backing_release(void const* backing)
 {
-    static_cast<Gfx::Typeface::Source const*>(source)->unref();
+    static_cast<Gfx::Typeface::FontDataBacking const*>(backing)->unref();
 }
 
 extern "C" void ladybird_gfx_rasterizer_data_destroy(void* data)
@@ -185,7 +161,21 @@ ErrorOr<void> encode(Encoder& encoder, Gfx::Typeface const& typeface)
         TRY(encoder.encode(identifier->face_id));
         return {};
     }
-    static_cast<Gfx::Typeface::Source const*>(typeface.facts().source)->encode_for_ipc(encoder, typeface.collection_index());
+    if (auto backing = typeface.font_data_backing()) {
+        backing->encode_for_ipc(encoder, typeface.collection_index());
+        return {};
+    }
+
+    ReadonlyBytes postscript_name;
+    Gfx::FFI::SystemUiFontKind system_ui_font_kind {};
+    if (Gfx::FFI::typeface_rust_platform_font_identity(&typeface, &postscript_name, &system_ui_font_kind)) {
+        TRY(encoder.encode(Gfx::Typeface::FontDataFormat::PlatformFontName));
+        TRY(encoder.encode(StringView { postscript_name }));
+        return {};
+    }
+    TRY(encoder.encode(Gfx::Typeface::FontDataFormat::SystemUIFont));
+    // NB: A system UI font answers with the style that it was asked for.
+    TRY(encoder.encode(Gfx::SystemUIFontStyle { static_cast<Gfx::SystemUIFontKind>(system_ui_font_kind), typeface.weight(), typeface.width(), typeface.slope() }));
     return {};
 }
 
@@ -221,22 +211,15 @@ ErrorOr<NonnullRefPtr<Gfx::Typeface const>> decode(Decoder& decoder)
     }
     case Gfx::Typeface::FontDataFormat::SystemUIFont: {
         auto style = TRY(decoder.decode<Gfx::SystemUIFontStyle>());
-#ifdef AK_OS_MACOS
-        if (auto typeface = Gfx::system_ui_typeface(style))
+        if (auto typeface = Gfx::FontDatabase::system_ui_typeface(style))
             return typeface.release_nonnull();
-#else
-        (void)style;
-#endif
         return Error::from_string_literal("Typeface IPC data referred to an unavailable system UI font");
     }
     case Gfx::Typeface::FontDataFormat::PlatformFontName: {
         auto postscript_name = TRY(decoder.decode<String>());
-#ifdef AK_OS_MACOS
-        return TRY(Gfx::try_load_core_text_typeface(postscript_name));
-#else
-        (void)postscript_name;
-        return Error::from_string_literal("Typeface IPC data referred to a platform font, which this platform does not have");
-#endif
+        if (auto const* typeface = Gfx::FFI::system_fonts_rust_open_platform_font(postscript_name.bytes()))
+            return adopt_ref(*typeface);
+        return Error::from_string_literal("Typeface IPC data referred to an unavailable platform font");
     }
     case Gfx::Typeface::FontDataFormat::SystemFontId: {
         auto generation = TRY(decoder.decode<u64>());
