@@ -105,7 +105,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     // A command that takes a screenshot names the one the Browser asked the compositor for.
     run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) => async (Web::WebDriver::Response response)
     run_webdriver_user_prompt_handling(Web::PageId page_id) => async (Web::WebDriver::Response response)
-    did_handle_webdriver_mouse_event(Web::PageId page_id, u64 request_id) =|
     set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts) =|
     run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) => async (Web::WebDriver::Response response)
     set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state) =|
@@ -304,7 +303,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_writing_suggestions_available(Web::PageId page_id, bool available) =|
     set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
     geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
-    did_answer_extension_popup_request_for_testing(Web::PageId page_id, u64 request_id, String answer) =|
     notification_clicked(Web::PageId page_id, u64 notification_id) =|
     notification_closed(Web::PageId page_id, u64 notification_id, bool by_user) =|
     set_has_focus(Web::PageId page_id, bool has_focus) =|
@@ -321,7 +319,6 @@ endpoint WebContentServer routed by Web::PageId page_id
 
     set_window_position(Web::PageId page_id, Web::DevicePixelPoint position) =|
     set_window_size(Web::PageId page_id, Web::DevicePixelSize size) =|
-    did_complete_window_rect_request(Web::PageId page_id, u64 completion_id) =|
     reset_zoom(Web::PageId page_id) =|
 
     set_hosted_extension(String uuid, String bootstrap_json) =|
@@ -336,7 +333,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection) =|
     cancel_extension_content_injections(Web::PageId page_id, String extension_uuid, u64 extension_load_serial) =|
     blob_url_entry_removed(Utf16String url) =|
-    did_delete_all_cookies(Web::PageId page_id, u64 request_id) =|
 
     set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState system_visibility_state) =|
     update_visibility_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::VisibilityState visibility_state) =|

@@ -1049,16 +1049,7 @@ Messages::WebContentClient::DidRequestNotificationsStateForTestingResponse WebCo
     return "{}"_string;
 }
 
-// The answer to a test's request about the popup of its tab, for the page that asked, if it is still open.
-static Function<void(String)> extension_popup_answer_for_testing(WebContentPage& page, u64 request_id)
-{
-    return [page = NonnullRefPtr { page }, request_id](String answer) {
-        if (page->is_open())
-            page->async_did_answer_extension_popup_request_for_testing(request_id, answer);
-    };
-}
-
-void WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId page_id, u64 request_id, String extension_id)
+void WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id, IPC::Reply<String> answer)
 {
     // NB: Only the user opens the popup of an extension, with a click on its toolbar button.
     if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
@@ -1068,7 +1059,6 @@ void WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId 
     auto* page = this->page(page_id);
     if (!page)
         return;
-    auto answer = extension_popup_answer_for_testing(*page, request_id);
     auto* view = page->view_if_exists();
     if (!view) {
         answer("The page has no view"_string);
@@ -1102,7 +1092,7 @@ Messages::WebContentClient::DidRequestExtensionPopupStateForTestingResponse WebC
     return Application::the().extension_popup_state_for_testing(*view);
 }
 
-void WebContentClient::did_request_extension_popup_state_change_for_testing(Web::PageId page_id, u64 request_id, String state)
+void WebContentClient::did_request_extension_popup_state_change_for_testing(Web::PageId page_id, String state, IPC::Reply<String> answer)
 {
     if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
         did_misbehave("did_request_extension_popup_state_change_for_testing"sv, "not a test"sv);
@@ -1111,7 +1101,6 @@ void WebContentClient::did_request_extension_popup_state_change_for_testing(Web:
     auto* page = this->page(page_id);
     if (!page)
         return;
-    auto answer = extension_popup_answer_for_testing(*page, request_id);
     auto* view = page->view_if_exists();
     if (!view) {
         answer("null"_string);
@@ -1120,7 +1109,7 @@ void WebContentClient::did_request_extension_popup_state_change_for_testing(Web:
     Application::the().when_extension_popup_state_changes_for_testing(*view, move(state), move(answer));
 }
 
-void WebContentClient::did_request_extension_change_for_testing(Web::PageId page_id, u64 request_id, String action, String argument)
+void WebContentClient::did_request_extension_change_for_testing(Web::PageId page_id, String action, String argument, IPC::Reply<String> answer)
 {
     if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
         did_misbehave("did_request_extension_change_for_testing"sv, "not a test"sv);
@@ -1129,7 +1118,6 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
     auto* page = this->page(page_id);
     if (!page)
         return;
-    auto answer = extension_popup_answer_for_testing(*page, request_id);
     auto* view = page->view_if_exists();
     auto view_id = view ? Optional<u64> { view->view_id() } : Optional<u64> {};
     // NB: An extension that unloads may close pages of this process, so the change happens after this message.

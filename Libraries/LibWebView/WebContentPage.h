@@ -395,9 +395,9 @@ private:
     virtual void webdriver_bidi_navigation_event(Web::HTML::CrossProcessId navigable_id, String name, Optional<Utf16String> navigation_id, URL::URL url) override;
     virtual void did_update_resource_count(i32 count_waiting) override;
     virtual void did_request_restore_window() override;
-    virtual void did_request_reposition_window(Gfx::IntPoint position, u64 completion_id) override;
-    virtual void did_request_resize_window(Gfx::IntSize size, u64 completion_id) override;
-    virtual void did_request_maximize_window(u64 completion_id) override;
+    virtual void did_request_reposition_window(Gfx::IntPoint position, IPC::Reply<> reply) override;
+    virtual void did_request_resize_window(Gfx::IntSize size, IPC::Reply<> reply) override;
+    virtual void did_request_maximize_window(IPC::Reply<> reply) override;
     virtual void did_request_minimize_window() override;
     virtual void did_request_fullscreen_window() override;
     virtual void did_request_exit_fullscreen() override;
@@ -516,7 +516,7 @@ private:
     virtual void did_request_confirm(Utf16String message) override;
     virtual void did_request_prompt(Utf16String message, Utf16String default_) override;
     virtual void did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Optional<Gfx::ShareableBitmap> favicon, Web::HTML::FaviconChangeCause cause) override;
-    virtual void did_request_delete_all_cookies(u64 request_id, URL::URL url) override;
+    virtual void did_request_delete_all_cookies(URL::URL url, IPC::Reply<>) override;
     Messages::WebContentClient::DidRequestNewWebViewResponse did_request_new_web_view(Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url);
     virtual void did_show_validation_message(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint position, Utf16String message) override;
     virtual void did_close_select_dropdown() override;
@@ -524,7 +524,7 @@ private:
     virtual void did_request_primary_paste() override;
     virtual void did_update_primary_selection(String text) override;
     virtual void did_update_session_history_entry_scroll_restoration_mode(Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Web::HTML::ScrollRestorationMode scroll_restoration_mode) override;
-    virtual void did_request_webdriver_mouse_event(u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event) override;
+    virtual void did_request_webdriver_mouse_event(Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event, IPC::Reply<>) override;
     virtual void did_request_pinch_event_for_testing(Web::HTML::CrossProcessId local_root_id, Web::PinchEvent event) override;
     virtual void request_traversable_close(bool prompt_to_unload) override;
     Messages::WebContentClient::StartWorkerAgentResponse start_worker_agent(Web::HTML::WorkerAgentStartRequest request);

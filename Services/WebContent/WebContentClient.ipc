@@ -171,7 +171,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     [NotRouted] did_request_cookie(Web::PageId page_id, Optional<Web::HTML::EnvironmentId> environment_id, URL::URL url, HTTP::Cookie::Source source) => (HTTP::Cookie::VersionedCookie cookie)
     did_set_cookie(Web::PageId page_id, Optional<Web::HTML::EnvironmentId> environment_id, URL::URL url, HTTP::Cookie::ParsedCookie cookie, HTTP::Cookie::Source source) => ()
     did_update_cookie(HTTP::Cookie::Cookie cookie) =|
-    did_request_delete_all_cookies(Web::PageId page_id, u64 request_id, URL::URL url) =|
+    did_request_delete_all_cookies(Web::PageId page_id, URL::URL url) => async ()
 
     did_lose_request_server_connection(Optional<Utf16String> top_level_site) => (Optional<IPC::TransportHandle> handle)
     request_media_server_connection() => deferred (Optional<IPC::TransportHandle> handle)
@@ -228,9 +228,9 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_forget_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken controller) =|
     did_forget_webdriver_bidi_network_request(u64 request) =|
     did_request_restore_window(Web::PageId page_id) =|
-    did_request_reposition_window(Web::PageId page_id, Gfx::IntPoint position, u64 completion_id) =|
-    did_request_resize_window(Web::PageId page_id, Gfx::IntSize size, u64 completion_id) =|
-    did_request_maximize_window(Web::PageId page_id, u64 completion_id) =|
+    did_request_reposition_window(Web::PageId page_id, Gfx::IntPoint position) => async ()
+    did_request_resize_window(Web::PageId page_id, Gfx::IntSize size) => async ()
+    did_request_maximize_window(Web::PageId page_id) => async ()
     did_request_minimize_window(Web::PageId page_id) =|
     did_request_fullscreen_window(Web::PageId page_id) =|
     did_request_exit_fullscreen(Web::PageId page_id) =|
@@ -265,10 +265,10 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_abandon_notification(Web::PageId page_id, u64 notification_id) =|
     did_handle_notification_click(Web::PageId page_id, u64 notification_id, bool into_focus) =|
     [NotRouted] did_request_notifications_state_for_testing(Web::PageId page_id) => (String json)
-    [NotRouted] did_request_open_extension_popup_for_testing(Web::PageId page_id, u64 request_id, String extension_id) =|
+    [NotRouted] did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id) => async (String answer)
     [NotRouted] did_request_extension_popup_state_for_testing(Web::PageId page_id) => (String json)
-    [NotRouted] did_request_extension_popup_state_change_for_testing(Web::PageId page_id, u64 request_id, String state) =|
-    [NotRouted] did_request_extension_change_for_testing(Web::PageId page_id, u64 request_id, String action, String argument) =|
+    [NotRouted] did_request_extension_popup_state_change_for_testing(Web::PageId page_id, String state) => async (String answer)
+    [NotRouted] did_request_extension_change_for_testing(Web::PageId page_id, String action, String argument) => async (String answer)
     did_request_click_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
     did_request_click_notification_by_id_for_testing(Web::PageId page_id, u64 browser_notification_id) =|
     did_request_dismiss_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
@@ -313,7 +313,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_key_event_for_testing(Web::PageId page_id, Web::KeyEvent event) =|
     did_request_spelling_menu_action_for_testing(Web::PageId page_id, Web::SpellingMenuActionForTesting action, u32 guess_index) =|
     did_request_page_translation_for_testing(Web::PageId page_id, String target_language) =|
-    did_request_webdriver_mouse_event(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event) =|
+    did_request_webdriver_mouse_event(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event) => async ()
     did_request_pinch_event_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::PinchEvent event) =|
     did_request_set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState visibility_state) =|
     request_history_operation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters) =|

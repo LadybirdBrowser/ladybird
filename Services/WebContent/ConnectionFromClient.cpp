@@ -592,12 +592,6 @@ void ConnectionFromClient::set_webdriver_session_config(Web::PageId page_id, Web
         page->set_webdriver_session_config(move(user_prompt_handler), page_load_strategy, strict_file_interactability, timeouts);
 }
 
-void ConnectionFromClient::did_handle_webdriver_mouse_event(Web::PageId page_id, u64 request_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->did_handle_webdriver_mouse_event(request_id);
-}
-
 void ConnectionFromClient::run_webdriver_user_prompt_handling(Web::PageId page_id, IPC::Reply<Web::WebDriver::Response> reply)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -3740,12 +3734,6 @@ void ConnectionFromClient::geolocation_position_response(Web::PageId page_id, u6
         page->geolocation_position_response(request_id, position, error_code);
 }
 
-void ConnectionFromClient::did_answer_extension_popup_request_for_testing(Web::PageId page_id, u64 request_id, String answer)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->did_answer_extension_popup_request_for_testing(request_id, answer);
-}
-
 void ConnectionFromClient::notification_clicked(Web::PageId page_id, u64 notification_id)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -3822,12 +3810,6 @@ void ConnectionFromClient::set_window_size(Web::PageId page_id, Web::DevicePixel
 {
     if (auto page = this->page(page_id); page.has_value())
         page->set_window_size(size);
-}
-
-void ConnectionFromClient::did_complete_window_rect_request(Web::PageId page_id, u64 completion_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_complete_window_rect_request(completion_id);
 }
 
 void ConnectionFromClient::set_hosted_extension(String uuid, String bootstrap_json)
@@ -4084,12 +4066,6 @@ void ConnectionFromClient::did_complete_spelling_menu_action_for_testing(Web::Pa
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().did_complete_spelling_menu_action_for_testing(move(menu));
-}
-
-void ConnectionFromClient::did_delete_all_cookies(Web::PageId page_id, u64 request_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->did_delete_all_cookies(request_id);
 }
 
 void ConnectionFromClient::copy_context_menu_image(Web::PageId page_id)

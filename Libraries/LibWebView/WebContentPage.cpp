@@ -1599,31 +1599,31 @@ void WebContentPage::did_request_restore_window()
         view().on_restore_window();
 }
 
-void WebContentPage::did_request_reposition_window(Gfx::IntPoint position, u64 completion_id)
+void WebContentPage::did_request_reposition_window(Gfx::IntPoint position, IPC::Reply<> reply)
 {
     if (!may_change_window(*this, "did_request_reposition_window"sv))
         return;
     if (view().on_reposition_window)
         view().on_reposition_window(position);
-    async_did_complete_window_rect_request(completion_id);
+    reply();
 }
 
-void WebContentPage::did_request_resize_window(Gfx::IntSize size, u64 completion_id)
+void WebContentPage::did_request_resize_window(Gfx::IntSize size, IPC::Reply<> reply)
 {
     if (!may_change_window(*this, "did_request_resize_window"sv))
         return;
     if (view().on_resize_window)
         view().on_resize_window(size);
-    async_did_complete_window_rect_request(completion_id);
+    reply();
 }
 
-void WebContentPage::did_request_maximize_window(u64 completion_id)
+void WebContentPage::did_request_maximize_window(IPC::Reply<> reply)
 {
     if (!may_change_window(*this, "did_request_maximize_window"sv))
         return;
     if (view().on_maximize_window)
         view().on_maximize_window();
-    async_did_complete_window_rect_request(completion_id);
+    reply();
 }
 
 void WebContentPage::did_request_minimize_window()
@@ -5058,18 +5058,18 @@ void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, O
     }
 }
 
-void WebContentPage::did_request_delete_all_cookies(u64 request_id, URL::URL url)
+void WebContentPage::did_request_delete_all_cookies(URL::URL url, IPC::Reply<> reply)
 {
     if (auto access = client().http_cookie_access_for(url); access != WebContentClient::HTTPCookieAccess::Allowed) {
         if (access == WebContentClient::HTTPCookieAccess::Refused)
             client().did_misbehave("did_request_delete_all_cookies"sv, "not running a WebDriver cookie command"sv);
         else
-            async_did_delete_all_cookies(request_id);
+            reply();
         return;
     }
 
     client().session().cookie_jar->delete_all_cookies(url);
-    async_did_delete_all_cookies(request_id);
+    reply();
 }
 
 Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_request_new_web_view(Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url)
@@ -5223,7 +5223,7 @@ void WebContentPage::did_request_pinch_event_for_testing(Web::HTML::CrossProcess
     view().enqueue_pinch_event_for_testing({}, event);
 }
 
-void WebContentPage::did_request_webdriver_mouse_event(u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event)
+void WebContentPage::did_request_webdriver_mouse_event(Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event, IPC::Reply<> reply)
 {
     // NB: As for a key event for testing, the event is dispatched as the user's own.
     if (!may_synthesize_input(*this)) {
@@ -5249,7 +5249,7 @@ void WebContentPage::did_request_webdriver_mouse_event(u64 request_id, Web::HTML
         // NB: The viewport can shrink while a button is pressed, and the page must still get the button's release, so
         //     it goes to the nearest position in the viewport.
         if (event.type != Web::MouseEvent::Type::MouseUp || viewport.is_empty()) {
-            async_did_handle_webdriver_mouse_event(request_id);
+            reply();
             return;
         }
         auto clamped_x = clamp(event.position.x(), viewport.left(), viewport.right() - 1);
@@ -5266,10 +5266,7 @@ void WebContentPage::did_request_webdriver_mouse_event(u64 request_id, Web::HTML
     event.async_scroll_performed_default_action = false;
     event.scrollbar_dragged_by_compositor = {};
     event.wheel_gesture_mark = {};
-    auto on_handled = [page = NonnullRefPtr<WebContentPage>(*this), request_id]() {
-        page->async_did_handle_webdriver_mouse_event(request_id);
-    };
-    view().enqueue_webdriver_mouse_event({}, move(event), move(on_handled));
+    view().enqueue_webdriver_mouse_event({}, move(event), move(reply));
 }
 
 void WebContentPage::request_traversable_close(bool prompt_to_unload)
