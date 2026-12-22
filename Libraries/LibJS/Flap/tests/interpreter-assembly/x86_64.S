@@ -2977,7 +2977,7 @@ asm_handler_Return:
     mov rdi, rcx
     mov rsi, rdx
     call CSYM(asm_helper_return_promise_to_caller)
-    test eax, eax
+    test rax, rax
     js .Lasm_Return.ssa_block_4
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
@@ -3057,7 +3057,7 @@ asm_handler_End:
     mov rdi, rcx
     mov rsi, rdx
     call CSYM(asm_helper_return_promise_to_caller)
-    test eax, eax
+    test rax, rax
     js .Lasm_End.ssa_block_2
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
@@ -13607,7 +13607,7 @@ asm_handler_GetById_cold:
     mov rdi, rcx
     mov rsi, rdx
     call CSYM(asm_helper_handle_raw_native_exception)
-    test eax, eax
+    test rax, rax
     js .Lasm_GetById.ssa_block_7
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
@@ -14560,7 +14560,7 @@ asm_handler_Call_cold:
     mov rdi, rcx
     mov rsi, rdx
     call CSYM(asm_helper_handle_raw_native_exception)
-    test eax, eax
+    test rax, rax
     js .Lasm_Call.ssa_block_15
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]

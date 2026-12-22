@@ -3026,7 +3026,7 @@ asm_handler_Return:
     cbz w9, .Lasm_Return.ssa_block_9
     mov x0, x20
     bl CSYM(asm_helper_return_promise_to_caller)
-    tbz w0, #31, 1f
+    tbz x0, #63, 1f
     b .Lasm_Return.ssa_block_4
 1:
     ldr x28, [x20]
@@ -3100,7 +3100,7 @@ asm_handler_End:
     cbz w9, .Lasm_End.ssa_block_7
     mov x0, x20
     bl CSYM(asm_helper_return_promise_to_caller)
-    tbz w0, #31, 1f
+    tbz x0, #63, 1f
     b .Lasm_End.ssa_block_2
 1:
     ldr x28, [x20]
@@ -13576,7 +13576,7 @@ asm_handler_GetById_cold:
     mov x1, x0
     mov x0, x20
     bl CSYM(asm_helper_handle_raw_native_exception)
-    tbz w0, #31, 1f
+    tbz x0, #63, 1f
     b .Lasm_GetById.ssa_block_7
 1:
     ldr x28, [x20]
@@ -14568,7 +14568,7 @@ asm_handler_Call_cold:
     mov x1, x0
     mov x0, x20
     bl CSYM(asm_helper_handle_raw_native_exception)
-    tbz w0, #31, 1f
+    tbz x0, #63, 1f
     b .Lasm_Call.ssa_block_15
 1:
     ldr x28, [x20]
