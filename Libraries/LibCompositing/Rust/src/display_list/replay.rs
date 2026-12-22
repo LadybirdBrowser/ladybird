@@ -1242,9 +1242,9 @@ fn fill_rounded_rect_ring<Painter: ReplayPainter + ?Sized>(
     canvas.painter.fill(&ring, &paint);
 }
 
-fn shadow_paint<'a, Raster>(color: Color, blur_radius: i32) -> Paint<'a, Raster> {
+fn shadow_paint<'a, Raster>(color: Color, blur_radius: f32) -> Paint<'a, Raster> {
     Paint {
-        blur_sigma: (blur_radius / 2) as f32,
+        blur_sigma: blur_radius / 2.0,
         ..color_paint(color, 1.0, ShouldAntiAlias::Yes)
     }
 }
@@ -1273,8 +1273,7 @@ fn paint_path_box_shadow<Painter: ReplayPainter + ?Sized>(
         (true, true) => (shape, -command.spread_distance),
     };
     // Everything outside the shape casts an inner shadow, so it is a rect reaching past the blur with the shape cut out.
-    let margin =
-        command.spread_distance.abs() + offset.x.abs() + offset.y.abs() + (command.blur_radius * 2) as f32 + 1.0;
+    let margin = command.spread_distance.abs() + offset.x.abs() + offset.y.abs() + command.blur_radius * 2.0 + 1.0;
     let cut_out_of = command.inner.then(|| {
         bounds
             .inflated(margin * 2.0, margin * 2.0)
@@ -1554,7 +1553,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     ..Default::default()
                 };
                 let paint = Paint {
-                    blur_sigma: (layer.blur_radius / 2) as f32,
+                    blur_sigma: layer.blur_radius / 2.0,
                     color_glyphs_as_silhouettes: true,
                     ..Paint::new(PaintSource::Color(layer.color))
                 };

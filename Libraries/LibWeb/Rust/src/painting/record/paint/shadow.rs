@@ -127,9 +127,9 @@ fn paint_box_shadow_layers<O: Observer>(
         let geometry = box_shadow_layer_geometry(layer, bordered_content_rect, borderless_content_rect);
         let offset_x = converter.rounded_device_pixels(geometry.offset_x);
         let offset_y = converter.rounded_device_pixels(geometry.offset_y);
-        let blur_radius = converter.rounded_device_pixels(geometry.blur_radius);
+        let blur_radius = converter.float_device_pixels(geometry.blur_radius);
         let spread_distance = converter.rounded_device_pixels(geometry.spread_distance);
-        if offset_x == 0 && offset_y == 0 && blur_radius == 0 && spread_distance == 0 {
+        if offset_x == 0 && offset_y == 0 && blur_radius == 0.0 && spread_distance == 0 {
             continue;
         }
         let color = Color(layer.color.resolve(current_color));
@@ -182,11 +182,12 @@ fn paint_box_shadow_layers<O: Observer>(
                 inner_shadow_rect.height = 0;
             }
 
+            let blur_margin = (blur_radius * 1.5).ceil() as i32;
             outer_shadow_rect = outer_shadow_rect.inflated_edges(
-                blur_radius + offset_y,
-                blur_radius + offset_x.abs(),
-                blur_radius + offset_y.abs(),
-                blur_radius + offset_x,
+                blur_margin + offset_y,
+                blur_margin + offset_x.abs(),
+                blur_margin + offset_y.abs(),
+                blur_margin + offset_x,
             );
 
             // https://drafts.csswg.org/css-backgrounds/#shadow-shape

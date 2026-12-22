@@ -932,7 +932,7 @@ impl DisplayListCommand for PaintLinearGradient {
 #[repr(C)]
 pub struct PaintOuterBoxShadow {
     pub color: Color,
-    pub blur_radius: i32,
+    pub blur_radius: f32,
     pub device_content_rect: IntRect,
     pub content_corner_radii: CornerRadii,
     pub shadow_rect: IntRect,
@@ -950,7 +950,7 @@ display_list_record_fields!(PaintOuterBoxShadow {
 impl DisplayListCommand for PaintOuterBoxShadow {
     const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::PaintOuterBoxShadow;
     fn bounding_rect(&self) -> Option<IntRect> {
-        let blur_margin = i64::from(self.blur_radius) * 2;
+        let blur_margin = i64::from((self.blur_radius * 2.0).ceil() as i32);
         let rect = self.shadow_rect;
         Some(int_rect_of_edges_within_record_bounds_limit(
             i64::from(rect.x) - blur_margin,
@@ -965,7 +965,7 @@ impl DisplayListCommand for PaintOuterBoxShadow {
 #[repr(C)]
 pub struct PaintInnerBoxShadow {
     pub color: Color,
-    pub blur_radius: i32,
+    pub blur_radius: f32,
     pub device_content_rect: IntRect,
     pub content_corner_radii: CornerRadii,
     pub outer_shadow_rect: IntRect,
@@ -997,7 +997,7 @@ impl DisplayListCommand for PaintInnerBoxShadow {
 #[repr(C)]
 pub struct PaintPathBoxShadow {
     pub color: Color,
-    pub blur_radius: i32,
+    pub blur_radius: f32,
     pub spread_distance: f32,
     pub offset: FloatPoint,
     pub shape_path_bounding_rect: FloatRect,
@@ -1032,7 +1032,7 @@ impl DisplayListCommand for PaintPathBoxShadow {
         } else {
             self.spread_distance.max(0.0)
         };
-        let margin = spread_reach.ceil() as i64 + i64::from(self.blur_radius) * 2;
+        let margin = spread_reach.ceil() as i64 + i64::from((self.blur_radius * 2.0).ceil() as i32);
         let left = i64::from(shape_rect.x) - margin + self.offset.x.floor() as i64;
         let top = i64::from(shape_rect.y) - margin + self.offset.y.floor() as i64;
         Some(int_rect_of_edges_within_record_bounds_limit(
@@ -1051,7 +1051,7 @@ pub struct TextShadowLayer {
     pub offset: FloatPoint,
     // Added to the glyph run's rect, which is the rotation pivot of vertical text.
     pub rounded_offset: IntPoint,
-    pub blur_radius: i32,
+    pub blur_radius: f32,
     pub color: Color,
 }
 display_list_record_fields!(TextShadowLayer {
