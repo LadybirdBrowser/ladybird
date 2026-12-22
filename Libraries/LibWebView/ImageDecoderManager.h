@@ -12,10 +12,12 @@
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <AK/WeakPtr.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+
+class ImageDecoderServerEndpoint;
 
 namespace WebView {
 
@@ -41,17 +43,18 @@ public:
     // Connects a renderer or worker to the ImageDecoder of its site, or to one of its own if it has no site, launching
     // one if need be. A process that lost its decoder asks here again, and gets a new one. A worker can outlive its
     // session, in which case it has none and shares with nobody.
-    ErrorOr<IPC::TransportHandle> connect_new_client(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site);
+    ErrorOr<void> connect_new_client(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site, IPC::ChannelEnd<ImageDecoderServerEndpoint> client);
 
     // The browser decodes the images that it shows of its own, as the icons of extensions, in a decoder too, never in its
     // own process. That decoder serves nothing else. The browser is no child process, so it counts as the child with
     // the ID 0, which none has, and lets go of its client with process_did_release_decoder(browser_client_id).
     static constexpr u64 browser_client_id = 0;
-    ErrorOr<IPC::TransportHandle> connect_browser_client() { return connect_new_client(browser_client_id, nullptr, {}); }
+    ErrorOr<void> connect_browser_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) { return connect_new_client(browser_client_id, nullptr, {}, move(client)); }
 
-    // Answers a renderer or worker that asked for a decoder, which may have exited by the time its request is handled.
-    // Each of them has one client at a time, and keeps its generation in `client_generation`; see below.
-    Optional<IPC::TransportHandle> connect_requesting_process(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site, Optional<u64>& client_generation);
+    // Connects a renderer or worker that asked for a decoder, which may have exited by the time its request is handled.
+    // One that gets no decoder loses its connection. Each of them has one client at a time, and keeps its generation in
+    // `client_generation`; see below.
+    void connect_requesting_process(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site, IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
 
     // Returns whether the process was served by the decoder of a site, and so has to disconnect from it.
     bool remove_client_from_decoder_of_site(u64 client_child_id);

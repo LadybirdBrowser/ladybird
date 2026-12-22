@@ -29,6 +29,12 @@
 
 class ServiceWorkerFetchServerEndpoint;
 
+namespace ImageDecoderClient {
+
+class Client;
+
+}
+
 namespace WebWorker {
 
 class ConnectionFromClient final
@@ -66,7 +72,7 @@ public:
     // Asks the Browser to spawn this worker's MediaServer if it has none, and to connect a client to it.
     ErrorOr<IPC::TransportHandle> request_media_server_transport_handle();
     // Asks the Browser to connect this worker to the ImageDecoder of its process.
-    ErrorOr<NonnullOwnPtr<IPC::Transport>> request_image_decoder_transport();
+    ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> connect_to_image_decoder();
 
     void rtc_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record);
     void rtc_transform_teardown(u64 transform_id);

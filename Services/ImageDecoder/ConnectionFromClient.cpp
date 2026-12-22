@@ -311,15 +311,11 @@ void ConnectionFromClient::stop_animation_decode(i64 session_id)
     m_group->animation_sessions.remove(session_id);
 }
 
-void ConnectionFromClient::connect_frame_client(IPC::TransportHandle handle)
+void ConnectionFromClient::connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client)
 {
-    auto transport_or_error = handle.create_transport();
-    if (transport_or_error.is_error()) {
-        dbgln("ImageDecoder: Could not take up a frame client: {}", transport_or_error.error());
-        return;
-    }
     // NB: The new connection keeps itself alive in s_connections until it dies.
-    (void)ConnectionFromClient::construct(transport_or_error.release_value(), m_group);
+    if (auto result = client.connect<ConnectionFromClient>(m_group); result.is_error())
+        dbgln("ImageDecoder: Could not take up a frame client: {}", result.error());
 }
 
 }

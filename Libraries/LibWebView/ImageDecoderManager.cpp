@@ -19,7 +19,7 @@ ImageDecoderManager& ImageDecoderManager::the()
 ImageDecoderManager::ImageDecoderManager() = default;
 ImageDecoderManager::~ImageDecoderManager() = default;
 
-ErrorOr<IPC::TransportHandle> ImageDecoderManager::connect_new_client(u64 client_child_id, RefPtr<BrowsingSession> const& session, Optional<Utf16String> site)
+ErrorOr<void> ImageDecoderManager::connect_new_client(u64 client_child_id, RefPtr<BrowsingSession> const& session, Optional<Utf16String> site, IPC::ChannelEnd<ImageDecoderServerEndpoint> client)
 {
     if (Application::the().tab_processes() == TabProcesses::PerTabWithoutSiteIsolation || !session)
         site.clear();
@@ -37,32 +37,29 @@ ErrorOr<IPC::TransportHandle> ImageDecoderManager::connect_new_client(u64 client
             return instance.site == site && instance.session.ptr() == session.ptr();
         return !instance.site.has_value() && instance.client_counts.contains(client_child_id);
     });
-    auto channel = TRY(IPC::TransportHandle::create_pair());
     if (!instance.has_value()) {
         auto control_client = TRY(launch_image_decoder_process(client_child_id, session ? session->is_private() : IsPrivate::No, site));
         m_instances.append({ .control_client = move(control_client), .session = session, .site = move(site), .client_counts = {} });
         instance = m_instances.last();
     }
 
-    instance->control_client->async_connect_new_client(channel.first);
+    instance->control_client->async_connect_new_client(client);
     ++instance->client_counts.ensure(client_child_id, [] { return 0uz; });
-    return move(channel.second);
+    return {};
 }
 
-Optional<IPC::TransportHandle> ImageDecoderManager::connect_requesting_process(u64 client_child_id, RefPtr<BrowsingSession> const& session, Optional<Utf16String> site, Optional<u64>& client_generation)
+void ImageDecoderManager::connect_requesting_process(u64 client_child_id, RefPtr<BrowsingSession> const& session, Optional<Utf16String> site, IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation)
 {
     // NB: A request can still be queued when the process's exit is handled. Connecting it then would leave a client that
     //     never exits, which would keep its decoder alive for as long as the Browser runs.
     if (!Application::process_manager().find_child(client_child_id).has_value())
-        return {};
+        return;
 
-    auto handle = connect_new_client(client_child_id, session, move(site));
-    if (handle.is_error()) {
-        warnln("Unable to connect an ImageDecoder client: {}", handle.error());
-        return {};
+    if (auto result = connect_new_client(client_child_id, session, move(site), move(client)); result.is_error()) {
+        warnln("Unable to connect an ImageDecoder client: {}", result.error());
+        return;
     }
     note_connected_client(client_child_id, client_generation);
-    return handle.release_value();
 }
 
 void ImageDecoderManager::note_connected_client(u64 client_child_id, Optional<u64>& client_generation)

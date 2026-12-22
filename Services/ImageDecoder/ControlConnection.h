@@ -8,7 +8,10 @@
 
 #include <ImageDecoder/ImageDecoderControlClientEndpoint.h>
 #include <ImageDecoder/ImageDecoderControlEndpoint.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
+
+class ImageDecoderServerEndpoint;
 
 namespace ImageDecoder {
 
@@ -27,7 +30,7 @@ public:
 private:
     explicit ControlConnection(NonnullOwnPtr<IPC::Transport>);
 
-    virtual void connect_new_client(IPC::TransportHandle) override;
+    virtual void connect_new_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override;
 };
 
 }

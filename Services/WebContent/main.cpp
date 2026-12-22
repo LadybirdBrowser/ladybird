@@ -365,9 +365,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     };
     // Many processes never decode an image, so the Browser connects this one to a decoder when it first has one to decode.
     Web::Platform::ImageCodecPlugin::install(*new Web::Platform::RemoteImageCodecPlugin(
-        [webcontent_client] -> ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> {
-            return try_make_ref_counted<ImageDecoderClient::Client>(TRY(webcontent_client->request_image_decoder_transport()));
-        },
+        [webcontent_client] { return webcontent_client->connect_to_image_decoder(); },
         [webcontent_client] { webcontent_client->async_did_release_image_decoder(); }));
 
     MediaClient::Client::set_transport_factory([webcontent_client] {

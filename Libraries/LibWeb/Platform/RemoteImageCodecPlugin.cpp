@@ -7,7 +7,7 @@
 
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibImageDecoderClient/Client.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
 
@@ -133,12 +133,12 @@ void RemoteImageCodecPlugin::stop_animation_decode(i64 session_id)
     client_may_have_become_idle();
 }
 
-void RemoteImageCodecPlugin::connect_frame_client(IPC::TransportHandle handle)
+void RemoteImageCodecPlugin::connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> frame_client)
 {
     auto* client = ensure_client();
     if (!client)
         return;
-    client->async_connect_frame_client(handle);
+    client->async_connect_frame_client(frame_client);
     // NB: This may have connected a client that has nothing to do, which must be let go of like any other.
     client_may_have_become_idle();
 }

@@ -3,7 +3,6 @@
 #include <LibGfx/GainMap.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
-#include <LibIPC/TransportHandle.h>
 
 struct ImageDecoder::ImageData {
     bool is_animated;
@@ -30,5 +29,5 @@ endpoint ImageDecoderServer
     stop_animation_decode(i64 session_id) =|
 
     // Takes a further client, which can ask for frames of the animation sessions this one's decodes opened.
-    connect_frame_client(IPC::TransportHandle handle) =|
+    connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
 }

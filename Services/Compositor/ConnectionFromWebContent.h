@@ -19,9 +19,12 @@
 #include <LibCompositing/DisplayList/RegisteredTypefaces.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibImageDecoderClient/Client.h>
+
+class ImageDecoderClientEndpoint;
 
 namespace Compositor {
 
@@ -50,7 +53,7 @@ private:
     virtual void die() override;
     virtual void did_parse_raw_message(IPC::RawMessage&) override;
 
-    virtual void connect_to_image_decoder(IPC::TransportHandle) override;
+    virtual void connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint>) override;
     virtual void add_animated_image(u64 frame_id, i64 session_id, Gfx::IntSize, Gfx::ColorSpace, Vector<u32> frame_durations_in_milliseconds, u32 loop_count) override;
     virtual void remove_animated_image(u64 frame_id) override;
     virtual void start_animated_image(u64 frame_id) override;

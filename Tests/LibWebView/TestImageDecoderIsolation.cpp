@@ -13,7 +13,7 @@
 #include <LibCore/File.h>
 #include <LibCore/System.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibImageDecoderClient/Client.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/URL.h>
@@ -212,6 +212,13 @@ TEST_CASE(pdf_viewer_does_not_make_a_renderer_leave_the_image_decoder_of_its_sit
     outln("PASS: a renderer that hosts the PDF viewer stays with the image decoder of its site");
 }
 
+static IPC::ChannelEnd<ImageDecoderClientEndpoint> connect_new_client(u64 child_id, RefPtr<WebView::BrowsingSession> const& session, Optional<Utf16String> site)
+{
+    auto channel = MUST((IPC::create_channel<ImageDecoderServerEndpoint, ImageDecoderClientEndpoint>()));
+    MUST(WebView::ImageDecoderManager::the().connect_new_client(child_id, session, move(site), move(channel.first)));
+    return move(channel.second);
+}
+
 // Who shares a decoder decides whose images a malicious image can reach, so these are the rules that keep them apart. The
 // child IDs stand for processes that do not exist, which the manager has no reason to care about.
 
@@ -225,11 +232,11 @@ TEST_CASE(image_decoder_sharing_rules)
     auto site_a = "https://a.example"_utf16;
     auto site_b = "https://b.example"_utf16;
 
-    Vector<IPC::TransportHandle> handles;
+    Vector<IPC::ChannelEnd<ImageDecoderClientEndpoint>> ends;
     RefPtr<WebView::BrowsingSession> ordinary_session = WebView::Application::session_for_new_view(WebView::IsPrivate::No);
     RefPtr<WebView::BrowsingSession> private_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     auto connect = [&](u64 child_id, RefPtr<WebView::BrowsingSession> const& session, Optional<Utf16String> site) {
-        handles.append(MUST(manager.connect_new_client(child_id, session, move(site))));
+        ends.append(connect_new_client(child_id, session, move(site)));
     };
     auto decoder_count = [] { return processes_of_type(WebView::ProcessType::ImageDecoder).size(); };
     auto decoder_of_site = [](StringView site) {
@@ -286,7 +293,7 @@ TEST_CASE(image_decoder_sharing_rules)
     VERIFY(processes_of_type(WebView::ProcessType::ImageDecoder).contains(decoder_of_a));
 
     // A decoder ends with the last process it serves, and not before.
-    handles.clear();
+    ends.clear();
     manager.process_did_exit(1'000'003);
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 6; });
     manager.process_did_exit(1'000'005);
@@ -311,8 +318,8 @@ TEST_CASE(image_decoders_end_once_released)
     auto decoder_count = [] { return processes_of_type(WebView::ProcessType::ImageDecoder).size(); };
 
     // The decoder of a site stays for as long as one of its processes uses it.
-    Optional<IPC::TransportHandle> first = MUST(manager.connect_new_client(2'000'001, session, site));
-    Optional<IPC::TransportHandle> second = MUST(manager.connect_new_client(2'000'002, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> first = connect_new_client(2'000'001, session, site);
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> second = connect_new_client(2'000'002, session, site);
     VERIFY(decoder_count() == 1);
     first.clear();
     manager.process_did_release_decoder(2'000'001);
@@ -322,12 +329,12 @@ TEST_CASE(image_decoders_end_once_released)
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
 
     // Each worker on a thread of a process has a client of its own, and the process keeps the decoder until all let go.
-    Optional<IPC::TransportHandle> page_client = MUST(manager.connect_new_client(2'000'004, session, site));
-    Optional<IPC::TransportHandle> worker_client = MUST(manager.connect_new_client(2'000'004, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> page_client = connect_new_client(2'000'004, session, site);
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> worker_client = connect_new_client(2'000'004, session, site);
     VERIFY(decoder_count() == 1);
     worker_client.clear();
     manager.process_did_release_decoder(2'000'004);
-    Optional<IPC::TransportHandle> client_of_same_site = MUST(manager.connect_new_client(2'000'005, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_same_site = connect_new_client(2'000'005, session, site);
     VERIFY(decoder_count() == 1);
     page_client.clear();
     client_of_same_site.clear();
@@ -336,12 +343,12 @@ TEST_CASE(image_decoders_end_once_released)
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
 
     // A worker that still holds a client when its process leaves the decoder has no say over the next one.
-    Optional<IPC::TransportHandle> client_of_old_decoder = MUST(manager.connect_new_client(2'000'006, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_old_decoder = connect_new_client(2'000'006, session, site);
     auto generation_of_old_decoder = manager.client_generation(2'000'006);
     VERIFY(manager.remove_client_from_decoder_of_site(2'000'006));
     client_of_old_decoder.clear();
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
-    Optional<IPC::TransportHandle> client_of_new_decoder = MUST(manager.connect_new_client(2'000'006, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_new_decoder = connect_new_client(2'000'006, session, site);
     manager.process_did_release_decoder(2'000'006, generation_of_old_decoder);
     VERIFY(decoder_count() == 1);
     client_of_new_decoder.clear();
@@ -350,9 +357,9 @@ TEST_CASE(image_decoders_end_once_released)
 
     // A client that was lost without a release counts as one, once the same renderer or worker connects again.
     Optional<u64> client_generation;
-    Optional<IPC::TransportHandle> lost_client = MUST(manager.connect_new_client(2'000'007, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> lost_client = connect_new_client(2'000'007, session, site);
     manager.note_connected_client(2'000'007, client_generation);
-    Optional<IPC::TransportHandle> next_client = MUST(manager.connect_new_client(2'000'007, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> next_client = connect_new_client(2'000'007, session, site);
     manager.note_connected_client(2'000'007, client_generation);
     VERIFY(decoder_count() == 1);
     lost_client.clear();
@@ -362,7 +369,7 @@ TEST_CASE(image_decoders_end_once_released)
 
     // A client that went with its decoder does not count against the decoder that comes next.
     client_generation.clear();
-    Optional<IPC::TransportHandle> client_of_dead_decoder = MUST(manager.connect_new_client(2'000'008, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_dead_decoder = connect_new_client(2'000'008, session, site);
     manager.note_connected_client(2'000'008, client_generation);
     WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
         if (process.type() == WebView::ProcessType::ImageDecoder)
@@ -370,7 +377,7 @@ TEST_CASE(image_decoders_end_once_released)
     });
     client_of_dead_decoder.clear();
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
-    Optional<IPC::TransportHandle> client_of_next_decoder = MUST(manager.connect_new_client(2'000'008, session, site));
+    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_next_decoder = connect_new_client(2'000'008, session, site);
     manager.note_connected_client(2'000'008, client_generation);
     VERIFY(decoder_count() == 1);
     client_of_next_decoder.clear();
@@ -378,14 +385,13 @@ TEST_CASE(image_decoders_end_once_released)
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
 
     // A process that has let go of its decoder gets a new one when it next asks.
-    auto handle = MUST(manager.connect_new_client(2'000'003, session, {}));
+    auto end = connect_new_client(2'000'003, session, {});
     VERIFY(decoder_count() == 1);
 
     // The frame client of an animation only serves the client that connected it, so it does not keep the decoder.
-    auto client = make_ref_counted<ImageDecoderClient::Client>(MUST(handle.create_transport()));
-    auto frame_channel = MUST(IPC::TransportHandle::create_pair());
-    client->async_connect_frame_client(frame_channel.first);
-    auto frame_client = make_ref_counted<ImageDecoderClient::Client>(MUST(frame_channel.second.create_transport()));
+    auto client = MUST(end.connect<ImageDecoderClient::Client>());
+    auto [frame_client, server_end] = MUST(IPC::open_channel<ImageDecoderClient::Client>());
+    client->async_connect_frame_client(server_end);
     // NB: The decoder handles a client's messages in order, so the frame client is connected once this returns.
     auto image = MUST(decode_base64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"sv));
     MUST(client->decode_first_frame_synchronously(image));
