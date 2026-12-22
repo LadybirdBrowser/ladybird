@@ -5,7 +5,7 @@
  */
 
 use crate::gfx::Size;
-use crate::limits::video_frame_exceeds_limits;
+use crate::picture_feed::picture_format::is_size_of_a_frame;
 
 // Where the planes of an 8-bit 4:2:0 frame start when they follow one another without gaps: luma, blue, then red.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ fn chroma_dimension(dimension: usize) -> usize {
 // None for a size that no frame can have. Each plane is as large as frame_plane_layout() says, as readers check, but
 // without calling into the C++ that the codecs carry.
 pub fn tight_i420_layout(size: Size<u32>) -> Option<TightI420Layout> {
-    if size.is_empty() || video_frame_exceeds_limits(u64::from(size.width()), u64::from(size.height())) {
+    if !is_size_of_a_frame(size) {
         return None;
     }
     let (width, height) = (

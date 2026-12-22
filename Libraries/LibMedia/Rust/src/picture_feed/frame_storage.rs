@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The shared memory that a producer makes its frames in, as sets of buffers of one frame size.
+// The shared memory that a producer makes its frames in, as sets of buffers of one format and frame size.
 
 use crate::gfx::Size;
-use crate::picture_feed::i420_planes::{I420Planes, tight_i420_layout};
+use crate::picture_feed::i420_planes::I420Planes;
+use crate::picture_feed::picture_format::PictureFormat;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping, duplicate_anonymous_buffer};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -17,6 +18,7 @@ struct SharedFrameBuffer {
 }
 
 pub struct FrameBufferSet {
+    format: PictureFormat,
     size: Size<u32>,
     buffers: Vec<SharedFrameBuffer>,
 }
@@ -25,15 +27,19 @@ pub struct FrameBufferSet {
 unsafe impl Sync for FrameBufferSet {}
 
 impl FrameBufferSet {
-    fn create(size: Size<u32>, buffer_count: usize) -> Option<Self> {
-        let byte_count = tight_i420_layout(size)?.byte_count;
+    fn create(format: PictureFormat, size: Size<u32>, buffer_count: usize) -> Option<Self> {
+        let byte_count = format.byte_count(size)?;
         let mut buffers = Vec::with_capacity(buffer_count);
         for _ in 0..buffer_count {
             let memory = AnonymousBuffer::create(byte_count).ok()?;
             let mapping = memory.map_read_write().ok()?;
             buffers.push(SharedFrameBuffer { memory, mapping });
         }
-        Some(Self { size, buffers })
+        Some(Self { format, size, buffers })
+    }
+
+    pub fn format(&self) -> PictureFormat {
+        self.format
     }
 
     pub fn size(&self) -> Size<u32> {
@@ -57,6 +63,7 @@ struct FrameStorageState {
 }
 
 struct SharedFrameStorage {
+    format: PictureFormat,
     buffer_count: usize,
     state: Mutex<FrameStorageState>,
 }
@@ -74,8 +81,9 @@ impl WeakFrameStorage {
 }
 
 impl FrameStorage {
-    pub fn new(buffer_count: usize) -> Self {
+    pub fn new(format: PictureFormat, buffer_count: usize) -> Self {
         Self(Arc::new(SharedFrameStorage {
+            format,
             buffer_count,
             state: Mutex::default(),
         }))
@@ -94,7 +102,7 @@ impl FrameStorage {
     fn current_set_for(&self, state: &mut FrameStorageState, size: Size<u32>) -> Option<Arc<FrameBufferSet>> {
         let buffer_count = self.0.buffer_count;
         if state.current_set.as_ref().is_none_or(|set| set.size != size) {
-            state.current_set = Some(Arc::new(FrameBufferSet::create(size, buffer_count)?));
+            state.current_set = Some(Arc::new(FrameBufferSet::create(self.0.format, size, buffer_count)?));
             state.free_buffer_indices = (0..buffer_count).rev().collect();
         }
         state.current_set.clone()
@@ -145,15 +153,25 @@ impl FrameBuffer {
         self.index
     }
 
+    // For what writes the frame through a pointer. It borrows the frame mutably, as bytes_mut() does, so that only one
+    // of the two writes at a time.
+    pub fn mapping(&mut self) -> &WritableSharedMemoryMapping {
+        &self.set.buffers[self.index].mapping
+    }
+
     pub fn bytes_mut(&mut self) -> &mut [u8] {
-        let mapping = &self.set.buffers[self.index].mapping;
+        let mapping = self.mapping();
         // SAFETY: The mapping lives as long as the set, and only this holds its index, borrowed mutably for the slice.
         unsafe { ak::slice_from_raw_parts_mut(mapping.as_mut_ptr(), mapping.len()) }
     }
 
+    // None for a frame that is not I420.
     pub fn planes(&mut self) -> Option<I420Planes<'_>> {
         let size = self.size();
-        I420Planes::new(self.bytes_mut(), size)
+        match self.set.format {
+            PictureFormat::CameraI420 | PictureFormat::SrgbI420 => I420Planes::new(self.bytes_mut(), size),
+            PictureFormat::PremultipliedSrgbBgra => None,
+        }
     }
 }
 
@@ -180,7 +198,7 @@ mod tests {
     #[test]
     fn a_storage_has_a_bounded_number_of_frames_out() {
         for buffer_count in [1, 3, BUFFER_COUNT] {
-            let storage = FrameStorage::new(buffer_count);
+            let storage = FrameStorage::new(PictureFormat::SrgbI420, buffer_count);
             let mut buffers: Vec<FrameBuffer> = (0..buffer_count)
                 .map(|_| storage.take(Size::new(4, 2)).unwrap())
                 .collect();
@@ -200,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_new_size_makes_a_new_set_and_lets_go_of_the_buffers_of_the_old_one() {
-        let storage = FrameStorage::new(BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SrgbI420, BUFFER_COUNT);
         let old = storage.take(Size::new(4, 2)).unwrap();
         let old_set = old.set.clone();
         let new = storage.take(Size::new(2, 2)).unwrap();
@@ -221,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_reader_maps_what_the_producer_wrote() {
-        let storage = FrameStorage::new(BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SrgbI420, BUFFER_COUNT);
         let mut buffer = storage.take(Size::new(4, 2)).unwrap();
         buffer.bytes_mut()[..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         let buffers = buffer.buffer_set().duplicate_buffers().unwrap();
@@ -233,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_frame_buffer_has_planes_of_its_size() {
-        let storage = FrameStorage::new(BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SrgbI420, BUFFER_COUNT);
         let mut buffer = storage.take(Size::new(3, 1)).unwrap();
         let mut planes = buffer.planes().unwrap();
         assert_eq!((planes.width(), planes.height()), (3, 1));
@@ -242,5 +260,15 @@ mod tests {
         u.fill(2);
         v.fill(3);
         assert_eq!(&buffer.bytes_mut()[..7], [1, 1, 1, 2, 2, 3, 3]);
+    }
+
+    #[test]
+    fn a_bgra_frame_buffer_has_four_bytes_for_each_pixel_and_no_planes() {
+        let storage = FrameStorage::new(PictureFormat::PremultipliedSrgbBgra, BUFFER_COUNT);
+        let mut buffer = storage.take(Size::new(3, 1)).unwrap();
+        assert!(buffer.planes().is_none());
+        assert_eq!(buffer.mapping().len(), 12);
+        buffer.mapping().copy_from(0, &[7; 12]).unwrap();
+        assert_eq!(buffer.bytes_mut(), [7; 12]);
     }
 }

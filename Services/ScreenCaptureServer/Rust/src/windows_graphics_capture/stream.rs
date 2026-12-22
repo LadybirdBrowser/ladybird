@@ -21,6 +21,7 @@ use ak::time::{Duration, MonotonicTime};
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_pacing::FramePacer;
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameStorage};
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -315,7 +316,7 @@ impl WindowsGraphicsCaptureStream {
                 is_muted: false,
                 is_over: false,
             }),
-            storage: FrameStorage::new(FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
             pending_frames: Mutex::new(PendingFrames {
                 frames: VecDeque::with_capacity(FRAME_STORAGE_PER_STREAM),
                 should_stop: false,

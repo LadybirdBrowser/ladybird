@@ -5,30 +5,27 @@
  */
 
 use crate::host::WebContentClientId;
-use crate::raster_host::{RasterHost, SharedMemory};
+use crate::webgl::host::MappedMemory;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId};
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, duplicate_anonymous_buffer};
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libgfx_rust::IntSize;
+use libipc_rust::TransportHandle;
 use libipc_rust::transport::Transport;
-use libipc_rust::{Connection, DispatcherSlot, Misbehavior, TransportHandle};
-use libmedia_rust::ipc_types::picture_feed_client::{
-    self,
-    messages::{FrameCaptured, StreamStarted},
-};
-use libmedia_rust::ipc_types::picture_feed_server::{self, messages::ReleaseFrame};
-use libmedia_rust::limits::video_frame_exceeds_limits;
+use libmedia_rust::gfx::Size;
+use libmedia_rust::picture_feed::feed_writer::PictureFeedWriter;
 use libmedia_rust::picture_feed::frame_pacing::FramePacer;
+use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameStorage};
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 
 const MAX_CAPTURES_PER_CLIENT: usize = 64;
 const BUFFER_COUNT: usize = 3;
-const BGRA: u8 = 1;
+// Keep one buffer for the next readback, even if the reader never releases anything.
+const MAX_FRAMES_LENT: usize = BUFFER_COUNT - 1;
 
 #[derive(Default)]
 pub(crate) struct CanvasCaptures {
@@ -64,26 +61,17 @@ impl CanvasCaptures {
         let Ok(transport) = Transport::from_handle(pictures.0) else {
             return;
         };
-        let (connection, dispatcher) = DispatcherSlot::connect(transport, move || {
-            target.post(|capture| {
-                let mut capture = capture.borrow_mut();
-                if let Some(reader) = &capture.reader {
-                    reader.dispatcher.clone().dispatch_arrived(&mut *capture);
-                }
-            });
-        });
         capture.reader = Some(Reader {
-            connection,
-            dispatcher: Rc::new(dispatcher),
-            loans: [None; BUFFER_COUNT],
-            sent_latest: false,
+            writer: PictureFeedWriter::connect(transport, move || {
+                target.post(|capture| capture.borrow_mut().dispatch_reader());
+            }),
+            was_lent_latest_frame: false,
         });
-        capture.start_reader();
     }
 
     pub(crate) fn send_latest(&mut self, client: WebContentClientId, id: u64) {
         if let Some(capture) = self.clients.get(&client).and_then(|captures| captures.get(&id)) {
-            capture.borrow_mut().send_latest();
+            capture.borrow_mut().lend_latest_frame();
         }
     }
 
@@ -171,97 +159,38 @@ impl CanvasCaptures {
         &mut self,
         client: WebContentClientId,
         id: u64,
-        raster: &RasterHost,
         size: IntSize,
         captured_at: MonotonicTime,
-        read_back: impl FnOnce(&SharedMemory) -> Option<IntSize>,
+        read_back: impl FnOnce(&dyn MappedMemory) -> Option<IntSize>,
     ) {
         let Some(capture) = self.ensure(client, id) else {
             return;
         };
         let mut capture = capture.borrow_mut();
-        if capture.buffers.as_ref().is_none_or(|buffers| buffers.size != size) {
-            let Some(buffers) = Buffers::create(raster, size) else {
-                return;
-            };
-            capture.buffers = Some(buffers);
-            capture.start_reader();
-        }
-        let Capture { reader, buffers, .. } = &mut *capture;
-        let buffers = buffers.as_mut().unwrap();
-        // The reader is lent one buffer fewer than there are, so one is always free.
-        let Some(index) = (0..BUFFER_COUNT)
-            .filter(|&i| reader.as_ref().is_none_or(|reader| reader.loans[i].is_none()))
-            .min_by_key(|&i| buffers.latest.is_some_and(|(latest, _)| i == latest))
-        else {
+        let Some(mut buffer) = capture.take_buffer(size) else {
             return;
         };
-        if buffers.latest.is_some_and(|(latest, _)| index == latest) {
-            buffers.latest = None;
-        }
         // The renderer checked origin-clean for the frame of a 2D or WebGL canvas, which has not been drawn to since, and
         // the Compositor does for that of a placeholder.
-        if read_back(&buffers.pixels[index].mapping) != Some(size) {
+        if read_back(buffer.mapping()) != Some(size) {
             return;
         }
-        buffers.latest = Some((index, captured_at));
-        if let Some(reader) = reader {
-            reader.sent_latest = false;
+        capture.latest_frame = Some(Rc::new(CapturedFrame { buffer, captured_at }));
+        if let Some(reader) = &mut capture.reader {
+            reader.was_lent_latest_frame = false;
         }
-        capture.send_latest();
+        capture.lend_latest_frame();
     }
 }
 
-struct Buffer {
-    memory: AnonymousBuffer,
-    mapping: SharedMemory,
-}
-
-struct Buffers {
-    size: IntSize,
-    pixels: Vec<Buffer>,
-    latest: Option<(usize, MonotonicTime)>,
-}
-
-impl Buffers {
-    fn create(raster: &RasterHost, size: IntSize) -> Option<Self> {
-        if size.width <= 0 || size.height <= 0 || video_frame_exceeds_limits(size.width as u64, size.height as u64) {
-            return None;
-        }
-        let byte_count = size.width as usize * size.height as usize * 4;
-        let mut pixels = Vec::with_capacity(BUFFER_COUNT);
-        for _ in 0..BUFFER_COUNT {
-            let memory = AnonymousBuffer::create(byte_count).ok()?;
-            let mapping = raster.map_shared_memory(duplicate_anonymous_buffer(&memory).ok()?)??;
-            pixels.push(Buffer { memory, mapping });
-        }
-        Some(Self {
-            size,
-            pixels,
-            latest: None,
-        })
-    }
-
-    fn start_message(&self) -> std::io::Result<StreamStarted> {
-        Ok(StreamStarted {
-            width: self.size.width as u32,
-            height: self.size.height as u32,
-            format: BGRA,
-            pitch: self.size.width as u32 * 4,
-            buffers: self
-                .pixels
-                .iter()
-                .map(|buffer| duplicate_anonymous_buffer(&buffer.memory))
-                .collect::<std::io::Result<_>>()?,
-        })
-    }
+struct CapturedFrame {
+    buffer: FrameBuffer,
+    captured_at: MonotonicTime,
 }
 
 struct Reader {
-    connection: Arc<Connection<picture_feed_server::Endpoint, picture_feed_client::Endpoint>>,
-    dispatcher: Rc<DispatcherSlot<picture_feed_server::Endpoint, picture_feed_client::Endpoint>>,
-    loans: [Option<u64>; BUFFER_COUNT],
-    sent_latest: bool,
+    writer: PictureFeedWriter<Rc<CapturedFrame>>,
+    was_lent_latest_frame: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -290,15 +219,29 @@ struct WaitingFrame {
     due_at: MonotonicTime,
 }
 
-#[derive(Default)]
 struct Capture {
-    buffers: Option<Buffers>,
+    storage: FrameStorage,
+    /// Kept for a reader that is slow, or attached later.
+    latest_frame: Option<Rc<CapturedFrame>>,
     reader: Option<Reader>,
-    last_frame_id: u64,
     followed_content: Option<CapturedContent>,
     frame_interval: Duration,
     pacer: FramePacer,
     waiting_frame: Option<WaitingFrame>,
+}
+
+impl Default for Capture {
+    fn default() -> Self {
+        Self {
+            storage: FrameStorage::new(PictureFormat::PremultipliedSrgbBgra, BUFFER_COUNT),
+            latest_frame: None,
+            reader: None,
+            followed_content: None,
+            frame_interval: Duration::default(),
+            pacer: FramePacer::default(),
+            waiting_frame: None,
+        }
+    }
 }
 
 impl Capture {
@@ -309,62 +252,45 @@ impl Capture {
         self.waiting_frame = Some(WaitingFrame { frame, due_at });
     }
 
-    fn start_reader(&mut self) {
-        let (Some(reader), Some(buffers)) = (&mut self.reader, &self.buffers) else {
+    fn take_buffer(&mut self, size: IntSize) -> Option<FrameBuffer> {
+        let size = Size::new(u32::try_from(size.width).ok()?, u32::try_from(size.height).ok()?);
+        // With every buffer out, the one that the reader was not lent holds a frame that this one takes the place of.
+        if self.storage.frames_out() >= BUFFER_COUNT {
+            self.latest_frame = None;
+        }
+        self.storage.take(size)
+    }
+
+    fn lend_latest_frame(&mut self) {
+        let (Some(reader), Some(frame)) = (&mut self.reader, &self.latest_frame) else {
             return;
         };
-        reader.loans.fill(None);
-        reader.sent_latest = false;
-        if !buffers
-            .start_message()
-            .is_ok_and(|message| reader.connection.post(message).is_ok())
-        {
+        if reader.was_lent_latest_frame || reader.writer.loan_count() >= MAX_FRAMES_LENT {
+            return;
+        }
+        reader.was_lent_latest_frame = true;
+        let reader_is_gone = reader
+            .writer
+            .lend(
+                frame.buffer.buffer_set(),
+                frame.buffer.index_in_buffer_set(),
+                frame.captured_at,
+                frame.clone(),
+            )
+            .is_err();
+        if reader_is_gone {
             self.reader = None;
         }
     }
 
-    fn send_latest(&mut self) {
+    fn dispatch_reader(&mut self) {
         let Some(reader) = &mut self.reader else {
             return;
         };
-        let Some((index, captured_at)) = self.buffers.as_ref().and_then(|buffers| buffers.latest) else {
-            return;
-        };
-        // Keep one buffer for the next readback, even if the reader never releases anything.
-        if reader.sent_latest || reader.loans.iter().flatten().count() >= BUFFER_COUNT - 1 {
-            return;
-        }
-        self.last_frame_id += 1;
-        let frame_id = self.last_frame_id;
-        if reader
-            .connection
-            .post(FrameCaptured {
-                frame_id,
-                buffer_index: index as u32,
-                captured_at,
-            })
-            .is_err()
-        {
+        if reader.writer.dispatch_arrived().reader_is_gone {
             self.reader = None;
             return;
         }
-        reader.loans[index] = Some(frame_id);
-        reader.sent_latest = true;
-    }
-}
-
-impl picture_feed_server::Handler for Capture {
-    fn release_frame(&mut self, message: ReleaseFrame) -> Result<(), Misbehavior> {
-        if let Some(reader) = &mut self.reader
-            && let Some(loan) = reader.loans.iter_mut().find(|loan| **loan == Some(message.frame_id))
-        {
-            *loan = None;
-            self.send_latest();
-        }
-        Ok(())
-    }
-
-    fn peer_disconnected(&mut self) {
-        self.reader = None;
+        self.lend_latest_frame();
     }
 }

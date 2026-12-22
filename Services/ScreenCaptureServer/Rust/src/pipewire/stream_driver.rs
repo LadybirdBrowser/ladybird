@@ -18,6 +18,7 @@ use ak::time::MonotonicTime;
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_pacing::FramePacer;
 use libmedia_rust::picture_feed::frame_storage::FrameStorage;
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 // SPA_CHUNK_FLAG_CORRUPTED of <spa/buffer/buffer.h> and SPA_META_HEADER_FLAG_CORRUPTED of <spa/buffer/meta.h>.
@@ -200,7 +201,7 @@ impl StreamDriver {
                 format: None,
                 is_over: false,
             }),
-            storage: FrameStorage::new(FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
             unscaled_frame: Mutex::default(),
         }
     }

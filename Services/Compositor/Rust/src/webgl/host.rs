@@ -12,6 +12,7 @@ use core::ffi::{CStr, c_void};
 use libcompositing_rust::display_list::commands::{CanvasId, VideoSinkHandle};
 use libcompositing_rust::webgl::ImageSource;
 use libcompositing_rust::webgl::texture_upload::ExportFormat;
+use libcore_rust::anonymous_buffer::{SharedMemoryMapping, WritableSharedMemoryMapping};
 use libgfx_rust::{IntRect, IntSize};
 
 use crate::host::WebContentClientId;
@@ -73,13 +74,28 @@ pub struct ImageCopy {
     pub premultiply_alpha: bool,
 }
 
-/// Shared memory that WebContent writes into while the Compositor reads it, so no Rust reference may cover it.
+/// Shared memory that another process may use while the Compositor does, so no Rust reference may cover it.
 pub trait MappedMemory {
     fn as_mut_ptr(&self) -> *mut u8;
     fn len(&self) -> usize;
 
     fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    fn fill_with_zeros(&self) {
+        // SAFETY: The mapping holds as many writable bytes.
+        unsafe { self.as_mut_ptr().write_bytes(0, self.len()) };
+    }
+}
+
+impl MappedMemory for WritableSharedMemoryMapping {
+    fn as_mut_ptr(&self) -> *mut u8 {
+        WritableSharedMemoryMapping::as_mut_ptr(self)
+    }
+
+    fn len(&self) -> usize {
+        SharedMemoryMapping::len(self)
     }
 }
 

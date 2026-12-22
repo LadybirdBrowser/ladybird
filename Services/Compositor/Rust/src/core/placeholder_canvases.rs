@@ -12,6 +12,7 @@ use crate::host::WebContentClientId;
 use crate::raster_host::SharedMemory;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::PresentableSurfacePool;
+use crate::webgl::host::MappedMemory;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::ipc_types::compositor_web_content_client::messages::PlaceholderCanvasCommitted;
@@ -161,7 +162,7 @@ impl CompositorCore {
         client: WebContentClientId,
         canvas_id: CanvasId,
         rect: IntRect,
-        pixels: &SharedMemory,
+        pixels: &dyn MappedMemory,
     ) -> Option<IntSize> {
         self.raster.read_back_surface(
             &self.raster.canvas_surfaces().shown(client, canvas_id)?,
@@ -193,7 +194,7 @@ impl CompositorCore {
         client: WebContentClientId,
         canvas_id: CanvasId,
         size: IntSize,
-        pixels: &SharedMemory,
+        pixels: &dyn MappedMemory,
     ) -> Option<IntSize> {
         if self.raster.canvas_surfaces().shown(client, canvas_id).is_some() {
             let rect = IntRect::new(0, 0, size.width, size.height);

@@ -19,6 +19,7 @@ use ak::time::MonotonicTime;
 use libipc_rust::wire::File;
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_storage::{FrameStorage, WeakFrameStorage};
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use std::any::Any;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -321,7 +322,7 @@ impl SelectedSource for SyntheticSource {
             source: self.shared.clone(),
             sink,
             configuration: configuration.clone(),
-            storage: FrameStorage::new(FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
             stopped: Mutex::new(false),
             wake: Condvar::new(),
         });
