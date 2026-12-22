@@ -461,8 +461,8 @@ impl TextTrackList {
         let events = MarkedVec::new(vm);
         let affected_tracks = MarkedVec::new(vm);
 
-        //    When the steps below say to prepare an event named event for a text track cue target with a time time, the
-        //    user agent must run these steps:
+        //    When the steps below say to prepare an event named event for target (a text track cue) given time (a time),
+        //    the user agent must run these steps:
         let prepare_an_event = |task: TextTrackEventTask, target: AnyTextTrackCue, time: f64| {
             // 1. Let track be the text track with which the text track cue target is associated.
             let track = target

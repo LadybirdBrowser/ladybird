@@ -394,8 +394,8 @@ void HTMLMediaElement::finalize()
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 void HTMLMediaElement::queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps, Task::Retention retention)
 {
-    // To queue a media element task with a media element element and a series of steps steps, queue an element task on the media element's
-    // media element event task source given element and steps.
+    // To queue a media element task given element (a media element) and steps (a series of steps), queue an element task
+    // on the media element's media element event task source given element and steps.
     // AD-HOC: The task's document is found from the element's node document when the task is checked, rather than from
     //         the element's relevant global object when it's queued, so the task follows the element when it's adopted.
     //         And a task whose loss would leave the element's state stuck (a promise pending, a seek unfinished, a flag
@@ -899,7 +899,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
             auto promises = self.take_play_promises_held_for_kept_task(promises_id);
             DOM::RustFFI::rust_html_media_set_official_playback_position(&self, starting_position);
 
-            // 1. Fire an event named playing at the element.
+            // 1. Fire an event named playing at element.
             self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::playing));
 
             // 2. Resolve pending play promises with promises.

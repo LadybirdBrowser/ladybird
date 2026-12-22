@@ -761,8 +761,8 @@ fn update_ended_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
 /// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
 fn notify_about_playing(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. Take pending play promises and let promises be the result.
-    // 2. Queue a media element task given the element and the following steps:
-    //     1. Fire an event named playing at the element.
+    // 2. Queue a media element task given element and the following steps:
+    //     1. Fire an event named playing at element.
     //     2. Resolve pending play promises with promises.
     // AD-HOC: The playback clock starts running below, before this task runs, so scripts observing the start of
     //         playback would read a position sampled at an arbitrary later time. Give them the position that
