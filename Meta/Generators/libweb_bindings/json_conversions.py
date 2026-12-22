@@ -11,14 +11,6 @@ from Generators.libweb_bindings.rust_types import rust_dictionary_path
 from Utils.webidl_parser import Dictionary
 
 
-def check_no_cpp_json_conversions(dictionary: Dictionary) -> None:
-    for attribute in ("GenerateFromJSON", "GenerateToJSON"):
-        if attribute in dictionary.extended_attributes:
-            raise RuntimeError(
-                f"Dictionary '{dictionary.name}' has [{attribute}], which only the Rust bindings support"
-            )
-
-
 def write_rust_dictionary_json_conversions(out: TextIO, context: GenerationContext, dictionary: Dictionary) -> None:
     from_json = "GenerateFromJSON" in dictionary.extended_attributes
     to_json = "GenerateToJSON" in dictionary.extended_attributes
