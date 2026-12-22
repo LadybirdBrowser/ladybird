@@ -9,7 +9,7 @@ crate-type = ["rlib", "staticlib"]
 # After changing dependencies, regenerate the Flatpak sources:
 #   python3 Meta/CMake/flatpak/generate-cargo-sources.py
 [dependencies]
-adblock = { version = "0.13.5", optional = true }
+adblock = { version = "0.14.0", optional = true }
 ak = { path = "../../../AK/Rust" }
 base64 = "0.22"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
@@ -26,7 +26,7 @@ allocator = ["dep:ladybird_allocator"]
 cpp = ["dep:adblock", "dep:rustc-demangle", "dep:serde_json", "libhttp_rust/disk-cache-keys"]
 
 [dev-dependencies]
-adblock = "0.13.5"
+adblock = "0.14.0"
 libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
 libhttp_rust = { path = "../../LibHTTP/Rust", features = ["disk-cache-keys"] }
 serde_json = "1.0"
