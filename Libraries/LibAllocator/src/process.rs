@@ -12,19 +12,49 @@
 //! process::with(|heap| heap.allocate(Domain::Object, 64, 8));
 //! ```
 
+use crate::heap::Cache;
 use crate::{Allocator, Domain, Local};
+use std::cell::Cell;
+use std::mem::ManuallyDrop;
+use std::ptr::null_mut;
 
 static HEAP: Allocator = Allocator::new();
 
+struct Owner(Local<'static>);
+
 std::thread_local! {
-    static LOCAL: Local<'static> = HEAP.local();
+    // The cache that LOCAL holds, or null before its first use and after its
+    // destruction. It needs neither lazy initialization nor a destructor, so
+    // every allocation can read it without checking the state of either.
+    static CACHE: Cell<*mut Cache> = const { Cell::new(null_mut()) };
+    static LOCAL: Owner = Owner(HEAP.local());
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        CACHE.set(null_mut());
+    }
 }
 
 // Other thread-local destructors can free memory after the cache drops.
 // Continue using the same heap without resurrecting the thread cache.
-#[inline]
-pub(crate) fn with<R>(f: impl Fn(&Local<'static>) -> R) -> R {
-    LOCAL.try_with(&f).unwrap_or_else(|_| f(&HEAP.uncached()))
+#[cold]
+#[inline(never)]
+fn create_cache() -> *mut Cache {
+    let cache = LOCAL.try_with(|owner| owner.0.cache()).unwrap_or(null_mut());
+    CACHE.set(cache);
+    cache
+}
+
+#[inline(always)]
+pub(crate) fn with<R>(f: impl FnOnce(&Local<'static>) -> R) -> R {
+    let mut cache = CACHE.get();
+    if cache.is_null() {
+        cache = create_cache();
+    }
+    // SAFETY: The cache is null or belongs to this thread's LOCAL, which
+    // outlives the call. The borrowed handle must not destroy it.
+    f(&ManuallyDrop::new(unsafe { HEAP.local_with(cache) }))
 }
 
 /// Raw entry point for the browser's allocator shim.
@@ -33,8 +63,8 @@ pub(crate) fn with<R>(f: impl Fn(&Local<'static>) -> R) -> R {
 /// The caller must enforce domain selection and preserve the ownership
 /// and layout of each allocation crossing the foreign interface.
 #[cfg(feature = "ffi")]
-#[inline]
-pub unsafe fn with_ffi_heap<R>(f: impl Fn(&Local<'static>) -> R) -> R {
+#[inline(always)]
+pub unsafe fn with_ffi_heap<R>(f: impl FnOnce(&Local<'static>) -> R) -> R {
     with(f)
 }
 

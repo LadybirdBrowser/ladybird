@@ -27,6 +27,7 @@ import sys
 # `file:name` -> why a per-copy instance is harmless: a cache of a pure function, per-thread scratch,
 # or a stub in a test binary.
 ALLOWED = {
+    "Libraries/LibAllocator/src/process.rs:CACHE": "per-thread pointer to the cache that LOCAL of the same copy owns, in the HEAP of that copy",
     "Libraries/LibAllocator/src/process.rs:FREED_AFTER_TEARDOWN": "result of the thread-local destructor test in the allocator unit test binary",
     "Libraries/LibAllocator/src/process.rs:OWNER": "allocation held past thread cache teardown in the allocator unit test binary",
     "Libraries/LibCore/Rust/src/event_loop_handle.rs:CURRENT_THREAD": "per-thread record of the running thread for the ThreadBound values of this copy of the crate, which only that copy's code makes, reaches and drops: no C function takes a ThreadBound or an EventLoopHandle, and a task posted to a Core::EventLoop is run and destroyed through function pointers of the copy that posted it",
