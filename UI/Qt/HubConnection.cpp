@@ -724,33 +724,30 @@ void HubConnection::geolocation_start()
     (void)ensure_geolocation_provider();
 }
 
-void HubConnection::geolocation_request_position(u64 id)
+void HubConnection::geolocation_request_position(u64 id, IPC::Reply<Hub::GeolocationResult> reply)
 {
     auto* provider = ensure_geolocation_provider();
-    if (!provider) {
-        async_geolocation_error(id, geolocation_provider_unavailable_error());
-        return;
-    }
+    if (!provider)
+        return reply(geolocation_provider_unavailable_error());
+
+    m_geolocation_requests.set(id, { 0, move(reply) });
+    auto finish = [this, id](Hub::GeolocationResult result) {
+        if (auto request = m_geolocation_requests.take(id); request.has_value())
+            request->reply(result);
+    };
     auto request = provider->request_current_position(
-        [this, id](Core::GeolocationCoordinates coordinates) {
-            m_geolocation_requests.remove(id);
-            async_geolocation_position(id, coordinates);
-        },
-        [this, id](Core::GeolocationError error) {
-            m_geolocation_requests.remove(id);
-            async_geolocation_error(id, error);
-        });
-    if (request.is_error()) {
-        async_geolocation_error(id, request.release_error());
-        return;
-    }
-    m_geolocation_requests.set(id, request.value());
+        [finish](Core::GeolocationCoordinates coordinates) { finish(move(coordinates)); },
+        [finish](Core::GeolocationError error) { finish(move(error)); });
+    if (request.is_error())
+        return finish(request.release_error());
+    if (auto it = m_geolocation_requests.find(id); it != m_geolocation_requests.end())
+        it->value.provider_id = request.value();
 }
 
 void HubConnection::geolocation_cancel_position_request(u64 id)
 {
     if (auto request = m_geolocation_requests.take(id); request.has_value())
-        m_geolocation_provider->cancel_current_position_request(*request);
+        m_geolocation_provider->cancel_current_position_request(request->provider_id);
 }
 
 void HubConnection::geolocation_start_watching(u64 id)
@@ -830,28 +827,20 @@ void HubConnection::translator_open_language_download_settings()
         translator->open_language_download_settings();
 }
 
-void HubConnection::capture_request_authorization(WebView::CaptureDevice device)
+void HubConnection::capture_request_authorization(WebView::CaptureDevice device, IPC::Reply<WebView::CaptureAuthorization> reply)
 {
     auto* authorizer = Application::the().capture_authorizer();
-    if (!authorizer) {
-        async_capture_authorization_changed(device, WebView::CaptureAuthorization::Authorized);
-        return;
-    }
-    authorizer->request_authorization(device, [this, device](WebView::CaptureAuthorization authorization) {
-        async_capture_authorization_changed(device, authorization);
-    });
+    if (!authorizer)
+        return reply(WebView::CaptureAuthorization::Authorized);
+    authorizer->request_authorization(device, move(reply));
 }
 
-void HubConnection::default_browser_make_default()
+void HubConnection::default_browser_make_default(IPC::Reply<WebView::MakeDefaultBrowserResult> reply)
 {
     auto* default_browser = Application::the().default_browser();
-    if (!default_browser) {
-        async_default_browser_make_default_finished(true, {});
-        return;
-    }
-    default_browser->make_default([this](WebView::MakeDefaultBrowserResult const& result) {
-        async_default_browser_make_default_finished(result.failed, result.system_message);
-    });
+    if (!default_browser)
+        return reply({ .failed = true, .system_message = {} });
+    default_browser->make_default(move(reply));
 }
 
 // NB: The gamepads are read here, as the Hub links no platform input library. The Hub decides which pages learn of them.

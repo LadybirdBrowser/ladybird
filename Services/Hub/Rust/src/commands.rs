@@ -166,14 +166,6 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
-    fn default_browser_make_default_finished(
-        &mut self,
-        message: messages::DefaultBrowserMakeDefaultFinished,
-    ) -> Result<(), Misbehavior> {
-        self.finish_making_default(message);
-        Ok(())
-    }
-
     fn fetch_search_suggestions(
         &mut self,
         message: messages::FetchSearchSuggestions,

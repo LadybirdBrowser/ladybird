@@ -158,33 +158,47 @@ GeolocationProviderInUI* GeolocationProviderInUI::the()
     return s_geolocation_provider;
 }
 
-static ErrorOr<u64, Core::GeolocationError> start_position_request(FFI::PositionRequest kind, GeolocationProviderInUI::Callbacks callbacks)
+static Core::GeolocationError position_unavailable()
 {
-    if (auto* ui = ConnectionFromUI::the())
-        return FFI::hub_start_position_request(&ui->service(), kind, FFI::take(move(callbacks)));
-    return Core::GeolocationError { Core::GeolocationError::Type::PositionUnavailable, "The location provider is not available"_string };
+    return { Core::GeolocationError::Type::PositionUnavailable, "The location provider is not available"_string };
 }
 
 ErrorOr<Core::GeolocationProvider::RequestId, Core::GeolocationError> GeolocationProviderInUI::request_current_position(SuccessCallback on_success, ErrorCallback on_error)
 {
-    return start_position_request(FFI::PositionRequest::CurrentPosition, { move(on_success), move(on_error) });
+    auto* ui = ConnectionFromUI::the();
+    if (!ui)
+        return position_unavailable();
+    auto id = FFI::hub_start_position_request(&ui->service());
+    FFI::async_geolocation_request_position(ui->service(), id, m_positions.track([id, on_success = move(on_success), on_error = move(on_error)](IPC::ReplyOr<GeolocationResult> result) {
+        auto* ui = ConnectionFromUI::the();
+        if (!ui || !FFI::hub_take_position_request(&ui->service(), id))
+            return;
+        if (result.is_error())
+            return on_error(position_unavailable());
+        result.value().visit(
+            [&](Core::GeolocationCoordinates& coordinates) { on_success(move(coordinates)); },
+            [&](Core::GeolocationError& error) { on_error(move(error)); });
+    }));
+    return id;
 }
 
 void GeolocationProviderInUI::cancel_current_position_request(RequestId id)
 {
-    if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_stop_position_request(&ui->service(), id);
+    if (auto* ui = ConnectionFromUI::the(); ui && FFI::hub_take_position_request(&ui->service(), id))
+        ui->send<Messages::HubClient::GeolocationCancelPositionRequest>(id);
 }
 
 ErrorOr<Core::GeolocationProvider::WatchId, Core::GeolocationError> GeolocationProviderInUI::start_watching_position(SuccessCallback on_success, ErrorCallback on_error)
 {
-    return start_position_request(FFI::PositionRequest::Watch, { move(on_success), move(on_error) });
+    if (auto* ui = ConnectionFromUI::the())
+        return FFI::hub_start_position_watch(&ui->service(), FFI::take(Callbacks { move(on_success), move(on_error) }));
+    return position_unavailable();
 }
 
 void GeolocationProviderInUI::stop_watching_position(WatchId id)
 {
     if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_stop_position_request(&ui->service(), id);
+        FFI::hub_stop_position_watch(&ui->service(), id);
 }
 
 void GeolocationProviderInUI::did_change_authorization(Core::GeolocationAuthorization authorization)
@@ -212,10 +226,16 @@ using CaptureCompletion = Function<void(WebView::CaptureAuthorization)>;
 
 void CaptureAuthorizerInUI::request_authorization(WebView::CaptureDevice device, CaptureCompletion on_complete)
 {
-    if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_request_capture_authorization(&ui->service(), device, FFI::take(move(on_complete)));
-    else
-        on_complete(authorization(device));
+    auto* ui = ConnectionFromUI::the();
+    if (!ui)
+        return on_complete(authorization(device));
+    auto generation = FFI::hub_request_capture_authorization(&ui->service(), device, FFI::take(move(on_complete)));
+    if (!generation)
+        return;
+    FFI::async_capture_request_authorization(ui->service(), device, [device, generation](auto reply) {
+        if (auto* ui = ConnectionFromUI::the())
+            FFI::hub_finish_capture_authorization(&ui->service(), device, generation, reply.value_or(WebView::CaptureAuthorization::Denied));
+    });
 }
 
 void FFI::hub_complete_capture_request(void* callback, WebView::CaptureAuthorization authorization)
@@ -223,22 +243,19 @@ void FFI::hub_complete_capture_request(void* callback, WebView::CaptureAuthoriza
     (*static_cast<CaptureCompletion*>(callback))(authorization);
 }
 
-using DefaultBrowserCompletion = Function<void(WebView::MakeDefaultBrowserResult const&)>;
-
-void DefaultBrowserInUI::make_default(DefaultBrowserCompletion on_complete)
+void DefaultBrowserInUI::make_default(Function<void(WebView::MakeDefaultBrowserResult const&)> on_complete)
 {
-    if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_make_default_browser(&ui->service(), FFI::take(move(on_complete)));
-    else
-        on_complete({ .failed = true, .system_message = {} });
-}
-
-void FFI::hub_complete_default_browser_request(void* callback, bool failed, bool has_message, ReadonlyBytes message)
-{
-    Optional<String> system_message;
-    if (has_message)
-        system_message = String::from_utf8_without_validation(message);
-    (*static_cast<DefaultBrowserCompletion*>(callback))({ .failed = failed, .system_message = move(system_message) });
+    auto* ui = ConnectionFromUI::the();
+    if (!ui)
+        return on_complete({ .failed = true, .system_message = {} });
+    m_waiting.append(move(on_complete));
+    if (m_waiting.size() > 1)
+        return;
+    FFI::async_default_browser_make_default(ui->service(), m_prompt.track([this](IPC::ReplyOr<WebView::MakeDefaultBrowserResult> reply) {
+        auto waiting = move(m_waiting);
+        for (auto& complete : waiting)
+            complete(reply.value_or({ .failed = true, .system_message = {} }));
+    }));
 }
 
 static GamepadSourceInUI* s_gamepad_source = nullptr;

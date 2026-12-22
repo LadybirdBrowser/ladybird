@@ -7,7 +7,6 @@
 use crate::browser::Browser;
 use crate::geolocation::Geolocation;
 use crate::ipc_types::{hub_client, hub_server};
-use crate::prompts::Prompt;
 use crate::requests::Requests;
 use crate::rust_panic::abort_on_panic;
 use crate::ui::UiStartup;
@@ -80,7 +79,6 @@ pub struct Service {
     pub(crate) browser: Rc<Browser>,
     pub(crate) requests: Requests,
     pub(crate) geolocation: Geolocation,
-    pub(crate) default_browser: Prompt,
     pub(crate) ui_startup: UiStartup,
     last_applied_settings_change_id: Cell<u64>,
     connection: Arc<Connection<hub_server::Endpoint, hub_client::Endpoint>>,
@@ -110,7 +108,6 @@ impl Service {
                 browser,
                 requests: Requests::default(),
                 geolocation: Geolocation::default(),
-                default_browser: Prompt::default(),
                 ui_startup: UiStartup::default(),
                 last_applied_settings_change_id: Cell::new(0),
                 connection,
