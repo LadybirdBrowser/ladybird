@@ -2627,6 +2627,7 @@ pub(crate) mod inlining {
             bound_arguments_start: 0,
             bound_argument_count: 1,
             native_call: None,
+            direct_call: None,
         };
 
         // a0.call(c0, c1), with `call` found on a prototype.
@@ -2770,7 +2771,7 @@ pub(crate) mod inlining {
         let text = dump(&graph, &test_layout());
         // NB: The callee, the `this` value (the sloppy callee reads it) and
         //     the argument are inputs.
-        let expected = format!("CallDirect @{} (v6, #0, #10) [fs", caller().offsets[1]);
+        let expected = format!("CallDirect @{} of target 0 (v6, #0, #10) [fs", caller().offsets[1]);
         assert!(text.contains(&expected), "{text}");
         // NB: The call's value is its result.
         assert!(!text.contains("LoadSlot r5"), "{text}");
@@ -2794,7 +2795,7 @@ pub(crate) mod inlining {
         many[calls][0].direct_call = Some(target);
         let text = dump(&optimized_graph(&many), &test_layout());
         let expected = format!(
-            "CallDirect @{} storing operands (v6, #0, #10, #10, #10, #10, #10, #10) [fs",
+            "CallDirect @{} storing operands of target 0 (v6, #0, #10, #10, #10, #10, #10, #10) [fs",
             many_arguments.offsets[1]
         );
         assert!(text.contains(&expected), "{text}");

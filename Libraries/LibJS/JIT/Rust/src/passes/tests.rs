@@ -170,6 +170,7 @@ fn verifier_rejects_slow_path_outputs_away_from_their_call() {
     let call = node(
         &mut graph,
         Op::CallSlowPath {
+            call: None,
             opcode: crate::bytecode::OpCode::GetIterator,
             executable: 0,
             pc: 0,
@@ -379,6 +380,7 @@ fn loads_of_slots_that_nothing_writes_move_out_of_loops_that_call() {
     let call = node(
         &mut graph,
         Op::Generic {
+            call: None,
             opcode: crate::bytecode::OpCode::Call,
             executable: 0,
             pc: 0,
@@ -466,6 +468,7 @@ fn direct_getter_loads_are_reused_until_a_call_may_change_the_field() {
     let call = node(
         &mut graph,
         Op::Generic {
+            call: None,
             opcode: crate::bytecode::OpCode::Call,
             executable: 0,
             pc: 0,
@@ -532,6 +535,7 @@ fn typed_array_storage_offsets_are_reused_across_stores_but_not_calls() {
     let call = node(
         &mut graph,
         Op::Generic {
+            call: None,
             opcode: crate::bytecode::OpCode::Call,
             executable: 0,
             pc: 0,
@@ -1236,6 +1240,7 @@ fn frame_writes_after_slow_paths_that_may_initialize_the_frame_check_first() {
     let call = node(
         &mut graph,
         Op::CallSlowPath {
+            call: None,
             opcode: crate::bytecode::OpCode::GetIterator,
             executable: 0,
             pc: 0,

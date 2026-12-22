@@ -398,6 +398,7 @@ mod tests {
                     executable: 0,
                     pc: program.offsets[3],
                     saves_registers: false,
+                    call: None,
                 },
             ]
         );

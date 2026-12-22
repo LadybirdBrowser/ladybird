@@ -277,6 +277,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 executable: self.function.index,
                 pc: self.function.pc,
                 saves_registers: true,
+                call: self.generic_call_of(self.opcode()),
             },
             inputs,
             repr,

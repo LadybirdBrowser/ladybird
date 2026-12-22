@@ -421,6 +421,205 @@ console.log(
     show(["b1", "a1", "b2", "a2", "c1", "a3"].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)).map(x => x))
 );
 
+// Sites that warm up with a callback that compiled code calls without inlining it (a builtin it knows, a raw native
+// function, a function too large to inline), and then meet other values, exceptions and callbacks.
+let heavyThrowsAt = -1;
+let heavyDepth = 0;
+function heavy(value, index, array) {
+    if (index === heavyThrowsAt) throw new Error("thrown by heavy");
+    let x = typeof value === "number" ? value | 0 : 0;
+    x = (x * 31 + 1) | 0;
+    x = (x * 31 + 2) | 0;
+    x = (x * 31 + 3) | 0;
+    x = (x * 31 + 4) | 0;
+    x = (x * 31 + 5) | 0;
+    x = (x * 31 + 6) | 0;
+    x = (x * 31 + 7) | 0;
+    x = (x * 31 + 8) | 0;
+    x = (x * 31 + 9) | 0;
+    x = (x * 31 + 10) | 0;
+    x = (x * 31 + 11) | 0;
+    x = (x * 31 + 12) | 0;
+    x = (x * 31 + 13) | 0;
+    x = (x * 31 + 14) | 0;
+    x = (x * 31 + 15) | 0;
+    x = (x * 31 + 16) | 0;
+    x = (x * 31 + 17) | 0;
+    x = (x * 31 + 18) | 0;
+    x = (x * 31 + 19) | 0;
+    x = (x * 31 + 20) | 0;
+    x = (x * 31 + 21) | 0;
+    x = (x * 31 + 22) | 0;
+    x = (x * 31 + 23) | 0;
+    x = (x * 31 + 24) | 0;
+    x = (x * 31 + 25) | 0;
+    x = (x * 31 + 26) | 0;
+    x = (x * 31 + 27) | 0;
+    x = (x * 31 + 28) | 0;
+    x = (x * 31 + 29) | 0;
+    x = (x * 31 + 30) | 0;
+    if (heavyDepth > 0 && index === 0) {
+        --heavyDepth;
+        x += mapHeavy([1, 2], heavy).length;
+    }
+    if (index === 1 && array.length > 4) array.length = 3;
+    return x % 1000;
+}
+function mapString(array, callback) {
+    return array.map(callback);
+}
+function filterBoolean(array, callback) {
+    return array.filter(callback);
+}
+function mapNumber(array, callback) {
+    return array.map(callback);
+}
+function mapEncode(array, callback) {
+    return array.map(callback);
+}
+function mapHeavy(array, callback) {
+    return array.map(callback);
+}
+function findHeavy(array, callback) {
+    return array.findLastIndex(callback);
+}
+function reduceMax(array, callback) {
+    return array.reduce(callback);
+}
+function attempt(f, ...args) {
+    try {
+        return show(f(...args));
+    } catch (e) {
+        return "threw " + e.constructor.name + (e.message.startsWith("thrown") ? " " + e.message : "");
+    }
+}
+for (let i = 0; i < 1000; ++i) {
+    mapString([i, 1, 2], String);
+    filterBoolean([i, 0, 2], Boolean);
+    mapNumber(["1", "2", String(i)], Number);
+    mapEncode(["a b", "c"], encodeURIComponent);
+    mapHeavy([i, 1, 2], heavy);
+    findHeavy([i, 1, 2], heavy);
+    reduceMax([i, 1, 2], Math.max);
+}
+const throwing = {
+    toString() {
+        throw new Error("thrown by toString");
+    },
+    valueOf() {
+        throw new Error("thrown by valueOf");
+    },
+};
+console.log(
+    "known String",
+    attempt(mapString, [1, 2.5, -0, "s", null, undefined, true, { a: 1 }, [1, 2], , 7], String)
+);
+console.log("known String symbol", attempt(mapString, [Symbol("s"), 1], String));
+console.log("known String throws", attempt(mapString, [1, throwing, 2], String));
+console.log("known String then Number", attempt(mapString, ["1", "x"], Number));
+console.log(
+    "known String then arrow",
+    attempt(mapString, [1, 2], x => x + 1)
+);
+console.log(
+    "known Boolean",
+    attempt(filterBoolean, [0, 1, "", "a", NaN, -0, null, undefined, {}, [], 0n, 1n, , 9], Boolean)
+);
+console.log("known Boolean then String", attempt(filterBoolean, [0, 1, ""], String));
+console.log(
+    "known Number",
+    attempt(mapNumber, ["1", " 2 ", "x", "", null, true, { valueOf: () => 7 }, 10n, , 3], Number)
+);
+console.log("known Number throws", attempt(mapNumber, ["1", throwing], Number));
+console.log("known Number symbol", attempt(mapNumber, [Symbol("n")], Number));
+console.log("known encode", attempt(mapEncode, ["a b", 1, null, "\u00e9", , "x"], encodeURIComponent));
+console.log("known encode throws", attempt(mapEncode, ["a", "\ud800", "b"], encodeURIComponent));
+console.log("known encode then String", attempt(mapEncode, [1, 2], String));
+console.log("known heavy", attempt(mapHeavy, [1, 2.5, "s", , 4], heavy));
+console.log("known heavy shrinks", attempt(mapHeavy, [1, 2, 3, 4, 5, 6], heavy));
+heavyThrowsAt = 1;
+console.log("known heavy throws", attempt(mapHeavy, [1, 2, 3], heavy), attempt(findHeavy, [1, 2, 3], heavy));
+heavyThrowsAt = -1;
+heavyDepth = 3;
+console.log("known heavy recursive", attempt(mapHeavy, [5, 6], heavy));
+console.log("known heavy then bound", attempt(mapHeavy, [1, 2], heavy.bind(null)));
+console.log("known heavy then String", attempt(mapHeavy, [1, 2], String));
+console.log("known heavy again", attempt(mapHeavy, [1, 2], heavy));
+console.log(
+    "known findLastIndex",
+    attempt(findHeavy, [3, 2, 1], heavy),
+    attempt(findHeavy, [0, , 0], x => x === undefined)
+);
+console.log(
+    "known max",
+    attempt(reduceMax, [1, 5, 3], Math.max),
+    attempt(reduceMax, [4], Math.max),
+    attempt(reduceMax, [], Math.max)
+);
+console.log(
+    "known max then arrow",
+    attempt(reduceMax, [1, 5, 3], (a, b) => (a > b ? a : b))
+);
+console.log("known max then min", attempt(reduceMax, [1, 5, 3], Math.min));
+
+// A builtin's own call feedback for its callback comes from all its callers. Each call site calls its own callback
+// with what that site saw: closures of one function that each need a function environment of their own, a site
+// that only ever passed empty arrays, and a site whose callback differs from the one every other caller passed.
+function makeAdder(k) {
+    return function (x) {
+        const add = () => x + k;
+        return add();
+    };
+}
+const addOne = makeAdder(1);
+const addTwo = makeAdder(2);
+function mapAddOne(xs) {
+    return xs.map(addOne);
+}
+function mapAddTwo(xs) {
+    return xs.map(addTwo);
+}
+function makeTriple(a, b, c) {
+    return function (x) {
+        const sum = () => x + a + b + c;
+        return sum();
+    };
+}
+const triple = makeTriple(10, 20, 30);
+function mapTripleWarmedEmpty(xs) {
+    return xs.map(triple);
+}
+const boundScale = function (x) {
+    return x * this.scale;
+}.bind({ scale: 3 });
+function mapParseFloat(xs) {
+    return xs.map(parseFloat);
+}
+function mapBoundWarmedEmpty(xs) {
+    return xs.map(boundScale);
+}
+for (let i = 0; i < 1000; ++i) {
+    mapAddOne([i]);
+    mapAddTwo([i]);
+    mapTripleWarmedEmpty([]);
+    mapParseFloat(["1.5", "2"]);
+    mapBoundWarmedEmpty([]);
+}
+console.log("closure callbacks", show(mapAddOne([1])), show(mapAddTwo([1])));
+console.log("closure callback warmed with empty arrays", show(mapTripleWarmedEmpty([1, 2])));
+console.log("bound callback warmed with empty arrays", show(mapBoundWarmedEmpty([1, 2])));
+console.log("native callback", show(mapParseFloat(["3.25", "x"])));
+let depthReached = 0;
+function recurseThroughBound(n) {
+    depthReached = n;
+    return mapBoundWarmedEmpty([n]).length + recurseThroughBound(n + 1);
+}
+console.log(
+    "bound callback near a full stack",
+    attempt(() => recurseThroughBound(0)),
+    depthReached > 100
+);
+
 // Last, since it changes the realm for good: an element of Array.prototype shows through holes.
 Array.prototype[1] = "proto1";
 for (const name of methods) console.log(name, "prototype element", run(name, callers[name], [0, , 2], step));

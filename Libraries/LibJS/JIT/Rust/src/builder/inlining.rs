@@ -53,6 +53,7 @@ use crate::ir::CALLEE_SLOT;
 use crate::ir::FrameField;
 use crate::ir::FrameState;
 use crate::ir::FrameStateId;
+use crate::ir::GenericCall;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::ShapeCheck;
@@ -81,8 +82,9 @@ pub(super) struct InlineCall<'a> {
     /// frames run.
     pub closure: Option<NodeId>,
     /// For an inlined builtin that calls its first argument back: what the
-    /// call site's feedback saw that argument be.
-    pub callback: Option<CallbackTarget>,
+    /// call site's feedback saw that argument be, as the feedback of a call
+    /// site whose single callee it is (see `forwarded_callback()`).
+    pub callback: Option<CallFeedbackSnapshot>,
     /// The callee's `this`, or the empty value if it never reads it.
     pub this: NodeId,
     pub passed_argument_count: u32,
@@ -129,15 +131,6 @@ struct FeedbackBuiltin {
     target: CellId,
     bits: u64,
     intrinsic: Intrinsic,
-}
-
-/// The callbacks a call site passed to the builtin it called, which it calls
-/// back: the function at index `index` of the snapshot, the first callback,
-/// or with `closures`, any closure of it.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct CallbackTarget {
-    index: u32,
-    closures: bool,
 }
 
 /// How many functions a call whose callee is a phi of function constants may
@@ -399,7 +392,7 @@ struct InlinedCallSite<'a> {
     /// ...and whether to check that it is one.
     check_closure: bool,
     /// For a builtin: the callbacks the call site passed it.
-    callback: Option<CallbackTarget>,
+    callback: Option<CallFeedbackSnapshot>,
 }
 
 impl<'a> InlinedCallSite<'a> {
@@ -648,10 +641,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.graph.materialized_frame_bytes = self.graph.materialized_frame_bytes.max(frame_bytes);
     }
 
-    /// Embeds the native function that a generic call of the `Call`
-    /// instruction calls directly, and reserves the frame it calls it in
-    /// (see `CallFeedbackSnapshot::native_call_of_generic_call()`).
-    pub(super) fn prepare_native_call_of_generic_call(&mut self, instruction: &Instruction) {
+    /// Decides what a generic call of the `Call` instruction may assume of
+    /// its callee (see `GenericCall`), which its `Generic` and `CallSlowPath`
+    /// nodes carry: embeds the native function it calls directly and
+    /// reserves the frame it calls it in (see
+    /// `CallFeedbackSnapshot::native_call_of_generic_call()`), and embeds the
+    /// builtin it makes the call of itself.
+    pub(super) fn prepare_generic_call(&mut self, instruction: &Instruction) {
         let Instruction::Call {
             call_feedback,
             argument_count,
@@ -660,10 +656,28 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         else {
             return;
         };
-        let Some((native, call_function)) = self
-            .call_feedback(*call_feedback)
-            .and_then(|feedback| feedback.native_call_of_generic_call())
-        else {
+        let feedback = self.call_feedback(*call_feedback);
+        let call = GenericCall {
+            native: feedback.and_then(|feedback| feedback.native_call_of_generic_call()),
+            intrinsic: feedback
+                .and_then(|feedback| feedback.monomorphic_intrinsic())
+                .filter(|(_, intrinsic)| {
+                    matches!(
+                        intrinsic,
+                        Intrinsic::FunctionPrototypeCall
+                            | Intrinsic::FunctionPrototypeApply
+                            | Intrinsic::ReflectApply
+                            | Intrinsic::ReflectConstruct
+                    )
+                }),
+        };
+        let index = u32::try_from(self.graph.generic_calls.len()).expect("call count fits in u32");
+        self.graph.generic_calls.push(call);
+        self.function.generic_call = Some(index);
+        if let Some((function, _)) = call.intrinsic {
+            self.embed(function);
+        }
+        let Some((native, call_function)) = call.native else {
             return;
         };
         // NB: Through `call`, the native function gets the arguments but the first.
@@ -681,6 +695,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if let Some(call_function) = call_function {
             self.embed(call_function);
         }
+    }
+
+    /// For a generic node of an instruction with `opcode`: what it may
+    /// assume of its callee, if it is the `Call` being built (see
+    /// `prepare_generic_call()`).
+    pub(super) fn generic_call_of(&self, opcode: OpCode) -> Option<u32> {
+        (opcode == OpCode::Call).then_some(self.function.generic_call).flatten()
     }
 
     /// Whether a call can take the values of its operands `inputs` as inputs
@@ -752,6 +773,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.embed(native.realm);
             // NB: A call of a function of another realm makes this code's realm current again when it returns.
             self.embed(self.runtime.realm);
+            let target = self.native_call_target(native);
             if let Some(inlined_frame_bytes) = without_frames {
                 self.check_callee(*callee, native.function)?;
                 let op = Op::CallNative {
@@ -760,6 +782,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     inlined_frame_bytes,
                     stores_operands: false,
                     through_call: false,
+                    target,
                 };
                 return self
                     .build_call_without_inlined_frames(instruction, op, &inputs)
@@ -775,6 +798,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 inlined_frame_bytes: 0,
                 stores_operands: stores_operands && !inputs.is_empty(),
                 through_call: false,
+                target,
             };
             return self
                 .build_generic_node_with_inputs(instruction, info, op, &inputs, None)
@@ -798,7 +822,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(target) = feedback.direct_call else {
             return self.try_direct_call_of_constant(instruction);
         };
-        self.build_direct_call(instruction, target, None)
+        // NB: The index of an environment template is one in the list of the
+        //     executable whose feedback has the target. That of a call of the
+        //     callback of an inlined builtin is the builtin's call site.
+        if target.environment.is_some() && self.callback_call_feedback(*call_feedback).is_some() {
+            return Ok(None);
+        }
+        self.build_direct_call(instruction, target)
     }
 
     /// Builds a `Call` of `Function.prototype.call`, the function
@@ -863,6 +893,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             inlined_frame_bytes: without_frames.unwrap_or(0),
             stores_operands: false,
             through_call: true,
+            target: self.native_call_target(native),
         };
         if without_frames.is_some() {
             return self
@@ -871,6 +902,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         self.build_generic_node_with_inputs(instruction, info, op, &inputs, None)
             .map(Some)
+    }
+
+    /// The index of `target` in the graph's `native_call_targets`, for the
+    /// `CallNative` node that calls it.
+    pub(super) fn native_call_target(&mut self, target: crate::snapshot::NativeCallTarget) -> u32 {
+        let index = u32::try_from(self.graph.native_call_targets.len()).expect("target count fits in u32");
+        self.graph.native_call_targets.push(target);
+        index
     }
 
     /// Builds a `Call` of a function the code holds as a constant, like a
@@ -904,18 +943,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         else {
             return Ok(None);
         };
-        let index = u32::try_from(self.graph.direct_call_targets.len()).expect("target count fits in u32");
-        self.graph.direct_call_targets.push(target);
-        self.build_direct_call(instruction, target, Some(index))
+        self.build_direct_call(instruction, target)
     }
 
-    /// Builds a `Call` that calls `target` directly as a `CallDirect` node,
-    /// whose `target` is `constant_target` (see `Op::CallDirect`).
+    /// Builds a `Call` that calls `target` directly as a `CallDirect` node.
     fn build_direct_call(
         &mut self,
         instruction: &Instruction,
         target: crate::snapshot::DirectCallTarget,
-        constant_target: Option<u32>,
     ) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             argument_count,
@@ -947,7 +982,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         // NB: Calls without those frames check their callee, unless it is constant (see
         //     `check_call_without_frames_target()`), and are generic where those checks exited before.
         let without_frames = self.inlined_frame_bytes_of_call(&inputs);
-        if without_frames.is_some() && constant_target.is_none() && !self.may_speculate(ExitKind::BadCallTarget) {
+        let function_bits = self.boxed_object(target.function.function);
+        let constant_callee = !target.closures
+            && self
+                .peek(*callee)
+                .is_some_and(|slot| self.graph.constant_value(slot.node) == Some(function_bits));
+        if without_frames.is_some() && !constant_callee && !self.may_speculate(ExitKind::BadCallTarget) {
             return Ok(None);
         }
         let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
@@ -977,8 +1017,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 self.embed(*cell);
             }
         }
+        let index = u32::try_from(self.graph.direct_call_targets.len()).expect("target count fits in u32");
+        self.graph.direct_call_targets.push(target);
         if let Some(inlined_frame_bytes) = without_frames {
-            if constant_target.is_none() {
+            if !constant_callee {
                 self.check_call_without_frames_target(*callee, target)?;
             }
             let op = Op::CallDirect {
@@ -986,7 +1028,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 pc: self.function.pc,
                 inlined_frame_bytes,
                 stores_operands: false,
-                target: constant_target,
+                target: index,
             };
             return self
                 .build_call_without_inlined_frames(instruction, op, &inputs)
@@ -1001,7 +1043,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             pc: self.function.pc,
             inlined_frame_bytes: 0,
             stores_operands: stores_operands && !inputs.is_empty(),
-            target: constant_target,
+            target: index,
         };
         self.build_generic_node_with_inputs(instruction, info, op, &inputs, None)
             .map(Some)
@@ -1158,12 +1200,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let node = self.read(*operand)?;
             input_nodes.push(node);
         }
+        let target = self.native_call_target(native);
         let op = Op::CallNative {
             executable: self.function.index,
             pc: self.function.pc,
             inlined_frame_bytes,
             stores_operands: false,
             through_call: call_function.is_some(),
+            target,
         };
         let node = self.emit(op, &input_nodes, Some(Repr::Tagged));
         // NB: Resuming after the call, the frame's destination holds the
@@ -1254,12 +1298,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         //     whose callbacks it calls, so it says nothing about this one.
         //     Calls of its callback inline what its call site passed it.
         if self.function.executable.is_inlined_builtin() {
-            let callback = self.function.inline.as_ref().and_then(|call| call.callback);
-            let callback_argument = Operand::from_raw(self.function.layout.arguments_base());
-            let Some(callback) = callback.filter(|_| *callee == callback_argument) else {
+            let Some(Some(callback)) = self.callback_call_feedback(*call_feedback) else {
                 return Ok(None);
             };
-            return checked_call(self, callback.index, callback.closures, None);
+            let Some(index) = callback.inline_executable else {
+                return Ok(None);
+            };
+            let closures = callback.flags & call_feedback_flags::POLYMORPHIC != 0;
+            return checked_call(self, index, closures, None);
         }
         if let Some(flow) = self.try_inline_callee_cases(instruction)? {
             return Ok(Some(flow));
@@ -1370,6 +1416,28 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
         };
         self.inline_call(call)
+    }
+
+    /// For the `Call` being built, with the call feedback `slot`, if it calls
+    /// the callback of the inlined builtin being built (its first argument):
+    /// the feedback of the builtin's call site for its callback, if it saw
+    /// one, which the call is built from like a call of a site whose single
+    /// callee it is.
+    pub(super) fn callback_call_feedback(&self, slot: u16) -> Option<Option<CallFeedbackSnapshot>> {
+        if !self.function.executable.is_inlined_builtin() {
+            return None;
+        }
+        let instruction = self.function.instructions.get(self.function.instruction_index)?;
+        let Instruction::Call {
+            call_feedback, callee, ..
+        } = &instruction.instruction
+        else {
+            return None;
+        };
+        if *call_feedback != slot || *callee != Operand::from_raw(self.function.layout.arguments_base()) {
+            return None;
+        }
+        Some(self.function.inline.as_ref().and_then(|call| call.callback))
     }
 
     /// Whether the callee of a `Call` is the builtin `intrinsic`: the constant
@@ -2859,13 +2927,21 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 }
 
-/// The callback a call of a builtin that takes callbacks passed it, which such builtins record as forwarded calls.
-fn forwarded_callback(feedback: &CallFeedbackSnapshot) -> Option<CallbackTarget> {
+/// The callback a call of a builtin that takes callbacks passed it, which such builtins record as forwarded calls, as
+/// the feedback of a call site whose single callee it is: the builtin's calls of its callback are built like the calls
+/// of such a site. Callbacks that were closures of one function are its callees like those of a site that saw them.
+fn forwarded_callback(feedback: &CallFeedbackSnapshot) -> Option<CallFeedbackSnapshot> {
     let forwarded = feedback
         .forwarded
         .filter(|forwarded| forwarded.forwarding == Forwarding::Callback)?;
-    Some(CallbackTarget {
-        index: forwarded.inline_executable?,
-        closures: feedback.flags & call_feedback_flags::FORWARDED_CLOSURES != 0,
+    let closures = feedback.flags & call_feedback_flags::FORWARDED_CLOSURES != 0;
+    Some(CallFeedbackSnapshot {
+        target: Some(forwarded.target),
+        flags: if closures { call_feedback_flags::POLYMORPHIC } else { 0 },
+        inline_executable: forwarded.inline_executable,
+        direct_call: forwarded.direct_call,
+        native_call: forwarded.native_call,
+        target_intrinsic: forwarded.target_intrinsic,
+        ..CallFeedbackSnapshot::default()
     })
 }

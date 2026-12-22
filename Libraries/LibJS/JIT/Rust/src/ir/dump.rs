@@ -212,6 +212,15 @@ impl fmt::Display for Inputs<'_, '_> {
 }
 
 /// Writes the text of a node's op, with `inputs` in place.
+/// What the generic call `call` assumes of its callee (see `GenericCall`), as " calling native" or " calling builtin".
+fn generic_call_text(graph: &Graph<'_>, call: Option<u32>) -> &'static str {
+    match call.and_then(|call| graph.generic_calls.get(call as usize)) {
+        Some(call) if call.native.is_some() => " calling native",
+        Some(call) if call.intrinsic.is_some() => " calling builtin",
+        _ => "",
+    }
+}
+
 fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &Inputs<'_, '_>) -> fmt::Result {
     let name = op.name();
     match op {
@@ -268,12 +277,18 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::ToBoolean => inputs.after(f, format_args!("ToBoolean")),
         Op::PrimitiveToString | Op::ToObject | Op::ArrayCreate => inputs.after(f, format_args!("{name}")),
         Op::CallIntrinsic { intrinsic } => inputs.after(f, format_args!("CallIntrinsic {intrinsic:?}")),
-        Op::Generic { opcode, executable, pc } => {
+        Op::Generic {
+            opcode,
+            executable,
+            pc,
+            call,
+        } => {
             let site = Site {
                 executable: *executable,
                 pc: *pc,
             };
-            inputs.after(f, format_args!("Generic {} {site}", opcode.name()))
+            let assumes = generic_call_text(inputs.graph, *call);
+            inputs.after(f, format_args!("Generic {} {site}{assumes}", opcode.name()))
         }
         Op::ArgumentCount => inputs.after(f, format_args!("ArgumentCount")),
         Op::SliceArguments => inputs.after(f, format_args!("SliceArguments")),
@@ -299,13 +314,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             };
             let frames = InlinedFrames(*inlined_frame_bytes);
             let stores = if *stores_operands { " storing operands" } else { "" };
-            match target {
-                Some(target) => inputs.after(
-                    f,
-                    format_args!("CallDirect {site}{frames}{stores} of constant target {target}"),
-                ),
-                None => inputs.after(f, format_args!("CallDirect {site}{frames}{stores}")),
-            }
+            inputs.after(f, format_args!("CallDirect {site}{frames}{stores} of target {target}"))
         }
         Op::CallNative {
             executable,
@@ -313,6 +322,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             inlined_frame_bytes,
             stores_operands,
             through_call,
+            target,
         } => {
             let site = Site {
                 executable: *executable,
@@ -321,7 +331,10 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             let frames = InlinedFrames(*inlined_frame_bytes);
             let stores = if *stores_operands { " storing operands" } else { "" };
             let through = if *through_call { " through call" } else { "" };
-            inputs.after(f, format_args!("CallNative {site}{through}{frames}{stores}"))
+            inputs.after(
+                f,
+                format_args!("CallNative {site}{through}{frames}{stores} of target {target}"),
+            )
         }
         Op::CallNativeAccessor {
             executable,
@@ -434,13 +447,18 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             f.write_str("]")
         }
         Op::CallSlowPath {
-            opcode, executable, pc, ..
+            opcode,
+            executable,
+            pc,
+            call,
+            ..
         } => {
             let site = Site {
                 executable: *executable,
                 pc: *pc,
             };
-            inputs.after(f, format_args!("{name} {} {site}", opcode.name()))
+            let assumes = generic_call_text(inputs.graph, *call);
+            inputs.after(f, format_args!("{name} {} {site}{assumes}", opcode.name()))
         }
         Op::Float64Unary { op } => inputs.after(f, format_args!("Float64{}", op.name())),
         Op::CallFloat64Function { function } => inputs.after(f, format_args!("CallFloat64{}", function.name())),
