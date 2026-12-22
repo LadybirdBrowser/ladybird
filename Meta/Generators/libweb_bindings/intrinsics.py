@@ -10,15 +10,10 @@ from typing import Set
 from typing import TextIO
 
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
 from Generators.libweb_bindings.rust_bindings import interface_name_values
-from Generators.libweb_bindings.rust_bindings import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
-from Generators.libweb_bindings.wrappers import interface_needs_wrapper as wrapper_interface_needs_wrapper
-from Generators.libweb_bindings.wrappers import wrapper_is_only_created_with_kept_shape
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
 
@@ -413,94 +408,6 @@ def write_global_exposed_switch(out: TextIO, global_name: str, interfaces: List[
     default:
         return false;
     }
-}
-"""
-    )
-
-
-def write_wrapper_factory_implementation(
-    out: TextIO, interface_sets: InterfaceSets, context: GenerationContext
-) -> None:
-    """The tables by which the Rust bindings find the interface of a node from its class id, to create its wrapper with,
-    see create_wrapper() in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs."""
-    # NB: The implementation of an interface implemented in Rust is not a Wrappable, so it never reaches the factory.
-    interfaces = [
-        interface
-        for interface in interface_sets.intrinsics
-        if wrapper_interface_needs_wrapper(interface) and not is_implemented_in_rust(interface)
-    ]
-    out.write(
-        """#include <AK/Array.h>
-#include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/Bindings/Wrappable.h>
-"""
-    )
-
-    for interface in interfaces:
-        out.write(f"#include <{implementation_header_for_interface(interface)}>\n")
-
-    out.write(
-        """
-namespace Web::Bindings {
-
-// The Web::Bindings::InterfaceName of the nodes of each class, by class id, for a class whose nodes implement an
-// interface of their own, and the same for a class whose wrappers are created with nothing beyond the shape that the
-// realm keeps for the wrappers of the interface, once it keeps one. The entries of any other class are 0.
-// OPTIMIZATION: The Rust bindings find the interface of a node without a virtual call, and create the wrapper of a node
-//               of a class of the second table with nothing more.
-extern "C" WEB_API Array<u16, DOM::node_class_id_count> const web_bindings_node_interface_names;
-extern "C" WEB_API Array<u16, DOM::node_class_id_count> const web_bindings_node_wrapper_interface_names;
-
-using NodeInterfaceNames = Array<u16, DOM::node_class_id_count>;
-
-// Makes `interface_name` the entry for the class id of Implementation, if Implementation is a class of nodes whose
-// interface_name() is `interface_name`.
-template<typename Implementation, InterfaceName interface_name>
-static constexpr void add_node_interface_name(NodeInterfaceNames& interface_names)
-{
-    if constexpr (DOM::HasNodeClassId<Implementation> && requires { Implementation::s_interface_name; }) {
-        if constexpr (Implementation::s_interface_name == interface_name)
-            interface_names[to_underlying(DOM::NodeClassTraits<Implementation>::id)] = to_underlying(interface_name);
-    }
-}
-
-constinit NodeInterfaceNames const web_bindings_node_interface_names = [] {
-    NodeInterfaceNames interface_names {};
-"""
-    )
-
-    for interface in interfaces:
-        out.write(
-            f"    add_node_interface_name<{fully_qualified_name_for_interface(interface)}, InterfaceName::{interface.name}>(interface_names);\n"
-        )
-
-    out.write(
-        """    return interface_names;
-}();
-
-constinit NodeInterfaceNames const web_bindings_node_wrapper_interface_names = [] {
-    NodeInterfaceNames interface_names {};
-"""
-    )
-
-    for interface in interfaces:
-        if not wrapper_is_only_created_with_kept_shape(context, interface):
-            continue
-        out.write(
-            f"    add_node_interface_name<{fully_qualified_name_for_interface(interface)}, InterfaceName::{interface.name}>(interface_names);\n"
-        )
-
-    out.write(
-        """    return interface_names;
-}();
-
-// The Web::Bindings::InterfaceName of the interface of the wrappable, for the Rust bindings, which create its wrapper.
-extern "C" u16 web_bindings_wrappable_interface_name(Wrappable*);
-u16 web_bindings_wrappable_interface_name(Wrappable* wrappable)
-{
-    return to_underlying(wrappable->interface_name());
-}
-
 }
 """
     )

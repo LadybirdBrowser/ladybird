@@ -24,7 +24,6 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.intrinsics import collect_interface_sets
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_header
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_implementation
-from Generators.libweb_bindings.intrinsics import write_wrapper_factory_implementation
 from Generators.libweb_bindings.json_conversions import check_no_cpp_json_conversions
 from Generators.libweb_bindings.property_keys import names_that_are_no_constants
 from Generators.libweb_bindings.rust_interface_objects import write_rust_interface_objects
@@ -284,12 +283,6 @@ def main() -> int:
     forward_header_path = output_directory / "Forward.h"
     write_generated_file(forward_header_path, write_forward_header, modules, usage)
     output_files.append(forward_header_path)
-
-    wrapper_factory_implementation_path = output_directory / "WrapperFactory.cpp"
-    write_generated_file(
-        wrapper_factory_implementation_path, write_wrapper_factory_implementation, interface_sets, context
-    )
-    output_files.append(wrapper_factory_implementation_path)
 
     rust_bindings_path = output_directory / "RustBindings.rs"
     write_generated_file(rust_bindings_path, write_rust_bindings, context, usage, interface_sets)

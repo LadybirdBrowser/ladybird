@@ -8,8 +8,8 @@
 # static table of definitions by the value of Web::Bindings::InterfaceName, with the functions that define the
 # properties of each object, which Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs walks. It writes the host
 # classes of the wrappers of every interface, and of the default iterator objects of the interfaces implemented in Rust,
-# to the module `wrapper_classes`, with the table by which the bindings create the wrappers of the interfaces
-# implemented in C++.
+# to the module `wrapper_classes`, with the tables by which the bindings create the wrappers of the interfaces
+# implemented in C++ and find the interface of a node.
 
 from typing import Dict
 from typing import List
@@ -42,6 +42,7 @@ from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
+from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
 from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
@@ -55,6 +56,7 @@ from Generators.libweb_bindings.wrappers import legacy_platform_object_info_fiel
 from Generators.libweb_bindings.wrappers import parent_interface
 from Generators.libweb_bindings.wrappers import wrapper_host_class_flags
 from Generators.libweb_bindings.wrappers import wrapper_host_class_hooks
+from Generators.libweb_bindings.wrappers import wrapper_is_only_created_with_kept_shape
 from Generators.libweb_bindings.wrappers import wrapper_keeps_shape
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
@@ -755,6 +757,7 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
         JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JS_HOST_CLASS_OBJECT,
         JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSHostClass,
     };
+    use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
     use crate::bindings::intrinsics::{CppWrapperClass, WrapperCreation};
     use crate::bindings::platform_object::{
@@ -794,14 +797,31 @@ def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interf
     )
 
 
+def write_node_interface_names(
+    out: TextIO, table: str, documentation: str, interfaces: List[Interface], values: Dict[str, int]
+) -> None:
+    # NB: The C++ class of an interface's nodes has the interface's name, see node_class_name().
+    rows = "".join(
+        f"    table[NodeClassId::{interface.name}.index()] = {values[interface.name]};\n" for interface in interfaces
+    )
+    out.write(
+        f"""
+{documentation}pub(crate) static {table}: [u16; NODE_CLASS_ID_COUNT] = {{
+    let mut table = [0; NODE_CLASS_ID_COUNT];
+{rows}    table
+}};
+"""
+    )
+
+
 def write_rust_wrapper_classes(
     out: TextIO, context: GenerationContext, interface_sets: InterfaceSets, values: Dict[str, int]
 ) -> None:
     out.write(
         f"""
 /// The host classes of the wrappers of the interfaces and of the default iterator objects of the interfaces implemented
-/// in Rust, and the table by which crate::bindings::intrinsics creates the wrappers of the interfaces implemented in
-/// C++.
+/// in Rust, the table by which crate::bindings::intrinsics creates the wrappers of the interfaces implemented in C++,
+/// and the tables by which crate::bindings::wrapper finds the interface of a node.
 #[allow(
     clippy::too_many_lines,
     unused_imports,
@@ -834,6 +854,27 @@ pub(crate) mod wrapper_classes {{
         f"""/// The wrapper classes of the interfaces implemented in C++, by the value of their Web::Bindings::InterfaceName.
 pub(crate) static CPP_WRAPPER_CLASSES: [Option<CppWrapperClass>; {len(entries)}] = [
 {rows}];
-}}
 """
     )
+
+    node_interfaces = [interface for interface in cpp_interfaces if node_class_name(interface, context) is not None]
+    write_node_interface_names(
+        out,
+        "NODE_INTERFACE_NAMES",
+        """/// The Web::Bindings::InterfaceName of the nodes of each class, by class id, or 0 for a class whose nodes do not
+/// implement an interface of their own.
+""",
+        node_interfaces,
+        values,
+    )
+    write_node_interface_names(
+        out,
+        "NODE_WRAPPER_INTERFACE_NAMES",
+        """/// The Web::Bindings::InterfaceName of the wrappers of the nodes of each class, by class id, for a class whose
+/// wrappers are created with nothing beyond the shape that their realm keeps for the wrappers of the interface,
+/// once it keeps one, or 0 for any other class.
+""",
+        [interface for interface in node_interfaces if wrapper_is_only_created_with_kept_shape(context, interface)],
+        values,
+    )
+    out.write("}\n")
