@@ -19,6 +19,7 @@ pub mod x86_64;
 
 pub use buffer::AsmError;
 pub use buffer::Label;
+pub use macro_assembler::AtomicOperation;
 pub use macro_assembler::JumpPatch;
 pub use macro_assembler::MachineFrame;
 pub use macro_assembler::NoCells;

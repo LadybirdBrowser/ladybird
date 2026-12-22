@@ -9,6 +9,7 @@
 use super::super::Address;
 use super::super::Architecture;
 use super::super::AsmError;
+use super::super::AtomicOperation;
 use super::super::Condition;
 use super::super::DoubleCondition;
 use super::super::Fpr;
@@ -209,6 +210,37 @@ impl<'a> MacroAssembler<'a> {
             self.mov_if_needed(W64, dst, lhs);
             let label = self.constant(imm as u64);
             self.assembler.alu_r_label(op, dst, label);
+        }
+    }
+
+    /// Loads the `size` bytes (1, 2 or 4) at `address` into `dst`, zero-extended.
+    fn load_zero_extended(&mut self, size: u32, dst: Gpr, address: &Address) {
+        match size {
+            1 => self.assembler.movzx8_rm(dst, address),
+            2 => self.assembler.movzx16_rm(dst, address),
+            _ => self.assembler.mov_rm(W32, dst, address),
+        }
+    }
+
+    /// `dst` = the low `size` bytes (1, 2 or 4) of `src`, zero-extended.
+    fn zero_extend(&mut self, size: u32, dst: Gpr, src: Gpr) {
+        match size {
+            1 => self.assembler.movzx8_rr(dst, src),
+            2 => self.assembler.movzx16_rr(dst, src),
+            _ => self.assembler.mov_rr(W32, dst, src),
+        }
+    }
+
+    /// Runs `body` (with the register holding what rax held) for an instruction that compares with rax and leaves
+    /// the old value of a location in it, then moves that value, zero-extended from the low `size` bytes, to `old`.
+    /// Rax holds what it held before, unless it is `old`. The second scratch register keeps that meanwhile, and the
+    /// first stays free for `body`.
+    fn borrow_rax(&mut self, size: u32, old: Gpr, body: impl FnOnce(&mut Self, Gpr)) {
+        self.assembler.mov_rr(W64, SCRATCH2, RAX);
+        body(self, SCRATCH2);
+        self.zero_extend(size, old, RAX);
+        if old != RAX {
+            self.assembler.mov_rr(W64, RAX, SCRATCH2);
         }
     }
 
@@ -1326,6 +1358,80 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
             self.assembler.pop(register);
         }
         self.assembler.pop(RBP);
+    }
+
+    fn atomic_load32(&mut self, size: u32, dst: Gpr, address: &Address) {
+        // NB: Plain loads are sequentially consistent with the locked stores and read-modify-writes below.
+        self.load_zero_extended(size, dst, address);
+    }
+
+    fn atomic_store32(&mut self, size: u32, address: &Address, src: Gpr) {
+        // NB: An exchange is locked, which keeps later loads after the store, as sequential consistency requires.
+        self.assembler.mov_rr(W64, SCRATCH2, src);
+        self.assembler.xchg_mr(size, address, SCRATCH2);
+    }
+
+    fn atomic_rmw32(&mut self, op: AtomicOperation, size: u32, old: Gpr, address: &Address, operand: Gpr, temp: Gpr) {
+        let alu = match op {
+            AtomicOperation::Add | AtomicOperation::Sub => {
+                self.assembler.mov_rr(W32, old, operand);
+                if op == AtomicOperation::Sub {
+                    self.assembler.neg(W32, old);
+                }
+                self.assembler.lock_xadd(size, address, old);
+                self.zero_extend(size, old, old);
+                return;
+            }
+            AtomicOperation::Exchange => {
+                self.assembler.mov_rr(W32, old, operand);
+                self.assembler.xchg_mr(size, address, old);
+                self.zero_extend(size, old, old);
+                return;
+            }
+            AtomicOperation::And => AluOp::And,
+            AtomicOperation::Or => AluOp::Or,
+            AtomicOperation::Xor => AluOp::Xor,
+        };
+        // A compare-exchange loop, until no other thread changed the location in between. Its new value is in `temp`,
+        // or in `old` where `temp` is rax.
+        self.assembler.lea(W64, SCRATCH, address);
+        let location = Address::new(SCRATCH, 0);
+        self.borrow_rax(size, old, |this, saved| {
+            let operand = if operand == RAX { saved } else { operand };
+            let new = if temp == RAX { old } else { temp };
+            this.load_zero_extended(size, RAX, &location);
+            let retry = this.assembler.new_label();
+            this.assembler.bind(retry);
+            this.assembler.mov_rr(W32, new, RAX);
+            this.assembler.alu_rr(alu, W32, new, operand);
+            this.assembler.lock_cmpxchg(size, &location, new);
+            this.assembler.jcc(Cond::NotEqual, retry);
+        });
+    }
+
+    fn atomic_compare_exchange32(
+        &mut self,
+        size: u32,
+        old: Gpr,
+        address: &Address,
+        expected: Gpr,
+        replacement: Gpr,
+        _temp: Gpr,
+    ) {
+        self.assembler.lea(W64, SCRATCH, address);
+        self.borrow_rax(size, old, |this, saved| {
+            let replacement = if replacement == RAX { saved } else { replacement };
+            // NB: Only the low `size` bytes of rax are compared.
+            if expected != RAX {
+                this.assembler.mov_rr(W64, RAX, expected);
+            }
+            this.assembler
+                .lock_cmpxchg(size, &Address::new(SCRATCH, 0), replacement);
+        });
+    }
+
+    fn spin_loop_hint(&mut self) {
+        self.assembler.pause();
     }
 
     fn allocate_stack(&mut self, bytes: i64) {

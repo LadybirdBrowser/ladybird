@@ -9,6 +9,7 @@
 use super::super::Address;
 use super::super::Architecture;
 use super::super::AsmError;
+use super::super::AtomicOperation;
 use super::super::Condition;
 use super::super::DoubleCondition;
 use super::super::Fpr;
@@ -69,6 +70,15 @@ fn encodings(registers: impl Iterator<Item = u8>) -> ([u8; 32], usize) {
         count += 1;
     }
     (encodings, count)
+}
+
+/// The size of an atomic access of `size` bytes (1, 2 or 4).
+fn atomic_size(size: u32) -> AtomicSize {
+    match size {
+        1 => AtomicSize::Byte,
+        2 => AtomicSize::Half,
+        _ => AtomicSize::Word,
+    }
 }
 
 fn condition_code(condition: Condition) -> Cond {
@@ -1273,6 +1283,91 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.pop_registers(&fprs[..fpr_count], true);
         self.pop_registers(&gprs[..gpr_count], false);
         self.assembler.ldp(FP, LR, PairOperand::PostIndex(SP, 16));
+    }
+
+    fn atomic_load32(&mut self, size: u32, dst: Gpr, address: &Address) {
+        self.load_effective_address(ADDRESS_SCRATCH, address);
+        self.assembler.load_acquire(atomic_size(size), dst, ADDRESS_SCRATCH);
+    }
+
+    fn atomic_store32(&mut self, size: u32, address: &Address, src: Gpr) {
+        self.load_effective_address(ADDRESS_SCRATCH, address);
+        self.assembler.store_release(atomic_size(size), src, ADDRESS_SCRATCH);
+    }
+
+    // NB: The exclusive loops below take ARMv8.0 instructions, which every AArch64 processor has. The acquire load
+    //     and release store make each sequentially consistent with the acquire loads and release stores above.
+
+    fn atomic_rmw32(&mut self, op: AtomicOperation, size: u32, old: Gpr, address: &Address, operand: Gpr, temp: Gpr) {
+        debug_assert!(old != operand && old != temp);
+        let size = atomic_size(size);
+        self.load_effective_address(ADDRESS_SCRATCH, address);
+        // NB: No veneer pool may go between the exclusive load and store, which take three instructions at most with
+        //     the operation between them.
+        self.assembler.reserve_room(4 * 4);
+        let retry = self.assembler.new_label();
+        self.assembler.bind(retry);
+        self.assembler.load_exclusive_acquire(size, old, ADDRESS_SCRATCH);
+        let new = match op {
+            AtomicOperation::Add => {
+                self.assembler.add(W32, VALUE_SCRATCH, old, operand, Shift::Lsl, 0);
+                VALUE_SCRATCH
+            }
+            AtomicOperation::Sub => {
+                self.assembler.sub(W32, VALUE_SCRATCH, old, operand, Shift::Lsl, 0);
+                VALUE_SCRATCH
+            }
+            AtomicOperation::And => {
+                self.assembler.and(W32, VALUE_SCRATCH, old, operand, Shift::Lsl, 0);
+                VALUE_SCRATCH
+            }
+            AtomicOperation::Or => {
+                self.assembler.orr(W32, VALUE_SCRATCH, old, operand, Shift::Lsl, 0);
+                VALUE_SCRATCH
+            }
+            AtomicOperation::Xor => {
+                self.assembler.eor(W32, VALUE_SCRATCH, old, operand, Shift::Lsl, 0);
+                VALUE_SCRATCH
+            }
+            AtomicOperation::Exchange => operand,
+        };
+        self.assembler.store_exclusive_release(size, temp, new, ADDRESS_SCRATCH);
+        self.assembler.cbnz(W32, temp, retry);
+    }
+
+    fn atomic_compare_exchange32(
+        &mut self,
+        size: u32,
+        old: Gpr,
+        address: &Address,
+        expected: Gpr,
+        replacement: Gpr,
+        temp: Gpr,
+    ) {
+        debug_assert!(old != expected && old != replacement && old != temp);
+        let size = atomic_size(size);
+        self.load_effective_address(ADDRESS_SCRATCH, address);
+        // NB: No veneer pool may go between the exclusive load and store, which take four instructions with the
+        //     comparison between them, and the forward branch grows a pool by one veneer.
+        self.assembler.reserve_room(6 * 4);
+        let (retry, done) = (self.assembler.new_label(), self.assembler.new_label());
+        self.assembler.bind(retry);
+        self.assembler.load_exclusive_acquire(size, old, ADDRESS_SCRATCH);
+        // NB: Only the low bytes of `expected` are compared.
+        match size {
+            AtomicSize::Byte => self.assembler.subs_extended(W32, XZR, old, expected, Extend::Uxtb, 0),
+            AtomicSize::Half => self.assembler.subs_extended(W32, XZR, old, expected, Extend::Uxth, 0),
+            _ => self.assembler.cmp(W32, old, expected),
+        }
+        self.assembler.b_cond(Cond::Ne, done);
+        self.assembler
+            .store_exclusive_release(size, temp, replacement, ADDRESS_SCRATCH);
+        self.assembler.cbnz(W32, temp, retry);
+        self.assembler.bind(done);
+    }
+
+    fn spin_loop_hint(&mut self) {
+        self.assembler.isb_sy();
     }
 
     fn allocate_stack(&mut self, bytes: i64) {

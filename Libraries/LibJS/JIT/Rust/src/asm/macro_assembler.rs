@@ -24,6 +24,17 @@ use super::relocation::RelocationKind;
 use ak::Column;
 use ak::Zone;
 
+/// The read-modify-writes of `PortableMacroAssembler::atomic_rmw32()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtomicOperation {
+    Add,
+    Sub,
+    And,
+    Or,
+    Xor,
+    Exchange,
+}
+
 /// The stack frame a JIT function sets up in its prologue.
 ///
 /// After the prologue the stack pointer is 16-byte aligned and points at the
@@ -373,6 +384,32 @@ pub trait PortableMacroAssembler: Sized {
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr);
     fn branch_double(&mut self, condition: DoubleCondition, lhs: Fpr, rhs: Fpr, target: Label);
     fn compare_double_set(&mut self, condition: DoubleCondition, dst: Gpr, lhs: Fpr, rhs: Fpr);
+
+    // Atomics, of naturally aligned locations of `size` bytes (1, 2 or 4), sequentially consistent with each other on
+    // every target. They compute `address` into a scratch register, and give values back zero-extended.
+
+    /// Loads the value at `address`.
+    fn atomic_load32(&mut self, size: u32, dst: Gpr, address: &Address);
+    /// Stores the low `size` bytes of `src` at `address`.
+    fn atomic_store32(&mut self, size: u32, address: &Address, src: Gpr);
+    /// Replaces the value at `address` by itself `op` the low `size` bytes of `operand` (by those bytes for
+    /// `AtomicOperation::Exchange`), and gives the old value in `old`. `temp` may be part of `address` and is
+    /// clobbered; `old` differs from every other register.
+    fn atomic_rmw32(&mut self, op: AtomicOperation, size: u32, old: Gpr, address: &Address, operand: Gpr, temp: Gpr);
+    /// Stores the low `size` bytes of `replacement` at `address` if that holds the low `size` bytes of `expected`, and
+    /// gives the old value in `old` either way. `temp` and `old` as for `atomic_rmw32()`.
+    fn atomic_compare_exchange32(
+        &mut self,
+        size: u32,
+        old: Gpr,
+        address: &Address,
+        expected: Gpr,
+        replacement: Gpr,
+        temp: Gpr,
+    );
+    /// Tells the processor that the code spins in a loop waiting for another thread, with the instruction
+    /// `core::hint::spin_loop()` uses.
+    fn spin_loop_hint(&mut self);
 
     // Frames.
     /// Computes the frame for saving `saved_gprs`/`saved_fprs` (the stack
