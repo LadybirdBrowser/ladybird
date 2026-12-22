@@ -3280,7 +3280,7 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
         });
     });
 
-    dialog->open();
+    dialog->present();
     return promise;
 }
 
@@ -3336,7 +3336,7 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
         });
     });
 
-    dialog->open();
+    dialog->present();
     return promise;
 }
 

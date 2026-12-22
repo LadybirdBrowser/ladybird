@@ -14,12 +14,11 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QEvent>
-#include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPushButton>
 #include <QStyle>
 #include <QStyleOptionComboBox>
 #include <QStyledItemDelegate>
@@ -180,66 +179,50 @@ QWidget* create_bookmark_field_row(QWidget* parent, QString const& label_text, Q
     return row;
 }
 
-BookmarkDialog::BookmarkDialog(QWidget* parent, Type type, Optional<URL::URL const&> current_url, Optional<String const&> current_title, Optional<String const&> selected_folder_id, ReadonlySpan<BookmarkItem> folders, Optional<String const&> excluded_folder_id)
-    : QDialog(parent)
+static QString dialog_title(BookmarkDialog::Type type)
 {
-    setAttribute(Qt::WA_DeleteOnClose);
-    setObjectName("LadybirdBookmarkDialog");
-
     switch (type) {
-    case Type::AddBookmark:
-        setWindowTitle("Add bookmark");
-        break;
-    case Type::EditBookmark:
-        setWindowTitle("Edit bookmark");
-        break;
-    case Type::AddFolder:
-        setWindowTitle("Add folder");
-        break;
-    case Type::EditFolder:
-        setWindowTitle("Edit folder");
-        break;
+    case BookmarkDialog::Type::AddBookmark:
+        return "Add bookmark";
+    case BookmarkDialog::Type::EditBookmark:
+        return "Edit bookmark";
+    case BookmarkDialog::Type::AddFolder:
+        return "Add folder";
+    case BookmarkDialog::Type::EditFolder:
+        return "Edit folder";
     }
+    VERIFY_NOT_REACHED();
+}
 
-    auto* layout = new QFormLayout(this);
-    layout->setContentsMargins(20, 18, 20, 18);
-    layout->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    layout->setHorizontalSpacing(16);
-    layout->setVerticalSpacing(12);
-
-    auto create_text_field = [this] {
-        auto* field = new NativeTextEditingLineEdit(this);
-        field->setMinimumWidth(320);
-        field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        return field;
+BookmarkDialog::BookmarkDialog(QWidget* parent, Type type, Optional<URL::URL const&> current_url, Optional<String const&> current_title, Optional<String const&> selected_folder_id, ReadonlySpan<BookmarkItem> folders, Optional<String const&> excluded_folder_id)
+    : CardDialog(parent, dialog_title(type), dialog_title(type))
+{
+    auto add_field = [this](QString const& label_text, QWidget* field) {
+        content_layout().addWidget(create_bookmark_field_row(&card(), label_text, field));
     };
 
-    auto is_bookmark = type == Type::AddBookmark || type == Type::EditBookmark;
-    if (is_bookmark) {
-        m_url_edit = create_text_field();
+    if (type == Type::AddBookmark || type == Type::EditBookmark) {
+        m_url_edit = new NativeTextEditingLineEdit(&card());
+        m_url_edit->setObjectName("LadybirdBookmarkDialogUrl");
         if (current_url.has_value())
             m_url_edit->setText(qstring_from_ak_string(current_url->serialize()));
-        layout->addRow("URL:", m_url_edit);
+        add_field("URL", m_url_edit);
     }
 
-    m_title_edit = create_text_field();
+    m_title_edit = new NativeTextEditingLineEdit(&card());
+    m_title_edit->setObjectName("LadybirdBookmarkDialogTitle");
     if (current_title.has_value())
         m_title_edit->setText(qstring_from_ak_string(*current_title));
-    layout->addRow("Title:", m_title_edit);
+    add_field("Title", m_title_edit);
 
-    m_folder_combo = create_bookmark_folder_picker(this, folders, selected_folder_id, excluded_folder_id);
-    m_folder_combo->setMinimumWidth(320);
-    m_folder_combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_folder_combo = create_bookmark_folder_picker(&card(), folders, selected_folder_id, excluded_folder_id);
+    add_field("Folder", m_folder_combo);
 
-    layout->addRow("Folder:", m_folder_combo);
-
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addRow(buttons);
-
-    update_chrome_style();
-    resize(is_bookmark ? 500 : 400, sizeHint().height());
+    add_dismiss_button("Cancel");
+    auto is_new = type == Type::AddBookmark || type == Type::AddFolder;
+    // The user asked for this dialog and types into it, so Enter saves what is in the fields.
+    add_accept_button(is_new ? "Add" : "Save", IsPrimary::Yes).setDefault(true);
+    (m_url_edit ? m_url_edit : m_title_edit)->setFocus();
 }
 
 QString BookmarkDialog::url() const
@@ -257,21 +240,9 @@ QString BookmarkDialog::selected_folder_id() const
     return m_folder_combo->currentData().toString();
 }
 
-bool BookmarkDialog::event(QEvent* event)
+QString BookmarkDialog::content_style_sheet() const
 {
-    if (event->type() == QEvent::PaletteChange)
-        update_chrome_style();
-    return QDialog::event(event);
-}
-
-void BookmarkDialog::update_chrome_style()
-{
-    if (m_is_updating_chrome_style)
-        return;
-
-    m_is_updating_chrome_style = true;
-    setStyleSheet(ChromeStyle::bookmark_dialog_style_sheet(palette()));
-    m_is_updating_chrome_style = false;
+    return ChromeStyle::bookmark_fields_style_sheet(palette());
 }
 
 }

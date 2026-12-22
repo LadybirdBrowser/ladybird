@@ -109,7 +109,6 @@ QString find_in_page_style_sheet(QPalette const&);
 // The color of the find bar's previous and next buttons, while there is no match to go to.
 QColor find_in_page_unavailable_control_color();
 QString javascript_dialog_style_sheet(QPalette const&);
-QString bookmark_dialog_style_sheet(QPalette const&);
 QString card_dialog_style_sheet(QPalette const&);
 QString extension_dialog_style_sheet(QPalette const&);
 QString report_review_style_sheet(QPalette const&);

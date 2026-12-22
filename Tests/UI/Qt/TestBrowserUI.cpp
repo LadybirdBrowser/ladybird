@@ -387,6 +387,53 @@ TEST_CASE(deleting_several_bookmarks_asks_in_the_page)
     EXPECT(QTest::qWaitFor([&] { return store.root_items().is_empty(); }));
 }
 
+TEST_CASE(bookmark_dialog_only_saves_when_accepted)
+{
+    auto& store = Application::bookmark_store();
+    auto folder = store.add_folder("Folder"_string);
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+
+    QWidget menu_parent;
+    auto open_dialog = [&] {
+        auto& menu = Application::bookmarks().create_context_menu(menu_parent, Bookmarks::ContextMenuType::Folder, folder, folder);
+        for (auto* action : menu.actions()) {
+            if (action->text().startsWith("Edit Folder"))
+                action->trigger();
+        }
+        VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+        QPointer<QWidget> dialog = QApplication::activeModalWidget();
+        EXPECT(dialog->windowFlags().testFlag(Qt::FramelessWindowHint));
+
+        auto* title = dialog->findChild<QLineEdit*>("LadybirdBookmarkDialogTitle");
+        VERIFY(title);
+        VERIFY(QTest::qWaitFor([&] { return QApplication::focusWidget() == title; }));
+        title->setText("Renamed");
+        return dialog;
+    };
+    auto folder_title = [&] { return store.find_item_by_id(folder)->folder().title; };
+
+    auto dialog = open_dialog();
+    press_key_in_focused_widget(Qt::Key_Escape);
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
+    EXPECT_EQ(folder_title(), "Folder"_string);
+
+    dialog = open_dialog();
+    auto* cancel = dialog->findChild<QPushButton*>("LadybirdCardDialogDismissButton");
+    VERIFY(cancel);
+    cancel->setFocus();
+    press_key_in_focused_widget(Qt::Key_Return);
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
+    EXPECT_EQ(folder_title(), "Folder"_string);
+
+    dialog = open_dialog();
+    press_key_in_focused_widget(Qt::Key_Return);
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
+    EXPECT_EQ(folder_title(), "Renamed"_string);
+
+    store.remove_item(folder);
+}
+
 TEST_CASE(menu_for_several_bookmarks_also_opens_the_ones_in_folders)
 {
     auto& store = Application::bookmark_store();

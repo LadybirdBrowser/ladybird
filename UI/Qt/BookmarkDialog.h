@@ -12,8 +12,7 @@
 #include <AK/kmalloc.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Forward.h>
-
-#include <QDialog>
+#include <UI/Qt/CardDialog.h>
 
 class QComboBox;
 class QLineEdit;
@@ -28,7 +27,7 @@ QComboBox* create_bookmark_folder_picker(QWidget* parent, ReadonlySpan<BookmarkI
 // A row with a field of a bookmark or a folder, and its label above it.
 QWidget* create_bookmark_field_row(QWidget* parent, QString const& label_text, QWidget* field);
 
-class BookmarkDialog final : public QDialog {
+class BookmarkDialog final : public CardDialog {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
@@ -45,16 +44,12 @@ public:
     QString title() const;
     QString selected_folder_id() const;
 
-protected:
-    virtual bool event(QEvent*) override;
-
 private:
-    void update_chrome_style();
+    virtual QString content_style_sheet() const override;
 
     QLineEdit* m_url_edit { nullptr };
     QLineEdit* m_title_edit { nullptr };
     QComboBox* m_folder_combo { nullptr };
-    bool m_is_updating_chrome_style { false };
 };
 
 }
