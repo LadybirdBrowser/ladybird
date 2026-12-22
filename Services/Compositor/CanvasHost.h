@@ -34,7 +34,6 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/Forward.h>
-#include <LibGfx/ShareableBitmap.h>
 #include <LibMedia/VideoSinkHandle.h>
 
 class SkImage;
@@ -86,11 +85,9 @@ public:
     // The pixels come back in the color space.
     Optional<Gfx::IntSize> read_back_canvas_2d_pixels(Compositing::CanvasId, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
     RefPtr<Gfx::PaintingSurface> canvas_2d_surface(Compositing::CanvasId) const;
-    RefPtr<Gfx::PaintingSurface> presented_surface(Compositing::CanvasId);
 
     void forget_video_sink(Media::VideoSinkHandle);
 
-    static Gfx::ShareableBitmap read_back_surface(Gfx::PaintingSurface&, Gfx::IntRect, Gfx::AlphaType = Gfx::AlphaType::Premultiplied, Gfx::ColorSpace const& = {});
     static Optional<Gfx::IntSize> read_back_surface_into(Gfx::PaintingSurface&, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
     // The pixels come back premultiplied, in sRGB, as BGRA8888 rows of the frame's width.
     static Optional<Gfx::IntSize> read_image_frame_into(Gfx::DecodedImageFrame const&, Bytes pixels);

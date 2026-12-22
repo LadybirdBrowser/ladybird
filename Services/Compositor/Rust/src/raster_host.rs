@@ -13,7 +13,7 @@ use crate::core::video_sinks::VideoSinks;
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
-use crate::surfaces::presentable_surface::PresentableSurface;
+use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::{
     ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, PresentOutcome, WebGLHost,
 };
@@ -194,6 +194,8 @@ pub type NativeHandle = std::os::windows::io::RawHandle;
 #[derive(Clone, Copy)]
 pub struct FfiRasterHost {
     pub host: *mut c_void,
+    /// What tells the surfaces of the GPU that the compositor renders with apart from others, or null without a GPU.
+    pub gpu_backend_context: *const c_void,
 
     /// A new surface with one reference that the caller takes over, or null where it could not be made. The surface is
     /// made like the one given, or for the GPU the compositor renders with where none is given. It can also inherit
@@ -213,6 +215,21 @@ pub struct FfiRasterHost {
         IntRect,
         SurfaceBlend,
         SurfaceSampling,
+    ) -> bool,
+    /// Arguments: the target, and the source, whose pixels take the place of those of the target. The surfaces can be
+    /// on different GPUs, or in memory.
+    pub copy_surface: unsafe extern "C" fn(*const PaintingSurface, *const PaintingSurface),
+    /// Arguments: the surface, the rect, the alpha type and the color space of the pixels, where they go, how many
+    /// bytes fit there, and where the size of what was read is written. Unpremultiplied pixels are RGBA8888 and
+    /// premultiplied ones BGRA8888. Answers false where nothing was read.
+    pub read_back_surface: unsafe extern "C" fn(
+        *const PaintingSurface,
+        IntRect,
+        u8,
+        Web_Bindings_PredefinedColorSpace,
+        *mut u8,
+        usize,
+        *mut IntSize,
     ) -> bool,
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
 
@@ -241,8 +258,8 @@ pub struct FfiRasterHost {
     /// Arguments: the presentation, the context, and the stores that it no longer has.
     pub retire_published_stores: unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, i32>),
 
-    /// A new surface of the size, made like the one given, with one reference that the caller takes over, or null
-    /// where none could be made.
+    /// A new surface of the size, made like the one given, or for the GPU the compositor renders with where none is
+    /// given, with one reference that the caller takes over, or null where none could be made.
     pub create_presentable_surface:
         unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, PixelRange) -> *const PresentableSurface,
 
@@ -312,6 +329,9 @@ pub struct FfiRasterHost {
     /// Arguments: the client, and a canvas. Answers the surface that the canvas shows, lent for the call, or null where
     /// the client has no canvas under the ID that shows anything.
     pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> *const PaintingSurface,
+    /// Arguments: the client, a canvas, and the surface with the new content that the canvas shows, or null for a canvas
+    /// that shows nothing.
+    pub set_canvas_surface: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *const PresentableSurface),
     /// Reserves canvas IDs that name nothing else, as many as asked for, and answers the first of them.
     pub reserve_canvas_ids: unsafe extern "C" fn(*mut c_void, u64) -> u64,
     /// Arguments: the client, the canvas, the size of the context, whether it has alpha, whether it will be read
@@ -374,14 +394,6 @@ pub struct FfiRasterHost {
     pub read_back_webgl_drawing_buffer:
         unsafe extern "C" fn(*mut c_void, u64, CanvasId, bool, IntRect, *mut u8, usize, *mut IntSize) -> bool,
     pub webgl_can_copy_images_into_textures: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
-    /// Arguments: the client, its placeholder canvas, and where the size of the frame a capture reads is written.
-    /// Answers false where there is no such placeholder or its frame is not origin-clean. The owner of the placeholder
-    /// hears of the next frame committed to it.
-    pub placeholder_canvas_size_for_capture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
-    /// Arguments: the client, its placeholder canvas, where the premultiplied sRGB pixels go, how many bytes fit there,
-    /// and where the size of what was read is written.
-    pub read_back_placeholder_canvas_for_capture:
-        unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut u8, usize, *mut IntSize) -> bool,
     /// Arguments: the client, an image frame it registered, and where the frame's size is written. Answers false where
     /// the client has registered no frame under the id.
     pub image_frame_size_for_capture:
@@ -529,6 +541,11 @@ impl SharedMemory {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
+
+    pub fn fill_with_zeros(&self) {
+        // SAFETY: The mapping holds as many writable bytes.
+        unsafe { self.data.write_bytes(0, self.len) };
+    }
 }
 
 impl Drop for SharedMemory {
@@ -599,6 +616,31 @@ impl RasterHost {
                 sampling,
             )
         }
+    }
+
+    /// Reads the part of the surface that the rect covers, and answers the size of that part.
+    pub fn read_back_surface(
+        &self,
+        surface: &Rc<PaintingSurface>,
+        rect: IntRect,
+        alpha_type: Gfx_AlphaType,
+        color_space: Web_Bindings_PredefinedColorSpace,
+        pixels: &SharedMemory,
+    ) -> Option<IntSize> {
+        let mut size = IntSize::default();
+        // SAFETY: The surface is live, the mapping holds as many writable bytes, and the host writes the size.
+        unsafe {
+            (self.0.read_back_surface)(
+                Rc::as_ptr(surface),
+                rect,
+                alpha_type as u8,
+                color_space,
+                pixels.as_ptr(),
+                pixels.len(),
+                &raw mut size,
+            )
+        }
+        .then_some(size)
     }
 
     pub fn flush(&self, surface: &Rc<PaintingSurface>) {
@@ -681,18 +723,43 @@ impl RasterHost {
     pub fn create_presentable_surface(
         &self,
         size: IntSize,
-        like: &Rc<PaintingSurface>,
+        like: Option<&Rc<PaintingSurface>>,
         pixel_range: PixelRange,
     ) -> Option<Rc<PresentableSurface>> {
+        let like = like.map_or(std::ptr::null(), Rc::as_ptr);
         // SAFETY: The host outlives this, and hands over a new surface or null.
         unsafe {
             PresentableSurface::adopted_from_ffi((self.0.create_presentable_surface)(
                 self.host(),
                 size,
-                Rc::as_ptr(like),
+                like,
                 pixel_range,
             ))
         }
+    }
+
+    /// Copies the content of a canvas into a surface of the pool, which keeps a surface that the window server shows, or
+    /// that a frame takes to it, as it is. None where every surface is busy, or where none can be made.
+    pub fn copy_into_surface_of_pool(
+        &self,
+        pool: &mut PresentableSurfacePool,
+        content: &Rc<PaintingSurface>,
+    ) -> Option<Rc<PresentableSurface>> {
+        let size = content.size();
+        let surface = pool.surface_for_next_content(size, self.0.gpu_backend_context, || {
+            self.create_presentable_surface(size, None, PixelRange::Standard)
+        });
+        let Some(surface) = surface else {
+            ak::dbgln!(
+                "Compositor: No surface to present a {}x{} canvas from",
+                size.width,
+                size.height
+            );
+            return None;
+        };
+        // SAFETY: Both surfaces are live.
+        unsafe { (self.0.copy_surface)(Rc::as_ptr(surface.painting_surface()), Rc::as_ptr(content)) };
+        Some(surface)
     }
 
     pub fn set_surface_content_headroom(&self, surface: &PresentableSurface, headroom: f32) {
@@ -780,6 +847,18 @@ impl RasterHost {
             let surface = (self.0.canvas_surface)(self.host(), client.0, canvas_id);
             (!surface.is_null()).then(|| PaintingSurface::retained_from_ffi(surface))
         }
+    }
+
+    /// Has the canvas of the client show the new content of the surface, or nothing.
+    pub fn set_canvas_surface(
+        &self,
+        client: WebContentClientId,
+        canvas_id: CanvasId,
+        surface: Option<&Rc<PresentableSurface>>,
+    ) {
+        let surface = surface.map_or(std::ptr::null(), Rc::as_ptr);
+        // SAFETY: The host outlives this, and the surface is live.
+        unsafe { (self.0.set_canvas_surface)(self.host(), client.0, canvas_id, surface) };
     }
 
     pub fn forget_canvas_2d_image_of_video_sink(&self, client: WebContentClientId, sink_handle: VideoSinkHandle) {
@@ -982,38 +1061,6 @@ impl RasterHost {
         let mut size = IntSize::default();
         // SAFETY: The host outlives this and writes the size during the call.
         unsafe { (self.0.webgl_drawing_buffer_size)(self.host(), client.0, canvas_id, &raw mut size) }.then_some(size)
-    }
-
-    pub(crate) fn placeholder_canvas_size_for_capture(
-        &self,
-        client: WebContentClientId,
-        canvas_id: CanvasId,
-    ) -> Option<IntSize> {
-        let mut size = IntSize::default();
-        // SAFETY: The host outlives this and writes the size during the call.
-        unsafe { (self.0.placeholder_canvas_size_for_capture)(self.host(), client.0, canvas_id, &raw mut size) }
-            .then_some(size)
-    }
-
-    pub(crate) fn read_back_placeholder_canvas_for_capture(
-        &self,
-        client: WebContentClientId,
-        canvas_id: CanvasId,
-        pixels: &SharedMemory,
-    ) -> Option<IntSize> {
-        let mut size = IntSize::default();
-        // SAFETY: The host outlives this, the mapping holds as many writable bytes, and the host writes the size.
-        unsafe {
-            (self.0.read_back_placeholder_canvas_for_capture)(
-                self.host(),
-                client.0,
-                canvas_id,
-                pixels.as_ptr(),
-                pixels.len(),
-                &raw mut size,
-            )
-        }
-        .then_some(size)
     }
 
     pub(crate) fn image_frame_size_for_capture(

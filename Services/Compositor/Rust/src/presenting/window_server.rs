@@ -310,7 +310,7 @@ impl ContextPresenting {
             .window_server
             .compositor_overlays_surface_pool
             .surface_for_next_content(overlays_size, like.gpu_backend_context(), || {
-                raster.create_presentable_surface(overlays_size, like, PixelRange::Standard)
+                raster.create_presentable_surface(overlays_size, Some(like), PixelRange::Standard)
             })
         else {
             return false;

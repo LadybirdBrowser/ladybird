@@ -1124,7 +1124,7 @@ fn create_tile_surface_on_backend_of(
     pixel_range: PixelRange,
 ) -> Option<Rc<PresentableSurface>> {
     let surface_window_server_can_show = window_server_shows_tiles
-        .then(|| raster.create_presentable_surface(size, like, pixel_range))
+        .then(|| raster.create_presentable_surface(size, Some(like), pixel_range))
         .flatten()
         .filter(|surface| {
             surface.can_be_shown_by_window_server() && surface.painting_surface().shares_backend_with(like)

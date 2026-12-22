@@ -13,13 +13,14 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::{Base64Alphabet, Utf16String, Utf16StringUnits, encode_base64};
+use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    AllocatePlaceholderCanvas, ReleasePlaceholderCanvas,
+    AllocatePlaceholderCanvas, GetPlaceholderCanvasPixels, ReleasePlaceholderCanvas,
 };
 use libgc_api::WeakImpl;
-use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libgfx_rust::{IntRect, IntSize};
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CanvasContextMode, CanvasPresentation, OnMainThread, ReflectedAttribute,
@@ -40,7 +41,7 @@ use crate::bindings::world::{self, BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
 use crate::canvas_2d::exports::{create_on_screen_context, notify_backing_storage_lost};
-use crate::compositor_connection::CompositorConnection;
+use crate::compositor_connection::{CompositorConnection, SharedBuffer};
 use crate::file_api::blob::Blob;
 use crate::html::canvas_bitmap::{CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization};
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
@@ -57,16 +58,6 @@ use crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
 
 unsafe extern "C" {
-    /// A copy of the frame that was committed last to the placeholder canvas with the id, in the Gfx::DecodedImageFrame
-    /// allocated with new that it returns, or null if there is none of the size. Writes whether it is not origin-clean.
-    fn web_html_canvas_element_placeholder_frame(
-        canvas: *mut c_void,
-        canvas_id: u64,
-        width: i32,
-        height: i32,
-        is_tainted: *mut bool,
-    ) -> *mut c_void;
-
     /// The Web::Compositor::CompositorConnection of the page of the canvas element, or null if it has none.
     fn web_html_canvas_element_compositor_connection(canvas: *mut c_void) -> *mut c_void;
 
@@ -327,15 +318,25 @@ pub(crate) fn presented_frame(this: &DomNode) -> Option<ImageFrameHandle> {
 }
 
 /// A copy of the last frame that the OffscreenCanvas of the placeholder canvas element committed, if it has the size.
-fn placeholder_frame(this: &DomNode, IntSize { width, height }: IntSize) -> Option<ImageFrameHandle> {
+fn placeholder_frame(this: &DomNode, size: IntSize) -> Option<ImageFrameHandle> {
+    let IntSize { width, height } = size;
     let presentation = presentation(this.cell());
-    let canvas_id = presentation.placeholder_canvas_id.get()?;
-    let is_tainted = presentation.placeholder_frame_is_tainted.as_ptr();
-    // SAFETY: The node is a live canvas element, whose flag LibWeb writes, and LibWeb hands over a frame or null.
-    unsafe {
-        let frame = web_html_canvas_element_placeholder_frame(this.as_ptr(), canvas_id, width, height, is_tainted);
-        (!frame.is_null()).then(|| ImageFrameHandle::adopt(frame))
+    let canvas_id = CanvasId(presentation.placeholder_canvas_id.get()?);
+    let byte_count = usize::try_from(width)
+        .ok()?
+        .checked_mul(usize::try_from(height).ok()?)?
+        .checked_mul(4)?;
+    let pixels = SharedBuffer::create(byte_count)?;
+    let response = compositor_connection(this)?.send_sync(GetPlaceholderCanvasPixels {
+        canvas_id,
+        rect: IntRect::new(0, 0, width, height),
+        pixels: pixels.for_message(),
+    })?;
+    presentation.placeholder_frame_is_tainted.set(!response.origin_clean);
+    if response.size != size {
+        return None;
     }
+    pixels.into_image_frame(width, height, AlphaType::Premultiplied, ColorSpace::Srgb)
 }
 
 /// Links the placeholder canvas element to a new canvas in the Compositor, if its page has one.
