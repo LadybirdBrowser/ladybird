@@ -79,9 +79,6 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         "Transferable",
         "URL",
         "Unscopable",
-        "Utf16FlyString",
-        "WithFinalizer",
-        "WithGCVisitor",
         "WithInitializer",
     }
 )
