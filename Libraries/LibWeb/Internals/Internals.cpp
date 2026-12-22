@@ -4145,6 +4145,15 @@ bool web_internals_set_time_zone(DOM::RustFFI::HookException*, Internals&, FlatP
 FlatPtr web_internals_generate_text_fragment_url(Internals&, DOM::Range& range, FlatPtr current_url);
 Geometry::DOMRect* web_internals_current_caret_rect(Internals&);
 WebIDL::Promise* web_internals_activate_spelling_menu_item(Internals&, Bindings::SpellingMenuItem item, u32 guess_index);
+void web_internals_grant_transient_activation(Internals&);
+void web_internals_set_blocks_pop_ups(Internals&, bool blocks);
+void web_internals_spoof_current_url(Internals&, FlatPtr url);
+void web_internals_spoof_current_origin_in_this_process(Internals&, FlatPtr url);
+void web_internals_spoof_current_url_in_this_process(Internals&, FlatPtr url);
+void web_internals_set_navigator_compatibility_mode(Internals&, Bindings::InternalsNavigatorCompatibilityMode mode);
+void web_internals_load_url(Internals&, FlatPtr url);
+bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException*, Internals&, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie);
+void web_internals_set_environments_top_level_url(Internals&, FlatPtr url);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5069,6 +5078,55 @@ Geometry::DOMRect* web_internals_current_caret_rect(Internals& internals)
 WebIDL::Promise* web_internals_activate_spelling_menu_item(Internals& internals, Bindings::SpellingMenuItem item, u32 guess_index)
 {
     return internals.activate_spelling_menu_item(item, guess_index).ptr();
+}
+
+void web_internals_grant_transient_activation(Internals& internals)
+{
+    internals.grant_transient_activation();
+}
+
+void web_internals_set_blocks_pop_ups(Internals& internals, bool blocks)
+{
+    internals.set_blocks_pop_ups(blocks);
+}
+
+void web_internals_spoof_current_url(Internals& internals, FlatPtr url)
+{
+    internals.spoof_current_url(Utf16String::from_raw(url));
+}
+
+void web_internals_spoof_current_origin_in_this_process(Internals& internals, FlatPtr url)
+{
+    internals.spoof_current_origin_in_this_process(Utf16String::from_raw(url));
+}
+
+void web_internals_spoof_current_url_in_this_process(Internals& internals, FlatPtr url)
+{
+    internals.spoof_current_url_in_this_process(Utf16String::from_raw(url));
+}
+
+void web_internals_set_navigator_compatibility_mode(Internals& internals, Bindings::InternalsNavigatorCompatibilityMode mode)
+{
+    internals.set_navigator_compatibility_mode(mode);
+}
+
+void web_internals_load_url(Internals& internals, FlatPtr url)
+{
+    internals.load_url(Utf16String::from_raw(url));
+}
+
+bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie)
+{
+    auto result = internals.has_cookie_for_url(Utf16String::from_raw(url), Utf16String::from_raw(name).to_utf8(), Utf16String::from_raw(value).to_utf8());
+    if (!DOM::completed_normally(*exception, result))
+        return false;
+    has_cookie = result.release_value();
+    return true;
+}
+
+void web_internals_set_environments_top_level_url(Internals& internals, FlatPtr url)
+{
+    internals.set_environments_top_level_url(Utf16String::from_raw(url));
 }
 
 }

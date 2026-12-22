@@ -118,9 +118,9 @@ interface Internals {
     [ImplementedIn=Rust] undefined sendText(HTMLElement target, DOMString text, optional unsigned short modifiers = 0);
     [ImplementedIn=Rust] undefined sendTextThroughUIProcess(DOMString text);
     [ImplementedIn=Rust] undefined sendKeyThroughUIProcess(DOMString keyName, optional unsigned short modifiers = 0);
-    undefined grantTransientActivation();
+    [ImplementedIn=Rust] undefined grantTransientActivation();
     // Whether this page blocks popups that script opens without the user's activation. Tests run with it off.
-    undefined setBlocksPopUps(boolean blocks);
+    [ImplementedIn=Rust] undefined setBlocksPopUps(boolean blocks);
     // These send input as the UI process would send the user's, after the compositor has every frame rendered so far,
     // and resolve once the UI process reports that the input has been handled.
     [CreatesPromise] Promise<undefined> clickThroughUIProcess(double x, double y);
@@ -224,17 +224,17 @@ interface Internals {
     [ImplementedIn=Rust] DOMRect? currentCaretRect();
 
     boolean dispatchUserActivatedEvent(EventTarget target, Event event);
-    undefined spoofCurrentURL(USVString url);
+    [ImplementedIn=Rust] undefined spoofCurrentURL(USVString url);
     // Gives the document the URL's origin in this process only, as a compromised process would claim it.
-    undefined spoofCurrentOriginInThisProcess(USVString url);
+    [ImplementedIn=Rust] undefined spoofCurrentOriginInThisProcess(USVString url);
     // Gives the document the URL in this process only, leaving the Hub process's view of the document as it is.
-    undefined spoofCurrentURLInThisProcess(USVString url);
+    [ImplementedIn=Rust] undefined spoofCurrentURLInThisProcess(USVString url);
     // Sets the navigator compatibility mode of this process; the realms created afterwards expose what that mode has.
-    undefined setNavigatorCompatibilityMode(InternalsNavigatorCompatibilityMode mode);
+    [ImplementedIn=Rust] undefined setNavigatorCompatibilityMode(InternalsNavigatorCompatibilityMode mode);
 
     // Loads a URL in the top-level traversable — deferred so it starts outside the calling task and can land between
     // session-history traversal-queue steps, as can one requested by ConnectionFromClient::load_url in the UI process.
-    undefined loadURL(USVString url);
+    [ImplementedIn=Rust] undefined loadURL(USVString url);
 
     [ImplementedIn=Rust] InternalAnimationTimeline createInternalAnimationTimeline();
 
@@ -246,7 +246,7 @@ interface Internals {
     // Clears the named storage endpoint ("local", "session", or "media-device-id") through the browser's storage jar.
     [ImplementedIn=Rust] undefined clearStorageForTesting(DOMString type);
     [ImplementedIn=Rust] Promise<undefined> deleteAllCookies();
-    boolean hasCookieForURL(DOMString url, ByteString name, ByteString value);
+    [ImplementedIn=Rust] boolean hasCookieForURL(DOMString url, ByteString name, ByteString value);
 
     [ImplementedIn=Rust] boolean setHttpMemoryCacheEnabled(boolean enabled);
     // Whether two functions run the same compiled code, which compiles them if they did not run yet.
@@ -396,7 +396,7 @@ interface Internals {
 
     [ImplementedIn=Rust] undefined pumpGamepadEvents();
 
-    undefined setEnvironmentsTopLevelURL(USVString url);
+    [ImplementedIn=Rust] undefined setEnvironmentsTopLevelURL(USVString url);
     undefined setGeolocationEmulatedPosition(double latitude, double longitude, optional double accuracy = 100, optional double? altitude = null, optional double? altitudeAccuracy = null, optional double? heading = null, optional double? speed = null);
     undefined setGeolocationEmulatedPositionUnavailable();
 
