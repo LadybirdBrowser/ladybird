@@ -121,7 +121,8 @@
 #include <WebContent/WebDriverConnection.h>
 #include <WebContent/Worker/WorkerThread.h>
 
-GC_UNTRACED_CAPTURE(IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Utf16String>>);
+template<typename... Values>
+struct GC::IsUntracedCapture<IPC::Reply<Values...>> : TrueType { };
 
 namespace WebContent {
 
@@ -773,18 +774,16 @@ void ConnectionFromClient::stop_loading(Web::PageId page_id)
         page->page().local_traversable()->stop_loading();
 }
 
-void ConnectionFromClient::run_beforeunload_check(Web::PageId page_id, Web::HTML::CrossProcessId check_id, Vector<Web::HTML::CrossProcessId> document_ids, Optional<Utf16String> navigation_id, Optional<Web::HTML::SessionHistoryEntryDescriptor> target_entry, Optional<Web::HTML::UserNavigationInvolvement> user_involvement_for_navigate_event, Web::HTML::UnloadPromptShown unload_prompt_shown)
+void ConnectionFromClient::run_beforeunload_check(Web::PageId page_id, Web::HTML::CrossProcessId check_id, Vector<Web::HTML::CrossProcessId> document_ids, Optional<Utf16String> navigation_id, Optional<Web::HTML::SessionHistoryEntryDescriptor> target_entry, Optional<Web::HTML::UserNavigationInvolvement> user_involvement_for_navigate_event, Web::HTML::UnloadPromptShown unload_prompt_shown, IPC::Reply<Web::HTML::CheckIfUnloadingIsCanceledResult, Web::HTML::UnloadPromptShown> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_beforeunload_check_result(page_id, check_id, navigation_id.has_value() ? Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate : Web::HTML::CheckIfUnloadingIsCanceledResult::Continue, unload_prompt_shown);
+        reply(navigation_id.has_value() ? Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate : Web::HTML::CheckIfUnloadingIsCanceledResult::Continue, unload_prompt_shown);
         return;
     }
 
-    page->page().history_executor().run_ui_beforeunload_check(check_id, move(document_ids), move(navigation_id), move(target_entry), user_involvement_for_navigate_event, unload_prompt_shown, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, check_id), [](auto& connection, auto& page_id, auto& check_id, Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown unload_prompt_shown) {
-        if (!connection)
-            return;
-        connection->async_beforeunload_check_result(page_id, check_id, result, unload_prompt_shown);
+    page->page().history_executor().run_ui_beforeunload_check(check_id, move(document_ids), move(navigation_id), move(target_entry), user_involvement_for_navigate_event, unload_prompt_shown, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown prompt_shown) {
+        reply(result, prompt_shown);
     }));
 }
 
@@ -823,42 +822,41 @@ void ConnectionFromClient::queue_navigation_api_state_clear_task(Web::PageId pag
     navigable->queue_navigation_api_state_clear_task();
 }
 
-void ConnectionFromClient::continue_history_navigation_population(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::NavigationPopulation population)
+void ConnectionFromClient::continue_history_navigation_population(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::NavigationPopulation population, IPC::Reply<Web::HTML::ChangingNavigableHistoryStepJobDisposition, bool> reply)
 {
-    auto navigable_id = population.navigable_id;
-    if (auto page = this->page(page_id); page.has_value() && page->page().history_executor().resume_history_navigation_population(operation_id, move(population)))
-        return;
-    async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false);
-}
-
-void ConnectionFromClient::populate_history_entry_document(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::SessionHistoryEntryDescriptor target_entry, Optional<Web::Bindings::NavigationType> navigation_type, bool ongoing_navigation_is_traversal, Web::HTML::NavigationPopulation population)
-{
-    auto navigable_id = population.navigable_id;
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false);
+        reply(Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false);
+        return;
+    }
+    page->page().history_executor().resume_history_navigation_population(operation_id, move(population), GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::ChangingNavigableHistoryStepJobDisposition> disposition, bool update_only, Optional<Web::HTML::NavigationSourceSnapshot>) {
+        reply(disposition.value(), update_only);
+    }));
+}
+
+void ConnectionFromClient::populate_history_entry_document(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::SessionHistoryEntryDescriptor target_entry, Optional<Web::Bindings::NavigationType> navigation_type, bool ongoing_navigation_is_traversal, Web::HTML::NavigationPopulation population, IPC::Reply<Web::HTML::ChangingNavigableHistoryStepJobDisposition, bool> reply)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value()) {
+        reply(Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false);
         return;
     }
     page->page().history_executor().populate_ui_history_entry_document(operation_id, move(target_entry), navigation_type, ongoing_navigation_is_traversal, move(population),
-        GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, operation_id, navigable_id), [](auto& connection, auto& page_id, auto& operation_id, auto& navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition, bool update_only) {
-            if (!connection)
-                return;
-            connection->async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, disposition, update_only);
+        GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::ChangingNavigableHistoryStepJobDisposition> disposition, bool update_only, Optional<Web::HTML::NavigationSourceSnapshot>) {
+            reply(disposition.value(), update_only);
         }));
 }
 
-void ConnectionFromClient::run_changing_navigable_history_job(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryDescriptor target_entry, Web::HTML::UserNavigationInvolvement user_involvement, Optional<Web::Bindings::NavigationType> navigation_type, Optional<Utf16String> finalized_navigation_id, bool ongoing_navigation_is_traversal, Web::HTML::HistoryStepPopulation population)
+void ConnectionFromClient::run_changing_navigable_history_job(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryDescriptor target_entry, Web::HTML::UserNavigationInvolvement user_involvement, Optional<Web::Bindings::NavigationType> navigation_type, Optional<Utf16String> finalized_navigation_id, bool ongoing_navigation_is_traversal, Web::HTML::HistoryStepPopulation population, IPC::Reply<Optional<Web::HTML::ChangingNavigableHistoryStepJobDisposition>, bool, Optional<Web::HTML::NavigationSourceSnapshot>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false);
+        reply(Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false, {});
         return;
     }
 
-    page->page().history_executor().run_ui_changing_navigable_history_job(operation_id, navigable_id, move(target_entry), user_involvement, navigation_type, move(finalized_navigation_id), ongoing_navigation_is_traversal, population, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, operation_id, navigable_id), [](auto& connection, auto& page_id, auto& operation_id, auto& navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition, bool update_only) {
-        if (!connection)
-            return;
-        connection->async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, disposition, update_only);
+    page->page().history_executor().run_ui_changing_navigable_history_job(operation_id, navigable_id, move(target_entry), user_involvement, navigation_type, move(finalized_navigation_id), ongoing_navigation_is_traversal, population, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::ChangingNavigableHistoryStepJobDisposition> disposition, bool update_only, Optional<Web::HTML::NavigationSourceSnapshot> source_snapshot) {
+        reply(disposition, update_only, source_snapshot);
     }));
 }
 
@@ -868,33 +866,29 @@ void ConnectionFromClient::clear_ongoing_history_traversal(Web::PageId page_id, 
         page->page().history_executor().clear_ui_changing_navigable_ongoing_traversal(operation_id, navigable_id);
 }
 
-void ConnectionFromClient::apply_changing_navigable_continuation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity target_entry, u64 script_history_length, u64 script_history_index, Vector<Web::HTML::SessionHistoryEntryDescriptor> entries_for_navigation_api, Web::HTML::HistoryEntryUpdates updates, bool hold_parser_start)
+void ConnectionFromClient::apply_changing_navigable_continuation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity target_entry, u64 script_history_length, u64 script_history_index, Vector<Web::HTML::SessionHistoryEntryDescriptor> entries_for_navigation_api, Web::HTML::HistoryEntryUpdates updates, bool hold_parser_start, IPC::Reply<Optional<Web::HTML::HostedNavigableState>, Optional<Web::HTML::SessionHistoryEntryPersistedState>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_changing_navigable_continuation_applied(page_id, operation_id, navigable_id, {}, {});
+        reply({}, {});
         return;
     }
 
-    page->page().history_executor().apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, operation_id, navigable_id), [](auto& connection, auto& page_id, auto& operation_id, auto& navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) {
-        if (!connection)
-            return;
-        connection->async_changing_navigable_continuation_applied(page_id, operation_id, navigable_id, move(activated_navigable_state), move(previous_entry_persisted_state));
+    page->page().history_executor().apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) {
+        reply(activated_navigable_state, previous_entry_persisted_state);
     }));
 }
 
-void ConnectionFromClient::unload_displayed_document_and_apply_changing_navigable_continuation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity target_entry, u64 script_history_length, u64 script_history_index, Vector<Web::HTML::SessionHistoryEntryDescriptor> entries_for_navigation_api, Web::HTML::HistoryEntryUpdates updates, bool hold_parser_start)
+void ConnectionFromClient::unload_displayed_document_and_apply_changing_navigable_continuation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity target_entry, u64 script_history_length, u64 script_history_index, Vector<Web::HTML::SessionHistoryEntryDescriptor> entries_for_navigation_api, Web::HTML::HistoryEntryUpdates updates, bool hold_parser_start, IPC::Reply<Optional<Web::HTML::HostedNavigableState>, Optional<Web::HTML::SessionHistoryEntryPersistedState>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_changing_navigable_continuation_applied(page_id, operation_id, navigable_id, {}, {});
+        reply({}, {});
         return;
     }
 
-    page->page().history_executor().unload_displayed_document_and_apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, operation_id, navigable_id), [](auto& connection, auto& page_id, auto& operation_id, auto& navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) {
-        if (!connection)
-            return;
-        connection->async_changing_navigable_continuation_applied(page_id, operation_id, navigable_id, move(activated_navigable_state), move(previous_entry_persisted_state));
+    page->page().history_executor().unload_displayed_document_and_apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) {
+        reply(activated_navigable_state, previous_entry_persisted_state);
     }));
 }
 
@@ -912,20 +906,18 @@ void ConnectionFromClient::release_held_parser_start(Web::PageId page_id, Web::H
     Web::HTML::HistoryExecutor::cancel_held_parser_start(navigable_id, document_id);
 }
 
-void ConnectionFromClient::run_descendant_unload_task(Web::PageId page_id, Web::HTML::CrossProcessId unload_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChildNavigableDestruction child_navigable_destruction, Web::HTML::StopHostingAfterUnload stop_hosting_after_unload)
+void ConnectionFromClient::run_descendant_unload_task(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChildNavigableDestruction child_navigable_destruction, Web::HTML::StopHostingAfterUnload stop_hosting_after_unload, IPC::Reply<> reply)
 {
     auto page = this->page(page_id);
     auto navigable = Web::HTML::local_navigable_with_id(navigable_id);
     if (!page.has_value() || !navigable) {
-        async_descendant_unload_task_complete(page_id, unload_id, navigable_id);
+        reply();
         return;
     }
     VERIFY(&navigable->page() == &page->page());
 
-    navigable->run_ui_descendant_unload_task(child_navigable_destruction, stop_hosting_after_unload, GC::create_function(navigable->heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, unload_id, navigable_id), [](auto& connection, auto& page_id, auto& unload_id, auto& navigable_id) {
-        if (!connection)
-            return;
-        connection->async_descendant_unload_task_complete(page_id, unload_id, navigable_id);
+    navigable->run_ui_descendant_unload_task(child_navigable_destruction, stop_hosting_after_unload, GC::create_function(navigable->heap(), GC::captures(move(reply)), [](auto& reply) {
+        reply();
     }));
 }
 
@@ -1053,19 +1045,17 @@ void ConnectionFromClient::run_traversable_close_unload_task(Web::PageId page_id
         as<Web::HTML::LocalTraversableNavigable>(*page->page().local_traversable()).run_ui_traversable_close_unload_task();
 }
 
-void ConnectionFromClient::update_nonchanging_navigable_history_state(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, u64 script_history_length, u64 script_history_index)
+void ConnectionFromClient::update_nonchanging_navigable_history_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 script_history_length, u64 script_history_index, IPC::Reply<> reply)
 {
     auto page = this->page(page_id);
     auto* navigable = page.has_value() ? as_if<Web::HTML::LocalNavigable>(page->page().navigable_with_id(navigable_id).ptr()) : nullptr;
     if (!navigable) {
-        async_nonchanging_navigable_history_state_updated(page_id, operation_id, navigable_id);
+        reply();
         return;
     }
 
-    navigable->update_nonchanging_navigable_history_step_state({ script_history_length, script_history_index }, GC::create_function(navigable->heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, operation_id, navigable_id), [](auto& connection, auto& page_id, auto& operation_id, auto& navigable_id) {
-        if (!connection)
-            return;
-        connection->async_nonchanging_navigable_history_state_updated(page_id, operation_id, navigable_id);
+    navigable->update_nonchanging_navigable_history_step_state({ script_history_length, script_history_index }, GC::create_function(navigable->heap(), GC::captures(move(reply)), [](auto& reply) {
+        reply();
     }));
 }
 

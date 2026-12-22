@@ -52,35 +52,6 @@ enum class WebContentProcessLost : bool {
     Yes,
 };
 
-// A reply a page owes its traversable for a message the traversable sent it.
-struct OwedReply {
-    enum class Kind : u8 {
-        BeforeunloadCheck,
-        ChangingJob,
-        ContinuationApplied,
-        NonchangingUpdate,
-        DescendantUnload,
-    };
-
-    Kind kind;
-    Web::HTML::CrossProcessId id;
-    Web::HTML::CrossProcessId navigable_id;
-
-    bool operator==(OwedReply const&) const = default;
-};
-
-}
-
-template<>
-struct AK::Traits<WebView::OwedReply> : public DefaultTraits<WebView::OwedReply> {
-    static unsigned hash(WebView::OwedReply const& reply)
-    {
-        return pair_int_hash(to_underlying(reply.kind), pair_int_hash(Traits<Web::HTML::CrossProcessId>::hash(reply.id), Traits<Web::HTML::CrossProcessId>::hash(reply.navigable_id)));
-    }
-};
-
-namespace WebView {
-
 class WEBVIEW_API WebContentPage final
     : public RefCounted<WebContentPage>
     , public WebContentClientPageStub
@@ -254,9 +225,7 @@ public:
     void close(WebContentProcessLost = WebContentProcessLost::No);
     void did_close_browsing_context();
 
-    void owe_reply(OwedReply);
-    bool take_owed_reply(OwedReply);
-    bool owes_reply() const { return !m_owed_replies.is_empty(); }
+    IPC::ReplyScope& history_requests() { return m_history_requests; }
 
     // The user activation the UI process gives a page when it delivers input the user produced. Unlike the activation
     // a renderer reports, a compromised renderer cannot claim it.
@@ -455,10 +424,6 @@ private:
     virtual void did_request_page_translation_for_testing(String target_language) override;
     virtual void request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters) override;
     virtual void revoke_history_operation(Web::HTML::CrossProcessId operation_id) override;
-    virtual void beforeunload_check_result(Web::HTML::CrossProcessId operation_id, Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown unload_prompt_shown) override;
-    virtual void changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::NavigationSourceSnapshot> active_document_source_snapshot_params) override;
-    virtual void changing_navigable_history_job_ready(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition, bool update_only) override;
-    virtual void descendant_unload_task_complete(Web::HTML::CrossProcessId unload_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void request_navigable_document_abort(Web::HTML::CrossProcessId navigable_id) override;
     virtual void request_navigable_document_unfullscreen(Web::HTML::CrossProcessId navigable_id) override;
     virtual void request_navigable_container_fullscreen(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId requesting_navigable_id, Web::Fullscreen::RequestType request_type) override;
@@ -467,8 +432,6 @@ private:
     virtual void navigable_container_unfullscreen_complete(Web::HTML::CrossProcessId navigable_id) override;
     virtual void request_fully_exit_fullscreen() override;
     virtual void request_child_navigable_unload(Web::HTML::CrossProcessId navigable_id) override;
-    virtual void changing_navigable_continuation_applied(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) override;
-    virtual void nonchanging_navigable_history_state_updated(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void did_request_close_of_traversable(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId source_navigable_id, Web::HTML::NavigationSourceSnapshot source_snapshot) override;
     virtual void did_mutate_dom(Mutation mutation) override;
     virtual void did_receive_network_response_headers(u64 request_id, u32 status_code, Optional<String> reason_phrase, Vector<HTTP::Header> response_headers, Requests::CacheState cache_state) override;
@@ -620,7 +583,7 @@ private:
     bool m_had_user_edits { false };
     bool m_detached_close_pending { false };
     Optional<String> m_history_recorded_url_for_current_load;
-    HashTable<OwedReply> m_owed_replies;
+    IPC::ReplyScope m_history_requests;
     ResourceRequesterID m_resource_requester_id { next_resource_requester_id() };
     Optional<MonotonicTime> m_last_user_activation;
     HashMap<Web::HTML::CrossProcessId, NonnullRefPtr<ExtensionClick>> m_extension_clicks;

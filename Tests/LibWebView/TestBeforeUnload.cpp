@@ -461,10 +461,10 @@ TEST_CASE(tab_close_does_not_wait_for_history_steps_of_an_unresponsive_frame)
     bool created = false;
     view->on_title_change = [&](auto const& title) { created = title == "created"sv; };
     view->run_javascript("for (let i = 0; i < 2; ++i) document.body.append(document.createElement('iframe')); document.title = 'created'"_string);
-    loop.spin_until([&] { return created && child_page->owes_reply() && !view->page().owes_reply(); });
+    loop.spin_until([&] { return created && !child_page->history_requests().is_empty() && view->page().history_requests().is_empty(); });
 
     // A page can leave the history job of a frame that it removes without a reply.
-    view->page().owe_reply({ WebView::OwedReply::Kind::ChangingJob, app->allocate_ui_process_cross_process_id(), app->allocate_ui_process_cross_process_id() });
+    auto unanswered = view->page().history_requests().track([](IPC::ReplyOr<void>) { });
 
     bool closed = false;
     view->on_close = [&] { closed = true; };
