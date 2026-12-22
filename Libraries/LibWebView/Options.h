@@ -27,6 +27,11 @@ enum class HeadlessMode {
     Test,
 };
 
+enum class ShowTerminalStatusLine {
+    No,
+    Yes,
+};
+
 enum class NewWindow {
     No,
     Yes,
@@ -111,6 +116,7 @@ struct BrowserOptions {
     int window_width { 800 };
     int window_height { 600 };
     double device_pixel_ratio { 1.0 };
+    ShowTerminalStatusLine show_terminal_status_line { ShowTerminalStatusLine::Yes };
     NewWindow new_window { NewWindow::No };
     AllowPopups allow_popups { AllowPopups::No };
     DisableScripting disable_scripting { DisableScripting::No };

@@ -507,6 +507,9 @@ void BrowserArguments::add_options(Core::ArgsParser& args_parser)
     args_parser.add_option(window_width, "Set viewport width in pixels (default: 800) (currently only supported for headless mode)", "window-width", 0, "pixels");
     args_parser.add_option(window_height, "Set viewport height in pixels (default: 600) (currently only supported for headless mode)", "window-height", 0, "pixels");
     args_parser.add_option(device_pixel_ratio, "Set the device pixel ratio (default: 1) (only supported for headless terminal mode)", "device-pixel-ratio", 0, "ratio");
+#if !defined(AK_OS_WINDOWS)
+    args_parser.add_option(hide_status_line, "Use the whole pane for the page except while the Ctrl+L URL prompt is open (only supported for headless terminal mode)", "hide-status-line");
+#endif
     args_parser.add_option(certificates, "Path to a certificate file", "certificate", 'C', "certificate");
     args_parser.add_option(Core::ArgsParser::Option {
         .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
@@ -705,6 +708,7 @@ ErrorOr<void> BrowserArguments::build_options(BrowserOptions& browser_options, R
         .urls = {},
         .raw_urls = move(raw_urls),
         .headless_mode = headless_mode,
+        .show_terminal_status_line = hide_status_line ? ShowTerminalStatusLine::No : ShowTerminalStatusLine::Yes,
         .new_window = private_window ? NewWindow::Private : (new_window ? NewWindow::Yes : NewWindow::No),
         .allow_popups = allow_popups ? AllowPopups::Yes : AllowPopups::No,
         .disable_scripting = disable_scripting ? DisableScripting::Yes : DisableScripting::No,
@@ -3964,7 +3968,7 @@ ErrorOr<int> Application::execute()
 
 #if !defined(AK_OS_WINDOWS)
         if (*m_browser_options.headless_mode == HeadlessMode::Terminal)
-            view = TRY(TerminalWebView::create(move(theme), m_browser_options.device_pixel_ratio));
+            view = TRY(TerminalWebView::create(move(theme), m_browser_options.device_pixel_ratio, m_browser_options.show_terminal_status_line));
         else
 #endif
             view = TRY(HeadlessWebView::try_create(move(theme), { m_browser_options.window_width, m_browser_options.window_height }));
