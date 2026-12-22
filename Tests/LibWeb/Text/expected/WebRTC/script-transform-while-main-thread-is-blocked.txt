@@ -1,0 +1,4 @@
+packets arrive while the main thread is blocked: true
+packets go through the transform: true
+packets bypass a transform that writes nothing: false
+packets reach the transform that writes nothing: true

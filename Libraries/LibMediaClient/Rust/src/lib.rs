@@ -9,6 +9,7 @@
 mod callback_slot;
 pub mod client;
 mod connection;
+mod encoded_audio_receiver;
 mod event_loop;
 pub mod ffi;
 pub mod ipc_types;

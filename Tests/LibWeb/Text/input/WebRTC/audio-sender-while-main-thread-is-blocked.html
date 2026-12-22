@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Audio that is captured while the main thread is blocked reaches the other end without waiting for the main thread.
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+    b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const packetsReceived = async () => {
+        for (const entry of (await b.getStats()).values()) {
+            if (entry.type === "inbound-rtp" && entry.kind === "audio")
+                return entry.packetsReceived ?? 0;
+        }
+        return 0;
+    };
+    const SAMPLE_RATE = 8000;
+    const samplesFor = seconds => new Float32Array(SAMPLE_RATE * seconds).fill(0.25);
+    try {
+        a.addTrack(track, destination.stream);
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        for (let attempt = 0; attempt < 200 && await packetsReceived() === 0; ++attempt) {
+            internals.deliverAudioFrames(track, SAMPLE_RATE, samplesFor(0.05));
+            await timeout(50);
+        }
+
+        // A second of audio is fifty packets. What waited for the main thread would have been dropped, or would arrive
+        // only after these statistics.
+        let before = await packetsReceived();
+        internals.deliverAudioFramesWhileMainThreadIsBlocked(track, SAMPLE_RATE, samplesFor(1));
+        println(`packets arrive while the main thread is blocked: ${await packetsReceived() - before > 10}`);
+
+        track.enabled = false;
+        // What was on its way when the track was disabled arrives first.
+        await timeout(300);
+        before = await packetsReceived();
+        internals.deliverAudioFramesWhileMainThreadIsBlocked(track, SAMPLE_RATE, samplesFor(0.3));
+        await timeout(100);
+        println(`packets of a disabled track arrive: ${await packetsReceived() > before}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        a.close();
+        b.close();
+        await context.close();
+        done();
+    }
+});
+</script>

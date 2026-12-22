@@ -1,0 +1,7 @@
+#include <AK/ByteBuffer.h>
+
+endpoint EncodedAudioReader
+{
+    // The sample index counts time at the encoder's rate, including any audio it dropped.
+    packet_encoded(u64 first_sample_index, ByteBuffer data) =|
+}

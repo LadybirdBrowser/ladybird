@@ -984,25 +984,6 @@ impl media_client::Handler for MessagesFromServer {
         Ok(())
     }
 
-    fn audio_frame_encoded(&mut self, message: media_client::messages::AudioFrameEncoded) -> Result<(), Misbehavior> {
-        let encoder = self
-            .client
-            .audio_encoders
-            .borrow()
-            .get(&message.encoder_id)
-            .and_then(Weak::upgrade);
-        if let Some(encoder) = encoder {
-            self.client.post(media_server::messages::AudioFrameTaken {
-                encoder_id: message.encoder_id,
-            });
-            // A stalled page can leave packets waiting even after the encoder has sent them.
-            if MonotonicTime::now() - message.encoded_at <= Duration::from_milliseconds(100) {
-                encoder.frame_encoded(message.first_sample_index, &message.data);
-            }
-        }
-        Ok(())
-    }
-
     fn video_encoder_frame_encoded(
         &mut self,
         message: media_client::messages::VideoEncoderFrameEncoded,

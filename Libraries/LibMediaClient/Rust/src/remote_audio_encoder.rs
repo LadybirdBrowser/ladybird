@@ -5,17 +5,17 @@
  */
 
 use crate::client::Client;
+use crate::encoded_audio_receiver::{EncodedAudioReceiver, PacketCallback};
 use crate::ipc_types::media_server::messages;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use libmedia_rust::codec_id::CodecID;
 use std::rc::Rc;
-
-pub type FrameCallback = Box<dyn Fn(u64, &[u8])>;
+use std::sync::Arc;
 
 pub struct RemoteAudioEncoder {
     client: Rc<Client>,
     pub(crate) id: u64,
-    on_frame: FrameCallback,
+    _receiver: Arc<EncodedAudioReceiver>,
     on_refused: Box<dyn Fn()>,
 }
 
@@ -23,15 +23,16 @@ impl RemoteAudioEncoder {
     pub fn create(
         source: &RemoteLiveAudioSource,
         codec_id: CodecID,
-        on_frame: FrameCallback,
+        on_packet: PacketCallback,
         on_refused: Box<dyn Fn()>,
-    ) -> Rc<Self> {
+    ) -> std::io::Result<Rc<Self>> {
+        let (receiver, packets) = EncodedAudioReceiver::create(on_packet)?;
         let client = &source.client;
         let id = client.allocate_id();
         let encoder = Rc::new(Self {
             client: client.clone(),
             id,
-            on_frame,
+            _receiver: receiver,
             on_refused,
         });
         client.register_audio_encoder(&encoder);
@@ -39,16 +40,13 @@ impl RemoteAudioEncoder {
             encoder_id: id,
             codec_id,
             audio_source_id: source.id,
+            packets,
         });
-        encoder
+        Ok(encoder)
     }
 
     pub(crate) fn refused(&self) {
         (self.on_refused)();
-    }
-
-    pub(crate) fn frame_encoded(&self, first_sample_index: u64, data: &[u8]) {
-        (self.on_frame)(first_sample_index, data);
     }
 }
 

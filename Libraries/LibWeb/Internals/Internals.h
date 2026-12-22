@@ -293,6 +293,7 @@ public:
     WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> request_display_capture(bool monitors, bool windows);
     bool audio_capture_is_pending();
     void deliver_audio_frames(MediaCapture::MediaStreamTrack&, u32 sample_rate, Vector<float> const& samples, u32 channels);
+    void deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack&, u32 sample_rate, Vector<float> const& samples, u32 channels);
     WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(ErrorOr<ByteBuffer> media);
     GC::Ref<WebIDL::Promise> advance_permission_clock(WebIDL::UnsignedLongLong milliseconds);
     Vector<String> permission_cache_origins();

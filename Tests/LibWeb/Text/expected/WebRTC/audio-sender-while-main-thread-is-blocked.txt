@@ -1,0 +1,2 @@
+packets arrive while the main thread is blocked: true
+packets of a disabled track arrive: false
