@@ -238,14 +238,7 @@ impl LineBoxData {
             && leading_margin == CssPixels::default()
             && leading_size == CssPixels::default()
             && let Some(last) = self.fragments.last_mut()
-            && !last.has_soft_wrap_opportunity_after
-            && last.layout_node == layout_node
-            && last.glyphs.as_ref().is_some_and(|last_glyphs| {
-                last_glyphs.font == *glyphs.font
-                    && last_glyphs.language == glyphs.language
-                    && last_glyphs.is_upright == glyphs.is_upright
-            })
-            && last.start() + last.length_in_code_units() == start
+            && last.can_merge_text(layout_node, start, glyphs)
             && match (last.bidi_position, bidi) {
                 (None, None) => true,
                 (Some(previous), Some((position, paragraph))) => {
@@ -257,9 +250,7 @@ impl LineBoxData {
             }
         {
             debug_assert_eq!(last.block_length, content_block_size());
-            let merged_length = last.length_in_code_units() + length;
-            last.set_length_in_code_units(merged_length);
-            last.append_glyph_run(glyphs, content_inline_size, start - last.start());
+            last.merge_text(length, glyphs, content_inline_size, trailing_whitespace);
             last.bidi_edges.1 += trailing_size + trailing_margin;
             last.bidi_edges_on_left += bidi_edges_on_left;
             if let Some(mut edges) = bidi_inline_box_edges {
@@ -269,11 +260,6 @@ impl LineBoxData {
                 } else {
                     last.bidi_inline_box_edges = Some(edges);
                 }
-            }
-            if trailing_whitespace.length_in_code_units as usize == length {
-                last.trailing_whitespace += trailing_whitespace;
-            } else {
-                last.trailing_whitespace = trailing_whitespace;
             }
         } else {
             // Merging more text from the same node in the same font doesn't

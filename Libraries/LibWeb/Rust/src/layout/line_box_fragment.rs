@@ -434,6 +434,35 @@ impl LineBoxFragmentData {
         }
     }
 
+    pub(super) fn can_merge_text(&self, node: Node, start: usize, glyphs: &ItemGlyphRun<'_>) -> bool {
+        !self.has_soft_wrap_opportunity_after
+            && self.layout_node == node
+            && self.glyphs.as_ref().is_some_and(|previous| {
+                previous.font == *glyphs.font
+                    && previous.language == glyphs.language
+                    && previous.is_upright == glyphs.is_upright
+            })
+            && self.start() + self.length_in_code_units() == start
+    }
+
+    pub(super) fn merge_text(
+        &mut self,
+        length: usize,
+        glyphs: &ItemGlyphRun<'_>,
+        inline_size: CssPixels,
+        trailing_whitespace: TrailingWhitespace,
+    ) {
+        let text_offset = self.length_in_code_units();
+        let merged_length = text_offset + length;
+        self.set_length_in_code_units(merged_length);
+        self.append_glyph_run(glyphs, inline_size, text_offset);
+        if trailing_whitespace.length_in_code_units as usize == length {
+            self.trailing_whitespace += trailing_whitespace;
+        } else {
+            self.trailing_whitespace = trailing_whitespace;
+        }
+    }
+
     pub(crate) fn append_glyph_run(&mut self, run: &ItemGlyphRun<'_>, run_inline_size: CssPixels, text_offset: usize) {
         let text_offset = u32::try_from(text_offset).expect("text offset fits a shaping cluster index");
         match self.direction {
