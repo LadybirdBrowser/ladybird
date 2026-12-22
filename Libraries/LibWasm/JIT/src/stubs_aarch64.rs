@@ -134,7 +134,13 @@ pub fn host_stub(params: &[Type], results: &[Type], runtime: &RuntimeInfo) -> Ve
     asm.cmp(Width::W64, X17, SCRATCH);
     let exhausted = asm.new_label();
     asm.b_cond(Cond::Lo, exhausted);
-    asm.mov_sp(SP, X17);
+    let below = frame_size - convention::FRAME_HEADER_SIZE;
+    if crate::asm::stack_probes::needs_stack_probes(below) {
+        // NB: The frame's pages are touched before anything goes in them.
+        asm.move_stack_pointer_down_to(X17, Some(below));
+    } else {
+        asm.mov_sp(SP, X17);
+    }
 
     // The operand stack grows down, so the first argument is in the highest slots.
     let top = 8 * (buffer_slots - parameter_slots);
@@ -307,8 +313,8 @@ pub fn entry_trampoline() -> (Vec<u8>, usize) {
     asm.lsl_imm(Width::W64, size, count, 3);
     asm.add_imm(Width::W64, size, size, 15, false);
     asm.and_imm(Width::W64, size, size, !15u64);
-    asm.sub_extended(Width::W64, SP, SP, size, Extend::Uxtx, 0);
-    asm.mov_sp(x(11), SP);
+    asm.sub_extended(Width::W64, x(11), SP, size, Extend::Uxtx, 0);
+    asm.move_stack_pointer_down_to(x(11), None);
     asm.str(
         Width::W64,
         x(11),

@@ -533,10 +533,11 @@ explicitly:
   calls that interrupt every processor the process runs on. So the pages of JIT code are committed
   writable and executable when code is first written to them, and stay that way
   (`Chunk::commit_pages()` in `jit/executable_memory.rs`), as other engines do there.
-- Windows commits a thread's stack as code touches its guard pages, so JIT code that moves the
-  stack pointer goes through `emit_prologue()` or `allocate_stack()`, which touch the pages on the
-  way down (with the stack probes in `asm::x86_64`, which the Wasm JIT shares). Code that moves it
-  any other way can skip the guard pages and fault. Compiled functions check the native stack limit
+- Windows commits a thread's stack as code touches its guard pages, and Linux grows the stack of the
+  main thread as code touches the pages below it. So JIT code that moves the stack pointer goes
+  through `emit_prologue()` or `allocate_stack()`, which touch the pages on the way down (with the
+  stack probes in `asm::stack_probes`, which the Wasm JIT shares), on every platform. Code that moves
+  it any other way can skip the guard pages. Compiled functions check the native stack limit
   before their prologue moves the stack pointer (`Codegen::emit_prologue()` compares the lowest
   address of the frame with `Vm::jit_native_stack_limit`), so that a frame that does not fit makes
   the code exit instead of touching past the end of the stack.

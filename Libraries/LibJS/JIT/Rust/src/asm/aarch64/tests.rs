@@ -846,11 +846,14 @@ mod macro_assembler {
                 m.emit_prologue(&frame);
                 m.emit_epilogue(&frame);
             };
-            "stp x29, x30, [sp, #-0x10]!; mov x29, sp; mov x17, #0x10; movk x17, #0x1, lsl #0x10; sub sp, sp, x17; mov x17, #0x10; movk x17, #0x1, lsl #0x10; add sp, sp, x17; ldp x29, x30, [sp], #0x10" => |m| {
+            "stp x29, x30, [sp, #-0x10]!; mov x29, sp; mov x17, #0x10; movk x17, #0x1, lsl #0x10; sub x17, sp, x17; sub sp, sp, #0x1, lsl #0xc; cmp sp, x17; b.ls 0x28; ldr wzr, [sp]; b 0x14; mov sp, x17; ldr wzr, [sp]; mov x17, #0x10; movk x17, #0x1, lsl #0x10; add sp, sp, x17; ldp x29, x30, [sp], #0x10" => |m| {
                 let frame = MacroAssembler::frame(GprSet::EMPTY, FprSet::EMPTY, 0x10008);
                 m.emit_prologue(&frame);
                 m.emit_epilogue(&frame);
             };
+            "ldr wzr, [sp]; sub sp, sp, #0x7f0" => |m| m.allocate_stack(0x7f0);
+            "ldr wzr, [sp]; sub x17, sp, #0x800; mov sp, x17; ldr wzr, [sp]" => |m| m.allocate_stack(0x800);
+            "ldr wzr, [sp]; mov x17, #0x2010; sub x17, sp, x17; sub sp, sp, #0x1, lsl #0xc; ldr wzr, [sp]; sub sp, sp, #0x1, lsl #0xc; ldr wzr, [sp]; mov sp, x17; ldr wzr, [sp]" => |m| m.allocate_stack(0x2010);
         });
     }
 

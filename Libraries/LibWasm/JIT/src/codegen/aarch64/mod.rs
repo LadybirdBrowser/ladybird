@@ -266,7 +266,13 @@ impl<'a> CodeGenerator<'a> {
         self.asm.cmp(Width::W64, ADDRESS, SCRATCH);
         let overflow = self.trap_label(libwasm_module::abi::TRAP_STACK_EXHAUSTED);
         self.asm.b_cond(Cond::Lo, overflow);
-        self.asm.mov_sp(SP, ADDRESS);
+        // NB: The header is in place already, at the stack pointer.
+        let below = self.frame_size as i32 - 16 - header as i32;
+        if crate::asm::stack_probes::needs_stack_probes(below) {
+            self.asm.move_stack_pointer_down_to(ADDRESS, Some(below));
+        } else {
+            self.asm.mov_sp(SP, ADDRESS);
+        }
         // Values arriving in registers that have slots.
         let data = func.blocks[0];
         for value in data.start..data.end {

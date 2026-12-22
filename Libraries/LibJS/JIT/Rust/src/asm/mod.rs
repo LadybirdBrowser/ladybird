@@ -14,6 +14,7 @@ pub mod aarch64;
 pub mod buffer;
 mod macro_assembler;
 pub mod relocation;
+pub mod stack_probes;
 pub mod x86_64;
 
 pub use buffer::AsmError;

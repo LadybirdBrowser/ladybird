@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Stack probes, for the JITs of both LibJS and LibWasm. Windows commits a thread's stack as code touches the guard
-//! pages below the committed part, and code that skips past them faults. So code that takes stack touches the pages
-//! it takes from the top down, each touch at most a page below the one before. Reading a guard page commits it just
-//! as well as writing it, and keeps what is on the stack.
+//! Stack probes (see `crate::asm::stack_probes`). Reading a guard page commits it just as well as writing it, and
+//! keeps what is on the stack.
 
 use super::Address;
 use super::AluOp;
@@ -15,24 +13,8 @@ use super::Assembler;
 use super::Cond;
 use super::Gpr;
 use super::Width;
-
-/// Whether code that takes stack has to touch it.
-pub const PROBES_STACK: bool = cfg!(windows);
-
-/// How far apart the touches are: the page size.
-const STACK_PROBE_INTERVAL: i32 = 4096;
-
-/// Code that takes less stack than this does not touch it. Two such takes in a row, or one and the return address of a
-/// call, stay within a page of what was touched last, so that nothing is skipped however they fall on the pages.
-const STACK_PROBE_THRESHOLD: i32 = STACK_PROBE_INTERVAL / 2;
-
-/// Up to this many touches above the bottom one are emitted one by one, and more take a loop.
-const UNROLLED_STACK_PROBES: i32 = 4;
-
-/// Whether code that takes `size` bytes of stack has to touch them.
-pub const fn needs_stack_probes(size: i32) -> bool {
-    PROBES_STACK && size >= STACK_PROBE_THRESHOLD
-}
+use crate::asm::stack_probes::STACK_PROBE_INTERVAL;
+use crate::asm::stack_probes::unrolls_stack_probes;
 
 impl Assembler<'_> {
     /// Touches the stack from the address in `top`, which is at most a page below what was touched last, down to the
@@ -40,7 +22,7 @@ impl Assembler<'_> {
     /// the code is generated, which keeps small ranges from taking a loop. Clobbers `top` and the flags.
     pub fn probe_stack(&mut self, top: Gpr, bottom: Gpr, size: Option<i32>) {
         match size {
-            Some(size) if size <= (UNROLLED_STACK_PROBES + 1) * STACK_PROBE_INTERVAL => {
+            Some(size) if unrolls_stack_probes(size) => {
                 let mut offset = STACK_PROBE_INTERVAL;
                 while offset < size {
                     self.touch_stack(&Address::new(top, -offset), top);

@@ -8,6 +8,7 @@
 
 mod extended;
 mod macro_assembler;
+mod stack_probes;
 #[cfg(test)]
 mod tests;
 

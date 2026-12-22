@@ -575,6 +575,12 @@ mod macro_assembler {
                 m.emit_prologue(&frame);
                 m.emit_epilogue(&frame);
             };
+            "push rbp; mov rbp, rsp; sub rsp, 0x2010; lea r11, [rsp+0x2010]; cmp r11d, dword ptr [r11-0x1000]; cmp r11d, dword ptr [r11-0x2000]; cmp r11d, dword ptr [rsp]" => |m| {
+                let frame = MacroAssembler::frame(GprSet::EMPTY, FprSet::EMPTY, 0x2010);
+                m.emit_prologue(&frame);
+            };
+            "mov r11d, dword ptr [rsp]; sub rsp, 0x7f0" => |m| m.allocate_stack(0x7f0);
+            "mov r11d, dword ptr [rsp]; mov r10, rsp; lea r11, [rsp-0x800]; cmp r10d, dword ptr [r11]; mov rsp, r11" => |m| m.allocate_stack(0x800);
             "push rbp; mov rbp, rsp; pop rbp" => |m| {
                 let frame = MacroAssembler::frame(GprSet::EMPTY, FprSet::EMPTY, 0);
                 m.emit_prologue(&frame);
