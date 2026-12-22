@@ -36,6 +36,21 @@ TEST_CASE(process_heap_and_ak_can_exchange_allocations)
     EXPECT(!ladybird_heap_alloc(0, 31, 3));
 }
 
+TEST_CASE(small_allocations_can_grow_across_the_default_alignment_boundary)
+{
+    auto domain = to_underlying(HeapPartition::Rust);
+    for (size_t alignment : { 1, 2, 4, 8 }) {
+        auto* pointer = static_cast<u8*>(ladybird_heap_alloc(domain, 8, alignment));
+        VERIFY(pointer);
+        __builtin_memset(pointer, 0x5a, 8);
+        auto* grown = static_cast<u8*>(ladybird_heap_realloc(domain, pointer, 64));
+        VERIFY(grown);
+        for (size_t i = 0; i < 8; ++i)
+            EXPECT_EQ(grown[i], 0x5a);
+        ladybird_heap_free(grown);
+    }
+}
+
 TEST_CASE(allocator_can_release_worker_allocations_on_the_receiving_thread)
 {
     auto thread = Threading::Thread::construct("AllocatorTest"sv, [] {
