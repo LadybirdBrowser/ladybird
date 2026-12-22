@@ -3174,17 +3174,14 @@ JsonObject Internals::style_memory_report()
         define(owners, StringView { name, name_length }, bytes[index]);
     }
 
-    // NB: What the elements hold of style on the C++ side: the installed style view each carries and the presentational
-    //     hints it published. The custom-property environments they hold are the style engine's stores.
+    // NB: What the elements hold of style on the C++ side: the installed style view each carries. The custom-property
+    //     environments they hold are the style engine's stores.
     u64 installed_style_bytes = 0;
-    u64 hint_bytes = 0;
-    document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
+    document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element&) {
         installed_style_bytes += sizeof(CSS::InstalledStyle);
-        hint_bytes += element.published_presentational_hint_properties_heap_size();
         return TraversalDecision::Continue;
     });
     define(owners, "cppInstalledStyles"sv, installed_style_bytes);
-    define(owners, "cppHintProperties"sv, hint_bytes);
     define(owners, "animationObjects"sv, animation_object_bytes(document));
     define(owners, "animationRecords"sv, animation_record_bytes(document));
 

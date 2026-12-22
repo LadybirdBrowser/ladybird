@@ -562,15 +562,14 @@ static void record_element_inline_style_properties(DOM::Element& element)
 
 // The hints an element's attributes map to, published at its arrival, wherever what they are mapped
 // from moves, and from where the cascade collects them.
-bool record_element_presentational_hint_properties(DOM::Element& element, ReadonlySpan<PresentationalHint> hints)
+void record_element_presentational_hint_properties(DOM::Element& element, ReadonlySpan<PresentationalHint> hints)
 {
     auto* style_engine = style_engine_for_published(element);
     if (!style_engine)
-        return false;
+        return;
     // NB: The SvgPresentationAttribute kind is the one whose declarations the engine takes as
     //     current: every element's hints are published where they move.
     style_engine->set_element_presentational_hint_properties(element.style_node_id(), StyleEngineFFI::FfiElementDeclarationKind::SvgPresentationAttribute, hints);
-    return true;
 }
 
 void record_element_declarations_changed(DOM::Element& element, ElementDeclarationKind kind, bool had_declarations, bool has_declarations)

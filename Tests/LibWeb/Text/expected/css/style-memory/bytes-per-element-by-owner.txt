@@ -25,7 +25,6 @@ shared: 500 elements, 500 styled
   cssAnimations: within 0
   hostMemo: within 0
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 0
 custom: 500 elements, 500 styled
@@ -55,7 +54,6 @@ custom: 500 elements, 500 styled
   cssAnimations: within 0
   hostMemo: within 36
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 0
 unique: 500 elements, 500 styled
@@ -85,7 +83,6 @@ unique: 500 elements, 500 styled
   cssAnimations: within 0
   hostMemo: within 0
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 0
 uniqueFont: 500 elements, 500 styled
@@ -115,7 +112,6 @@ uniqueFont: 500 elements, 500 styled
   cssAnimations: within 0
   hostMemo: within 0
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 0
 uniqueVisual: 500 elements, 500 styled
@@ -145,7 +141,6 @@ uniqueVisual: 500 elements, 500 styled
   cssAnimations: within 0
   hostMemo: within 0
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 0
 substituted: 500 elements, 500 styled
@@ -175,6 +170,5 @@ substituted: 500 elements, 500 styled
   cssAnimations: within 0
   hostMemo: within 72
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 0

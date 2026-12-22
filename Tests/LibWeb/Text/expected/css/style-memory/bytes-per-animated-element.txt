@@ -25,7 +25,6 @@ animation: 500 elements
   cssAnimations: within 240
   hostMemo: within 0
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 888
 transition: 500 elements
@@ -55,6 +54,5 @@ transition: 500 elements
   cssAnimations: within 0
   hostMemo: within 0
   cppInstalledStyles: within 8
-  cppHintProperties: within 0
   animationObjects: within 0
   animationRecords: within 1074

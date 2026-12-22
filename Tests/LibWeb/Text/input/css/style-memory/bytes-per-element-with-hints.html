@@ -32,27 +32,19 @@
         "styleValues",
         "records",
         "payloads",
-        "cppHintProperties",
     ];
-    // NB: The engine holds elements with equal hints on one row. What each holds of its own is the C++ list of the hints
-    //     it published, which only tells a republication that nothing moved.
+    // NB: The engine holds elements with equal hints on one row.
     const repeatedBudgets = {
         elementDeclarations: 12,
         styleValues: 4,
         records: 4,
         payloads: 4,
-        cppHintProperties: 16,
-    };
-    const repeatedTwoBudgets = {
-        ...repeatedBudgets,
-        cppHintProperties: 32,
     };
     const uniqueBudgets = {
         elementDeclarations: 40,
         styleValues: 92,
         records: 160,
         payloads: 368,
-        cppHintProperties: 16,
     };
 
     function check(name, slopes, budgets) {
@@ -75,7 +67,7 @@
             element.setAttribute("bgcolor", "green");
             element.setAttribute("width", "50");
             return element;
-        }), repeatedTwoBudgets);
+        }), repeatedBudgets);
         check("unique", slopes(index => {
             const element = document.createElement("font");
             element.setAttribute("color", `#${(index + 0x100000).toString(16)}`);
