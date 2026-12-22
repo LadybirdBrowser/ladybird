@@ -76,12 +76,14 @@ pub(crate) fn open_stream(session_id: u64) -> (Rc<CaptureStream>, Rc<Recorder>) 
     (stream, recorder)
 }
 
-pub(crate) fn stream_opened(stream_id: u64, kind: SurfaceKind) -> screen_capture_client::messages::StreamOpened {
-    screen_capture_client::messages::StreamOpened {
-        stream_id,
-        kind,
-        frame_rate: FRAME_RATE,
-    }
+pub(crate) fn stream_opened(request_id: u64, kind: SurfaceKind) {
+    crate::connection::scripted_peer::answer_open(
+        request_id,
+        crate::ipc_types::ScreenCapture_OpenResult::Opened(crate::ipc_types::ScreenCapture_StreamInfo {
+            kind,
+            frame_rate: FRAME_RATE,
+        }),
+    );
 }
 
 pub(crate) fn stream_size_changed(

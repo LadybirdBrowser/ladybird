@@ -4,10 +4,6 @@
 // way: the frames of a stream go to the reader that the renderer attached to it.
 endpoint ScreenCaptureClient
 {
-    // The rate that the stream captures its frames at, which stays the same for as long as the stream is open.
-    stream_opened(u64 stream_id, ScreenCapture::SurfaceKind kind, double frame_rate) =|
-    stream_open_failed(u64 stream_id, ScreenCapture::StreamOpenFailure failure) =|
-
     // The size of the frames that the stream captures, from the stream's first frame on. Said again whenever the size
     // changes, such as when the source is resized.
     stream_size_changed(u64 stream_id, u32 width, u32 height) =|

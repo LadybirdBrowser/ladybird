@@ -29,16 +29,12 @@ public:
     // the first time only, and fails every time after without asking.
     ErrorOr<IPC::TransportHandle> connect_renderer();
 
-    Function<void(u64 session_id, ScreenCapture::SourceDescription const&)> on_source_selected;
-    Function<void(u64 session_id, ScreenCapture::SelectionFailure)> on_selection_failed;
     Function<void(u64 session_id, ScreenCapture::SessionEndReason)> on_session_ended;
     // Every selection and session of the server is gone with it.
     Function<void()> on_death;
 
 private:
     virtual void die() override;
-    virtual void source_selected(u64 session_id, ScreenCapture::SourceDescription source) override;
-    virtual void selection_failed(u64 session_id, ScreenCapture::SelectionFailure failure) override;
     virtual void session_ended(u64 session_id, ScreenCapture::SessionEndReason reason) override;
 
     bool m_has_connected_renderer { false };

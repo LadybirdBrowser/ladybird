@@ -39,18 +39,6 @@ void ScreenCaptureServerControlClient::die()
 
 // What a server says after its connection closed comes from one that is gone, which its holder has forgotten.
 
-void ScreenCaptureServerControlClient::source_selected(u64 session_id, ScreenCapture::SourceDescription source)
-{
-    if (is_open() && on_source_selected)
-        on_source_selected(session_id, source);
-}
-
-void ScreenCaptureServerControlClient::selection_failed(u64 session_id, ScreenCapture::SelectionFailure failure)
-{
-    if (is_open() && on_selection_failed)
-        on_selection_failed(session_id, failure);
-}
-
 void ScreenCaptureServerControlClient::session_ended(u64 session_id, ScreenCapture::SessionEndReason reason)
 {
     if (is_open() && on_session_ended)

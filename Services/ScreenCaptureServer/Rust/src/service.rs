@@ -18,8 +18,9 @@ use crate::backend::{
     SelectionResult, SourceEnd, StreamSink, SurfaceKind,
 };
 use crate::ipc_types::{
-    ScreenCapture_SelectionFailure, ScreenCapture_SessionEndReason, ScreenCapture_SourceDescription,
-    screen_capture_client, screen_capture_server, screen_capture_server_control, screen_capture_server_control_client,
+    ScreenCapture_SelectionFailure, ScreenCapture_SelectionResult, ScreenCapture_SessionEndReason,
+    ScreenCapture_SourceDescription, screen_capture_client, screen_capture_server, screen_capture_server_control,
+    screen_capture_server_control_client,
 };
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
@@ -52,11 +53,13 @@ type RendererDispatcherSlot = DispatcherSlot<screen_capture_server::Endpoint, sc
 
 type SessionEndReason = ScreenCapture_SessionEndReason;
 
+type SelectionReply = Box<dyn FnOnce(ScreenCapture_SelectionResult)>;
+
 enum Session {
-    Selecting(Box<dyn PendingSelection>),
+    Selecting(Box<dyn PendingSelection>, SelectionReply),
     // Hub cancelled the selection, whose picker stays up. Hub hears that only once the picker is answered, so that it
     // starts no selection that the answer could be taken for.
-    CancelledWithPickerUp,
+    CancelledWithPickerUp(SelectionReply),
     Selected(SelectedSession),
     // The selection failed or was cancelled, so Hub granted the session to no renderer.
     NotSelected,
@@ -185,19 +188,19 @@ impl Service {
         let Some(session) = state.sessions.get_mut(&session_id) else {
             return;
         };
-        if matches!(session, Session::CancelledWithPickerUp) {
-            *session = Session::NotSelected;
-            drop(state);
-            self.post_to_hub(screen_capture_server_control_client::messages::SelectionFailed {
-                session_id,
-                failure: ScreenCapture_SelectionFailure::CancelledByHub,
-            });
-            return;
-        }
-        // A selection that was cancelled meanwhile was answered already.
-        if !matches!(session, Session::Selecting(_)) {
-            return;
-        }
+        let reply = match std::mem::replace(session, Session::NotSelected) {
+            Session::CancelledWithPickerUp(reply) => {
+                drop(state);
+                return reply(ScreenCapture_SelectionResult::Failure(
+                    ScreenCapture_SelectionFailure::CancelledByHub,
+                ));
+            }
+            Session::Selecting(_, reply) => reply,
+            other => {
+                *session = other;
+                return;
+            }
+        };
         match result {
             Ok(Selection { kind, label, source }) => {
                 let description = ScreenCapture_SourceDescription {
@@ -210,23 +213,16 @@ impl Service {
                     stream_ids: Vec::new(),
                 });
                 drop(state);
-                self.post_to_hub(screen_capture_server_control_client::messages::SourceSelected {
-                    session_id,
-                    source: description,
-                });
+                reply(ScreenCapture_SelectionResult::Source(description));
             }
             Err(error) => {
-                *session = Session::NotSelected;
                 drop(state);
                 let failure = match error {
                     SelectionError::CancelledByUser => ScreenCapture_SelectionFailure::CancelledByUser,
                     SelectionError::NotAvailable => ScreenCapture_SelectionFailure::NotAvailable,
                     SelectionError::Failed => ScreenCapture_SelectionFailure::Failed,
                 };
-                self.post_to_hub(screen_capture_server_control_client::messages::SelectionFailed {
-                    session_id,
-                    failure,
-                });
+                reply(ScreenCapture_SelectionResult::Failure(failure));
             }
         }
     }
