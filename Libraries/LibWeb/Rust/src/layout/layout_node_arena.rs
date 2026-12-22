@@ -1332,6 +1332,10 @@ pub(crate) struct LayoutNodeArena {
     /// only asks about pseudo-element rows. Almost every document has none, so an empty set lets that discovery skip
     /// the pseudo-elements of every box it places.
     rows_positioned_against_implicit_anchor: CowSet<NodeSlotId>,
+    /// The pseudo-element rows whose style names anchors, which refresh_style_flags() keeps as it keeps
+    /// `rows_positioned_against_implicit_anchor`. The anchor name registry holds elements alone, so anchor lookups
+    /// find pseudo-elements here.
+    pseudo_element_rows_with_anchor_names: CowSet<NodeSlotId>,
     /// Whether the host was owed the image resources of each row's current style record. A row whose record has not
     /// changed since holds those resources still, so a build that visits it again owes it nothing. Every change of a
     /// row's record clears it, so it needs no copy of the record it was owed for.
@@ -1606,6 +1610,7 @@ impl LayoutNodeArena {
             style_records: ForkVec::default(),
             rows_naming_uninstalled_records: 0,
             rows_positioned_against_implicit_anchor: Default::default(),
+            pseudo_element_rows_with_anchor_names: Default::default(),
             image_resources_owed: ForkVec::default(),
             style_record_pins: ForkVec::default(),
             style_records_pinned_by_host: ForkVec::default(),
@@ -2148,6 +2153,9 @@ impl LayoutNodeArena {
         if !self.rows_positioned_against_implicit_anchor.is_empty() {
             self.rows_positioned_against_implicit_anchor.remove(&id);
         }
+        if !self.pseudo_element_rows_with_anchor_names.is_empty() {
+            self.pseudo_element_rows_with_anchor_names.remove(&id);
+        }
         self.pre_order_labels[index as usize] = 0;
         if !self.text_box_trim.is_empty() {
             self.forget_text_box_trim(id);
@@ -2611,6 +2619,30 @@ impl LayoutNodeArena {
         !self.style_node_tables.anchor_name_elements.is_empty()
             || !self.style_node_tables.implicit_anchor_candidates.is_empty()
             || !self.rows_positioned_against_implicit_anchor.is_empty()
+            || !self.pseudo_element_rows_with_anchor_names.is_empty()
+    }
+
+    /// The boxes of pseudo-elements whose anchor-name holds `anchor_name`, with their generators.
+    /// NB: The generated content inside a pseudo-element's box can share its style and `generated_for`, so only the
+    ///     row bound to the pseudo-element counts.
+    pub(crate) fn pseudo_element_rows_with_anchor_name(
+        &self,
+        anchor_name: usize,
+    ) -> impl Iterator<Item = (StyleNodeID, NodeSlotId)> {
+        self.pseudo_element_rows_with_anchor_names
+            .iter()
+            .copied()
+            .filter_map(move |row| {
+                let generator = self.node_style_node(row)?;
+                (self
+                    .bound_rows
+                    .pseudo_element_row(generator, self.data(row).generated_for.get())
+                    == row
+                    && self
+                        .node_style_if_live(row)
+                        .is_some_and(|style| style.anchor().anchor_names.raws().contains(&anchor_name)))
+                .then_some((generator, row))
+            })
     }
 
     pub(crate) fn node_is_anchor_candidate(&self, node: NodeSlotId, data: &NodeData) -> bool {
@@ -4922,6 +4954,14 @@ impl LayoutNodeArena {
             && (style.anchor().position_anchor_type == 2
                 || (style.anchor().position_anchor_type == 0 && !style.anchor().position_area.as_slice().is_empty()));
         self.set_node_flag(slot, NodeFlag::HasAnchorNames, has_anchor_names);
+        let names_pseudo_element_anchors = has_anchor_names && self.data(slot).generated_for.get() != 0;
+        if names_pseudo_element_anchors != self.pseudo_element_rows_with_anchor_names.contains(&slot) {
+            if names_pseudo_element_anchors {
+                self.pseudo_element_rows_with_anchor_names.insert(slot);
+            } else {
+                self.pseudo_element_rows_with_anchor_names.remove(&slot);
+            }
+        }
         if positioned_against_implicit_anchor != self.rows_positioned_against_implicit_anchor.contains(&slot) {
             if positioned_against_implicit_anchor {
                 self.rows_positioned_against_implicit_anchor.insert(slot);

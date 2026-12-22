@@ -1,0 +1,2 @@
+Scoped pseudo-element anchor falls back: 7
+Later pseudo-element in tree order wins: 200,110

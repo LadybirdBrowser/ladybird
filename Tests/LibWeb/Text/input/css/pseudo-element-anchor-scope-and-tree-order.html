@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0; }
+.cb { position: relative; width: 400px; height: 400px; }
+#g::before { content: ""; display: block; width: 10px; height: 10px; anchor-name: --a; anchor-scope: all; margin-left: 50px; }
+#q { position: absolute; left: anchor(--a right, 7px); top: 0; width: 5px; height: 5px; }
+[popover] { margin: 0; padding: 0; border: 0; width: 20px; height: 20px; inset: auto; }
+#pa { left: 100px; top: 100px; } #pb { left: 200px; top: 100px; } #pc { left: 0; top: 300px; width: 400px; height: 50px; }
+#pa::before, #pb::before { content: ""; display: block; width: 10px; height: 10px; anchor-name: --b; }
+#q2 { position: fixed; position-anchor: --b; left: anchor(left); top: anchor(bottom); width: 5px; height: 5px; }
+</style>
+<div class="cb"><div id="g"></div><div id="q"></div></div>
+<div id="pa" popover="manual"></div><div id="pb" popover="manual"></div><div id="pc" popover="manual"><div id="q2"></div></div>
+<script src="../include.js"></script>
+<script>
+test(() => {
+  println("Scoped pseudo-element anchor falls back: " + q.offsetLeft + "");
+  pb.showPopover(); pa.showPopover(); pc.showPopover();
+  const r = q2.getBoundingClientRect();
+  println("Later pseudo-element in tree order wins: " + r.left + "," + r.top + "");
+});
+</script>
