@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include <AK/HashTable.h>
+#include <AK/Function.h>
 #include <AK/RefCounted.h>
 #include <AK/String.h>
 #include <AK/Weakable.h>
@@ -118,7 +118,7 @@ private:
     void iconify_the_window(GC::Ref<GC::Function<void()>>);
     void restore_the_window(GC::Ref<GC::Function<void()>>);
     void wait_for_visibility_state(GC::Ref<GC::Function<void()>>, Web::HTML::VisibilityState);
-    u64 register_window_rect_request();
+    Function<void()> window_rect_completion();
 
     using OnNavigationComplete = GC::Ref<GC::Function<void(Web::WebDriver::Response)>>;
     Web::WebDriver::Response wait_for_navigation();
@@ -158,8 +158,7 @@ private:
     // NB: The UI process holds the session's browsing contexts, and names the current one with every command.
     GC::Ptr<Web::HTML::BrowsingContext> m_current_browsing_context;
 
-    HashTable<u64> m_pending_window_rect_requests;
-    u64 m_next_window_rect_request_id { 1 };
+    size_t m_pending_window_rect_requests { 0 };
 
     size_t m_script_execution_id_counter { 0 };
     Optional<size_t> m_current_script_execution_id;

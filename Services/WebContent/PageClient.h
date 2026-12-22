@@ -66,7 +66,6 @@ public:
     WebDriverConnection& ensure_webdriver_session();
     void request_file_for_webdriver(u64 command_id, Web::FileRequest);
     void webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id);
-    void did_handle_webdriver_mouse_event(u64 request_id);
     GC::Ptr<GC::Function<void(Web::WebDriver::Response)>> prepare_webdriver_command(StringView name, Optional<Web::HTML::CrossProcessId>, JsonValue&, IPC::Reply<Web::WebDriver::Response>);
     void webdriver_bidi_event(Web::HTML::CrossProcessId navigable_id, String const& name, JsonValue params);
     void webdriver_bidi_navigation_event(Web::HTML::CrossProcessId navigable_id, StringView name, Optional<Utf16String> const& navigation_id, URL::URL const&);
@@ -109,7 +108,6 @@ public:
 
     void set_geolocation_emulated_position(WebView::GeolocationPositionData const&, Optional<u16> error_code);
     void geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const&, Optional<u16> error_code);
-    void did_answer_extension_popup_request_for_testing(u64 request_id, String const& answer);
     Optional<URL::URL> generate_text_fragment_url(u64 generation_id);
 
     void alert_closed();
@@ -165,7 +163,6 @@ public:
     void clear_pending_resource_timing_start_time_of_container(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void populate_navigation(Web::HTML::NavigationPopulation);
     void clear_pending_dom_mutations();
-    void did_delete_all_cookies(u64 request_id);
 
     enum class AccessibilityUpdateDelay {
         AdaptToPublishCost,
@@ -259,10 +256,10 @@ private:
     virtual void page_did_update_editing_history_state(bool can_undo, bool can_redo) override;
     virtual void page_did_set_text_fragment_indication_visibility(bool) override;
     virtual void page_did_request_certificate_warning(Web::HTML::CrossProcessId document_state_id) override;
-    virtual void page_did_request_resize_window(Gfx::IntSize, u64 completion_id) override;
-    virtual void page_did_request_reposition_window(Gfx::IntPoint, u64 completion_id) override;
+    virtual void page_did_request_resize_window(Gfx::IntSize, Function<void()> on_complete) override;
+    virtual void page_did_request_reposition_window(Gfx::IntPoint, Function<void()> on_complete) override;
     virtual void page_did_request_restore_window() override;
-    virtual void page_did_request_maximize_window(u64 completion_id) override;
+    virtual void page_did_request_maximize_window(Function<void()> on_complete) override;
     virtual void page_did_request_minimize_window() override;
     virtual void page_did_request_fullscreen_window() override;
     virtual void page_did_request_exit_fullscreen() override;
@@ -468,10 +465,8 @@ private:
     IPC::ReplyScope& web_authentication_requests_for(Web::HTML::CrossProcessId);
     Web::PageId m_id { 0 };
     bool m_has_pending_input_method_state_update { false };
-    u64 m_next_delete_all_cookies_request_id { 1 };
     u64 m_next_text_fragment_generation_id { 1 };
     HashMap<u64, GC::Ref<Web::DOM::Range>> m_pending_text_fragment_generation_ranges;
-    HashMap<u64, GC::Ref<Web::WebIDL::Promise>> m_pending_delete_all_cookies_promises;
     bool m_has_focus { true };
     bool m_is_closed { false };
     bool m_did_start_using_gamepads { false };
@@ -484,10 +479,6 @@ private:
     Core::AnonymousBuffer m_document_cookie_version_buffer;
 
     RefPtr<WebDriverConnection> m_webdriver;
-    HashMap<u64, GC::Ref<GC::Function<void()>>> m_pending_webdriver_mouse_events;
-    HashMap<u64, GC::Ref<GC::Function<void(String)>>> m_pending_extension_popup_answers_for_testing;
-    u64 m_next_extension_popup_request_id_for_testing { 0 };
-    u64 m_next_webdriver_mouse_event_request_id { 0 };
     RefPtr<WebUIConnection> m_web_ui;
 
     // Weak, since the page can stop showing a document here without showing another, when another process hosts the

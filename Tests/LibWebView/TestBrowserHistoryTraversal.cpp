@@ -340,7 +340,14 @@ TEST_CASE(browser_history_traversal)
     stub.did_get_highlighted_source(popup_page_id, {});
     VERIFY(app->new_tab_requests() == ++new_tab_requests);
     VERIFY(stub.did_request_cookie(popup_page_id, {}, cookie_url, HTTP::Cookie::Source::Http).cookie().cookie == "page-lifecycle=preserved"sv);
-    stub.did_request_delete_all_cookies(popup_page_id, 0, cookie_url);
+    auto transport = MUST(IPC::Transport::create_paired());
+    auto delete_cookies = [&] {
+        auto request = make<Messages::WebContentClient::DidRequestDeleteAllCookies>(popup_page_id, cookie_url);
+        request->set_request_id(1);
+        request->set_reply_poster(IPC::ThreadSafeMessagePoster::create(*transport.local));
+        VERIFY(!MUST(stub.handle(move(request))));
+    };
+    delete_cookies();
     VERIFY(!cookie_jar.get_named_cookie(cookie_url, cookie.name).has_value());
     cookie_jar.set_cookie(cookie_url, cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
     client.page(popup_page_id)->set_detached_close_pending(true);
@@ -350,7 +357,7 @@ TEST_CASE(browser_history_traversal)
     // still name it.
     VERIFY(client.may_act_for_page(popup_page_id));
     VERIFY(!client.may_act_for_page(0));
-    stub.did_request_delete_all_cookies(popup_page_id, 0, cookie_url);
+    delete_cookies();
     VERIFY(cookie_jar.get_named_cookie(cookie_url, cookie.name).has_value());
     VERIFY(stub.did_request_cookie(popup_page_id, {}, cookie_url, HTTP::Cookie::Source::Http).cookie().cookie.is_empty());
     stub.did_get_highlighted_source(popup_page_id, {});
@@ -358,7 +365,7 @@ TEST_CASE(browser_history_traversal)
     static_cast<WebContentClientStub&>(client).did_close_browsing_context(popup_page_id);
     VERIFY(client.may_act_for_page(popup_page_id));
     VERIFY(!client.may_act_for_page(0));
-    stub.did_request_delete_all_cookies(popup_page_id, 0, cookie_url);
+    delete_cookies();
     VERIFY(cookie_jar.get_named_cookie(cookie_url, cookie.name).has_value());
     VERIFY(stub.did_request_cookie(popup_page_id, {}, cookie_url, HTTP::Cookie::Source::Http).cookie().cookie.is_empty());
     stub.did_get_highlighted_source(popup_page_id, {});

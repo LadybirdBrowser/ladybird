@@ -241,18 +241,12 @@ void PageClient::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_page);
     for (auto& range : m_pending_text_fragment_generation_ranges)
         visitor.visit(range.value);
-    for (auto& promise : m_pending_delete_all_cookies_promises)
-        visitor.visit(promise.value);
     m_pending_dom_mutations.for_each([&](auto& pending_mutation) {
         visitor.visit(pending_mutation.target);
     });
 
     if (m_webdriver)
         m_webdriver->visit_edges(visitor);
-    for (auto& pending_mouse_event : m_pending_webdriver_mouse_events)
-        visitor.visit(pending_mouse_event.value);
-    for (auto& on_answer : m_pending_extension_popup_answers_for_testing)
-        visitor.visit(on_answer.value);
     if (m_web_ui)
         m_web_ui->visit_edges(visitor);
 }
@@ -1178,14 +1172,20 @@ void PageClient::page_did_request_certificate_warning(Web::HTML::CrossProcessId 
     client().async_did_request_certificate_warning(m_id, document_state_id);
 }
 
-void PageClient::page_did_request_resize_window(Gfx::IntSize size, u64 completion_id)
+void PageClient::page_did_request_resize_window(Gfx::IntSize size, Function<void()> on_complete)
 {
-    client().async_did_request_resize_window(m_id, size, completion_id);
+    client().async_did_request_resize_window(m_id, size, m_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<void>) {
+        if (on_complete)
+            on_complete();
+    }));
 }
 
-void PageClient::page_did_request_reposition_window(Gfx::IntPoint position, u64 completion_id)
+void PageClient::page_did_request_reposition_window(Gfx::IntPoint position, Function<void()> on_complete)
 {
-    client().async_did_request_reposition_window(m_id, position, completion_id);
+    client().async_did_request_reposition_window(m_id, position, m_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<void>) {
+        if (on_complete)
+            on_complete();
+    }));
 }
 
 void PageClient::page_did_request_restore_window()
@@ -1193,9 +1193,12 @@ void PageClient::page_did_request_restore_window()
     client().async_did_request_restore_window(m_id);
 }
 
-void PageClient::page_did_request_maximize_window(u64 completion_id)
+void PageClient::page_did_request_maximize_window(Function<void()> on_complete)
 {
-    client().async_did_request_maximize_window(m_id, completion_id);
+    client().async_did_request_maximize_window(m_id, m_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<void>) {
+        if (on_complete)
+            on_complete();
+    }));
 }
 
 void PageClient::page_did_request_minimize_window()
@@ -1847,20 +1850,15 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
 
 void PageClient::page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer)
 {
-    auto request_id = ++m_next_extension_popup_request_id_for_testing;
-    m_pending_extension_popup_answers_for_testing.set(request_id, on_answer);
+    auto callback = m_requests.track([on_answer = GC::Root { on_answer }](IPC::ReplyOr<String> reply) {
+        on_answer->function()(reply.is_error() ? "The page is gone"_string : reply.release_value());
+    });
     if (action == "open-popup"sv)
-        client().async_did_request_open_extension_popup_for_testing(m_id, request_id, argument);
+        client().async_did_request_open_extension_popup_for_testing(m_id, argument, move(callback));
     else if (action == "popup-state-change"sv)
-        client().async_did_request_extension_popup_state_change_for_testing(m_id, request_id, argument);
+        client().async_did_request_extension_popup_state_change_for_testing(m_id, argument, move(callback));
     else
-        client().async_did_request_extension_change_for_testing(m_id, request_id, action, argument);
-}
-
-void PageClient::did_answer_extension_popup_request_for_testing(u64 request_id, String const& answer)
-{
-    if (auto on_answer = m_pending_extension_popup_answers_for_testing.take(request_id); on_answer.has_value())
-        on_answer.value()->function()(answer);
+        client().async_did_request_extension_change_for_testing(m_id, action, argument, move(callback));
 }
 
 Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id)
@@ -2074,25 +2072,18 @@ void PageClient::page_did_update_cookie(HTTP::Cookie::Cookie const& cookie)
 
 void PageClient::page_did_delete_all_cookies(URL::URL const& url, GC::Ref<Web::WebIDL::Promise> promise)
 {
-    auto request_id = m_next_delete_all_cookies_request_id++;
-    m_pending_delete_all_cookies_promises.set(request_id, promise);
-    client().async_did_request_delete_all_cookies(m_id, request_id, url);
+    client().async_did_request_delete_all_cookies(m_id, url, m_requests.track([promise = GC::Root { promise }](IPC::ReplyOr<void> reply) {
+        Web::HTML::TemporaryExecutionContext execution_context { Web::WebIDL::promise_relevant_settings_object(*promise), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        if (reply.is_error())
+            Web::WebIDL::reject_promise(*promise, "Could not delete cookies"_utf16);
+        else
+            Web::WebIDL::resolve_promise(*promise);
+    }));
 
     for (auto const& navigable : page().hosted_navigables()) {
         if (auto document = navigable->active_document())
             document->reset_cookie_version();
     }
-}
-
-void PageClient::did_delete_all_cookies(u64 request_id)
-{
-    auto maybe_promise = m_pending_delete_all_cookies_promises.take(request_id);
-    if (!maybe_promise.has_value())
-        return;
-
-    auto promise = maybe_promise.release_value();
-    Web::HTML::TemporaryExecutionContext execution_context { Web::WebIDL::promise_relevant_settings_object(promise), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    Web::WebIDL::resolve_promise(promise);
 }
 
 void PageClient::page_did_lose_request_server_connection(Optional<Utf16String> const& top_level_site)
@@ -2328,20 +2319,14 @@ void PageClient::page_did_request_key_event_for_testing(Web::KeyEvent event)
 
 void PageClient::page_did_request_webdriver_mouse_event(Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event, GC::Ref<GC::Function<void()>> on_handled)
 {
-    auto request_id = m_next_webdriver_mouse_event_request_id++;
-    m_pending_webdriver_mouse_events.set(request_id, on_handled);
-    client().async_did_request_webdriver_mouse_event(m_id, request_id, local_root_id, move(event));
+    client().async_did_request_webdriver_mouse_event(m_id, local_root_id, move(event), m_requests.track([on_handled = GC::Root { on_handled }](IPC::ReplyOr<void>) {
+        on_handled->function()();
+    }));
 }
 
 void PageClient::page_did_request_pinch_event_for_testing(Web::HTML::CrossProcessId local_root_id, Web::PinchEvent const& event)
 {
     client().async_did_request_pinch_event_for_testing(m_id, local_root_id, event);
-}
-
-void PageClient::did_handle_webdriver_mouse_event(u64 request_id)
-{
-    if (auto on_handled = m_pending_webdriver_mouse_events.take(request_id); on_handled.has_value())
-        (*on_handled)->function()();
 }
 
 void PageClient::page_did_request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)

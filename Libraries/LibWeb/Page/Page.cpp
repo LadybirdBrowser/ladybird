@@ -172,7 +172,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_picture_in_picture_controller);
     visitor.visit(m_client);
     m_active_media_session_tracker->visit_edges(visitor);
-    visitor.visit(m_window_rect_observer);
     visitor.visit(m_on_pending_dialog_closed);
     visitor.visit(m_spell_checking_settled_callbacks);
     visitor.visit(m_translation_settled_callbacks);
@@ -1442,12 +1441,6 @@ void Page::release_navigable_being_destroyed(Badge<HTML::NavigableContainer>, HT
 HTML::HistoryExecutor& Page::history_executor()
 {
     return *m_history_executor;
-}
-
-void Page::did_complete_window_rect_request(u64 completion_id)
-{
-    if (m_window_rect_observer)
-        m_window_rect_observer->function()({ window_position(), window_size() }, completion_id);
 }
 
 void Page::did_receive_network_activity(Fetch::Engine::Event::TransportActivity const& network_activity)

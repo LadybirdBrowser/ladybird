@@ -1969,7 +1969,7 @@ GC::Ref<WebIDL::Promise> Internals::is_known_hsts_host(Utf16String const& domain
 
 void Internals::resize_window(i32 width, i32 height)
 {
-    page().client().page_did_request_resize_window({ width, height }, 0);
+    page().client().page_did_request_resize_window({ width, height }, nullptr);
 }
 
 bool Internals::headless()
