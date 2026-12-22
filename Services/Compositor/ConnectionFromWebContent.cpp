@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
 #include <Compositor/ConnectionFromWebContent.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -35,26 +34,6 @@ void ConnectionFromWebContent::die()
     m_compositor_state->destroy_contexts_for_web_content_client(*this);
     if (m_on_death)
         m_on_death(*this);
-}
-
-void ConnectionFromWebContent::install_video_presentation_channel(IPC::TransportHandle handle)
-{
-    auto connection_or_error = VideoPresentationClient::create(
-        m_compositor_state->video_presentation_host(), move(handle),
-        [this](Media::VideoSinkHandle video_sink_handle, NonnullOwnPtr<VideoPresentationSink> sink) {
-            m_compositor_state->on_video_sink_ready(*this, video_sink_handle, move(sink));
-        },
-        [this](Media::VideoSinkHandle video_sink_handle, VideoSinkEffect effect) {
-            m_compositor_state->apply_video_sink_effect(*this, video_sink_handle, effect);
-        });
-    if (connection_or_error.is_error()) {
-        dbgln("Compositor: Could not take up a video presentation channel: {}", connection_or_error.error());
-        return;
-    }
-    m_video_presentation_connection = connection_or_error.release_value();
-    m_compositor_state->create_video_edges(*this);
-
-    dbgln_if(VIDEO_PRESENTATION_CHANNEL_DEBUG, "Compositor: established video presentation channel for WebContent (client_id={})", client_id());
 }
 
 void ConnectionFromWebContent::install_render_clock_channel(IPC::TransportHandle handle)
@@ -145,60 +124,6 @@ void ConnectionFromWebContent::request_animated_image_frames(AnimatedImage::Fram
 {
     if (m_image_decoder)
         m_image_decoder->request_animation_frames(request.session_id, request.start_frame_index, request.count);
-}
-
-void ConnectionFromWebContent::add_video_sink(Media::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
-{
-    m_video_frame_holds.add_sink(video_sink_handle, move(presentation_page));
-    m_compositor_state->add_video_sink(*this, video_sink_handle);
-}
-
-void ConnectionFromWebContent::remove_video_sink(Media::VideoSinkHandle video_sink_handle)
-{
-    m_video_frame_holds.remove_sink(video_sink_handle);
-    m_canvas_host.forget_video_sink(video_sink_handle);
-    m_compositor_state->remove_video_sink(*this, video_sink_handle);
-}
-
-void ConnectionFromWebContent::release_video_frame_hold(Media::VideoSinkHandle video_sink_handle, u64 generation)
-{
-    if (m_video_frame_holds.release_hold(video_sink_handle, generation).is_error())
-        did_misbehave("WebContent released a video frame hold that it did not take");
-}
-
-void ConnectionFromWebContent::video_sink_presented_frame(Media::VideoSinkHandle video_sink_handle, Optional<RetainedVideoFrame> frame, VideoSinkFrameCounts new_frame_counts)
-{
-    m_video_frame_holds.present_frame(video_sink_handle, move(frame), new_frame_counts);
-}
-
-void ConnectionFromWebContent::video_sink_counted_frames(Media::VideoSinkHandle video_sink_handle, VideoSinkFrameCounts new_frame_counts)
-{
-    m_video_frame_holds.add_frame_counts(video_sink_handle, new_frame_counts);
-}
-
-void ConnectionFromWebContent::bring_video_sink_up_to_date(Media::VideoSinkHandle video_sink_handle, u64 token)
-{
-    m_compositor_state->bring_video_sink_up_to_date(*this, video_sink_handle, token);
-}
-
-void ConnectionFromWebContent::video_sink_frame_freshness_changed(Media::VideoSinkHandle video_sink_handle, bool frame_is_up_to_date)
-{
-    m_video_frame_holds.set_frame_is_up_to_date(video_sink_handle, frame_is_up_to_date);
-}
-
-void ConnectionFromWebContent::create_video_edge(Media::VideoSinkHandle video_sink_handle)
-{
-    if (!m_video_presentation_connection)
-        return;
-    auto result = m_video_presentation_connection->create_edge(video_sink_handle);
-    if (result.is_error())
-        dbgln("Compositor: Not showing video sink {}: {}", video_sink_handle.value(), result.error());
-}
-
-void ConnectionFromWebContent::release_video_edge(Media::VideoSinkHandle video_sink_handle)
-{
-    if (m_video_presentation_connection)
-        m_video_presentation_connection->release_edge(video_sink_handle);
 }
 
 void ConnectionFromWebContent::notify_compositor_lost()

@@ -82,8 +82,8 @@ public:
     void forget_image_frames(ReadonlySpan<u64> image_frame_ids);
     // Drops the images made from the image frames, which are made again from the frames when they are next drawn.
     void forget_images_of_image_frames();
-    // Drops the image made from the frame of a video sink that is no longer drawn.
-    void forget_video_sink(Media::VideoSinkHandle);
+    // Drops the images made from the frames of every video sink but these, which are the ones still drawn.
+    void keep_only_video_sinks(ReadonlySpan<u64> drawn_video_sink_handles);
 
     enum class ImageRendition {
         Primary,

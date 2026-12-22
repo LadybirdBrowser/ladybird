@@ -101,6 +101,7 @@ pub enum Timer {
     RemoteLayerAwaitsFrame(u64),
     CanvasesComeToRest,
     CanvasFrameIsDueForCapture,
+    UnpaintedVideoSinksAreDueForUpdate,
 }
 
 // The host knows a timer by a number of its own, which stays the same for as long as the timer exists.
@@ -200,6 +201,8 @@ pub struct FfiCompositorCoreHost {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
     ),
+    /// Has the host look, on a later turn, for screenshots that no longer wait for the video sinks they draw.
+    pub video_sinks_may_have_caught_up: unsafe extern "C" fn(*mut c_void),
 }
 
 type PostEncodedMessage = unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>);
@@ -332,6 +335,11 @@ impl Host {
 
     pub fn timer_of_number(&self, number: u64) -> Option<Timer> {
         self.timer_numbers.borrow().timer_of_number.get(&number).copied()
+    }
+
+    pub fn video_sinks_may_have_caught_up(&self) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.video_sinks_may_have_caught_up)(self.ffi.host) };
     }
 
     pub fn overlay_label_shaper(&self, context_id: CompositorContextId) -> ContextOverlayLabelShaper<'_> {
