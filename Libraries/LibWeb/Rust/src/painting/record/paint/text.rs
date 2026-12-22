@@ -9,6 +9,7 @@ use crate::painting::record::paint::text_decoration::TextDecorationSet;
 use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
 use crate::painting::record::trace::Observer;
 
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::svg_paint::svg_paint_color;
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
@@ -363,19 +364,6 @@ fn compute_render_spans<O: Observer>(
         }
         let inherited_text = parent_style.inherited_text();
         let text_color = inherited_text.webkit_text_fill_color;
-        let base_shadows = || -> Vec<ShadowLayer> {
-            inherited_text
-                .text_shadow
-                .as_slice()
-                .iter()
-                .map(|shadow| ShadowLayer {
-                    color: shadow.color.resolve(parent_style.current_color()),
-                    offset_x: CssPixels::from_raw(shadow.offset_x),
-                    offset_y: CssPixels::from_raw(shadow.offset_y),
-                    blur_radius: CssPixels::from_raw(shadow.blur_radius),
-                })
-                .collect()
-        };
 
         let mut highlights = Vec::new();
         for layer in highlight_layers_for_fragment(recorder, fragment) {
@@ -393,7 +381,7 @@ fn compute_render_spans<O: Observer>(
                 start_code_unit: 0,
                 end_code_unit: fragment.length_in_code_units(),
                 text_color,
-                shadow_layers: base_shadows(),
+                shadow_layers: text_shadow_layers(parent_style),
                 highlights: Vec::new(),
                 decoration_color: None,
             });
@@ -417,7 +405,7 @@ fn compute_render_spans<O: Observer>(
                 start_code_unit: start,
                 end_code_unit: end,
                 text_color,
-                shadow_layers: base_shadows(),
+                shadow_layers: text_shadow_layers(parent_style),
                 highlights: Vec::new(),
                 decoration_color: None,
             };
@@ -1049,6 +1037,21 @@ fn highlight_rects<O: Observer>(
     text_fragment::rects_for_selection_offsets(recorder.source, fragment, offsets)
 }
 
+pub(crate) fn text_shadow_layers(style: ComputedValuesView<'_>) -> Vec<ShadowLayer> {
+    style
+        .inherited_text()
+        .text_shadow
+        .as_slice()
+        .iter()
+        .map(|shadow| ShadowLayer {
+            color: shadow.color.resolve(style.current_color()),
+            offset_x: CssPixels::from_raw(shadow.offset_x),
+            offset_y: CssPixels::from_raw(shadow.offset_y),
+            blur_radius: CssPixels::from_raw(shadow.blur_radius),
+        })
+        .collect()
+}
+
 pub(crate) fn text_shadow_layers_and_bounds(
     shadow_layers: &[ShadowLayer],
     fragment_device_rect: IntRect,
@@ -1069,14 +1072,14 @@ pub(crate) fn text_shadow_layers_and_bounds(
                 x: offset.x.round() as i32,
                 y: offset.y.round() as i32,
             };
-            // Space around the painted text to allow it to blur.
             let margin = (blur_radius * 2.0).ceil() as i32;
-            shadows_bounding_rect = shadows_bounding_rect.united(IntRect::new(
-                fragment_device_rect.x + rounded_offset.x - margin,
-                fragment_device_rect.y + rounded_offset.y - margin,
-                fragment_device_rect.width + margin * 2,
-                fragment_device_rect.height + margin * 2,
-            ));
+            let bounds = fragment_device_rect.inflated_edges(
+                margin - offset.y.floor() as i32,
+                margin + offset.x.ceil() as i32,
+                margin + offset.y.ceil() as i32,
+                margin - offset.x.floor() as i32,
+            );
+            shadows_bounding_rect = shadows_bounding_rect.united(bounds);
             TextShadowLayer {
                 offset,
                 rounded_offset,
@@ -1309,14 +1312,26 @@ fn paint_decoration_shadow<O: Observer>(
     let standard_deviation = layer.blur_radius / 2.0;
     let group = recorder.recorder.begin_isolated_group();
     paint_lines(recorder);
+    finish_text_shadow_group(
+        recorder,
+        group,
+        clip_rect,
+        libgfx_rust::filter::Filter::gaussian_blur(standard_deviation, standard_deviation, None),
+    );
+}
+
+pub(crate) fn finish_text_shadow_group<O: Observer>(
+    recorder: &mut PaintRecorder<'_, O>,
+    group: crate::painting::display_list::recorder::OpenRecorderGroup,
+    clip_rect: IntRect,
+    filter: libgfx_rust::filter::Filter,
+) {
     recorder.recorder.finish_group_with_effects(
         group,
         crate::painting::display_list::recorder::IsolatedGroupEffects {
             clip_rect: clip_rect.to_float(),
             opacity: 1.0,
-            filter: Some(Arc::new(
-                libgfx_rust::filter::Filter::gaussian_blur(standard_deviation, standard_deviation, None).serialize(),
-            )),
+            filter: Some(Arc::new(filter.serialize())),
             compositing_and_blending_operator: libgfx_rust::CompositingAndBlendingOperator::Normal,
             mask_kind: libgfx_rust::MaskKind::Alpha,
         },

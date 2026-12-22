@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::painting::record::paint::text;
 use crate::painting::record::trace::Observer;
 
 use crate::css::computed_value_types::SVG_PAINT_URL;
@@ -12,7 +13,7 @@ use crate::css::css_enums::paint_order;
 use crate::css::svg_paint::svg_paint_color;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
-use crate::painting::display_list::commands::DisplayListGradientSpreadMethod;
+use crate::painting::display_list::commands::{DisplayListGradientSpreadMethod, TextShadowLayer};
 use crate::painting::display_list::recorder::{
     ColorStops, FillPathParams, PaintStyle, PaintStyleOrColor, StrokePathParams,
 };
@@ -25,6 +26,7 @@ use crate::painting::svg_paint_resources::{
     PublishedSvgGradient, PublishedSvgPaintServer, PublishedSvgPattern, SvgPaintResourceKind,
 };
 use crate::svg::stroke_style::{SvgStrokeStyle, svg_stroke_style_for_percentage_basis};
+use libgfx_rust::filter::Filter;
 use libgfx_rust::{AffineTransform, CapStyle, Color, FloatRect, JoinStyle, ShouldAntiAlias, WindingRule};
 
 #[derive(Clone, Copy, Default)]
@@ -609,7 +611,8 @@ fn paint_path_parts<O: Observer>(
                 std::borrow::Cow::Owned(path.copy_transformed(paint_transform))
             };
             (device_path, runs)
-        });
+        })
+        .collect::<Vec<_>>();
     let anti_alias = should_anti_alias(facts.should_anti_alias);
 
     if recorder.draws_clip_path_geometry() {
@@ -636,6 +639,44 @@ fn paint_path_parts<O: Observer>(
         viewport: geometry.viewport_user_rect,
         object_bounding_box: paint_server_object_bounding_box(recorder.source, paintable, &geometry),
         paint_transform: affine(paint_transform),
+    };
+    // https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects
+    // With the non-scaling-stroke vector effect, stroke outline shall be calculated in
+    // the "host" coordinate space instead of user coordinate system.
+    let mut stroke_scale = device_scale;
+    if facts.non_scaling_stroke {
+        let accumulated_scale = recorder.own_accumulated_2d_scale(paintable);
+        let accumulated_scale_area = accumulated_scale.width * accumulated_scale.height;
+        if accumulated_scale_area > 0.0 {
+            stroke_scale = device_scale / accumulated_scale_area.sqrt();
+        }
+    }
+    let stroke_thickness = facts.stroke_width * stroke_scale;
+    let shadow_group = if matches!(
+        recorder.source.node_kind_if_live(paintable),
+        Some(NodeKind::SVGTextBox | NodeKind::SVGTextPathBox)
+    ) && (segments.is_none() || !text_parts.is_empty())
+        && let Some(style) = recorder.source.node_style_if_live(paintable)
+        && !style.inherited_text().text_shadow.as_slice().is_empty()
+    {
+        let shadows = text::text_shadow_layers(style);
+        let mut ink = paint_context.paint_transform.map_rect(geometry.object_bounding_box);
+        for (path, _) in &parts {
+            let bounds = FloatRect::from_array(path.bounding_box());
+            if !bounds.is_empty() {
+                ink = ink.united(bounds);
+            }
+        }
+        if facts.stroke_color.is_some() || facts.references_paint_server {
+            let extent = stroke_thickness * facts.miter_limit.max(1.0);
+            ink = ink.inflated(extent, extent);
+        }
+        let ink = libgfx_rust::enclosing_int_rect(ink);
+        let (layers, bounds) =
+            text::text_shadow_layers_and_bounds(&shadows, ink, recorder.inputs.device_pixels_per_css_pixel);
+        Some((recorder.recorder.begin_isolated_group(), ink.united(bounds), layers))
+    } else {
+        None
     };
     for (device_path, color_glyph_runs) in parts {
         let path = device_path.as_ref();
@@ -680,18 +721,6 @@ fn paint_path_parts<O: Observer>(
                     }
                 }
                 paint_order::STROKE => {
-                    // https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects
-                    // With the non-scaling-stroke vector effect, stroke outline shall be calculated in
-                    // the "host" coordinate space instead of user coordinate system.
-                    let mut stroke_scale = device_scale;
-                    if facts.non_scaling_stroke {
-                        let accumulated_scale = recorder.own_accumulated_2d_scale(paintable);
-                        let accumulated_scale_area = accumulated_scale.width * accumulated_scale.height;
-                        if accumulated_scale_area > 0.0 {
-                            stroke_scale = device_scale / accumulated_scale_area.sqrt();
-                        }
-                    }
-                    let stroke_thickness = facts.stroke_width * stroke_scale;
                     let stroke_dasharray: Vec<f32> = dash_array.iter().map(|value| value * stroke_scale).collect();
                     let stroke_dashoffset = facts.stroke_dashoffset * stroke_scale;
                     let stroke_opacity = facts.stroke_opacity;
@@ -747,6 +776,40 @@ fn paint_path_parts<O: Observer>(
             }
         }
     }
+    if let Some((group, bounds, layers)) = shadow_group {
+        text::finish_text_shadow_group(recorder, group, bounds, text_shadow_filter(&layers));
+    }
+}
+
+fn text_shadow_filter(layers: &[TextShadowLayer]) -> Filter {
+    if let [layer] = layers {
+        return Filter::drop_shadow(
+            layer.offset.x,
+            layer.offset.y,
+            layer.blur_radius / 2.0,
+            layer.color,
+            None,
+        );
+    }
+    let mut inputs = Vec::with_capacity(layers.len() + 1);
+    for layer in layers {
+        let sigma = layer.blur_radius / 2.0;
+        let mask = Filter::Offset {
+            dx: layer.offset.x,
+            dy: layer.offset.y,
+            input: (sigma > 0.0).then(|| Box::new(Filter::gaussian_blur(sigma, sigma, None))),
+        };
+        inputs.push(Some(Filter::Blend {
+            background: Some(Box::new(mask)),
+            foreground: Some(Box::new(Filter::Flood {
+                color: layer.color,
+                opacity: 1.0,
+            })),
+            mode: libgfx_rust::CompositingAndBlendingOperator::SourceIn,
+        }));
+    }
+    inputs.push(None);
+    Filter::Merge { inputs }
 }
 
 fn paint_color_glyph_runs<O: Observer>(
