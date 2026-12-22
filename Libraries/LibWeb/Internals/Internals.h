@@ -103,8 +103,38 @@ public:
     void perform_actions(Utf16String const&, GC::Ref<WebIDL::Promise>);
     String web_element_reference(DOM::Element&);
     void release_actions(GC::Ref<WebIDL::Promise>);
-    void mouse_event_through_ui_process(Bindings::MouseEventThroughUIProcessType, double x, double y, Bindings::MouseEventThroughUIProcessOptions const&, GC::Ref<WebIDL::Promise>);
-    void wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Bindings::WheelTicks const&, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise>);
+    struct LockedPointerMovement {
+        double x;
+        double y;
+    };
+
+    // Laid out as PointerInit in Bindings/Rust/src/internals/internals.rs.
+    struct PointerInit {
+        WebIDL::Long pointer_id;
+        WebIDL::Long twist;
+        double width;
+        double height;
+        float pressure;
+        float tangential_pressure;
+        WebIDL::Long const* tilt_x;
+        WebIDL::Long const* tilt_y;
+        double const* altitude_angle;
+        double const* azimuth_angle;
+        FlatPtr pointer_type;
+    };
+
+    // Laid out as MouseEventOptions in Bindings/Rust/src/internals/internals.rs.
+    struct MouseEventOptions {
+        WebIDL::UnsignedShort button;
+        WebIDL::UnsignedShort modifiers;
+        WebIDL::UnsignedShort click_count;
+        WebIDL::UnsignedShort const* buttons;
+        LockedPointerMovement const* locked_pointer_movement;
+        PointerInit const* pointer;
+    };
+
+    void mouse_event_through_ui_process(Bindings::MouseEventThroughUIProcessType, double x, double y, MouseEventOptions const&, GC::Ref<WebIDL::Promise>);
+    void wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Optional<double> ticks_x, Optional<double> ticks_y, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise>);
     void send_key(HTML::HTMLElement&, Utf16String const&, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count);
     String data_list_suggestions();
     void choose_data_list_suggestion(WebIDL::UnsignedLong index);
@@ -130,8 +160,7 @@ public:
     // High-level mouse conveniences
     void click(double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
     void click_and_hold(double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
-    void wheel(GC::Ref<WebIDL::Promise>, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Bindings::WheelTicks const&);
-    void wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Bindings::WheelTicks const&, GC::Ref<WebIDL::Promise>);
+    void wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Optional<double> ticks_x, Optional<double> ticks_y, GC::Ref<WebIDL::Promise>);
     JsonObject compositor_scroll_state(GC::Ptr<DOM::Element> scroller);
     void pinch(double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers);
     void pinch_through_ui_process(double x, double y, double scale_delta, bool continues_gesture);

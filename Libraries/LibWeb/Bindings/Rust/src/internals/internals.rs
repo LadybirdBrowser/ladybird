@@ -122,6 +122,58 @@ pub(crate) struct LayoutTraceOptions {
     pub(crate) tree_builds: bool,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum ScrollGesturePhase {
+    None,
+    Ongoing,
+    Momentum,
+    Ended,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum MouseEventThroughUIProcessType {
+    Mousedown,
+    Mouseup,
+    Mousemove,
+    Mouseleave,
+}
+
+pub(crate) struct WheelTicks {
+    pub(crate) x: Option<f64>,
+    pub(crate) y: Option<f64>,
+}
+
+pub(crate) struct InternalPointerInit {
+    pub(crate) pointer_id: i32,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) pressure: f32,
+    pub(crate) tangential_pressure: f32,
+    pub(crate) tilt_x: Option<i32>,
+    pub(crate) tilt_y: Option<i32>,
+    pub(crate) twist: i32,
+    pub(crate) altitude_angle: Option<f64>,
+    pub(crate) azimuth_angle: Option<f64>,
+    pub(crate) pointer_type: Utf16String,
+}
+
+pub(crate) struct MouseEventThroughUIProcessOptions {
+    pub(crate) pointer: Option<InternalPointerInit>,
+    pub(crate) button: u16,
+    pub(crate) buttons: Option<u16>,
+    pub(crate) modifiers: u16,
+    pub(crate) click_count: u16,
+    pub(crate) locked_pointer_movement: Option<LockedPointerMovement>,
+}
+
+#[repr(C)]
+pub(crate) struct LockedPointerMovement {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+}
+
 unsafe extern "C" {
     /// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the
     /// caller gives up, and gives up the answer, an AK::Utf16String.
@@ -655,6 +707,43 @@ unsafe extern "C" {
         layout: bool,
         groups: bool,
     ) -> usize;
+    fn web_internals_click_through_ui_process(internals: *mut c_void, x: f64, y: f64, promise: *mut c_void);
+    fn web_internals_mouse_event_through_ui_process(
+        internals: *mut c_void,
+        r#type: MouseEventThroughUIProcessType,
+        x: f64,
+        y: f64,
+        options: &MouseEventOptions<'_>,
+        promise: *mut c_void,
+    );
+    fn web_internals_perform_actions(internals: *mut c_void, actions: usize, promise: *mut c_void);
+    fn web_internals_web_element_reference(internals: *mut c_void, element: *mut c_void) -> usize;
+    fn web_internals_release_actions(internals: *mut c_void, promise: *mut c_void);
+    fn web_internals_wheel_through_ui_process(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+        precise: bool,
+        scroll_gesture_phase: ScrollGesturePhase,
+        ticks_x: Option<&f64>,
+        ticks_y: Option<&f64>,
+        modifiers: u16,
+        promise: *mut c_void,
+    );
+    fn web_internals_wheel(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+        precise: bool,
+        scroll_gesture_phase: ScrollGesturePhase,
+        ticks_x: Option<&f64>,
+        ticks_y: Option<&f64>,
+        promise: *mut c_void,
+    );
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -4780,4 +4869,192 @@ pub(crate) fn dump_style_records(
             options.groups,
         ))
     })
+}
+
+pub(crate) fn click_through_ui_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The Internals object and the promise are live.
+    unsafe { web_internals_click_through_ui_process(this.cell().as_ptr(), x, y, promise.as_ptr().cast()) };
+    Ok(())
+}
+
+/// The members of a MouseEventThroughUIProcessOptions, laid out as Internals::MouseEventOptions in Internals.h.
+#[repr(C)]
+struct MouseEventOptions<'a> {
+    button: u16,
+    modifiers: u16,
+    click_count: u16,
+    buttons: Option<&'a u16>,
+    locked_pointer_movement: Option<&'a LockedPointerMovement>,
+    pointer: Option<&'a PointerInit<'a>>,
+}
+
+/// The members of an InternalPointerInit, laid out as Internals::PointerInit in Internals.h.
+#[repr(C)]
+struct PointerInit<'a> {
+    pointer_id: i32,
+    twist: i32,
+    width: f64,
+    height: f64,
+    pressure: f32,
+    tangential_pressure: f32,
+    tilt_x: Option<&'a i32>,
+    tilt_y: Option<&'a i32>,
+    altitude_angle: Option<&'a f64>,
+    azimuth_angle: Option<&'a f64>,
+    pointer_type: usize,
+}
+
+pub(crate) fn mouse_event_through_ui_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    r#type: MouseEventThroughUIProcessType,
+    x: f64,
+    y: f64,
+    options: MouseEventThroughUIProcessOptions,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    let pointer = options.pointer.as_ref().map(|pointer| PointerInit {
+        pointer_id: pointer.pointer_id,
+        twist: pointer.twist,
+        width: pointer.width,
+        height: pointer.height,
+        pressure: pointer.pressure,
+        tangential_pressure: pointer.tangential_pressure,
+        tilt_x: pointer.tilt_x.as_ref(),
+        tilt_y: pointer.tilt_y.as_ref(),
+        altitude_angle: pointer.altitude_angle.as_ref(),
+        azimuth_angle: pointer.azimuth_angle.as_ref(),
+        pointer_type: pointer.pointer_type.raw_identity(),
+    });
+    let event_options = MouseEventOptions {
+        button: options.button,
+        modifiers: options.modifiers,
+        click_count: options.click_count,
+        buttons: options.buttons.as_ref(),
+        locked_pointer_movement: options.locked_pointer_movement.as_ref(),
+        pointer: pointer.as_ref(),
+    };
+    // SAFETY: The Internals object and the promise are live, and the options are lent for the call.
+    unsafe {
+        web_internals_mouse_event_through_ui_process(
+            this.cell().as_ptr(),
+            r#type,
+            x,
+            y,
+            &event_options,
+            promise.as_ptr().cast(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn perform_actions(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    actions: Utf16String,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The Internals object and the promise are live, and the actions is lent for the call.
+    unsafe { web_internals_perform_actions(this.cell().as_ptr(), actions.raw_identity(), promise.as_ptr().cast()) };
+    Ok(())
+}
+
+pub(crate) fn web_element_reference(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the element are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_web_element_reference(
+            this.cell().as_ptr(),
+            element.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn release_actions(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The Internals object and the promise are live.
+    unsafe { web_internals_release_actions(this.cell().as_ptr(), promise.as_ptr().cast()) };
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
+pub(crate) fn wheel_through_ui_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    x: f64,
+    y: f64,
+    delta_x: f64,
+    delta_y: f64,
+    precise: bool,
+    scroll_gesture_phase: ScrollGesturePhase,
+    ticks: WheelTicks,
+    modifiers: u16,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The Internals object and the promise are live.
+    unsafe {
+        web_internals_wheel_through_ui_process(
+            this.cell().as_ptr(),
+            x,
+            y,
+            delta_x,
+            delta_y,
+            precise,
+            scroll_gesture_phase,
+            ticks.x.as_ref(),
+            ticks.y.as_ref(),
+            modifiers,
+            promise.as_ptr().cast(),
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
+pub(crate) fn wheel(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    x: f64,
+    y: f64,
+    delta_x: f64,
+    delta_y: f64,
+    precise: bool,
+    scroll_gesture_phase: ScrollGesturePhase,
+    ticks: WheelTicks,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The Internals object and the promise are live.
+    unsafe {
+        web_internals_wheel(
+            this.cell().as_ptr(),
+            x,
+            y,
+            delta_x,
+            delta_y,
+            precise,
+            scroll_gesture_phase,
+            ticks.x.as_ref(),
+            ticks.y.as_ref(),
+            promise.as_ptr().cast(),
+        );
+    }
+    Ok(())
 }

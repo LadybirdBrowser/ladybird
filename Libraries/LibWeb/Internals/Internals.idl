@@ -123,15 +123,15 @@ interface Internals {
     [ImplementedIn=Rust] undefined setBlocksPopUps(boolean blocks);
     // These send input as the UI process would send the user's, after the compositor has every frame rendered so far,
     // and resolve once the UI process reports that the input has been handled.
-    [CreatesPromise] Promise<undefined> clickThroughUIProcess(double x, double y);
-    [CreatesPromise] Promise<undefined> mouseEventThroughUIProcess(MouseEventThroughUIProcessType type, double x, double y, optional MouseEventThroughUIProcessOptions options = {});
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> clickThroughUIProcess(double x, double y);
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> mouseEventThroughUIProcess(MouseEventThroughUIProcessType type, double x, double y, optional MouseEventThroughUIProcessOptions options = {});
     // Performs a WebDriver action sequence, given as the JSON parameters of Perform Actions, through the UI process. An
     // element origin is a web element reference, from webElementReference().
-    [CreatesPromise] Promise<undefined> performActions(DOMString actions);
-    DOMString webElementReference(Element element);
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> performActions(DOMString actions);
+    [ImplementedIn=Rust] DOMString webElementReference(Element element);
     // Releases what action sequences left pressed and resets their input state, as WebDriver's Release Actions does.
-    [CreatesPromise] Promise<undefined> releaseActions();
-    [CreatesPromise] Promise<undefined> wheelThroughUIProcess(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {}, optional unsigned short modifiers = 0);
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> releaseActions();
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> wheelThroughUIProcess(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {}, optional unsigned short modifiers = 0);
     [ImplementedIn=Rust] undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
     // The labels of the items the open select picker shows, joined by " | ", with a "*" before the selected ones.
     [ImplementedIn=Rust] DOMString dataListSuggestions();
@@ -167,7 +167,7 @@ interface Internals {
     // High-level mouse conveniences
     [ImplementedIn=Rust] undefined click(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0);
     [ImplementedIn=Rust] undefined clickAndHold(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0);
-    [CreatesPromise] Promise<undefined> wheel(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {});
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> wheel(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {});
     // The scrolling state the compositor has installed from the frames rendered so far, its wheel routing admission,
     // and where, in CSS pixels, it presents the scroller and how far past the edges of its scroll range. The scroller
     // is the viewport if none is given.
