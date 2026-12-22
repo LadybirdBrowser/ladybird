@@ -122,15 +122,13 @@ impl InlineCall<'_> {
     }
 }
 
-/// The builtin a call site that saw several callees saw first, as
-/// `try_inline_callee_cases()` calls it, and whether the code knows the
-/// callee as that builtin.
+/// A builtin a call site that saw several callees saw, as
+/// `try_inline_callee_cases()` calls it.
 #[derive(Clone, Copy)]
 struct FeedbackBuiltin {
     target: CellId,
     bits: u64,
     intrinsic: Intrinsic,
-    known: bool,
 }
 
 /// The callbacks a call site passed to the builtin it called, which it calls
@@ -1477,21 +1475,29 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             .filter(|intrinsic| intrinsic.returns_this_value() || intrinsic.helper_call().is_some())
     }
 
-    /// The builtin a call site that saw several callees saw first, with the
-    /// bits of its function, if it is a builtin of the realm of the code
-    /// whose calls `build_known_builtin_call()` builds.
-    fn feedback_builtin(&self, call_feedback: u16) -> Option<(CellId, u64, Intrinsic)> {
-        let feedback = self.call_feedback(call_feedback)?;
+    /// The builtins a call site that saw several callees saw first and last,
+    /// in that order, that are builtins of the realm of the code whose calls
+    /// `build_known_builtin_call()` builds.
+    fn feedback_builtins(&self, call_feedback: u16) -> ZoneVec<'a, FeedbackBuiltin> {
+        let mut builtins = ZoneVec::new_in(self.work);
+        let Some(feedback) = self.call_feedback(call_feedback) else {
+            return builtins;
+        };
         if feedback.flags & call_feedback_flags::POLYMORPHIC == 0 {
-            return None;
+            return builtins;
         }
-        let target = feedback.target?;
         // NB: The snapshot knows no builtin of another realm as an intrinsic.
-        let intrinsic = feedback.target_intrinsic?;
-        if !(intrinsic.returns_this_value() || intrinsic.helper_call().is_some()) {
-            return None;
+        let first = feedback.target.zip(feedback.target_intrinsic);
+        for (target, intrinsic) in first.into_iter().chain(feedback.last_intrinsic) {
+            if intrinsic.returns_this_value() || intrinsic.helper_call().is_some() {
+                builtins.push(FeedbackBuiltin {
+                    target,
+                    bits: self.boxed_object(target),
+                    intrinsic,
+                });
+            }
         }
-        Some((target, self.boxed_object(target), intrinsic))
+        builtins
     }
 
     /// The functions the callee of a call may be, with the snapshot
@@ -1598,12 +1604,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// `callee_cases()`): an inlined call of each, or the call's slow path
     /// for those that cannot be inlined, on the edges that bring it where
     /// it can (see `callee_case_edges()`), and branching on the callee
-    /// otherwise. A call site that saw several callees, the first of them a
-    /// builtin (see `feedback_builtin()`), branches on whether the callee
-    /// is that builtin, and takes the call's slow path for any other callee.
-    /// A callee the code knows as a constant needs no branch: it builds the
-    /// builtin if it is that builtin, and nothing otherwise. Returns `None`,
-    /// having built nothing, if it builds no such call.
+    /// otherwise. A call site that saw several callees, the first or the
+    /// last of them a builtin (see `feedback_builtins()`), branches on
+    /// whether the callee is each such builtin, and takes the call's slow
+    /// path for any other callee. A callee the code knows as a constant
+    /// needs no branch: it builds the builtin if it is one of them, and
+    /// nothing otherwise. Returns `None`, having built nothing, if it builds
+    /// no such call.
     fn try_inline_callee_cases(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
@@ -1617,9 +1624,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         else {
             return Ok(None);
         };
-        // NB: The cases of a phi are all the callee can be. The builtin of
-        //     the feedback is only the one callee the site saw first.
-        let (cases, feedback_builtin) = match self.callee_cases(*callee) {
+        // NB: The cases of a phi are all the callee can be. The builtins of
+        //     the feedback are only the callees the site saw first and last.
+        let (cases, feedback_builtins) = match self.callee_cases(*callee) {
             Some(cases) => {
                 // NB: Without a case to inline, call directly or call through
                 //     a runtime helper, one generic call does better than a
@@ -1634,33 +1641,24 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 (cases, None)
             }
             None => {
-                let Some((target, bits, intrinsic)) = self.feedback_builtin(*call_feedback) else {
-                    return Ok(None);
-                };
+                let mut builtins = self.feedback_builtins(*call_feedback);
                 let Some(callee_state) = self.peek(*callee) else {
                     return Ok(None);
                 };
-                // NB: A callee the code knows is what the call calls: the
-                //     builtin, without a branch, or another function, which
-                //     the paths for known callees call.
-                let known = self.graph.constant_value(callee_state.node);
-                if known.is_some_and(|known| known != bits) {
+                // NB: A callee the code knows is what the call calls: one of
+                //     the builtins, without a branch, or another function,
+                //     which the paths for known callees call.
+                if let Some(known) = self.graph.constant_value(callee_state.node) {
+                    builtins.retain(|builtin| builtin.bits == known);
+                }
+                if builtins.is_empty() {
                     return Ok(None);
                 }
-                let mut cases = ZoneVec::new_in(self.work);
-                cases.push((bits, None));
-                (
-                    cases,
-                    Some(FeedbackBuiltin {
-                        target,
-                        bits,
-                        intrinsic,
-                        known: known.is_some(),
-                    }),
-                )
+                let cases = ZoneVec::from_iter_in(builtins.iter().map(|builtin| (builtin.bits, None)), self.work);
+                (cases, Some(builtins))
             }
         };
-        let exhaustive = feedback_builtin.is_none();
+        let exhaustive = feedback_builtins.is_none();
         let Handling::Generic(info) = handling(OpCode::Call) else {
             unreachable!("calls are generic instructions");
         };
@@ -1691,13 +1689,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(callee_slot) = self.function.layout.tracked_index(*callee) else {
             return Ok(None);
         };
-        // NB: The builder knows the builtin of the feedback from here on, as
-        //     the case calls it.
-        if let Some(builtin) = feedback_builtin {
-            self.embed(builtin.target);
-            self.intrinsics.insert(builtin.bits, builtin.intrinsic);
-            if builtin.known {
-                return self.build_known_builtin_call(instruction, builtin.intrinsic);
+        // NB: The builder knows the builtins of the feedback from here on, as
+        //     their cases call them.
+        if let Some(builtins) = &feedback_builtins {
+            for builtin in builtins {
+                self.embed(builtin.target);
+                self.intrinsics.insert(builtin.bits, builtin.intrinsic);
+            }
+            if let Some(known) = self.graph.constant_value(callee_phi) {
+                let intrinsic = builtins
+                    .iter()
+                    .find(|builtin| builtin.bits == known)
+                    .expect("a known callee is one of the builtins")
+                    .intrinsic;
+                return self.build_known_builtin_call(instruction, intrinsic);
             }
         }
         let edges = if exhaustive {

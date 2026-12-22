@@ -1708,6 +1708,14 @@ impl SnapshotBuilder<'_> {
             target_builtin: target.and_then(|target| target.downcast::<RawNativeFunction>()?.builtin()),
             ..CallFeedbackSnapshot::default()
         };
+        // NB: The call cache keeps the last callee it was linked to, which the snapshot knows as an intrinsic like the
+        //     first one, and only if it is another function.
+        if !monomorphic
+            && let Some(last) = call.last_linked_callee().filter(|last| Some(*last) != target)
+            && let Some(intrinsic) = intrinsic_in_realm(self.vm, Some(last), entry.realm)
+        {
+            snapshot.last_intrinsic = Some((self.cell(last), intrinsic));
+        }
         let direct_target = direct_call_target(call);
         if monomorphic || direct_target.is_some() {
             snapshot.inline_executable = self.inline_executable_index(target, entry);

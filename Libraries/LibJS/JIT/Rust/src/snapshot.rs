@@ -562,6 +562,10 @@ pub struct CallFeedbackSnapshot {
     pub forwarded: Option<ForwardedCallSnapshot>,
     /// Which intrinsic `target` is, if it is one the compiler knows.
     pub target_intrinsic: Option<Intrinsic>,
+    /// The callee a site that saw several callees called last, as far as
+    /// its call cache knows it, with the intrinsic it is, if it is one the
+    /// compiler knows and `target` is another function.
+    pub last_intrinsic: Option<(CellId, Intrinsic)>,
     /// Which builtin function `target` is, if it is one.
     pub target_builtin: Option<Builtin>,
     /// `target`, if JIT code can inline its constructs.
