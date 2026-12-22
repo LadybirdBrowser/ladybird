@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of [
+            "calc(1px/**/+/**/2px)",
+            "calc(1px+ 2px)",
+            "calc(3px -/**/1px)",
+            "calc(3px /**/-/**/ 1px)",
+            "calc(2*3px/2)",
+            "min(2px, (3px)/**/- 1px)",
+        ]) {
+            println(value + ": " + CSS.supports("width", value));
+        }
+    });
+</script>

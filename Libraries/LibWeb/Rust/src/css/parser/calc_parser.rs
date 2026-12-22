@@ -85,7 +85,7 @@ fn unit_index(unit: &[u16], names: &[&str]) -> Option<u8> {
 }
 
 struct CalculationParser<'a> {
-    values: Vec<&'a ComponentValue>,
+    values: &'a [ComponentValue],
     position: usize,
     context: CalcParserContext<'a>,
 }
@@ -93,16 +93,14 @@ struct CalculationParser<'a> {
 impl<'a> CalculationParser<'a> {
     fn new(values: &'a [ComponentValue], context: CalcParserContext<'a>) -> Self {
         Self {
-            values: values.iter().filter(|value| !value.is_whitespace()).collect(),
+            values,
             position: 0,
             context,
         }
     }
 
     fn parse(mut self) -> Result<Arc<CalcNode>> {
-        if self.values.is_empty() {
-            return Err(CalcParseError::Invalid);
-        }
+        self.skip_whitespace();
         let root = self.parse_sum()?;
         if self.position != self.values.len() {
             return Err(CalcParseError::Invalid);
@@ -117,7 +115,18 @@ impl<'a> CalculationParser<'a> {
         while let Some(operator) = self.peek_operator()
             && matches!(operator, b'+' | b'-')
         {
+            // https://drafts.csswg.org/css-values-4/#calc-syntax
+            // In addition, whitespace is required on both sides of the + and - operators.
+            if !self.values[self.position - 1].is_whitespace()
+                || !self
+                    .values
+                    .get(self.position + 1)
+                    .is_some_and(ComponentValue::is_whitespace)
+            {
+                return Err(CalcParseError::Invalid);
+            }
             self.position += 1;
+            self.skip_whitespace();
             let child = self.parse_product()?;
             children.push(if operator == b'-' {
                 Arc::new(CalcNode::Negate(child))
@@ -137,6 +146,7 @@ impl<'a> CalculationParser<'a> {
             && matches!(operator, b'*' | b'/')
         {
             self.position += 1;
+            self.skip_whitespace();
             let child = self.parse_leaf()?;
             let child = if operator == b'/' {
                 Arc::new(CalcNode::Invert(child))
@@ -151,12 +161,19 @@ impl<'a> CalculationParser<'a> {
         Ok(product)
     }
 
+    fn skip_whitespace(&mut self) {
+        while self
+            .values
+            .get(self.position)
+            .is_some_and(ComponentValue::is_whitespace)
+        {
+            self.position += 1;
+        }
+    }
+
     fn peek_operator(&self) -> Option<u8> {
-        (*b"+-*/").into_iter().find(|operator| {
-            self.values
-                .get(self.position)
-                .is_some_and(|value| value.is_delim(*operator))
-        })
+        let value = self.values.get(self.position)?;
+        b"+-*/".iter().copied().find(|&operator| value.is_delim(operator))
     }
 
     fn parse_leaf(&mut self) -> Result<Arc<CalcNode>> {
@@ -165,6 +182,7 @@ impl<'a> CalculationParser<'a> {
             return Err(CalcParseError::Invalid);
         }
         self.position += 1;
+        self.skip_whitespace();
         match &value.kind {
             ComponentKind::SimpleBlock {
                 opening: ParserTokenKind::OpenParen,
@@ -789,6 +807,26 @@ mod tests {
             panic!("unresolved length product should remain a product");
         };
         assert_eq!(children.len(), 2);
+    }
+
+    #[test]
+    fn sums_require_whitespace_on_both_sides_of_the_operator() {
+        for source in [
+            "calc(1px/**/+/**/2px)",
+            "calc(1px+ 2px)",
+            "calc(1px -/**/2px)",
+            "min(1px, (3px)/**/- 1px)",
+        ] {
+            assert!(parse(source, None).is_err(), "{source}");
+        }
+        for source in [
+            "calc(1px /**/+/**/ 2px)",
+            "calc( 3px - 1px )",
+            "calc(2*3px/2)",
+            "calc(1px + -2px)",
+        ] {
+            assert!(parse(source, None).is_ok(), "{source}");
+        }
     }
 
     #[test]
