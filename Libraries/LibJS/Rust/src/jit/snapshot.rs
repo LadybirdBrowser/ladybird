@@ -1430,7 +1430,11 @@ impl SnapshotBuilder<'_> {
             bound_arguments_start: 0,
             bound_argument_count: 0,
             native_call: None,
+            direct_call: None,
         };
+        if forwarding == Forwarding::Callback {
+            self.describe_callback(&mut snapshot, call, target, caller);
+        }
         if forwarding == Forwarding::Call
             && let Some((function, entry)) = native_function_call_target(self.vm, target, caller.realm)
         {
@@ -1457,6 +1461,36 @@ impl SnapshotBuilder<'_> {
             }
         }
         Some(snapshot)
+    }
+
+    /// Describes the callback that the single callee of a call site, a builtin written in JavaScript, called back,
+    /// like `call_feedback()` describes the single callee of a call site: which intrinsic it is, if it is one of the
+    /// code's realm, and how JIT code can call it directly. The builtin's calls of its callback are built from this.
+    fn describe_callback(
+        &mut self,
+        snapshot: &mut ForwardedCallSnapshot,
+        call: CallSite<'_>,
+        target: Gc<CellHeader>,
+        caller: &Entry,
+    ) {
+        snapshot.target_intrinsic = intrinsic_in_realm(self.vm, Some(target), caller.realm);
+        let closures = call.flags.get() & call_feedback_flags::FORWARDED_CLOSURES != 0;
+        // NB: The template of a direct call's function environment is one of the executable whose call it is, and the
+        //     builtin calls its callback, not the executable this site is in. Like methods of prototypes, callbacks
+        //     that need a function environment get no direct call.
+        if let Some(function) = ecmascript_function(Some(target))
+            .filter(|function| function.can_inline_call() && !function.function_environment_needed())
+        {
+            snapshot.direct_call = Some(self.direct_call_target_snapshot(function, None, closures));
+        } else if !closures && let Some((function, entry)) = native_function_call_target(self.vm, target, caller.realm)
+        {
+            snapshot.native_call = Some(NativeCallTarget {
+                function: self.cell(function),
+                realm: self.cell(function.realm()),
+                entry,
+                direct_getter: None,
+            });
+        }
     }
 
     /// Describes the single constructor of a construct site if JIT code can inline its construct: a base constructor

@@ -2371,7 +2371,7 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        if arguments.len() > 1 || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand)) {
+        if arguments.iter().any(|operand| self.holds_virtual_arguments(*operand)) {
             return Ok(None);
         }
         let Some(constructor) = self.peek_intrinsic_callee(*call_feedback).filter(|intrinsic| {
@@ -2385,6 +2385,11 @@ impl<'a> GraphBuilder<'a, '_> {
         }) else {
             return Ok(None);
         };
+        // NB: String, Object and Boolean ignore the arguments after their first, like those an array builtin passes
+        //     its callback, but the Array constructor makes an array of several.
+        if arguments.len() > 1 && constructor == Intrinsic::ArrayConstructor {
+            return Ok(None);
+        }
         if self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none() {
             return Ok(None);
         }

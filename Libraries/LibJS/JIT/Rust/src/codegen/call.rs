@@ -48,6 +48,7 @@ use crate::code::JitStatus;
 use crate::code::SiteKind;
 use crate::ir::AccessorPart;
 use crate::ir::ElementsKind;
+use crate::ir::GenericCall;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
@@ -197,30 +198,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         registers: &super::InputRegisters,
     ) -> Result<(), CompileFailure> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
-        let snapshot = &self.snapshot.executables[executable as usize];
         let decoded = self.decoded(executable, pc)?;
-        let Instruction::Call { call_feedback, .. } = decoded.instruction else {
-            return Err(invalid("direct call of a non-Call instruction"));
+        let Op::CallDirect { target, .. } = self.graph.node(node).op else {
+            return Err(invalid("direct call of another node"));
         };
-        let constant_target = match self.graph.node(node).op {
-            Op::CallDirect {
-                target: Some(target), ..
-            } => Some(
-                *self
-                    .graph
-                    .direct_call_targets
-                    .get(target as usize)
-                    .ok_or(invalid("direct call of a missing constant target"))?,
-            ),
-            _ => None,
-        };
-        let target: DirectCallTarget = constant_target
-            .or_else(|| {
-                self.snapshot[snapshot.feedback.call]
-                    .get(usize::from(call_feedback))
-                    .and_then(|feedback| feedback.direct_call)
-            })
-            .ok_or(invalid("direct call without a target"))?;
+        let target: DirectCallTarget = *self
+            .graph
+            .direct_call_targets
+            .get(target as usize)
+            .ok_or(invalid("direct call of a missing target"))?;
         if self.stores_operands(node) {
             let mut operands = self.spare_operands.take();
             operands.clear();
@@ -286,11 +272,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// forwarded every call to) in a native frame like `CallNative` makes it,
     /// where the callee is that function, else through the dynamic call path
     /// (see `CallFeedbackSnapshot::native_call_of_generic_call()`).
-    pub(super) fn emit_generic_js_call(&mut self, executable: u32, pc: u32) -> Result<(), CompileFailure> {
-        let snapshot = &self.snapshot.executables[executable as usize];
+    pub(super) fn emit_generic_js_call(
+        &mut self,
+        executable: u32,
+        pc: u32,
+        call: Option<GenericCall>,
+    ) -> Result<(), CompileFailure> {
         let decoded = self.decoded(executable, pc)?;
         let Instruction::Call {
-            call_feedback,
             dst,
             callee,
             this_value,
@@ -298,13 +287,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             ..
         } = decoded.instruction
         else {
-            return self.emit_dynamic_js_call(executable, pc);
+            return self.emit_dynamic_js_call(executable, pc, call);
         };
-        let Some((target, call_function)) = self.snapshot[snapshot.feedback.call]
-            .get(usize::from(call_feedback))
-            .and_then(|feedback| feedback.native_call_of_generic_call())
-        else {
-            return self.emit_dynamic_js_call(executable, pc);
+        let Some((target, call_function)) = call.and_then(|call| call.native) else {
+            return self.emit_dynamic_js_call(executable, pc, call);
         };
         let next_pc = decoded.next_pc();
         let registers = M::ARGUMENT_GPRS;
@@ -358,7 +344,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_continuation_check(next_pc, &[]);
         self.masm.jump(done);
         self.masm.bind(dynamic);
-        self.emit_dynamic_js_call(executable, pc)?;
+        self.emit_dynamic_js_call(executable, pc, call)?;
         self.masm.bind(done);
         Ok(())
     }
@@ -366,20 +352,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// A generic `Call` through the dynamic call path, calling the `this`
     /// value directly for `Function.prototype.call` and
     /// `Function.prototype.apply`, and the target for `Reflect.apply`.
-    fn emit_dynamic_js_call(&mut self, executable: u32, pc: u32) -> Result<(), CompileFailure> {
-        let snapshot = &self.snapshot.executables[executable as usize];
+    fn emit_dynamic_js_call(
+        &mut self,
+        executable: u32,
+        pc: u32,
+        call: Option<GenericCall>,
+    ) -> Result<(), CompileFailure> {
         let decoded = self.decoded(executable, pc)?;
         if let Instruction::Call {
-            call_feedback,
             dst,
             callee,
             this_value,
             arguments,
             ..
         } = decoded.instruction
-            && let Some((function, intrinsic)) = self.snapshot[snapshot.feedback.call]
-                .get(usize::from(call_feedback))
-                .and_then(|feedback| feedback.monomorphic_intrinsic())
+            && let Some((function, intrinsic)) = call.and_then(|call| call.intrinsic)
         {
             if intrinsic == Intrinsic::FunctionPrototypeCall {
                 return self.emit_js_call(executable, pc, None, Some(function));
@@ -1470,11 +1457,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         input_registers: &super::InputRegisters,
     ) -> Result<(), CompileFailure> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
-        let snapshot = &self.snapshot.executables[executable as usize];
         let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
         let Instruction::Call {
-            call_feedback,
             dst,
             callee,
             this_value,
@@ -1484,24 +1469,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         else {
             return Err(invalid("native call of a non-Call instruction"));
         };
-        let through_call = matches!(self.graph.node(node).op, Op::CallNative { through_call: true, .. });
-        let feedback = self.snapshot[snapshot.feedback.call].get(usize::from(call_feedback));
-        // NB: The feedback of a call through `Function.prototype.call` saw
-        //     that function as its callee.
-        let target: NativeCallTarget = if through_call {
-            let feedback = feedback.ok_or(invalid("native call without feedback"))?;
-            feedback
-                .function_prototype_call_target()
-                .ok_or(invalid("native call through call of another callee"))?;
-            feedback
-                .forwarded
-                .and_then(|forwarded| forwarded.native_call)
-                .ok_or(invalid("native call through call without a target"))?
-        } else {
-            feedback
-                .and_then(|feedback| feedback.native_call)
-                .ok_or(invalid("native call without a target"))?
+        let Op::CallNative {
+            through_call, target, ..
+        } = self.graph.node(node).op
+        else {
+            return Err(invalid("native call of another node"));
         };
+        let target: NativeCallTarget = *self
+            .graph
+            .native_call_targets
+            .get(target as usize)
+            .ok_or(invalid("native call of a missing target"))?;
         let runtime = self.runtime;
         let offsets = runtime.offsets;
         let registers = M::ARGUMENT_GPRS;

@@ -532,6 +532,7 @@ mod tests {
                 opcode: crate::bytecode::OpCode::Call,
                 executable: 0,
                 pc: 0,
+                call: None,
             },
             &[],
             None,
