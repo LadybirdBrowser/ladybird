@@ -396,6 +396,7 @@ private:
     GC::Weak<DOM::Node> m_last_mousedown_target;
     GC::Weak<DOM::Node> m_mousedown_target;
     bool m_mousedown_was_locked { false };
+    bool m_primary_mousedown_opened_context_menu { false };
     GC::Weak<HTML::Navigable> m_nested_navigable_under_pointer;
     Optional<CSSPixelPoint> m_mousedown_visual_viewport_position;
     int m_mousedown_click_count { 0 };
