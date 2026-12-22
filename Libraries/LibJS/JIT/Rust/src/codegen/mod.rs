@@ -29,6 +29,7 @@ mod call;
 mod call_stub;
 mod entry;
 pub mod lowering_info;
+pub use arrays::MAX_INPUT_VALUES;
 pub use call::DIRECT_CALL_MAX_INPUTS;
 pub use call::DIRECT_CALL_TEMPS;
 
@@ -1894,8 +1895,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 if function == 0 {
                     return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
                 }
+                let values = match node.op {
+                    Op::CallIntrinsic { intrinsic } => intrinsic.helper_call().and_then(|call| call.values_input()),
+                    _ => None,
+                };
+                // NB: The values of a last `HelperOperand::Values` go on the native stack, and their address and count
+                //     in the argument registers after those of the inputs before them.
+                let bytes = values.map_or(0, |first| self.push_input_values(node_id, first, first + 1));
                 self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
                 self.masm.call_absolute(function);
+                if bytes != 0 {
+                    self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, bytes);
+                }
             }
             Op::Generic { opcode, executable, pc } => {
                 self.emit_generic(*opcode, *executable, *pc)?;

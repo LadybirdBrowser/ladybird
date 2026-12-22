@@ -345,11 +345,21 @@ extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties:
     Value::from_object(Object::create(vm, realm, prototype)).0
 }
 
-/// `target.bind(thisArgument, ...arguments)` with at most three arguments, or the empty value where binding may run
-/// other code. The bound function is that of the builtin, of the calling realm, whose builtin the builder checked it
-/// is.
+/// `target.bind(thisArgument, ...arguments)`, or the empty value where binding may run other code. The bound function
+/// is that of the builtin, of the calling realm, whose builtin the builder checked it is.
+///
+/// # Safety
+///
+/// `arguments` points to `argument_count` live, aligned values on the caller's native stack, where the garbage
+/// collector sees them, for the duration of the call.
 #[jit_abi]
-extern "C" fn function_bind(vm: &Vm, target: u64, this_argument: u64, first: u64, second: u64, third: u64) -> u64 {
+unsafe extern "C" fn function_bind(
+    vm: &Vm,
+    target: u64,
+    this_argument: u64,
+    arguments: *const Value,
+    argument_count: u32,
+) -> u64 {
     let target = Value::from_bits(target);
     // NB: The builtin throws for targets that are not callable.
     if !target.is_function() {
@@ -361,10 +371,9 @@ extern "C" fn function_bind(vm: &Vm, target: u64, this_argument: u64, first: u64
     } else {
         this_argument
     };
-    let arguments = [first, second, third].map(Value::from_bits);
-    let count = arguments.iter().take_while(|argument| !argument.is_empty()).count();
-    let (target, arguments) = (target.as_function(), &arguments[..count]);
-    let function = FunctionPrototype::bind_function::<false>(vm, target, this_argument, arguments).must();
+    // SAFETY: The caller passes `argument_count` values at `arguments`.
+    let arguments = unsafe { ak::slice_from_raw_parts(arguments, argument_count as usize) };
+    let function = FunctionPrototype::bind_function::<false>(vm, target.as_function(), this_argument, arguments).must();
     function.map_or(Value::EMPTY, Value::from_object).0
 }
 
