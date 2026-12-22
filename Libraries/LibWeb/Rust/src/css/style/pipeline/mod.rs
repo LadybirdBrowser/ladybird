@@ -8,8 +8,6 @@
 //! `Documentation/Style/StyleEngine.md`.
 //!
 #[cfg(test)]
-pub(crate) mod allocation_count;
-#[cfg(test)]
 mod allocation_tests;
 mod bloom;
 mod cascade;

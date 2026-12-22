@@ -168,7 +168,7 @@ mod tests {
     use super::*;
     use crate::css::parser::syntax_parser::parse_shared_block;
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::style::pipeline::allocation_count::count_live_bytes;
+    use libweb_test_allocations::count_live_bytes;
 
     fn parse(text: &str) -> SharedDeclarationBlock {
         let units: Vec<u16> = text.encode_utf16().collect();

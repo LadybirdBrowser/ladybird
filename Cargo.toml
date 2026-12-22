@@ -67,6 +67,7 @@ members = [
     "Tests/LibJS/Rust",
     "Tests/LibWasm/Callback",
     "Tests/LibWasm/Rust",
+    "Tests/LibWeb/AllocationCount",
     "Tests/LibIPC/RustEchoServer",
     "Tests/LibMedia/RustDemuxer",
     "Utilities/wasm",

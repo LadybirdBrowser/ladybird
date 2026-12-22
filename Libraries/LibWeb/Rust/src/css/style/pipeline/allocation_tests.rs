@@ -13,8 +13,8 @@
 
 use super::super::bridge::element_adjustment_fact;
 use super::super::*;
-use super::allocation_count::{Allocations, count_allocations};
 use super::test_support::*;
+use libweb_test_allocations::{Allocations, count_allocations};
 
 /// How many times each transaction a test measures is taken before, for every buffer it grows
 /// to reach its size.

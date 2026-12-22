@@ -337,7 +337,6 @@ impl NodeMap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::style::pipeline::allocation_count::count_allocations;
     use crate::web_audio::audio_param_timeline::AudioParamTimeline;
     use crate::web_audio::control_message::*;
     use crate::web_audio::control_message_queue::ControlMessageQueue;
@@ -350,6 +349,7 @@ mod tests {
         create_channel_merger_render_node, create_constant_source_render_node, create_destination_render_node,
         create_gain_render_node,
     };
+    use libweb_test_allocations::count_allocations;
     use std::sync::Arc;
 
     #[test]
