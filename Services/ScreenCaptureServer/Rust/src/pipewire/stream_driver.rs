@@ -201,7 +201,7 @@ impl StreamDriver {
                 format: None,
                 is_over: false,
             }),
-            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SRGB_I420, FRAME_STORAGE_PER_STREAM),
             unscaled_frame: Mutex::default(),
         }
     }

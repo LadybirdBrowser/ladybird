@@ -11,6 +11,7 @@ use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT, TimeL
 use libipc_rust::wire::EndpointMessage;
 use libmedia_rust::ipc_types::picture_feed_server::messages::ReleaseFrame;
 use libmedia_rust::picture_feed::i420_planes::tight_i420_layout;
+use libmedia_rust::picture_feed::picture_format::{PictureColor, PictureLayout};
 use libmedia_rust::test_support::picture_feed::PictureFeedReader;
 
 const WIDTH: u32 = 4;
@@ -193,8 +194,8 @@ fn the_owner_hears_of_the_stream_once_the_camera_says_its_size() {
     let reader = harness.attach_reader();
     let start = &reader.starts[0];
     assert_eq!(
-        (start.width, start.height, start.format, start.pitch),
-        (WIDTH, HEIGHT, 0, 0)
+        (start.width, start.height, start.layout, start.color, start.pitch),
+        (WIDTH, HEIGHT, PictureLayout::I420, PictureColor::Unspecified, 0)
     );
     assert_eq!(reader.buffers.len(), BUFFER_COUNT);
     for buffer in &reader.buffers {

@@ -1,11 +1,25 @@
 #include <AK/Time.h>
 #include <LibCore/AnonymousBuffer.h>
 
+// How the pixels of a picture lie in its buffer.
+enum Media::PictureLayout : u8 {
+    // 8-bit planes of luma, blue and red that follow one another without gaps, which have a pitch of 0. Their samples are
+    // in limited range, by the BT.601 matrix.
+    I420,
+    // Premultiplied pixels in BGRA order, in rows whose starts are the pitch in bytes apart.
+    Bgra,
+}
+
+// The primaries and transfer characteristics of a picture.
+enum Media::PictureColor : u8 {
+    // Those of a camera, which are not known.
+    Unspecified,
+    Srgb,
+}
+
 endpoint PictureFeedClient {
-    // A new start replaces all the buffers. Format 0 is adjacent I420 planes with pitch 0.
-    // Format 1 is premultiplied sRGB in BGRA order, with pitch in bytes.
-    // Format 2 is adjacent I420 planes with pitch 0, of sRGB by the BT.601 matrix in limited range.
-    stream_started(u32 width, u32 height, u8 format, u32 pitch, Vector<Core::AnonymousBuffer> buffers) =|
+    // A new start replaces all the buffers.
+    stream_started(u32 width, u32 height, Media::PictureLayout layout, Media::PictureColor color, u32 pitch, Vector<Core::AnonymousBuffer> buffers) =|
 
     // A frame id names one loan, even across a change of buffers.
     frame_captured(u64 frame_id, u32 buffer_index, MonotonicTime captured_at) =|

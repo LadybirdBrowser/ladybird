@@ -233,7 +233,7 @@ struct Capture {
 impl Default for Capture {
     fn default() -> Self {
         Self {
-            storage: FrameStorage::new(PictureFormat::PremultipliedSrgbBgra, BUFFER_COUNT),
+            storage: FrameStorage::new(PictureFormat::SRGB_BGRA, BUFFER_COUNT),
             latest_frame: None,
             reader: None,
             followed_content: None,

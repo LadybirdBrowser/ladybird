@@ -21,6 +21,7 @@ use libcore_rust::test_support::{ManuallyPumpedEventLoop, TimeLimit};
 use libipc_rust::TransportHandle;
 use libipc_rust::wire::Endpoint;
 use libmedia_rust::picture_feed::i420_planes::tight_i420_layout;
+use libmedia_rust::picture_feed::picture_format::{PictureColor, PictureLayout};
 use libmedia_rust::test_support::picture_feed::PictureFeedReader;
 use std::collections::VecDeque;
 use std::marker::PhantomData;
@@ -119,7 +120,10 @@ impl StreamReaderPeer {
             });
         });
         for start in &self.peer.starts[previous_starts..] {
-            assert_eq!((start.format, start.pitch), (2, 0));
+            assert_eq!(
+                (start.layout, start.color, start.pitch),
+                (PictureLayout::I420, PictureColor::Srgb, 0)
+            );
             assert_eq!(start.buffers.len(), FRAME_STORAGE_PER_STREAM);
             let layout = tight_i420_layout(Size::new(start.width, start.height)).unwrap();
             assert!(

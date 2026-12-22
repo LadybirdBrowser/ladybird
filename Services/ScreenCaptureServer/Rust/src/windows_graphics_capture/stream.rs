@@ -316,7 +316,7 @@ impl WindowsGraphicsCaptureStream {
                 is_muted: false,
                 is_over: false,
             }),
-            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SRGB_I420, FRAME_STORAGE_PER_STREAM),
             pending_frames: Mutex::new(PendingFrames {
                 frames: VecDeque::with_capacity(FRAME_STORAGE_PER_STREAM),
                 should_stop: false,

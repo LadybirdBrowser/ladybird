@@ -8,7 +8,7 @@
 
 use crate::gfx::Size;
 use crate::picture_feed::i420_planes::I420Planes;
-use crate::picture_feed::picture_format::PictureFormat;
+use crate::picture_feed::picture_format::{PictureFormat, PictureLayout};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping, duplicate_anonymous_buffer};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -28,7 +28,7 @@ unsafe impl Sync for FrameBufferSet {}
 
 impl FrameBufferSet {
     fn create(format: PictureFormat, size: Size<u32>, buffer_count: usize) -> Option<Self> {
-        let byte_count = format.byte_count(size)?;
+        let byte_count = format.layout.byte_count(size)?;
         let mut buffers = Vec::with_capacity(buffer_count);
         for _ in 0..buffer_count {
             let memory = AnonymousBuffer::create(byte_count).ok()?;
@@ -168,9 +168,9 @@ impl FrameBuffer {
     // None for a frame that is not I420.
     pub fn planes(&mut self) -> Option<I420Planes<'_>> {
         let size = self.size();
-        match self.set.format {
-            PictureFormat::CameraI420 | PictureFormat::SrgbI420 => I420Planes::new(self.bytes_mut(), size),
-            PictureFormat::PremultipliedSrgbBgra => None,
+        match self.set.format.layout {
+            PictureLayout::I420 => I420Planes::new(self.bytes_mut(), size),
+            PictureLayout::Bgra => None,
         }
     }
 }
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn a_storage_has_a_bounded_number_of_frames_out() {
         for buffer_count in [1, 3, BUFFER_COUNT] {
-            let storage = FrameStorage::new(PictureFormat::SrgbI420, buffer_count);
+            let storage = FrameStorage::new(PictureFormat::SRGB_I420, buffer_count);
             let mut buffers: Vec<FrameBuffer> = (0..buffer_count)
                 .map(|_| storage.take(Size::new(4, 2)).unwrap())
                 .collect();
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_new_size_makes_a_new_set_and_lets_go_of_the_buffers_of_the_old_one() {
-        let storage = FrameStorage::new(PictureFormat::SrgbI420, BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SRGB_I420, BUFFER_COUNT);
         let old = storage.take(Size::new(4, 2)).unwrap();
         let old_set = old.set.clone();
         let new = storage.take(Size::new(2, 2)).unwrap();
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_reader_maps_what_the_producer_wrote() {
-        let storage = FrameStorage::new(PictureFormat::SrgbI420, BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SRGB_I420, BUFFER_COUNT);
         let mut buffer = storage.take(Size::new(4, 2)).unwrap();
         buffer.bytes_mut()[..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         let buffers = buffer.buffer_set().duplicate_buffers().unwrap();
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_frame_buffer_has_planes_of_its_size() {
-        let storage = FrameStorage::new(PictureFormat::SrgbI420, BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SRGB_I420, BUFFER_COUNT);
         let mut buffer = storage.take(Size::new(3, 1)).unwrap();
         let mut planes = buffer.planes().unwrap();
         assert_eq!((planes.width(), planes.height()), (3, 1));
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_bgra_frame_buffer_has_four_bytes_for_each_pixel_and_no_planes() {
-        let storage = FrameStorage::new(PictureFormat::PremultipliedSrgbBgra, BUFFER_COUNT);
+        let storage = FrameStorage::new(PictureFormat::SRGB_BGRA, BUFFER_COUNT);
         let mut buffer = storage.take(Size::new(3, 1)).unwrap();
         assert!(buffer.planes().is_none());
         assert_eq!(buffer.mapping().len(), 12);
