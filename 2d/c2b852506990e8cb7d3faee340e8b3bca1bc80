@@ -1,0 +1,48 @@
+Ladybird creates a native function in the target realm. The page
+gets its own Function prototype, and the content script gets views
+of the arguments and receiver. Both settings of the cross-origin
+option leave the window’s own access checks in force. A raw result
+stays opaque, and the page gets a fresh exception if a call throws.
+
+Ladybird uses the VM’s native source syntax for every export. An
+export’s length is the arity of the function’s own code, and 0 for a
+bound or native function, whatever its “length” property says. That
+matches Firefox 162.0.1, which reported 0 for a bound function with two
+free parameters, and gave both named and unnamed exports a constructor
+when the target had one: NewFunctionForwarder uses JS_GetFunctionArity
+only when JS_GetObjectFunction returns a JSFunction.
+
+Firefox 162.0.1 gave the page the same results for calls, construction,
+page callbacks, argument writes and both cross-origin window calls.
+In js/xpconnect/src/, Sandbox.cpp’s SandboxExportFunction calls
+ExportHelpers.cpp’s ExportFunction. NewFunctionForwarder creates
+the function, and FunctionForwarder wraps the receiver, arguments
+and result. Scripts can observe the first-argument, property-access
+and exception messages, so Ladybird keeps those strings exact.
+
+When a content script calls a page function through a filtered view
+or uses it as a constructor, Ladybird filters object results too.
+In Firefox 162.0.1, reading a getter on either result gave undefined
+without running the getter. In js/src/proxy/CrossCompartmentWrapper.cpp,
+call() and construct() wrap the result for the caller. The property
+check in js/xpconnect/wrappers/XrayWrapper.cpp hides accessors in
+JSXrayTraits::getOwnPropertyFromTargetIfSafe().
+
+Ladybird checks the issuing realm before calling an exported or
+cloned function. In Firefox 162.0.1, both saved functions threw a
+TypeError after uninstall and after runtime.reload(). The reload
+ran the content script again, and gave the page fresh functions.
+The original references still threw after another injection. In
+ExtensionContent.sys.mjs, ContentScriptContextChild.close() calls
+Cu.nukeSandbox(). Ladybird keeps the exact message the page sees.
+
+In Firefox 162.0.1, writing a primitive through an argument view
+succeeded. A subsequent write of a raw content-script object threw,
+so the page saw an InvalidStateError and only the first write took
+effect. Ladybird applies the same rule to both kinds of view.
+
+Chromium has no exportFunction(). Its isolated world shares the DOM
+with the page. In extensions/renderer/script_injection.cc, it calls
+IsolatedWorldManager::GetOrCreateIsolatedWorldForHost. WebKit also
+selects a separate world in WebExtensionContextProxy.cpp, in the
+WebExtensionContextProxy::toDOMWrapperWorld method.
