@@ -116,7 +116,22 @@ if (ENABLE_LADYBIRD_ALLOCATOR)
         NO_AK
         FEATURES native-heap
     )
-    target_link_libraries(AK PRIVATE allocator_ffi)
+    target_link_libraries(AK PRIVATE "$<BUILD_INTERFACE:allocator_ffi>")
+    if (NOT BUILD_SHARED_LIBS)
+        # Imported Cargo targets cannot be exported. Static AK consumers
+        # need the archive and its platform link requirements.
+        install(FILES "$<TARGET_FILE:allocator_ffi>" DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Lagom_Development)
+        get_target_property(allocator_archive allocator_ffi IMPORTED_LOCATION)
+        get_filename_component(allocator_filename "${allocator_archive}" NAME)
+        get_property(allocator_libraries TARGET allocator_ffi PROPERTY INTERFACE_LINK_LIBRARIES)
+        get_property(allocator_options TARGET allocator_ffi PROPERTY INTERFACE_LINK_OPTIONS)
+        set(allocator_libdir "${CMAKE_INSTALL_LIBDIR}")
+        if (NOT IS_ABSOLUTE "${allocator_libdir}")
+            set(allocator_libdir "$<INSTALL_PREFIX>/${allocator_libdir}")
+        endif()
+        target_link_libraries(AK INTERFACE "$<INSTALL_INTERFACE:${allocator_libdir}/${allocator_filename};${allocator_libraries}>")
+        target_link_options(AK INTERFACE "$<INSTALL_INTERFACE:${allocator_options}>")
+    endif()
     target_compile_definitions(AK PUBLIC ENABLE_LADYBIRD_ALLOCATOR)
 endif()
 
