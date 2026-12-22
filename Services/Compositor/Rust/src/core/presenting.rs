@@ -117,8 +117,10 @@ impl CompositorCore {
         now: MonotonicTime,
         nested_contexts: &'a dyn NestedContexts,
     ) -> PresentingEnvironment<'a> {
+        let context = self.context_if_present(context_id).expect("context exists");
         PresentingEnvironment {
             context_id,
+            web_content_client_id: context.borrow().web_content_client_id(),
             remote_layer: self
                 .remote_layers
                 .borrow()

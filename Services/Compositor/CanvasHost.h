@@ -124,7 +124,7 @@ private:
         Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
-        sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override;
+        sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override;
 
     private:
         CanvasHost& m_host;
