@@ -18,10 +18,10 @@ use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::ByteString;
-use libipc_rust::{Connection, Dispatcher, Endpoint, EndpointMessage, SyncMessage};
+use libipc_rust::{AsyncMessage, Connection, Dispatcher, Endpoint, EndpointMessage, SyncMessage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
@@ -211,6 +211,46 @@ impl<Local: Endpoint, Peer: Endpoint> TestConnection<Local, Peer> {
             .expect("the service answers the request")
     }
 
+    /// Makes a request that the service answers when it can, and observes the messages that arrive before the answer.
+    async fn call<Request>(
+        &mut self,
+        timeout: Duration,
+        request: Request,
+        mut observe: impl FnMut(Local::Message),
+    ) -> Request::Response
+    where
+        Request: AsyncMessage<Endpoint = Peer>,
+        Request::Response: Send + 'static,
+    {
+        let (sender, mut response) = oneshot::channel();
+        self.dispatcher
+            .connection()
+            .call(request, move |response| {
+                let _ = sender.send(response);
+            })
+            .expect("the service is there to take the request");
+        let wait = async {
+            loop {
+                let message = self.dispatcher.next_message();
+                if let Ok(response) = response.try_recv() {
+                    // NB: The dispatcher only goes on to a message that came after the response.
+                    if let Ok(Some(message)) = message {
+                        observe(message);
+                    }
+                    return response.expect("the service answers the request");
+                }
+                match message {
+                    Ok(Some(message)) => observe(message),
+                    Ok(None) => self.arrived.notified().await,
+                    Err(_) => panic!("the service closed the connection"),
+                }
+            }
+        };
+        tokio::time::timeout(timeout, wait)
+            .await
+            .expect("the service answers in time")
+    }
+
     async fn receive(&mut self) -> Option<Local::Message> {
         loop {
             match self.dispatcher.next_message() {
@@ -316,23 +356,28 @@ impl TestService {
     /// Waits until the service has handled every message that the UI process posted so far, which shows that the
     /// service still listens to the UI process. Whatever the service sends before then is dropped.
     pub async fn wait_until_messages_are_handled(&mut self) {
-        static NEXT_CACHE_SIZE_ESTIMATION_ID: AtomicU64 = AtomicU64::new(0);
+        self.observe_until_messages_are_handled(|_| {}).await;
+    }
 
+    /// As `wait_until_messages_are_handled()`, but observes what the service sends before then.
+    pub async fn observe_until_messages_are_handled(
+        &mut self,
+        observe: impl FnMut(request_server_control_client::Message),
+    ) {
         // NB: The service answers this message whatever state it is in, and answers it after the messages before it.
-        let cache_size_estimation_id = NEXT_CACHE_SIZE_ESTIMATION_ID.fetch_add(1, Ordering::Relaxed);
-        self.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
-            cache_size_estimation_id,
+        let request = request_server_control::messages::EstimateCacheSizeAccessedSince {
             since: ak::time::UnixDateTime::epoch(),
-        });
-        self.wait_for(|message| match message {
-            request_server_control_client::Message::EstimatedCacheSize(estimated)
-                if estimated.cache_size_estimation_id == cache_size_estimation_id =>
-            {
-                Some(())
-            }
-            _ => None,
-        })
-        .await;
+        };
+        self.connection.call(TIMEOUT, request, observe).await;
+    }
+
+    /// Makes a request that the service answers when it can, and drops what it sends before the answer.
+    pub async fn call<Request>(&mut self, timeout: Duration, request: Request) -> Request::Response
+    where
+        Request: AsyncMessage<Endpoint = request_server_control::Endpoint>,
+        Request::Response: Send + 'static,
+    {
+        self.connection.call(timeout, request, |_| {}).await
     }
 
     /// Lets a bound client make requests for documents of a frame site under a top-level site.

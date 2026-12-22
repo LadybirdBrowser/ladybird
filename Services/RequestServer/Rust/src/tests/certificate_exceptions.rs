@@ -7,7 +7,6 @@
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 
-use ak::time::UnixDateTime;
 use libhttp_rust::cache::CacheMode;
 use libipc_rust::wire::ByteString;
 
@@ -18,7 +17,7 @@ use super::tls_server::{ApplicationProtocol, TlsServer, enabled_cipher_suites, r
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     RequestServer_SiteBinding, Requests_CertificateError, Requests_NetworkError, request_client, request_server,
-    request_server_control, request_server_control_client,
+    request_server_control_client,
 };
 use crate::server::Options;
 
@@ -278,26 +277,14 @@ async fn fetch_from(service: &mut TestService, server: &TlsServer, hostname: &st
 
     // NB: The service tells the UI process of a certificate that it refused before it tells the client that the
     //     request failed, so that is among what the UI process hears before the answer to what it asks now.
-    const CACHE_SIZE_ESTIMATION_ID: u64 = 1;
-    service.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
-        cache_size_estimation_id: CACHE_SIZE_ESTIMATION_ID,
-        since: UnixDateTime::epoch(),
-    });
     let mut rejected_certificate = None;
     service
-        .wait_for(|message| match message {
-            request_server_control_client::Message::RejectedCertificate(rejected) => {
+        .observe_until_messages_are_handled(|message| {
+            if let request_server_control_client::Message::RejectedCertificate(rejected) = message {
                 assert_eq!(rejected.host.0, hostname.as_bytes());
                 assert_eq!(rejected.port, server.port());
                 rejected_certificate = Some(rejected);
-                None
             }
-            request_server_control_client::Message::EstimatedCacheSize(estimated)
-                if estimated.cache_size_estimation_id == CACHE_SIZE_ESTIMATION_ID =>
-            {
-                Some(())
-            }
-            _ => None,
         })
         .await;
 

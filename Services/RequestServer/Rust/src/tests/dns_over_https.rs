@@ -16,9 +16,9 @@ use libipc_rust::wire::ByteString;
 use super::certificate_exceptions::{CA_CERTIFICATE, DEVICE_NAME_CERTIFICATE, DEVICE_NAME_KEY, run_test_trusting};
 use super::harness::TestService;
 use super::tls_server::{ApplicationProtocol, TlsServer, TlsStream};
-use crate::ipc_types::{
-    RequestServer_SiteBinding, request_client, request_server, request_server_control, request_server_control_client,
-};
+#[cfg(target_os = "linux")]
+use crate::ipc_types::request_server_control_client;
+use crate::ipc_types::{RequestServer_SiteBinding, request_client, request_server, request_server_control};
 
 /// The name that the certificate of every server here is for. The service resolves it to this machine.
 const HOST: &str = "device.test";
@@ -185,21 +185,13 @@ fn closed_port() -> u16 {
 }
 
 async fn detect(service: &mut TestService, host: &str, port: u16) -> String {
-    service.post(request_server_control::messages::DetectDnsServer {
-        detection_id: 7,
+    let detection = request_server_control::messages::DetectDnsServer {
         host: ByteString(host.as_bytes().to_vec()),
         port,
-    });
+    };
     // NB: Each transport that detection tries may take a while to give up on, as the settings page allows for.
-    let server = service
-        .wait_for_within(Duration::from_secs(30), |message| match message {
-            request_server_control_client::Message::DetectedDnsServer(detected) if detected.detection_id == 7 => {
-                Some(detected.server)
-            }
-            _ => None,
-        })
-        .await;
-    String::from_utf8(server.0).unwrap()
+    let detected = service.call(Duration::from_secs(30), detection).await;
+    String::from_utf8(detected.server.0).unwrap()
 }
 
 #[test]

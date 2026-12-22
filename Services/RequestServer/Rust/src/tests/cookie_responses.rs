@@ -4,15 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::wire::ByteString;
 
 use super::harness::{
-    TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options, header,
-    network_isolation_key, run_test, run_test_with_two_services, start_request, wire_url,
+    TIMEOUT, TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options,
+    header, network_isolation_key, run_test, run_test_with_two_services, start_request, wire_url,
 };
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
@@ -186,25 +184,12 @@ pub(super) async fn designate_request_adopter(
     source_request_id: u64,
     adopter_client_id: i32,
 ) {
-    static NEXT_DESIGNATION_ID: AtomicU64 = AtomicU64::new(0);
-
-    let designation_id = NEXT_DESIGNATION_ID.fetch_add(1, Ordering::Relaxed);
-    service.post(request_server_control::messages::DesignateRequestAdopter {
-        designation_id,
+    let designation = request_server_control::messages::DesignateRequestAdopter {
         source_client_id: source.id,
         source_request_id,
         adopter_client_id,
-    });
-    service
-        .wait_for(|message| match message {
-            request_server_control_client::Message::RequestAdopterDesignated(designated)
-                if designated.designation_id == designation_id =>
-            {
-                Some(())
-            }
-            _ => None,
-        })
-        .await;
+    };
+    service.call(TIMEOUT, designation).await;
 }
 
 /// Waits for the service to tell the UI process that a client has gone.

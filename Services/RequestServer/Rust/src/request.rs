@@ -29,6 +29,7 @@ use libhttp_rust::hsts;
 use libhttp_rust::http::normalize_header_value;
 use libhttp_rust::proxy::Proxy;
 use libhttp_rust::status::reason_phrase_for_code;
+use libipc_rust::Reply;
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
@@ -49,7 +50,8 @@ use crate::ipc_types::{
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy, HTTP_Header,
     HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
     Requests_ExportedRequest, Requests_ExportedRequestBody, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
-    file_to_send, request_client, request_server_control_client,
+    file_to_send, request_client, request_server_control::messages::ReadResponseBodyPrefixResponse,
+    request_server_control_client,
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::response_body_filter::{self, FilterFailure, ResponseBodyFilter};
@@ -541,8 +543,8 @@ pub struct Request {
     /// The timing of a completed request whose body is empty, which goes out with its (empty) body prefix.
     empty_response_body_timing: Option<Requests_RequestTimingInfo>,
     response_body_state: ResponseBodyState,
-    /// Body prefix reads waiting for more bytes to arrive, as (byte count wanted, read ID).
-    response_body_prefix_reads: Vec<(usize, u64)>,
+    /// Body prefix reads waiting for more bytes to arrive, with the byte count each wants.
+    response_body_prefix_reads: Vec<(usize, Reply<ReadResponseBodyPrefixResponse>)>,
 
     /// Statistics for wire-activity logging, if that is enabled.
     wire_stats: Option<Box<WireStats>>,
@@ -4060,30 +4062,25 @@ impl Request {
         self.transfer_lease = None;
         self.response_body_prefix.clear();
         self.empty_response_body_timing = None;
-        for (_, read_id) in std::mem::take(&mut self.response_body_prefix_reads) {
-            self.server
-                .post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
-                    read_id,
-                    prefix: None,
-                    timing_info: None,
-                });
+        for (_, reply) in std::mem::take(&mut self.response_body_prefix_reads) {
+            reply.send(ReadResponseBodyPrefixResponse {
+                prefix: None,
+                timing_info: None,
+            });
         }
     }
 
     /// Reads the start of the response body for the UI process, answering once enough of it has arrived. The UI
     /// process gets nothing if the request fails first, or holds no transfer lease.
-    pub fn read_response_body_prefix(&mut self, byte_count: usize, read_id: u64) {
+    pub fn read_response_body_prefix(&mut self, byte_count: usize, reply: Reply<ReadResponseBodyPrefixResponse>) {
         if self.transfer_lease.is_none() {
-            self.server
-                .post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
-                    read_id,
-                    prefix: None,
-                    timing_info: None,
-                });
-            return;
+            return reply.send(ReadResponseBodyPrefixResponse {
+                prefix: None,
+                timing_info: None,
+            });
         }
         self.response_body_prefix_reads
-            .push((byte_count.min(MAXIMUM_RESPONSE_BODY_PREFIX_SIZE), read_id));
+            .push((byte_count.min(MAXIMUM_RESPONSE_BODY_PREFIX_SIZE), reply));
         self.finish_response_body_prefix_reads();
     }
 
@@ -4316,23 +4313,18 @@ impl Request {
     }
 
     fn finish_response_body_prefix_reads(&mut self) {
-        let (state, prefix, server) = (self.response_body_state, &self.response_body_prefix, &self.server);
+        let (state, prefix) = (self.response_body_state, &self.response_body_prefix);
         let empty_response_body_timing = self.empty_response_body_timing;
-        self.response_body_prefix_reads.retain(|&(byte_count, read_id)| {
+        let finished = self.response_body_prefix_reads.extract_if(.., |(byte_count, _)| {
+            prefix.len() >= *byte_count || state != ResponseBodyState::Arriving
+        });
+        for (byte_count, reply) in finished {
             let has_bytes_to_read = prefix.len() >= byte_count;
-            if !has_bytes_to_read && state == ResponseBodyState::Arriving {
-                return true;
-            }
             let prefix = (has_bytes_to_read || state != ResponseBodyState::Failed)
                 .then(|| prefix[..byte_count.min(prefix.len())].to_vec());
             let timing_info = prefix.as_ref().and(empty_response_body_timing);
-            server.post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
-                read_id,
-                prefix,
-                timing_info,
-            });
-            false
-        });
+            reply.send(ReadResponseBodyPrefixResponse { prefix, timing_info });
+        }
     }
 
     fn detach_curl_handle_from_multi(&mut self) {

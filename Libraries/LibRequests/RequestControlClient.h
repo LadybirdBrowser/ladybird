@@ -117,32 +117,8 @@ private:
     virtual void response_body_filter_failed(u64 filter_id, u8 reason) override;
     virtual void store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm) override;
     virtual void reject_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, u64 entry_id) override;
-    virtual void estimated_cache_size(u64 cache_size_estimation_id, CacheSizes sizes) override;
-    virtual void removed_cache_entries(u64 clear_cache_request_id) override;
     virtual void disk_cache_size_changed(u64 size) override;
-    virtual void retrieved_cache_access_profile(u64 access_profile_request_id, Vector<CacheAccessBucket> buckets) override;
-    virtual void request_adopter_designated(u64 designation_id) override;
-    virtual void response_body_prefix_read(u64 read_id, Optional<ByteBuffer> prefix, Optional<RequestTimingInfo>) override;
     virtual void resolve_host_with_system_resolver(u64 resolution_id, ByteString host, bool ipv6) override;
-    virtual void detected_dns_server(u64 detection_id, ByteString server) override;
-
-    HashMap<u64, NonnullRefPtr<Core::Promise<CacheSizes>>> m_pending_cache_size_estimations;
-    u64 m_next_cache_size_estimation_id { 0 };
-
-    HashMap<u64, NonnullRefPtr<Core::Promise<Empty>>> m_pending_clear_cache_requests;
-    u64 m_next_clear_cache_request_id { 0 };
-
-    HashMap<u64, NonnullRefPtr<Core::Promise<Vector<CacheAccessBucket>>>> m_pending_cache_access_profile_requests;
-    u64 m_next_cache_access_profile_request_id { 0 };
-
-    HashMap<u64, NonnullRefPtr<Core::Promise<Empty>>> m_pending_adopter_designations;
-    u64 m_next_adopter_designation_id { 0 };
-
-    HashMap<u64, NonnullRefPtr<Core::Promise<ResponseBodyPrefix>>> m_pending_response_body_prefix_reads;
-    u64 m_next_response_body_prefix_read_id { 0 };
-
-    HashMap<u64, NonnullRefPtr<Core::Promise<ByteString>>> m_pending_dns_server_detections;
-    u64 m_next_dns_server_detection_id { 0 };
 };
 
 }
