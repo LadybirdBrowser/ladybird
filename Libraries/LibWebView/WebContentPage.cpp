@@ -763,7 +763,7 @@ void WebContentPage::close(WebContentProcessLost process_lost)
     // NB: The page is closed before its requests end, so that nothing they do reaches for its view.
     m_is_open = false;
     for (auto request_id : m_active_web_authentication_requests.keys())
-        end_web_authentication_request(request_id);
+        (void)end_web_authentication_request(request_id);
     m_conditional_get_assertion_requests.clear();
     m_page_requests.cancel_all();
     // NB: The process can outlive the page, for the shared workers it runs, or for other pages.
@@ -2589,15 +2589,15 @@ bool WebContentPage::hosts_a_local_file_document_that_may_use(Web::Permissions::
     return any_of(m_file_permission_grants, [&](auto const& grant) { return grant.name == name && document_may_use(grant.document_id, name); });
 }
 
-void WebContentPage::did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id)
+void WebContentPage::did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id, IPC::Reply<WebView::GeolocationPositionData, Optional<u16>> reply)
 {
     // The UI process hands out a position only to a document it knows the user let have one.
     if (!document_may_use(document_id, Web::Permissions::PermissionName::Geolocation)) {
-        async_geolocation_position_response(request_id, {}, to_underlying(Web::Geolocation::GeolocationPositionErrorCode::PermissionDenied));
+        reply({}, to_underlying(Web::Geolocation::GeolocationPositionErrorCode::PermissionDenied));
         return;
     }
     if (view().on_request_geolocation_position)
-        view().on_request_geolocation_position(*this, request_id, document_id);
+        view().on_request_geolocation_position(*this, request_id, document_id, move(reply));
 }
 
 RefPtr<CanonicalDocument> WebContentPage::hosted_document_with_id(Web::HTML::CrossProcessId document_id) const
@@ -2613,7 +2613,7 @@ RefPtr<CanonicalDocument> WebContentPage::hosted_document_with_id(Web::HTML::Cro
     return found;
 }
 
-void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device)
+void WebContentPage::did_request_permission(Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device, IPC::Reply<Web::Permissions::EffectiveState> reply)
 {
     auto permission_name = permission_name_from(name);
     if (!permission_name.has_value()) {
@@ -2621,7 +2621,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
         return;
     }
 
-    auto deny = [&] { async_permission_request_completed(request_id, Web::Permissions::EffectiveState::Denied); };
+    auto deny = [&] { reply(Web::Permissions::EffectiveState::Denied); };
 
     view().did_request_permission({}, *permission_name);
 
@@ -2664,7 +2664,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
     auto& manager = *view().session().permission_manager;
     if (!is_file) {
         if (auto state = manager.effective_state(*permission_name, *top_level_origin); state != Web::Permissions::EffectiveState::Prompt) {
-            async_permission_request_completed(request_id, state);
+            reply(state);
             return;
         }
     } else if (manager.global_default(*permission_name) == Web::Permissions::EffectiveState::Denied) {
@@ -2685,7 +2685,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
     auto capture_device = capture_device_of(*permission_name);
     if (capture_device.has_value() && view().capture_authorization(*capture_device) == CaptureAuthorization::Denied) {
         view().show_capture_denied_notice(*capture_device);
-        async_permission_request_completed(request_id, Web::Permissions::EffectiveState::Prompt);
+        reply(Web::Permissions::EffectiveState::Prompt);
         return;
     }
 
@@ -2712,7 +2712,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
         }
     }
 
-    view().request_permission_prompt(move(request), [page = NonnullRefPtr(*this), request_id, document_id, permission_name = *permission_name, top_level_origin = *top_level_origin, is_file, generation_when_asked](Web::Permissions::PromptOutcome outcome) {
+    view().request_permission_prompt(move(request), [page = NonnullRefPtr(*this), reply = move(reply), document_id, permission_name = *permission_name, top_level_origin = *top_level_origin, is_file, generation_when_asked](Web::Permissions::PromptOutcome outcome) mutable {
         if (!page->is_open())
             return;
 
@@ -2752,25 +2752,25 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
 
         auto capture_device = capture_device_of(permission_name);
         if (!capture_device.has_value() || state != Web::Permissions::EffectiveState::Granted) {
-            page->async_permission_request_completed(request_id, state);
+            reply(state);
             return;
         }
 
         // The system may only now ask the user for the device. If it keeps it from the browser, the site keeps the user's
         // answer for when it relents, but this request gets nothing.
-        page->view().ensure_capture_authorization(*capture_device, [page, request_id, document_id, permission_name](bool authorized) {
+        page->view().ensure_capture_authorization(*capture_device, [page, reply = move(reply), document_id, permission_name](bool authorized) {
             if (!page->is_open())
                 return;
             // The user may have taken the permission away while the system asked.
             auto granted = authorized && page->document_may_use(document_id, permission_name);
-            page->async_permission_request_completed(request_id, granted ? Web::Permissions::EffectiveState::Granted : Web::Permissions::EffectiveState::Prompt);
+            reply(granted ? Web::Permissions::EffectiveState::Granted : Web::Permissions::EffectiveState::Prompt);
         });
     });
 }
 
-void WebContentPage::did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor)
+void WebContentPage::did_request_display_capture(Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor, IPC::Reply<Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>> reply)
 {
-    DisplayCaptureManager::the().did_request_display_capture(*this, request_id, document_id, options, show_cursor);
+    DisplayCaptureManager::the().did_request_display_capture(*this, document_id, options, show_cursor, move(reply));
 }
 
 void WebContentPage::did_fail_to_start_display_capture(u64 session_id)
@@ -2979,16 +2979,14 @@ static Optional<WebAuthenticationDocumentFacts> web_authentication_document_fact
     return facts;
 }
 
-void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request)
+void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request, IPC::Reply<Web::WebAuthentication::MakeCredentialResult> reply)
 {
     auto facts = web_authentication_document_facts(*this, document_id, Web::PermissionsPolicy::PolicyControlledFeature::PublickeyCredentialsCreate);
     // NB: A renderer that asks for a document that is not a secure context, or whose permissions policy does not
     //     allow the feature, skipped its own checks.
     // NB: A page can host a document before it has a view, and after its view is gone.
-    if (!facts.has_value() || !view_if_exists() || !facts->is_secure_context || !facts->is_visible || !facts->is_allowed_by_permissions_policy) {
-        async_make_credential_completed(request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
+    if (!facts.has_value() || !view_if_exists() || !facts->is_secure_context || !facts->is_visible || !facts->is_allowed_by_permissions_policy)
         return;
-    }
     // https://w3c.github.io/webauthn/#sctn-createCredential
     // 2. If sameOriginWithAncestors is false:
     //    2. If the relevant global object, as determined by the calling create() implementation, does not have
@@ -2997,14 +2995,12 @@ void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::Cros
     //    3. Consume user activation of the relevant global object.
     // NB: The renderer did these steps with the activation of its window. This is the activation that this process
     //     gave the page for input of the user, which a renderer cannot claim.
-    if (!facts->same_origin_with_ancestors && !consume_transient_user_activation()) {
-        async_make_credential_completed(request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
+    if (!facts->same_origin_with_ancestors && !consume_transient_user_activation())
         return;
-    }
     auto document = facts->document;
     // NB: This goes into the client data that the Relying Party trusts, so it is never what the renderer says.
     request.same_origin_with_ancestors = facts->same_origin_with_ancestors;
-    auto cancellation = start_web_authentication_request(request_id, WebAuthenticationCeremony::MakeCredential, request.timeout);
+    auto cancellation = start_web_authentication_request(request_id, move(reply), false, request.timeout);
     AuthenticatorManager::Caller caller { .view_id = view().view_id(), .origin = document->origin(), .top_level_origin = document->top_level_origin(), .cancellation = cancellation };
     auto user_interface = web_authentication_user_interface(*this, IsConditionalMediation::No, cancellation);
     AuthenticatorManager::the().make_credential(move(caller), move(request), move(user_interface), [page = NonnullRefPtr { *this }, request_id, cancellation](auto result) {
@@ -3012,18 +3008,16 @@ void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::Cros
         if (cancellation->is_cancelled())
             return;
         dismiss_passkey_prompt(*page, *cancellation);
-        page->end_web_authentication_request(request_id);
-        page->async_make_credential_completed(request_id, move(result));
+        if (auto ended = page->end_web_authentication_request(request_id); ended.has_value())
+            ended->reply.get<IPC::Reply<Web::WebAuthentication::MakeCredentialResult>>()(result);
     });
 }
 
-void WebContentPage::did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request)
+void WebContentPage::did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult> reply)
 {
     // NB: A page can host a document before it has a view, and after its view is gone.
-    if (!view_if_exists()) {
-        async_get_assertion_completed(request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
+    if (!view_if_exists())
         return;
-    }
     bool was_asking_user = false;
     if (request.is_conditional) {
         // NB: A request with conditional mediation waits without a timer, so what a renderer can make this process
@@ -3042,23 +3036,20 @@ void WebContentPage::did_request_get_assertion(u64 request_id, Web::HTML::CrossP
             ++i;
         }
         for (auto const& ended : ended_requests) {
-            auto active_request = m_active_web_authentication_requests.get(ended.request_id);
-            if (!active_request.has_value())
+            auto active_request = m_active_web_authentication_requests.find(ended.request_id);
+            if (active_request == m_active_web_authentication_requests.end())
                 continue;
             // NB: The chooser of a request that ends has no ceremony to answer anymore.
-            dismiss_passkey_prompt(*this, *active_request->cancellation);
-            end_web_authentication_request(ended.request_id);
-            async_get_assertion_completed(ended.request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
+            dismiss_passkey_prompt(*this, *active_request->value.cancellation);
+            (void)end_web_authentication_request(ended.request_id);
         }
         // NB: A renderer that asks for a document that the page does not show, that is not a secure context, or
         //     whose permissions policy does not allow the feature, skipped its own checks.
-        if (!facts.has_value() || !facts->is_secure_context || !facts->is_allowed_by_permissions_policy) {
-            async_get_assertion_completed(request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
+        if (!facts.has_value() || !facts->is_secure_context || !facts->is_allowed_by_permissions_policy)
             return;
-        }
     }
 
-    (void)start_web_authentication_request(request_id, request.is_conditional ? WebAuthenticationCeremony::GetAssertionWithConditionalMediation : WebAuthenticationCeremony::GetAssertion, request.timeout);
+    (void)start_web_authentication_request(request_id, move(reply), request.is_conditional, request.timeout);
 
     // NB: A virtual authenticator answers at once, as there is no user to wait for.
     if (!request.is_conditional || AuthenticatorManager::the().has_virtual_authenticators_for(view().view_id())) {
@@ -3075,10 +3066,10 @@ void WebContentPage::did_request_get_assertion(u64 request_id, Web::HTML::CrossP
 
 void WebContentPage::run_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request)
 {
-    auto active_request = m_active_web_authentication_requests.get(request_id);
-    if (!active_request.has_value())
+    auto active_request = m_active_web_authentication_requests.find(request_id);
+    if (active_request == m_active_web_authentication_requests.end())
         return;
-    auto cancellation = active_request->cancellation;
+    auto cancellation = active_request->value.cancellation;
 
     auto is_conditional = request.is_conditional;
     auto complete = [page = NonnullRefPtr { *this }, request_id, is_conditional, cancellation](Web::WebAuthentication::GetAssertionResult result) {
@@ -3095,8 +3086,8 @@ void WebContentPage::run_get_assertion(u64 request_id, Web::HTML::CrossProcessId
                 return;
             pending_requests.remove(*index_of_pending_request);
         }
-        page->end_web_authentication_request(request_id);
-        page->async_get_assertion_completed(request_id, move(result));
+        if (auto ended = page->end_web_authentication_request(request_id); ended.has_value())
+            ended->reply.get<IPC::Reply<Web::WebAuthentication::GetAssertionResult>>()(result);
     };
 
     auto facts = web_authentication_document_facts(*this, document_id, Web::PermissionsPolicy::PolicyControlledFeature::PublickeyCredentialsGet);
@@ -3174,12 +3165,12 @@ static constexpr u32 DEFAULT_WEB_AUTHENTICATION_TIMEOUT_IN_MILLISECONDS = SHORTE
 
 // https://w3c.github.io/webauthn/#sctn-createCredential
 // https://w3c.github.io/webauthn/#sctn-getAssertion
-NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> WebContentPage::start_web_authentication_request(u64 request_id, WebAuthenticationCeremony ceremony, Optional<u32> timeout)
+NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> WebContentPage::start_web_authentication_request(u64 request_id, WebAuthenticationReply reply, bool is_conditional, Optional<u32> timeout)
 {
     // NB: A process that an attacker controls can use the ID of a request again.
-    if (auto earlier_request = m_active_web_authentication_requests.get(request_id); earlier_request.has_value())
-        dismiss_passkey_prompt(*this, *earlier_request->cancellation);
-    end_web_authentication_request(request_id);
+    if (auto earlier_request = m_active_web_authentication_requests.find(request_id); earlier_request != m_active_web_authentication_requests.end())
+        dismiss_passkey_prompt(*this, *earlier_request->value.cancellation);
+    (void)end_web_authentication_request(request_id);
 
     auto cancellation = adopt_ref(*new AuthenticatorManager::CeremonyCancellation);
 
@@ -3187,51 +3178,48 @@ NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> WebContentPage::start_
     // if not, correct it to the closest value lying within that range. Set a timer lifetimeTimer to this adjusted
     // value. If pkOptions.timeout is not present, then set lifetimeTimer to a client-specific default.
     RefPtr<Core::Timer> lifetime_timer;
-    if (ceremony != WebAuthenticationCeremony::GetAssertionWithConditionalMediation) {
+    if (!is_conditional) {
         auto adjusted_timeout = clamp(timeout.value_or(DEFAULT_WEB_AUTHENTICATION_TIMEOUT_IN_MILLISECONDS), SHORTEST_WEB_AUTHENTICATION_TIMEOUT_IN_MILLISECONDS, LONGEST_WEB_AUTHENTICATION_TIMEOUT_IN_MILLISECONDS);
         // NB: The request owns the timer, and the page owns the request.
-        lifetime_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(adjusted_timeout), [this, request_id, ceremony] {
-            auto request = m_active_web_authentication_requests.get(request_id);
-            if (!request.has_value())
+        lifetime_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(adjusted_timeout), [this, request_id] {
+            auto request = m_active_web_authentication_requests.find(request_id);
+            if (request == m_active_web_authentication_requests.end())
                 return;
             // NB: The timer and the page outlive the end of the request, which would otherwise take both away here.
             NonnullRefPtr protected_page { *this };
-            auto protected_timer = request->lifetime_timer;
+            auto protected_timer = request->value.lifetime_timer;
 
             // If lifetimeTimer expires, for each authenticator in issuedRequests invoke the authenticatorCancel
             // operation on authenticator and remove authenticator from issuedRequests.
-            dismiss_passkey_prompt(*this, *request->cancellation);
-            end_web_authentication_request(request_id);
-            if (ceremony == WebAuthenticationCeremony::MakeCredential)
-                async_make_credential_completed(request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
-            else
-                async_get_assertion_completed(request_id, Web::WebAuthentication::AuthenticatorError::NotAllowed);
+            dismiss_passkey_prompt(*this, *request->value.cancellation);
+            (void)end_web_authentication_request(request_id);
         });
         lifetime_timer->start();
     }
 
-    m_active_web_authentication_requests.set(request_id, { cancellation, move(lifetime_timer) });
+    m_active_web_authentication_requests.set(request_id, { move(reply), cancellation, move(lifetime_timer) });
     return cancellation;
 }
 
 // NB: What the ceremony still does for the request has no effect after this.
-void WebContentPage::end_web_authentication_request(u64 request_id)
+Optional<WebContentPage::ActiveWebAuthenticationRequest> WebContentPage::end_web_authentication_request(u64 request_id)
 {
     // NB: A request with conditional mediation that waits for the user is one ceremony with its ID.
     m_conditional_get_assertion_requests.remove_all_matching([&](auto const& pending) { return pending.request_id == request_id; });
     auto request = m_active_web_authentication_requests.take(request_id);
     if (!request.has_value())
-        return;
+        return {};
     if (request->lifetime_timer)
         request->lifetime_timer->stop();
     request->cancellation->cancel();
+    return request;
 }
 
 void WebContentPage::did_cancel_web_authentication_request(u64 request_id)
 {
-    if (auto request = m_active_web_authentication_requests.get(request_id); request.has_value()) {
-        dismiss_passkey_prompt(*this, *request->cancellation);
-        end_web_authentication_request(request_id);
+    if (auto request = m_active_web_authentication_requests.find(request_id); request != m_active_web_authentication_requests.end()) {
+        dismiss_passkey_prompt(*this, *request->value.cancellation);
+        (void)end_web_authentication_request(request_id);
     }
     m_conditional_get_assertion_requests.remove_all_matching([&](auto const& pending) { return pending.request_id == request_id; });
 }
@@ -3249,21 +3237,21 @@ void WebContentPage::did_focus_web_authentication_field(Web::HTML::CrossProcessI
     run_get_assertion(request_id, document_id, move(request));
 }
 
-void WebContentPage::did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData data, Optional<Gfx::ShareableBitmap> icon)
+void WebContentPage::did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData data, Optional<Gfx::ShareableBitmap> icon, IPC::Reply<bool> reply)
 {
     // The UI process shows a notification only for a document it knows the user let notify, read from its own store
     // as the notification arrives: A decision made while the page was still fetching the icon counts, and a renderer
     // that skipped its own check gets nothing.
     auto document = hosted_document_with_id(document_id);
     if (!document || !document_may_use(document_id, Web::Permissions::PermissionName::Notifications)) {
-        async_notification_show_failed(notification_id);
+        reply(false);
         return;
     }
 
     RefPtr<Gfx::Bitmap const> icon_bitmap;
     if (icon.has_value() && icon->is_valid())
         icon_bitmap = icon->bitmap();
-    NotificationManager::the().show(*this, notification_id, document_id, *document->top_level_origin(), move(data), move(icon_bitmap));
+    NotificationManager::the().show(*this, notification_id, document_id, *document->top_level_origin(), move(data), move(icon_bitmap), move(reply));
 }
 
 void WebContentPage::did_request_close_notification(u64 notification_id)

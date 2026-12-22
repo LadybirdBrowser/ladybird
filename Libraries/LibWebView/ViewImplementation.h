@@ -844,7 +844,7 @@ public:
     Function<void(bool locked, String const& host)> on_pointer_lock_change;
     Function<void(Color current_color)> on_request_color_picker;
     Function<void(Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum)> on_request_date_picker;
-    Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_request_geolocation_position;
+    Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id, IPC::Reply<WebView::GeolocationPositionData, Optional<u16>>)> on_request_geolocation_position;
     Function<void(WebContentPage& requesting_page, u64 request_id)> on_cancel_geolocation_position_request;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_start_geolocation_position_watch;
     Function<void(WebContentPage& requesting_page, u64 request_id)> on_stop_geolocation_position_watch;
@@ -1501,7 +1501,11 @@ protected:
     Vector<Utf16String> m_spelling_guesses;
     RefPtr<WebContentPage> m_spelling_context_menu_page;
 
-    HashMap<GeolocationRequestKey, Core::GeolocationProvider::RequestId> m_geolocation_position_request_ids;
+    struct GeolocationRequest {
+        Core::GeolocationProvider::RequestId provider_id;
+        IPC::Reply<WebView::GeolocationPositionData, Optional<u16>> reply;
+    };
+    HashMap<GeolocationRequestKey, GeolocationRequest> m_geolocation_requests;
     HashMap<GeolocationRequestKey, Core::GeolocationProvider::WatchId> m_geolocation_watch_ids;
     HashMap<GeolocationRequestKey, Web::HTML::CrossProcessId> m_geolocation_request_documents;
     Vector<Web::Permissions::PermissionName> m_permissions_requested_by_page;

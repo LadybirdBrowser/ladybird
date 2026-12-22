@@ -277,7 +277,7 @@ fn cancel_when_aborted(
 /// # Safety
 ///
 /// The pointer is the cell that the ceremony gave to LibWeb, which kept it alive.
-unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> (&'a Vm, StoredPromise, bool) {
+unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> Option<(&'a Vm, StoredPromise, bool)> {
     // SAFETY: The caller passes a live PendingCeremony.
     let (vm, ceremony) = unsafe {
         (
@@ -289,9 +289,13 @@ unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> (&'a Vm, StoredPromise, boo
     };
     // NB: A signal that outlives the ceremony does not keep the promise alive, or take back a request that is over.
     if let (Some(signal), Some(id)) = (&ceremony.signal, ceremony.abort_algorithm_id.take()) {
+        // The abort algorithm rejects the promise even if a reply is on its way.
+        if signal.aborted() {
+            return None;
+        }
         signal.remove_abort_algorithm(vm, id);
     }
-    (vm, ceremony.promise, ceremony.wants_credential_properties)
+    Some((vm, ceremony.promise, ceremony.wants_credential_properties))
 }
 
 /// Settles the promise of a ceremony that the browser process failed.
@@ -338,7 +342,9 @@ unsafe extern "C" fn make_credential_completed(
     error: u8,
 ) {
     // SAFETY: LibWeb passes the cell of create(), which it kept alive.
-    let (vm, promise, wants_credential_properties) = unsafe { pending_ceremony(cell) };
+    let Some((vm, promise, wants_credential_properties)) = (unsafe { pending_ceremony(cell) }) else {
+        return;
+    };
     let Some(response) = response else {
         reject_with_authenticator_error(vm, promise, error);
         return;
@@ -419,7 +425,9 @@ unsafe extern "C" fn get_assertion_completed(
     error: u8,
 ) {
     // SAFETY: LibWeb passes the cell of get(), which it kept alive.
-    let (vm, promise, _) = unsafe { pending_ceremony(cell) };
+    let Some((vm, promise, _)) = (unsafe { pending_ceremony(cell) }) else {
+        return;
+    };
     let Some(response) = response else {
         reject_with_authenticator_error(vm, promise, error);
         return;

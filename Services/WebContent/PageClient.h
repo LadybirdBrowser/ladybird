@@ -109,7 +109,6 @@ public:
 
     void set_geolocation_emulated_position(WebView::GeolocationPositionData const&, Optional<u16> error_code);
     void geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const&, Optional<u16> error_code);
-    void permission_request_completed(u64 request_id, Web::Permissions::EffectiveState);
     void did_answer_extension_popup_request_for_testing(u64 request_id, String const& answer);
     Optional<URL::URL> generate_text_fragment_url(u64 generation_id);
 
@@ -357,25 +356,26 @@ private:
     virtual void page_did_show_validation_message(Web::HTML::CrossProcessId, Web::CSSPixelPoint, Utf16String) override;
     virtual void page_did_close_select_dropdown() override;
     virtual void page_did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items) override;
-    virtual void page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
+    virtual void page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Web::Page::GeolocationPositionCallback) override;
     virtual void page_did_cancel_geolocation_position_request(u64 request_id) override;
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
     virtual void page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_stop_geolocation_position_watch(u64 request_id) override;
-    virtual void page_did_request_permission(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device) override;
-    virtual void page_did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor) override;
+    virtual void page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, Web::Page::PermissionPromptCallback) override;
+    virtual void page_did_request_display_capture(Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, Web::Page::DisplayCaptureCallback) override;
     virtual void page_did_fail_to_start_display_capture(u64 session_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing(u64 milliseconds) override;
-    virtual void page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const&, RefPtr<Gfx::Bitmap const> icon) override;
+    virtual void page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const&, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>>) override;
     virtual void page_did_request_close_notification(u64 notification_id) override;
     virtual void page_did_abandon_notification(u64 notification_id) override;
     virtual void page_did_handle_notification_click(u64 notification_id, bool into_focus) override;
     virtual String page_did_make_request_for_testing(StringView action, ReadonlySpan<String> arguments) override;
     virtual void page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) override;
-    virtual void page_did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const&) override;
-    virtual void page_did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest const&) override;
+    virtual u64 page_did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const&, MakeCredentialCallback) override;
+    virtual u64 page_did_request_get_assertion(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest const&, GetAssertionCallback) override;
+    virtual void page_did_cancel_web_authentication_requests_of_document(Web::HTML::CrossProcessId) override;
     virtual void page_did_cancel_web_authentication_request(u64 request_id) override;
     virtual void page_did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() override;
@@ -458,6 +458,14 @@ private:
     double m_maximum_frames_per_second { 60.0 };
     bool m_frame_rate_capped { false };
     IPC::ReplyScope m_requests;
+    struct DocumentCeremonies {
+        AK_ALLOC_WITH_KMALLOC;
+        Web::HTML::CrossProcessId document_id;
+        IPC::ReplyScope requests;
+    };
+    u64 m_next_web_authentication_request_id { 0 };
+    Vector<NonnullOwnPtr<DocumentCeremonies>> m_web_authentication_ceremonies;
+    IPC::ReplyScope& web_authentication_requests_for(Web::HTML::CrossProcessId);
     Web::PageId m_id { 0 };
     bool m_has_pending_input_method_state_update { false };
     u64 m_next_delete_all_cookies_request_id { 1 };

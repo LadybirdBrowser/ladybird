@@ -419,14 +419,14 @@ private:
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply) override;
     virtual void did_request_color_picker(Color current_color) override;
     virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
-    virtual void did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id) override;
+    virtual void did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id, IPC::Reply<WebView::GeolocationPositionData, Optional<u16>>) override;
     virtual void did_cancel_geolocation_position_request(u64 request_id) override;
     virtual void did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId document_id) override;
     virtual void did_stop_geolocation_position_watch(u64 request_id) override;
-    virtual void did_request_permission(u64 request_id, Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device) override;
-    virtual void did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor) override;
+    virtual void did_request_permission(Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device, IPC::Reply<Web::Permissions::EffectiveState>) override;
+    virtual void did_request_display_capture(Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor, IPC::Reply<Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>>) override;
     virtual void did_fail_to_start_display_capture(u64 session_id) override;
-    virtual void did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData data, Optional<Gfx::ShareableBitmap> icon) override;
+    virtual void did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData data, Optional<Gfx::ShareableBitmap> icon, IPC::Reply<bool>) override;
     virtual void did_request_close_notification(u64 notification_id) override;
     virtual void did_abandon_notification(u64 notification_id) override;
     virtual void did_handle_notification_click(u64 notification_id, bool into_focus) override;
@@ -435,8 +435,8 @@ private:
     virtual void did_request_dismiss_notification_for_testing(u64 notification_id) override;
     virtual void did_request_hold_next_notification_show_for_testing() override;
     virtual void did_request_fail_held_notification_show_for_testing() override;
-    virtual void did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request) override;
-    virtual void did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request) override;
+    virtual void did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request, IPC::Reply<Web::WebAuthentication::MakeCredentialResult>) override;
+    virtual void did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult>) override;
     virtual void did_cancel_web_authentication_request(u64 request_id) override;
     virtual void did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
     virtual void did_request_file_picker(Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) override;
@@ -588,20 +588,16 @@ private:
 
     // The requests of the page that a WebAuthn ceremony runs for, each with what takes it back and with the timer
     // that ends it.
+    using WebAuthenticationReply = Variant<IPC::Reply<Web::WebAuthentication::MakeCredentialResult>, IPC::Reply<Web::WebAuthentication::GetAssertionResult>>;
     struct ActiveWebAuthenticationRequest {
+        WebAuthenticationReply reply;
         NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> cancellation;
         RefPtr<Core::Timer> lifetime_timer;
     };
     HashMap<u64, ActiveWebAuthenticationRequest> m_active_web_authentication_requests;
     IPC::ReplyScope m_page_requests;
-    enum class WebAuthenticationCeremony : u8 {
-        MakeCredential,
-        GetAssertion,
-        // NB: A request with conditional mediation waits for the user to come to it, for as long as that takes.
-        GetAssertionWithConditionalMediation,
-    };
-    NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> start_web_authentication_request(u64 request_id, WebAuthenticationCeremony, Optional<u32> timeout);
-    void end_web_authentication_request(u64 request_id);
+    NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> start_web_authentication_request(u64 request_id, WebAuthenticationReply, bool is_conditional, Optional<u32> timeout);
+    Optional<ActiveWebAuthenticationRequest> end_web_authentication_request(u64 request_id);
     // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
     // The request with conditional mediation, which waits for the user to use a form control with the "webauthn"
     // autofill detail token.

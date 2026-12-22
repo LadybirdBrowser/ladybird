@@ -133,7 +133,7 @@ bool web_authentication_is_user_verifying_platform_authenticator_available(HTML:
 
 void web_authentication_cancel_ceremony(HTML::Window* window, u64 request_id)
 {
-    window->page().cancel_web_authentication_request(request_id);
+    window->page().client().page_did_cancel_web_authentication_request(request_id);
 }
 
 u64 web_authentication_make_credential(HTML::Window* window, MakeCredentialRequestAbi const* abi, GC::Cell* cell, void (*steps)(void*, MakeCredentialResponseAbi const*, u8 error))
@@ -178,7 +178,7 @@ u64 web_authentication_make_credential(HTML::Window* window, MakeCredentialReque
         };
         steps(cell.ptr(), &abi, 0);
     });
-    return window->page().make_credential(window->associated_document().id(), request, callback);
+    return window->page().client().page_did_request_make_credential(window->associated_document().id(), request, callback);
 }
 
 u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAbi const* abi, GC::Cell* cell, void (*steps)(void*, GetAssertionResponseAbi const*, u8 error))
@@ -211,7 +211,7 @@ u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAb
         steps(cell.ptr(), &abi, 0);
     });
     auto& document = window->associated_document();
-    auto request_id = window->page().get_assertion(document.id(), request, callback);
+    auto request_id = window->page().client().page_did_request_get_assertion(document.id(), request, callback);
     if (request.is_conditional) {
         if (auto* focused_area = document.focused_area().ptr(); is<HTML::HTMLInputElement>(focused_area) || is<HTML::HTMLTextAreaElement>(focused_area))
             DOM::RustFFI::rust_html_conditional_web_authentication_request_started(focused_area);

@@ -8,8 +8,11 @@
 
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#include <LibIPC/Reply.h>
+#include <LibScreenCapture/DisplayCaptureRequest.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
@@ -50,7 +53,7 @@ public:
 
     static DisplayCaptureManager& the();
 
-    void did_request_display_capture(WebContentPage&, u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions, bool show_cursor);
+    void did_request_display_capture(WebContentPage&, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions, bool show_cursor, IPC::Reply<Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>>);
 
     // The UI's answer to the choice that the tab's view was asked for, which is nothing when the user cancelled it. A
     // choice through the desktop's portal also settles whether the frames show the cursor, which the UI's does not.
@@ -90,6 +93,7 @@ private:
 #endif
 
     FFI::FfiDisplayCapture& m_machine;
+    Optional<IPC::Reply<Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>>> m_selection_reply;
 
 #if defined(AK_OS_LINUX)
     OwnPtr<ScreenCastPortal> m_screen_cast_portal;

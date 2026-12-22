@@ -3740,52 +3740,10 @@ void ConnectionFromClient::geolocation_position_response(Web::PageId page_id, u6
         page->geolocation_position_response(request_id, position, error_code);
 }
 
-void ConnectionFromClient::permission_request_completed(Web::PageId page_id, u64 request_id, Web::Permissions::EffectiveState state)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->permission_request_completed(request_id, state);
-}
-
-void ConnectionFromClient::display_capture_granted(Web::PageId page_id, u64 request_id, ScreenCapture::DisplayCaptureGrant grant)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().display_capture_request_completed(request_id, grant);
-}
-
-void ConnectionFromClient::display_capture_denied(Web::PageId page_id, u64 request_id, ScreenCapture::DisplayCaptureDenial denial)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().display_capture_request_completed(request_id, denial);
-}
-
 void ConnectionFromClient::did_answer_extension_popup_request_for_testing(Web::PageId page_id, u64 request_id, String answer)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->did_answer_extension_popup_request_for_testing(request_id, answer);
-}
-
-void ConnectionFromClient::notification_shown(Web::PageId page_id, u64 notification_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_shown(notification_id);
-}
-
-void ConnectionFromClient::make_credential_completed(Web::PageId page_id, u64 request_id, Web::WebAuthentication::MakeCredentialResult result)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().make_credential_completed(request_id, result);
-}
-
-void ConnectionFromClient::get_assertion_completed(Web::PageId page_id, u64 request_id, Web::WebAuthentication::GetAssertionResult result)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().get_assertion_completed(request_id, result);
-}
-
-void ConnectionFromClient::notification_show_failed(Web::PageId page_id, u64 notification_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_show_failed(notification_id);
 }
 
 void ConnectionFromClient::notification_clicked(Web::PageId page_id, u64 notification_id)

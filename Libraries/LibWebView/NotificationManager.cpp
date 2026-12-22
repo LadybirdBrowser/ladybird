@@ -41,7 +41,7 @@ void NotificationManager::install_backend_callbacks()
     m_backend->on_closed = [this](u64 id, NotificationBackend::ByUser by_user) { backend_did_close(id, by_user); };
 }
 
-void NotificationManager::show(WebContentPage& page, u64 page_notification_id, Web::HTML::CrossProcessId document_id, URL::Origin top_level_origin, Web::NotificationsAPI::NotificationData data, RefPtr<Gfx::Bitmap const> icon)
+void NotificationManager::show(WebContentPage& page, u64 page_notification_id, Web::HTML::CrossProcessId document_id, URL::Origin top_level_origin, Web::NotificationsAPI::NotificationData data, RefPtr<Gfx::Bitmap const> icon, IPC::Reply<bool> reply)
 {
     // Only the page that shows the tab's document may notify for that document. A page hosting a cross-site frame
     // in the tab has its own process, and its renderer refuses the notification; one that asks anyway is misbehaving,
@@ -66,6 +66,7 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
         .page = page,
         .page_id = page.id(),
         .page_notification_id = page_notification_id,
+        .show_reply = move(reply),
         .document_id = document_id,
         .origin = origin,
         .origin_url = URL::Parser::basic_parse(origin.serialize()).value_or(url),
@@ -224,9 +225,9 @@ void NotificationManager::backend_did_show(u64 id)
     auto index = index_of(id);
     if (!index.has_value())
         return;
-    auto const& record = m_records[*index];
-    if (record.page && record.page->is_open())
-        record.page->async_notification_shown(record.page_notification_id);
+    auto& record = m_records[*index];
+    if (record.show_reply.has_value())
+        record.show_reply.release_value()(true);
 }
 
 void NotificationManager::backend_did_fail(u64 id)
@@ -235,8 +236,8 @@ void NotificationManager::backend_did_fail(u64 id)
     if (!index.has_value())
         return;
     auto record = m_records.take(*index);
-    if (record.page && record.page->is_open())
-        record.page->async_notification_show_failed(record.page_notification_id);
+    if (record.show_reply.has_value())
+        (*record.show_reply)(false);
 }
 
 void NotificationManager::backend_did_click(u64 id)

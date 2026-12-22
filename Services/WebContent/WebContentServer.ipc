@@ -6,7 +6,6 @@
 #include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
-#include <LibScreenCapture/DisplayCaptureRequest.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/MediaSession.h>
 #include <LibWebCommon/Bindings/Navigation.h>
@@ -305,16 +304,9 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_writing_suggestions_available(Web::PageId page_id, bool available) =|
     set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
     geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
-    permission_request_completed(Web::PageId page_id, u64 request_id, Web::Permissions::EffectiveState state) =|
-    display_capture_granted(Web::PageId page_id, u64 request_id, ScreenCapture::DisplayCaptureGrant grant) =|
-    display_capture_denied(Web::PageId page_id, u64 request_id, ScreenCapture::DisplayCaptureDenial denial) =|
     did_answer_extension_popup_request_for_testing(Web::PageId page_id, u64 request_id, String answer) =|
-    notification_shown(Web::PageId page_id, u64 notification_id) =|
-    notification_show_failed(Web::PageId page_id, u64 notification_id) =|
     notification_clicked(Web::PageId page_id, u64 notification_id) =|
     notification_closed(Web::PageId page_id, u64 notification_id, bool by_user) =|
-    make_credential_completed(Web::PageId page_id, u64 request_id, Web::WebAuthentication::MakeCredentialResult result) =|
-    get_assertion_completed(Web::PageId page_id, u64 request_id, Web::WebAuthentication::GetAssertionResult result) =|
     set_has_focus(Web::PageId page_id, bool has_focus) =|
     set_focused_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption consumption) =|

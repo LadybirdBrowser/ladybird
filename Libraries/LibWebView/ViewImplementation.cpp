@@ -4514,102 +4514,72 @@ ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState syst
         VERIFY_NOT_REACHED();
     };
 
-    auto make_geolocation_success_handler = [this](WebContentPage& request_page, u64 request_id, Web::HTML::CrossProcessId document_id, bool is_watch) {
-        auto weak_this = make_weak_ptr();
-        auto key = GeolocationRequestKey { request_page, request_id };
-
-        return [weak_this, request_page = NonnullRefPtr<WebContentPage>(request_page), request_id, document_id, key, is_watch](Core::GeolocationCoordinates coords) {
+    auto geolocation_result_handler = [this](WebContentPage& page, u64 id, Web::HTML::CrossProcessId document_id, bool is_watch) {
+        return [weak_this = make_weak_ptr(), key = GeolocationRequestKey { page, id }, document_id, is_watch](GeolocationPositionData position, Optional<u16> error) {
             auto* view = weak_this.ptr();
-            if (!view || !request_page->is_open())
+            if (!view || !key.page->is_open())
                 return;
             ScopeGuard update_location_in_use = [view] { view->update_location_in_use(); };
 
-            if (is_watch) {
-                if (!view->m_geolocation_watch_ids.contains(key))
-                    return;
-            } else if (!view->m_geolocation_position_request_ids.remove(key)) {
-                return;
-            } else {
-                view->m_geolocation_request_documents.remove(key);
+            // The user can revoke permission while the provider finds the position.
+            if (!error.has_value() && (!Application::the().sites_can_ask_for_location() || !key.page->document_may_use(document_id, Web::Permissions::PermissionName::Geolocation))) {
+                position = {};
+                error = to_underlying(GeolocationErrorCode::PermissionDenied);
             }
-
-            // The permission is checked again for every position, since the user may have taken it away meanwhile.
-            if (!Application::the().sites_can_ask_for_location() || !request_page->document_may_use(document_id, Web::Permissions::PermissionName::Geolocation)) {
-                if (auto provider_watch_id = view->m_geolocation_watch_ids.take(key); provider_watch_id.has_value())
-                    Application::the().stop_watching_geolocation_position(*provider_watch_id);
-                view->m_geolocation_request_documents.remove(key);
-                request_page->async_geolocation_position_response(request_id, {}, to_underlying(GeolocationErrorCode::PermissionDenied));
+            if (!is_watch) {
+                if (auto request = view->m_geolocation_requests.take(key); request.has_value()) {
+                    view->m_geolocation_request_documents.remove(key);
+                    request->reply(position, error);
+                }
                 return;
             }
 
-            request_page->async_geolocation_position_response(request_id,
-                { coords.latitude, coords.longitude, coords.accuracy, coords.altitude, coords.altitude_accuracy, coords.heading, coords.speed }, {});
+            if (!view->m_geolocation_watch_ids.contains(key))
+                return;
+            if (error == to_underlying(GeolocationErrorCode::PermissionDenied)) {
+                if (auto watch = view->m_geolocation_watch_ids.take(key); watch.has_value())
+                    Application::the().stop_watching_geolocation_position(*watch);
+                view->m_geolocation_request_documents.remove(key);
+            }
+            key.page->async_geolocation_position_response(key.request_id, position, error);
         };
     };
 
-    auto make_geolocation_error_handler = [this, geolocation_error_code](WebContentPage& request_page, u64 request_id, bool is_watch) {
-        auto weak_this = make_weak_ptr();
-        auto key = GeolocationRequestKey { request_page, request_id };
-
-        return [weak_this, request_page = NonnullRefPtr<WebContentPage>(request_page), request_id, key, is_watch, geolocation_error_code](Core::GeolocationError error) {
-            auto* view = weak_this.ptr();
-            if (!view || !request_page->is_open())
-                return;
-            ScopeGuard update_location_in_use = [view] { view->update_location_in_use(); };
-
-            if (is_watch) {
-                if (!view->m_geolocation_watch_ids.contains(key))
-                    return;
-            } else if (!view->m_geolocation_position_request_ids.remove(key)) {
-                return;
-            } else {
-                view->m_geolocation_request_documents.remove(key);
-            }
-
-            auto code = geolocation_error_code(error);
-            if (is_watch && code == GeolocationErrorCode::PermissionDenied) {
-                auto provider_watch_id = view->m_geolocation_watch_ids.take(key);
-                if (provider_watch_id.has_value())
-                    Application::the().stop_watching_geolocation_position(*provider_watch_id);
-                view->m_geolocation_request_documents.remove(key);
-            }
-
-            request_page->async_geolocation_position_response(request_id, {}, to_underlying(code));
-        };
-    };
-
-    on_request_geolocation_position = [this, geolocation_error_code, make_geolocation_success_handler, make_geolocation_error_handler](WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id) {
+    on_request_geolocation_position = [this, geolocation_error_code, geolocation_result_handler](WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id, IPC::Reply<WebView::GeolocationPositionData, Optional<u16>> reply) {
         ScopeGuard update_location_in_use = [this] { this->update_location_in_use(); };
         if (!Application::the().sites_can_ask_for_location()) {
-            requesting_page.async_geolocation_position_response(request_id, {}, to_underlying(GeolocationErrorCode::PermissionDenied));
+            reply({}, to_underlying(GeolocationErrorCode::PermissionDenied));
             return;
         }
 
-        if (auto previous_provider_request_id = m_geolocation_position_request_ids.take({ requesting_page, request_id }); previous_provider_request_id.has_value())
-            Application::the().cancel_geolocation_position_request(*previous_provider_request_id);
+        if (auto previous_provider_request_id = m_geolocation_requests.take({ requesting_page, request_id }); previous_provider_request_id.has_value())
+            Application::the().cancel_geolocation_position_request(previous_provider_request_id->provider_id);
 
+        auto deliver = geolocation_result_handler(requesting_page, request_id, document_id, false);
         auto provider_request_id = Application::the().request_geolocation_position(
-            make_geolocation_success_handler(requesting_page, request_id, document_id, false),
-            make_geolocation_error_handler(requesting_page, request_id, false));
+            [deliver](Core::GeolocationCoordinates coords) {
+                deliver({ coords.latitude, coords.longitude, coords.accuracy, coords.altitude, coords.altitude_accuracy, coords.heading, coords.speed }, {});
+            },
+            [deliver, geolocation_error_code](Core::GeolocationError error) { deliver({}, to_underlying(geolocation_error_code(error))); });
         if (provider_request_id.is_error()) {
-            requesting_page.async_geolocation_position_response(request_id, {}, to_underlying(geolocation_error_code(provider_request_id.error())));
+            reply({}, to_underlying(geolocation_error_code(provider_request_id.error())));
             return;
         }
 
-        m_geolocation_position_request_ids.set({ requesting_page, request_id }, provider_request_id.release_value());
+        m_geolocation_requests.set({ requesting_page, request_id }, { provider_request_id.release_value(), move(reply) });
         m_geolocation_request_documents.set({ requesting_page, request_id }, document_id);
     };
 
     on_cancel_geolocation_position_request = [this](WebContentPage& requesting_page, u64 request_id) {
         ScopeGuard update_location_in_use = [this] { this->update_location_in_use(); };
-        auto provider_request_id = m_geolocation_position_request_ids.take({ requesting_page, request_id });
+        auto provider_request_id = m_geolocation_requests.take({ requesting_page, request_id });
         if (!provider_request_id.has_value())
             return;
-        Application::the().cancel_geolocation_position_request(*provider_request_id);
+        Application::the().cancel_geolocation_position_request(provider_request_id->provider_id);
         m_geolocation_request_documents.remove({ requesting_page, request_id });
     };
 
-    on_start_geolocation_position_watch = [this, geolocation_error_code, make_geolocation_success_handler, make_geolocation_error_handler](WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id) {
+    on_start_geolocation_position_watch = [this, geolocation_error_code, geolocation_result_handler](WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id) {
         ScopeGuard update_location_in_use = [this] { this->update_location_in_use(); };
         if (!Application::the().sites_can_ask_for_location()) {
             requesting_page.async_geolocation_position_response(request_id, {}, to_underlying(GeolocationErrorCode::PermissionDenied));
@@ -4619,9 +4589,12 @@ ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState syst
         if (auto previous_provider_watch_id = m_geolocation_watch_ids.take({ requesting_page, request_id }); previous_provider_watch_id.has_value())
             Application::the().stop_watching_geolocation_position(*previous_provider_watch_id);
 
+        auto deliver = geolocation_result_handler(requesting_page, request_id, document_id, true);
         auto provider_watch_id = Application::the().start_watching_geolocation_position(
-            make_geolocation_success_handler(requesting_page, request_id, document_id, true),
-            make_geolocation_error_handler(requesting_page, request_id, true));
+            [deliver](Core::GeolocationCoordinates coords) {
+                deliver({ coords.latitude, coords.longitude, coords.accuracy, coords.altitude, coords.altitude_accuracy, coords.heading, coords.speed }, {});
+            },
+            [deliver, geolocation_error_code](Core::GeolocationError error) { deliver({}, to_underlying(geolocation_error_code(error))); });
 
         if (provider_watch_id.is_error()) {
             requesting_page.async_geolocation_position_response(request_id, {}, to_underlying(geolocation_error_code(provider_watch_id.error())));
@@ -4647,9 +4620,9 @@ ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState syst
 
 void ViewImplementation::cancel_all_native_geolocation_requests()
 {
-    auto geolocation_position_request_ids = move(m_geolocation_position_request_ids);
-    for (auto const& request : geolocation_position_request_ids)
-        Application::the().cancel_geolocation_position_request(request.value);
+    auto geolocation_requests = move(m_geolocation_requests);
+    for (auto const& request : geolocation_requests)
+        Application::the().cancel_geolocation_position_request(request.value.provider_id);
 
     auto geolocation_watch_ids = move(m_geolocation_watch_ids);
     for (auto const& watch : geolocation_watch_ids)
@@ -6233,7 +6206,7 @@ u64 ViewImplementation::system_capture_requests_for_testing(CaptureDevice device
 
 void ViewImplementation::update_location_in_use()
 {
-    auto in_use = !m_geolocation_position_request_ids.is_empty() || !m_geolocation_watch_ids.is_empty();
+    auto in_use = !m_geolocation_requests.is_empty() || !m_geolocation_watch_ids.is_empty();
     m_tab_indicators.set_active(TabIndicator::UsingLocation, in_use, MonotonicTime::now());
 }
 
@@ -6242,7 +6215,7 @@ void ViewImplementation::revoke_geolocation_without_permission()
     using ErrorCode = Web::Geolocation::GeolocationPositionErrorCode;
 
     m_geolocation_request_documents.remove_all_matching([&](auto const& key, auto const&) {
-        return !m_geolocation_position_request_ids.contains(key) && !m_geolocation_watch_ids.contains(key);
+        return !m_geolocation_requests.contains(key) && !m_geolocation_watch_ids.contains(key);
     });
 
     Vector<GeolocationRequestKey> revoked;
@@ -6253,11 +6226,14 @@ void ViewImplementation::revoke_geolocation_without_permission()
 
     for (auto const& key : revoked) {
         m_geolocation_request_documents.remove(key);
-        if (auto provider_request_id = m_geolocation_position_request_ids.take(key); provider_request_id.has_value())
-            Application::the().cancel_geolocation_position_request(*provider_request_id);
-        if (auto provider_watch_id = m_geolocation_watch_ids.take(key); provider_watch_id.has_value())
+        if (auto request = m_geolocation_requests.take(key); request.has_value()) {
+            Application::the().cancel_geolocation_position_request(request->provider_id);
+            request->reply({}, to_underlying(ErrorCode::PermissionDenied));
+        }
+        if (auto provider_watch_id = m_geolocation_watch_ids.take(key); provider_watch_id.has_value()) {
             Application::the().stop_watching_geolocation_position(*provider_watch_id);
-        key.page->async_geolocation_position_response(key.request_id, {}, to_underlying(ErrorCode::PermissionDenied));
+            key.page->async_geolocation_position_response(key.request_id, {}, to_underlying(ErrorCode::PermissionDenied));
+        }
     }
     update_location_in_use();
 }
@@ -6267,10 +6243,10 @@ void ViewImplementation::geolocation_settings_changed()
     using ErrorCode = Web::Geolocation::GeolocationPositionErrorCode;
 
     if (Application::web_content_options().is_test_mode != IsTestMode::Yes && !Application::the().sites_can_ask_for_location()) {
-        auto geolocation_position_request_ids = move(m_geolocation_position_request_ids);
-        for (auto const& request : geolocation_position_request_ids) {
-            Application::the().cancel_geolocation_position_request(request.value);
-            request.key.page->async_geolocation_position_response(request.key.request_id, {}, to_underlying(ErrorCode::PermissionDenied));
+        auto geolocation_requests = move(m_geolocation_requests);
+        for (auto const& request : geolocation_requests) {
+            Application::the().cancel_geolocation_position_request(request.value.provider_id);
+            request.value.reply({}, to_underlying(ErrorCode::PermissionDenied));
         }
 
         auto geolocation_watch_ids = move(m_geolocation_watch_ids);
