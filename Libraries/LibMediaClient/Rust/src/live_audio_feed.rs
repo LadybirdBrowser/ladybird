@@ -7,9 +7,8 @@
 use crate::ipc_types::live_audio_feed_reader::{self, messages::AddSamples};
 use crate::ipc_types::live_audio_feed_writer::{self, messages::SamplesTaken};
 use ak::time::{Duration, MonotonicTime};
-use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -42,15 +41,15 @@ impl live_audio_feed_writer::Handler for PendingSamples {
 }
 
 impl LiveAudioFeed {
-    pub(crate) fn create() -> std::io::Result<(Arc<Self>, TransportHandle)> {
-        let (transport, reader) = Transport::create_paired()?;
+    pub(crate) fn create() -> std::io::Result<(Arc<Self>, ChannelEnd<{ live_audio_feed_reader::ENDPOINT_MAGIC }>)> {
+        let (transport, reader) = ChannelEnd::with_transport_of_peer()?;
         let (connection, dispatcher) = FeedDispatcher::connect(transport, || {});
         let feed = Arc::new(Self {
             connection,
             dispatcher,
             pending: Mutex::default(),
         });
-        Ok((feed, TransportHandle(reader)))
+        Ok((feed, reader))
     }
 
     pub fn add_samples(

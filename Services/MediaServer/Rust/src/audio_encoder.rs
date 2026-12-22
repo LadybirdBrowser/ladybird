@@ -15,7 +15,7 @@ use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
@@ -90,10 +90,10 @@ impl PacketWriter {
 impl AudioEncoder {
     pub(crate) fn try_create(
         id: u64,
-        packets: TransportHandle,
+        packets: ChannelEnd<{ encoded_audio_writer::ENDPOINT_MAGIC }>,
         owner: LoopBoundWeak<ConnectionFromClient>,
     ) -> Option<Rc<Self>> {
-        let packets = match Transport::from_handle(packets.0) {
+        let packets = match packets.into_transport() {
             Ok(transport) => PacketWriter::connect(transport),
             Err(error) => {
                 ak::dbgln!(

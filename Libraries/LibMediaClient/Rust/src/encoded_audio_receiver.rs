@@ -6,9 +6,8 @@
 
 use crate::ipc_types::encoded_audio_reader::{self, messages::PacketEncoded};
 use crate::ipc_types::encoded_audio_writer::{self, messages::PacketTaken};
-use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 
 type PacketConnection = Connection<encoded_audio_reader::Endpoint, encoded_audio_writer::Endpoint>;
@@ -25,8 +24,10 @@ pub(crate) struct EncodedAudioReceiver {
 }
 
 impl EncodedAudioReceiver {
-    pub(crate) fn create(on_packet: PacketCallback) -> std::io::Result<(Arc<Self>, TransportHandle)> {
-        let (transport, writer) = Transport::create_paired()?;
+    pub(crate) fn create(
+        on_packet: PacketCallback,
+    ) -> std::io::Result<(Arc<Self>, ChannelEnd<{ encoded_audio_writer::ENDPOINT_MAGIC }>)> {
+        let (transport, writer) = ChannelEnd::with_transport_of_peer()?;
         let receiver = Arc::new_cyclic(|receiver: &Weak<Self>| {
             let receiver = receiver.clone();
             let (connection, dispatcher) = PacketDispatcher::connect(transport, move || {
@@ -38,7 +39,7 @@ impl EncodedAudioReceiver {
                 on_packet,
             }
         });
-        Ok((receiver, TransportHandle(writer)))
+        Ok((receiver, writer))
     }
 }
 

@@ -23,7 +23,6 @@ pub fn create_paired_transports() -> std::io::Result<(Transport, Transport)> {
 //     the crate root re-exports this module.
 #[allow(clippy::all, unused_imports)]
 pub(crate) mod ipc_types {
-    pub use libipc_rust::TransportHandle as IPC_TransportHandle;
 
     include!(concat!(env!("OUT_DIR"), "/ReceivedAudioReaderEndpoint.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebRTCClientServerEndpoint.rs"));
