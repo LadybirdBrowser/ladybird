@@ -270,6 +270,8 @@ struct PendingSystemResolution {
     cache_key: Option<String>,
     // Whether a caller that bypasses the cache waits for the result, which then replaces what the cache holds.
     replaces_cached: bool,
+    // A newer resolution discarded these answers. They still go to the waiters, but stay out of the cache.
+    superseded_types: Vec<ResourceType>,
     // The configured server whose addresses these are, if they are, and its name still names it.
     server_host: Option<String>,
     entry: CacheEntry,
@@ -946,6 +948,7 @@ impl Resolver {
                 id,
                 cache_key: (purpose == SystemResolutionPurpose::Lookup).then(|| name.to_owned()),
                 replaces_cached: bypass_cache,
+                superseded_types: Vec::new(),
                 server_host: (purpose == SystemResolutionPurpose::ServerAddress).then(|| name.to_owned()),
                 entry,
                 waiters: vec![waiter],
@@ -1090,22 +1093,45 @@ impl Resolver {
         }
     }
 
+    fn discard_cached_answer(&mut self, name: &str, rtype: ResourceType, resolution_id: u64) {
+        self.cache.discard_answer(name, rtype, resolution_id);
+        let older_keys: Vec<String> = self
+            .system_resolutions
+            .iter()
+            .filter(|(_, older)| {
+                let lookup = if rtype == ResourceType::A {
+                    &older.a
+                } else {
+                    &older.aaaa
+                };
+                *lookup != FamilyLookup::NotAsked
+                    && older.id < resolution_id
+                    && older.cache_key.as_deref() == Some(name)
+                    && !older.superseded_types.contains(&rtype)
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in older_keys {
+            let Some(mut older) = self.system_resolutions.remove(&key) else {
+                continue;
+            };
+            older.superseded_types.push(rtype);
+            // Under a key of its own, the resolution still answers its waiters, but no new caller joins it.
+            let own_key = format!("{name}|superseded|{}", older.id);
+            for (request_key, id, _) in self.system_requests.values_mut() {
+                if *id == older.id {
+                    request_key.clone_from(&own_key);
+                }
+            }
+            self.system_resolutions.insert(own_key, older);
+        }
+    }
+
     fn finish_system_resolution(&mut self, key: &str, now: Instant) {
         let Some(mut state) = self.system_resolutions.remove(key) else {
             return;
         };
         self.forget_system_requests(key, state.id);
-
-        // A family the system resolver looked up and found no addresses of has none, as far as it knows. It says
-        // nothing about for how long, so that holds as long as addresses it finds would. A family it failed to look up,
-        // or was not asked about, may well have some.
-        let negative_expiration = now + Duration::from_secs(u64::from(SYSTEM_RESOLVER_SYNTHETIC_TTL_SECONDS));
-        for (lookup, rtype) in [(state.a, ResourceType::A), (state.aaaa, ResourceType::AAAA)] {
-            if lookup == FamilyLookup::Answered && !state.entry.has_record_of_type(rtype) {
-                state.entry.add_negative_answer(rtype, negative_expiration);
-            }
-        }
-        state.entry.finished_request();
 
         let waiters = std::mem::take(&mut state.waiters);
         // Every family it was asked about having no addresses is an answer, as when a DNS server says so. A family
@@ -1130,13 +1156,38 @@ impl Resolver {
             }
         }
 
-        // What the resolution found first may be older than what another one has cached since, so it only fills in
-        // what the cache does not know, unless a caller bypassed the cache for a new answer.
+        // The system resolver can report a temporary failure as a missing name. Only cache an empty answer for
+        // one family if the other has addresses.
         if let Some(cache_key) = state.cache_key {
-            if state.replaces_cached {
-                self.cache.replace_answered_types(cache_key, state.entry, state.id, now);
-            } else {
-                self.cache.fill_in(cache_key, state.entry, state.id, now);
+            for &rtype in &state.superseded_types {
+                state.entry.discard_answer(rtype);
+            }
+            let has_addresses =
+                state.entry.has_record_of_type(ResourceType::A) || state.entry.has_record_of_type(ResourceType::AAAA);
+            let negative_expiration = now + Duration::from_secs(u64::from(SYSTEM_RESOLVER_SYNTHETIC_TTL_SECONDS));
+            for (lookup, rtype) in [(state.a, ResourceType::A), (state.aaaa, ResourceType::AAAA)] {
+                if lookup != FamilyLookup::Answered
+                    || state.superseded_types.contains(&rtype)
+                    || state.entry.has_record_of_type(rtype)
+                {
+                    continue;
+                }
+                if has_addresses {
+                    state.entry.add_negative_answer(rtype, negative_expiration);
+                } else if state.replaces_cached {
+                    self.discard_cached_answer(&cache_key, rtype, state.id);
+                }
+            }
+
+            if has_addresses {
+                state.entry.finished_request();
+                // What the resolution found first may be older than what another one has cached since, so it only
+                // fills in what the cache doesn't know, unless a caller bypassed the cache for a new answer.
+                if state.replaces_cached {
+                    self.cache.replace_answered_types(cache_key, state.entry, state.id, now);
+                } else {
+                    self.cache.fill_in(cache_key, state.entry, state.id, now);
+                }
             }
         }
         if let Some(result) = result {

@@ -107,6 +107,10 @@ impl CacheEntry {
         self.negative_answers.insert(rtype, expiration);
     }
 
+    fn answered_later(&self, rtype: ResourceType, resolution_id: u64) -> bool {
+        self.answered_by.get(&rtype).is_some_and(|id| *id > resolution_id)
+    }
+
     fn answered_types(&self) -> Vec<ResourceType> {
         let mut types: Vec<ResourceType> = self.records.iter().map(|record| record.record.rtype).collect();
         types.extend(self.negative_answers.keys().copied());
@@ -121,6 +125,12 @@ impl CacheEntry {
             .partition(|record| record.record.rtype == rtype);
         self.records = kept;
         (taken, self.negative_answers.remove(&rtype))
+    }
+
+    pub(crate) fn discard_answer(&mut self, rtype: ResourceType) {
+        self.records.retain(|record| record.record.rtype != rtype);
+        self.negative_answers.remove(&rtype);
+        self.answered_by.remove(&rtype);
     }
 
     pub(crate) fn has_record_of_type(&self, rtype: ResourceType) -> bool {
@@ -246,8 +256,21 @@ impl Cache {
     /// type. The other types stay as they are, and an entry that answers no type changes nothing.
     pub(crate) fn replace_answered_types(&mut self, name: String, entry: CacheEntry, resolution_id: u64, now: Instant) {
         self.merge(name, entry, resolution_id, now, |existing, rtype| {
-            existing.answered_by.get(&rtype).is_some_and(|id| *id > resolution_id)
+            existing.answered_later(rtype, resolution_id)
         });
+    }
+
+    pub(crate) fn discard_answer(&mut self, name: &str, rtype: ResourceType, resolution_id: u64) {
+        let Some(existing) = self.entries.get_mut(name) else {
+            return;
+        };
+        if existing.answered_later(rtype, resolution_id) {
+            return;
+        }
+        existing.discard_answer(rtype);
+        if existing.records.is_empty() && existing.negative_answers.is_empty() {
+            self.entries.remove(name);
+        }
     }
 
     fn merge(
