@@ -180,14 +180,7 @@ impl FfiLengthResolutionContext {
 
     /// The context for a value of `document` that is not of an element.
     pub(crate) fn of_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> Self {
-        let viewport = crate::layout::paint_timing::viewport_size_of_document(main_thread, document).map_or_else(
-            FfiViewportSize::default,
-            |(width, height)| FfiViewportSize {
-                width: width.to_double(),
-                height: height.to_double(),
-            },
-        );
-        Self::outside_an_element(viewport)
+        Self::outside_an_element(FfiViewportSize::of_document(main_thread, document).unwrap_or_default())
     }
 
     /// The context for a value of no element, which has no query container.
@@ -216,10 +209,8 @@ fn record_viewport_relative_length_resolution(context: &FfiLengthResolutionConte
 }
 
 /// Result of absolutizing a length.
-#[repr(C)]
-pub struct FfiAbsolutizedLength {
-    /// False when the unit cannot be handled with the supplied context; the
-    /// caller must fall back to the C++ resolution.
+pub struct AbsolutizedLength {
+    /// False when the unit cannot be handled with the supplied context.
     pub handled: bool,
     /// False when the length was already absolute pixels and is unchanged.
     pub changed: bool,
@@ -440,13 +431,13 @@ pub(crate) fn absolutize_length_for_calc(
     value: f64,
     unit: usize,
     context: &FfiLengthResolutionContext,
-) -> FfiAbsolutizedLength {
+) -> AbsolutizedLength {
     absolutize_length(value, unit, context)
 }
 
-pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthResolutionContext) -> FfiAbsolutizedLength {
+pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthResolutionContext) -> AbsolutizedLength {
     let kinds = length_unit_kinds();
-    let unhandled = FfiAbsolutizedLength {
+    let unhandled = AbsolutizedLength {
         handled: false,
         changed: false,
         resolved_viewport_relative_length: false,
@@ -462,19 +453,19 @@ pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthReso
     //          font metrics that are zoomed already.
     let zoom = context.zoom;
     match *kind {
-        LengthUnitKind::Px if zoom == 1.0 => FfiAbsolutizedLength {
+        LengthUnitKind::Px if zoom == 1.0 => AbsolutizedLength {
             handled: true,
             changed: false,
             resolved_viewport_relative_length: false,
             px: value,
         },
-        LengthUnitKind::Px => FfiAbsolutizedLength {
+        LengthUnitKind::Px => AbsolutizedLength {
             handled: true,
             changed: true,
             resolved_viewport_relative_length: false,
             px: value * zoom,
         },
-        LengthUnitKind::Absolute { px_per_unit } => FfiAbsolutizedLength {
+        LengthUnitKind::Absolute { px_per_unit } => AbsolutizedLength {
             handled: true,
             changed: true,
             resolved_viewport_relative_length: false,
@@ -494,7 +485,7 @@ pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthReso
             if depends_on_viewport {
                 record_viewport_relative_length_resolution(context);
             }
-            FfiAbsolutizedLength {
+            AbsolutizedLength {
                 handled: true,
                 changed: true,
                 resolved_viewport_relative_length: depends_on_viewport,
@@ -523,7 +514,7 @@ pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthReso
                 ViewportAxis::Min => context.viewport_width.min(context.viewport_height),
                 ViewportAxis::Max => context.viewport_width.max(context.viewport_height),
             };
-            FfiAbsolutizedLength {
+            AbsolutizedLength {
                 handled: true,
                 changed: true,
                 resolved_viewport_relative_length: true,
@@ -572,7 +563,7 @@ pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthReso
             if depends_on_viewport {
                 record_viewport_relative_length_resolution(context);
             }
-            FfiAbsolutizedLength {
+            AbsolutizedLength {
                 handled: true,
                 changed: true,
                 resolved_viewport_relative_length: depends_on_viewport,
@@ -580,20 +571,6 @@ pub(crate) fn absolutize_length(value: f64, unit: usize, context: &FfiLengthReso
             }
         }
     }
-}
-
-/// Absolutizes a length during style computation.
-///
-/// # Safety
-/// `context.resolved_viewport_relative_length` must be null or point to a live flag, which the
-/// absolutization may set.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_absolutize_length(
-    value: f64,
-    unit: u8,
-    context: &FfiLengthResolutionContext,
-) -> FfiAbsolutizedLength {
-    absolutize_length(value, unit as usize, context)
 }
 
 /// Result of computing a property that resolves to a number.

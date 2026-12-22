@@ -18,7 +18,6 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
@@ -50,9 +49,6 @@ struct CanvasFontEnvironment {
     double inherited_font_weight { 0 };
     i32 default_user_font_size_raw { 0 };
 };
-
-// `CanvasFontSteps` of Bindings/Rust/src/canvas_2d/canvas.rs.
-using CanvasFontSteps = void (*)(void* steps_context, CanvasFontEnvironment const&, CSS::ComputedValuesFFI::FfiLengthResolutionContext const*, CSS::StyleValueFFI::FfiElementFacts const*);
 
 // `ImageSourceFactsWanted` of Bindings/Rust/src/canvas_2d/canvas.rs: which facts of an image source
 // web_canvas_2d_image_source_facts() finds.
@@ -116,7 +112,7 @@ void web_canvas_2d_canvas_did_change_content(void* canvas);
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas);
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
-void web_canvas_2d_canvas_with_font_environment(void* canvas, bool update_layout, CanvasFontSteps, void* steps_context);
+void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, CanvasFontEnvironment&);
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
@@ -170,21 +166,18 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas)
     document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
 }
 
-// Runs the steps with what the font of a context resolves against beside the font source of its canvas: what the font
-// inherits, and for a canvas element, what its lengths resolve against. The canvas is null for an OffscreenCanvas.
-void web_canvas_2d_canvas_with_font_environment(void* canvas, bool update_layout, CanvasFontSteps steps, void* steps_context)
+// What the font of a context inherits, with the style of a canvas element, which its lengths resolve against, brought up to
+// date. The canvas is null for an OffscreenCanvas.
+void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, CanvasFontEnvironment& environment)
 {
-    CanvasFontEnvironment environment;
     environment.inherited_font_size_raw = CSSPixels { 10 }.raw_value();
     environment.inherited_math_depth = CSS::InitialValues::math_depth();
     environment.computed_math_depth = CSS::InitialValues::math_depth();
     environment.inherited_font_weight = CSS::InitialValues::font_weight();
     environment.default_user_font_size_raw = CSS::StyleComputer::default_user_font_size().raw_value();
 
-    if (!canvas) {
-        steps(steps_context, environment, nullptr, nullptr);
+    if (!canvas)
         return;
-    }
 
     auto& canvas_element = canvas_from(canvas);
     // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
@@ -212,12 +205,6 @@ void web_canvas_2d_canvas_with_font_environment(void* canvas, bool update_layout
             environment.inherited_font_weight = computed_style->font_weight();
         }
     }
-
-    auto computation_context = canvas_element.canvas_font_computation_context();
-    auto length = CSS::to_ffi_length_resolution_context(computation_context.length_resolution_context);
-    CSS::ElementFactsForRust element_facts { &computation_context.length_resolution_context, computation_context.abstract_element };
-    auto ffi_element_facts = element_facts.to_ffi();
-    steps(steps_context, environment, &length, &ffi_element_facts);
 }
 
 // The viewport of the canvas element, and if asked, the computed style that its colors resolve against.

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #container { container-type: inline-size; width: 100px; }
+    #hidden { font-size: 20px; }
+    @container (min-width: 200px) {
+        #hidden { display: none; font-size: 30px; }
+    }
+</style>
+<div id="container"><div id="hidden"><svg><rect></rect></svg></div></div>
+<script>
+    test(() => {
+        const rect = document.querySelector("rect");
+        for (const value of ["2em", "2rem", "10cqw", "calc(1em + 1px)", "calc(sibling-index() * 1px)"]) {
+            rect.setAttribute("width", value);
+            const length = rect.width.baseVal;
+            const values = [];
+            for (const width of ["100px", "300px", "400px", "100px"]) {
+                container.style.width = width;
+                values.push(`${width}: ${length.value}`);
+            }
+            println(`${value} in a container of ${values.join(", ")}`);
+        }
+
+        container.style.width = "100px";
+        const length = rect.width.baseVal;
+        length.value;
+        container.style.width = "300px";
+        length.valueAsString = "10px";
+        length.convertToSpecifiedUnits(SVGLength.SVG_LENGTHTYPE_EMS);
+        println(`10px in ems as the element hides: ${length.valueAsString}`);
+    });
+</script>

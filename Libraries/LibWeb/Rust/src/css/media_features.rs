@@ -10,6 +10,9 @@
 use crate::css::css_enums::keyword;
 use crate::css::parser::query_parser::ResolvedFeatureValue;
 use crate::css::parser::query_parser::media_feature_id;
+use crate::dom::node_ref::NodeRef;
+use crate::layout::paint_timing::viewport_size_of_document;
+use crate::stage::MainThread;
 
 /// The size of the viewport of a document, in CSS pixels, which is empty where it has no navigable.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -17,6 +20,17 @@ use crate::css::parser::query_parser::media_feature_id;
 pub struct FfiViewportSize {
     pub width: f64,
     pub height: f64,
+}
+
+impl FfiViewportSize {
+    /// The viewport of the navigable of `document`, or none where it has no navigable.
+    pub(crate) fn of_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<Self> {
+        let (width, height) = viewport_size_of_document(main_thread, document)?;
+        Some(Self {
+            width: width.to_double(),
+            height: height.to_double(),
+        })
+    }
 }
 
 /// What the media features of a window read from it and from its page, which C++ gathers.

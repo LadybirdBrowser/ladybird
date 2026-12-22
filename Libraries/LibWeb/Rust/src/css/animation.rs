@@ -9142,54 +9142,6 @@ pub(crate) struct PublishedAnimationDeclarations {
     pub(crate) substitution_marks: u8,
 }
 
-/// Substitute a keyframe value written as a token stream against an element, for the compositor,
-/// which offloads an animation only where the value is what a sample on the main thread would
-/// substitute it to: against the custom-property store the element holds now and the one it
-/// inherits from. Returns a retained value, guaranteed-invalid where the value does not
-/// substitute, or null where the engine knows no such element.
-///
-/// # Safety
-/// `host` must be a live document host, on its document's thread, each store must be null or live,
-/// and `value` must be a live style value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_substitute_compositor_keyframe_value(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    style_node: u32,
-    pseudo_kind: u32,
-    custom_property_store: *const std::ffi::c_void,
-    inheritance_custom_property_store: *const std::ffi::c_void,
-    property_id: u16,
-    value: *const StyleValueData,
-) -> *const StyleValueData {
-    let pseudo_kind = pseudo_kind as u8;
-    // SAFETY: Guaranteed by the caller.
-    crate::css::style::engine_calls::with_engine(read, host, |engine| {
-        let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(style_node) else {
-            return std::ptr::null();
-        };
-        let pseudo = (pseudo_kind != crate::css::cascaded_properties::NO_PSEUDO_ELEMENT).then_some(pseudo_kind);
-        let written = unsafe {
-            RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(value))
-        };
-        // Whether a `style()` query reads the sibling position is noted when the main thread samples the same value.
-        let style_query_references = std::cell::RefCell::new(None);
-        let substituted = engine.substitute_keyframe_value(
-            node,
-            pseudo,
-            custom_property_store,
-            inheritance_custom_property_store,
-            property_id,
-            &[],
-            &written,
-            &style_query_references,
-            // NB: The main thread drew the keys when it sampled the same value.
-            None,
-        );
-        StyleValueArc::into_raw(substituted.into_arc())
-    })
-}
-
 /// The key of `keyframe` on the scale keyframes are interpolated on.
 fn keyframe_key(keyframe: &crate::animations::keyframes::Keyframe) -> i64 {
     i64::try_from(keyframe.key).expect("a keyframe's offset is at most 100%")

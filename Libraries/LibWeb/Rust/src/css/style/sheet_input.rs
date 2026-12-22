@@ -120,7 +120,7 @@ pub enum RecordInEngine {
 
 /// The host of the style engine of `document`, which the document makes where it has none yet. The core of a document
 /// names the host only once the engine tracks its tree.
-pub(super) fn host_of(document: NodeRef) -> &'static DocumentHost {
+pub(crate) fn host_of(document: NodeRef) -> &'static DocumentHost {
     let host = match document.document_core().style_engine_host() {
         Some(host) => std::ptr::from_ref(host),
         // SAFETY: The document is live.

@@ -11,7 +11,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
@@ -317,57 +316,6 @@ void StyleValue::serialize(Utf16StringBuilder& builder, SerializationMode mode) 
     }
 ENUMERATE_CSS_STYLE_VALUE_TYPES
 #undef __ENUMERATE_CSS_STYLE_VALUE_TYPE
-
-StyleValueFFI::FfiElementFacts ElementFactsForRust::to_ffi() const
-{
-    Layout::RustFFI::DocumentHost const* document_host = nullptr;
-    Layout::BegunRead const* read = nullptr;
-    StyleNodeID style_node;
-    if (abstract_element.has_value()) {
-        auto const& element = abstract_element->element();
-        auto const& render_document = element.document().style_computer().style_engine().render_document();
-        document_host = render_document.host();
-        read = Layout::ForcedReadScope { render_document };
-        style_node = element.style_node_id();
-    }
-    return {
-        .has_element = abstract_element.has_value(),
-        .callback_context = this,
-        .fill_container_bases = [](void const* opaque_facts, u8 unit_mask, void* length) {
-            auto const& facts = *static_cast<ElementFactsForRust const*>(opaque_facts);
-            *static_cast<ComputedValuesFFI::FfiLengthResolutionContext*>(length) = to_ffi_length_resolution_context_with_container_bases(*facts.length_resolution_context, unit_mask); },
-        .tree_counting = [](void const* opaque_facts, u64* sibling_count, u64* sibling_index) {
-            auto const& facts = *static_cast<ElementFactsForRust const*>(opaque_facts);
-            if (!facts.abstract_element.has_value())
-                return false;
-            const_cast<DOM::Element&>(facts.abstract_element->element()).set_style_uses_tree_counting_function();
-            auto tree_counting = facts.abstract_element->tree_counting_function_resolution_context();
-            *sibling_count = tree_counting.sibling_count;
-            *sibling_index = tree_counting.sibling_index;
-            return true; },
-        .document_host = document_host,
-        .read = read,
-        .style_node = style_node.value(),
-    };
-}
-
-ValueComparingNonnullRefPtr<StyleValue const> StyleValue::absolutized(ComputationContext const& context) const
-{
-    auto length_context = to_ffi_length_resolution_context(context.length_resolution_context);
-    auto document_base_url = context.abstract_element.has_value() ? context.abstract_element->document().serialized_base_url() : String {};
-    ElementFactsForRust element_facts { &context.length_resolution_context, context.abstract_element };
-    StyleValueFFI::FfiAbsolutizationContext ffi_context {
-        .length = &length_context,
-        .has_scheme = context.color_scheme.has_value(),
-        .scheme = static_cast<u8>(context.color_scheme.has_value() ? to_underlying(*context.color_scheme) : 0),
-        .document_base_url = document_base_url.bytes().data(),
-        .document_base_url_length = document_base_url.bytes().size(),
-        .element_facts = element_facts.to_ffi(),
-    };
-    if (auto const* absolutized = StyleValueFFI::rust_style_value_absolutize(m_value.operator->(), &ffi_context))
-        return adopt_rust_style_value_data(absolutized);
-    return *this;
-}
 
 // https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations
 StyleValueVector StyleValue::subdivide_into_iterations(PropertyNameAndID const& property) const

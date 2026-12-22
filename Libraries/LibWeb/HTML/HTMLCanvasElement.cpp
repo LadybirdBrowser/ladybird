@@ -129,40 +129,6 @@ CSSPixelRect HTMLCanvasElement::canvas_viewport_rect() const
     return {};
 }
 
-CSS::ComputationContext HTMLCanvasElement::canvas_font_computation_context()
-{
-    DOM::AbstractElement abstract_element { *this };
-    Optional<CSS::Length::ResolutionContext> length_resolution_context;
-
-    if (is_connected() && this->navigable()) {
-        length_resolution_context = CSS::Length::ResolutionContext::for_element(abstract_element);
-    } else {
-        // NB: This is similar to the document's LRC but using the default canvas context font size of 10px
-        CSS::Length::FontMetrics font_metrics { 10, Platform::FontPlugin::default_font(8)->pixel_metrics(), CSS::InitialValues::line_height() };
-
-        CSSPixelRect viewport_rect;
-        if (auto navigable = this->navigable())
-            viewport_rect = navigable->viewport_rect();
-
-        length_resolution_context = {
-            .viewport_rect = viewport_rect,
-            .font_metrics = font_metrics,
-            .root_font_metrics = font_metrics
-        };
-    }
-
-    return CSS::ComputationContext {
-        .length_resolution_context = length_resolution_context.value(),
-
-        // NB: We require a abstract element here since tree counting functions are allowed in font values unlike for
-        //     OffscreenCanvas
-        .abstract_element = abstract_element,
-
-        // NB: We don't require a color scheme since this is only used for resolving font values, not colors
-        .color_scheme = {}
-    };
-}
-
 void HTMLCanvasElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(local_name, old_value, value, namespace_);

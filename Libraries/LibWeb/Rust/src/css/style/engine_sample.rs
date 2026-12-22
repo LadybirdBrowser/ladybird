@@ -15,8 +15,10 @@ use crate::css::animated_overlay::AnimatedOverlay;
 use crate::css::color_resolution::{ColorResolutionInput, Rgba, to_color};
 use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS;
 use crate::css::computed_value_types::{FontValues, MiscInteractionValues, RetainedWillChangePropertyList};
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::computed_values::{GroupShares, patch_group_payload};
 use crate::css::css_pixels::CssPixels;
+use crate::css::media_features::FfiViewportSize;
 use crate::css::property_metadata::property_id as prop;
 use crate::css::style_compute::{
     AnimationSampleInput, FfiAnimationLengthContexts, FfiEffectiveColorSchemeInput, FfiFontMetrics,
@@ -49,6 +51,39 @@ impl RetainedState {
     /// The record the host holds for the element `node`, as the engine notes it.
     fn held_record(&self, node: StyleNodeID) -> Option<&std::sync::Arc<super::pipeline::Record>> {
         self.held_style_records.get(node)
+    }
+
+    /// The record the host holds for one of the pseudo-elements of the element `node`, by its kind.
+    fn held_pseudo_record(&self, node: StyleNodeID, kind: u8) -> Option<&std::sync::Arc<super::pipeline::Record>> {
+        let target = super::pipeline::PseudoElementTarget::of_kind(kind);
+        let held = self.held_pseudo_style_records.get(&node)?;
+        let &(_, record) = held.iter().find(|&&(held_target, _)| held_target == target)?;
+        self.computed_group_sets.host_record(record)
+    }
+
+    /// What lengths resolve against as the style the host holds for an element or pseudo-element computes them, but for
+    /// its query containers, and the used color scheme of that style. The host names the viewport, which it can change
+    /// between the passes that the document inputs are published for.
+    pub(crate) fn held_length_resolution_context_and_color_scheme(
+        &self,
+        node: StyleNodeID,
+        pseudo_kind: Option<u8>,
+        viewport: FfiViewportSize,
+    ) -> Option<(FfiLengthResolutionContext, u8)> {
+        let record = match pseudo_kind {
+            Some(kind) => self.held_pseudo_record(node, kind),
+            None => self.held_record(node),
+        }?;
+        let view = super::StyleRecordView::of_host_record(record);
+        let font = RecordFont::of(&view);
+        let length = FfiLengthResolutionContext::new(
+            (viewport.width, viewport.height),
+            (font.metrics, font.depends_on_viewport_metrics),
+            self.root_font_metrics(),
+            font.inline_axis_is_horizontal,
+        );
+        let color_scheme = ComputedValuesView::of(view.payloads).inherited_ui().color_scheme;
+        Some((length, color_scheme))
     }
 
     /// https://drafts.csswg.org/css-viewport/#effective-zoom

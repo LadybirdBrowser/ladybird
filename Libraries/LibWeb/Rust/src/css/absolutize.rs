@@ -14,7 +14,9 @@
 
 // Style value data allocations are thread-confined, like style_value.rs.
 
+use crate::css::style::StyleEngine;
 use crate::css::style::engine_calls::with_engine;
+use crate::css::style::sheet_input::host_of;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{
     BackgroundSizePayload, BorderImageSlicePayload, BorderRadiusPayload, BorderRadiusRectPayload, ColorFunctionPayload,
@@ -25,7 +27,13 @@ use crate::css::style_value::{
     ScrollbarColorPayload, ShadowPayload, StyleValueBox, TransformationPayload, UrlPayload,
 };
 use crate::css::style_value_arc::StyleValueArc;
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::child_index::{ChildIndexAmong, child_index, child_index_from_end};
+use crate::dom::cssom_view::forced_read;
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
 use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::{MainThread, OnMainThread};
 use std::cell::Cell;
 
 #[cfg(test)]
@@ -2486,46 +2494,107 @@ pub(crate) fn absolutize(value: &StyleValueData, context: &AbsolutizationContext
     }
 }
 
-/// The facts of the element a C++ caller computes a value for, which Rust asks for only when a
-/// value needs them.
-#[repr(C)]
-pub struct FfiElementFacts {
-    pub has_element: bool,
-    pub callback_context: *const core::ffi::c_void,
-    /// Fills in the container bases that the given container-relative units read, into the
-    /// given copy of the length resolution context.
-    pub fill_container_bases: unsafe extern "C" fn(*const core::ffi::c_void, u8, *mut core::ffi::c_void),
-    /// Writes the element's sibling count and index. False when there is no element.
-    pub tree_counting: unsafe extern "C" fn(*const core::ffi::c_void, &mut u64, &mut u64) -> bool,
-    /// The host of the element's document and the read the host began, which the random base values are drawn in, or
-    /// null without an element.
-    pub document_host: *const DocumentHost,
-    pub read: *const BegunRead,
-    /// The element's style node, or 0 for none.
-    pub style_node: u32,
+/// The element a value is computed for outside the style drive, or one of its pseudo-elements, which is asked for what
+/// the value needs.
+pub(crate) struct ElementFacts<'a> {
+    main_thread: MainThread<'a>,
+    host: &'a DocumentHost,
+    read: &'a BegunRead,
+    element: NodeRef,
+    pseudo_kind: Option<u8>,
 }
 
-impl FfiElementFacts {
-    pub(crate) fn fill_container_bases(&self, unit_mask: u8, length: &mut FfiLengthResolutionContext) {
-        unsafe { (self.fill_container_bases)(self.callback_context, unit_mask, std::ptr::from_mut(length).cast()) };
+impl<'a> ElementFacts<'a> {
+    pub(crate) fn new(
+        main_thread: MainThread<'a>,
+        host: &'a DocumentHost,
+        read: &'a BegunRead,
+        element: NodeRef,
+        pseudo_kind: Option<u8>,
+    ) -> Self {
+        Self {
+            main_thread,
+            host,
+            read,
+            element,
+            pseudo_kind,
+        }
     }
 
-    pub(crate) fn tree_counting(&self) -> Option<(u64, u64)> {
-        let (mut sibling_count, mut sibling_index) = (0, 0);
-        unsafe { (self.tree_counting)(self.callback_context, &mut sibling_count, &mut sibling_index) }
-            .then_some((sibling_count, sibling_index))
+    /// The facts of an element for a script call that needs the value now.
+    pub(crate) fn of_script_call(cx: impl OnMainThread, element: &NodeCell) -> ElementFacts<'static> {
+        let (main_thread, element) = main_thread_and_node(cx, element);
+        let host = host_of(element.document());
+        ElementFacts::new(
+            main_thread,
+            host,
+            host.begun_read_of_script_call(forced_read()),
+            element,
+            None,
+        )
+    }
+
+    pub(crate) fn with_engine<R>(&self, call: impl FnOnce(&mut StyleEngine, Option<StyleNodeID>) -> R) -> R {
+        let node = self.element.style_node_id();
+        with_engine(self.read, self.host, |engine| call(engine, node))
+    }
+
+    /// The viewport of the element's document, or none where that has no navigable.
+    pub(crate) fn viewport_size(&mut self) -> Option<FfiViewportSize> {
+        FfiViewportSize::of_document(&mut self.main_thread, self.element.document())
+    }
+
+    /// What lengths resolve against as the style the element holds computes them, but for its query containers, and
+    /// the used color scheme of that style. An element whose style is up to date holds one.
+    pub(crate) fn length_resolution_context_and_color_scheme(&mut self) -> (FfiLengthResolutionContext, u8) {
+        let viewport = self.viewport_size().unwrap_or_default();
+        self.with_engine(|engine, node| {
+            engine.held_length_resolution_context_and_color_scheme(node?, self.pseudo_kind, viewport)
+        })
+        .expect("an element that a value is computed for holds a style")
+    }
+
+    fn fill_container_bases(&self, length: &mut FfiLengthResolutionContext) {
+        *length = length.with_viewport_as_container();
+        if let Some(bases) =
+            self.with_engine(|engine, node| Some(engine.container_unit_bases(node?, self.pseudo_kind.is_some())))
+        {
+            bases.apply_to(length);
+        }
+    }
+
+    /// The sibling count and the sibling index of the element.
+    /// https://drafts.csswg.org/css-values-5/#tree-counting
+    fn tree_counting(&self) -> (u64, u64) {
+        // FIXME: When used on an element-backed pseudo-element which is also a real element, the tree counting functions
+        //        resolve for that real element. For other pseudo elements, they resolve as if they were resolved against
+        //        the originating element. It follows that for nested pseudo elements the resolution will recursively
+        //        walk the originating elements until a real element is found.
+
+        // FIXME: A tree counting function is a tree-scoped reference where it references an implicit tree-scoped name
+        //        for the element it resolves against. This is done to not leak tree information to an outer tree. A tree
+        //        counting function that is scoped to an outer tree relative to the element it resolves against, will
+        //        alway resolve to 0.
+        let node = self.element.read(&self.main_thread);
+
+        // If there is no parent we are the root node
+        if !node.parent().is_some_and(|parent| parent.is_element()) {
+            return (1, 1);
+        }
+
+        // The sibling-count() functional notation represents, as an <integer>, the total number of child elements in
+        // the parent of the element on which the notation is used.
+        let element = node.as_element().expect("a value is computed for an element");
+        let index = u64::from(child_index(element, ChildIndexAmong::Siblings));
+        let index_from_end = u64::from(child_index_from_end(element, ChildIndexAmong::Siblings));
+        (index + index_from_end - 1, index)
     }
 
     /// https://drafts.csswg.org/css-values-5/#random-caching
-    /// The random base value of a random caching key, drawn now if it was not before, or none without an element. A key
-    /// names the element by its style node, and a pseudo-element's by its element's.
-    pub(crate) fn random_base_value(&self, name: &[u16], element_shared: bool) -> Option<f64> {
-        // SAFETY: C++ lends the host and its read for as long as the facts.
-        let (host, read) = unsafe { (self.document_host.as_ref()?, self.read.as_ref()?) };
-        let node = StyleNodeID::from_raw(self.style_node);
-        Some(with_engine(read, host, |engine| {
-            engine.ensure_random_base_value(node, name, element_shared)
-        }))
+    /// The random base value of a random caching key, drawn now if it was not before. A key names the element by its
+    /// style node, and a pseudo-element's by its element's.
+    fn random_base_value(&self, name: &[u16], element_shared: bool) -> f64 {
+        self.with_engine(|engine, node| engine.ensure_random_base_value(node, name, element_shared))
     }
 }
 
@@ -2536,7 +2605,7 @@ pub(crate) fn absolutize_with_element_facts(
     length: &FfiLengthResolutionContext,
     scheme: Option<u8>,
     document_base_url: &[u8],
-    facts: Option<&FfiElementFacts>,
+    facts: Option<&ElementFacts>,
 ) -> Option<Absolutized> {
     let dependencies = crate::css::style_compute::collect_external_value_dependencies(value);
     let mut length = *length;
@@ -2544,10 +2613,10 @@ pub(crate) fn absolutize_with_element_facts(
     let mut random_base_values = Vec::new();
     if let Some(facts) = facts {
         if dependencies.container_relative_length_unit_mask != 0 {
-            facts.fill_container_bases(dependencies.container_relative_length_unit_mask, &mut length);
+            facts.fill_container_bases(&mut length);
         }
         if dependencies.uses_tree_counting_function {
-            tree_counting = facts.tree_counting();
+            tree_counting = Some(facts.tree_counting());
         }
         if dependencies.has_unfixed_random_sharing {
             let mut sharings = Vec::new();
@@ -2555,12 +2624,10 @@ pub(crate) fn absolutize_with_element_facts(
             for sharing in sharings {
                 // SAFETY: The value retains every sharing in it.
                 let (name, element_shared) = crate::css::style_compute::random_caching_key(unsafe { &*sharing });
-                if let Some(base_value) = facts.random_base_value(name, element_shared) {
-                    random_base_values.push(crate::css::style_compute::FfiRandomBaseValue {
-                        source: sharing.cast(),
-                        value: base_value,
-                    });
-                }
+                random_base_values.push(crate::css::style_compute::FfiRandomBaseValue {
+                    source: sharing.cast(),
+                    value: facts.random_base_value(name, element_shared),
+                });
             }
         }
     }
@@ -2578,53 +2645,6 @@ pub(crate) fn absolutize_with_element_facts(
             current_color: None,
         },
     )
-}
-
-/// What a C++ caller outside the style drive gives an absolutization.
-#[repr(C)]
-pub struct FfiAbsolutizationContext {
-    /// The length resolution context, as an opaque pointer since its type lives in the computed
-    /// values header.
-    pub length: *const core::ffi::c_void,
-    pub has_scheme: bool,
-    pub scheme: u8,
-    pub document_base_url: *const u8,
-    pub document_base_url_length: usize,
-    pub element_facts: FfiElementFacts,
-}
-
-/// Absolutizes a style value for a C++ caller outside the style drive. Returns one strong
-/// reference to the new value, or null when the value computes to itself.
-///
-/// # Safety
-/// `context`'s pointers must be valid for the call, and its callbacks must accept its callback
-/// context.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_absolutize(
-    value: &StyleValueData,
-    context: &FfiAbsolutizationContext,
-) -> *const StyleValueData {
-    let document_base_url = if context.document_base_url_length == 0 {
-        &[][..]
-    } else {
-        unsafe { ak::slice_from_raw_parts(context.document_base_url, context.document_base_url_length) }
-    };
-    match absolutize_with_element_facts(
-        value,
-        unsafe { &*context.length.cast::<FfiLengthResolutionContext>() },
-        context.has_scheme.then_some(context.scheme),
-        document_base_url,
-        Some(&context.element_facts),
-    ) {
-        Some(Absolutized::Changed(new_value)) => {
-            let pointer = new_value.pointer();
-            core::mem::forget(new_value);
-            pointer
-        }
-        // A value whose facts are missing, like a tree-counting function without an element,
-        // computes to itself.
-        Some(Absolutized::Unchanged) | None => core::ptr::null(),
-    }
 }
 
 /// What the initial value of a registered custom property computes to in a document with this viewport and base URL,

@@ -1,0 +1,6 @@
+2em in a container of 100px: 40, 300px: 60, 400px: 60, 100px: 40
+2rem in a container of 100px: 32, 300px: 32, 400px: 32, 100px: 32
+10cqw in a container of 100px: 10, 300px: 30, 400px: 40, 100px: 10
+calc(1em + 1px) in a container of 100px: 21, 300px: 31, 400px: 31, 100px: 21
+calc(sibling-index() * 1px) in a container of 100px: 1, 300px: 1, 400px: 1, 100px: 1
+10px in ems as the element hides: 0.333333em

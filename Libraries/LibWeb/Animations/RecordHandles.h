@@ -11,6 +11,7 @@
 #include <LibGC/Cell.h>
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/EasingFunction.h>
+#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Animations {

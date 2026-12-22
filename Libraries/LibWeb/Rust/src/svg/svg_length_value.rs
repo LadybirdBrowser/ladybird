@@ -9,17 +9,22 @@
 
 use std::cell::Cell;
 
-pub use crate::css::absolutize::FfiElementFacts;
-use crate::css::absolutize::{AbsolutizationContext, Absolutized, absolutize, absolutize_with_element_facts};
+use crate::css::absolutize::{
+    AbsolutizationContext, Absolutized, ElementFacts, absolutize, absolutize_with_element_facts,
+};
 use crate::css::calc::resolve_calculated_number_without_context;
 use crate::css::parser::value_parser::parse_svg_presentation_attribute_as_css_type;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
-pub use crate::css::style_compute::{FfiLengthResolutionContext, length_unit_is_container_relative};
-use crate::css::style_compute::{absolute_length_to_px, absolutize_length, value_is_computationally_independent};
+pub use crate::css::style_compute::length_unit_is_container_relative;
+use crate::css::style_compute::{
+    FfiLengthResolutionContext, absolute_length_to_px, absolutize_length, value_is_computationally_independent,
+};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::table_group_builder::length_px_unrounded;
 use crate::css::typed_om::{DimensionType, dimension_for_unit, serialize_a_number_with_six_fraction_digits};
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
+use crate::dom::node::NodeCell;
+use crate::stage::OnMainThread;
 
 pub type CssLengthValue = RetainedStyleValueData;
 
@@ -122,19 +127,16 @@ pub fn resolve_without_element(value: &CssLengthValue, percentage_basis: f64) ->
     absolutized_value_to_px(value, absolutized, percentage_basis)
 }
 
-/// # Safety
-///
-/// - The resolved viewport-relative length flag of the length context must be null, or point at a bool that nothing
-///   else reads or writes during the call.
-/// - The callbacks of the element facts must be callable with their callback context, and their document host and read
-///   must be null, or live.
-pub unsafe fn resolve_for_element(
+/// The value in pixels against the style that `element` holds, which is up to date.
+pub fn resolve_for_element(
+    cx: impl OnMainThread,
+    element: &NodeCell,
     value: &CssLengthValue,
     percentage_basis: f64,
-    length: &FfiLengthResolutionContext,
-    element_facts: &FfiElementFacts,
 ) -> Option<f64> {
-    let absolutized = absolutize_with_element_facts(value.data(), length, None, &[], Some(element_facts));
+    let mut facts = ElementFacts::of_script_call(cx, element);
+    let (length, _) = facts.length_resolution_context_and_color_scheme();
+    let absolutized = absolutize_with_element_facts(value.data(), &length, None, &[], Some(&facts));
     absolutized_value_to_px(value, absolutized, percentage_basis)
 }
 
@@ -161,11 +163,9 @@ pub fn px_per_absolute_length_unit(unit: u8) -> Option<f64> {
     absolute_length_to_px(1.0, unit)
 }
 
-pub fn px_per_length_unit(unit: u8, length: &FfiLengthResolutionContext) -> Option<f64> {
-    let length = FfiLengthResolutionContext {
-        resolved_viewport_relative_length: std::ptr::null_mut(),
-        ..*length
-    };
+/// How many pixels the unit, which is not relative to a query container, is for `element`, whose style is up to date.
+pub fn px_per_length_unit(cx: impl OnMainThread, element: &NodeCell, unit: u8) -> Option<f64> {
+    let (length, _) = ElementFacts::of_script_call(cx, element).length_resolution_context_and_color_scheme();
     let absolutized = absolutize_length(1.0, usize::from(unit), &length);
     absolutized.handled.then_some(absolutized.px)
 }
