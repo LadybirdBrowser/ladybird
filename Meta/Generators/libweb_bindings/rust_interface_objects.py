@@ -26,7 +26,6 @@ from Generators.libweb_bindings.intrinsics import should_have_interface_object
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import verify_cpp_special_operations
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
-from Generators.libweb_bindings.rust_bindings import direct_getter_fields
 from Generators.libweb_bindings.rust_bindings import rust_host_class_flag
 from Generators.libweb_bindings.rust_bindings import wrapper_class_path
 from Generators.libweb_bindings.rust_bindings import write_rust_host_class
@@ -60,7 +59,6 @@ from Generators.libweb_bindings.wrappers import wrapper_is_only_created_with_kep
 from Generators.libweb_bindings.wrappers import wrapper_keeps_shape
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
-from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
 
 GLOBAL_EXPOSURE_TABLES = {
@@ -78,12 +76,6 @@ def snake(interface: Interface) -> str:
 
 def upper(interface: Interface) -> str:
     return snake(interface).upper()
-
-
-def direct_getter_offset_symbol(interface: Interface, attribute: Attribute) -> str:
-    """The C symbol of the offset of the field of the C++ object that a [DirectGetter] attribute with C++ steps reads,
-    which the C++ bindings define."""
-    return f"web_bindings_{snake(interface)}_{title_case_to_snake_case(attribute.name)}_offset"
 
 
 def integer_constant_value(token: str) -> int:
@@ -177,10 +169,6 @@ class Writer:
                     f'define_unforgeable_attribute(vm, realm, object, {self.value(interface.name)}, "{attribute.name}", '
                     f"{getter}, {setter}, {cached}, None);"
                 )
-            elif "DirectGetter" in attribute.extended_attributes:
-                symbol = direct_getter_offset_symbol(interface, attribute)
-                fields = direct_getter_fields(interface, attribute, self.context, cpp_offset=symbol)
-                definition = f'define_direct_getter_attribute(vm, realm, object, "{attribute.name}", || ({getter}, {fields}), {setter});'
             else:
                 raise RuntimeError(f"Unexpected attribute '{interface.name}.{attribute.name}'")
             out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
@@ -284,12 +272,6 @@ class Writer:
         name = snake(interface)
         id = self.value(interface.name)
         out.write(f"\n// {interface.name}\n\n")
-        for attribute in interface.regular_attributes:
-            if "DirectGetter" in attribute.extended_attributes and cpp_defines_rust_attribute(attribute):
-                out.write(
-                    f'unsafe extern "C" {{\n    static {direct_getter_offset_symbol(interface, attribute)}: usize;\n}}\n\n'
-                )
-
         if interface.is_callback_interface:
             out.write(
                 f"""fn initialize_{name}_prototype(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{
