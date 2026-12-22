@@ -78,6 +78,8 @@ use crate::runtime::number_prototype;
 use crate::runtime::object::attributes_for;
 use crate::runtime::object_constructor::{self, ObjectConstructor};
 use crate::runtime::object_prototype;
+use crate::runtime::promise_constructor;
+use crate::runtime::promise_prototype;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_constructor::ProxyConstructor;
@@ -849,6 +851,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &array_buffer_constructor::IS_VIEW_FUNCTION,
         Intrinsic::ArrayBufferIsView,
     ),
+    (&promise_prototype::THEN_FUNCTION, Intrinsic::PromisePrototypeThen),
+    (&promise_prototype::CATCH_FUNCTION, Intrinsic::PromisePrototypeCatch),
+    (&promise_prototype::FINALLY_FUNCTION, Intrinsic::PromisePrototypeFinally),
+    (&promise_constructor::RESOLVE_FUNCTION, Intrinsic::PromiseResolve),
 ];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.

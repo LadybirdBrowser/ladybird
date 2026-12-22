@@ -1281,6 +1281,14 @@ pub enum Intrinsic {
     TypedArrayPrototypeSubarray,
     /// `ArrayBuffer.isView`.
     ArrayBufferIsView,
+    /// `Promise.prototype.then`.
+    PromisePrototypeThen,
+    /// `Promise.prototype.catch`.
+    PromisePrototypeCatch,
+    /// `Promise.prototype.finally`.
+    PromisePrototypeFinally,
+    /// `Promise.resolve`.
+    PromiseResolve,
     /// `ArrayBuffer`, the constructor, which JIT code only constructs.
     ArrayBufferConstructor,
     /// `SharedArrayBuffer`, the constructor, which JIT code only constructs.
@@ -2236,6 +2244,40 @@ impl Intrinsic {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::OptionalValue],
                 result: HelperResult::Bool,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for receivers that are no promise with
+            //     the shape of new promises of the realm, where the realm does
+            //     not know that SpeciesConstructor gives %Promise% (and for
+            //     catch and finally, that %Promise.prototype%.then is the
+            //     builtin), and for rejected promises nothing has handled, for
+            //     which the builtin tells the host. The promises and the jobs
+            //     they queue are in no location: only calls change them, and
+            //     calls that allocate stay where they are and in their order.
+            //     Absent arguments are undefined.
+            Intrinsic::PromisePrototypeThen => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            Intrinsic::PromisePrototypeCatch | Intrinsic::PromisePrototypeFinally => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The receiver is the constructor, for which the helper
+            //     declines unless it is %Promise% of the realm. It declines
+            //     for objects whose resolution may run code (see
+            //     `try_promise_resolve()`).
+            Intrinsic::PromiseResolve => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue],
+                result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
