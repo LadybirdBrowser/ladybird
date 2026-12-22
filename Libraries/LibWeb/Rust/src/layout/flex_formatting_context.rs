@@ -5447,8 +5447,8 @@ impl<'pass> FlexFormattingContext<'pass> {
         //    container's main-axis baseline is the baseline of those flex items.
         // https://drafts.csswg.org/css-align-3/#baseline-export
         // NB: The first baseline set comes from the first-baseline group if there is one, and the last baseline set
-        //     from the last-baseline group. Only the first baseline set falls back to the other group. Either way,
-        //     an item gives the baseline its group aligns by.
+        //     from the last-baseline group. Each falls back to the other group. Either way, an item gives the baseline
+        //     its group aligns by.
         // NB: An item whose block flow runs against the container's belongs to the group of the other baseline set, as
         //     its lines are in reverse order in the container's frame.
         let participant_in_group = |set: formatting_context::BaselineSet| {
@@ -5456,17 +5456,13 @@ impl<'pass> FlexFormattingContext<'pass> {
                 self.item_participates_in_baseline_alignment(index) && self.item_baseline_set_in_frame(index) == set
             })
         };
-        let participating = if baseline_set == formatting_context::BaselineSet::First {
-            participant_in_group(formatting_context::BaselineSet::First)
-                .map(|index| (index, formatting_context::BaselineSet::First))
-                .or_else(|| {
-                    participant_in_group(formatting_context::BaselineSet::Last)
-                        .map(|index| (index, formatting_context::BaselineSet::Last))
-                })
-        } else {
-            participant_in_group(formatting_context::BaselineSet::Last)
-                .map(|index| (index, formatting_context::BaselineSet::Last))
+        let other_set = match baseline_set {
+            formatting_context::BaselineSet::First => formatting_context::BaselineSet::Last,
+            formatting_context::BaselineSet::Last => formatting_context::BaselineSet::First,
         };
+        let participating = participant_in_group(baseline_set)
+            .map(|index| (index, baseline_set))
+            .or_else(|| participant_in_group(other_set).map(|index| (index, other_set)));
         // 2. Otherwise, the flex container's first (last) main-axis baseline set is generated from the alignment
         //    baseline of the startmost (endmost) flex item. If that item has no alignment baseline, then one is first
         //    synthesized from its border edges.
