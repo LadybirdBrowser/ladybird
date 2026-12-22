@@ -521,9 +521,10 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds `object.hasOwnProperty(key)` and `hasOwnProperty.call(object,
     /// key)` calls of `Object.prototype.hasOwnProperty` as a probe of
-    /// whether the object has the property as its own, which exits where
-    /// the probe cannot tell. Returns `None`, having built nothing, if the
-    /// `Call` is not such a call.
+    /// whether the object has the property as its own. Where the probe
+    /// cannot tell, the code exits, and once it did, takes the call's slow
+    /// path there. Returns `None`, having built nothing, if the `Call` is
+    /// not such a call.
     pub(super) fn try_build_has_own_property(
         &mut self,
         instruction: &Instruction,
@@ -540,7 +541,6 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         };
         if !self.may_speculate(ExitKind::BadCallTarget)
-            || !self.may_speculate(ExitKind::SlowPath)
             || arguments
                 .iter()
                 .chain([&this_value])
@@ -570,11 +570,12 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             _ => return Ok(None),
         };
-        // NB: The call's slow path is a call, which cold blocks cannot make,
-        //     so the code exits where the probe cannot tell.
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
         let has = self.probe_has_property(true, object, key)?;
-        let has = self.exit_if_empty(has, ExitKind::SlowPath);
-        self.write(dst, has)?;
+        let has = self.branch_if_empty(&mut slow_paths, has);
+        let result = self.join_slow_paths(slow_paths, Some(has));
+        self.write(dst, result.expect("calls have a value"))?;
         Ok(Some(Flow::Continue))
     }
 
