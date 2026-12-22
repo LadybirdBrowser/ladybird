@@ -31,10 +31,11 @@ use libcompositing_rust::display_list::replay::{
     OpaqueSurface, OpaqueVideoFrame, ReplayCanvas, ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list,
 };
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
-    AwaitSynchronizedResizeFrame, BeginSynchronizedResize, BindPresentation, BindPresentationResponse,
-    CommitSynchronizedResize, CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer,
-    SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetDisplayMetadata, SetRemoteLayerFit,
-    SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
+    AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize, BindPresentation,
+    BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, CreateRemoteLayer,
+    CreateRemoteLayerResponse, DestroyRemoteLayer, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
+    SetDisplayMetadata, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays,
+    SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -1449,15 +1450,27 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
         Ok(())
     }
 
-    fn await_synchronized_resize_frame(&mut self, message: AwaitSynchronizedResizeFrame) -> Result<(), Misbehavior> {
+    fn await_synchronized_resize_frame(
+        &mut self,
+        message: AwaitSynchronizedResizeFrame,
+        reply: libipc_rust::Reply<AwaitSynchronizedResizeFrameResponse>,
+    ) -> Result<(), Misbehavior> {
         self.core
-            .await_synchronized_resize_frame(message.remote_layer_id, message.token, message.size);
+            .await_synchronized_resize_frame(message.remote_layer_id, message.token, message.size, reply);
         Ok(())
     }
 
-    fn commit_synchronized_resize(&mut self, message: CommitSynchronizedResize) -> Result<(), Misbehavior> {
-        self.core
-            .commit_synchronized_resize(message.remote_layer_id, message.token);
+    fn commit_synchronized_resize(
+        &mut self,
+        message: CommitSynchronizedResize,
+        reply: libipc_rust::Reply<CommitSynchronizedResizeResponse>,
+    ) -> Result<(), Misbehavior> {
+        if self
+            .core
+            .commit_synchronized_resize(message.remote_layer_id, message.token)
+        {
+            reply.send(CommitSynchronizedResizeResponse);
+        }
         Ok(())
     }
 

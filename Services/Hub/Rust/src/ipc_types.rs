@@ -200,10 +200,11 @@ impl PendingReply {
 
 /// # Safety
 ///
-/// C++ returns the pointer from PendingReply::new once, with the encoded answer or no fields on abandonment.
+/// C++ returns the pointer from PendingReply::new once, even if it abandons the request.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hub_finish_reply(
     reply: *mut PendingReply,
+    answered: bool,
     bytes: Span<'_, u8>,
     attachments: Span<'_, RawAttachment>,
 ) {
@@ -214,7 +215,7 @@ pub unsafe extern "C" fn hub_finish_reply(
             bytes: bytes.as_slice().to_vec(),
             attachments: unsafe { RawAttachment::take_all(attachments.as_slice()) },
         };
-        if !fields.bytes.is_empty() {
+        if answered {
             (reply.0)(fields);
         }
     });

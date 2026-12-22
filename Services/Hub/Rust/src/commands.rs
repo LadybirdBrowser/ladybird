@@ -117,30 +117,18 @@ impl Handler for Rc<Service> {
     fn page_host_await_synchronized_resize_frame(
         &mut self,
         message: messages::PageHostAwaitSynchronizedResizeFrame,
+        reply: Reply<messages::PageHostAwaitSynchronizedResizeFrameResponse>,
     ) -> Result<(), Misbehavior> {
-        let messages::PageHostAwaitSynchronizedResizeFrame {
-            page_host_id,
-            token,
-            size,
-        } = message;
-        // SAFETY: Page hosts are accessed only on the browser thread.
-        if !unsafe {
-            windows::hub_page_host_await_synchronized_resize_frame(page_host_id, token, size.width, size.height)
-        } {
-            windows::hub_resize_frame_held(self, page_host_id, token);
-        }
+        message.apply(reply);
         Ok(())
     }
 
     fn page_host_commit_synchronized_resize(
         &mut self,
         message: messages::PageHostCommitSynchronizedResize,
+        reply: Reply<messages::PageHostCommitSynchronizedResizeResponse>,
     ) -> Result<(), Misbehavior> {
-        let messages::PageHostCommitSynchronizedResize { page_host_id, token } = message;
-        // SAFETY: Page hosts are accessed only on the browser thread.
-        if !unsafe { windows::hub_page_host_commit_synchronized_resize(page_host_id, token) } {
-            windows::hub_resize_committed(self, page_host_id, token);
-        }
+        message.apply(reply);
         Ok(())
     }
 

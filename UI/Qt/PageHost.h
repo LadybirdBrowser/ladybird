@@ -183,7 +183,7 @@ private:
     // The Compositor commits the page's frames into a remote layer, which the page layer shows by the ID of its context.
     void* m_remote_layer_host { nullptr };
     u32 m_remote_layer_context_id { 0 };
-    Optional<u64> m_synchronized_resize_token;
+    bool m_synchronizing_resize { false };
     MonotonicTime m_last_resize_time { MonotonicTime::now_coarse() };
     bool m_page_lags_behind_resize { false };
 #endif

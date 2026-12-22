@@ -69,8 +69,6 @@ RUST_ONLY = {
     "pip_did_resize",
     "view_set_page_host",
     "page_host_show_view",
-    "page_host_await_synchronized_resize_frame",
-    "page_host_commit_synchronized_resize",
     "stop_request",
     "finish_prepared_close",
     "active_view_changed",
@@ -268,7 +266,9 @@ def write_operation(rust, cpp, message, prefix, fields):
         receiver += f", reply: libipc_rust::Reply<hub_server::messages::{name}Response>"
         cpp_parameters.append("PendingReply* reply")
         rust_parameters.append("reply: *mut c_void")
-        arguments.append(f"PendingReply::new(move |fields| reply.send(hub_server::messages::{name}Response {{ fields }})).cast()")
+        arguments.append(
+            f"PendingReply::new(move |fields| reply.send(hub_server::messages::{name}Response {{ fields }})).cast()"
+        )
         message.outputs = [ipc.Parameter(type="Native::Fields", name="fields")]
     if message.is_synchronous:
         result = f" -> hub_server::messages::{name}Response"

@@ -277,8 +277,8 @@ endpoint HubServer
     page_host_destroy(u64 page_host_id) =|
     page_host_show_view(u64 page_host_id, Optional<u64> view_id) =|
     page_host_begin_synchronized_resize(u64 page_host_id, u64 token) =|
-    page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, Gfx::IntSize size) =|
-    page_host_commit_synchronized_resize(u64 page_host_id, u64 token) =|
+    page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, Gfx::IntSize size) => async ()
+    page_host_commit_synchronized_resize(u64 page_host_id, u64 token) => async ()
     view_set_page_host(u64 view_id, Optional<u64> page_host_id) =|
     // The UI hears of the first frame of a view that its page host shows in a remote layer, and of every frame while it
     // wants to.

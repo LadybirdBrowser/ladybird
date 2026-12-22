@@ -122,7 +122,7 @@ static AK::Duration display_frame_interval(QWidget const& widget)
 
 void PageHost::synchronize_resize_with_remote_layer()
 {
-    if (m_remote_layer_context_id == 0 || m_synchronized_resize_token.has_value() || !m_covered_widget || !m_covered_widget->isVisible())
+    if (m_remote_layer_context_id == 0 || m_synchronizing_resize || !m_covered_widget || !m_covered_widget->isVisible())
         return;
 
     auto now = MonotonicTime::now();
@@ -139,7 +139,7 @@ void PageHost::synchronize_resize_with_remote_layer()
 
     static u64 s_next_token = 1;
     auto token = s_next_token++;
-    m_synchronized_resize_token = token;
+    m_synchronizing_resize = true;
     HubConnection::the().async_page_host_begin_synchronized_resize(m_id, token);
 
     QPointer<PageHost> page_host { this };
@@ -165,31 +165,16 @@ void PageHost::await_resized_frame_before_commit(u64 token)
         m_shown_view->m_viewport_push_pending = false;
         m_shown_view->update_viewport_size();
     }
-    HubConnection::the().async_page_host_await_synchronized_resize_frame(m_id, token, m_shown_view->m_viewport_size);
-
     auto deadline = MonotonicTime::now() + display_frame_interval(*m_covered_widget);
-    for (;;) {
-        auto message = HubConnection::the().wait_for_specific_endpoint_message_until<Messages::HubClient::PageHostDidHoldSynchronizedResizeFrame>(deadline);
-        if (!message) {
-            m_page_lags_behind_resize = true;
-            return;
-        }
-        if (message->page_host_id() == m_id && message->token() == token)
-            return;
-    }
+    if (!HubConnection::the().send_sync_until<Messages::HubServer::PageHostAwaitSynchronizedResizeFrame>(deadline, m_id, token, m_shown_view->m_viewport_size))
+        m_page_lags_behind_resize = true;
 }
 
 void PageHost::release_resized_frame_with_commit(u64 token)
 {
-    m_synchronized_resize_token = {};
-    HubConnection::the().async_page_host_commit_synchronized_resize(m_id, token);
-
+    m_synchronizing_resize = false;
     auto deadline = MonotonicTime::now() + HELD_FRAME_RELEASE_WAIT_LIMIT;
-    for (;;) {
-        auto message = HubConnection::the().wait_for_specific_endpoint_message_until<Messages::HubClient::PageHostDidCommitSynchronizedResize>(deadline);
-        if (!message || (message->page_host_id() == m_id && message->token() == token))
-            return;
-    }
+    (void)HubConnection::the().send_sync_until<Messages::HubServer::PageHostCommitSynchronizedResize>(deadline, m_id, token);
 }
 
 void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_handle)

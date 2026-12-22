@@ -14,7 +14,7 @@ use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
 use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment};
 use crate::raster_host::{FrameHandOff, RasterHost};
-use crate::remote_layers::{RemoteLayer, ResizeNotice};
+use crate::remote_layers::RemoteLayer;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::window_server::{Frame, FrameSublayer};
 use ak::time::MonotonicTime;
@@ -796,11 +796,9 @@ impl CompositorCore {
             self.context_left_remote_layer(context_id, now);
             return;
         }
-        let held = self
-            .remote_layers
+        self.remote_layers
             .borrow_mut()
             .did_show_frame(context_id, viewport_size, laid_out_by_page);
-        self.tell_of_held_synchronized_resize_frames(held);
         self.release_content_window_server_let_go_of();
         self.host.post_to_presentation(
             presentation,
@@ -811,18 +809,6 @@ impl CompositorCore {
                 device_pixel_ratio: delivery.device_pixel_ratio,
             },
         );
-    }
-
-    pub(super) fn tell_of_held_synchronized_resize_frames(&self, held: Vec<ResizeNotice>) {
-        for notice in held {
-            self.host.post_to_presentation(
-                notice.presentation,
-                compositor_presentation_client::messages::DidHoldSynchronizedResizeFrame {
-                    remote_layer_id: notice.remote_layer_id,
-                    token: notice.token,
-                },
-            );
-        }
     }
 
     pub(super) fn frame_hand_off(&self, context_id: CompositorContextId) -> FrameHandOff {

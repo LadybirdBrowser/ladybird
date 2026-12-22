@@ -520,7 +520,13 @@ public:
     ~Answer()
     {
         if (m_reply)
-            hub_finish_reply(m_reply, {}, {});
+            hub_finish_reply(m_reply, false, {}, {});
+    }
+
+    void operator()(IPC::ReplyOr<void> result)
+    {
+        if (!result.is_error())
+            hub_finish_reply(exchange(m_reply, nullptr), true, {}, {});
     }
 
     void operator()(auto const& value)
@@ -529,7 +535,7 @@ public:
         IPC::Encoder encoder { buffer };
         MUST(encoder.encode(value));
         auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
-        hub_finish_reply(exchange(m_reply, nullptr), buffer.data().span(), attachments);
+        hub_finish_reply(exchange(m_reply, nullptr), true, buffer.data().span(), attachments);
     }
 
 private:
@@ -779,18 +785,10 @@ void hub_view_check_single_word_search(View* view, Arguments::ViewCheckSingleWor
 
 void hub_page_host_create(u64 page_host_id)
 {
-    WebView::PageHost::create(page_host_id,
-        {
-            .on_remote_layer_change = [page_host_id](Compositing::RemoteLayerHostHandle host_handle) {
-                if (auto* ui = ConnectionFromUI::the())
-                    ui->send<Messages::HubClient::PageHostSetRemoteLayer>(page_host_id, host_handle); },
-            .on_synchronized_resize_frame_held = [page_host_id](u64 token) {
-                if (auto* ui = ConnectionFromUI::the())
-                    hub_resize_frame_held(&ui->service(), page_host_id, token); },
-            .on_synchronized_resize_committed = [page_host_id](u64 token) {
-                if (auto* ui = ConnectionFromUI::the())
-                    hub_resize_committed(&ui->service(), page_host_id, token); },
-        });
+    WebView::PageHost::create(page_host_id, [page_host_id](Compositing::RemoteLayerHostHandle host_handle) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::PageHostSetRemoteLayer>(page_host_id, host_handle);
+    });
 }
 
 void hub_page_host_destroy(u64 page_host_id)
@@ -810,22 +808,20 @@ void hub_page_host_begin_synchronized_resize(u64 page_host_id, u64 token)
         page_host->begin_synchronized_resize(token);
 }
 
-bool hub_page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, i32 width, i32 height)
+void hub_page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, Arguments::PageHostAwaitSynchronizedResizeFrame& arguments, PendingReply* reply)
 {
-    auto* page_host = WebView::PageHost::find(page_host_id);
-    if (!page_host)
-        return false;
-    page_host->await_synchronized_resize_frame(token, { width, height });
-    return true;
+    if (auto* page_host = WebView::PageHost::find(page_host_id))
+        page_host->await_synchronized_resize_frame(token, arguments.size, Answer { reply });
+    else
+        Answer { reply }({});
 }
 
-bool hub_page_host_commit_synchronized_resize(u64 page_host_id, u64 token)
+void hub_page_host_commit_synchronized_resize(u64 page_host_id, u64 token, PendingReply* reply)
 {
-    auto* page_host = WebView::PageHost::find(page_host_id);
-    if (!page_host)
-        return false;
-    page_host->commit_synchronized_resize(token);
-    return true;
+    if (auto* page_host = WebView::PageHost::find(page_host_id))
+        page_host->commit_synchronized_resize(token, Answer { reply });
+    else
+        Answer { reply }({});
 }
 
 void hub_view_set_page_host(View* view, u64 const* page_host_id)

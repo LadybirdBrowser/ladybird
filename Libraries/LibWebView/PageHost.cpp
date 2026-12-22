@@ -20,11 +20,11 @@ static HashMap<u64, NonnullOwnPtr<PageHost>>& all_page_hosts()
     return *page_hosts;
 }
 
-void PageHost::create(u64 id, Callbacks callbacks)
+void PageHost::create(u64 id, RemoteLayerChangeCallback on_remote_layer_change)
 {
     if (all_page_hosts().contains(id))
         return;
-    auto page_host = adopt_own(*new PageHost(id, move(callbacks)));
+    auto page_host = adopt_own(*new PageHost(id, move(on_remote_layer_change)));
     auto& created = *page_host;
     all_page_hosts().set(id, move(page_host));
     created.create_remote_layer();
@@ -40,18 +40,9 @@ PageHost* PageHost::find(u64 id)
     return all_page_hosts().get(id).value_or(nullptr);
 }
 
-PageHost* PageHost::find_with_remote_layer(u64 remote_layer_id)
-{
-    for (auto& [_, page_host] : all_page_hosts()) {
-        if (page_host->m_remote_layer_id == remote_layer_id)
-            return page_host.ptr();
-    }
-    return nullptr;
-}
-
-PageHost::PageHost(u64 id, Callbacks callbacks)
+PageHost::PageHost(u64 id, RemoteLayerChangeCallback on_remote_layer_change)
     : m_id(id)
-    , m_callbacks(move(callbacks))
+    , m_on_remote_layer_change(move(on_remote_layer_change))
 {
 }
 
@@ -68,15 +59,16 @@ PageHost::~PageHost()
 
 void PageHost::create_remote_layer()
 {
+    m_resize_requests.cancel_all();
     m_compositor_generation_of_remote_layer = Application::the().compositor_generation();
     auto remote_layer = Application::the().create_remote_layer();
     if (!remote_layer.has_value()) {
         m_remote_layer_id = {};
-        m_callbacks.on_remote_layer_change({});
+        m_on_remote_layer_change({});
         return;
     }
     m_remote_layer_id = remote_layer->id;
-    m_callbacks.on_remote_layer_change(remote_layer->host_handle);
+    m_on_remote_layer_change(remote_layer->host_handle);
 }
 
 void PageHost::add_view(ViewImplementation& view)
@@ -195,32 +187,18 @@ void PageHost::begin_synchronized_resize(u64 token)
         Application::the().begin_synchronized_resize(*m_remote_layer_id, token);
 }
 
-void PageHost::await_synchronized_resize_frame(u64 token, Gfx::IntSize size)
+void PageHost::await_synchronized_resize_frame(u64 token, Gfx::IntSize size, Function<void(IPC::ReplyOr<void>)> on_reply)
 {
-    if (!m_remote_layer_id.has_value()) {
-        m_callbacks.on_synchronized_resize_frame_held(token);
-        return;
-    }
-    Application::the().await_synchronized_resize_frame(*m_remote_layer_id, token, size);
+    if (!m_remote_layer_id.has_value())
+        return on_reply({});
+    Application::the().await_synchronized_resize_frame(*m_remote_layer_id, token, size, m_resize_requests.track(move(on_reply)));
 }
 
-void PageHost::commit_synchronized_resize(u64 token)
+void PageHost::commit_synchronized_resize(u64 token, Function<void(IPC::ReplyOr<void>)> on_reply)
 {
-    if (!m_remote_layer_id.has_value()) {
-        m_callbacks.on_synchronized_resize_committed(token);
-        return;
-    }
-    Application::the().commit_synchronized_resize(*m_remote_layer_id, token);
-}
-
-void PageHost::synchronized_resize_frame_held(Badge<CompositorPresentationClient>, u64 token)
-{
-    m_callbacks.on_synchronized_resize_frame_held(token);
-}
-
-void PageHost::synchronized_resize_committed(Badge<CompositorPresentationClient>, u64 token)
-{
-    m_callbacks.on_synchronized_resize_committed(token);
+    if (!m_remote_layer_id.has_value())
+        return on_reply({});
+    Application::the().commit_synchronized_resize(*m_remote_layer_id, token, m_resize_requests.track(move(on_reply)));
 }
 
 }

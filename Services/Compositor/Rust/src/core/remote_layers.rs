@@ -13,9 +13,10 @@ use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerWaitForFrame as RemoteLayerWaitForFrame,
-    compositor_presentation_client,
+    compositor_control_server::messages::AwaitSynchronizedResizeFrameResponse,
 };
 use libgfx_rust::IntSize;
+use libipc_rust::Reply;
 use std::io::Write;
 
 // A presentation that never commits its resize, as one that crashed, would otherwise freeze every window of the browser.
@@ -159,17 +160,21 @@ impl CompositorCore {
         self.update_synchronized_resize_hold_timer(was_holding_changes);
     }
 
-    pub fn await_synchronized_resize_frame(&self, remote_layer_id: u64, token: u64, size: IntSize) {
+    pub fn await_synchronized_resize_frame(
+        &self,
+        remote_layer_id: u64,
+        token: u64,
+        size: IntSize,
+        reply: Reply<AwaitSynchronizedResizeFrameResponse>,
+    ) {
         let _entered = self.enter();
 
-        let held = self
-            .remote_layers
+        self.remote_layers
             .borrow_mut()
-            .await_synchronized_resize_frame(remote_layer_id, token, size);
-        self.tell_of_held_synchronized_resize_frames(held);
+            .await_synchronized_resize_frame(remote_layer_id, token, size, reply);
     }
 
-    pub fn commit_synchronized_resize(&self, remote_layer_id: u64, token: u64) {
+    pub fn commit_synchronized_resize(&self, remote_layer_id: u64, token: u64) -> bool {
         let _entered = self.enter();
 
         let was_holding_changes = self.remote_layers.borrow().is_holding_changes();
@@ -178,15 +183,7 @@ impl CompositorCore {
             .borrow_mut()
             .commit_synchronized_resize(remote_layer_id, token);
         self.update_synchronized_resize_hold_timer(was_holding_changes);
-        if let Some(notice) = committed {
-            self.host.post_to_presentation(
-                notice.presentation,
-                compositor_presentation_client::messages::DidCommitSynchronizedResize {
-                    remote_layer_id: notice.remote_layer_id,
-                    token: notice.token,
-                },
-            );
-        }
+        committed
     }
 
     pub(super) fn synchronized_resize_hold_timed_out(&self) {
