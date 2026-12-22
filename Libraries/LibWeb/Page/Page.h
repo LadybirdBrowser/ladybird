@@ -373,13 +373,13 @@ public:
 
     void did_receive_network_activity(Fetch::Engine::Event::TransportActivity const&);
 
-    void did_request_alert(Utf16String const& message);
+    void did_request_alert(HTML::CrossProcessId document_id, Utf16String const& message);
 
     bool did_request_before_unload(HTML::CrossProcessId check_id, String const& source, HTML::EventLoop&);
 
-    bool did_request_confirm(Utf16String const& message);
+    bool did_request_confirm(HTML::CrossProcessId document_id, Utf16String const& message);
 
-    Optional<Utf16String> did_request_prompt(Utf16String const& message, Utf16String const& default_);
+    Optional<Utf16String> did_request_prompt(HTML::CrossProcessId document_id, Utf16String const& message, Utf16String const& default_);
 
     using PendingDialog = Web::PendingDialog;
     void did_open_dialog_in_another_process(PendingDialog, Utf16String const& message);
@@ -837,10 +837,10 @@ public:
     virtual void page_did_leave_tooltip_area() { }
     virtual void page_did_change_favicon(HTML::CrossProcessId, Optional<URL::URL> const&, Optional<Gfx::Bitmap const&>, HTML::FaviconChangeCause) { }
     virtual void page_did_change_media_session_state(Optional<MediaSession::MediaSessionState> const&) { }
-    virtual void page_did_request_alert(Utf16String const&, GC::Ref<GC::Function<void()>> callback) { callback->function()(); }
+    virtual void page_did_request_alert(HTML::CrossProcessId, Utf16String const&, GC::Ref<GC::Function<void()>> callback) { callback->function()(); }
     virtual void page_did_request_before_unload(HTML::CrossProcessId, String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(true); }
-    virtual void page_did_request_confirm(Utf16String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(false); }
-    virtual void page_did_request_prompt(Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback) { callback->function()({}); }
+    virtual void page_did_request_confirm(HTML::CrossProcessId, Utf16String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(false); }
+    virtual void page_did_request_prompt(HTML::CrossProcessId, Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback) { callback->function()({}); }
     virtual void page_did_request_set_prompt_text(Utf16String const&) { }
     virtual void page_did_request_accept_dialog() { }
     virtual void page_did_request_dismiss_dialog() { }

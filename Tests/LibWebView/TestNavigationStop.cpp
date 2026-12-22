@@ -144,7 +144,7 @@ void press_to_start_external_navigation(Test::PageServer& server, WebView::Headl
 {
     load_page(view, server.url("127.0.0.1"sv, "/page"sv));
     IGNORE_USE_IN_ESCAPING_LAMBDA bool alerted = false;
-    view.on_request_alert = [&](auto const&) { alerted = true; };
+    view.on_request_alert = [&](auto const&, auto const&) { alerted = true; };
     mouse_down(view, { 400, 300 });
     spin_until("the page's alert"sv, [&] { return alerted; });
     view.on_request_alert = nullptr;

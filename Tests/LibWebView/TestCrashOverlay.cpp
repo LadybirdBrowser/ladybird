@@ -60,7 +60,7 @@ static void test_crash_overlay(bool bidi_reload_only)
 
     auto evaluate = [&](StringView source) {
         Optional<JsonValue> result;
-        view->on_request_alert = [&](Utf16String const& value) {
+        view->on_request_alert = [&](auto const&, Utf16String const& value) {
             result = MUST(JsonValue::from_string(value.to_utf8()));
             view->alert_closed();
         };

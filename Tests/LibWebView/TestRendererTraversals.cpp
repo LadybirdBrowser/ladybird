@@ -301,7 +301,7 @@ TEST_CASE(superseded_traversal_does_not_resume)
     VERIFY(title_is("activated"sv));
 
     size_t alert_count = 0;
-    view->on_request_alert = [&](auto const&) { ++alert_count; };
+    view->on_request_alert = [&](auto const&, auto const&) { ++alert_count; };
     size_t prompt_count = 0;
     view->on_request_before_unload = [&](auto const&, auto on_complete) {
         ++prompt_count;

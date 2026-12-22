@@ -4847,13 +4847,20 @@ void WebContentPage::did_get_highlighted_source(String html)
     }
 }
 
-void WebContentPage::did_request_alert(Utf16String message, IPC::Reply<> reply)
+URL::Origin WebContentPage::dialog_origin(Web::HTML::CrossProcessId document_id) const
+{
+    if (auto document = hosted_document_with_id(document_id))
+        return document->origin();
+    return URL::Origin::create_opaque();
+}
+
+void WebContentPage::did_request_alert(Web::HTML::CrossProcessId document_id, Utf16String message, IPC::Reply<> reply)
 {
     if (!view().on_request_alert || traversable().has_open_dialog())
         return;
     traversable().open_dialog(*this, Web::PendingDialog::Alert, message, move(reply));
     view().did_open_user_prompt({});
-    view().on_request_alert(message);
+    view().on_request_alert(dialog_origin(document_id), message);
 }
 
 static HashTable<String>& origins_with_before_unload_prompts_for_testing()
@@ -4956,22 +4963,22 @@ void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_i
     close_prompt(true);
 }
 
-void WebContentPage::did_request_confirm(Utf16String message, IPC::Reply<bool> reply)
+void WebContentPage::did_request_confirm(Web::HTML::CrossProcessId document_id, Utf16String message, IPC::Reply<bool> reply)
 {
     if (!view().on_request_confirm || traversable().has_open_dialog())
         return;
     traversable().open_dialog(*this, Web::PendingDialog::Confirm, message, move(reply));
     view().did_open_user_prompt({});
-    view().on_request_confirm(message);
+    view().on_request_confirm(dialog_origin(document_id), message);
 }
 
-void WebContentPage::did_request_prompt(Utf16String message, Utf16String default_, IPC::Reply<Optional<Utf16String>> reply)
+void WebContentPage::did_request_prompt(Web::HTML::CrossProcessId document_id, Utf16String message, Utf16String default_, IPC::Reply<Optional<Utf16String>> reply)
 {
     if (!view().on_request_prompt || traversable().has_open_dialog())
         return;
     traversable().open_dialog(*this, Web::PendingDialog::Prompt, message, move(reply));
     view().did_open_user_prompt({});
-    view().on_request_prompt(message, default_);
+    view().on_request_prompt(dialog_origin(document_id), message, default_);
 }
 
 void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Optional<Gfx::ShareableBitmap> favicon, Web::HTML::FaviconChangeCause cause)

@@ -66,7 +66,7 @@ private:
     void connect_javascript_dialogs();
     void connect_questions();
     void connect_pickers();
-    void will_open_javascript_dialog();
+    void will_open_javascript_dialog(bool show_page_icon = true);
     // These close what a page asked the user, without an answer.
     void withdraw_javascript_dialog();
     void withdraw_date_picker();

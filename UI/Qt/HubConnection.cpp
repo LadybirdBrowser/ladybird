@@ -1194,29 +1194,29 @@ void HubConnection::view_content_blocking_change(u64 view_id, WebView::ContentBl
         view->on_content_blocking_change(move(snapshot));
 }
 
-void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Reply<> reply)
+void HubConnection::view_request_alert(u64 view_id, URL::Origin origin, Utf16String message, IPC::Reply<> reply)
 {
     withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_alert)
-        view->on_request_alert(move(message), move(reply));
+        view->on_request_alert(move(origin), move(message), move(reply));
     else
         reply();
 }
 
-void HubConnection::view_request_confirm(u64 view_id, Utf16String message, IPC::Reply<bool> reply)
+void HubConnection::view_request_confirm(u64 view_id, URL::Origin origin, Utf16String message, IPC::Reply<bool> reply)
 {
     withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_confirm)
-        view->on_request_confirm(move(message), move(reply));
+        view->on_request_confirm(move(origin), move(message), move(reply));
     else
         reply(false);
 }
 
-void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply)
+void HubConnection::view_request_prompt(u64 view_id, URL::Origin origin, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply)
 {
     withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_prompt)
-        view->on_request_prompt(move(message), move(default_value), move(reply));
+        view->on_request_prompt(move(origin), move(message), move(default_value), move(reply));
     else
         reply({});
 }

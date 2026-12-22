@@ -1302,6 +1302,40 @@ static void send_key_event(QWidget& widget, QEvent::Type type, Qt::Key key, Qt::
     send_input_from_user(widget, event);
 }
 
+TEST_CASE(javascript_dialogs_identify_a_cross_origin_frame)
+{
+    Test::PageServer server([](StringView path) {
+        if (path == "/frame"sv)
+            return Test::PageResponse { .body = R"(<script>alert("Alert"); confirm("Confirm"); prompt("Prompt");</script>)"sv };
+        return Test::PageResponse { .body = R"(
+            <iframe></iframe>
+            <script>
+                frames[0].location = "http://127.0.0.1:" + location.port + "/frame";
+                onload = () => {
+                    alert("Top");
+                    document.querySelector("iframe").src = "data:text/html,<script>alert('Opaque')<\/script>";
+                };
+            </script>
+        )"sv };
+    });
+    auto& window = Application::the().new_window({ server.url("localhost"sv, "/"sv) });
+    auto& view = window.view();
+    auto* title = view.findChild<QLabel*>("LadybirdJavaScriptDialogTitle");
+    auto* message = view.findChild<QLabel*>("LadybirdJavaScriptDialogMessage");
+    auto* buttons = view.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(title && message && buttons);
+    auto origin = qstring_from_ak_string(server.url("127.0.0.1"sv, "/frame"sv).origin().serialize());
+    auto check_dialog = [&](QString const& text, QString const& expected_title) {
+        VERIFY(QTest::qWaitFor([&] { return buttons->isVisible() && message->text() == text; }));
+        EXPECT_EQ(title->text(), expected_title);
+        buttons->button(QDialogButtonBox::Ok)->click();
+    };
+    for (auto text : { "Alert", "Confirm", "Prompt" })
+        check_dialog(text, "Frame from " + origin + " says");
+    check_dialog("Top", "localhost says");
+    check_dialog("Opaque", "This document says");
+}
+
 TEST_CASE(escape_closes_find_in_page_after_clicking_the_page)
 {
     Test::PageServer server([](StringView path) {
