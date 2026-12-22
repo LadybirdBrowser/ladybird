@@ -256,6 +256,8 @@ public:
     void did_set_opener_browsing_context(Optional<Web::HTML::CrossProcessId> opener_navigable_id);
     // https://html.spec.whatwg.org/multipage/document-sequences.html#has-cross-site-ancestor
     bool active_document_has_cross_site_ancestor() const;
+    // NB: document is the navigable's active document, or one that is to take its place.
+    URL::Origin site_for_cookies(CanonicalDocument const& document) const;
     // Whether the navigable's active session history entry is among its session history entries.
     bool is_script_closable() const;
     void document_completely_finished_loading(CanonicalDocument&);
