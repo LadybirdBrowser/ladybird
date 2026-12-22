@@ -157,9 +157,9 @@ mod tests {
         hue_rotate.amount = 90.0;
         assert_eq!(
             css_filter(&[color, hue_rotate], 1.0),
-            Some(Filter::compose(
-                Filter::hue_rotate(90.0, None),
-                Filter::color(ColorFilterType::Saturate, 0.75, None)
+            Some(Filter::hue_rotate(
+                90.0,
+                Some(Filter::color(ColorFilterType::Saturate, 0.75, None))
             ))
         );
     }
