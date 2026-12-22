@@ -1190,7 +1190,7 @@ public:
     virtual void page_did_request_display_capture([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] ScreenCapture::SelectionOptions options, [[maybe_unused]] bool show_cursor) { }
     // The page did not start capturing a session that a request of it was granted, and is done with it.
     virtual void page_did_fail_to_start_display_capture([[maybe_unused]] u64 session_id) { }
-    virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] URL::Origin const& top_level_origin) { return {}; }
+    virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] HTML::EnvironmentId const& requesting_environment_id) { return {}; }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] String const& name, [[maybe_unused]] String const& state) { return {}; }
     // Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer:
     // "true" or "false" for a yes or no, and "{}" for a request that needs the test connection while there is none.

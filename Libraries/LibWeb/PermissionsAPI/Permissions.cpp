@@ -154,8 +154,7 @@ PermissionState permission_state(Web::Permissions::PermissionName name, Optional
         return entry.release_value().state;
 
     // 8. Return the PermissionState enum value that represents the permission state of feature, taking into account any permission state constraints for descriptor's name.
-    auto& page = settings_object.page();
-    return permission_state_from(PermissionStore::the().state_for(feature, key, page));
+    return permission_state_from(PermissionStore::the().state_for(feature, key, settings_object));
 }
 
 extern "C" {

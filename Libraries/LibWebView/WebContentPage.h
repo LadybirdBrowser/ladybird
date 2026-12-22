@@ -206,7 +206,6 @@ public:
     static String hold_before_unload_prompts_for_testing(String origin);
     static void answer_before_unload_prompt_for_testing(String const& origin, Optional<bool> accepted, Function<void(String)> answer);
     RefPtr<CanonicalDocument> hosted_document_with_id(Web::HTML::CrossProcessId) const;
-    bool hosts_a_document_with_top_level_origin(URL::Origin const&) const;
     bool document_may_use(Web::HTML::CrossProcessId, Web::Permissions::PermissionName) const;
     // Whether a hosted document of a file: page may use the permission, which it was granted for as long as it lives.
     bool hosts_a_local_file_document_that_may_use(Web::Permissions::PermissionName) const;

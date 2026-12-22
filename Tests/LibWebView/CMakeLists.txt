@@ -227,6 +227,7 @@ if (NOT WIN32)
         TestRendererCookieAccess.cpp
         TestRendererExtensionTeardown.cpp
         TestRendererOriginClaims.cpp
+        TestRendererPermissionSnapshots.cpp
         TestRendererPostedMessages.cpp
         TestRendererResponseBodyClaims.cpp
         TestRendererTraversals.cpp
