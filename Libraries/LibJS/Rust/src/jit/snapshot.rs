@@ -354,6 +354,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&big_int_constructor::AS_INT_N_FUNCTION, Intrinsic::BigIntAsIntN),
     (&big_int_constructor::AS_UINT_N_FUNCTION, Intrinsic::BigIntAsUintN),
     (&array_prototype::PUSH_FUNCTION, Intrinsic::ArrayPrototypePush),
+    (&array_prototype::REVERSE_FUNCTION, Intrinsic::ArrayPrototypeReverse),
     (&regexp_prototype::TEST_FUNCTION, Intrinsic::RegExpPrototypeTest),
     (&array_prototype::CONCAT_FUNCTION, Intrinsic::ArrayPrototypeConcat),
     (&array_prototype::INCLUDES_FUNCTION, Intrinsic::ArrayPrototypeIncludes),
