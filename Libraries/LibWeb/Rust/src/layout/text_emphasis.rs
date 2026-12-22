@@ -98,11 +98,11 @@ impl EmphasisMark {
     }
 
     pub(crate) fn ascent(&self) -> CssPixels {
-        font_metric_in_whole_pixels(self.metrics_font.facts().ascent)
+        font_metric_in_whole_pixels(self.metrics_font.facts().metrics.ascent)
     }
 
     pub(crate) fn descent(&self) -> CssPixels {
-        font_metric_in_whole_pixels(self.metrics_font.facts().descent)
+        font_metric_in_whole_pixels(self.metrics_font.facts().metrics.descent)
     }
 
     pub(crate) fn block_size(&self) -> CssPixels {

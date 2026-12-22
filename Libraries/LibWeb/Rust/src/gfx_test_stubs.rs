@@ -21,25 +21,28 @@ extern "C" fn ladybird_gfx_emoji_presentation_for_code_point(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_invisible_variant(_font: *const c_void) -> *const c_void {
-    unreachable!("no unit test reads a font");
+extern "C" fn ladybird_gfx_process_next_font_id() -> u64 {
+    unreachable!("no unit test makes a font");
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_emphasis_mark_variant(_font: *const c_void) -> *const c_void {
-    unreachable!("no unit test reads a font");
+extern "C" fn ladybird_gfx_process_keep_recent_font(_font: *const c_void) -> *const c_void {
+    unreachable!("no unit test makes a font");
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_small_caps_variant(
-    _font: *const c_void,
-    _point_size: f32,
-    _features: *const c_void,
-    _feature_count: usize,
-    _variant: u8,
-    _case_language: u8,
-) -> *const c_void {
-    unreachable!("no unit test reads a font");
+extern "C" fn ladybird_gfx_process_typeface_destroyed(_typeface_id: u64) {
+    unreachable!("no unit test makes a typeface");
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_typeface_source_release(_source: *const c_void) {
+    unreachable!("no unit test makes a typeface");
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_rasterizer_data_destroy(_data: *mut c_void) {
+    unreachable!("no unit test makes a font");
 }
 
 #[unsafe(no_mangle)]

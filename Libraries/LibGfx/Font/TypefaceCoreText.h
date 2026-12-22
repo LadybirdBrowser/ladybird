@@ -7,51 +7,24 @@
 #pragma once
 
 #include <AK/String.h>
-#include <AK/Variant.h>
 #include <LibGfx/Font/Typeface.h>
 
 #include <CoreText/CoreText.h>
 
 namespace Gfx {
 
-// A typeface that CoreText gives without its font data: a system UI font, or an installed font whose data CoreText
-// cannot load back. HarfBuzz reads its tables through CoreText.
-class TypefaceCoreText final : public Typeface {
-    AK_MAKE_NONCOPYABLE(TypefaceCoreText);
-    AK_MAKE_NONMOVABLE(TypefaceCoreText);
+// CoreText gives some typefaces without their font data: the system UI fonts, and the installed fonts whose data CoreText
+// cannot load back. HarfBuzz reads their tables through CoreText.
 
-public:
-    // The system UI font of a design, which answers with the style that it was asked for. A style always gives the
-    // same typeface.
-    static RefPtr<TypefaceCoreText> system_ui(SystemUIFontStyle);
+// The system UI font of a design, which answers with the style that it was asked for. A style always gives the same
+// typeface.
+RefPtr<Typeface> system_ui_typeface(SystemUIFontStyle);
 
-    // The installed font that has this PostScript name.
-    static ErrorOr<NonnullRefPtr<TypefaceCoreText>> try_load_postscript_name(String const&);
+// The installed font that has this PostScript name.
+ErrorOr<NonnullRefPtr<Typeface>> try_load_core_text_typeface(String const& postscript_name, Optional<SystemFontIdentifier> = {});
 
-    virtual ~TypefaceCoreText() override;
-
-    CTFontRef core_text_font() const { return m_core_text_font; }
-
-    // HarfBuzz cannot draw the outlines of some fonts that CoreText gives, such as the hvgl outlines of PingFang.
-    bool has_outlines_that_only_core_text_draws() const;
-
-private:
-    using Identity = Variant<SystemUIFontStyle, String>;
-
-    TypefaceCoreText(CTFontRef, CGFontRef, Identity);
-
-    virtual hb_face_t* create_harfbuzz_face() const override;
-    virtual void encode_font_data_for_ipc(IPC::Encoder&) const override;
-    virtual Optional<FaceStyle> fixed_style() const override;
-    virtual bool is_core_text() const override { return true; }
-
-    CTFontRef m_core_text_font { nullptr };
-    CGFontRef m_graphics_font { nullptr };
-    Identity m_identity;
-};
-
-template<>
-inline bool Typeface::fast_is<TypefaceCoreText>() const { return is_core_text(); }
+// The CoreText font of a typeface without font data, which the typeface keeps. Null for any other typeface.
+CTFontRef core_text_font_of(Typeface const&);
 
 // The CoreText font of a face in font data. The upper 16 bits of the index select a named instance, from 1, whose
 // coordinates the font gets as a variation. CoreText keeps the backing while it uses the data. Null if CoreText does

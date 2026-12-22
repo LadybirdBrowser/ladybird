@@ -4,9 +4,42 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/QuickSort.h>
 #include <LibGfx/Font/FontVariationSettings.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+
+namespace Gfx {
+
+void FontVariationSettings::set_all(ReadonlySpan<FontVariationAxis> axes_to_set)
+{
+    if (axes_to_set.is_empty())
+        return;
+
+    struct OrderedAxis {
+        FontVariationAxis axis;
+        size_t order;
+    };
+    Vector<OrderedAxis> ordered_axes;
+    ordered_axes.ensure_capacity(axes.size() + axes_to_set.size());
+    for (auto const& axis : axes)
+        ordered_axes.unchecked_append({ axis, ordered_axes.size() });
+    for (auto const& axis : axes_to_set)
+        ordered_axes.unchecked_append({ axis, ordered_axes.size() });
+    quick_sort(ordered_axes, [](auto const& a, auto const& b) {
+        return a.axis.tag == b.axis.tag ? a.order < b.order : a.axis.tag < b.axis.tag;
+    });
+
+    axes.clear_with_capacity();
+    for (auto const& [axis, order] : ordered_axes) {
+        if (!axes.is_empty() && axes.last().tag == axis.tag)
+            axes.last() = axis;
+        else
+            axes.append(axis);
+    }
+}
+
+}
 
 namespace IPC {
 

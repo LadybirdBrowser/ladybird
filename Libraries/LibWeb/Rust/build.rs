@@ -3983,14 +3983,18 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .get_or_insert_with(String::new)
         .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct FfiAnimationEffectDescriptions; }");
 
-    let libgfx_font_source = manifest_dir.join("../../LibGfx/Rust/src/font.rs");
-    println!("cargo:rerun-if-changed={}", libgfx_font_source.display());
+    // LibGfx describes the font cascade that a style holds.
+    computed_values_config.export.rename.insert(
+        "FrozenFontListRef".to_string(),
+        "Gfx::FFI::FrozenFontListRef".to_string(),
+    );
+    computed_values_config.includes.push("LibGfx/RustFFI.h".to_string());
+
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut computed_values_config);
     generate_ffi_header(
         computed_values_config,
         &[
-            libgfx_font_source,
             manifest_dir.join("src/css/computed_values.rs"),
             manifest_dir.join("src/css/property_metadata.rs"),
             manifest_dir.join("src/css/style_compute.rs"),

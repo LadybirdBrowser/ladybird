@@ -289,8 +289,8 @@ impl FfiOverlayLabelFonts {
         // SAFETY: The caller supplies live fonts; the handles retain them for recording.
         unsafe {
             crate::painting::record::inputs::OverlayLabelFonts {
-                css_font: libgfx_rust::font::FontHandle::intern(self.css_font),
-                device_font: libgfx_rust::font::FontHandle::intern(self.device_font),
+                css_font: libgfx_rust::font::FontHandle::retain(self.css_font),
+                device_font: libgfx_rust::font::FontHandle::retain(self.device_font),
             }
         }
     }

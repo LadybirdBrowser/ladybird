@@ -285,10 +285,9 @@ RefPtr<Typeface> SharedFontProvider::load_platform_font(u64 face_id, [[maybe_unu
         return nullptr;
 
 #ifdef AK_OS_MACOS
-    auto typeface_or_error = TypefaceCoreText::try_load_postscript_name(name.postscript_name);
+    auto typeface_or_error = try_load_core_text_typeface(name.postscript_name, SystemFontIdentifier { m_catalog->generation(), face_id });
     if (!typeface_or_error.is_error()) {
         auto typeface = typeface_or_error.release_value();
-        typeface->set_system_font_identifier({ m_catalog->generation(), face_id });
         m_typeface_cache.set(face_id, typeface);
         return typeface;
     }
@@ -310,11 +309,12 @@ RefPtr<Typeface> SharedFontProvider::load_font_file(u64 face_id, u32 ttc_index, 
         return nullptr;
     }
 
+    SystemFontIdentifier identifier { m_catalog->generation(), face_id };
     ErrorOr<NonnullRefPtr<Typeface>> typeface_or_error = Error::from_string_literal("Unsupported font file format");
     if (format == FontFileFormat::WOFF)
-        typeface_or_error = WOFF::try_load_from_bytes(mapped_file.value()->bytes(), ttc_index);
+        typeface_or_error = WOFF::try_load_from_bytes(mapped_file.value()->bytes(), ttc_index, identifier);
     else
-        typeface_or_error = Typeface::try_load_from_mapped_file(mapped_file.release_value(), ttc_index);
+        typeface_or_error = Typeface::try_load_from_font_data(make_ref_counted<Typeface::FontDataBacking>(mapped_file.release_value()), ttc_index, identifier);
 
     if (typeface_or_error.is_error()) {
         m_failed_face_ids.set(face_id);
@@ -322,7 +322,6 @@ RefPtr<Typeface> SharedFontProvider::load_font_file(u64 face_id, u32 ttc_index, 
     }
 
     auto typeface = typeface_or_error.release_value();
-    typeface->set_system_font_identifier({ m_catalog->generation(), face_id });
     m_typeface_cache.set(face_id, typeface);
     return typeface;
 }

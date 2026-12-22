@@ -212,12 +212,6 @@ extern "C" u8 ladybird_gfx_emoji_presentation_for_code_point(u32 code_point, u32
     return encoded;
 }
 
-// NB: Rust reads the features of the system fallback request as its FfiShapeFeature.
-static_assert(sizeof(Gfx::ShapeFeature) == sizeof(Gfx::FFI::FfiShapeFeature));
-static_assert(offsetof(Gfx::ShapeFeature, value) == offsetof(Gfx::FFI::FfiShapeFeature, value));
-static_assert(offsetof(Gfx::ShapeFeature, set_by_feature_settings) == offsetof(Gfx::FFI::FfiShapeFeature, set_by_feature_settings));
-static_assert(offsetof(Gfx::ShapeFeature, requested_by_font_variant_caps) == offsetof(Gfx::FFI::FfiShapeFeature, requested_by_font_variant_caps));
-
 // Asks the document for the load of the face, and gives the state of the face, or 3 for a face that is gone.
 extern "C" u8 ladybird_gfx_pending_face_resolve(u64 id)
 {

@@ -91,12 +91,10 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<ByteSt
 
         if (is_truetype) {
             auto font_count = number_of_fonts_in_ttc(resource.data());
-            auto backing = make_ref_counted<Typeface::FontDataBacking>(resource.release_mapped_file());
+            auto backing = make_ref_counted<Typeface::FontDataBacking>(resource.release_mapped_file(), filesystem_path);
             for (u32 ttc_index = 0; ttc_index < font_count; ++ttc_index) {
                 if (auto font_or_error = Typeface::try_load_from_font_data(backing, ttc_index); !font_or_error.is_error()) {
-                    auto font = font_or_error.release_value();
-                    font->set_file_path(filesystem_path);
-                    callback(filesystem_path, ttc_index, FontFileFormat::OpenType, move(font));
+                    callback(filesystem_path, ttc_index, FontFileFormat::OpenType, font_or_error.release_value());
                 }
             }
         } else {

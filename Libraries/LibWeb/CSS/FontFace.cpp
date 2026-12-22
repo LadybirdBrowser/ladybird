@@ -727,13 +727,16 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
             feature_list.append({ { four_cc.cc[0], four_cc.cc[1], four_cc.cc[2], four_cc.cc[3] }, setting });
         });
         break;
-    case DescriptorID::FontVariationSettings:
+    case DescriptorID::FontVariationSettings: {
         text = serialize_style_value_to_utf16(value);
-        m_variation_settings = {};
-        Parser::ValueParserFFI::rust_font_variation_axes(value.absolutized(computation_context())->rust_style_value_data(), &m_variation_settings, [](void* variations, u32 tag, double axis_value) {
-            static_cast<Gfx::FontVariationSettings*>(variations)->set(Gfx::FourCC::from_u32(tag), axis_value);
+        Vector<Gfx::FontVariationAxis> axes;
+        Parser::ValueParserFFI::rust_font_variation_axes(value.absolutized(computation_context())->rust_style_value_data(), &axes, [](void* axes, u32 tag, double axis_value) {
+            static_cast<Vector<Gfx::FontVariationAxis>*>(axes)->append({ Gfx::FourCC::from_u32(tag), static_cast<float>(axis_value) });
         });
+        m_variation_settings = {};
+        m_variation_settings.set_all(axes);
         break;
+    }
     case DescriptorID::FontDisplay:
         text = serialize_style_value_to_utf16(value);
         m_font_display = keyword_to_font_display(value.to_keyword()).value_or(FontDisplay::Auto);

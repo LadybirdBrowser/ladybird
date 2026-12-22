@@ -606,11 +606,10 @@ impl Column {
 
 pub(super) fn text_insets(style: StyleValues<'_>) -> (CssPixels, CssPixels) {
     let font = style.first_available_font();
-    let facts = font.facts();
-    let Some(bounds) = facts.bounding_box_of_all_glyphs else {
+    let Some(bounds) = font.bounding_box_of_all_glyphs() else {
         return Default::default();
     };
-    let scale = facts.pixel_size / f32::from(bounds.units_per_em);
+    let scale = font.facts().pixel_size / f32::from(bounds.units_per_em);
     let inset = |metric, edge| {
         (line_builder::font_metric_in_whole_pixels(metric) - line_builder::font_metric_in_whole_pixels(edge * scale))
             .max(CssPixels::default())

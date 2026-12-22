@@ -83,7 +83,19 @@ extern "C" fn unicode_rust_idna_to_ascii(_input: *const u16, _length: usize, _ou
 extern "C" fn ladybird_gfx_decoded_image_frame_release(_raw: *const c_void) {}
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_unref(_raw: *const c_void) {}
+extern "C" fn ladybird_gfx_process_typeface_destroyed(_typeface_id: u64) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_typeface_source_release(_raw: *const c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_rasterizer_data_destroy(_raw: *mut c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn hb_font_destroy(_raw: *mut c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn hb_face_destroy(_raw: *mut c_void) {}
 
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_pending_face_font_release(_raw: *const c_void) {}

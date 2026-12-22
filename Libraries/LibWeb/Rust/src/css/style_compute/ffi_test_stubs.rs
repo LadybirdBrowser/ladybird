@@ -163,10 +163,6 @@ unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, leng
     }
 }
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_ref(_raw: *const std::ffi::c_void) {}
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_unref(_raw: *const std::ffi::c_void) {}
-#[unsafe(no_mangle)]
 unsafe extern "C" fn ladybird_gfx_decoded_image_frame_retain(
     frame: *const std::ffi::c_void,
     out_snapshot: *mut libgfx_rust::image_frame::FfiImageFrameSnapshot,
@@ -182,20 +178,6 @@ unsafe extern "C" fn ladybird_gfx_decoded_image_frame_retain(
 }
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_decoded_image_frame_release(_frame: *mut std::ffi::c_void) {}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_font_snapshot(
-    font: *const std::ffi::c_void,
-    out_snapshot: *mut libgfx_rust::font::FfiFontSnapshot,
-) {
-    // Test fonts are dangling pointers; their address stands in for the id.
-    unsafe {
-        *out_snapshot = libgfx_rust::font::FfiFontSnapshot {
-            id: font as usize as u64,
-            ..Default::default()
-        }
-    };
-}
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn unicode_rust_idna_to_ascii(
     domain: *const u8,

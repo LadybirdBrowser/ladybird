@@ -206,7 +206,7 @@ impl GlyphPlacement {
 /// decides the stroke, so this allows for the widest it's known to use: It bounds what a run may paint, and isn't a
 /// measurement of its ink.
 fn synthetic_bold_outset(facts: &FontFacts, scale: f32) -> f32 {
-    if !facts.has_synthetic_bold {
+    if !facts.request.synthesis.bold {
         return 0.0;
     }
     (facts.pixel_size * scale / 24.0).max(1.0)
@@ -219,12 +219,12 @@ fn synthetic_bold_outset(facts: &FontFacts, scale: f32) -> f32 {
 #[must_use]
 pub fn glyph_run_bounding_box(font: &FontHandle, glyphs: &GlyphBuffer, scale: f32) -> [f32; 4] {
     let facts = font.facts();
-    let Some([min_x, min_y, max_x, max_y]) = glyphs.painted_origins(facts.ascent, scale) else {
+    let Some([min_x, min_y, max_x, max_y]) = glyphs.painted_origins(facts.metrics.ascent, scale) else {
         return [0.0; 4];
     };
 
     let outset = synthetic_bold_outset(facts, scale);
-    let Some(font_bounding_box) = facts.bounding_box_of_all_glyphs else {
+    let Some(font_bounding_box) = font.bounding_box_of_all_glyphs() else {
         // NB: HarfBuzz slants the extents of a synthetic oblique itself.
         let mut bounds = FloatRect::from_array(glyph_run_ink_bounding_box(font, glyphs, scale));
         if outset > 0.0 && !bounds.is_empty() {

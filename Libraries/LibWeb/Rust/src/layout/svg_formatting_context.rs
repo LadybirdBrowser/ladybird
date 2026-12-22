@@ -2592,8 +2592,8 @@ impl<'pass> SvgFormattingContext<'pass> {
             // NB: The glyphs of one run sit side by side on one baseline, so the union of their cells is a single rect.
             // FIXME: Take writing mode into account.
             let facts = font.facts();
-            let cell_top = baseline_start.y - facts.ascent;
-            let cell_height = facts.ascent + facts.descent;
+            let cell_top = baseline_start.y - facts.metrics.ascent;
+            let cell_height = facts.metrics.ascent + facts.metrics.descent;
             shaped_text.glyph_cells.unite(float_rect_to_css_pixels(FloatRect::new(
                 run_start_x,
                 cell_top,
@@ -2890,7 +2890,12 @@ impl<'pass> SvgFormattingContext<'pass> {
                         .filter(|placed| placed.glyph.should_paint())
                         .map(|placed| {
                             let x = placed.x * glyph_scale;
-                            let cell = FloatRect::new(x, placed.y, placed.glyph.advance, facts.ascent + facts.descent);
+                            let cell = FloatRect::new(
+                                x,
+                                placed.y,
+                                placed.glyph.advance,
+                                facts.metrics.ascent + facts.metrics.descent,
+                            );
                             bounds = Some(united_even_if_empty(bounds, cell));
                             fragment_tree::SvgColorGlyph {
                                 x,

@@ -85,6 +85,26 @@ impl<'a, T> Span<'a, T> {
     }
 }
 
+impl<T> Span<'static, T> {
+    /// Lends the values of a box until `into_box` takes them back.
+    pub fn from_box(values: Box<[T]>) -> Self {
+        let size = values.len();
+        Self {
+            data: Box::into_raw(values).cast(),
+            size,
+            lent: std::marker::PhantomData,
+        }
+    }
+
+    /// # Safety
+    ///
+    /// The span must come from `from_box`, and nothing may use it or a copy of it afterwards.
+    pub unsafe fn into_box(self) -> Box<[T]> {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.data.cast_mut(), self.size)) }
+    }
+}
+
 /// The values an AK `Span<T>` lends for `'a`, mutably, laid out as one, so that C++ passes its span by value.
 ///
 /// Only C++ makes one, under the contract of [`slice_from_raw_parts_mut`] for `'a`, and Rust from a borrowed slice,

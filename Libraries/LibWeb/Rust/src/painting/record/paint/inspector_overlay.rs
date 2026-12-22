@@ -490,8 +490,8 @@ fn shape_overlay_label<O: Observer>(
         libgfx_rust::text_layout::ShapingLanguage::default(),
     );
     let blob_bounds = libgfx_rust::text_layout::glyph_run_bounding_box(device_font, shaped.glyphs(), 1.0);
-    let device_ascent = device_font.facts().ascent;
-    let device_descent = device_font.facts().descent;
+    let device_ascent = device_font.facts().metrics.ascent;
+    let device_descent = device_font.facts().metrics.descent;
     let font_id = recorder.register_font(device_font);
     OverlayLabel {
         font_id,

@@ -17,8 +17,28 @@ namespace Web::CSS {
 
 static Length::ResolutionContext make_context(bool* did_resolve_viewport_relative_length)
 {
-    Gfx::FontPixelMetrics const pixel_metrics { .x_height = 8, .advance_of_ascii_zero = 7.5, .ascent = 11, .descent = 4 };
-    Gfx::FontPixelMetrics const root_pixel_metrics { .x_height = 10, .advance_of_ascii_zero = 9, .ascent = 14, .descent = 5 };
+    Gfx::FFI::FfiFontPixelMetrics const pixel_metrics {
+        .x_height = 8,
+        .cap_height = 0,
+        .advance_of_ascii_zero = 7.5,
+        .alphabetic_baseline = 0,
+        .ascent = 11,
+        .descent = 4,
+        .line_gap = 0,
+        .average_character_advance = 0,
+        .maximum_character_advance = 0,
+    };
+    Gfx::FFI::FfiFontPixelMetrics const root_pixel_metrics {
+        .x_height = 10,
+        .cap_height = 0,
+        .advance_of_ascii_zero = 9,
+        .alphabetic_baseline = 0,
+        .ascent = 14,
+        .descent = 5,
+        .line_gap = 0,
+        .average_character_advance = 0,
+        .maximum_character_advance = 0,
+    };
     Length::ResolutionContext context {
         .viewport_rect = { 0, 0, 800, 600 },
         .font_metrics = { 16.0, pixel_metrics, CSSPixels(19) },

@@ -114,7 +114,7 @@ static GC::Ptr<DOM::Element const> get_or_compute_query_container_for_axis(Lengt
     return cached_query_container.value();
 }
 
-Length::FontMetrics::FontMetrics(double font_size, Gfx::FontPixelMetrics const& pixel_metrics, CSSPixels line_height)
+Length::FontMetrics::FontMetrics(double font_size, Gfx::FFI::FfiFontPixelMetrics const& pixel_metrics, CSSPixels line_height)
     : font_size(font_size)
     , x_height(pixel_metrics.x_height)
     , cap_height(pixel_metrics.cap_height)
@@ -247,7 +247,7 @@ Length::ResolutionContext Length::ResolutionContext::for_element(DOM::AbstractEl
 Length::ResolutionContext Length::ResolutionContext::for_document(DOM::Document const& document)
 {
     auto const& initial_font = document.font_computer().initial_font();
-    Gfx::FontPixelMetrics const& initial_font_metrics = initial_font.pixel_metrics();
+    Gfx::FFI::FfiFontPixelMetrics const& initial_font_metrics = initial_font.pixel_metrics();
     // https://drafts.csswg.org/css-values-4/#font-relative-lengths
     // When used outside the context of an element (such as in media queries), the font-relative lengths units refer
     // to the metrics corresponding to the initial values of the font and line-height properties.

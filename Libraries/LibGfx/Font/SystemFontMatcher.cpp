@@ -61,11 +61,11 @@ static FontFileFormat format_of(ReadonlyBytes bytes)
     return FontFileFormat::OpenType;
 }
 
-static ErrorOr<NonnullRefPtr<Typeface>> load_mapped_file(NonnullOwnPtr<Core::MappedFile> mapped_file, u32 ttc_index, FontFileFormat format)
+static ErrorOr<NonnullRefPtr<Typeface>> load_mapped_file(NonnullOwnPtr<Core::MappedFile> mapped_file, u32 ttc_index, FontFileFormat format, Optional<ByteString> file_path = {})
 {
     if (format == FontFileFormat::WOFF)
         return WOFF::try_load_from_bytes(mapped_file->bytes(), ttc_index);
-    return Typeface::try_load_from_mapped_file(move(mapped_file), ttc_index);
+    return Typeface::try_load_from_font_data(make_ref_counted<Typeface::FontDataBacking>(move(mapped_file), move(file_path)), ttc_index);
 }
 
 static Optional<SystemFontFile> find_loadable_file(StringView path, u32 ttc_index)
@@ -114,9 +114,7 @@ ErrorOr<NonnullRefPtr<Typeface>> load(SystemFontMatch const& match)
                 if (auto it = caches.typefaces.find(file); it != caches.typefaces.end())
                     return it->value;
             }
-            auto typeface = TRY(load_mapped_file(TRY(Core::MappedFile::map(file.path)), file.ttc_index, file.format));
-            if (file.format == FontFileFormat::OpenType)
-                typeface->set_file_path(file.path);
+            auto typeface = TRY(load_mapped_file(TRY(Core::MappedFile::map(file.path)), file.ttc_index, file.format, file.path));
             MutexLocker locker { caches.mutex };
             return caches.typefaces.ensure(file, [&] { return move(typeface); });
         },
@@ -127,7 +125,7 @@ ErrorOr<NonnullRefPtr<Typeface>> load(SystemFontMatch const& match)
                 if (auto it = caches.platform_typefaces.find(name.postscript_name); it != caches.platform_typefaces.end())
                     return it->value;
             }
-            NonnullRefPtr<Typeface> typeface = TRY(TypefaceCoreText::try_load_postscript_name(name.postscript_name));
+            NonnullRefPtr<Typeface> typeface = TRY(try_load_core_text_typeface(name.postscript_name));
             MutexLocker locker { caches.mutex };
             return caches.platform_typefaces.ensure(name.postscript_name, [&] { return move(typeface); });
 #else

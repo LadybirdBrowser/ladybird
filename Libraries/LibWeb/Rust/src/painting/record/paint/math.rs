@@ -74,7 +74,7 @@ pub(crate) fn paint_foreground<O: Observer>(
     for run in &data.glyph_runs {
         let font_id = recorder.register_font(&run.font);
         // NB: Display list glyphs are positioned by the top of the font's ascent rather than by their baseline.
-        let ascent = run.font.facts().ascent;
+        let ascent = run.font.facts().metrics.ascent;
         let ink_rect = converter.enclosing_device_rect(run.ink_bounds.translated_by(content_box.location()));
         for operation in paint_order {
             let (color, width) = match operation {

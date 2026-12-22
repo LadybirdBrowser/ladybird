@@ -25,7 +25,7 @@ namespace Web::CSS {
 class WEB_API Length {
 public:
     struct WEB_API FontMetrics {
-        FontMetrics(double font_size, Gfx::FontPixelMetrics const&, CSSPixels line_height);
+        FontMetrics(double font_size, Gfx::FFI::FfiFontPixelMetrics const&, CSSPixels line_height);
 
         // The computed font size, unrounded, so that em and rem lengths scale it exactly.
         double font_size;

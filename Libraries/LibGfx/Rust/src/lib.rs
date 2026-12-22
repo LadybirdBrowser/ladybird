@@ -35,6 +35,7 @@ pub mod png_encoder;
 pub mod sfnt;
 pub mod text_layout;
 mod text_shaping;
+pub mod typeface;
 pub mod woff;
 pub mod woff2;
 pub mod yuv;
