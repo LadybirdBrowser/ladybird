@@ -22,7 +22,6 @@ use crate::thread_pool;
 use crate::video_encoder::VideoEncoder;
 use crate::video_presentation::video_presentation_server_connection::VideoPresentationServerConnection;
 use ak::error::ErrorOr;
-use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libaudio_rust::output_session::OutputSession;
@@ -1085,9 +1084,13 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
-    fn run_source_buffer_append(&mut self, message: messages::RunSourceBufferAppend) -> Result<(), Misbehavior> {
+    fn run_source_buffer_append(
+        &mut self,
+        message: messages::RunSourceBufferAppend,
+        reply: Reply<messages::RunSourceBufferAppendResponse>,
+    ) -> Result<(), Misbehavior> {
         if let Some(session) = self.find_playback_session(message.session_id) {
-            session.run_source_buffer_append(message.source_buffer_id, message.append_generation)?;
+            session.run_source_buffer_append(message.source_buffer_id, reply)?;
         }
         Ok(())
     }
@@ -1105,9 +1108,10 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     fn remove_source_buffer_coded_frames(
         &mut self,
         message: messages::RemoveSourceBufferCodedFrames,
+        reply: Reply<messages::RemoveSourceBufferCodedFramesResponse>,
     ) -> Result<(), Misbehavior> {
         if let Some(session) = self.find_playback_session(message.session_id) {
-            session.remove_source_buffer_coded_frames(message.source_buffer_id, message.start, message.end);
+            session.remove_source_buffer_coded_frames(message.source_buffer_id, message.start, message.end, reply);
         }
         Ok(())
     }

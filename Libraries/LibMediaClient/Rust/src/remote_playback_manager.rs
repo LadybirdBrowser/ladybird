@@ -18,7 +18,6 @@ use libmedia_rust::decoder_error::DecoderError;
 use libmedia_rust::demuxer_scan_state::{CombinedScanState, DemuxerScanState};
 use libmedia_rust::gfx::Size;
 use libmedia_rust::media_source_extensions::MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_SESSION;
-use libmedia_rust::media_source_extensions::source_buffer_processor::PublishedState;
 use libmedia_rust::media_time::MediaTimeReader;
 use libmedia_rust::media_timeline::MediaTimeline;
 use libmedia_rust::playback_debug_info::PlaybackDebugInfo;
@@ -1182,34 +1181,6 @@ impl RemotePlaybackManager {
     pub(crate) fn source_buffer_coded_frames_processed(&self, source_buffer_id: u64, group_end_timestamp: Duration) {
         if let Some(source_buffer) = self.find_source_buffer(source_buffer_id) {
             source_buffer.coded_frames_processed(group_end_timestamp);
-        }
-    }
-
-    pub(crate) fn source_buffer_append_completed(
-        &self,
-        source_buffer_id: u64,
-        append_generation: u64,
-        state: PublishedState,
-    ) {
-        if let Some(source_buffer) = self.find_source_buffer(source_buffer_id) {
-            source_buffer.append_completed(append_generation, state);
-        }
-    }
-
-    pub(crate) fn source_buffer_append_failed(
-        &self,
-        source_buffer_id: u64,
-        append_generation: u64,
-        state: PublishedState,
-    ) {
-        if let Some(source_buffer) = self.find_source_buffer(source_buffer_id) {
-            source_buffer.append_failed(append_generation, state);
-        }
-    }
-
-    pub(crate) fn source_buffer_removal_completed(&self, source_buffer_id: u64, state: PublishedState) {
-        if let Some(source_buffer) = self.find_source_buffer(source_buffer_id) {
-            source_buffer.removal_completed(state);
         }
     }
 }
