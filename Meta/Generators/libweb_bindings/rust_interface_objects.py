@@ -36,11 +36,10 @@ from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_r
 from Generators.libweb_bindings.rust_members import rust_members
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
+from Generators.libweb_bindings.rust_types import attribute_has_rust_steps
 from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
@@ -130,7 +129,7 @@ class Writer:
             if ("LegacyUnforgeable" in attribute.extended_attributes) != unforgeable:
                 continue
             experimental_name = f"{interface.name}.{attribute.name}"
-            if is_member_implemented_in_rust(attribute) and not cpp_defines_rust_attribute(attribute):
+            if attribute_has_rust_steps(attribute) and not cpp_defines_rust_attribute(attribute):
                 definition = f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, attribute)}(vm, realm, object);"
                 out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
                 continue
@@ -150,7 +149,7 @@ class Writer:
                 definition = f'define_unimplemented_property(vm, object, "{attribute.name}");'
                 out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
                 continue
-            if not is_member_implemented_in_rust(attribute):
+            if not attribute_has_rust_steps(attribute):
                 raise without_rust_bindings(interface, attribute.name)
             module = self.module_of(interface)
             getter = f"{module}::{rust_attribute_function(interface, attribute, 'getter')}"
@@ -179,8 +178,6 @@ class Writer:
             if any("LegacyUnforgeable" in operation.extended_attributes for operation in operations) != unforgeable:
                 continue
             operation = operations[0]
-            if not is_member_implemented_in_rust(operation):
-                raise without_rust_bindings(interface, name)
             definition = f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, operation)}(vm, realm, object);"
             out.write(self.exposure_checks(operation.extended_attributes, definition, f"{interface.name}.{name}"))
 
@@ -205,14 +202,10 @@ class Writer:
         extended_attributes = interface.stringifier.extended_attributes
         if ("LegacyUnforgeable" in extended_attributes) != unforgeable:
             return
-        if not is_stringifier_implemented_in_rust(interface):
-            raise without_rust_bindings(interface, "toString")
         definition = f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, interface.stringifier)}(vm, realm, object);"
         self.out.write(self.exposure_checks(extended_attributes, definition, f"{interface.name}.toString"))
 
     def write_named_special_operation(self, interface: Interface, operation) -> None:
-        if not is_member_implemented_in_rust(operation):
-            raise without_rust_bindings(interface, operation.name)
         self.out.write(
             f"    {self.module_of(interface)}::{rust_member_definition_entry_point(interface, operation)}(vm, realm, object);\n"
         )
@@ -325,8 +318,6 @@ fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>)
             )
         for operation_name, operations in overload_resolution.operation_overload_sets(interface, static=True).items():
             operation = operations[0]
-            if not is_member_implemented_in_rust(operation):
-                raise without_rust_bindings(interface, operation_name)
             definition = f"{self.module_of(interface)}::{rust_static_operation_definition_entry_point(interface, operation)}(vm, realm, object);"
             out.write(
                 self.exposure_checks(operation.extended_attributes, definition, f"{interface.name}.{operation_name}")

@@ -21,14 +21,11 @@ from typing import Tuple
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_reflection import is_element_interface
 from Generators.libweb_bindings.rust_reflection import rust_string_literal
+from Generators.libweb_bindings.rust_types import EVENT_HANDLER_TYPES
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import node_class_name
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
-
-# The types of event handler IDL attributes, as the typedefs EventHandler, OnErrorEventHandler and
-# OnBeforeUnloadEventHandler resolve.
-EVENT_HANDLER_TYPES = {"EventHandlerNonNull", "OnErrorEventHandlerNonNull", "OnBeforeUnloadEventHandlerNonNull"}
 
 # The extended attributes that an event handler IDL attribute implemented in Rust can have.
 SUPPORTED_EXTENDED_ATTRIBUTES = {"Exposed", "LegacyLenientThis", "SecureContext"}

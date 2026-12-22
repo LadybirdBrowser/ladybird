@@ -17,7 +17,6 @@ from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_named_union
 from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import runtime_union_type
@@ -30,34 +29,15 @@ from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
 
 
-def types_named_by_rust_members(interface: Interface) -> List[IDLType]:
-    """Every type that the members of an interface implemented in C++ that are marked [ImplementedIn=Rust] name."""
-    types = []
-    for attribute in interface.regular_attributes + interface.static_attributes:
-        if is_member_implemented_in_rust(attribute):
-            types.append(attribute.type)
-    for operation in interface.regular_operations + interface.static_operations:
-        if is_member_implemented_in_rust(operation):
-            types.append(operation.return_type)
-            types.extend(parameter.type for parameter in operation.parameters)
-    return types
-
-
 def types_named_by_interface(interface: Interface) -> List[IDLType]:
     """Every type that the members of the interface name, except those of the members marked [FIXME], which the bindings
     only record as not implemented."""
     types = []
     for attribute in interface.regular_attributes + interface.static_attributes:
-        # NB: The Rust bindings convert the values of an attribute marked [ImplementedIn=Rust].
-        if is_member_implemented_in_rust(attribute) and not is_implemented_in_rust(interface):
-            continue
         if "FIXME" not in attribute.extended_attributes:
             types.append(attribute.type)
     for operation in interface.regular_operations + interface.static_operations:
         if "FIXME" in operation.extended_attributes:
-            continue
-        # NB: The Rust bindings convert the values of an operation marked [ImplementedIn=Rust].
-        if is_member_implemented_in_rust(operation) and not is_implemented_in_rust(interface):
             continue
         types.append(operation.return_type)
         types.extend(parameter.type for parameter in operation.parameters)
@@ -247,10 +227,6 @@ class DefinitionUsage:
         for module in self.context.modules:
             if not is_implemented_in_rust(module.interface):
                 name(self.types_named_by_cpp_module(module))
-                # NB: LibWeb wraps the objects that the members of such an interface marked [ImplementedIn=Rust] pass
-                #     around, as it did when the C++ bindings converted them.
-                if module.interface is not None:
-                    name(types_named_by_rust_members(module.interface))
 
     def types_named_by_cpp_module(self, module: Module) -> List[IDLType]:
         """The types that the interface, typedefs and callback functions of a module of the C++ bindings name."""

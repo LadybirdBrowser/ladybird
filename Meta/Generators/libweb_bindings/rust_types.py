@@ -22,6 +22,7 @@ from typing import Tuple
 from Generators.libweb_bindings.context import GenerationContext
 from Utils.utils import string_to_cpp_enum_name
 from Utils.utils import title_case_to_snake_case
+from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Dictionary
 from Utils.webidl_parser import Enumeration
 from Utils.webidl_parser import IDLParameterizedType
@@ -150,19 +151,26 @@ def is_implemented_in_rust(interface: Optional[Interface]) -> bool:
     return interface is not None and interface.extended_attributes.get("ImplementedIn") == "Rust"
 
 
-def is_member_implemented_in_rust(member) -> bool:
-    """Whether an attribute or an operation of an interface implemented in C++ is [ImplementedIn=Rust]: its bindings
-    and its steps are Rust code."""
-    return member.extended_attributes.get("ImplementedIn") == "Rust"
+# The types of event handler IDL attributes, as the typedefs EventHandler, OnErrorEventHandler and
+# OnBeforeUnloadEventHandler resolve.
+EVENT_HANDLER_TYPES = {"EventHandlerNonNull", "OnErrorEventHandlerNonNull", "OnBeforeUnloadEventHandlerNonNull"}
+
+
+def attribute_has_rust_steps(attribute: Attribute) -> bool:
+    """Whether the Rust module of an interface implemented in C++ has the steps of an attribute, which is every
+    attribute but the reflected ones and the event handler IDL attributes."""
+    if "FIXME" in attribute.extended_attributes or "Reflect" in attribute.extended_attributes:
+        return False
+    return attribute.type.name not in EVENT_HANDLER_TYPES
 
 
 def without_rust_bindings(interface: Interface, member: str) -> RuntimeError:
     """The error for a member of an interface that has no Rust bindings, which every member that JS can call needs."""
-    return RuntimeError(f"{interface.path}: {interface.name}.{member} needs Rust bindings, see [ImplementedIn=Rust]")
+    return RuntimeError(f"{interface.path}: {interface.name}.{member} needs Rust bindings")
 
 
 # The interfaces of the global objects, and of WorkerGlobalScope that the worker global objects inherit from, whose
-# members can be [ImplementedIn=Rust], with the flag of the C++ EventTarget core that tells their objects apart. The
+# members the Rust bindings implement, with the flag of the C++ EventTarget core that tells their objects apart. The
 # Rust bindings hold the object such a member runs on as a DomEventTarget.
 GLOBAL_SCOPE_EVENT_TARGET_FLAGS = {
     "Window": "EVENT_TARGET_IS_WINDOW",
@@ -181,21 +189,9 @@ def global_scope_event_target_flag(interface: Optional[Interface]) -> Optional[s
     return GLOBAL_SCOPE_EVENT_TARGET_FLAGS.get(interface.name)
 
 
-def is_stringifier_implemented_in_rust(interface: Interface) -> bool:
-    """Whether the stringifier of an interface implemented in C++ is implemented in Rust: one that is no attribute where
-    it is [ImplementedIn=Rust], and one that is an attribute where the attribute is. The Rust bindings define its
-    toString()."""
-    stringifier = interface.stringifier
-    if stringifier is None:
-        return False
-    if stringifier.attribute is not None:
-        return is_member_implemented_in_rust(stringifier.attribute)
-    return is_member_implemented_in_rust(stringifier)
-
-
 def rust_member_definition_entry_point(interface: Interface, member) -> str:
-    """The function of the Rust module of an interface implemented in C++ that defines an [ImplementedIn=Rust] member
-    of the interface on its interface prototype object."""
+    """The function of the Rust module of an interface implemented in C++ that defines a member of the interface
+    on its interface prototype object."""
     # NB: A stringifier that is no attribute defines toString().
     name = getattr(member, "name", "toString")
     return f"define_member_{title_case_to_snake_case(name)}"
@@ -213,12 +209,6 @@ def cpp_constructors(interface: Optional[Interface]) -> List:
         for constructor in interface.constructors
         if "HTMLConstructor" not in constructor.extended_attributes
     ]
-
-
-def is_constructor_implemented_in_rust(constructor) -> bool:
-    """Whether the constructor of an interface implemented in C++ is [ImplementedIn=Rust]: its steps are Rust code that
-    creates the C++ object, whose wrapper the Rust bindings then create, see write_rust_cpp_constructors()."""
-    return constructor.extended_attributes.get("ImplementedIn") == "Rust"
 
 
 def legacy_factory_function(interface: Optional[Interface]) -> Optional[Tuple[str, List[OperationParameter]]]:
@@ -245,8 +235,8 @@ def rust_legacy_factory_function_entry_point(name: str) -> str:
 
 
 def has_rust_bindings_module(interface: Optional[Interface]) -> bool:
-    """Whether the Rust bindings have a module for an interface implemented in C++: for its [ImplementedIn=Rust]
-    members, its constructor, see cpp_constructors(), or its legacy factory function, see legacy_factory_function()."""
+    """Whether the Rust bindings have a module for an interface implemented in C++: for its members,
+    its constructor, see cpp_constructors(), or its legacy factory function, see legacy_factory_function()."""
     return (
         rust_implemented_members(interface) is not None
         or bool(cpp_constructors(interface))
@@ -261,8 +251,8 @@ def rust_cpp_constructor_entry_point(interface: Interface) -> str:
 
 
 def rust_static_operation_definition_entry_point(interface: Interface, operation) -> str:
-    """The function of the Rust module of an interface implemented in C++ that defines an [ImplementedIn=Rust] static
-    operation of the interface on its interface object."""
+    """The function of the Rust module of an interface implemented in C++ that defines a static operation of the
+    interface on its interface object."""
     return f"define_static_member_{title_case_to_snake_case(operation.name)}"
 
 
@@ -305,22 +295,22 @@ def special_operation_as_operation(special_operation: SpecialOperation) -> Opera
 
 
 def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interface]:
-    """The interface implemented in C++ with only its members that are [ImplementedIn=Rust], without that extended
-    attribute, which is what the Rust bindings write bindings for. None if it has no such member."""
-    if interface is None or is_implemented_in_rust(interface):
+    """The interface implemented in C++ with only its members that have steps in its Rust module, which is what the
+    Rust bindings write bindings for. None if it has no such member."""
+    if interface is None or is_implemented_in_rust(interface) or interface.is_callback_interface:
         return None
-    attributes = [attribute for attribute in interface.regular_attributes if is_member_implemented_in_rust(attribute)]
-    operations = [operation for operation in interface.regular_operations if is_member_implemented_in_rust(operation)]
+    attributes = [attribute for attribute in interface.regular_attributes if attribute_has_rust_steps(attribute)]
+    operations = [
+        operation for operation in interface.regular_operations if "FIXME" not in operation.extended_attributes
+    ]
     # NB: The Rust bindings write the regular operation of a special operation with an identifier as any other.
     operations.extend(
-        special_operation_as_operation(special_operation)
-        for special_operation in named_special_operations(interface)
-        if is_member_implemented_in_rust(special_operation)
+        special_operation_as_operation(special_operation) for special_operation in named_special_operations(interface)
     )
     static_operations = [
-        operation for operation in interface.static_operations if is_member_implemented_in_rust(operation)
+        operation for operation in interface.static_operations if "FIXME" not in operation.extended_attributes
     ]
-    stringifier = interface.stringifier if is_stringifier_implemented_in_rust(interface) else None
+    stringifier = interface.stringifier
     if not attributes and not operations and not static_operations and stringifier is None:
         return None
 
@@ -384,9 +374,9 @@ def holds_dom_node_handles(interface: Interface, context: GenerationContext) -> 
 
 
 def wrapper_host_class_checks_this(interface: Interface, context: GenerationContext) -> bool:
-    """Whether the Rust bindings of the members of an interface implemented in C++ that are [ImplementedIn=Rust] check
-    their this value against the host class of the interface's wrappers, without calling into C++: only a wrapper of an
-    object of the interface has that host class or one that derives from it, the host class of the wrappers of an
+    """Whether the Rust bindings of the members of an interface implemented in C++ check their this value
+    against the host class of the interface's wrappers, without calling into C++: only a wrapper of an object of the
+    interface has that host class or one that derives from it, the host class of the wrappers of an
     interface that inherits from it, and its object is no global object or node, whose members check their this value as they do on every interface of their kind."""
     return (
         not is_implemented_in_rust(interface)
