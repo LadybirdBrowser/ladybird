@@ -1,0 +1,9 @@
+Ladybird tags JPEG XL pixels with the output profile selected for
+RGBA8. Blink’s JXLImageDecoder::SetBasicInfo() gets the output ICC
+profile after SetPixelFormat(). Gecko’s nsJXLDecoder prefers CICP
+in BuildCMSTransform(), but prefers ICC for PQ and HLG. WebKit’s
+ImageDecoderCG::createFrameImageAtIndex() delegates to ImageIO.
+
+On the Display P3 ICC ramp, Ladybird, Chrome 159.0.8154.108 and
+WebKit 26.5 all gave mean RGB (100.2, 111.4, 107.8). The sRGB ramp
+stayed at (103.6, 111.2, 108.4) in all three browsers.
