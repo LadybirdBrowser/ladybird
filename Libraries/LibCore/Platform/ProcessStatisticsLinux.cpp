@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteBuffer.h>
 #include <AK/Checked.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/String.h>
@@ -17,40 +18,40 @@ namespace Core::Platform {
 static auto user_hz = sysconf(_SC_CLK_TCK);
 static auto ncpu_online = sysconf(_SC_NPROCESSORS_ONLN);
 
-// The memory a process keeps alive: its anonymous and shared memory pages, and what it has in swap. Pages of files are
-// the page cache's, shared with every other process that maps the same libraries, so they are left out.
-// NB: Shared memory counts in every process that maps it. Decoded images and backing stores live there, so leaving it
-//     out would hide most of the memory a renderer spends on pixels.
-// NB: Pages freed with MADV_FREE stay counted until the kernel reclaims them. Only /proc/pid/smaps_rollup tells them
-//     apart, and reading it walks every page of the process, which takes tens of milliseconds for a large one.
-static Optional<u64> own_memory_bytes(pid_t pid)
+static Optional<ByteBuffer> read_process_file(pid_t pid, StringView file_name)
 {
-    auto file = Core::File::open(ByteString::formatted("/proc/{}/status", pid), Core::File::OpenMode::Read);
+    auto file = Core::File::open(ByteString::formatted("/proc/{}/{}", pid, file_name), Core::File::OpenMode::Read);
     if (file.is_error())
         return {};
     auto contents = file.value()->read_until_eof();
     if (contents.is_error())
         return {};
+    return contents.release_value();
+}
 
-    Optional<u64> anonymous_kib;
-    Optional<u64> shared_memory_kib;
-    Optional<u64> swap_kib;
-    StringView { contents.value() }.for_each_split_view('\n', SplitBehavior::Nothing, [&](StringView line) {
-        auto parse_kib = [&](StringView name) -> Optional<u64> {
-            if (!line.starts_with(name))
-                return {};
-            auto value = line.substring_view(name.length()).trim_whitespace();
-            if (!value.ends_with(" kB"sv))
-                return {};
-            return value.substring_view(0, value.length() - 3).trim_whitespace().to_number<u64>();
-        };
-        if (auto value = parse_kib("RssAnon:"sv); value.has_value())
-            anonymous_kib = value;
-        else if (auto value = parse_kib("RssShmem:"sv); value.has_value())
-            shared_memory_kib = value;
-        else if (auto value = parse_kib("VmSwap:"sv); value.has_value())
-            swap_kib = value;
+static Optional<u64> memory_field_in_kib(StringView contents, StringView name)
+{
+    Optional<u64> kib;
+    contents.for_each_split_view('\n', SplitBehavior::Nothing, [&](StringView line) {
+        if (!line.starts_with(name))
+            return;
+        auto value = line.substring_view(name.length()).trim_whitespace();
+        if (value.ends_with(" kB"sv))
+            kib = value.substring_view(0, value.length() - 3).trim_whitespace().to_number<u64>();
     });
+    return kib;
+}
+
+// The kernel keeps these counts at hand, so reading them is fast. They include everything that own_memory_bytes() counts,
+// but also pages freed with MADV_FREE, and all of the pages that the process shares with others.
+static Optional<u64> own_memory_bytes_at_most(pid_t pid)
+{
+    auto contents = read_process_file(pid, "status"sv);
+    if (!contents.has_value())
+        return {};
+    auto anonymous_kib = memory_field_in_kib(*contents, "RssAnon:"sv);
+    auto shared_memory_kib = memory_field_in_kib(*contents, "RssShmem:"sv);
+    auto swap_kib = memory_field_in_kib(*contents, "VmSwap:"sv);
     if (!anonymous_kib.has_value() || !shared_memory_kib.has_value())
         return {};
 
@@ -62,6 +63,45 @@ static Optional<u64> own_memory_bytes(pid_t pid)
     if (bytes.has_overflow())
         return {};
     return bytes.value();
+}
+
+// The memory a process keeps alive: its anonymous and shared memory pages, and what it has in swap. Pages of files are
+// the page cache's, shared with every other process that maps the same libraries, so they are left out. So are pages
+// freed with MADV_FREE, which stay resident until the kernel needs them.
+// NB: A page that several processes map counts toward each of them in equal parts, so that adding processes up counts
+//     it once. Shared memory has to count, as decoded images and backing stores live there.
+// NB: Reading smaps_rollup walks every page of the process, which takes about 8 milliseconds for each GiB.
+static Optional<u64> own_memory_bytes(pid_t pid)
+{
+    // NB: A kernel can be built without this file. Too high a number is better than none, which would turn off the
+    //     memory limit.
+    auto contents = read_process_file(pid, "smaps_rollup"sv);
+    if (!contents.has_value())
+        return own_memory_bytes_at_most(pid);
+    auto anonymous_kib = memory_field_in_kib(*contents, "Pss_Anon:"sv);
+    auto shared_memory_kib = memory_field_in_kib(*contents, "Pss_Shmem:"sv);
+    auto swap_kib = memory_field_in_kib(*contents, "SwapPss:"sv);
+    auto lazily_freed_kib = memory_field_in_kib(*contents, "LazyFree:"sv);
+    if (!anonymous_kib.has_value() || !shared_memory_kib.has_value() || !lazily_freed_kib.has_value())
+        return own_memory_bytes_at_most(pid);
+
+    Checked<u64> kib = *anonymous_kib;
+    kib += *shared_memory_kib;
+    kib += swap_kib.value_or(0);
+    if (kib.has_overflow())
+        return {};
+    // NB: A freed page that a fork shares counts in full as freed, but only in part as anonymous memory.
+    Checked<u64> bytes = kib.value() - min(kib.value(), *lazily_freed_kib);
+    bytes *= 1024;
+    if (bytes.has_overflow())
+        return {};
+    return bytes.value();
+}
+
+bool process_may_use_more_memory_than(ProcessInfo const& process, u64 bytes)
+{
+    auto at_most = own_memory_bytes_at_most(process.pid);
+    return !at_most.has_value() || *at_most > bytes;
 }
 
 ErrorOr<void> update_process_statistics(ProcessStatistics& statistics)

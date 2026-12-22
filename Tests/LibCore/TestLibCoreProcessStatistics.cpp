@@ -76,6 +76,24 @@ TEST_CASE(anonymous_memory_counts)
 #endif
 }
 
+#if defined(AK_OS_LINUX)
+TEST_CASE(lazily_freed_memory_does_not_count)
+{
+    // NB: The kernel leaves these pages in the process until it needs them, but the process has given them up.
+    auto* memory = static_cast<u8*>(mmap(nullptr, mapping_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    VERIFY(memory != MAP_FAILED);
+    __builtin_memset(memory, 1, mapping_size);
+    auto before_usage = own_memory_usage();
+    auto before_attributed = own_attributed_memory();
+
+    VERIFY(madvise(memory, mapping_size, MADV_FREE) == 0);
+
+    EXPECT(own_memory_usage() + mapping_size / 2 <= before_usage);
+    EXPECT(own_attributed_memory() + mapping_size / 2 <= before_attributed);
+    VERIFY(munmap(memory, mapping_size) == 0);
+}
+#endif
+
 TEST_CASE(shared_memory_counts)
 {
     auto before_usage = own_memory_usage();

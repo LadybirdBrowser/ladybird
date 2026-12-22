@@ -27,10 +27,11 @@ counter differencing and windowing independently of the UI and OS APIs.
   The first sample establishes a baseline. The sparkline retains ten seconds.
 * **MEM:** An estimate of owned process memory, counted once per process.
   macOS uses the kernel's physical-footprint ledger, including compressed
-  memory, rather than RSS. Linux uses resident minus shared pages from
-  `/proc/PID/statm`, a cheap private-resident approximation that omits
-  file-backed private pages and swapped-out memory. These platform estimates
-  are not directly comparable. Other platforms report unavailable until a
+  memory, rather than RSS. Linux adds up the anonymous, shared
+  memory and swapped-out pages in `/proc/PID/smaps_rollup`, without the pages
+  freed with `MADV_FREE` and the pages of files. A page that several processes
+  map counts toward each of them in equal parts. These platform estimates are
+  close, but not directly comparable. Other platforms report unavailable until a
   collector is implemented. Shared helper/cache allocations and resources
   without a process-level ownership charge are excluded.
   Memory of a process shared across tabs counts in full toward each of them.
