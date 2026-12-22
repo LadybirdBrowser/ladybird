@@ -17,6 +17,7 @@ use libaudio_rust::sample_specification::SampleSpecification;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::demuxer::{DemuxerTrackReader, ScanStateChangeHandler};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
@@ -36,6 +37,7 @@ fn install_decoders() -> MutexGuard<'static, ()> {
     let installed_decoders = lock_installed_decoders_for_test();
     load_bundled_ffmpeg().unwrap();
     install_audio_decoders(vec![audio_decoders()]);
+    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
     installed_decoders
 }
 
@@ -478,11 +480,129 @@ fn add_source_with_realtime_start(
     demuxer
 }
 
+// Reads the audio of its inner demuxer, with an extra preferred audio track whose codec no decoder supports. The extra
+// track reads the same data as the first of the others, so that only its codec stops it from playing.
+struct UndecodablePreferredAudioDemuxer {
+    inner: Arc<dyn Demuxer>,
+    decodable_track: Track,
+    undecodable_track: Track,
+}
+
+impl UndecodablePreferredAudioDemuxer {
+    fn create(inner: Arc<dyn Demuxer>) -> Self {
+        let decodable_track = inner.get_tracks_for_type(TrackType::Audio).unwrap()[0].clone();
+        let mut undecodable_track = Track::new(
+            TrackType::Audio,
+            decodable_track.identifier() + 1000,
+            decodable_track.kind(),
+            Utf16String::default(),
+            Utf16String::default(),
+        );
+        undecodable_track.set_audio_data(decodable_track.audio_data().clone());
+        undecodable_track.set_parsed_codec(ParsedCodec::new(CodecID::Unknown));
+        Self {
+            inner,
+            decodable_track,
+            undecodable_track,
+        }
+    }
+}
+
+impl Demuxer for UndecodablePreferredAudioDemuxer {
+    fn create_context_for_track(&self, track: &Track) -> DecoderErrorOr<Box<dyn DemuxerTrackReader>> {
+        if *track == self.undecodable_track {
+            return self.inner.create_context_for_track(&self.decodable_track);
+        }
+        self.inner.create_context_for_track(track)
+    }
+
+    fn get_tracks_for_type(&self, track_type: TrackType) -> DecoderErrorOr<Vec<Track>> {
+        let mut tracks = self.inner.get_tracks_for_type(track_type)?;
+        if track_type == TrackType::Audio {
+            tracks.insert(0, self.undecodable_track.clone());
+        }
+        Ok(tracks)
+    }
+
+    fn get_preferred_track_for_type(&self, track_type: TrackType) -> DecoderErrorOr<Option<Track>> {
+        if track_type == TrackType::Audio {
+            return Ok(Some(self.undecodable_track.clone()));
+        }
+        self.inner.get_preferred_track_for_type(track_type)
+    }
+
+    fn name(&self) -> String {
+        self.inner.name()
+    }
+
+    fn select_fast_seek_target_for_track(&self, track: &Track, target: Duration, mode: SeekMode) -> Duration {
+        self.inner.select_fast_seek_target_for_track(track, target, mode)
+    }
+
+    fn duration_of_track(&self, track: &Track) -> DecoderErrorOr<Duration> {
+        self.inner.duration_of_track(track)
+    }
+
+    fn total_duration(&self) -> DecoderErrorOr<Duration> {
+        self.inner.total_duration()
+    }
+
+    fn scan_state(&self) -> Arc<DemuxerScanState> {
+        self.inner.scan_state()
+    }
+
+    fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
+        self.inner.set_scan_state_change_handler(event_loop, handler);
+    }
+}
+
+fn add_demuxer_and_wait(
+    event_loop: &ManuallyPumpedEventLoop,
+    manager: &PlaybackManager,
+    demuxer: &Arc<dyn Demuxer>,
+) -> DecoderErrorOr<AddedTracks> {
+    let result = Rc::new(RefCell::new(None));
+    {
+        let result = result.clone();
+        manager.add_media_source_from_demuxer(demuxer, Box::new(move |added| *result.borrow_mut() = Some(added)));
+    }
+    assert!(event_loop.pump_until(|| result.borrow().is_some(), Duration::from_seconds(2)));
+    result.borrow_mut().take().unwrap()
+}
+
+#[test]
+fn a_track_that_no_decoder_supports_is_left_out_and_not_preferred() {
+    let _installed_decoders = install_decoders();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let manager = create_manager(&event_loop, PlaybackMode::Default);
+    let undecodable_demuxer =
+        UndecodablePreferredAudioDemuxer::create(create_test_demuxer(&load_test_file("Ogg/sine_opus_1005ms.ogg")));
+    let decodable_track = undecodable_demuxer.decodable_track.clone();
+    let demuxer: Arc<dyn Demuxer> = Arc::new(undecodable_demuxer);
+
+    let added_tracks = add_demuxer_and_wait(&event_loop, &manager, &demuxer).unwrap();
+    assert_eq!(added_tracks.audio_tracks, vec![decodable_track.clone()]);
+    assert_eq!(manager.audio_tracks(), vec![decodable_track]);
+    assert_eq!(manager.preferred_audio_track(), None);
+}
+
+#[test]
+fn a_source_with_no_track_that_a_decoder_supports_is_rejected() {
+    let _installed_decoders = install_decoders();
+    install_audio_decoders(vec![]);
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let manager = create_manager(&event_loop, PlaybackMode::Default);
+    let demuxer = create_test_demuxer(&load_test_file("Ogg/sine_opus_1005ms.ogg"));
+
+    let error = add_demuxer_and_wait(&event_loop, &manager, &demuxer).err().unwrap();
+    assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+    assert!(manager.audio_tracks().is_empty());
+}
+
 // The realtime start time comes from the first source that reports one. Sources added later do not replace it.
 #[test]
 fn the_first_realtime_start_time_of_the_added_sources_is_kept() {
     let _installed_decoders = install_decoders();
-    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
     let event_loop = ManuallyPumpedEventLoop::create();
     let manager = create_manager(&event_loop, PlaybackMode::Default);
     let first_start_time = UnixDateTime::from_seconds_since_epoch(1_000_000);
@@ -710,7 +830,6 @@ fn count_errors(manager: &PlaybackManager) -> Rc<Cell<usize>> {
 #[test]
 fn a_live_track_goes_on_past_media_it_cannot_decode() {
     let _installed_decoders = install_decoders();
-    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
     let event_loop = ManuallyPumpedEventLoop::create();
     let manager = create_manager(&event_loop, PlaybackMode::Live);
     let errors = count_errors(&manager);
@@ -767,7 +886,6 @@ fn a_live_track_goes_on_past_media_it_cannot_decode() {
 #[test]
 fn a_live_track_that_has_shown_a_frame_goes_on_past_media_it_cannot_decode() {
     let _installed_decoders = install_decoders();
-    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
     let event_loop = ManuallyPumpedEventLoop::create();
     let manager = create_manager(&event_loop, PlaybackMode::Live);
     let errors = count_errors(&manager);
@@ -1042,6 +1160,7 @@ impl Drop for VideoPlayback {
 // Starting reports no data, and holds until the pipeline has data and the owner has started playback, in either order.
 #[test]
 fn starting_holds_until_there_is_data_and_playback_has_started() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     assert_eq!(manager.state(), PlaybackState::Starting);
@@ -1065,6 +1184,7 @@ fn starting_holds_until_there_is_data_and_playback_has_started() {
 // A seek before playback starts is decided before the state changes, and resolves without waiting for start().
 #[test]
 fn a_seek_out_of_starting_does_not_wait_for_playback_to_start() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     let events = record_host_events(manager);
@@ -1082,6 +1202,7 @@ fn a_seek_out_of_starting_does_not_wait_for_playback_to_start() {
 // seek().
 #[test]
 fn a_seek_never_resolves_before_seek_returns() {
+    let _installed_decoders = install_decoders();
     let playback = VideoPlayback::create();
     playback.manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert_eq!(playback.manager.state(), PlaybackState::Seeking);
@@ -1091,6 +1212,7 @@ fn a_seek_never_resolves_before_seek_returns() {
 
 #[test]
 fn seek_targets_are_clamped_and_fast_seeks_land_on_the_attached_sinks_targets() {
+    let _installed_decoders = install_decoders();
     let (playback, _, _edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     let duration = manager.duration();
@@ -1125,6 +1247,7 @@ fn seek_targets_are_clamped_and_fast_seeks_land_on_the_attached_sinks_targets() 
 // With an unbounded duration and nothing buffered, nothing is seekable, so the seek is skipped and nothing changes.
 #[test]
 fn a_seek_with_nothing_seekable_is_skipped() {
+    let _installed_decoders = install_decoders();
     let playback = VideoPlayback::create();
     let manager = &playback.manager;
     manager.set_duration(Duration::max());
@@ -1141,6 +1264,7 @@ fn a_seek_with_nothing_seekable_is_skipped() {
 // already is still reaches the sinks.
 #[test]
 fn seeks_while_seeking_begin_again_without_a_state_change() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     manager.start();
@@ -1184,6 +1308,7 @@ fn start_playing(edge: &ScriptedVideoEdge, manager: &PlaybackManager) {
 // blocked.
 #[test]
 fn buffering_is_entered_when_blocked_and_left_once_data_arrives() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     start_playing(&edge, manager);
@@ -1203,6 +1328,7 @@ fn buffering_is_entered_when_blocked_and_left_once_data_arrives() {
 // owner is not told of as a seek.
 #[test]
 fn suspended_playback_plays_again_through_a_seek_to_its_position() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     manager.start();
@@ -1246,6 +1372,7 @@ fn verified_end_time(playback: &VideoPlayback) -> Duration {
 // The timer stops while the rate is zero.
 #[test]
 fn an_unticked_track_ends_at_its_verified_end_time() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(false);
     let manager = &playback.manager;
     let end_time = verified_end_time(&playback);
@@ -1274,6 +1401,7 @@ fn an_unticked_track_ends_at_its_verified_end_time() {
 // A duration from the owner that is before the end of the track's last frame ends the track when playback reaches it.
 #[test]
 fn an_unticked_track_ends_at_a_duration_before_its_verified_end_time() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(false);
     let manager = &playback.manager;
     let end_time = verified_end_time(&playback);
@@ -1297,6 +1425,7 @@ fn an_unticked_track_ends_at_a_duration_before_its_verified_end_time() {
 // A status the sink can no longer change keeps the end of the track to the sink, so no timer ends playback early.
 #[test]
 fn an_unticked_track_whose_sink_reports_an_error_does_not_end() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(false);
     let manager = &playback.manager;
     let end_time = verified_end_time(&playback);
@@ -1315,6 +1444,7 @@ fn an_unticked_track_whose_sink_reports_an_error_does_not_end() {
 // Video sinks hear of the clock resuming when the rate leaves zero during playback, and only then.
 #[test]
 fn video_sinks_hear_of_the_clock_resuming_when_the_rate_leaves_zero_while_playing() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     start_playing(&edge, manager);
@@ -1336,6 +1466,7 @@ fn video_sinks_hear_of_the_clock_resuming_when_the_rate_leaves_zero_while_playin
 // Video sinks do not hear of the clock resuming while playback is starting, because the clock is paused until Playing.
 #[test]
 fn video_sinks_do_not_hear_of_the_clock_resuming_while_playback_is_starting() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     manager.start();
@@ -1356,6 +1487,7 @@ fn video_sinks_do_not_hear_of_the_clock_resuming_while_playback_is_starting() {
 // change of the flag is dispatched after it.
 #[test]
 fn the_state_change_that_settles_playback_carries_the_settled_flag() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     manager.start();
@@ -1386,6 +1518,7 @@ fn the_state_change_that_settles_playback_carries_the_settled_flag() {
 // attached sink for track_is_enabled().
 #[test]
 fn a_reserved_handle_enables_a_track_before_its_sink_is_attached() {
+    let _installed_decoders = install_decoders();
     let playback = VideoPlayback::create();
     let manager = &playback.manager;
     verified_end_time(&playback);
@@ -1418,6 +1551,7 @@ fn a_reserved_handle_enables_a_track_before_its_sink_is_attached() {
 
 #[test]
 fn disabling_a_handle_of_another_manager_leaves_it_registered() {
+    let _installed_decoders = install_decoders();
     let (playback, handle, edge) = VideoPlayback::create_with_edge(false);
     assert_eq!(edge.take_events(), [EdgeEvent::Ticking(false)]);
 
@@ -1430,6 +1564,7 @@ fn disabling_a_handle_of_another_manager_leaves_it_registered() {
 
 #[test]
 fn a_track_enabled_again_waits_for_its_new_sink_to_have_data() {
+    let _installed_decoders = install_decoders();
     let (playback, handle, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     manager.start();
@@ -1451,6 +1586,7 @@ fn a_track_enabled_again_waits_for_its_new_sink_to_have_data() {
 // An owner that has not observed the end has a track change resume playback as if it never ended.
 #[test]
 fn a_track_enabled_in_ended_playback_resumes_it_for_an_owner_that_did_not_see_the_end() {
+    let _installed_decoders = install_decoders();
     let playback = VideoPlayback::create();
     let manager = &playback.manager;
     manager.play();
@@ -1465,6 +1601,7 @@ fn a_track_enabled_in_ended_playback_resumes_it_for_an_owner_that_did_not_see_th
 // seeks back to where playback was.
 #[test]
 fn a_track_enabled_in_ended_playback_moves_the_pipeline_to_the_end() {
+    let _installed_decoders = install_decoders();
     let playback = VideoPlayback::create();
     let manager = &playback.manager;
     manager.play();
@@ -1485,6 +1622,7 @@ fn a_track_enabled_in_ended_playback_moves_the_pipeline_to_the_end() {
 // Ended playback remembers whether it is to play, and a seek out of it plays or not accordingly.
 #[test]
 fn ended_playback_remembers_whether_to_play_for_its_next_seek() {
+    let _installed_decoders = install_decoders();
     let playback = VideoPlayback::create();
     let manager = &playback.manager;
     manager.play();
@@ -1598,6 +1736,7 @@ fn a_clock_set_before_playback_is_playing_waits_for_it() {
 // sink with data to present is never behind.
 #[test]
 fn a_waiting_sink_behind_the_latest_checkpoint_unsettles_playback() {
+    let _installed_decoders = install_decoders();
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     manager.start();

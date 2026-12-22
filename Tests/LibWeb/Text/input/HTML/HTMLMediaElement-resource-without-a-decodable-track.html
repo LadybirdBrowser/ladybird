@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // A resource whose only track has a codec that no decoder supports fails before its metadata is reported.
+    const undecodableFile = "../wpt-import/media-source/webm/invalid-codec.webm";
+    const decodableFile = "../../../Assets/test-webm.webm";
+
+    function fileName(url) {
+        return url.substring(url.lastIndexOf("/") + 1);
+    }
+
+    function logEvents(video, names) {
+        for (const name of names) {
+            video.addEventListener(name, () => {
+                let entry = `${name}: readyState=${video.readyState}`;
+                if (video.error)
+                    entry += ` error=${video.error.code}`;
+                println(entry);
+            });
+        }
+    }
+
+    promiseTest(async () => {
+        println("== From <source> children");
+        const video = document.createElement("video");
+        const undecodableSource = document.createElement("source");
+        undecodableSource.src = undecodableFile;
+        undecodableSource.addEventListener("error", () => println("error at the undecodable source"));
+        const decodableSource = document.createElement("source");
+        decodableSource.src = decodableFile;
+        video.append(undecodableSource, decodableSource);
+        logEvents(video, ["error", "loadedmetadata"]);
+        document.body.append(video);
+        await new Promise(resolve => video.addEventListener("loadedmetadata", resolve, { once: true }));
+        println(`currentSrc=${fileName(video.currentSrc)}`);
+
+        println("== From the src attribute");
+        const srcVideo = document.createElement("video");
+        logEvents(srcVideo, ["error", "loadedmetadata"]);
+        srcVideo.src = undecodableFile;
+        document.body.append(srcVideo);
+        await new Promise(resolve => srcVideo.addEventListener("error", resolve, { once: true }));
+    });
+</script>
