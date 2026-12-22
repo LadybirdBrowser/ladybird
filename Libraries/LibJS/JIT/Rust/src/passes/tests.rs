@@ -1690,3 +1690,145 @@ fn unboxing_phis_keeps_new_checks_of_still_tagged_inputs() {
     assert_eq!(graph.node(boxed).op, Op::BoxFloat64);
     assert_eq!(graph.node(boxed).inputs[0], number);
 }
+
+/// A block that checks an object like `checks` say, each check of the value of the one it names, or of the object
+/// itself, and loads a property of what the last check refined. Returns the graph with the checks and the load.
+fn checks_before_a_load(checks: &[(Op<'static>, Option<usize>)]) -> (Graph<'static>, Vec<NodeId>, NodeId) {
+    let mut graph = Graph::default();
+    graph.add_block(Block::default());
+    let object = node(&mut graph, Op::LoadSlot { slot: 0 }, vec![], Some(Repr::Tagged));
+    graph.blocks[0].body.push(object);
+    let mut nodes: Vec<NodeId> = Vec::new();
+    for (op, checked) in checks {
+        let input = checked.map_or(object, |index| nodes[index]);
+        let mut inputs = vec![input];
+        if matches!(op, Op::CheckShape { .. }) {
+            let address = node(&mut graph, Op::CellAddress, vec![input], Some(Repr::Pointer));
+            graph.blocks[0].body.push(address);
+            inputs.push(address);
+        }
+        let check = node(&mut graph, op.clone(), inputs, Some(Repr::Tagged));
+        graph.nodes[check.index()].frame_state = Some(graph.add_frame_state(empty_frame_state()));
+        graph.blocks[0].body.push(check);
+        nodes.push(check);
+    }
+    let checked = *nodes.last().unwrap();
+    let address = node(&mut graph, Op::CellAddress, vec![checked], Some(Repr::Pointer));
+    let load = node(
+        &mut graph,
+        Op::LoadNamed {
+            offset: 0,
+            holds_data: true,
+        },
+        vec![checked, address],
+        Some(Repr::Tagged),
+    );
+    let ret = node(&mut graph, Op::Return, vec![load], None);
+    graph.blocks[0].body.extend([address, load]);
+    graph.blocks[0].control = Some(ret);
+    verify(&graph).unwrap();
+    (graph, nodes, load)
+}
+
+fn empty_frame_state() -> crate::ir::FrameState<'static> {
+    crate::ir::FrameState {
+        executable: 0,
+        pc: 0,
+        mode: crate::code::ResumeMode::ResumeAt,
+        values: ak::ZoneVec::new_in(crate::test_zone()),
+        in_frame: ak::ZoneVec::new_in(crate::test_zone()),
+        parent: None,
+        passed_argument_count: None,
+        legacy_arguments: 0..0,
+    }
+}
+
+fn check_shape(shapes: &[u64]) -> Op<'static> {
+    Op::CheckShape {
+        shapes: crate::test_zone().alloc_slice_from_iter(shapes.iter().map(|shape| crate::ir::ShapeCheck {
+            shape: crate::snapshot::CellId::from_address(*shape),
+            dictionary_generation: None,
+        })),
+    }
+}
+
+fn eliminate_checks(graph: &mut Graph) {
+    super::check_elimination::run(graph, crate::test_zone(), &mut crate::test_steps());
+    verify(graph).unwrap();
+}
+
+/// What uses a check that is removed depends on the check that established what it tests, and not on whatever checked
+/// the value last.
+#[test]
+fn uses_of_removed_checks_depend_on_what_established_them() {
+    use crate::ir::ElementsKind;
+    let elements = || Op::CheckElements {
+        kind: ElementsKind::Packed,
+    };
+    // The elements check refines the value that the first shape check did, so it stands for both.
+    let (mut graph, checks, load) = checks_before_a_load(&[
+        (Op::CheckObject, None),
+        (check_shape(&[16]), Some(0)),
+        (elements(), Some(1)),
+        (check_shape(&[16, 32]), Some(2)),
+    ]);
+    eliminate_checks(&mut graph);
+    assert!(!graph.blocks[0].body.contains(&checks[3]));
+    assert_eq!(graph.node(load).inputs[0], checks[2]);
+
+    // The first shape check depends on all that the second one's input does.
+    let (mut graph, checks, load) = checks_before_a_load(&[
+        (Op::CheckObject, None),
+        (check_shape(&[16]), Some(0)),
+        (elements(), Some(0)),
+        (check_shape(&[16]), Some(0)),
+    ]);
+    eliminate_checks(&mut graph);
+    assert!(!graph.blocks[0].body.contains(&checks[3]));
+    assert_eq!(graph.node(load).inputs[0], checks[1]);
+
+    // No value depends on both checks, so the last one stays.
+    let (mut graph, checks, load) = checks_before_a_load(&[
+        (Op::CheckObject, None),
+        (check_shape(&[16]), Some(0)),
+        (elements(), Some(0)),
+        (check_shape(&[16]), Some(2)),
+    ]);
+    eliminate_checks(&mut graph);
+    assert!(graph.blocks[0].body.contains(&checks[3]));
+    assert_eq!(graph.node(load).inputs[0], checks[3]);
+}
+
+/// Where paths that established a shape with different checks meet, a check of it stays, even if both paths have the
+/// same check of something else.
+#[test]
+fn checks_known_from_different_paths_stay() {
+    let (mut graph, condition) = diamond();
+    let object = node(&mut graph, Op::LoadSlot { slot: 5 }, vec![], Some(Repr::Tagged));
+    let check = |graph: &mut Graph<'static>, block: usize, op: Op<'static>, value: NodeId| {
+        let mut inputs = vec![value];
+        if matches!(op, Op::CheckShape { .. }) {
+            let address = node(graph, Op::CellAddress, vec![value], Some(Repr::Pointer));
+            graph.blocks[block].body.push(address);
+            inputs.push(address);
+        }
+        let check = node(graph, op, inputs, Some(Repr::Tagged));
+        graph.nodes[check.index()].frame_state = Some(graph.add_frame_state(empty_frame_state()));
+        graph.blocks[block].body.push(check);
+        check
+    };
+    graph.blocks[0].body.push(object);
+    let is_object = check(&mut graph, 0, Op::CheckObject, object);
+    check(&mut graph, 1, check_shape(&[16]), is_object);
+    check(&mut graph, 2, check_shape(&[32]), is_object);
+    let is_object_again = check(&mut graph, 3, Op::CheckObject, object);
+    let shaped = check(&mut graph, 3, check_shape(&[16, 32]), is_object_again);
+    let ret = node(&mut graph, Op::Return, vec![shaped], None);
+    graph.blocks[3].control = Some(ret);
+    verify(&graph).unwrap();
+    eliminate_checks(&mut graph);
+    assert!(graph.blocks[0].body.starts_with(&[condition]));
+    assert!(!graph.blocks[3].body.contains(&is_object_again));
+    assert!(graph.blocks[3].body.contains(&shaped));
+    assert_eq!(graph.node(shaped).inputs[0], is_object);
+}
