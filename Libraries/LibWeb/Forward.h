@@ -231,7 +231,6 @@ class FontFace;
 class HighlightRegistry;
 class KeywordStyleValue;
 class Length;
-class LengthPercentage;
 class LengthStyleValue;
 class MediaList;
 class MediaQueryList;
