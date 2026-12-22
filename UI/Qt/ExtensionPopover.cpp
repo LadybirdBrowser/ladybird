@@ -163,6 +163,11 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
         .is_tab = false,
     };
     m_view = new WebContentView(&card(), view_id, view_initial_state);
+    m_view->add_frame_notification_interest();
+    connect(m_view, &WebContentView::frame_presented, this, [this] {
+        if (m_waiting_for_frame)
+            show_when_ready();
+    });
     m_view->show_in_page_host_of_its_own();
     // A hidden page would neither render nor run animation frames, while the popover waits for it to show its content.
     m_view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
@@ -224,6 +229,20 @@ void ExtensionPopover::set_page_size(Gfx::IntSize size)
     TemporaryChange moving_as_page_resizes { m_is_moving_as_page_resizes, true };
     if (on_size_change)
         on_size_change();
+    if (m_waiting_for_frame)
+        show_when_ready();
+}
+
+// The Hub can confirm the page's size before the Compositor presents a frame at that size.
+void ExtensionPopover::show_when_ready()
+{
+    if (m_did_show || m_is_dismissed)
+        return;
+    m_waiting_for_frame = !m_view->has_frame_at_viewport_size();
+    if (m_waiting_for_frame)
+        return;
+    if (on_ready_to_show)
+        on_ready_to_show();
 }
 
 void ExtensionPopover::update_chrome_style(QPalette const& palette)
@@ -387,6 +406,7 @@ void ExtensionPopover::showEvent(QShowEvent* event)
     //     second guard.
     if (!m_did_show) {
         m_did_show = true;
+        m_view->remove_frame_notification_interest();
         qApp->removeEventFilter(this);
         QTimer::singleShot(static_cast<int>(INPUT_DELAY_AFTER_SHOW_OR_MOVE.to_milliseconds()), this, [this] {
             if (!isVisible())
