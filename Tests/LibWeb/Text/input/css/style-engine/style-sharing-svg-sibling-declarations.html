@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<svg id="svg" width="300" height="10"></svg>
+<script>
+    test(() => {
+        // These siblings agree on their type and classes but have different positions.
+        const rects = [];
+        for (let i = 0; i < 300; ++i) {
+            const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+            rect.setAttribute("x", i);
+            rect.setAttribute("width", "1");
+            rect.style.height = `${1 + i % 2}px`;
+            svg.append(rect);
+            rects.push(rect);
+        }
+
+        function check(position) {
+            internals.updateStyle();
+            for (const [i, rect] of rects.entries()) {
+                const style = getComputedStyle(rect);
+                if (style.x !== `${position(i)}px` || style.height !== `${1 + i % 2}px`)
+                    println(`Unexpected geometry of rect ${i}: x ${style.x}, height ${style.height}`);
+            }
+        }
+
+        check(i => i);
+        // Pairs now agree on their presentation attributes but differ in their inline styles.
+        for (const [i, rect] of rects.entries())
+            rect.setAttribute("x", Math.floor(i / 2));
+        check(i => Math.floor(i / 2));
+        println("PASS");
+    });
+</script>

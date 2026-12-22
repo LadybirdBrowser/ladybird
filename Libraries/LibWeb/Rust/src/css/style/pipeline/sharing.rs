@@ -359,8 +359,11 @@ impl SharingCache {
             if candidate.names_shadow_tree && (key.host_group.is_some() || facts.tree_scope() != held.tree_scope()) {
                 continue;
             }
-            if !key.same_lists(state, held, facts)
-                || !state.element_declarations.same_declarations(node, candidate.identity)
+            // Siblings such as SVG shapes often differ in their presentation
+            // attributes. A different declaration row rules out the candidate
+            // without walking either element's lists of attributes and classes.
+            if !state.element_declarations.same_declarations(node, candidate.identity)
+                || !key.same_lists(state, held, facts)
             {
                 continue;
             }
