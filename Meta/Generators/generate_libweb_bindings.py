@@ -23,13 +23,10 @@ from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.intrinsics import collect_interface_sets
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_header
-from Generators.libweb_bindings.json_conversions import check_no_cpp_json_conversions
 from Generators.libweb_bindings.property_keys import names_that_are_no_constants
 from Generators.libweb_bindings.rust_interface_objects import write_rust_interface_objects
 from Generators.libweb_bindings.rust_interface_objects import write_rust_wrapper_classes
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
-from Generators.libweb_bindings.to_idl_value import dictionaries_in_dependency_order
-from Generators.libweb_bindings.to_idl_value import write_dictionary_declaration
 from Generators.libweb_bindings.to_idl_value import write_enumeration_definition
 from Utils.webidl_parser import Module
 from Utils.webidl_parser import parse_module
@@ -106,11 +103,6 @@ def write_idl_header(out: TextIO, module: Module, context: GenerationContext, us
     if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
         interfaces.write_declaration(body, includes, context, module.interface)
 
-    # NB: A dictionary that only the bindings of the interfaces implemented in Rust convert has no C++ representation.
-    for dictionary in dictionaries_in_dependency_order(usage.cpp_dictionaries(module), context):
-        write_dictionary_declaration(body, dictionary, includes, context)
-        check_no_cpp_json_conversions(dictionary)
-
     out.write("#pragma once\n\n")
     includes.write(out)
     out.write("namespace Web::Bindings {\n\n")
@@ -174,23 +166,6 @@ def write_forward_header(out: TextIO, modules: List[Module], usage: DefinitionUs
 
 """
         )
-
-    dictionary_names = {dictionary.name for module in modules for dictionary in usage.cpp_dictionaries(module)}
-
-    out.write(
-        """namespace Web::Bindings {
-
-"""
-    )
-
-    for dictionary_name in sorted(dictionary_names):
-        out.write(f"struct {dictionary_name};\n")
-
-    out.write(
-        """
-}
-"""
-    )
 
 
 def write_generated_file(path: Path, writer, *args) -> None:

@@ -10,7 +10,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Dict
 from typing import List
-from typing import Set
 
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_members import rust_members
@@ -46,13 +45,9 @@ def types_named_by_rust_members(interface: Interface) -> List[IDLType]:
     return types
 
 
-def types_named_by_interface(interface: Interface, with_unimplemented_members: bool = True) -> List[IDLType]:
-    """Every type that the members of the interface name. The bindings of the interface convert them, except those of
-    the members marked [FIXME], which they only record as not implemented."""
-
-    def is_wanted(extended_attributes: Dict[str, str]) -> bool:
-        return with_unimplemented_members or "FIXME" not in extended_attributes
-
+def types_named_by_interface(interface: Interface) -> List[IDLType]:
+    """Every type that the members of the interface name, except those of the members marked [FIXME], which the bindings
+    only record as not implemented."""
     types = []
     for attribute in interface.regular_attributes + interface.static_attributes:
         # NB: The Rust bindings convert the values of an attribute marked [ImplementedIn=Rust]. The C++ steps of a
@@ -63,10 +58,10 @@ def types_named_by_interface(interface: Interface, with_unimplemented_members: b
             and not is_implemented_in_rust(interface)
         ):
             continue
-        if is_wanted(attribute.extended_attributes):
+        if "FIXME" not in attribute.extended_attributes:
             types.append(attribute.type)
     for operation in interface.regular_operations + interface.static_operations:
-        if not is_wanted(operation.extended_attributes):
+        if "FIXME" in operation.extended_attributes:
             continue
         # NB: The Rust bindings convert the values of an operation marked [ImplementedIn=Rust]. See above for one
         #     marked [RustBindings].
@@ -105,12 +100,6 @@ def types_named_by_interface(interface: Interface, with_unimplemented_members: b
     return [idl_type for idl_type in types if idl_type is not None]
 
 
-def is_converted_in_rust(dictionary: Dictionary) -> bool:
-    """Whether the Rust bindings convert JS values to the dictionary for an implementation in Rust, which hands the
-    result to C++ steps that take the C++ struct of the dictionary."""
-    return "ConvertedInRust" in dictionary.extended_attributes
-
-
 @dataclass
 class ConversionDirections:
     """The directions in which the Rust bindings convert a definition."""
@@ -137,28 +126,19 @@ class DefinitionUsage:
         self.cpp_steps_enumerations: Dict[str, ConversionDirections] = {}
         # The interfaces that LibWeb implements in C++ and that the interfaces implemented in Rust name.
         self.cpp_interfaces_named_by_rust: Dict[str, Interface] = {}
-        # The dictionaries that have a C++ representation.
-        self.cpp_dictionary_names: Set[str] = set()
         # The interfaces implemented in Rust that the C++ bindings convert objects of, and so need a C++ class for.
         self.rust_interfaces_named_by_cpp: Dict[str, Interface] = {}
         # The interfaces implemented in Rust that others inherit from and that the interfaces implemented in Rust
         # convert JS values to.
         self.rust_any_interfaces: Dict[str, Interface] = {}
         self._collect_rust_dictionaries()
-        self._collect_cpp_dictionaries()
         self._collect_rust_interfaces_named_by_cpp()
-
-    def cpp_dictionaries(self, module: Module) -> List[Dictionary]:
-        """The dictionaries of the module that the C++ bindings declare and convert."""
-        return [dictionary for dictionary in module.dictionaries if dictionary.name in self.cpp_dictionary_names]
 
     def _collect_rust_dictionaries(self) -> None:
         # NB: An implementation in Rust converts JS values to a dictionary marked [ImplementedIn=Rust] itself, as the
-        #     constructor of ReadableStream converts its underlyingSource object to an UnderlyingSource. It does the
-        #     same for a dictionary marked [ConvertedInRust], which keeps its C++ struct as well, for the C++ steps
-        #     that the implementation hands the converted dictionary to.
+        #     constructor of ReadableStream converts its underlyingSource object to an UnderlyingSource.
         for dictionary in self.context.dictionaries.values():
-            if dictionary.extended_attributes.get("ImplementedIn") == "Rust" or is_converted_in_rust(dictionary):
+            if dictionary.extended_attributes.get("ImplementedIn") == "Rust":
                 self._name_for_rust(IDLType(dictionary.name), from_js=True, to_js=False)
         for module in self.context.modules:
             interface = module.interface
@@ -284,18 +264,6 @@ class DefinitionUsage:
             members.extend(self._members_with_inherited(parent))
         return members
 
-    def _collect_cpp_dictionaries(self) -> None:
-        for module in self.context.modules:
-            if is_implemented_in_rust(module.interface):
-                continue
-            # NB: The C++ bindings declare and convert every dictionary of the modules that they generate, whether
-            #     or not an interface names it, unless only the Rust bindings convert JS values to it.
-            for dictionary in module.dictionaries:
-                directions = self.rust_dictionaries.get(dictionary.name)
-                if directions is None or not directions.from_js or is_converted_in_rust(dictionary):
-                    self._name_for_cpp(dictionary.name)
-            self._name_types_for_cpp(self.types_named_by_cpp_module(module))
-
     def _collect_rust_interfaces_named_by_cpp(self) -> None:
         def name(types: Iterable[IDLType]) -> None:
             for idl_type in types:
@@ -307,36 +275,19 @@ class DefinitionUsage:
 
         for module in self.context.modules:
             if not is_implemented_in_rust(module.interface):
-                name(self.types_named_by_cpp_module(module, with_unimplemented_members=False))
+                name(self.types_named_by_cpp_module(module))
                 # NB: LibWeb wraps the objects that the members of such an interface marked [ImplementedIn=Rust] pass
                 #     around, as it did when the C++ bindings converted them.
                 if module.interface is not None:
                     name(types_named_by_rust_members(module.interface))
-            for dictionary in self.cpp_dictionaries(module):
-                name(member.type for member in dictionary.members)
 
-    def types_named_by_cpp_module(self, module: Module, with_unimplemented_members: bool = True) -> List[IDLType]:
+    def types_named_by_cpp_module(self, module: Module) -> List[IDLType]:
         """The types that the interface, typedefs and callback functions of a module of the C++ bindings name."""
         types = []
         if module.interface is not None:
-            types.extend(types_named_by_interface(module.interface, with_unimplemented_members))
+            types.extend(types_named_by_interface(module.interface))
         types.extend(typedef.type for typedef in module.typedefs)
         for callback_function in module.callback_functions:
             types.append(callback_function.return_type)
             types.extend(parameter.type for parameter in callback_function.parameters)
         return types
-
-    def _name_types_for_cpp(self, types: Iterable[IDLType]) -> None:
-        for idl_type in types:
-            for nested_type in idl_type.nested_types():
-                if nested_type.name in self.context.dictionaries:
-                    self._name_for_cpp(nested_type.name)
-
-    def _name_for_cpp(self, name: str) -> None:
-        if name in self.cpp_dictionary_names:
-            return
-        self.cpp_dictionary_names.add(name)
-        dictionary = self.context.dictionaries[name]
-        if dictionary.parent_name in self.context.dictionaries:
-            self._name_for_cpp(dictionary.parent_name)
-        self._name_types_for_cpp(member.type for member in dictionary.members)
