@@ -1,3 +1,10 @@
-ladybird_test("TestImageDecoderClient.cpp" LibImageDecoderClient LIBS LibGfx LibImageDecoderClient LibIPC)
-ladybird_test("TestImageDecoderService.cpp" LibImageDecoderClient LIBS imagedecoderservice LibGfx LibImageDecoders LibImageDecoderClient LibIPC LibThreading)
-target_include_directories(TestImageDecoderService PRIVATE "${LADYBIRD_SOURCE_DIR}/Services" "${CMAKE_BINARY_DIR}/Services")
+ladybird_test_suite(LibImageDecoderClient)
+
+set(TEST_SOURCES
+    TestImageDecoderClient.cpp
+    TestImageDecoderService.cpp
+)
+
+target_sources(TestLibImageDecoderClient PRIVATE ${TEST_SOURCES})
+target_link_libraries(TestLibImageDecoderClient PRIVATE imagedecoderservice LibGfx LibImageDecoders LibImageDecoderClient LibIPC LibThreading)
+target_include_directories(TestLibImageDecoderClient PRIVATE "${LADYBIRD_SOURCE_DIR}/Services" "${CMAKE_BINARY_DIR}/Services")
