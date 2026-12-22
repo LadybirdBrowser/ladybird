@@ -200,6 +200,16 @@ impl<'a> OutOfFlowBox<'a> {
     }
 }
 
+/// An element or pseudo-element that may be an anchor, with the box it would anchor with.
+#[derive(Clone, Copy)]
+struct AnchorCandidate {
+    /// The element, or the generator of the pseudo-element.
+    style_node: StyleNodeID,
+    /// What pseudo-element of `style_node` the candidate is, or 0 for the element itself.
+    generated_for: u8,
+    row: Node,
+}
+
 pub(crate) struct AbsposEngine<'pass> {
     state: &'pass RunState,
     pass: LayoutPass<'pass>,
@@ -510,15 +520,102 @@ impl AbsposEngine<'_> {
             //     when the nearest element that scopes its name around it also scopes the name around the querier.
             let querier_scope =
                 querier_scope_start.and_then(|start| self.nearest_anchor_scope(start, anchor_name, scope_host));
-            let found = arena.last_element_with_anchor_name(scope_host, anchor_name, |&element| {
-                self.anchor_is_acceptable(arena.bound_row(element), positioned_box, containing_block)
-                    && self.nearest_anchor_scope(element, anchor_name, scope_host) == querier_scope
-            });
-            if let Some(element) = found {
-                return Some(arena.bound_row(element));
+            let found = arena
+                .last_element_with_anchor_name(scope_host, anchor_name, |&element| {
+                    self.anchor_is_acceptable(arena.bound_row(element), positioned_box, containing_block)
+                        && self.nearest_anchor_scope(element, anchor_name, scope_host) == querier_scope
+                })
+                .map(|element| AnchorCandidate {
+                    style_node: element,
+                    generated_for: 0,
+                    row: arena.bound_row(element),
+                });
+            // NB: A pseudo-element is in the tree scope of its generator, and inside its generator's anchor-scope. One
+            //     whose own anchor-scope covers the name keeps it from everything, since nothing queries from inside a
+            //     pseudo-element.
+            let found_pseudo_element = arena
+                .pseudo_element_rows_with_anchor_name(anchor_name)
+                .filter(|&(generator, row)| {
+                    arena.tree_scope_host(generator) == scope_host
+                        && !arena.node_style_if_live(row).is_some_and(|style| {
+                            let anchor = style.anchor();
+                            anchor.anchor_scope_all || anchor.anchor_scope_names.raws().contains(&anchor_name)
+                        })
+                        && self.anchor_is_acceptable(row, positioned_box, containing_block)
+                        && self.nearest_anchor_scope(generator, anchor_name, scope_host) == querier_scope
+                })
+                .map(|(generator, row)| AnchorCandidate {
+                    style_node: generator,
+                    generated_for: arena.data(row).generated_for.get(),
+                    row,
+                })
+                .reduce(|last, candidate| {
+                    if self.anchor_candidate_precedes(last, candidate) {
+                        candidate
+                    } else {
+                        last
+                    }
+                });
+            let found = match (found, found_pseudo_element) {
+                (Some(element), Some(pseudo_element)) if self.anchor_candidate_precedes(element, pseudo_element) => {
+                    Some(pseudo_element)
+                }
+                (Some(element), _) => Some(element),
+                (None, pseudo_element) => pseudo_element,
+            };
+            if let Some(found) = found {
+                return Some(found.row);
             }
             scope_host = arena.tree_scope_host(scope_host?);
         }
+    }
+
+    /// Whether the anchor candidate `a` comes before `b` in tree order, where a pseudo-element comes in its place among
+    /// its generator's contents: ::marker and ::before before the generator's children, ::after after them.
+    /// NB: The layout order of boxes is not tree order, as the top layer comes in the order it was added to.
+    fn anchor_candidate_precedes(&self, a: AnchorCandidate, b: AnchorCandidate) -> bool {
+        use super::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER};
+        // NB: Where a candidate comes among the contents of its node, with children between 3 and 4.
+        let place = |candidate: AnchorCandidate| match candidate.generated_for {
+            0 => 0,
+            GENERATED_FOR_MARKER => 1,
+            GENERATED_FOR_BEFORE => 2,
+            GENERATED_FOR_AFTER => 4,
+            _ => 3,
+        };
+        let (a_place, b_place) = (place(a), place(b));
+        self.pass.arena().with_style_store(|engine| {
+            if a.style_node == b.style_node {
+                return a_place < b_place;
+            }
+            let chain = |node: StyleNodeID| {
+                std::iter::successors(Some(node), |&node| engine.dom_parent(node))
+                    .collect::<smallvec::SmallVec<[StyleNodeID; 32]>>()
+            };
+            let (a_chain, b_chain) = (chain(a.style_node), chain(b.style_node));
+            // Walk both from the root end to where they part.
+            let shared = a_chain
+                .iter()
+                .rev()
+                .zip(b_chain.iter().rev())
+                .take_while(|(a, b)| a == b)
+                .count();
+            if shared == 0 {
+                return false;
+            }
+            // NB: A candidate on an ancestor comes before the descendant's, unless it comes after the children.
+            if shared == a_chain.len() {
+                return a_place < 4;
+            }
+            if shared == b_chain.len() {
+                return b_place == 4;
+            }
+            let (left, right) = (a_chain[a_chain.len() - shared - 1], b_chain[b_chain.len() - shared - 1]);
+            std::iter::successors(engine.next_sibling_in_dom_order(left), |&sibling| {
+                engine.next_sibling_in_dom_order(sibling)
+            })
+            .any(|sibling| sibling == right)
+        })
     }
 
     /// The nearest inclusive ancestor of `element` whose anchor-scope covers `anchor_name`, among the elements of the
