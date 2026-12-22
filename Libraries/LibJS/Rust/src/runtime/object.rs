@@ -1514,6 +1514,10 @@ impl Object {
 
     // 7.3.17 TestIntegrityLevel ( O, level ), https://tc39.es/ecma262/#sec-testintegritylevel
     pub fn test_integrity_level(&self, vm: &Vm, level: IntegrityLevel) -> ThrowCompletionOr<bool> {
+        if let Some(result) = self.test_integrity_level_without_running_code(level) {
+            return Ok(result);
+        }
+
         // 1. Let extensible be ? IsExtensible(O).
         let extensible = self.is_extensible(vm)?;
 
@@ -1560,6 +1564,43 @@ impl Object {
 
         // 6. Return true.
         Ok(true)
+    }
+
+    /// TestIntegrityLevel(O, level) of an object whose [[IsExtensible]] is the ordinary one, if it is extensible or
+    /// its own properties are those of its shape, or `None`.
+    // OPTIMIZATION: The steps then run no code: they read the extensibility of the object, and the attributes of the
+    //               properties of its shape and whether their values are accessors.
+    pub fn test_integrity_level_without_running_code(&self, level: IntegrityLevel) -> Option<bool> {
+        // NB: The elements of a non-extensible object are no properties of its shape. They are cheaper to test for
+        //     than its internal methods.
+        if !self.extensible() && self.indexed_storage_kind() != IndexedStorageKind::None {
+            return None;
+        }
+        if self.ordinary_extensibility()? {
+            return Some(false);
+        }
+        if !self.own_property_keys_are_those_of_its_shape() || self.has_intrinsic_accessors() {
+            return None;
+        }
+        let mut result = true;
+        self.shape()
+            .for_each_property_in_insertion_order(|property_key, metadata| {
+                // NB: Private elements are not properties.
+                if property_key.is_private() {
+                    return ControlFlow::Continue(());
+                }
+                let attributes = metadata.attributes;
+                if attributes.is_configurable()
+                    || (level == IntegrityLevel::Frozen
+                        && attributes.is_writable()
+                        && !self.get_direct(metadata.offset).is_accessor())
+                {
+                    result = false;
+                    return ControlFlow::Break(());
+                }
+                ControlFlow::Continue(())
+            });
+        Some(result)
     }
 
     // 7.3.24 EnumerableOwnPropertyNames ( O, kind ), https://tc39.es/ecma262/#sec-enumerableownpropertynames
