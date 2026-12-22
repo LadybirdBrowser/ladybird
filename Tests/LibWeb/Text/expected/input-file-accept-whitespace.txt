@@ -1,0 +1,1 @@
+Files accepted: file1.cpp, file2.cpp, icon.svg

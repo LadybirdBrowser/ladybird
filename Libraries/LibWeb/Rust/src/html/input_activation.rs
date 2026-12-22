@@ -50,6 +50,7 @@ use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 use core::ffi::c_void;
+use libwebcommon_rust::infra::strings::split_on_commas;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -328,9 +329,10 @@ fn for_each_accepted_file_type(
         return;
     };
 
-    // If specified, the attribute must consist of a set of comma-separated tokens, each of which must be an ASCII
-    // case-insensitive match for one of the following:
-    for value in accept.to_utf16().split(|&code_unit| code_unit == u16::from(b',')) {
+    // To obtain the list of tokens from the attribute, the user agent must split the attribute value on commas.
+    for value in split_on_commas(&accept.to_utf16()) {
+        // If specified, the attribute must consist of a set of comma-separated tokens, each of which must be an ASCII
+        // case-insensitive match for one of the following:
         let equals =
             |string: &[u8]| equals_ignoring_ascii_case(Utf16StringUnits::Utf16(value), Utf16StringUnits::Ascii(string));
 
