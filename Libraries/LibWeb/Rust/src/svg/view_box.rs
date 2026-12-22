@@ -69,10 +69,13 @@ pub(crate) fn write_view_box_facts(element: Element<'_>, facts: &mut SvgAttribut
         (ALIGN_X_MID_Y_MID, MEET)
     };
     // NB: The active view box of an <svg> also follows its active SVG view, which the element publishes itself.
-    if facts.is_fit_to_view_box && class_id != NodeClassId::SVGSVGElement {
-        let view_box = view_box_attribute(element);
-        facts.has_active_view_box = view_box.is_some();
-        facts.active_view_box = view_box.unwrap_or_default();
+    if facts.is_fit_to_view_box
+        && class_id != NodeClassId::SVGSVGElement
+        && let Some(view_box) = view_box_attribute(element)
+    {
+        let facts = facts.rarer_mut();
+        facts.has_active_view_box = true;
+        facts.active_view_box = view_box;
     }
 }
 

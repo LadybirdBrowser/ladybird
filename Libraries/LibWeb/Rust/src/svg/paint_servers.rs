@@ -375,11 +375,11 @@ pub(crate) fn write_pattern_facts(main_thread: &mut MainThread<'_>, element: Nod
         pattern_chain(main_thread, element)
     };
     facts.content_units = pattern_content_units(main_thread, &chain);
-    facts.pattern_units = pattern_units(main_thread, &chain);
+    facts.rarer_mut().pattern_units = pattern_units(main_thread, &chain);
     // https://svgwg.org/svg2-draft/pservers.html#PatternElementWidthAttribute
-    facts.pattern_width = inherited_number_percentage(main_thread, &chain, ak::fly_string_raw!("width"));
+    facts.rarer_mut().pattern_width = inherited_number_percentage(main_thread, &chain, ak::fly_string_raw!("width"));
     // https://svgwg.org/svg2-draft/pservers.html#PatternElementHeightAttribute
-    facts.pattern_height = inherited_number_percentage(main_thread, &chain, ak::fly_string_raw!("height"));
+    facts.rarer_mut().pattern_height = inherited_number_percentage(main_thread, &chain, ak::fly_string_raw!("height"));
 }
 
 /// The pattern whose children are the content of `pattern`: the first in its href chain that has child elements, if

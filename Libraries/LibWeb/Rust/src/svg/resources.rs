@@ -101,40 +101,42 @@ pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttribut
     match element.node().class_id() {
         NodeClassId::SVGMaskElement => {
             facts.content_units = mask_content_units(element);
-            facts.mask_units = mask_units(element);
+            facts.rarer_mut().mask_units = mask_units(element);
             // https://drafts.csswg.org/css-masking/#element-attrdef-mask-x
             // The x-axis coordinate of one corner of the rectangle for the largest possible offscreen buffer. If the
             // attribute is not specified but at least one of the attributes y, width or height are specified, the
             // effect is as if a value of '-10%' were specified.
             // AD-HOC: We use the '-10%' default also when none of x, y, width and height are specified; that gives the
             //         masking area from SVG 1.1, and matches the behavior of other engines. So do the defaults below.
-            facts.mask_x = number_percentage_attribute(element, ak::fly_string_raw!("x")).unwrap_or(percentage(-10.0));
+            facts.rarer_mut().mask_x =
+                number_percentage_attribute(element, ak::fly_string_raw!("x")).unwrap_or(percentage(-10.0));
             // https://drafts.csswg.org/css-masking/#element-attrdef-mask-y
             // The y-axis coordinate of one corner of the rectangle for the largest possible offscreen buffer. If the
             // attribute is not specified but at least one of the attributes x, width or height are specified, the
             // effect is as if a value of '-10%' were specified.
-            facts.mask_y = number_percentage_attribute(element, ak::fly_string_raw!("y")).unwrap_or(percentage(-10.0));
+            facts.rarer_mut().mask_y =
+                number_percentage_attribute(element, ak::fly_string_raw!("y")).unwrap_or(percentage(-10.0));
             // https://drafts.csswg.org/css-masking/#element-attrdef-mask-width
             // The width of the largest possible offscreen buffer. A negative value or a value of zero disables
             // rendering of the element. If the attribute is not specified but at least one of the attributes x, y or
             // height are specified, the effect is as if a value of '120%' were specified.
-            facts.mask_width =
+            facts.rarer_mut().mask_width =
                 number_percentage_attribute(element, ak::fly_string_raw!("width")).unwrap_or(percentage(120.0));
             // https://drafts.csswg.org/css-masking/#element-attrdef-mask-height
             // The height of the largest possible offscreen buffer. A negative value or a value of zero disables
             // rendering of the element. If the attribute is not specified but at least one of the attributes x, y or
             // width are specified, the effect is as if a value of '120%' were specified.
-            facts.mask_height =
+            facts.rarer_mut().mask_height =
                 number_percentage_attribute(element, ak::fly_string_raw!("height")).unwrap_or(percentage(120.0));
         }
         NodeClassId::SVGMarkerElement => {
             // https://svgwg.org/svg2-draft/painting.html#MarkerElement
-            facts.marker.width = marker_length(element, ak::fly_string_raw!("markerWidth"), 3.0);
-            facts.marker.height = marker_length(element, ak::fly_string_raw!("markerHeight"), 3.0);
-            facts.marker.ref_x = marker_length(element, ak::fly_string_raw!("refX"), 0.0);
-            facts.marker.ref_y = marker_length(element, ak::fly_string_raw!("refY"), 0.0);
-            facts.marker.orientation = marker_orientation(element);
-            facts.marker.units = if attribute_in_no_namespace(element, ak::fly_string_raw!("markerUnits"))
+            facts.rarer_mut().marker.width = marker_length(element, ak::fly_string_raw!("markerWidth"), 3.0);
+            facts.rarer_mut().marker.height = marker_length(element, ak::fly_string_raw!("markerHeight"), 3.0);
+            facts.rarer_mut().marker.ref_x = marker_length(element, ak::fly_string_raw!("refX"), 0.0);
+            facts.rarer_mut().marker.ref_y = marker_length(element, ak::fly_string_raw!("refY"), 0.0);
+            facts.rarer_mut().marker.orientation = marker_orientation(element);
+            facts.rarer_mut().marker.units = if attribute_in_no_namespace(element, ak::fly_string_raw!("markerUnits"))
                 .is_some_and(|value| units_equal_ascii(value.units(), "userSpaceOnUse"))
             {
                 SvgMarkerUnits::UserSpaceOnUse

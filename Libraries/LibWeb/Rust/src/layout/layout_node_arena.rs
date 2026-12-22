@@ -4133,13 +4133,16 @@ impl LayoutNodeArena {
         text_positions: &[super::svg_formatting_context::FfiSvgTextPosition],
     ) {
         let retained = Self::published_reference_atoms(&facts);
-        let replaced = self
-            .style_node_tables
-            .svg_attribute_facts
-            .insert(style_node, facts)
-            .map_or([0; PUBLISHED_REFERENCE_ATOM_COUNT], |published| {
-                Self::published_reference_atoms(&published)
-            });
+        let published = &mut self.style_node_tables.svg_attribute_facts;
+        // NB: An element with no entry answers with the default facts.
+        let replaced = if facts == super::svg_formatting_context::DEFAULT_SVG_ATTRIBUTE_FACTS {
+            published.remove(&style_node)
+        } else {
+            published.insert(style_node, facts)
+        };
+        let replaced = replaced.map_or([0; PUBLISHED_REFERENCE_ATOM_COUNT], |published| {
+            Self::published_reference_atoms(&published)
+        });
         self.retain_published_reference_atoms(retained, replaced);
         let published_points = &mut self.style_node_tables.svg_points;
         if points.is_empty() {
@@ -4163,15 +4166,17 @@ impl LayoutNodeArena {
         }
         let facts = published.get_or_insert_with(style_node, Default::default);
         let replaced = Self::published_reference_atoms(facts);
+        let mut style_references = *facts.style_references();
         [
-            facts.mask_reference_atom,
-            facts.clip_path_reference_atom,
-            facts.fill_reference_atom,
-            facts.stroke_reference_atom,
-            facts.marker_start_reference_atom,
-            facts.marker_mid_reference_atom,
-            facts.marker_end_reference_atom,
+            style_references.mask_reference_atom,
+            style_references.clip_path_reference_atom,
+            style_references.fill_reference_atom,
+            style_references.stroke_reference_atom,
+            style_references.marker_start_reference_atom,
+            style_references.marker_mid_reference_atom,
+            style_references.marker_end_reference_atom,
         ] = references;
+        facts.set_style_references(style_references);
         let retained = Self::published_reference_atoms(facts);
         self.retain_published_reference_atoms(retained, replaced);
     }
@@ -4212,10 +4217,12 @@ impl LayoutNodeArena {
         }
         let facts = published.get_or_insert_with(style_node, Default::default);
         let replaced = Self::published_reference_atoms(facts);
+        let mut style_references = *facts.style_references();
         [
-            facts.before_clip_path_reference_atom,
-            facts.after_clip_path_reference_atom,
+            style_references.before_clip_path_reference_atom,
+            style_references.after_clip_path_reference_atom,
         ] = references;
+        facts.set_style_references(style_references);
         let retained = Self::published_reference_atoms(facts);
         self.retain_published_reference_atoms(retained, replaced);
     }
@@ -4242,17 +4249,18 @@ impl LayoutNodeArena {
     fn published_reference_atoms(
         facts: &super::svg_formatting_context::SvgAttributeFacts,
     ) -> [u32; PUBLISHED_REFERENCE_ATOM_COUNT] {
+        let references = facts.style_references();
         [
             facts.reference_fragment_atom,
-            facts.mask_reference_atom,
-            facts.clip_path_reference_atom,
-            facts.fill_reference_atom,
-            facts.stroke_reference_atom,
-            facts.marker_start_reference_atom,
-            facts.marker_mid_reference_atom,
-            facts.marker_end_reference_atom,
-            facts.before_clip_path_reference_atom,
-            facts.after_clip_path_reference_atom,
+            references.mask_reference_atom,
+            references.clip_path_reference_atom,
+            references.fill_reference_atom,
+            references.stroke_reference_atom,
+            references.marker_start_reference_atom,
+            references.marker_mid_reference_atom,
+            references.marker_end_reference_atom,
+            references.before_clip_path_reference_atom,
+            references.after_clip_path_reference_atom,
         ]
     }
 

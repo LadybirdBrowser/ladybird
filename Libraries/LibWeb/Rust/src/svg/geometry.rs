@@ -64,17 +64,17 @@ pub(crate) fn write_geometry_facts(element: Element<'_>, facts: &mut SvgAttribut
     }
     if facts.geometry_kind == SVG_GEOMETRY_KIND_LINE {
         // https://svgwg.org/svg2-draft/shapes.html#LineElement
-        facts.line_x1 = coordinate_attribute(element, ak::fly_string_raw!("x1"));
-        facts.line_y1 = coordinate_attribute(element, ak::fly_string_raw!("y1"));
-        facts.line_x2 = coordinate_attribute(element, ak::fly_string_raw!("x2"));
-        facts.line_y2 = coordinate_attribute(element, ak::fly_string_raw!("y2"));
+        facts.rarer_mut().line_x1 = coordinate_attribute(element, ak::fly_string_raw!("x1"));
+        facts.rarer_mut().line_y1 = coordinate_attribute(element, ak::fly_string_raw!("y1"));
+        facts.rarer_mut().line_x2 = coordinate_attribute(element, ak::fly_string_raw!("x2"));
+        facts.rarer_mut().line_y2 = coordinate_attribute(element, ak::fly_string_raw!("y2"));
     }
     // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
     if let Some(path_length) = attribute_in_no_namespace(element, ak::fly_string_raw!("pathLength"))
         .and_then(|value| parse_svg_number(value.units()))
     {
-        facts.has_path_length = true;
-        facts.path_length = path_length;
+        facts.rarer_mut().has_path_length = true;
+        facts.rarer_mut().path_length = path_length;
     }
 }
 
