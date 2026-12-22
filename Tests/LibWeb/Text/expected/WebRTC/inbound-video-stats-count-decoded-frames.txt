@@ -1,0 +1,4 @@
+framesDecoded is a number: true
+a key frame was decoded: true
+framesDecoded goes up: true
+framesDecoded stays put once the track is stopped: true

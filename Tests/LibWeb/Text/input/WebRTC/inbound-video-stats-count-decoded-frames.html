@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video autoplay muted></video>
+<script>
+// https://w3c.github.io/webrtc-stats/#dom-rtcinboundrtpstreamstats-framesdecoded
+promiseTest(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext("2d");
+    let frame = 0;
+    const painter = setInterval(() => {
+        context.fillStyle = frame++ % 2 ? "teal" : "navy";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+    }, 33);
+
+    const sender = new RTCPeerConnection();
+    const receiver = new RTCPeerConnection();
+    sender.onicecandidate = event => event.candidate && receiver.addIceCandidate(event.candidate);
+    receiver.onicecandidate = event => event.candidate && sender.addIceCandidate(event.candidate);
+    receiver.ontrack = event => (document.querySelector("video").srcObject = new MediaStream([event.track]));
+    for (const track of canvas.captureStream(30).getVideoTracks())
+        sender.addTrack(track);
+    await sender.setLocalDescription();
+    await receiver.setRemoteDescription(sender.localDescription);
+    await receiver.setLocalDescription();
+    await sender.setRemoteDescription(receiver.localDescription);
+
+    const inboundVideo = async () => {
+        for (const report of (await receiver.getStats()).values()) {
+            if (report.type === "inbound-rtp" && report.kind === "video")
+                return report;
+        }
+        return null;
+    };
+    let first = null;
+    for (let attempt = 0; attempt < 100 && !(first?.framesDecoded > 0); ++attempt) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        first = await inboundVideo();
+    }
+    println(`framesDecoded is a number: ${typeof first?.framesDecoded === "number"}`);
+    println(`a key frame was decoded: ${first?.keyFramesDecoded >= 1}`);
+    let later = first;
+    for (let attempt = 0; attempt < 100 && !(later?.framesDecoded > first?.framesDecoded); ++attempt) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        later = await inboundVideo();
+    }
+    println(`framesDecoded goes up: ${later?.framesDecoded > first?.framesDecoded}`);
+
+    // Frames that no track gets are not shown, so they don't count.
+    for (const transceiver of receiver.getTransceivers())
+        transceiver.receiver.track.stop();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const afterStop = await inboundVideo();
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const stillLater = await inboundVideo();
+    println(`framesDecoded stays put once the track is stopped: ${stillLater?.framesDecoded === afterStop?.framesDecoded}`);
+
+    clearInterval(painter);
+    sender.close();
+    receiver.close();
+});
+</script>
