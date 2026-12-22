@@ -23,9 +23,6 @@ class WEB_API MediaStream final : public Bindings::RustInterfaceCell {
 
 public:
     [[nodiscard]] static GC::Ref<MediaStream> create();
-    // Used when wrapping a remote stream-id from the WebRTC client (e.g. SFU-assigned msid)
-    // so JS-side bookkeeping that maps stream.id -> user lines up with what the peer sent.
-    [[nodiscard]] static GC::Ref<MediaStream> create_with_id(Utf16String id);
 
     // Told when tracks join or leave the stream, by whatever renders it.
     class Observer : public Weakable<Observer> {
@@ -43,10 +40,6 @@ public:
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-addtrack
     void add_track(GC::Ref<MediaStreamTrack>);
-    // https://w3c.github.io/mediacapture-main/#dfn-add-a-track
-    void add_a_track(GC::Ref<MediaStreamTrack>);
-    // https://w3c.github.io/mediacapture-main/#dfn-remove-a-track
-    void remove_a_track(GC::Ref<MediaStreamTrack>);
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-active
     bool active() const;
