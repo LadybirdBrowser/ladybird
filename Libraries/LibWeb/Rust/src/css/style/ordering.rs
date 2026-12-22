@@ -180,32 +180,34 @@ impl StyleEngine {
                 break;
             }
         }
-        let reclaimable = self.retained.atoms.reclaimable_for_sweep(&live);
-        // NB: The host forgets what its catalogs spell of the reclaimed atoms as it learns of them.
-        self.retained.custom_property_environments.forget_names(&reclaimable);
-        let is_reclaimed = |atom: &StyleAtomID| reclaimable.binary_search(atom).is_ok();
-        if self.retained.tested_attribute_names.iter().any(is_reclaimed) {
-            Arc::make_mut(&mut self.retained.tested_attribute_names).retain(|atom| !is_reclaimed(atom));
-        }
-        let relational_arrival_key_is_reclaimed =
-            |key: &DispatchKey| key.atom().is_some_and(|atom| is_reclaimed(&atom));
-        if self
-            .retained
-            .relational_arrival_keys
-            .keys
-            .iter()
-            .any(relational_arrival_key_is_reclaimed)
-        {
-            let mut keys = self.retained.relational_arrival_keys.keys.clone();
-            keys.extend(self.retained.unresolved_relational_arrival_keys.drain());
-            keys.retain(|key| !relational_arrival_key_is_reclaimed(key));
-            self.retained.replace_relational_arrival_keys(keys);
-        }
-        if self.retained.attribute_value_text_names.iter().any(is_reclaimed) {
-            Arc::make_mut(&mut self.retained.attribute_value_text_names).retain(|atom| !is_reclaimed(atom));
-            self.retained.attribute_value_text_requirements_version += 1;
-        }
-        let reclaimed = self.retained.atoms.finish_sweep(&reclaimable);
+        let retained = &mut self.retained;
+        let reclaimed = retained.atoms.sweep(&live, |reclaimable| {
+            // NB: The host forgets what its catalogs spell of the reclaimed atoms as it learns of them.
+            retained.custom_property_environments.forget_names(reclaimable);
+            let is_reclaimed = |atom: &StyleAtomID| reclaimable.binary_search(atom).is_ok();
+            if retained.tested_attribute_names.iter().any(is_reclaimed) {
+                Arc::make_mut(&mut retained.tested_attribute_names).retain(|atom| !is_reclaimed(atom));
+            }
+            let relational_arrival_key_is_reclaimed =
+                |key: &DispatchKey| key.atom().is_some_and(|atom| is_reclaimed(&atom));
+            if retained
+                .relational_arrival_keys
+                .keys
+                .iter()
+                .any(relational_arrival_key_is_reclaimed)
+            {
+                let mut keys = retained.relational_arrival_keys.keys.clone();
+                keys.extend(retained.unresolved_relational_arrival_keys.drain());
+                keys.retain(|key| !relational_arrival_key_is_reclaimed(key));
+                retained.relational_arrival_keys = Arc::default();
+                retained.unresolved_relational_arrival_keys = keys;
+                retained.relational_arrival_keys_version += 1;
+            }
+            if retained.attribute_value_text_names.iter().any(is_reclaimed) {
+                Arc::make_mut(&mut retained.attribute_value_text_names).retain(|atom| !is_reclaimed(atom));
+                retained.attribute_value_text_requirements_version += 1;
+            }
+        });
         self.retained.counters.bump(Counter::AtomSweeps);
         self.retained.counters.add(Counter::AtomSweepRootSlotsVisited, visited);
         self.retained.counters.add(

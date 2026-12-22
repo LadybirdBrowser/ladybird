@@ -27,12 +27,13 @@ pub(crate) mod fork_vec;
 mod gc_test_stubs;
 #[cfg(test)]
 mod gfx_test_stubs;
-pub(crate) mod heap_size;
+pub(crate) use libweb_css_parser::heap_size;
+#[cfg(test)]
+#[path = "../../../../Tests/LibWeb/css_test_stubs.rs"]
+mod css_test_stubs;
 #[cfg(not(test))]
 pub mod incremental_document_parser;
 pub(crate) mod main_thread_cell;
-#[cfg(test)]
-mod url_test_stubs;
 pub(crate) use libcompositing_rust::fast_hash;
 
 pub(crate) mod animations;
@@ -47,7 +48,7 @@ pub(crate) mod mathml;
 pub(crate) mod namespace;
 pub(crate) mod paint_stage;
 pub(crate) mod painting;
-pub(crate) mod platform;
+pub(crate) use libweb_css_parser::platform;
 pub(crate) mod render_state;
 pub mod selection;
 pub(crate) mod stage;
@@ -90,50 +91,14 @@ pub use css::style::scope_sheets;
 pub use css::style::sheet_input;
 pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 
-/// Public surface used by `ua_stylesheet_compiler` and the generated `PreparsedUserAgentStyleSheets.rs`.
-pub mod ua_stylesheets {
-    pub use crate::css::calc::{CalcNodeHandle, CalcNumericValue, FfiNumericType, StaticCalcExpr, StaticCalcNode};
-    pub use crate::css::counter_style::CounterStyleData;
-    pub use crate::css::css_string::{CssString, CssStringList, StaticCssString};
-    pub use crate::css::declaration_block::{DeclarationEntry, SharedDeclarationBlock, StaticDeclarationBlock};
-    pub use crate::css::descriptor_block::{DescriptorBlockData, DescriptorData};
-    pub use crate::css::keyframes::KeyframeData;
-    pub use crate::css::layer_names::LayerNames;
-    pub use crate::css::media_list::MediaListData;
-    pub use crate::css::namespace_rule::NamespaceRuleData;
-    pub use crate::css::parser::query_parser::FfiQueryHandle;
-    pub use crate::css::parser::syntax_parser::{
-        ParsedDeclarationList, ParsedRule, ParsedRuleChild, ParsedRuleKind, ParsedRulePayload, ParsedStyleSheet,
-        RuleSelectors,
-    };
-    pub use crate::css::selector::Direction;
-    pub use crate::css::selector_arena::{
-        ArgumentRare, AttributeRare, Component, ComponentBits, ListStart, NthRare, PoolRange, PseudoElementRare,
-        PseudoElementRareValue, QualifiedRare, SelectorArena, SelectorArenaSerial,
-    };
-    pub use crate::css::static_data::{
-        PreparsedUserAgentStyleSheets, StaticArc, StaticArcInner, StaticAtomEntry, StaticSlice, StaticThinSlice,
-        UserAgentStyleSheetKind, register_preparsed_ua_stylesheets,
-    };
-    pub use crate::css::style::index::StyleAtomID;
-    pub use crate::css::style::pipeline::compute::WrittenValueChecks;
-    pub use crate::css::style::pipeline::rule_store::StaticBlockCascadeData;
-    pub use crate::css::style_value::{
-        BackgroundSizePayload, BorderImageSlicePayload, BorderRadiusPayload, BorderRadiusRectPayload,
-        CalculatedPayload, ColorBase, ColorFunctionPayload, ColorMixPayload, ColorSchemePayload, ContentPayload,
-        CounterDefinitionsPayload, CounterPayload, CounterStylePayload, CounterStyleSystemPayload, FunctionPayload,
-        GridTrackPlacementPayload, LightDarkPayload, PositionPayload, RatioPayload, RectPayload, RetainedByteList,
-        RetainedCounterDefinition, RetainedCounterDefinitionList, RetainedNumericRangeByType, RetainedNumericRangeList,
-        RetainedPropertyIdList, RetainedStyleValueData, RetainedStyleValueDataList, ScrollbarColorPayload,
-        ShadowPayload, ShorthandPayload, StaticRetainedStyleValueDataList, StaticUnresolvedLatin1, StyleValueBox,
-        StyleValueData, TransformationPayload, UnresolvedBox,
-    };
-    pub use crate::css::style_value_arc::{StyleValueAllocation, StyleValueArc};
-    pub use crate::css::thin_slice::ThinSlice;
-    pub use crate::css::ua_stylesheet_codegen::compile_ua_stylesheets;
-}
 pub use layout::bidi::BidiLine;
 pub use layout::paint_timing;
+pub use libweb_css_parser::ua_stylesheets;
+
+pub mod typed_om {
+    pub use crate::css::table_group_builder::transform_matrix;
+    pub use crate::css::typed_om::*;
+}
 
 /// The names of the CSS properties and of their legacy aliases, which have an accessor on CSSStyleProperties, each with
 /// the ID of its property, as a Web::CSS::PropertyID.
@@ -143,7 +108,6 @@ pub fn css_property_names() -> impl Iterator<Item = (&'static str, u16)> {
 pub use css::canvas_values;
 pub use css::image_resource_key;
 pub use css::serialize::TextSink;
-pub use css::typed_om;
 pub use html::media::media_element_playback_manager;
 pub use painting::svg_filter::build_canvas_filter;
 pub use svg::animation as svg_animation;

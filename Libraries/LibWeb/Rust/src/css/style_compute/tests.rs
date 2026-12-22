@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::css::style_value::StyleValueBox;
+use crate::css::style_value::{StyleValueBox, UrlPayload};
 
 #[test]
 fn all_transition_longhands_match_the_recursive_expansion_of_all() {

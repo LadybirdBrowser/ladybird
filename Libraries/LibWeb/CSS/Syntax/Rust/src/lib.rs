@@ -12,5 +12,5 @@ pub mod rows;
 pub mod serialize;
 pub mod token_stream;
 
-#[cfg(test)]
-mod test_strings;
+#[cfg(any(test, feature = "standalone"))]
+pub mod standalone;

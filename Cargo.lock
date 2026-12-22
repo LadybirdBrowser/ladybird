@@ -2486,6 +2486,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "libweb_css_parser"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "foldhash 0.2.0",
+ "hashbrown 0.17.1",
+ "indexmap",
+ "libcompositing_rust",
+ "libcompress_rust",
+ "libgfx_rust",
+ "liburl_rust",
+ "libweb_css_syntax",
+ "libweb_test_allocations",
+ "libwebcommon_rust",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
 name = "libweb_css_syntax"
 version = "0.1.0"
 dependencies = [
@@ -2529,6 +2548,7 @@ dependencies = [
  "libregex_rust",
  "libtextcodec_rust",
  "liburl_rust",
+ "libweb_css_parser",
  "libweb_css_syntax",
  "libweb_html_tokenizer",
  "libweb_test_allocations",
@@ -4204,8 +4224,8 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "ua_stylesheet_compiler"
 version = "0.1.0"
 dependencies = [
- "ak",
- "libweb_rust",
+ "libweb_css_parser",
+ "libweb_css_syntax",
 ]
 
 [[package]]

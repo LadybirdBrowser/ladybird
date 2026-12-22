@@ -1,0 +1,32 @@
+[package]
+name = "libweb_css_parser"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+allocator = []
+test-support = []
+
+[dependencies]
+ak = { path = "../../../../../AK/Rust" }
+foldhash = "0.2"
+hashbrown = "0.17.1"
+indexmap = "2"
+libcompositing_rust = { path = "../../../../LibCompositing/Rust" }
+libcompress_rust = { path = "../../../../LibCompress/Rust" }
+libgfx_rust = { path = "../../../../LibGfx/Rust", default-features = false }
+liburl_rust = { path = "../../../../LibURL/Rust", default-features = false }
+libweb_css_syntax = { path = "../../Syntax/Rust" }
+libwebcommon_rust = { path = "../../../../LibWebCommon/Rust" }
+smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
+
+[build-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[dev-dependencies]
+libweb_css_syntax = { path = "../../Syntax/Rust", features = ["standalone"] }
+libweb_test_allocations = { path = "../../../../../Tests/LibWeb/AllocationCount" }
+libgfx_rust = { path = "../../../../LibGfx/Rust", default-features = false, features = ["link-harfbuzz"] }
+
+[lints]
+workspace = true

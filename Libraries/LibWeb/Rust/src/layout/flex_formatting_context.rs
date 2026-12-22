@@ -4345,11 +4345,11 @@ impl<'pass> FlexFormattingContext<'pass> {
                     flex_basis: if style.flex_basis_is_content() {
                         "content".to_string()
                     } else {
-                        crate::css::serialize::serialize_computed_size(style.flex_basis())
+                        style.flex_basis().serialize()
                     },
-                    main_size_property: crate::css::serialize::serialize_computed_size(main_size_property),
-                    main_min_size_property: crate::css::serialize::serialize_computed_size(main_min_size_property),
-                    main_max_size_property: crate::css::serialize::serialize_computed_size(main_max_size_property),
+                    main_size_property: main_size_property.serialize(),
+                    main_min_size_property: main_min_size_property.serialize(),
+                    main_max_size_property: main_max_size_property.serialize(),
                     flex_grow: self.flex_item_details[index].inputs.flex_grow_factor,
                     flex_shrink: self.flex_item_details[index].inputs.flex_shrink_factor,
                 });

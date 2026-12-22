@@ -28,8 +28,8 @@ use crate::html::microsyntaxes::is_ascii_digit;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+pub(crate) use libweb_css_parser::css::image_type::is_supported_image_type;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
-use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -703,53 +703,6 @@ pub(crate) fn media_matches_the_environment(
         media.raw_identity(),
         None,
     ) != 0.0
-}
-
-/// Whether the user agent supports the image MIME type `type_`, which counts as supported when it is empty.
-pub(crate) fn is_supported_image_type(type_: Utf16StringUnits<'_>) -> bool {
-    let code_points: Vec<char> = match type_ {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            units.iter().map(|&unit| char::from(unit)).collect()
-        }
-        Utf16StringUnits::Utf16(units) => char::decode_utf16(units.iter().copied())
-            .map(|code_point| code_point.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect(),
-    };
-    let is_whitespace = |code_point: &char| matches!(code_point, ' ' | '\t' | '\n' | '\r' | '\u{c}');
-    let start = code_points
-        .iter()
-        .position(|code_point| !is_whitespace(code_point))
-        .unwrap_or(code_points.len());
-    let end = code_points
-        .iter()
-        .rposition(|code_point| !is_whitespace(code_point))
-        .map_or(start, |end| end + 1);
-    let trimmed = &code_points[start..end];
-    if trimmed.is_empty() {
-        return true;
-    }
-    let Some(mime_type) = MimeType::parse(trimmed) else {
-        return false;
-    };
-    let essence = mime_type.essence();
-    essence.type_ == "image"
-        && matches!(
-            essence.subtype,
-            "avif"
-                | "bmp"
-                | "gif"
-                | "vnd.microsoft.icon"
-                | "x-icon"
-                | "jpeg"
-                | "jpg"
-                | "pjpeg"
-                | "jxl"
-                | "png"
-                | "apng"
-                | "x-png"
-                | "webp"
-                | "svg+xml"
-        )
 }
 
 /// Whether the user agent supports the image MIME type whose `length` code units are Latin-1 at `latin1`, where it is

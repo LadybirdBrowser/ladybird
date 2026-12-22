@@ -13,7 +13,8 @@ use crate::animations::keyframes::{
     CompositeOperationOrAuto, Keyframe, KeyframeEasing, KeyframeSet, KeyframeValue, offset_of_key,
 };
 use crate::css::absolutize::number_from_value;
-use crate::css::color_resolution::{ColorResolutionInput, FfiColorResolutionStyle, to_color};
+use crate::css::color_resolution::to_color;
+use crate::css::computed_color::FfiColorResolutionStyle;
 use crate::css::css_enums::keyword;
 use crate::css::css_pixels::CssPixels;
 use crate::css::easing::Easing;
@@ -219,7 +220,7 @@ impl<'a> Request<'a> {
             inherited_text_values: self.ffi.target_inherited_text_values,
         };
         // SAFETY: The host keeps the target's style group payloads live for the build.
-        let input = unsafe { ColorResolutionInput::for_ffi_style(&raw const target_style) };
+        let input = unsafe { crate::css::computed_color::for_ffi_style(&raw const target_style) };
         let color = to_color(value, &input)?;
         Some(Color::from_rgba(color.r, color.g, color.b, color.a))
     }

@@ -255,62 +255,12 @@ pub const STYLE_GROUP_ROOT_START: usize = 19;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct InheritedBits(pub u32);
 
-pub const INHERITED_BITS_WRITING_MODE_SHIFT: u32 = 0;
-pub const INHERITED_BITS_WRITING_MODE_WIDTH: u32 = 3;
-pub const INHERITED_BITS_DIRECTION_SHIFT: u32 = 3;
-pub const INHERITED_BITS_DIRECTION_WIDTH: u32 = 1;
-pub const INHERITED_BITS_VISIBILITY_SHIFT: u32 = 4;
-pub const INHERITED_BITS_VISIBILITY_WIDTH: u32 = 2;
-pub const INHERITED_BITS_TEXT_ORIENTATION_SHIFT: u32 = 6;
-pub const INHERITED_BITS_TEXT_ORIENTATION_WIDTH: u32 = 2;
-pub const INHERITED_BITS_POINTER_EVENTS_SHIFT: u32 = 8;
-pub const INHERITED_BITS_POINTER_EVENTS_WIDTH: u32 = 4;
-pub const INHERITED_BITS_LIST_STYLE_POSITION_SHIFT: u32 = 12;
-pub const INHERITED_BITS_LIST_STYLE_POSITION_WIDTH: u32 = 1;
-pub const INHERITED_BITS_BORDER_COLLAPSE_SHIFT: u32 = 13;
-pub const INHERITED_BITS_BORDER_COLLAPSE_WIDTH: u32 = 1;
-pub const INHERITED_BITS_CAPTION_SIDE_SHIFT: u32 = 14;
-pub const INHERITED_BITS_CAPTION_SIDE_WIDTH: u32 = 1;
-pub const INHERITED_BITS_EMPTY_CELLS_SHIFT: u32 = 15;
-pub const INHERITED_BITS_EMPTY_CELLS_WIDTH: u32 = 1;
-pub const INHERITED_BITS_TEXT_ALIGN_SHIFT: u32 = 16;
-pub const INHERITED_BITS_TEXT_ALIGN_WIDTH: u32 = 4;
-pub const INHERITED_BITS_WHITE_SPACE_COLLAPSE_SHIFT: u32 = 20;
-pub const INHERITED_BITS_WHITE_SPACE_COLLAPSE_WIDTH: u32 = 3;
-pub const INHERITED_BITS_TEXT_WRAP_MODE_SHIFT: u32 = 23;
-pub const INHERITED_BITS_TEXT_WRAP_MODE_WIDTH: u32 = 1;
-pub const INHERITED_BITS_WORD_BREAK_SHIFT: u32 = 24;
-pub const INHERITED_BITS_WORD_BREAK_WIDTH: u32 = 2;
-pub const INHERITED_BITS_TEXT_ALIGN_LAST_SHIFT: u32 = 26;
-pub const INHERITED_BITS_TEXT_ALIGN_LAST_WIDTH: u32 = 3;
-pub const INHERITED_BITS_HYPHENS_SHIFT: u32 = 29;
-pub const INHERITED_BITS_HYPHENS_WIDTH: u32 = 2;
-pub const INHERITED_BITS_TEXT_COMBINE_UPRIGHT_SHIFT: u32 = 31;
-pub const INHERITED_BITS_TEXT_COMBINE_UPRIGHT_WIDTH: u32 = 1;
-
 /// The keywords of few values of properties that do not inherit a style holds as bits in its
 /// root beside its own groups, in place of fields of its box group: each the code of its keyword
 /// in the CSS enum of the property, at the field's shift.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ResetBits(pub u32);
-
-pub const RESET_BITS_POSITION_SHIFT: u32 = 0;
-pub const RESET_BITS_POSITION_WIDTH: u32 = 3;
-pub const RESET_BITS_FLOAT_SHIFT: u32 = 3;
-pub const RESET_BITS_FLOAT_WIDTH: u32 = 3;
-pub const RESET_BITS_CLEAR_SHIFT: u32 = 6;
-pub const RESET_BITS_CLEAR_WIDTH: u32 = 3;
-pub const RESET_BITS_OVERFLOW_X_SHIFT: u32 = 9;
-pub const RESET_BITS_OVERFLOW_X_WIDTH: u32 = 3;
-pub const RESET_BITS_OVERFLOW_Y_SHIFT: u32 = 12;
-pub const RESET_BITS_OVERFLOW_Y_WIDTH: u32 = 3;
-pub const RESET_BITS_BOX_SIZING_SHIFT: u32 = 15;
-pub const RESET_BITS_BOX_SIZING_WIDTH: u32 = 1;
-pub const RESET_BITS_UNICODE_BIDI_SHIFT: u32 = 16;
-pub const RESET_BITS_UNICODE_BIDI_WIDTH: u32 = 3;
-pub const RESET_BITS_TABLE_LAYOUT_SHIFT: u32 = 19;
-pub const RESET_BITS_TABLE_LAYOUT_WIDTH: u32 = 1;
 
 /// What a style's inherited set holds beside its groups for its readers to read directly: the
 /// inherited longhands held as bits, and the effective zoom.
@@ -1316,28 +1266,3 @@ pub struct InheritedSVGValues {
 }
 
 const _: () = assert!(size_of::<InheritedSVGValues>() == 136);
-
-// Registered indices of the style groups the computed-values view reads,
-// pinned to the C++ StyleGroupIndex enum by static_asserts in
-// LayoutRustBridge.cpp.
-pub const STYLE_GROUP_INDEX_INHERITED_LIST_TABLE: usize = 0;
-pub const STYLE_GROUP_INDEX_INHERITED_UI: usize = 1;
-pub const STYLE_GROUP_INDEX_INHERITED_SVG: usize = 2;
-pub const STYLE_GROUP_INDEX_INHERITED_TEXT: usize = 3;
-pub const STYLE_GROUP_INDEX_FONT: usize = 4;
-pub const STYLE_GROUP_INDEX_SVG_RESET: usize = 6;
-pub const STYLE_GROUP_INDEX_GRID: usize = 7;
-pub const STYLE_GROUP_INDEX_ANCHOR: usize = 8;
-pub const STYLE_GROUP_INDEX_CONTENT: usize = 9;
-pub const STYLE_GROUP_INDEX_ALIGNMENT: usize = 10;
-pub const STYLE_GROUP_INDEX_MISC_LAYOUT: usize = 11;
-pub const STYLE_GROUP_INDEX_MISC_INTERACTION: usize = 12;
-pub const STYLE_GROUP_INDEX_EFFECTS: usize = 13;
-pub const STYLE_GROUP_INDEX_MASK: usize = 14;
-pub const STYLE_GROUP_INDEX_TEXT_RESET: usize = 15;
-pub const STYLE_GROUP_INDEX_TRANSFORM: usize = 16;
-pub const STYLE_GROUP_INDEX_BACKGROUND: usize = 17;
-pub const STYLE_GROUP_INDEX_BORDER: usize = 18;
-pub const STYLE_GROUP_INDEX_SIZING: usize = 19;
-pub const STYLE_GROUP_INDEX_SURROUND: usize = 20;
-pub const STYLE_GROUP_INDEX_BOX: usize = 21;

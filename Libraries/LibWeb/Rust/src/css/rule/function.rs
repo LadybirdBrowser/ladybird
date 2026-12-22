@@ -130,7 +130,21 @@ pub(super) fn note_attr_names_read_by_function(host: &crate::render_state::Docum
         crate::css::style::host_atoms::note_attr_names_read_by_tokens(host, tokens);
     }
     for containers in function.inputs.iter().flat_map(|input| &input.containers) {
-        containers.note_attr_names_read(host);
+        note_attr_names_read(containers, host);
+    }
+}
+
+/// Notes the attribute names an `attr()` in the value of one of the conditions' `style()` features reads, which
+/// compute against the container.
+pub(super) fn note_attr_names_read(conditions: &ContainerConditionsData, host: &crate::render_state::DocumentHost) {
+    for query in conditions
+        .conditions
+        .iter()
+        .filter_map(|condition| condition.query.as_ref())
+    {
+        query.for_each_style_feature_value(&mut |values| {
+            crate::css::style::host_atoms::note_attr_names_read_by_tokens(host, values);
+        });
     }
 }
 

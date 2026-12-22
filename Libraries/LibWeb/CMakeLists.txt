@@ -511,9 +511,7 @@ build_rust_binary(
     CRATE_NAME ua_stylesheet_compiler
     BINARY_NAME ua_stylesheet_compiler
     OUTPUT_PATH_VAR UA_STYLESHEET_COMPILER_BINARY
-    # The LibGC bindings, which libweb_rust depends on, link the library by name on Windows.
-    IMPORT_LIBRARIES LibGC
-    # The program defines the few C++ symbols that parsing a style sheet reaches, and none of the others of libweb_rust.
+    # The host provides only the C++ symbols needed for parsing the user agent sheets.
     WITHOUT_UNREACHED_CXX_SYMBOLS
 )
 set(PREPARSED_UA_STYLESHEETS_RS "${CMAKE_CURRENT_BINARY_DIR}/CSS/PreparsedUserAgentStyleSheets.rs")
@@ -723,6 +721,8 @@ target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
 # The copy of libgfx_rust in the archive calls HarfBuzz, which it leaves to its users to link.
 target_link_libraries(libweb_bindings_rust INTERFACE $<LINK_ONLY:harfbuzz>)
 test_rust_crate(MANIFEST_PATH Bindings/Rust/Cargo.toml CRATE_NAME libweb_bindings_rust)
+test_rust_crate(MANIFEST_PATH CSS/Syntax/Rust/Cargo.toml CRATE_NAME libweb_css_syntax)
+test_rust_crate(MANIFEST_PATH CSS/Parser/Rust/Cargo.toml CRATE_NAME libweb_css_parser)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libweb_rust)
 test_rust_crate(MANIFEST_PATH WebAudio/Rust/Cargo.toml CRATE_NAME libweb_webaudio)
 

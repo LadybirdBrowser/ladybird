@@ -18,6 +18,7 @@ use crate::css::style_value::{
     TransformationPayload,
 };
 use ak::math;
+pub(crate) use libweb_css_parser::css::table_group_builder::*;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
@@ -49,34 +50,6 @@ use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
 use crate::css::retained_fly_string::{RetainedUtf16FlyString, RetainedUtf16FlyStringList};
 use crate::css::style_value::{GridTrackEntryKind, RetainedGridTrackEntry, RetainedStyleValueData, StyleValueData};
-
-/// The style groups' indices, which `computed_value_types` exports to the host: the C++
-/// StyleGroupIndex numbering, which the host static-asserts these against.
-pub(crate) mod group_index {
-    pub const INHERITED_LIST_TABLE: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_INHERITED_LIST_TABLE;
-    pub const INHERITED_UI: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_INHERITED_UI;
-    pub const INHERITED_SVG: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_INHERITED_SVG;
-    pub const INHERITED_TEXT: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_INHERITED_TEXT;
-    pub const FONT: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_FONT;
-    pub const ANIMATION: usize = 5;
-    pub const SVG_RESET: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_SVG_RESET;
-    pub const GRID: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_GRID;
-    pub const ANCHOR: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_ANCHOR;
-    pub const EFFECTS: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_EFFECTS;
-    pub const MASK: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_MASK;
-    pub const TEXT_RESET: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_TEXT_RESET;
-    pub const CONTENT: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_CONTENT;
-    pub const TRANSFORM: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_TRANSFORM;
-    pub const BACKGROUND: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_BACKGROUND;
-    pub const BORDER: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_BORDER;
-    pub const ALIGNMENT: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_ALIGNMENT;
-    pub const MISC_LAYOUT: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_MISC_LAYOUT;
-    pub const MISC_INTERACTION: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_MISC_INTERACTION;
-    pub const SIZING: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_SIZING;
-    pub const SURROUND: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_SURROUND;
-    pub const BOX: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_BOX;
-    pub const COUNT: usize = 22;
-}
 
 /// What one table-driven group build reads beside the table: the color resolution input (whose current color is the
 /// element's own resolved color), the used color-scheme, the animated overlay over the table, and platform font data.
@@ -899,76 +872,6 @@ fn build_grid_group(values: &LonghandSource, parent: GroupShares<'_>) -> *const 
 // travel as retained handles in an assembly struct that a registered C++
 // assembler transcribes into the payload.
 
-/// The C++ TransformFunctionParameterType codes the generated parameter
-/// table uses.
-pub(crate) const TRANSFORM_PARAMETER_ANGLE: u8 = 0;
-pub(crate) const TRANSFORM_PARAMETER_LENGTH: u8 = 1;
-pub(crate) const TRANSFORM_PARAMETER_LENGTH_NONE: u8 = 2;
-pub(crate) const TRANSFORM_PARAMETER_LENGTH_PERCENTAGE: u8 = 3;
-pub(crate) const TRANSFORM_PARAMETER_NUMBER: u8 = 4;
-pub(crate) const TRANSFORM_PARAMETER_NUMBER_PERCENTAGE: u8 = 5;
-
-pub(crate) fn angle_unit_index(name: &str) -> usize {
-    crate::css::calc::ANGLE_UNIT_NAMES
-        .iter()
-        .position(|unit| *unit == name)
-        .expect("the angle unit table names every unit")
-}
-
-/// Convert to radians using the ratio between the two units.
-pub(crate) fn angle_value_to_radians(value: f64, unit: u8) -> f64 {
-    let rad = angle_unit_index("rad");
-    if unit as usize == rad {
-        return value;
-    }
-    (crate::css::calc::ANGLE_UNIT_CANONICAL_RATIOS[unit as usize] / crate::css::calc::ANGLE_UNIT_CANONICAL_RATIOS[rad])
-        * value
-}
-
-/// An angle in radians, with the C++ conversion order: calc resolves to canonical degrees first.
-/// None for a value that is not an angle or a calculation that resolves without context.
-pub(crate) fn angle_radians(data: &StyleValueData) -> Option<f64> {
-    match data {
-        StyleValueData::Angle { value, unit } => Some(angle_value_to_radians(*value, *unit)),
-        StyleValueData::Calculated { .. } => {
-            let degrees = crate::css::calc::resolve_calculated_angle_without_context(data)?;
-            Some(angle_value_to_radians(degrees, angle_unit_index("deg") as u8))
-        }
-        _ => None,
-    }
-}
-
-/// An angle-typed transform argument in radians.
-pub(crate) fn transform_angle_radians(data: &StyleValueData) -> f64 {
-    if let StyleValueData::Angle { value, unit } = data {
-        let period = match crate::css::calc::ANGLE_UNIT_NAMES[*unit as usize] {
-            "deg" => 360.0,
-            "grad" => 400.0,
-            "rad" => std::f64::consts::TAU,
-            "turn" => 1.0,
-            _ => unreachable!("the angle unit table names every unit"),
-        };
-        // NB: Reduce literal angles before unit conversion, which can round away their periodic equivalence.
-        return angle_value_to_radians(value % period, *unit);
-    }
-    let degrees = angle_degrees(data)
-        .expect("a computed transform angle is an angle or a calculation that resolves without context");
-    // NB: Calculated angles resolve in canonical degrees.
-    (degrees % 360.0).to_radians()
-}
-
-/// An angle in degrees. None for a value that is not an angle or a calculation that resolves
-/// without context.
-pub(crate) fn angle_degrees(data: &StyleValueData) -> Option<f64> {
-    match data {
-        StyleValueData::Angle { value, unit } => {
-            Some(crate::css::calc::ANGLE_UNIT_CANONICAL_RATIOS[*unit as usize] * value)
-        }
-        StyleValueData::Calculated { .. } => crate::css::calc::resolve_calculated_angle_without_context(data),
-        _ => None,
-    }
-}
-
 /// The C++ Length::from_style_value followed by absolute_length_to_px_without_rounding: a
 /// percentage resolves against the basis when there is one, and calc against it or zero. None for
 /// a value that is not an absolute length, a percentage or a calculation that resolves.
@@ -1262,6 +1165,14 @@ pub(crate) fn transformation_to_matrix(
     }
     // An unhandled function and argument-count combination is the identity.
     matrix_identity()
+}
+
+/// The matrix of a <transform-function> value, row by row, if it has one without a layout.
+pub fn transform_matrix(value: &crate::css::typed_om::RetainedStyleValue) -> Option<[f32; 16]> {
+    let mut matrix = [0.0_f32; 16];
+    let mut is_2d = true;
+    rust_transform_list_to_abstract_matrix(value.data(), ak::SpanMut::new(matrix.as_mut_slice()), &mut is_2d)
+        .then_some(matrix)
 }
 
 /// The abstract matrix of a parsed `transform` value or of one transform function, as DOMMatrix

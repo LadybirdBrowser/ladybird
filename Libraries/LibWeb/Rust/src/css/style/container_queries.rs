@@ -19,7 +19,7 @@ use crate::css::parser::query_parser::{
     CONTAINER_QUERY_REQUIRES_WIDTH, ContainerFacts, FfiQueryHandle, MatchResult, SCROLL_STATE_SIDE_BOTTOM,
     SCROLL_STATE_SIDE_LEFT, SCROLL_STATE_SIDE_RIGHT, SCROLL_STATE_SIDE_TOP,
 };
-use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext};
+use crate::css::style_compute::FfiLengthResolutionContext;
 
 /// What a rule's container conditions say for one subject: whether they hold, whether they ask
 /// about a container's size, scroll state or style, and what the evaluation read of the
@@ -251,7 +251,7 @@ impl RetainedState {
         Some(FfiLengthResolutionContext::new(
             document.viewport_size(),
             (
-                FfiFontMetrics::of(font),
+                crate::css::style_compute::font_metrics_of(font),
                 dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
             ),
             self.document_fonts.root.font_metrics(),
@@ -274,7 +274,7 @@ impl RetainedState {
         let values = crate::css::computed_value_views::ComputedValuesView::of(view.payloads);
         let input = ColorResolutionInput {
             length: length.as_ref(),
-            ..ColorResolutionInput::for_style(values)
+            ..crate::css::computed_color::for_style(values)
         };
         to_color(value, &input)
     }

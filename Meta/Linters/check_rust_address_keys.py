@@ -21,7 +21,8 @@ import re
 import subprocess
 import sys
 
-ROOTS = ["Libraries/LibWeb/Rust/src/css", "Libraries/LibWeb/Rust/src/layout", "Libraries/LibWeb/Rust/src/painting"]
+LIBWEB = "Libraries/LibWeb/"
+ROOTS = ["Rust/src/css", "Rust/src/layout", "Rust/src/painting", "CSS/Parser/Rust/src", "CSS/Syntax/Rust/src"]
 
 PATTERN = re.compile(
     r"as_ptr\([^()]*\)\s+as usize"
@@ -32,32 +33,35 @@ PATTERN = re.compile(
 )
 
 ALLOWED = {
-    "css/calc.rs": 1,
-    "css/computed_values.rs": 1,
-    "css/custom_properties.rs": 2,
-    "css/parser/syntax_parser/ownership_tests.rs": 2,
-    "css/style/bridge.rs": 1,
-    "css/style/custom_property_environments.rs": 1,
-    "css/style/engine_calls.rs": 1,
-    "css/style/font_computer.rs": 1,
-    "css/style/font_resolution.rs": 2,
-    "css/style/kept_past_release.rs": 3,
-    "css/style/pipeline/compute.rs": 1,
-    "css/style/pipeline/custom_properties.rs": 4,
-    "css/style/pipeline/custom_property_moves.rs": 1,
-    "css/style/pipeline/install.rs": 1,
-    "css/style/pipeline/records.rs": 2,
-    "css/style/pipeline/rules.rs": 2,
-    "css/style/pipeline/sharing.rs": 1,
-    "css/style/pipeline/traversal.rs": 1,
-    "css/style_compute/ffi_test_stubs.rs": 1,
-    "css/ua_stylesheet_codegen.rs": 5,
+    "CSS/Parser/Rust/src/css/calc.rs": 1,
+    "CSS/Parser/Rust/src/css/parser/syntax_parser/ownership_tests.rs": 2,
+    "CSS/Parser/Rust/src/css/style/kept_past_release.rs": 3,
+    "CSS/Parser/Rust/src/css/ua_stylesheet_codegen.rs": 5,
+    "CSS/Syntax/Rust/src/standalone.rs": 1,
+    "Rust/src/css/computed_values.rs": 1,
+    "Rust/src/css/custom_properties.rs": 2,
+    "Rust/src/css/style/bridge.rs": 1,
+    "Rust/src/css/style/custom_property_environments.rs": 1,
+    "Rust/src/css/style/engine_calls.rs": 1,
+    "Rust/src/css/style/font_computer.rs": 1,
+    "Rust/src/css/style/font_resolution.rs": 2,
+    "Rust/src/css/style/pipeline/compute.rs": 1,
+    "Rust/src/css/style/pipeline/custom_properties.rs": 4,
+    "Rust/src/css/style/pipeline/custom_property_moves.rs": 1,
+    "Rust/src/css/style/pipeline/install.rs": 1,
+    "Rust/src/css/style/pipeline/records.rs": 2,
+    "Rust/src/css/style/pipeline/rules.rs": 2,
+    "Rust/src/css/style/pipeline/sharing.rs": 1,
+    "Rust/src/css/style/pipeline/traversal.rs": 1,
 }
 
 
 def main():
     files = subprocess.run(
-        ["git", "ls-files", "--", *(f"{root}/*.rs" for root in ROOTS)], capture_output=True, text=True, check=True
+        ["git", "ls-files", "--", *(f"{LIBWEB}{root}/*.rs" for root in ROOTS)],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.split()
     failures = []
     for file in files:
@@ -68,7 +72,7 @@ def main():
             for number, line in enumerate(pathlib.Path(file).read_text().splitlines(), 1)
             if PATTERN.search(line)
         ]
-        allowed = ALLOWED.get(file.removeprefix("Libraries/LibWeb/Rust/src/"), 0)
+        allowed = ALLOWED.get(file.removeprefix(LIBWEB), 0)
         if len(lines) > allowed:
             failures.extend(f"{file}:{number}: {line.strip()}" for number, line in lines)
         elif len(lines) < allowed:

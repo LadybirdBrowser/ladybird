@@ -175,7 +175,7 @@ pub fn font_face_rules_of_document(cx: impl OnMainThread, document: &NodeCell) -
 /// The context that the lengths of a font face of `document` resolve against.
 pub fn length_resolution_context_of_document(cx: impl OnMainThread, document: &NodeCell) -> FfiLengthResolutionContext {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    FfiLengthResolutionContext::of_document(&mut main_thread, document)
+    crate::css::style_compute::length_context_of_document(&mut main_thread, document)
 }
 
 impl NativeStyleSheet {

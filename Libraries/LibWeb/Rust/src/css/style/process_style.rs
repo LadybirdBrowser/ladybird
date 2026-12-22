@@ -8,7 +8,6 @@
 //! user agent's sheets, which every document records alike.
 
 use super::atoms::ProcessAtoms;
-use super::kept_past_release::KeptPastRelease;
 use super::pipeline::rule_store::{RuleDeclarations, RuleID, UserAgentRules};
 use super::*;
 use crate::css::declaration_block::SharedDeclarationBlock;
@@ -20,10 +19,6 @@ pub(crate) struct ProcessStyle {
     pub(super) atoms: Arc<ProcessAtoms>,
     /// The names of attributes for which style sharing checks each matching rule.
     pub(super) revalidated_attributes: std::sync::OnceLock<[super::atoms::AtomLease; 2]>,
-    /// The serial the next selector arena of the process takes.
-    selector_arena_serials: std::sync::atomic::AtomicU64,
-    /// The sheets the process parsed, which a page of the same site finds as it parses them again.
-    parsed_sheets: Mutex<KeptPastRelease<crate::css::parser::syntax_parser::ParsedStyleSheet>>,
     /// The newest table of the user agent's rules, which the process publishes once for each user
     /// agent sheet a document first attaches.
     user_agent_rules: Mutex<Arc<UserAgentRules>>,
@@ -126,7 +121,7 @@ impl SharedInitialGroups {
 
 impl Default for ProcessStyle {
     fn default() -> Self {
-        Self::with_atoms(Arc::<ProcessAtoms>::default())
+        Self::with_atoms(Arc::clone(super::process_atoms()))
     }
 }
 
@@ -136,9 +131,6 @@ impl ProcessStyle {
         Self {
             atoms,
             revalidated_attributes: Default::default(),
-            // Reserve serials 1..=4 for the compile-time parsed UA stylesheet selector arenas.
-            selector_arena_serials: std::sync::atomic::AtomicU64::new(5),
-            parsed_sheets: Default::default(),
             user_agent_rules: Default::default(),
             rule_indexes: Default::default(),
             fact_lists: Default::default(),
@@ -211,47 +203,15 @@ impl ProcessStyle {
         own
     }
 
-    /// Keep `sheet`, a sheet the parse cache just published, which holds about `bytes`.
-    pub(crate) fn keep_parsed_sheet(
-        &self,
-        sheet: &Arc<crate::css::parser::syntax_parser::ParsedStyleSheet>,
-        bytes: usize,
-    ) {
-        let left = self
-            .parsed_sheets
-            .lock()
-            .expect("the parsed sheets lock is not poisoned")
-            .keep(sheet, bytes);
-        drop(left);
-    }
-
-    /// Note that a document asked for the parsed sheet `sheet`.
-    pub(crate) fn note_parsed_sheet_use(&self, sheet: &Arc<crate::css::parser::syntax_parser::ParsedStyleSheet>) {
-        self.parsed_sheets
-            .lock()
-            .expect("the parsed sheets lock is not poisoned")
-            .note_use(sheet);
-    }
-
     /// Let go of what only the process keeps and nothing asked for lately.
     pub(crate) fn prune_kept_past_release(&self) {
-        let left = self
-            .parsed_sheets
-            .lock()
-            .expect("the parsed sheets lock is not poisoned")
-            .prune();
-        drop(left);
+        crate::css::parser::stylesheet_cache::prune_kept_past_release();
         self.rule_indexes.prune_kept_segments();
     }
 
     /// Let go of everything only the process keeps, as the process is short of memory.
     pub(crate) fn release_kept_past_release(&self) {
-        let left = self
-            .parsed_sheets
-            .lock()
-            .expect("the parsed sheets lock is not poisoned")
-            .release_all();
-        drop(left);
+        crate::css::parser::stylesheet_cache::release_kept_past_release();
         self.rule_indexes.release_kept_segments();
     }
 
@@ -332,11 +292,6 @@ impl ProcessStyle {
     pub(crate) fn atoms(&self) -> &Arc<ProcessAtoms> {
         &self.atoms
     }
-
-    /// The serial the next selector arena of the process takes.
-    pub(crate) fn next_selector_arena_serial(&self) -> crate::css::selector_arena::SelectorArenaSerial {
-        crate::css::selector_arena::SelectorArenaSerial::next(&self.selector_arena_serials)
-    }
 }
 
 impl StyleEngine {
@@ -358,7 +313,7 @@ impl StyleEngine {
             .iter()
             .map(|property| {
                 let name = property.name.to_fly_string();
-                let atom = self.atoms.intern_raw(name.raw());
+                let atom = self.atoms.intern_retained(&name);
                 // SAFETY: The fly string is live for the call, and the engine takes a reference of its own.
                 unsafe { self.note_custom_property_name(atom, name.raw()) };
                 atom

@@ -882,7 +882,7 @@ impl RetainedState {
     ) -> Option<()> {
         use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
         use crate::css::style_compute::{
-            FfiEffectiveColorSchemeInput, FfiFontMetrics, FfiInputLineHeightMetrics, FfiLengthResolutionContext,
+            FfiEffectiveColorSchemeInput, FfiInputLineHeightMetrics, FfiLengthResolutionContext,
             FfiStyleComputationEnvironment, LONGHAND_DRIVE_PHASE_REMAINING, drive_property_computation,
             empty_longhand_driver_results, expand_shorthands_with, is_required_driver_input,
             map_logical_alias_to_physical, parent_snapshot_of_view,
@@ -997,7 +997,7 @@ impl RetainedState {
             resolved_viewport_relative_length: &raw mut resolved_viewport_relative_length,
             ..FfiLengthResolutionContext::new(
                 inputs.viewport_size(),
-                (FfiFontMetrics::of(font), false),
+                (crate::css::style_compute::font_metrics_of(font), false),
                 self.document_fonts.root.font_metrics(),
                 own.inline_axis_is_horizontal(),
             )

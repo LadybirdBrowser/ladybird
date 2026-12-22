@@ -40,7 +40,7 @@ impl RecordFont {
     fn of(view: &super::StyleRecordView<'_>) -> Self {
         let font = unsafe { view.payloads[group_index::FONT].cast::<FontValues>().deref() };
         Self {
-            metrics: FfiFontMetrics::of(font),
+            metrics: crate::css::style_compute::font_metrics_of(font),
             depends_on_viewport_metrics: view.dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
             inline_axis_is_horizontal: view.payloads.inherited_bits().writing_mode()
                 == crate::css::css_enums::writing_mode::HORIZONTAL_TB,
