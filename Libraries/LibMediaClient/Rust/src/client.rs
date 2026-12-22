@@ -19,7 +19,7 @@ use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
-use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
+use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, ThreadBound, Timer};
 use libipc_rust::RequestError;
 use libipc_rust::wire::{EndpointMessage, Misbehavior, SyncMessage};
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
@@ -101,7 +101,9 @@ pub struct DemuxedVideoFrames {
 }
 
 // A reply whose contents are inconsistent or over the limits yields no frames.
-fn demuxed_video_frames_from_reply(reply: media_client::messages::VideoFramesDemuxed) -> Option<DemuxedVideoFrames> {
+fn demuxed_video_frames_from_reply(
+    reply: media_server::messages::DemuxVideoFramesResponse,
+) -> Option<DemuxedVideoFrames> {
     let frame_count = reply.frame_sizes.len();
     if frame_count == 0
         || frame_count > MAX_DEMUXED_VIDEO_FRAME_COUNT
@@ -151,9 +153,7 @@ pub struct Client {
     generation: u64,
     next_id: Cell<u64>,
 
-    pending_audio_data_decodes: RefCell<HashMap<u64, DecodeAudioDataCallback>>,
-    pending_file_media_support_requests: RefCell<HashMap<u64, Rc<FileMediaSupportPromise>>>,
-    pending_decoder_capabilities_requests: RefCell<HashMap<u64, Rc<DecoderCapabilitiesPromise>>>,
+    active_queries: Cell<usize>,
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
     live_audio_sources: RefCell<HashMap<u64, Weak<RemoteLiveAudioSource>>>,
@@ -161,28 +161,6 @@ pub struct Client {
     audio_encoders: RefCell<HashMap<u64, Weak<RemoteAudioEncoder>>>,
     video_encoders: RefCell<HashMap<u64, Weak<RemoteVideoEncoder>>>,
     idle_timer: RefCell<Option<Timer>>,
-}
-
-trait ReplyToRequest: EndpointMessage<Endpoint = media_client::Endpoint> + libipc_rust::wire::Decode + 'static {
-    fn request_id(&self) -> u64;
-}
-
-impl ReplyToRequest for media_client::messages::FileMediaSupportReported {
-    fn request_id(&self) -> u64 {
-        self.request_id
-    }
-}
-
-impl ReplyToRequest for media_client::messages::DecoderCapabilitiesReported {
-    fn request_id(&self) -> u64 {
-        self.request_id
-    }
-}
-
-impl ReplyToRequest for media_client::messages::VideoFramesDemuxed {
-    fn request_id(&self) -> u64 {
-        self.request_id
-    }
 }
 
 impl Client {
@@ -220,9 +198,7 @@ impl Client {
                 creation_event_loop,
                 generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
                 next_id: Cell::new(1),
-                pending_audio_data_decodes: RefCell::new(HashMap::new()),
-                pending_file_media_support_requests: RefCell::new(HashMap::new()),
-                pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
+                active_queries: Cell::new(0),
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
                 live_audio_sources: RefCell::default(),
@@ -332,20 +308,6 @@ impl Client {
                 playback_manager.connection_lost();
             }
         }
-        let pending_audio_data_decodes = std::mem::take(&mut *self.pending_audio_data_decodes.borrow_mut());
-        for (_, callback) in pending_audio_data_decodes {
-            callback(Err(media_server_gone_error()));
-        }
-        let pending_file_media_support_requests =
-            std::mem::take(&mut *self.pending_file_media_support_requests.borrow_mut());
-        for promise in pending_file_media_support_requests.values() {
-            promise.reject(Error::from_string_literal("The media server is gone"));
-        }
-        let pending_decoder_capabilities_requests =
-            std::mem::take(&mut *self.pending_decoder_capabilities_requests.borrow_mut());
-        for promise in pending_decoder_capabilities_requests.values() {
-            promise.reject(Error::from_string_literal("The media server is gone"));
-        }
     }
 
     pub fn allocate_id(&self) -> u64 {
@@ -354,28 +316,15 @@ impl Client {
         id
     }
 
-    fn wait_for_reply_to<Reply: ReplyToRequest>(
-        self: &Rc<Self>,
-        request_id: u64,
-        timeout: Option<Duration>,
-        handle_other_reply: fn(&Rc<Client>, Reply),
-    ) -> Option<Reply> {
-        let deadline = timeout.map(|timeout| MonotonicTime::now() + timeout);
-        loop {
-            let reply = self.connection.wait_for_message::<Reply>(deadline);
-            match reply {
-                Err(error) => {
-                    self.did_fail_to_hear_from_server(&error, true);
-                    return None;
-                }
-                Ok(reply) if reply.request_id() == request_id => return Some(reply),
-                Ok(reply) => {
-                    let client = Rc::clone(self);
-                    self.creation_event_loop.deferred_invoke_local(move || {
-                        handle_other_reply(&client, reply);
-                    });
-                }
-            }
+    fn query_started(&self) {
+        self.active_queries.set(self.active_queries.get().strict_add(1));
+        self.update_idle_timer();
+    }
+
+    fn query_finished(&self) {
+        self.active_queries.set(self.active_queries.get().strict_sub(1));
+        if !self.has_died.get() {
+            self.update_idle_timer();
         }
     }
 
@@ -389,21 +338,19 @@ impl Client {
         if !self.is_open() {
             return MediaSupportInfo::default();
         }
-        let request_id = self.allocate_id();
-        self.post(media_server::messages::RequestFileMediaSupport {
-            request_id,
-            r#type: r#type.into(),
-            subtype: subtype.into(),
-            codecs_parameter: codecs_parameter.map(Into::into),
-        });
-        let reply = self.wait_for_reply_to::<media_client::messages::FileMediaSupportReported>(
-            request_id,
-            None,
-            |client, other_reply| client.file_media_support_reported(other_reply.request_id, other_reply.info),
-        );
-        match reply {
-            None => MediaSupportInfo::default(),
-            Some(reply) => reply.info,
+        let result = self
+            .connection
+            .request(media_server::messages::RequestFileMediaSupport {
+                r#type: r#type.into(),
+                subtype: subtype.into(),
+                codecs_parameter: codecs_parameter.map(Into::into),
+            });
+        match result {
+            Ok(reply) => reply.info,
+            Err(error) => {
+                self.did_fail_to_hear_from_server(&error, true);
+                MediaSupportInfo::default()
+            }
         }
     }
 
@@ -411,19 +358,18 @@ impl Client {
         if !self.is_open() {
             return None;
         }
-        let request_id = self.allocate_id();
-        self.post(media_server::messages::RequestDecoderCapabilities {
-            request_id,
-            codecs_parameter: codecs_parameter.into(),
-        });
-        let reply = self.wait_for_reply_to::<media_client::messages::DecoderCapabilitiesReported>(
-            request_id,
-            None,
-            |client, other_reply| {
-                client.decoder_capabilities_reported(other_reply.request_id, other_reply.capabilities);
-            },
-        );
-        reply?.capabilities
+        let result = self
+            .connection
+            .request(media_server::messages::RequestDecoderCapabilities {
+                codecs_parameter: codecs_parameter.into(),
+            });
+        match result {
+            Ok(reply) => reply.capabilities,
+            Err(error) => {
+                self.did_fail_to_hear_from_server(&error, true);
+                None
+            }
+        }
     }
 
     // The coded frames that start the first video track of a whole media file, as the server demuxes them. None if the
@@ -435,22 +381,21 @@ impl Client {
         let shared_media = AnonymousBuffer::create(media.len()).ok()?;
         shared_media.map_read_write().ok()?.copy_from(0, media).ok()?;
 
-        let request_id = self.allocate_id();
-        self.post(media_server::messages::DemuxVideoFrames {
-            request_id,
-            media: shared_media,
-        });
-        // Another reply is left over from a demux that stopped waiting for it, and belongs to no request.
-        let reply = self.wait_for_reply_to::<media_client::messages::VideoFramesDemuxed>(
-            request_id,
-            Some(DEMUX_VIDEO_FRAMES_TIMEOUT),
-            |_, _| {},
-        )?;
-        demuxed_video_frames_from_reply(reply)
+        let result = self.connection.request_until(
+            media_server::messages::DemuxVideoFrames { media: shared_media },
+            MonotonicTime::now() + DEMUX_VIDEO_FRAMES_TIMEOUT,
+        );
+        match result {
+            Ok(reply) => demuxed_video_frames_from_reply(reply),
+            Err(error) => {
+                self.did_fail_to_hear_from_server(&error, true);
+                None
+            }
+        }
     }
 
     pub fn request_file_media_support(
-        &self,
+        self: &Rc<Self>,
         r#type: &str,
         subtype: &str,
         codecs_parameter: Option<&str>,
@@ -459,63 +404,59 @@ impl Client {
             return FileMediaSupportPromise::rejected(Error::from_string_literal("The media server is gone"));
         }
         let promise = FileMediaSupportPromise::construct();
-        let request_id = self.allocate_id();
-        self.pending_file_media_support_requests
-            .borrow_mut()
-            .insert(request_id, Rc::clone(&promise));
-        self.update_idle_timer();
-        self.post(media_server::messages::RequestFileMediaSupport {
-            request_id,
+        self.query_started();
+        let pending = ThreadBound::new((Rc::downgrade(self), promise.clone()));
+        let request = media_server::messages::RequestFileMediaSupport {
             r#type: r#type.into(),
             subtype: subtype.into(),
             codecs_parameter: codecs_parameter.map(Into::into),
+        };
+        let result = self.connection.call(request, move |result| {
+            let (client, promise) = pending.into_inner();
+            if let Some(client) = client.upgrade() {
+                client.query_finished();
+            }
+            match result {
+                Ok(response) => promise.resolve(response.info),
+                Err(libipc_rust::CallError::Abandoned) => promise.resolve(MediaSupportInfo::default()),
+                Err(_) => promise.reject(Error::from_string_literal("The media server is gone")),
+            }
         });
+        if let Err(unsent) = result {
+            unsent.fail();
+        }
         promise
     }
 
-    fn file_media_support_reported(&self, request_id: u64, info: MediaSupportInfo) {
-        let promise = self
-            .pending_file_media_support_requests
-            .borrow_mut()
-            .remove(&request_id);
-        let Some(promise) = promise else {
-            return;
-        };
-        self.update_idle_timer();
-        promise.resolve(info);
-    }
-
-    pub fn request_decoder_capabilities(&self, codecs_parameter: &str) -> Rc<DecoderCapabilitiesPromise> {
+    pub fn request_decoder_capabilities(self: &Rc<Self>, codecs_parameter: &str) -> Rc<DecoderCapabilitiesPromise> {
         if !self.is_open() {
             return DecoderCapabilitiesPromise::rejected(Error::from_string_literal("The media server is gone"));
         }
         let promise = DecoderCapabilitiesPromise::construct();
-        let request_id = self.allocate_id();
-        self.pending_decoder_capabilities_requests
-            .borrow_mut()
-            .insert(request_id, Rc::clone(&promise));
-        self.update_idle_timer();
-        self.post(media_server::messages::RequestDecoderCapabilities {
-            request_id,
+        self.query_started();
+        let pending = ThreadBound::new((Rc::downgrade(self), promise.clone()));
+        let request = media_server::messages::RequestDecoderCapabilities {
             codecs_parameter: codecs_parameter.into(),
+        };
+        let result = self.connection.call(request, move |result| {
+            let (client, promise) = pending.into_inner();
+            if let Some(client) = client.upgrade() {
+                client.query_finished();
+            }
+            match result {
+                Ok(response) => promise.resolve(response.capabilities),
+                Err(libipc_rust::CallError::Abandoned) => promise.resolve(None),
+                Err(_) => promise.reject(Error::from_string_literal("The media server is gone")),
+            }
         });
+        if let Err(unsent) = result {
+            unsent.fail();
+        }
         promise
     }
 
-    fn decoder_capabilities_reported(&self, request_id: u64, capabilities: Option<DecoderCapabilities>) {
-        let promise = self
-            .pending_decoder_capabilities_requests
-            .borrow_mut()
-            .remove(&request_id);
-        let Some(promise) = promise else {
-            return;
-        };
-        self.update_idle_timer();
-        promise.resolve(capabilities);
-    }
-
     // The callback runs on this event loop once the server answers, or at once with an error if it cannot be asked.
-    pub fn decode_audio_data(&self, data: &[u8], output_sample_rate: u32, callback: DecodeAudioDataCallback) {
+    pub fn decode_audio_data(self: &Rc<Self>, data: &[u8], output_sample_rate: u32, callback: DecodeAudioDataCallback) {
         let shared_data_or_error = AnonymousBuffer::create(data.len());
         let shared_data = match shared_data_or_error {
             Ok(shared_data) if self.is_open() => shared_data,
@@ -539,31 +480,39 @@ impl Client {
             return;
         }
 
-        let request_id = self.allocate_id();
-        self.pending_audio_data_decodes
-            .borrow_mut()
-            .insert(request_id, callback);
-        self.update_idle_timer();
-        self.post(media_server::messages::DecodeAudioData {
-            request_id,
+        self.query_started();
+        let pending = ThreadBound::new((Rc::downgrade(self), callback));
+        let request = media_server::messages::DecodeAudioData {
             data: shared_data,
             output_sample_rate,
+        };
+        let result = self.connection.call(request, move |result| {
+            let (client, callback) = pending.into_inner();
+            if let Some(client) = client.upgrade() {
+                client.query_finished();
+            }
+            callback(
+                result
+                    .map_err(|_| media_server_gone_error())
+                    .and_then(Self::decoded_audio),
+            );
         });
+        if let Err(unsent) = result {
+            unsent.fail();
+        }
     }
 
-    fn audio_data_decoded(
-        &self,
-        request_id: u64,
-        sample_rate: u32,
-        channel_count: u32,
-        frame_count: u64,
-        planar_samples: AnonymousBuffer,
-    ) {
-        let callback = self.pending_audio_data_decodes.borrow_mut().remove(&request_id);
-        let Some(callback) = callback else {
-            return;
-        };
-        self.update_idle_timer();
+    fn decoded_audio(response: media_server::messages::DecodeAudioDataResponse) -> DecoderErrorOr<DecodedAudioData> {
+        let media_server::messages::DecodeAudioDataResponse {
+            error,
+            sample_rate,
+            channel_count,
+            frame_count,
+            planar_samples,
+        } = response;
+        if let Some(error) = error {
+            return Err(error);
+        }
         let byte_count = frame_count
             .checked_mul(u64::from(channel_count))
             .and_then(|count| count.checked_mul(size_of::<f32>() as u64));
@@ -579,27 +528,17 @@ impl Client {
             }
         };
         if is_malformed {
-            callback(Err(DecoderError::with_description(
+            return Err(DecoderError::with_description(
                 DecoderErrorCategory::Corrupted,
                 "The media server returned malformed audio",
-            )));
-            return;
+            ));
         }
-        callback(Ok(DecodedAudioData {
+        Ok(DecodedAudioData {
             sample_rate,
             channel_count,
             frame_count,
             planar_samples,
-        }));
-    }
-
-    fn audio_data_decode_failed(&self, request_id: u64, error: DecoderError) {
-        let callback = self.pending_audio_data_decodes.borrow_mut().remove(&request_id);
-        let Some(callback) = callback else {
-            return;
-        };
-        self.update_idle_timer();
-        callback(Err(error));
+        })
     }
 
     pub(crate) fn register_media_stream(&self, stream: &Rc<RemoteMediaStream>) {
@@ -685,11 +624,7 @@ impl Client {
             {
                 return false;
             }
-            if !self.pending_audio_data_decodes.borrow().is_empty() {
-                return false;
-            }
-            self.pending_file_media_support_requests.borrow().is_empty()
-                && self.pending_decoder_capabilities_requests.borrow().is_empty()
+            self.active_queries.get() == 0
         };
         let is_idle = is_idle();
         if !is_idle {
@@ -755,51 +690,6 @@ struct MessagesFromServer {
 }
 
 impl media_client::Handler for MessagesFromServer {
-    fn file_media_support_reported(
-        &mut self,
-        message: media_client::messages::FileMediaSupportReported,
-    ) -> Result<(), Misbehavior> {
-        self.client
-            .file_media_support_reported(message.request_id, message.info);
-        Ok(())
-    }
-
-    fn decoder_capabilities_reported(
-        &mut self,
-        message: media_client::messages::DecoderCapabilitiesReported,
-    ) -> Result<(), Misbehavior> {
-        self.client
-            .decoder_capabilities_reported(message.request_id, message.capabilities);
-        Ok(())
-    }
-
-    fn audio_data_decoded(&mut self, message: media_client::messages::AudioDataDecoded) -> Result<(), Misbehavior> {
-        self.client.audio_data_decoded(
-            message.request_id,
-            message.sample_rate,
-            message.channel_count,
-            message.frame_count,
-            message.planar_samples,
-        );
-        Ok(())
-    }
-
-    fn audio_data_decode_failed(
-        &mut self,
-        message: media_client::messages::AudioDataDecodeFailed,
-    ) -> Result<(), Misbehavior> {
-        self.client.audio_data_decode_failed(message.request_id, message.error);
-        Ok(())
-    }
-
-    // The client waits for each of these in turn, so one that reaches the event loop belongs to no request.
-    fn video_frames_demuxed(
-        &mut self,
-        _message: media_client::messages::VideoFramesDemuxed,
-    ) -> Result<(), Misbehavior> {
-        Ok(())
-    }
-
     fn media_stream_data_requested(
         &mut self,
         message: media_client::messages::MediaStreamDataRequested,

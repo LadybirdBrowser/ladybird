@@ -4,16 +4,17 @@
 #include <LibGfx/Size.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 
 endpoint MediaServer
 {
-    request_file_media_support(u64 request_id, String type, String subtype, Optional<String> codecs_parameter) =|
-    request_decoder_capabilities(u64 request_id, String codecs_parameter) =|
+    request_file_media_support(String type, String subtype, Optional<String> codecs_parameter) => async (Media::MediaSupportInfo info)
+    request_decoder_capabilities(String codecs_parameter) => async (Optional<Media::DecoderCapabilities> capabilities)
 
-    decode_audio_data(u64 request_id, Core::AnonymousBuffer data, u32 output_sample_rate) =|
-    // The coded frames that start the first video track of a whole media file, for a renderer's tests.
-    demux_video_frames(u64 request_id, Core::AnonymousBuffer media) =|
+    decode_audio_data(Core::AnonymousBuffer data, u32 output_sample_rate) => async (Optional<Media::DecoderError> error, u32 sample_rate, u32 channel_count, u64 frame_count, Core::AnonymousBuffer planar_samples)
+    // The coded frames that start the first video track of a whole media file, in order. Empty on failure.
+    demux_video_frames(Core::AnonymousBuffer media) => deferred (Media::CodecID codec_id, Vector<u64> frame_sizes, Vector<AK::Duration> frame_durations, Vector<bool> frame_keyframe_flags, Core::AnonymousBuffer frame_data)
 
     create_media_stream(u64 stream_id) =|
     destroy_media_stream(u64 stream_id) =|

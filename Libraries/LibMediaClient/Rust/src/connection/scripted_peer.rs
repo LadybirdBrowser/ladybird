@@ -171,6 +171,14 @@ fn take_all_posted() -> Vec<(i32, Vec<u8>, Vec<Attachment>)> {
 }
 
 // Takes what the client sent so far, keeping the messages of the given type.
+pub(crate) fn take_request_ids<M: EndpointMessage<Endpoint = media_server::Endpoint>>() -> Vec<u64> {
+    take_all_posted()
+        .into_iter()
+        .filter(|(id, _, _)| *id == M::MESSAGE_ID)
+        .map(|(_, bytes, _)| MessageHeader::read(&bytes).unwrap().request_id)
+        .collect()
+}
+
 pub(crate) fn take_posted<M: EndpointMessage<Endpoint = media_server::Endpoint> + Decode>() -> Vec<M> {
     take_all_posted()
         .into_iter()

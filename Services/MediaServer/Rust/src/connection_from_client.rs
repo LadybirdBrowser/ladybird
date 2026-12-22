@@ -31,7 +31,7 @@ use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping, Writa
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{Connection, DispatcherSlot, Reply, TransportHandle};
 use libmedia_rust::codec_id::{ALL_CODEC_IDS, CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
@@ -109,20 +109,28 @@ pub(crate) struct RendererConnection {
     pub(crate) client_id: i32,
 }
 
-struct DecodedAudioSamples {
-    sample_rate: u32,
-    channel_count: u32,
-    frame_count: u64,
-    planar_samples: AnonymousBuffer,
+impl messages::DecodeAudioDataResponse {
+    fn failed(error: DecoderError) -> Self {
+        Self {
+            error: Some(error),
+            sample_rate: 0,
+            channel_count: 0,
+            frame_count: 0,
+            planar_samples: AnonymousBuffer::empty(),
+        }
+    }
 }
 
-// The data of the frames is in their order in the buffer.
-struct DemuxedVideoFrames {
-    codec_id: CodecID,
-    frame_sizes: Vec<u64>,
-    frame_durations: Vec<Duration>,
-    frame_keyframe_flags: Vec<bool>,
-    frame_data: AnonymousBuffer,
+impl Default for messages::DemuxVideoFramesResponse {
+    fn default() -> Self {
+        Self {
+            codec_id: CodecID::Unknown,
+            frame_sizes: Vec::new(),
+            frame_durations: Vec::new(),
+            frame_keyframe_flags: Vec::new(),
+            frame_data: AnonymousBuffer::empty(),
+        }
+    }
 }
 
 const MAXIMUM_AUDIO_SOURCES_PER_CLIENT: usize = 256;
@@ -308,7 +316,7 @@ fn decoder_capabilities_for_codecs(codecs_parameter: &str) -> Option<DecoderCapa
 fn decode_audio_data_to_shared_buffer(
     data: &SharedMemoryMapping,
     output_sample_rate: u32,
-) -> DecoderErrorOr<DecodedAudioSamples> {
+) -> DecoderErrorOr<messages::DecodeAudioDataResponse> {
     let bytes = copy_out_of_shared_memory(
         data,
         "The audio data is too large to decode",
@@ -354,7 +362,8 @@ fn decode_audio_data_to_shared_buffer(
             destination = destination.add(frame_count);
         }
     }
-    Ok(DecodedAudioSamples {
+    Ok(messages::DecodeAudioDataResponse {
+        error: None,
         sample_rate,
         channel_count,
         frame_count: frame_count as u64,
@@ -393,7 +402,9 @@ fn create_and_map_shared_buffer(
 }
 
 // The coded frames of the first video track of the media, as many as a renderer is given at once.
-fn demux_video_frames_to_shared_buffer(media: &SharedMemoryMapping) -> DecoderErrorOr<DemuxedVideoFrames> {
+fn demux_video_frames_to_shared_buffer(
+    media: &SharedMemoryMapping,
+) -> DecoderErrorOr<messages::DemuxVideoFramesResponse> {
     let bytes = copy_out_of_shared_memory(
         media,
         "The media is too large to demux",
@@ -460,7 +471,7 @@ fn demux_video_frames_to_shared_buffer(media: &SharedMemoryMapping) -> DecoderEr
         }
         offset = offset.saturating_add(frame.data().len());
     }
-    Ok(DemuxedVideoFrames {
+    Ok(messages::DemuxVideoFramesResponse {
         codec_id,
         frame_sizes: try_collect(frames.iter().map(|frame| frame.data().len() as u64))?,
         frame_durations: try_collect(frames.iter().map(|frame| frame.duration()))?,
@@ -489,75 +500,53 @@ fn live_audio_format(sample_rate: u32, channel_count: u8) -> Result<SampleSpecif
 }
 
 impl media_server::Handler for Rc<ConnectionFromClient> {
-    fn request_file_media_support(&mut self, message: messages::RequestFileMediaSupport) -> Result<(), Misbehavior> {
+    fn request_file_media_support(
+        &mut self,
+        message: messages::RequestFileMediaSupport,
+        reply: Reply<messages::RequestFileMediaSupportResponse>,
+    ) -> Result<(), Misbehavior> {
         let connection = self.connection.clone();
         let main_thread_event_loop = self.event_loop.clone();
-        let request_id = message.request_id;
         let r#type = message.r#type.into_string().unwrap_or_default();
         let subtype = message.subtype.into_string().unwrap_or_default();
         let codecs_parameter = message
             .codecs_parameter
             .map(|codecs_parameter| codecs_parameter.into_string().unwrap_or_default());
-        let is_wanted = Box::new({
-            let connection = connection.clone();
-            move || connection.is_open()
-        });
-        let submitted = query_workers().submit(
-            is_wanted,
+        let _ = query_workers().submit(
+            Box::new(move || connection.is_open()),
             Box::new(move || {
                 let info = file_media_support_for(r#type, subtype, codecs_parameter);
-                main_thread_event_loop.deferred_invoke(move || {
-                    if connection.is_open() {
-                        let _ = connection.post(client_messages::FileMediaSupportReported { request_id, info });
-                    }
-                });
+                main_thread_event_loop
+                    .deferred_invoke(move || reply.send(messages::RequestFileMediaSupportResponse { info }));
             }),
         );
-        if submitted.is_err() {
-            let _ = self.connection.post(client_messages::FileMediaSupportReported {
-                request_id,
-                info: MediaSupportInfo::default(),
-            });
-        }
         Ok(())
     }
 
     fn request_decoder_capabilities(
         &mut self,
         message: messages::RequestDecoderCapabilities,
+        reply: Reply<messages::RequestDecoderCapabilitiesResponse>,
     ) -> Result<(), Misbehavior> {
         let connection = self.connection.clone();
         let main_thread_event_loop = self.event_loop.clone();
-        let request_id = message.request_id;
         let codecs_parameter = message.codecs_parameter.into_string().unwrap_or_default();
-        let is_wanted = Box::new({
-            let connection = connection.clone();
-            move || connection.is_open()
-        });
-        let submitted = query_workers().submit(
-            is_wanted,
+        let _ = query_workers().submit(
+            Box::new(move || connection.is_open()),
             Box::new(move || {
                 let capabilities = decoder_capabilities_for_codecs(&codecs_parameter);
-                main_thread_event_loop.deferred_invoke(move || {
-                    if connection.is_open() {
-                        let _ = connection.post(client_messages::DecoderCapabilitiesReported {
-                            request_id,
-                            capabilities,
-                        });
-                    }
-                });
+                main_thread_event_loop
+                    .deferred_invoke(move || reply.send(messages::RequestDecoderCapabilitiesResponse { capabilities }));
             }),
         );
-        if submitted.is_err() {
-            let _ = self.connection.post(client_messages::DecoderCapabilitiesReported {
-                request_id,
-                capabilities: None,
-            });
-        }
         Ok(())
     }
 
-    fn decode_audio_data(&mut self, message: messages::DecodeAudioData) -> Result<(), Misbehavior> {
+    fn decode_audio_data(
+        &mut self,
+        message: messages::DecodeAudioData,
+        reply: Reply<messages::DecodeAudioDataResponse>,
+    ) -> Result<(), Misbehavior> {
         let data = message
             .data
             .shared_memory
@@ -568,43 +557,30 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
             return Err(Misbehavior("Invalid audio data decode request"));
         };
 
-        let connection = self.connection.clone();
         let main_thread_event_loop = self.event_loop.clone();
-        let request_id = message.request_id;
-        let output_sample_rate = message.output_sample_rate;
+        let reply = Arc::new(std::sync::Mutex::new(Some(reply)));
+        let worker_reply = reply.clone();
         let submitted = self.thread_pool_work_limit.submit(Box::new(move || {
-            let result = decode_audio_data_to_shared_buffer(&data, output_sample_rate);
+            let response = decode_audio_data_to_shared_buffer(&data, message.output_sample_rate)
+                .unwrap_or_else(messages::DecodeAudioDataResponse::failed);
             drop(data);
-            main_thread_event_loop.deferred_invoke(move || {
-                if !connection.is_open() {
-                    return;
-                }
-                let decoded = match result {
-                    Ok(decoded) => decoded,
-                    Err(error) => {
-                        let _ = connection.post(client_messages::AudioDataDecodeFailed { request_id, error });
-                        return;
-                    }
-                };
-                let _ = connection.post(client_messages::AudioDataDecoded {
-                    request_id,
-                    sample_rate: decoded.sample_rate,
-                    channel_count: decoded.channel_count,
-                    frame_count: decoded.frame_count,
-                    planar_samples: decoded.planar_samples,
-                });
-            });
+            let reply = worker_reply.lock().unwrap().take().unwrap();
+            main_thread_event_loop.deferred_invoke(move || reply.send(response));
         }));
         if !submitted {
-            let _ = self.connection.post(client_messages::AudioDataDecodeFailed {
-                request_id,
-                error: DecoderError::with_description(DecoderErrorCategory::Unknown, "Unable to start decoding"),
-            });
+            let reply = reply.lock().unwrap().take().unwrap();
+            reply.send(messages::DecodeAudioDataResponse::failed(
+                DecoderError::with_description(DecoderErrorCategory::Unknown, "Unable to start decoding"),
+            ));
         }
         Ok(())
     }
 
-    fn demux_video_frames(&mut self, message: messages::DemuxVideoFrames) -> Result<(), Misbehavior> {
+    fn demux_video_frames(
+        &mut self,
+        message: messages::DemuxVideoFrames,
+        reply: Reply<messages::DemuxVideoFramesResponse>,
+    ) -> Result<(), Misbehavior> {
         let media = message
             .media
             .shared_memory
@@ -615,41 +591,18 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
             return Err(Misbehavior("Invalid video frame demux request"));
         };
 
-        let connection = self.connection.clone();
         let main_thread_event_loop = self.event_loop.clone();
-        let request_id = message.request_id;
-        let post_reply = move |connection: &ClientConnection, frames: Option<DemuxedVideoFrames>| {
-            let reply = match frames {
-                Some(frames) => client_messages::VideoFramesDemuxed {
-                    request_id,
-                    codec_id: frames.codec_id,
-                    frame_sizes: frames.frame_sizes,
-                    frame_durations: frames.frame_durations,
-                    frame_keyframe_flags: frames.frame_keyframe_flags,
-                    frame_data: frames.frame_data,
-                },
-                None => client_messages::VideoFramesDemuxed {
-                    request_id,
-                    codec_id: CodecID::Unknown,
-                    frame_sizes: Vec::new(),
-                    frame_durations: Vec::new(),
-                    frame_keyframe_flags: Vec::new(),
-                    frame_data: AnonymousBuffer::empty(),
-                },
-            };
-            let _ = connection.post(reply);
-        };
+        let reply = Arc::new(std::sync::Mutex::new(Some(reply)));
+        let worker_reply = reply.clone();
         let submitted = self.thread_pool_work_limit.submit(Box::new(move || {
-            let frames = demux_video_frames_to_shared_buffer(&media).ok();
+            let response = demux_video_frames_to_shared_buffer(&media).unwrap_or_default();
             drop(media);
-            main_thread_event_loop.deferred_invoke(move || {
-                if connection.is_open() {
-                    post_reply(&connection, frames);
-                }
-            });
+            let reply = worker_reply.lock().unwrap().take().unwrap();
+            main_thread_event_loop.deferred_invoke(move || reply.send(response));
         }));
         if !submitted {
-            post_reply(&self.connection, None);
+            let reply = reply.lock().unwrap().take().unwrap();
+            reply.send(messages::DemuxVideoFramesResponse::default());
         }
         Ok(())
     }

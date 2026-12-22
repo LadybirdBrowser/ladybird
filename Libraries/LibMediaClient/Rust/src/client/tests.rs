@@ -6,8 +6,9 @@
 
 use super::*;
 use crate::connection::scripted_peer::{
-    connections_made, disconnect_server, disconnect_server_after_next_message, fail_to_connect_with,
-    send_bytes_from_server, send_from_server, take_posted, take_posted_message_ids,
+    answer_next_request, connections_made, disconnect_server, disconnect_server_after_next_message,
+    fail_to_connect_with, send_bytes_from_server, send_from_server, send_response_from_server, take_posted,
+    take_posted_message_ids, take_request_ids,
 };
 use crate::event_loop::testing::{pump, pump_until};
 use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
@@ -30,9 +31,8 @@ fn dispatch_from_server<M: EndpointMessage>(client: &Rc<Client>, message: M) {
     .unwrap();
 }
 
-fn support_report(request_id: u64, support: MediaSupport) -> media_client::messages::FileMediaSupportReported {
-    media_client::messages::FileMediaSupportReported {
-        request_id,
+fn support_report(support: MediaSupport) -> media_server::messages::RequestFileMediaSupportResponse {
+    media_server::messages::RequestFileMediaSupportResponse {
         info: MediaSupportInfo {
             support,
             capabilities: DecoderCapabilities {
@@ -70,29 +70,22 @@ fn acquiring_fails_with_the_reason_of_the_transport_factory() {
 fn a_synchronous_query_takes_the_reply_to_its_own_request_and_defers_the_others() {
     let client = Client::acquire().unwrap();
     let earlier_request = client.request_file_media_support("video", "webm", None);
-    let earlier_request_id = take_posted::<media_server::messages::RequestFileMediaSupport>()[0].request_id;
+    let earlier_request_id = take_request_ids::<media_server::messages::RequestFileMediaSupport>()[0];
 
     let reported = Rc::new(RefCell::new(None));
     let reported_by_handler = Rc::clone(&reported);
     earlier_request.when_resolved(move |info| *reported_by_handler.borrow_mut() = Some(info.support));
 
     // The reply to the earlier request arrives before the reply that the query waits for.
-    send_from_server(support_report(earlier_request_id, MediaSupport::Maybe));
-    send_from_server(support_report(
-        earlier_request_id.wrapping_add(1),
-        MediaSupport::Probably,
-    ));
+    send_response_from_server(earlier_request_id, support_report(MediaSupport::Maybe));
+    let query =
+        answer_next_request::<media_server::messages::RequestFileMediaSupport>(support_report(MediaSupport::Probably));
     let info = client.query_file_media_support("video", "mp4", Some("avc1.42E01E".to_string()));
     assert_eq!(info.support, MediaSupport::Probably);
     assert!(info.capabilities.smooth);
 
-    let queries = take_posted::<media_server::messages::RequestFileMediaSupport>();
-    assert_eq!(queries.len(), 1);
-    assert_eq!(queries[0].request_id, earlier_request_id.wrapping_add(1));
-    assert_eq!(
-        queries[0].codecs_parameter.as_ref().unwrap().as_str(),
-        Ok("avc1.42E01E")
-    );
+    let query = query.join().unwrap();
+    assert_eq!(query.codecs_parameter.as_ref().unwrap().as_str(), Ok("avc1.42E01E"));
 
     // The other reply is handled from the event loop, as it would have been without the query.
     assert!(reported.borrow().is_none());
@@ -169,14 +162,14 @@ fn decoded_audio_that_does_not_fit_its_buffer_is_refused() {
             }),
         );
     }
-    let requests = take_posted::<media_server::messages::DecodeAudioData>();
+    let requests = take_request_ids::<media_server::messages::DecodeAudioData>();
     assert_eq!(requests.len(), 2);
 
     let undersized_samples = AnonymousBuffer::create(4).unwrap();
-    dispatch_from_server(
-        &client,
-        media_client::messages::AudioDataDecoded {
-            request_id: requests[0].request_id,
+    send_response_from_server(
+        requests[0],
+        media_server::messages::DecodeAudioDataResponse {
+            error: None,
             sample_rate: 44100,
             channel_count: 2,
             frame_count: 4,
@@ -184,16 +177,17 @@ fn decoded_audio_that_does_not_fit_its_buffer_is_refused() {
         },
     );
     let samples = AnonymousBuffer::create(32).unwrap();
-    dispatch_from_server(
-        &client,
-        media_client::messages::AudioDataDecoded {
-            request_id: requests[1].request_id,
+    send_response_from_server(
+        requests[1],
+        media_server::messages::DecodeAudioDataResponse {
+            error: None,
             sample_rate: 44100,
             channel_count: 2,
             frame_count: 4,
             planar_samples: samples,
         },
     );
+    assert!(pump_until(|| results.borrow().len() == 2));
     assert_eq!(*results.borrow(), [Err(DecoderErrorCategory::Corrupted), Ok((2, 4))]);
 }
 
@@ -208,18 +202,19 @@ fn decoded_audio_outside_the_limits_is_refused() {
             44100,
             Box::new(move |decoded| *result_of_callback.borrow_mut() = Some(decoded.map(|_| ()))),
         );
-        let request_id = take_posted::<media_server::messages::DecodeAudioData>()[0].request_id;
+        let request_id = take_request_ids::<media_server::messages::DecodeAudioData>()[0];
         let byte_count = frame_count * u64::from(channel_count) * size_of::<f32>() as u64;
-        dispatch_from_server(
-            &client,
-            media_client::messages::AudioDataDecoded {
-                request_id,
+        send_response_from_server(
+            request_id,
+            media_server::messages::DecodeAudioDataResponse {
+                error: None,
                 sample_rate,
                 channel_count,
                 frame_count,
                 planar_samples: AnonymousBuffer::create(usize::try_from(byte_count).unwrap()).unwrap(),
             },
         );
+        assert!(pump_until(|| result.borrow().is_some()));
         result.take().unwrap().map_err(|error| error.category())
     };
 
@@ -276,10 +271,9 @@ fn shared_buffer_holding(data: &[u8]) -> AnonymousBuffer {
     buffer
 }
 
-fn demux_reply(frame_sizes: Vec<u64>, frame_data: &[u8]) -> media_client::messages::VideoFramesDemuxed {
+fn demux_reply(frame_sizes: Vec<u64>, frame_data: &[u8]) -> media_server::messages::DemuxVideoFramesResponse {
     let frame_count = frame_sizes.len();
-    media_client::messages::VideoFramesDemuxed {
-        request_id: 1,
+    media_server::messages::DemuxVideoFramesResponse {
         codec_id: CodecID::VP9,
         frame_sizes,
         frame_durations: vec![Duration::from_milliseconds(40); frame_count],
@@ -333,28 +327,20 @@ fn a_demux_reply_that_does_not_add_up_gives_no_frames() {
 #[test]
 fn a_demux_sends_the_media_and_waits_for_the_reply_to_its_request() {
     let client = Client::acquire().unwrap();
-    let request_id = client.allocate_id().wrapping_add(1);
-    let reply_without_frames = |request_id| media_client::messages::VideoFramesDemuxed {
-        request_id,
-        codec_id: CodecID::Unknown,
-        frame_sizes: Vec::new(),
-        frame_durations: Vec::new(),
-        frame_keyframe_flags: Vec::new(),
-        frame_data: AnonymousBuffer::empty(),
+    let expired = media_server::messages::DemuxVideoFrames {
+        media: shared_buffer_holding(b"earlier"),
     };
-    send_from_server(reply_without_frames(request_id.wrapping_add(1)));
-    send_from_server(reply_without_frames(request_id));
-    assert!(client.demux_video_frames(b"media").is_none());
     assert!(matches!(
-        client
-            .connection
-            .wait_for_message::<media_client::messages::VideoFramesDemuxed>(Some(MonotonicTime::now())),
+        client.connection.request_until(expired, MonotonicTime::now()),
         Err(RequestError::TimedOut)
     ));
-    let requests = take_posted::<media_server::messages::DemuxVideoFrames>();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].request_id, request_id);
-    assert_eq!(requests[0].media.size(), 5);
+    let expired_id = take_request_ids::<media_server::messages::DemuxVideoFrames>()[0];
+    send_response_from_server(expired_id, demux_reply(vec![1], b"x"));
+    let request = answer_next_request::<media_server::messages::DemuxVideoFrames>(demux_reply(Vec::new(), b""));
+    assert!(client.demux_video_frames(b"media").is_none());
+    assert_eq!(request.join().unwrap().media.size(), 5);
+    pump();
+    assert!(client.is_open());
 }
 
 #[test]
@@ -419,7 +405,7 @@ fn wait_until_the_server_is_seen_gone(client: &Client) {
     assert!(matches!(
         client
             .connection
-            .wait_for_message::<media_client::messages::VideoFramesDemuxed>(None),
+            .wait_for_message::<media_client::messages::MediaStreamDataRequested>(None),
         Err(RequestError::Disconnected)
     ));
 }

@@ -52,6 +52,31 @@ impl<Local: Endpoint, Remote: Endpoint> Peer<Local, Remote> {
         libipc_rust::Reply::new(libipc_rust::ReplyTo::new(Arc::downgrade(&poster), request_id)).send(response);
     }
 
+    fn call<Request>(&self, request: Request) -> std::sync::mpsc::Receiver<Request::Response>
+    where
+        Request: libipc_rust::wire::AsyncMessage<Endpoint = Remote>,
+        Request::Response: Send + 'static,
+    {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.connection
+            .call(request, move |response| sender.send(response.unwrap()).unwrap())
+            .unwrap();
+        receiver
+    }
+
+    fn answer<T>(&mut self, server: &Server, receiver: std::sync::mpsc::Receiver<T>) -> T {
+        let limit = TimeLimit::start();
+        loop {
+            self.dispatcher.next_message().unwrap();
+            if let Ok(response) = receiver.try_recv() {
+                return response;
+            }
+            assert!(!limit.has_passed());
+            server.pump();
+            std::thread::yield_now();
+        }
+    }
+
     // Blocks another thread on the request while the server's event loop runs here.
     fn request<Request>(&self, event_loop: &OwnedCoreEventLoop, request: Request) -> Request::Response
     where
@@ -677,30 +702,17 @@ fn audio_data_is_decoded_to_shared_planar_samples() {
     let (_, controller_peer) = server.connect_controller();
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
-    renderer.post(messages::DecodeAudioData {
-        request_id: 4,
+    let decoded = renderer.call(messages::DecodeAudioData {
         data: shared_buffer_holding(&read_test_file("WAV/tone_8000_stereo.wav")),
         output_sample_rate: 8000,
     });
-    renderer.post(messages::DecodeAudioData {
-        request_id: 5,
+    let failed = renderer.call(messages::DecodeAudioData {
         data: shared_buffer_holding(b"This is not audio."),
         output_sample_rate: 8000,
     });
 
-    let mut decoded = None;
-    let mut failed = None;
-    renderer.wait_for(&server.event_loop, |message| {
-        match message {
-            ClientMessage::AudioDataDecoded(audio_data) => decoded = Some(audio_data),
-            ClientMessage::AudioDataDecodeFailed(failure) => failed = Some(failure),
-            _ => {}
-        }
-        (decoded.is_some() && failed.is_some()).then_some(())
-    });
-
-    let decoded = decoded.unwrap();
-    assert_eq!(decoded.request_id, 4);
+    let decoded = renderer.answer(&server, decoded);
+    assert!(decoded.error.is_none());
     assert_eq!(decoded.sample_rate, 8000);
     assert_eq!(decoded.channel_count, 2);
     assert_eq!(decoded.frame_count, 40000);
@@ -717,11 +729,10 @@ fn audio_data_is_decoded_to_shared_planar_samples() {
     assert!(samples.iter().any(|sample| sample.abs() > 0.1));
     assert!(samples.iter().all(|sample| sample.abs() <= 1.0));
 
-    assert_eq!(failed.unwrap().request_id, 5);
+    assert!(renderer.answer(&server, failed).error.is_some());
 
     // A request that can't be answered is misbehavior.
     renderer.post(messages::DecodeAudioData {
-        request_id: 6,
         data: shared_buffer_holding(&read_test_file("WAV/tone_8000_stereo.wav")),
         output_sample_rate: 0,
     });
@@ -735,17 +746,12 @@ fn audio_data_larger_than_any_array_buffer_fails_to_decode() {
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
     let byte_count = usize::try_from(MAXIMUM_MEDIA_DATA_BYTES + 1).unwrap();
-    renderer.post(messages::DecodeAudioData {
-        request_id: 7,
+    let failure = renderer.call(messages::DecodeAudioData {
         data: AnonymousBuffer::create(byte_count).unwrap(),
         output_sample_rate: 8000,
     });
-    let failure = renderer.wait_for(&server.event_loop, |message| match message {
-        ClientMessage::AudioDataDecodeFailed(failure) => Some(failure),
-        _ => None,
-    });
-    assert_eq!(failure.request_id, 7);
-    assert_eq!(failure.error.category(), DecoderErrorCategory::Memory);
+    let failure = renderer.answer(&server, failure).error.unwrap();
+    assert_eq!(failure.category(), DecoderErrorCategory::Memory);
 }
 
 #[test]
@@ -757,17 +763,12 @@ fn empty_audio_data_fails_to_decode() {
     let Ok(empty) = AnonymousBuffer::create(0) else {
         return;
     };
-    renderer.post(messages::DecodeAudioData {
-        request_id: 8,
+    let failure = renderer.call(messages::DecodeAudioData {
         data: empty,
         output_sample_rate: 8000,
     });
-    let failure = renderer.wait_for(&server.event_loop, |message| match message {
-        ClientMessage::AudioDataDecodeFailed(failure) => Some(failure),
-        _ => None,
-    });
-    assert_eq!(failure.request_id, 8);
-    assert_eq!(failure.error.category(), DecoderErrorCategory::Corrupted);
+    let failure = renderer.answer(&server, failure).error.unwrap();
+    assert_eq!(failure.category(), DecoderErrorCategory::Corrupted);
     assert!(renderer.connection.is_open());
 }
 
@@ -804,14 +805,9 @@ fn a_media_stream_chunk_ending_past_the_largest_byte_offset_is_misbehavior() {
 fn demux_video_frames(
     server: &Server,
     renderer: &mut RendererPeer,
-    request_id: u64,
     media: AnonymousBuffer,
-) -> client_messages::VideoFramesDemuxed {
-    renderer.post(messages::DemuxVideoFrames { request_id, media });
-    renderer.wait_for(&server.event_loop, |message| match message {
-        ClientMessage::VideoFramesDemuxed(reply) => Some(reply),
-        _ => None,
-    })
+) -> messages::DemuxVideoFramesResponse {
+    renderer.request(&server.event_loop, messages::DemuxVideoFrames { media })
 }
 
 #[test]
@@ -821,8 +817,7 @@ fn video_frames_are_demuxed_into_shared_memory() {
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
     let media = read_test_file("vp9_in_webm.webm");
-    let reply = demux_video_frames(&server, &mut renderer, 8, shared_buffer_holding(&media));
-    assert_eq!(reply.request_id, 8);
+    let reply = demux_video_frames(&server, &mut renderer, shared_buffer_holding(&media));
     assert_eq!(reply.codec_id, CodecID::VP9);
     assert_eq!(reply.frame_sizes.len(), 25);
     assert_eq!(reply.frame_durations.len(), 25);
@@ -865,9 +860,8 @@ fn media_without_a_readable_video_track_is_demuxed_to_no_frames() {
     if let Ok(empty) = AnonymousBuffer::create(0) {
         unreadable.push(empty);
     }
-    for (request_id, media) in (20..).zip(unreadable) {
-        let reply = demux_video_frames(&server, &mut renderer, request_id, media);
-        assert_eq!(reply.request_id, request_id);
+    for media in unreadable {
+        let reply = demux_video_frames(&server, &mut renderer, media);
         assert!(reply.frame_sizes.is_empty());
         assert!(reply.frame_durations.is_empty());
         assert!(reply.frame_keyframe_flags.is_empty());
@@ -883,7 +877,6 @@ fn a_video_frame_demux_request_without_media_is_misbehavior() {
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
     renderer.post(messages::DemuxVideoFrames {
-        request_id: 9,
         media: AnonymousBuffer::empty(),
     });
     renderer.wait_until_closed(&server.event_loop);
@@ -930,35 +923,26 @@ fn requests_beyond_the_thread_pool_work_limit_fail() {
     }
     drop(connection);
 
-    renderer.post(messages::DecodeAudioData {
-        request_id: 10,
+    let failure = renderer.call(messages::DecodeAudioData {
         data: shared_buffer_holding(&read_test_file("WAV/tone_8000_stereo.wav")),
         output_sample_rate: 8000,
     });
-    let failure = renderer.wait_for(&server.event_loop, |message| match message {
-        ClientMessage::AudioDataDecodeFailed(failure) => Some(failure),
-        _ => None,
-    });
-    assert_eq!(failure.request_id, 10);
+    assert!(renderer.answer(&server, failure).error.is_some());
 
     let media = read_test_file("vp9_in_webm.webm");
-    let reply = demux_video_frames(&server, &mut renderer, 11, shared_buffer_holding(&media));
-    assert_eq!(reply.request_id, 11);
+    let reply = demux_video_frames(&server, &mut renderer, shared_buffer_holding(&media));
     assert_eq!(reply.codec_id, CodecID::Unknown);
     assert!(reply.frame_sizes.is_empty());
     assert!(reply.frame_data.shared_memory.is_none());
 
     drop(release_sender);
     let time_limit = TimeLimit::start();
-    let mut request_id = 12;
     loop {
-        let reply = demux_video_frames(&server, &mut renderer, request_id, shared_buffer_holding(&media));
-        assert_eq!(reply.request_id, request_id);
+        let reply = demux_video_frames(&server, &mut renderer, shared_buffer_holding(&media));
         if reply.frame_sizes.len() == 25 {
             break;
         }
         assert!(!time_limit.has_passed(), "The pool's work never finished");
-        request_id += 1;
     }
     assert!(renderer.connection.is_open());
 }
@@ -970,45 +954,27 @@ fn capabilities_and_media_support_are_reported_by_request_id() {
     let (_, controller_peer) = server.connect_controller();
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
-    renderer.post(messages::RequestDecoderCapabilities {
-        request_id: 1,
+    let supported = renderer.call(messages::RequestDecoderCapabilities {
         codecs_parameter: Utf8String::from("opus, flac"),
     });
-    renderer.post(messages::RequestDecoderCapabilities {
-        request_id: 2,
+    let unknown = renderer.call(messages::RequestDecoderCapabilities {
         codecs_parameter: Utf8String::from("opus,unknown"),
     });
-    renderer.post(messages::RequestFileMediaSupport {
-        request_id: 3,
+    let ogg = renderer.call(messages::RequestFileMediaSupport {
         r#type: Utf8String::from("audio"),
         subtype: Utf8String::from("ogg"),
         codecs_parameter: Some(Utf8String::from("opus")),
     });
-    renderer.post(messages::RequestFileMediaSupport {
-        request_id: 4,
+    let other = renderer.call(messages::RequestFileMediaSupport {
         r#type: Utf8String::from("audio"),
         subtype: Utf8String::from("x-unknown"),
         codecs_parameter: None,
     });
 
-    let mut capabilities = HashMap::new();
-    let mut support = HashMap::new();
-    renderer.wait_for(&server.event_loop, |message| {
-        match message {
-            ClientMessage::DecoderCapabilitiesReported(reported) => {
-                capabilities.insert(reported.request_id, reported.capabilities);
-            }
-            ClientMessage::FileMediaSupportReported(reported) => {
-                support.insert(reported.request_id, reported.info.support);
-            }
-            _ => {}
-        }
-        (capabilities.len() == 2 && support.len() == 2).then_some(())
-    });
-    assert!(capabilities[&1].is_some());
-    assert!(capabilities[&2].is_none());
-    assert_eq!(support[&3], MediaSupport::Probably);
-    assert_eq!(support[&4], MediaSupport::NotSupported);
+    assert!(renderer.answer(&server, supported).capabilities.is_some());
+    assert!(renderer.answer(&server, unknown).capabilities.is_none());
+    assert_eq!(renderer.answer(&server, ogg).info.support, MediaSupport::Probably);
+    assert_eq!(renderer.answer(&server, other).info.support, MediaSupport::NotSupported);
 }
 
 #[test]
