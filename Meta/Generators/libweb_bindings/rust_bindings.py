@@ -1773,6 +1773,8 @@ def write_rust_interface(
                 ),
             )
         )
+    for name in members.unimplemented_static_operation_names:
+        out.write(f'        define_unimplemented_property(vm, constructor, "{name}");\n')
     out.write("    }\n")
 
     for constructor in members.constructors:
