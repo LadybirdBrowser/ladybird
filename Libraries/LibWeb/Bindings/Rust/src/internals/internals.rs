@@ -33,6 +33,8 @@ use crate::bindings::promise::{promise_from_abi, promise_object};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::world_realms::principal_realm_of_window;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::css::font_computer::FontComputerRef;
+use crate::dom::document::CppDocument;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
@@ -434,6 +436,41 @@ unsafe extern "C" {
     );
     fn web_internals_request_reentrant_animation_style_flush_for_testing(internals: *mut c_void, node: *mut c_void);
     fn web_internals_request_full_layout_tree_update(internals: *mut c_void);
+    fn web_internals_signal_test_is_done(internals: *mut c_void, text: usize);
+    fn web_internals_force_incompatible_visual_context_tree_rebuild(internals: *mut c_void);
+    fn web_internals_set_force_dark_enabled(internals: *mut c_void, enabled: bool);
+    fn web_internals_set_show_line_box_borders(internals: *mut c_void, enabled: bool);
+    fn web_internals_set_force_dark_thresholds(internals: *mut c_void, foreground: i32, background: i32);
+    fn web_internals_dump_visual_context_nodes(internals: *mut c_void, element: *mut c_void) -> usize;
+    fn web_internals_dump_compositor_animations(internals: *mut c_void) -> usize;
+    fn web_internals_send_mismatched_visual_context_tree_update_to_compositor(internals: *mut c_void);
+    fn web_internals_load_reference_test_metadata(exception: *mut HookException, internals: *mut c_void) -> bool;
+    fn web_internals_has_pending_image_loads(internals: *mut c_void) -> bool;
+    fn web_internals_update_layout_for_testing(internals: *mut c_void);
+    fn web_internals_update_visual_contexts_for_testing(internals: *mut c_void);
+    fn web_internals_describe_owners_of_visual_context_nodes(internals: *mut c_void) -> u64;
+    fn web_internals_begin_input_trace(internals: *mut c_void);
+    fn web_internals_recorded_display_list_blocks_wheel_event_at(internals: *mut c_void, x: f64, y: f64) -> bool;
+    fn web_internals_record_display_list_for_testing(
+        internals: *mut c_void,
+        paint_overlay: bool,
+        cold: bool,
+        finest_runs: bool,
+    );
+    fn web_internals_resize_window(internals: *mut c_void, width: i32, height: i32);
+    fn web_internals_headless(internals: *mut c_void) -> bool;
+    fn web_internals_screen_wake_lock_active(internals: *mut c_void) -> bool;
+    fn web_internals_needs_repaint(internals: *mut c_void) -> bool;
+    fn web_internals_needs_display_list_record(internals: *mut c_void) -> bool;
+    fn web_internals_style_memory_of_frames(internals: *mut c_void) -> u64;
+    fn web_internals_style_engine_matched_rules(internals: *mut c_void) -> usize;
+    fn web_internals_update_style(internals: *mut c_void);
+    fn web_internals_set_user_style(internals: *mut c_void, source: usize);
+    fn web_internals_set_preferred_color_scheme(internals: *mut c_void, color_scheme: usize);
+    fn web_internals_set_page_focus(internals: *mut c_void, has_focus: bool);
+    fn web_internals_task_queue_length(internals: *mut c_void) -> u64;
+    fn web_internals_canvas_color_scheme(internals: *mut c_void) -> usize;
+    fn web_internals_viewport_overflow_x(internals: *mut c_void) -> usize;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -1206,6 +1243,11 @@ fn associated_document<'c>(cx: &'c BrandedCallContext<'_>) -> &'c NodeCell {
 fn node_of(node: &CppInterface) -> &NodeCell {
     // SAFETY: The IDL names the interface of a node where this is used, and the wrapper keeps the node alive.
     unsafe { node.cell_ptr().cast::<NodeCell>().as_ref() }
+}
+
+fn font_computer(cx: &BrandedCallContext<'_>) -> FontComputerRef {
+    // SAFETY: The window keeps its associated Document alive.
+    unsafe { CppDocument::from_raw(realm_window_associated_document(cx.realm())) }.font_computer()
 }
 
 pub(crate) fn take_layout_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -3658,4 +3700,238 @@ pub(crate) fn request_full_layout_tree_update(this: &CppInterface, _: &BrandedCa
     // SAFETY: The Internals object is live.
     unsafe { web_internals_request_full_layout_tree_update(this.cell().as_ptr()) };
     Ok(())
+}
+
+pub(crate) fn signal_test_is_done(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    text: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    unsafe { web_internals_signal_test_is_done(this.cell().as_ptr(), text.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn force_incompatible_visual_context_tree_rebuild(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_force_incompatible_visual_context_tree_rebuild(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_force_dark_enabled(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_force_dark_enabled(this.cell().as_ptr(), enabled) };
+    Ok(())
+}
+
+pub(crate) fn set_show_line_box_borders(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_show_line_box_borders(this.cell().as_ptr(), enabled) };
+    Ok(())
+}
+
+pub(crate) fn set_force_dark_thresholds(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    foreground: i32,
+    background: i32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_force_dark_thresholds(this.cell().as_ptr(), foreground, background) };
+    Ok(())
+}
+
+pub(crate) fn dump_visual_context_nodes(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the element are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_visual_context_nodes(
+            this.cell().as_ptr(),
+            element.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn dump_compositor_animations(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_compositor_animations(this.cell().as_ptr())) })
+}
+
+pub(crate) fn send_mismatched_visual_context_tree_update_to_compositor(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_send_mismatched_visual_context_tree_update_to_compositor(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn load_reference_test_metadata(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the slot holds no exception.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_load_reference_test_metadata(exception, this.cell().as_ptr())
+    })
+}
+
+pub(crate) fn has_completed_initial_paint(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(font_computer(cx).has_completed_initial_paint())
+}
+
+pub(crate) fn initial_paint_had_pending_fonts(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(font_computer(cx).initial_paint_had_pending_fonts())
+}
+
+pub(crate) fn has_pending_image_loads(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_has_pending_image_loads(this.cell().as_ptr()) })
+}
+
+pub(crate) fn had_user_edits(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::document_had_user_edits(cx, associated_document(cx)))
+}
+
+pub(crate) fn update_layout_for_testing(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_update_layout_for_testing(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn update_visual_contexts_for_testing(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_update_visual_contexts_for_testing(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn describe_owners_of_visual_context_nodes(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_describe_owners_of_visual_context_nodes(this.cell().as_ptr()) })
+}
+
+pub(crate) fn begin_input_trace(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_begin_input_trace(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn recorded_display_list_blocks_wheel_event_at(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_recorded_display_list_blocks_wheel_event_at(this.cell().as_ptr(), x, y) })
+}
+
+pub(crate) fn record_display_list_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    paint_overlay: bool,
+    cold: bool,
+    finest_runs: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_record_display_list_for_testing(this.cell().as_ptr(), paint_overlay, cold, finest_runs) };
+    Ok(())
+}
+
+pub(crate) fn resize_window(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    width: i32,
+    height: i32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_resize_window(this.cell().as_ptr(), width, height) };
+    Ok(())
+}
+
+pub(crate) fn headless(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_headless(this.cell().as_ptr()) })
+}
+
+pub(crate) fn screen_wake_lock_active(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_screen_wake_lock_active(this.cell().as_ptr()) })
+}
+
+pub(crate) fn needs_repaint(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_needs_repaint(this.cell().as_ptr()) })
+}
+
+pub(crate) fn needs_display_list_record(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_needs_display_list_record(this.cell().as_ptr()) })
+}
+
+pub(crate) fn style_memory_of_frames(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_style_memory_of_frames(this.cell().as_ptr()) })
+}
+
+pub(crate) fn style_engine_matched_rules(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_style_engine_matched_rules(this.cell().as_ptr())) })
+}
+
+pub(crate) fn update_style(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_update_style(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_user_style(this: &CppInterface, _: &BrandedCallContext<'_>, source: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the source is lent for the call.
+    unsafe { web_internals_set_user_style(this.cell().as_ptr(), source.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn set_preferred_color_scheme(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    color_scheme: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the color_scheme is lent for the call.
+    unsafe { web_internals_set_preferred_color_scheme(this.cell().as_ptr(), color_scheme.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn set_page_focus(this: &CppInterface, _: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_page_focus(this.cell().as_ptr(), has_focus) };
+    Ok(())
+}
+
+pub(crate) fn task_queue_length(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_task_queue_length(this.cell().as_ptr()) })
+}
+
+pub(crate) fn canvas_color_scheme(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_canvas_color_scheme(this.cell().as_ptr())) })
+}
+
+pub(crate) fn viewport_overflow_x(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_viewport_overflow_x(this.cell().as_ptr())) })
 }

@@ -2089,6 +2089,10 @@ pub fn document_parser_body_is_exhausted(cx: impl OnMainThread, this: &NodeCell)
     unsafe { document_parser(cx, this) }.is_some_and(|parser| parser.parser().streaming_body_is_exhausted())
 }
 
+pub fn document_had_user_edits(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().had_user_edits()
+}
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#active-parser-was-aborted
 #[inline(always)]
 pub fn document_active_parser_was_aborted(cx: impl OnMainThread, this: &NodeCell) -> bool {
