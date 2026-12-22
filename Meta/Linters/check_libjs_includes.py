@@ -21,8 +21,6 @@ ALLOWED_HEADERS = {
     "LibJS/Heap/Cell.h",
     "LibJS/Runtime/ExternalMemory.h",
     "LibJS/Runtime/GlobalObject.h",
-    "LibJS/Runtime/Object.h",
-    "LibJS/Runtime/Value.h",
     "LibJS/Runtime/VM.h",
     "LibJS/ToolEntryPoints.h",
 }
