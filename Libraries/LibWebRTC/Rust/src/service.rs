@@ -16,8 +16,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -42,8 +42,8 @@ use crate::video::VideoCodec;
 use crate::video_sender::NegotiatedVideoTrack;
 
 use crate::ipc::{
-    ServerMessage as Message, TransceiverState, Transport, client as Client, server as Server, to_optional_string,
-    to_string,
+    ServerMessage as Message, TransceiverState, Transport, client as Client, received_audio, server as Server,
+    to_optional_string, to_string,
 };
 
 type SharedWriter = Arc<Transport>;
@@ -153,6 +153,8 @@ struct State {
     network_access: NetworkAccess,
     registry: AsyncMutex<Registry>,
     writer: SharedWriter,
+    // Set by the renderer before it creates its first connection.
+    received_audio_writer: OnceLock<SharedWriter>,
     next_remote_channel_id: AtomicU64,
     // Transceivers that a remote description made are given ids past the u32 range too, which the renderer then
     // knows them by.
@@ -166,6 +168,7 @@ impl State {
             network_access,
             registry: AsyncMutex::new(Registry::default()),
             writer,
+            received_audio_writer: OnceLock::new(),
             // Remote-opened channel ids start past the u32 range so they don't collide with
             // host-allocated ids on either side. The host uses the lower range.
             next_remote_channel_id: AtomicU64::new(1u64 << 32),
@@ -720,6 +723,12 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
                 peer_pid: std::process::id() as i32,
             };
             send(&state.writer, &response)?;
+        }
+        Message::SetReceivedAudioWriter(req) => {
+            let writer = Arc::new(Transport::from_handle(req.writer.0)?);
+            if state.received_audio_writer.set(writer).is_err() {
+                log::warn!("the renderer already receives audio");
+            }
         }
         Message::CreatePeerConnection(req) => {
             if let Some(configuration) = begin_peer_connection(state, req.pc_id, req.configuration).await? {
@@ -2006,7 +2015,9 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
             // The host's id for this transceiver. One that a remote description made is given an id of its own here,
             // so that the host can tell it apart in the descriptions applied later. 0 if there was no room for it.
             let mut transceiver_id = 0;
+            let mut received_audio_writer = None;
             if let Some(state) = weak_state.upgrade() {
+                received_audio_writer = state.received_audio_writer.get().cloned();
                 let mut registry = state.registry.lock().await;
                 if let Some((id, _)) = registry
                     .transceivers
@@ -2083,15 +2094,18 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                                     );
                                 }
                                 pkt_count += 1;
+                                let Some(received_audio_writer) = &received_audio_writer else {
+                                    continue;
+                                };
                                 // Late audio is useless, so it's dropped while the renderer catches up.
                                 if packet.payload.is_empty()
-                                    || writer.pending_message_count() > MAX_PENDING_OUTGOING_MESSAGES
+                                    || received_audio_writer.pending_message_count() > MAX_PENDING_OUTGOING_MESSAGES
                                 {
                                     continue;
                                 }
                                 let _ = send(
-                                    &writer,
-                                    &Client::OnEncodedAudioFrame {
+                                    received_audio_writer,
+                                    &received_audio::PacketReceived {
                                         pc_id,
                                         receiver_id,
                                         ssrc,

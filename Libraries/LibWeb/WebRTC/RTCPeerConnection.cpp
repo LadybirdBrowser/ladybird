@@ -29,6 +29,7 @@
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/FrameSourceLog.h>
 #include <LibWeb/WebRTC/IncomingAudioReceiver.h>
+#include <LibWeb/WebRTC/IncomingAudioThread.h>
 #include <LibWeb/WebRTC/OutgoingAudioSender.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
@@ -212,6 +213,8 @@ void RTCPeerConnection::finalize()
     if (!m_is_closed) {
         if (auto* client = agent.existing_client())
             client->async_close_peer_connection(m_pc_id);
+        for (auto const& [receiver_id, _] : m_remote_receivers_by_id)
+            stop_routing_incoming_audio(m_pc_id, receiver_id);
     }
     agent.unregister_peer_connection(m_pc_id);
     Base::finalize();
@@ -320,10 +323,8 @@ void RTCPeerConnection::close_the_connection_algorithm(bool disappear)
     m_pending_description_payloads.clear();
     m_held_ice_events.clear();
     m_held_signaling_state.clear();
-    for (auto& [receiver_id, receiver] : m_remote_receivers_by_id) {
-        if (auto incoming_audio = receiver->incoming_audio())
-            incoming_audio->remove_source(receiver_id);
-    }
+    for (auto const& [receiver_id, _] : m_remote_receivers_by_id)
+        stop_routing_incoming_audio(m_pc_id, receiver_id);
     m_received_video.clear();
     m_script_transforms_writing_to_receiver.clear();
     m_states_of_unknown_transceivers.clear();
@@ -1365,7 +1366,7 @@ void RTCPeerConnection::on_remote_track_added(u64 receiver_id, u64 transceiver_i
     auto receiver = transceiver->receiver();
     m_remote_receivers_by_id.set(receiver_id, receiver);
     if (auto incoming_audio = receiver->incoming_audio())
-        incoming_audio->add_source(receiver_id);
+        route_incoming_audio(m_pc_id, receiver_id, incoming_audio.release_nonnull());
 
     if (kind == Bindings::MediaStreamTrackKind::Video) {
         // Whatever starts playing the track, or a clone of it, partway through needs a frame to start decoding from.
@@ -1834,12 +1835,11 @@ void RTCPeerConnection::on_remote_track_ended(u64 receiver_id)
     m_received_video.remove(receiver_id);
     m_receivers_with_undeliverable_video.remove(receiver_id);
     m_script_transforms_writing_to_receiver.remove(receiver_id);
+    stop_routing_incoming_audio(m_pc_id, receiver_id);
 
     auto receiver = m_remote_receivers_by_id.take(receiver_id);
     if (!receiver.has_value())
         return;
-    if (auto incoming_audio = (*receiver)->incoming_audio())
-        incoming_audio->remove_source(receiver_id);
     // The receiver may already be receiving the source that took this one's place.
     for (auto const& [_, other_receiver] : m_remote_receivers_by_id) {
         if (other_receiver == *receiver)
@@ -1971,25 +1971,6 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
         .captured_at = captured_at,
         .data = frame.payload.bytes(),
     });
-}
-
-void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload)
-{
-    auto receiver = m_remote_receivers_by_id.get(receiver_id);
-    if (!receiver.has_value())
-        return;
-    auto incoming_audio = (*receiver)->incoming_audio();
-    if (!incoming_audio)
-        return;
-    EncodedFrame frame {
-        .payload = move(payload),
-        .ssrc = ssrc,
-        .payload_type = payload_type,
-        .rtp_timestamp = rtp_timestamp,
-        .sequence_number = sequence_number,
-        .video = {},
-    };
-    incoming_audio->receive_packet(receiver_id, move(frame), csrcs, audio_level, csrc_levels);
 }
 
 static Bindings::RTCSdpType parse_sdp_type(StringView s)

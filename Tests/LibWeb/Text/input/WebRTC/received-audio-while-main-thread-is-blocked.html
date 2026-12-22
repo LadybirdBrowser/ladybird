@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Audio that arrives while the main thread is blocked reaches the receiver's track, by way of the receiver's script
+// transform if it has one, without waiting for the main thread. The track is sent on to a third connection, which only
+// gets what the track was given in time.
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    const connect = async (from, to) => {
+        from.onicecandidate = event => event.candidate && to.addIceCandidate(event.candidate).catch(() => {});
+        to.onicecandidate = event => event.candidate && from.addIceCandidate(event.candidate).catch(() => {});
+        await from.setLocalDescription(await from.createOffer());
+        await to.setRemoteDescription(from.localDescription);
+        await to.setLocalDescription(await to.createAnswer());
+        await from.setRemoteDescription(to.localDescription);
+    };
+    const packetsReceivedBy = async connection => {
+        for (const entry of (await connection.getStats()).values()) {
+            if (entry.type === "inbound-rtp" && entry.kind === "audio")
+                return entry.packetsReceived ?? 0;
+        }
+        return 0;
+    };
+    const [caller, callee, forwarder, listener] = Array.from({ length: 4 }, () => new RTCPeerConnection());
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+        let framesRead = 0;
+        onmessage = () => postMessage(framesRead);
+        onrtctransform = async event => {
+            const reader = event.transformer.readable.getReader();
+            const writer = event.transformer.writable.getWriter();
+            for (;;) {
+                const { value, done } = await reader.read();
+                if (done)
+                    return;
+                ++framesRead;
+                if (event.transformer.options.writesFrames)
+                    await writer.write(value);
+            }
+        };
+    `], { type: "text/javascript" })));
+    const framesReadByWorker = () => new Promise(resolve => {
+        worker.onmessage = event => resolve(event.data);
+        worker.postMessage(null);
+    });
+    const SAMPLE_RATE = 8000;
+    const samplesFor = seconds => new Float32Array(SAMPLE_RATE * seconds).fill(0.25);
+    const deliverUntil = async condition => {
+        for (let attempt = 0; attempt < 200 && !await condition(); ++attempt) {
+            internals.deliverAudioFrames(track, SAMPLE_RATE, samplesFor(0.05));
+            await timeout(50);
+        }
+    };
+    // A second of audio is fifty packets. Of what waited for the main thread, all but the first few would be dropped.
+    const packetsForwardedWhileBlocked = async () => {
+        const before = await packetsReceivedBy(listener);
+        internals.deliverAudioFramesWhileMainThreadIsBlocked(track, SAMPLE_RATE, samplesFor(1));
+        return await packetsReceivedBy(listener) - before;
+    };
+    try {
+        const received = new Promise(resolve => callee.ontrack = resolve);
+        caller.addTrack(track, destination.stream);
+        await connect(caller, callee);
+        await deliverUntil(async () => await packetsReceivedBy(callee) > 0);
+        const { receiver, streams } = await received;
+        forwarder.addTrack(receiver.track, ...streams);
+        await connect(forwarder, listener);
+        await deliverUntil(async () => await packetsReceivedBy(listener) > 0);
+
+        println(`packets are forwarded while the main thread is blocked: ${await packetsForwardedWhileBlocked() > 15}`);
+
+        receiver.transform = new RTCRtpScriptTransform(worker, { writesFrames: true });
+        await deliverUntil(async () => await framesReadByWorker() > 0);
+        let framesBefore = await framesReadByWorker();
+        println(`packets that a transform writes are forwarded while the main thread is blocked: ${await packetsForwardedWhileBlocked() > 15}`);
+        println(`packets go through the transform: ${await framesReadByWorker() - framesBefore > 15}`);
+
+        // From here on, the worker keeps every frame, so none may be forwarded.
+        receiver.transform = new RTCRtpScriptTransform(worker, { writesFrames: false });
+        await timeout(300);
+        framesBefore = await framesReadByWorker();
+        println(`packets bypass a transform that writes nothing: ${await packetsForwardedWhileBlocked() > 0}`);
+        println(`packets reach the transform that writes nothing: ${await framesReadByWorker() > framesBefore}`);
+
+        receiver.transform = null;
+        println(`packets are forwarded once the transform is gone: ${await packetsForwardedWhileBlocked() > 15}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        for (const connection of [caller, callee, forwarder, listener])
+            connection.close();
+        worker.terminate();
+        await context.close();
+        done();
+    }
+});
+</script>

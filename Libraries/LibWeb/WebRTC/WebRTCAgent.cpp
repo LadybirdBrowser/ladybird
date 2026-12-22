@@ -8,8 +8,10 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibIPC/Transport.h>
+#include <LibIPC/TransportHandle.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/Loader/ResourceLoader.h>
+#include <LibWeb/WebRTC/IncomingAudioThread.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/RTCPeerConnection.h>
 #include <LibWeb/WebRTC/WebRTCAgent.h>
@@ -94,8 +96,15 @@ void WebRTCAgent::ensure_client()
         return;
     }
 
+    auto received_audio_writer = start_incoming_audio_thread();
+    if (received_audio_writer.is_error()) {
+        dbgln("WebRTCAgent: Unable to receive audio from a WebRTCClient: {}", received_audio_writer.error());
+        return;
+    }
+
     m_client = adopt_ref(*new WebRTCClient::Client(transport.release_value()));
     wire_event_handlers();
+    m_client->async_set_received_audio_writer(received_audio_writer.release_value());
     // The helper has no resolver of its own, so that its lookups follow the browser's DNS settings like any other.
     m_client->on_resolve_host = [client = m_client.ptr()](u64 request_id, String host) {
         // NB: A lookup carries no site's state, so it goes to the RequestServer with no site.
@@ -140,7 +149,6 @@ void WebRTCAgent::wire_event_handlers()
     ROUTE_PC_EVENT(on_negotiation_needed_event, on_negotiation_needed_received);
     ROUTE_PC_EVENT(on_track_event, on_remote_track_added);
     ROUTE_PC_EVENT(on_track_ended_event, on_remote_track_ended);
-    ROUTE_PC_EVENT(on_encoded_audio_frame_event, on_encoded_audio_frame_received);
     ROUTE_PC_EVENT(on_encoded_video_frame_event, on_encoded_video_frame_received);
     ROUTE_PC_EVENT(on_audio_track_added_event, on_sender_track_ready);
     ROUTE_PC_EVENT(on_video_track_added_event, on_sender_track_ready);

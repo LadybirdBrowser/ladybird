@@ -1,0 +1,6 @@
+packets are forwarded while the main thread is blocked: true
+packets that a transform writes are forwarded while the main thread is blocked: true
+packets go through the transform: true
+packets bypass a transform that writes nothing: false
+packets reach the transform that writes nothing: true
+packets are forwarded once the transform is gone: true

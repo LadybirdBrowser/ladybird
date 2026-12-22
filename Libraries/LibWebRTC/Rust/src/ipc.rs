@@ -23,11 +23,15 @@ pub fn create_paired_transports() -> std::io::Result<(Transport, Transport)> {
 //     the crate root re-exports this module.
 #[allow(clippy::all, unused_imports)]
 pub(crate) mod ipc_types {
+    pub use libipc_rust::TransportHandle as IPC_TransportHandle;
+
+    include!(concat!(env!("OUT_DIR"), "/ReceivedAudioReaderEndpoint.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebRTCClientServerEndpoint.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebRTCClientClientEndpoint.rs"));
 }
 
 pub use ipc_types::WebRTCClient_TransceiverState as TransceiverState;
+pub use ipc_types::received_audio_reader::messages as received_audio;
 pub use ipc_types::web_rtcclient_client::Message as ClientMessage;
 pub use ipc_types::web_rtcclient_client::messages as client;
 pub use ipc_types::web_rtcclient_server::Message as ServerMessage;

@@ -136,7 +136,6 @@ public:
     void on_negotiation_needed_received();
     void on_remote_track_added(u64 receiver_id, u64 transceiver_id, String kind, Vector<String> stream_ids);
     void on_remote_track_ended(u64 receiver_id);
-    void on_encoded_audio_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload);
     void on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload);
     void on_sender_track_ready(u64 sender_id, u32 ssrc);
     void on_video_sender_codec(u64 sender_id, String codec, u8 payload_type);

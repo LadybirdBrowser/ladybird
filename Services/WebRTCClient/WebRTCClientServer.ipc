@@ -12,6 +12,9 @@ endpoint WebRTCClientServer
 {
     init_transport(int peer_pid) => (int peer_pid)
 
+    // Received audio goes through a connection of its own, to a thread that plays it whatever the main thread is doing.
+    set_received_audio_writer(IPC::TransportHandle writer) =|
+
     create_peer_connection(u64 pc_id, String configuration) => (String error)
     // Validates without applying. An empty error means the configuration may be stored.
     set_configuration(u64 pc_id, String configuration) => (String error)
