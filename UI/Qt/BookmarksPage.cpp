@@ -11,6 +11,7 @@
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BookmarksPage.h>
+#include <UI/Qt/CardDialog.h>
 #include <UI/Qt/StringUtils.h>
 
 #include <QFileDialog>
@@ -112,6 +113,11 @@ void BookmarksPage::import_bookmarks(JsonValue const& data)
     Application::bookmark_store().import_items(data.as_array());
 }
 
+static void show_export_error(Error const& error)
+{
+    show_notice_dialog(Application::the().active_window_if_any(), "Bookmarks", "Unable to export bookmarks", qstring_from_ak_string(MUST(String::formatted("{}", error))));
+}
+
 void BookmarksPage::export_bookmarks(JsonValue const& data)
 {
     if (!data.is_string())
@@ -129,12 +135,12 @@ void BookmarksPage::export_bookmarks(JsonValue const& data)
         auto destination = ak_byte_string_from_qstring(dialog->selectedFiles().first());
         auto file = Core::File::open(destination, Core::File::OpenMode::Write);
         if (file.is_error()) {
-            Application::the().display_error_dialog(MUST(String::formatted("Unable to export bookmarks: {}", file.error())));
+            show_export_error(file.error());
             return;
         }
 
         if (auto result = file.value()->write_until_depleted(bookmarks.bytes()); result.is_error())
-            Application::the().display_error_dialog(MUST(String::formatted("Unable to export bookmarks: {}", result.error())));
+            show_export_error(result.error());
     });
     dialog->open();
 }
