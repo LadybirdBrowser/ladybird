@@ -28,6 +28,7 @@ jit.compile(callLoop);
 // CHECK: [[BOUND:v[0-9]+]] = LoadSlot a0
 // CHECK-NEXT: CheckInt32 ([[BOUND]])
 // CHECK-NEXT: CheckShape
+// CHECK-NEXT: CellAddress
 // CHECK-NEXT: LoadNamed
 // CHECK-NEXT: CheckValue
 // CHECK-NEXT: Jump [[HEADER:b[0-9]+]]

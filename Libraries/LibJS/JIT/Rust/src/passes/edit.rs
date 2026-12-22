@@ -15,6 +15,7 @@ use crate::ir::Graph;
 use crate::ir::Node;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::snapshot::CellId;
 use ak::Zone;
 use ak::ZoneBitSet;
 use ak::ZoneVec;
@@ -114,6 +115,33 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
     for check in checks {
         graph.nodes[check.index()].repr = None;
     }
+}
+
+/// Makes the addresses of embedded cells constants, once `remove_refinements()` leaves no check that what is read at
+/// one could move above, so that they take no register.
+pub fn fold_constant_addresses(graph: &mut Graph, work: &Zone) {
+    let mut replacements = Replacements::new(graph, work);
+    let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
+    let mut addresses = ZoneVec::new_in(work);
+    for block in &graph.blocks {
+        for node in &block.body {
+            let data = graph.node(*node);
+            if data.op == Op::CellAddress
+                && let Op::Constant(bits) = graph.node(data.inputs[0]).op
+            {
+                let address = graph.cell_address_of(bits);
+                if graph.embedded_cells.contains(&CellId::from_address(address)) {
+                    addresses.push((*node, address));
+                }
+            }
+        }
+    }
+    for &(node, address) in &addresses {
+        replacements.replace(node, graph.typed_constant(address, Repr::Pointer));
+        removed.insert(node.index());
+    }
+    replacements.apply(graph);
+    remove_body_nodes(graph, &removed);
 }
 
 /// Removes the nodes in `removed` from the bodies of their blocks. The
