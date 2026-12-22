@@ -56,6 +56,23 @@ void web_rtc_rtp_transceiver_send_stop(u64 pc_id, u64 sender_id);
 void web_rtc_rtp_transceiver_send_codec_preferences(u64 pc_id, u64 transceiver_id, ReadonlySpan<CodecPreference>);
 }
 
+String transceiver_direction_to_string(Direction direction)
+{
+    switch (direction) {
+    case Direction::Sendrecv:
+        return "sendrecv"_string;
+    case Direction::Sendonly:
+        return "sendonly"_string;
+    case Direction::Recvonly:
+        return "recvonly"_string;
+    case Direction::Inactive:
+        return "inactive"_string;
+    case Direction::Stopped:
+        return "stopped"_string;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 static Optional<Direction> optional_direction_from_abi(i32 direction)
 {
     if (direction < 0)
@@ -151,7 +168,7 @@ void RTCRtpTransceiver::stop(bool disappear)
 void web_rtc_rtp_transceiver_send_direction(u64 pc_id, u64 sender_id, Direction direction)
 {
     if (auto* client = WebRTCAgent::the().existing_client())
-        client->async_set_transceiver_direction(pc_id, sender_id, idl_enum_to_string(direction).to_utf8());
+        client->async_set_transceiver_direction(pc_id, sender_id, transceiver_direction_to_string(direction));
 }
 
 void web_rtc_rtp_transceiver_send_stop(u64 pc_id, u64 sender_id)

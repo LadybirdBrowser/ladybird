@@ -71,6 +71,45 @@ bool web_rtc_peer_connection_run_generated_sdp_steps(GC::Function<WebIDL::Except
 
 GC_DEFINE_ALLOCATOR(RTCPeerConnection);
 
+static StringView ice_transport_policy_to_string(Bindings::RTCIceTransportPolicy policy)
+{
+    switch (policy) {
+    case Bindings::RTCIceTransportPolicy::Relay:
+        return "relay"sv;
+    case Bindings::RTCIceTransportPolicy::All:
+        return "all"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static StringView bundle_policy_to_string(Bindings::RTCBundlePolicy policy)
+{
+    switch (policy) {
+    case Bindings::RTCBundlePolicy::Balanced:
+        return "balanced"sv;
+    case Bindings::RTCBundlePolicy::MaxCompat:
+        return "max-compat"sv;
+    case Bindings::RTCBundlePolicy::MaxBundle:
+        return "max-bundle"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static String sdp_type_to_string(Bindings::RTCSdpType type)
+{
+    switch (type) {
+    case Bindings::RTCSdpType::Offer:
+        return "offer"_string;
+    case Bindings::RTCSdpType::Pranswer:
+        return "pranswer"_string;
+    case Bindings::RTCSdpType::Answer:
+        return "answer"_string;
+    case Bindings::RTCSdpType::Rollback:
+        return "rollback"_string;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 static String serialize_configuration_for_helper(RTCConfiguration const& configuration)
 {
     JsonArray servers;
@@ -87,8 +126,8 @@ static String serialize_configuration_for_helper(RTCConfiguration const& configu
     }
     JsonObject config;
     config.set("ice_servers"sv, move(servers));
-    config.set("ice_transport_policy"sv, idl_enum_to_string(configuration.ice_transport_policy).to_utf8());
-    config.set("bundle_policy"sv, idl_enum_to_string(configuration.bundle_policy).to_utf8());
+    config.set("ice_transport_policy"sv, ice_transport_policy_to_string(configuration.ice_transport_policy));
+    config.set("bundle_policy"sv, bundle_policy_to_string(configuration.bundle_policy));
     config.set("ice_candidate_pool_size"sv, configuration.ice_candidate_pool_size);
     // Like other browsers, only reveal local addresses to pages that may capture audio, which could tell where the
     // user is anyway. Everyone else gets mDNS names in their place.
@@ -518,7 +557,7 @@ static void report_modifications_of_local_description(Bindings::RTCSdpType type,
     auto added = lines_missing_from(modified_lines, created_lines);
     auto removed = lines_missing_from(created_lines, modified_lines);
 
-    dbgln("RTCPeerConnection: The page set a local {} that it has modified, which has no effect on what is sent and received ({} lines added, {} removed)", idl_enum_to_string(type), added.size(), removed.size());
+    dbgln("RTCPeerConnection: The page set a local {} that it has modified, which has no effect on what is sent and received ({} lines added, {} removed)", sdp_type_to_string(type), added.size(), removed.size());
     auto report = [](char sign, Vector<StringView> const& lines) {
         for (auto line : lines.span().trim(MAX_LINES_REPORTED))
             dbgln("  {} {}", sign, line);
@@ -544,7 +583,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_a_local_description(Bindings::RT
     if (is_modified)
         report_modifications_of_local_description(type, last_created, sdp);
     if (auto* client = agent.client())
-        client->async_set_local_description(m_pc_id, request_id, idl_enum_to_string(type).to_well_formed_utf8(), sdp.to_well_formed_utf8(), is_modified);
+        client->async_set_local_description(m_pc_id, request_id, sdp_type_to_string(type), sdp.to_well_formed_utf8(), is_modified);
     return p;
 }
 
@@ -580,7 +619,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_a_remote_description(RTCSessionD
     m_pending_void_requests.set(request_id, p);
     m_pending_description_payloads.set(request_id, PendingDescription { description.type, description.sdp, false });
     if (auto* client = agent.client())
-        client->async_set_remote_description(m_pc_id, request_id, idl_enum_to_string(description.type).to_well_formed_utf8(), description.sdp.to_well_formed_utf8());
+        client->async_set_remote_description(m_pc_id, request_id, sdp_type_to_string(description.type), description.sdp.to_well_formed_utf8());
     return p;
 }
 
@@ -819,7 +858,7 @@ WebIDL::ExceptionOr<GC::Ref<RTCRtpTransceiver>> RTCPeerConnection::add_transceiv
             m_pc_id,
             transceiver_id,
             kind == Bindings::MediaStreamTrackKind::Audio ? "audio"_string : "video"_string,
-            idl_enum_to_string(direction).to_well_formed_utf8());
+            transceiver_direction_to_string(direction));
     }
     sender->set_track(track);
     // 15. Update the negotiation-needed flag for connection.

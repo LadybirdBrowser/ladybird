@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibWeb/Bindings/MediaSession.h>
 #include <LibWeb/Bindings/RustInterface.h>
@@ -41,6 +42,7 @@ public:
         double seek_time;
     };
     void run_action_handler(ActionDetails const&) const;
+    static Utf16String action_to_string(Bindings::MediaSessionAction);
     // The actions of the supported media session actions.
     Vector<Bindings::MediaSessionAction> supported_actions() const;
 };

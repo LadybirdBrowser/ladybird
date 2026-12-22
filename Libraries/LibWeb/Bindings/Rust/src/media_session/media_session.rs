@@ -9,6 +9,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 
+use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Must, PrimitiveString, PropertyKey, Trace, Value, Vm};
 
 use crate::bindings::callback::CallbackFunction;
@@ -294,6 +295,12 @@ pub extern "C" fn web_rust_media_session_metadata(session: &InterfaceCell) -> *m
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_session_playback_state(session: &InterfaceCell) -> MediaSessionPlaybackState {
     session.implementation::<MediaSession>().playback_state.get()
+}
+
+/// The string of the action, which the caller owns.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_action_to_string(action: MediaSessionAction) -> usize {
+    Utf16String::from_utf8(action.as_str()).into_raw()
 }
 
 /// Whether the MediaSession that `session` is has a position state, which goes to the out-parameters if so.

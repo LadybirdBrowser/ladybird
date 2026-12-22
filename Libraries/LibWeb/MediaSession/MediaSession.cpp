@@ -21,6 +21,7 @@ Bindings::MediaSessionPlaybackState web_rust_media_session_playback_state(MediaS
 bool web_rust_media_session_position_state(MediaSession const*, double* duration, double* playback_rate, double* position, i64* last_position_updated_time);
 WebIDL::CallbackType* web_rust_media_session_action_handler(MediaSession const*, Bindings::MediaSessionAction);
 void web_rust_media_session_run_action_handler(MediaSession const*, MediaSession::ActionDetails const*);
+size_t web_rust_media_session_action_to_string(Bindings::MediaSessionAction);
 u32 web_rust_media_session_supported_actions(MediaSession const*);
 size_t web_rust_media_metadata_title(MediaMetadata const*);
 size_t web_rust_media_metadata_artist(MediaMetadata const*);
@@ -85,6 +86,11 @@ static_assert(offsetof(MediaSession::ActionDetails, seek_time) == 16);
 void MediaSession::run_action_handler(ActionDetails const& details) const
 {
     web_rust_media_session_run_action_handler(this, &details);
+}
+
+Utf16String MediaSession::action_to_string(Bindings::MediaSessionAction action)
+{
+    return Utf16String::adopt_raw(web_rust_media_session_action_to_string(action));
 }
 
 Vector<Bindings::MediaSessionAction> MediaSession::supported_actions() const
