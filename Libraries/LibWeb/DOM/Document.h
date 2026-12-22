@@ -187,6 +187,7 @@ enum class InvalidateLayoutTreeReason {
 #define ENUMERATE_UPDATE_LAYOUT_REASONS(X)          \
     X(AnimationCommitStyles, false)                 \
     X(AutoScrollSelection, false)                   \
+    X(CanvasFont, false)                            \
     X(ChildDocumentStyleUpdate, false)              \
     X(CursorLineNavigation, true)                   \
     X(Debugging, false)                             \

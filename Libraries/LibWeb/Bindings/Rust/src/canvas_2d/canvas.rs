@@ -58,6 +58,7 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
     fn web_canvas_2d_canvas_with_font_environment(
         canvas: *mut c_void,
+        update_layout: bool,
         steps: CanvasFontSteps,
         steps_context: *mut c_void,
     );
@@ -493,6 +494,7 @@ impl Canvas {
         unsafe {
             web_canvas_2d_canvas_with_font_environment(
                 self.element_or_null(),
+                font.uses_container_units(),
                 resolve_font_with_environment,
                 (&raw mut resolution).cast(),
             );

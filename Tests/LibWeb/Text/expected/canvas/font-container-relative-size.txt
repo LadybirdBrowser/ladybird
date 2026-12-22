@@ -1,0 +1,6 @@
+Disconnected: 80px, a tenth of the viewport: 80px
+In a container that was not laid out yet: 40px
+After the container changed its width: 30px
+In a container without a box: 60px
+In an element that is no container anymore: 60px
+With no container that has a box: 80px
