@@ -7,6 +7,7 @@
 //! Clients, https://w3c.github.io/ServiceWorker/#clients-interface
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
@@ -22,7 +23,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::service_worker::client::{AnyClient, Client, ServiceWorkerClientSnapshot};
 use crate::service_worker::service_worker_container::{
-    ServiceWorkerRequestKind, add_pending_request, take_pending_request,
+    PendingRequestRef, ServiceWorkerRequestKind, add_pending_request,
 };
 use crate::service_worker::window_client::WindowClient;
 
@@ -30,7 +31,7 @@ unsafe extern "C" {
     /// Asks the Hub for the service worker client with the id, or for the clients of the type.
     fn web_service_worker_request_clients(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         client_id: ak::Span<'_, u8>,
         is_get: bool,
         include_uncontrolled: bool,
@@ -39,7 +40,7 @@ unsafe extern "C" {
 
     /// Asks the Hub to claim the service worker clients for the service worker of the realm's global object,
     /// unless the service worker is not an active worker, which this returns false for.
-    fn web_service_worker_claim(settings_object: *mut c_void, request_id: u64) -> bool;
+    fn web_service_worker_claim(settings_object: *mut c_void, callback: NonNull<c_void>) -> bool;
 }
 
 // https://w3c.github.io/ServiceWorker/#enumdef-clienttype
@@ -95,12 +96,12 @@ impl Clients {
         options: ClientQueryOptions,
     ) -> StoredPromise {
         let promise = StoredPromise::create(vm, self.realm);
-        let request_id = add_pending_request(vm, promise, kind);
+        let callback = add_pending_request(vm, promise, kind);
         // SAFETY: The realm is live, and the id is lent for the call.
         unsafe {
             web_service_worker_request_clients(
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-                request_id,
+                callback.as_non_null().cast(),
                 ak::Span::new(client_id.as_bytes()),
                 kind == ServiceWorkerRequestKind::ClientsGet,
                 options.include_uncontrolled,
@@ -160,7 +161,7 @@ impl Clients {
 
         // 2. Let promise be a new promise.
         let promise = StoredPromise::create(vm, self.realm);
-        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::ClientsClaim);
+        let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::ClientsClaim);
 
         // 1. If the service worker is not an active worker, return a promise rejected with an "InvalidStateError"
         //    DOMException.
@@ -170,11 +171,11 @@ impl Clients {
         let is_active_worker = unsafe {
             web_service_worker_claim(
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-                request_id,
+                callback.as_non_null().cast(),
             )
         };
         if !is_active_worker {
-            take_pending_request(vm, request_id, ServiceWorkerRequestKind::ClientsClaim);
+            super::service_worker_container::release_request(vm, callback);
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 self.realm,
@@ -204,10 +205,7 @@ impl EmbedderValue for ClaimAnswer {
     const CLASS: &'static EmbedderClass<Self> = &CLAIM_ANSWER_CLASS;
 }
 
-pub(crate) fn service_worker_claim_finished(vm: &Vm, request_id: u64, succeeded: bool) {
-    let Some((request, _root)) = take_pending_request(vm, request_id, ServiceWorkerRequestKind::ClientsClaim) else {
-        return;
-    };
+pub(crate) fn service_worker_claim_finished(vm: &Vm, request: PendingRequestRef, succeeded: bool) {
     let answer = CLAIM_ANSWER_CLASS.allocate(vm, |_| ClaimAnswer {
         promise: request.promise,
         succeeded,
@@ -272,14 +270,12 @@ fn wrap_client(cx: &BrandedCallContext<'_>, client: AnyClient) -> Gc<Object> {
     }
 }
 
-pub(crate) fn service_worker_clients_matched(vm: &Vm, request_id: u64, clients: Vec<ServiceWorkerClientSnapshot>) {
-    let (request, is_get) = match take_pending_request(vm, request_id, ServiceWorkerRequestKind::ClientsGet) {
-        Some((request, _)) => (request, true),
-        None => match take_pending_request(vm, request_id, ServiceWorkerRequestKind::ClientsMatchAll) {
-            Some((request, _)) => (request, false),
-            None => return,
-        },
-    };
+pub(crate) fn service_worker_clients_matched(
+    vm: &Vm,
+    request: PendingRequestRef,
+    clients: Vec<ServiceWorkerClientSnapshot>,
+) {
+    let is_get = request.kind() == ServiceWorkerRequestKind::ClientsGet;
     let promise = request.promise;
     let matched = MATCHED_CLIENTS_CLASS.allocate(vm, |_| MatchedClients {
         promise,

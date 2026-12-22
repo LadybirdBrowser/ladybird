@@ -118,7 +118,6 @@ struct Web::ServiceWorker::ServiceWorkerRegistrationSnapshot {
 
 [ExistingCpp]
 struct Web::ServiceWorker::ServiceWorkerJobRequest {
-    u64 request_id;
     Web::ServiceWorker::ServiceWorkerJobType job_type;
     Web::HTML::HostedEnvironmentSettings client;
     URL::URL scope_url;

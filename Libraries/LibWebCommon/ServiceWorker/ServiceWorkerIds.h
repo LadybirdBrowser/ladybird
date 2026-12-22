@@ -13,6 +13,5 @@ namespace Web::ServiceWorker {
 // What the Hub names a registration, a service worker and a request it answers by.
 using ServiceWorkerRegistrationId = u64;
 using ServiceWorkerId = u64;
-using ServiceWorkerRequestId = u64;
 
 }

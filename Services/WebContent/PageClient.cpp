@@ -2131,19 +2131,19 @@ void PageClient::page_did_post_broadcast_channel_message(Web::HTML::PostedBroadc
     client().async_did_post_broadcast_channel_message(m_id, message);
 }
 
-void PageClient::page_did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest const& request)
+void PageClient::page_did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest const& request, Function<void(IPC::ReplyOr<Web::ServiceWorker::ServiceWorkerJobResult>)> on_reply)
 {
-    client().async_did_schedule_service_worker_job(m_id, request);
+    client().async_did_schedule_service_worker_job(m_id, request, move(on_reply));
 }
 
-void PageClient::page_did_request_service_worker_registration(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, URL::URL const& client_url)
+void PageClient::page_did_request_service_worker_registration(Web::HTML::EnvironmentId const& environment_id, URL::URL const& client_url, Function<void(IPC::ReplyOr<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>>)> on_reply)
 {
-    client().async_did_request_service_worker_registration(m_id, environment_id, request_id, client_url);
+    client().async_did_request_service_worker_registration(m_id, environment_id, client_url, move(on_reply));
 }
 
-void PageClient::page_did_request_service_worker_registrations(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id)
+void PageClient::page_did_request_service_worker_registrations(Web::HTML::EnvironmentId const& environment_id, Function<void(IPC::ReplyOr<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>>)> on_reply)
 {
-    client().async_did_request_service_worker_registrations(m_id, environment_id, request_id);
+    client().async_did_request_service_worker_registrations(m_id, environment_id, move(on_reply));
 }
 
 void PageClient::page_did_set_execution_ready_flag(Web::HTML::EnvironmentId const& environment_id)
@@ -2156,9 +2156,9 @@ void PageClient::page_did_dispatch_dom_content_loaded_for_service_worker_jobs(We
     client().async_did_dispatch_dom_content_loaded_for_service_worker_jobs(m_id, environment_id);
 }
 
-void PageClient::page_did_request_service_worker_ready(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, URL::URL const& creation_url)
+void PageClient::page_did_request_service_worker_ready(Web::HTML::EnvironmentId const& environment_id, URL::URL const& creation_url, Function<void(IPC::ReplyOr<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>)> on_reply)
 {
-    client().async_did_request_service_worker_ready(m_id, environment_id, request_id, creation_url);
+    client().async_did_request_service_worker_ready(m_id, environment_id, creation_url, move(on_reply));
 }
 
 void PageClient::page_did_release_cache_objects(Web::HTML::EnvironmentId const& environment_id, Vector<u64> const& cache_ids)
@@ -2166,15 +2166,15 @@ void PageClient::page_did_release_cache_objects(Web::HTML::EnvironmentId const& 
     client().async_did_release_cache_objects(m_id, environment_id, cache_ids);
 }
 
-Web::HubWillReply PageClient::page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const& environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest const& request)
+Web::HubWillReply PageClient::page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::CacheStorageRequest const& request, Function<void(IPC::ReplyOr<Web::ServiceWorker::CacheStorageResult>)> on_reply)
 {
-    client().async_did_request_cache_storage_operation(m_id, environment_id, request_id, request);
+    client().async_did_request_cache_storage_operation(m_id, environment_id, request, move(on_reply));
     return Web::HubWillReply::Yes;
 }
 
-void PageClient::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
+void PageClient::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value, Function<void(IPC::ReplyOr<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>>)> on_reply)
 {
-    client().async_did_request_navigation_preload(m_id, environment_id, request_id, registration_id, operation, header_value);
+    client().async_did_request_navigation_preload(m_id, environment_id, registration_id, operation, header_value, move(on_reply));
 }
 
 void PageClient::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel)

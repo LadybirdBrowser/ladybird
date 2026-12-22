@@ -97,6 +97,7 @@ NonnullOwnPtr<MessageType> receive_from_hub(IPC::Transport& transport)
             auto decoded = WebWorkerServerEndpoint::decode_message(message.bytes.bytes(), message.attachments);
             if (decoded.is_error() || decoded.value()->message_id() != MessageType::static_message_id())
                 return;
+            decoded.value()->set_request_id(IPC::MessageHeader::read(message.bytes.bytes())->request_id);
             received = adopt_own(static_cast<MessageType&>(*decoded.release_value().leak_ptr()));
         });
         return received != nullptr;
@@ -198,9 +199,8 @@ TEST_CASE(worker_settings_are_the_hubs)
     expect_hub_records(shared_worker_connect->outside_settings(), document);
 
     // A service worker registration, whose job waits for the client's DOMContentLoaded.
-    stub.did_schedule_service_worker_job(page.id(),
+    auto job = make<Messages::WebContentClient::DidScheduleServiceWorkerJob>(page.id(),
         Web::ServiceWorker::ServiceWorkerJobRequest {
-            .request_id = 1,
             .job_type = Web::ServiceWorker::ServiceWorkerJobType::Register,
             .client = forged_window_settings(environment_id),
             .scope_url = server.url("localhost"sv, "/"sv),
@@ -210,6 +210,7 @@ TEST_CASE(worker_settings_are_the_hubs)
             .client_has_dispatched_dom_content_loaded = false,
             .registration_id = {},
         });
+    VERIFY(!MUST(stub.handle(move(job))));
     auto job_clients = page.client().session().service_worker_registry->settings_of_job_clients_for_testing();
     VERIFY(job_clients.size() == 1);
     expect_hub_records(job_clients.first(), document);
@@ -258,7 +259,9 @@ TEST_CASE(service_worker_client_has_the_url_of_the_redirected_worker)
     snapshot.id = query->client_ids().first();
     snapshot.url = URL::Parser::basic_parse("https://victim.example/"sv).release_value();
     snapshot.type = Web::Bindings::ClientType::Worker;
-    worker->did_provide_service_worker_client_snapshots(query->gather_id(), { move(snapshot) });
+    auto response = MUST(Messages::WebWorkerServer::RequestServiceWorkerClientSnapshotsResponse::static_encode({ &snapshot, 1 }));
+    response.set_request_id(query->request_id());
+    MUST(response.transfer_message(*transport.local));
 
     VERIFY(Test::spin_until([&] { return title != "ready"sv; }));
     EXPECT_EQ(title, Utf16String::from_utf8(redirected_url.serialize()));

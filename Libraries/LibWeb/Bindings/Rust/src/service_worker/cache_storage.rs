@@ -9,6 +9,7 @@
 //! CacheStorage, https://w3c.github.io/ServiceWorker/#cachestorage-interface
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
@@ -26,14 +27,14 @@ use crate::service_worker::service_worker_container::{ServiceWorkerRequestKind, 
 unsafe extern "C" {
     fn web_service_worker_cache_storage_name_operation(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         operation: u8,
         cache_name: *const u16,
         cache_name_length: usize,
     );
     fn web_service_worker_cache_storage_match(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         request: *mut c_void,
         ignore_search: bool,
         ignore_method: bool,
@@ -131,7 +132,7 @@ impl CacheStorage {
         //             Cache interface with request and options as the arguments (providing cache as thisArgument to
         //             the [[Call]] internal method of match(request, options).)
         //    3. Return promise.
-        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::CacheStorageMatch);
+        let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::CacheStorageMatch);
         let cache_name = options.cache_name.as_ref().map(Utf16String::to_utf16);
         let (cache_name_pointer, cache_name_length) =
             cache_name.as_ref().map_or((core::ptr::null(), 0), |cache_name| {
@@ -141,7 +142,7 @@ impl CacheStorage {
         unsafe {
             web_service_worker_cache_storage_match(
                 settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
-                request_id,
+                callback.as_non_null().cast(),
                 inner_request.as_ptr(),
                 options.parent.ignore_search,
                 options.parent.ignore_method,
@@ -263,7 +264,7 @@ fn perform_name_operation(
     operation: NameOperation,
     cache_name: Option<&Utf16String>,
 ) {
-    let request_id = add_pending_request(vm, promise, kind);
+    let callback = add_pending_request(vm, promise, kind);
     let cache_name = cache_name.map(Utf16String::to_utf16);
     let (cache_name_pointer, cache_name_length) = cache_name.as_ref().map_or((core::ptr::null(), 0), |cache_name| {
         (cache_name.as_ptr(), cache_name.len())
@@ -272,7 +273,7 @@ fn perform_name_operation(
     unsafe {
         web_service_worker_cache_storage_name_operation(
             settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
-            request_id,
+            callback.as_non_null().cast(),
             operation as u8,
             cache_name_pointer,
             cache_name_length,

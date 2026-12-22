@@ -151,19 +151,19 @@ void PageHost::page_did_close_shared_worker()
     (void)m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidCloseSharedWorker>();
 }
 
-void PageHost::page_did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest const& request)
+void PageHost::page_did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest const& request, Function<void(IPC::ReplyOr<Web::ServiceWorker::ServiceWorkerJobResult>)> on_reply)
 {
-    m_client.async_did_schedule_service_worker_job(request);
+    m_client.async_did_schedule_service_worker_job(request, m_client.agent_requests().track(move(on_reply)));
 }
 
-void PageHost::page_did_request_service_worker_registration(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, URL::URL const& client_url)
+void PageHost::page_did_request_service_worker_registration(Web::HTML::EnvironmentId const& environment_id, URL::URL const& client_url, Function<void(IPC::ReplyOr<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>>)> on_reply)
 {
-    m_client.async_did_request_service_worker_registration(environment_id, request_id, client_url);
+    m_client.async_did_request_service_worker_registration(environment_id, client_url, m_client.agent_requests().track(move(on_reply)));
 }
 
-void PageHost::page_did_request_service_worker_registrations(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id)
+void PageHost::page_did_request_service_worker_registrations(Web::HTML::EnvironmentId const& environment_id, Function<void(IPC::ReplyOr<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>>)> on_reply)
 {
-    m_client.async_did_request_service_worker_registrations(environment_id, request_id);
+    m_client.async_did_request_service_worker_registrations(environment_id, m_client.agent_requests().track(move(on_reply)));
 }
 
 void PageHost::request_file(Web::FileRequest request)
@@ -266,9 +266,9 @@ void PageHost::did_fail_loading_worker_script()
     m_client.async_did_fail_loading_worker_script();
 }
 
-void PageHost::page_did_request_service_worker_ready(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, URL::URL const& creation_url)
+void PageHost::page_did_request_service_worker_ready(Web::HTML::EnvironmentId const& environment_id, URL::URL const& creation_url, Function<void(IPC::ReplyOr<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>)> on_reply)
 {
-    m_client.async_did_request_service_worker_ready(environment_id, request_id, creation_url);
+    m_client.async_did_request_service_worker_ready(environment_id, creation_url, m_client.agent_requests().track(move(on_reply)));
 }
 
 void PageHost::page_did_call_service_worker_skip_waiting(Function<void()> on_finish)
@@ -291,20 +291,20 @@ void PageHost::page_did_release_cache_objects(Web::HTML::EnvironmentId const& en
     m_client.async_did_release_cache_objects(environment_id, cache_ids);
 }
 
-Web::HubWillReply PageHost::page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const& environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest const& request)
+Web::HubWillReply PageHost::page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::CacheStorageRequest const& request, Function<void(IPC::ReplyOr<Web::ServiceWorker::CacheStorageResult>)> on_reply)
 {
-    m_client.async_did_request_cache_storage_operation(environment_id, request_id, request);
+    m_client.async_did_request_cache_storage_operation(environment_id, request, m_client.agent_requests().track(move(on_reply)));
     return Web::HubWillReply::Yes;
 }
 
-void PageHost::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
+void PageHost::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value, Function<void(IPC::ReplyOr<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>>)> on_reply)
 {
-    m_client.async_did_request_navigation_preload(environment_id, request_id, registration_id, operation, header_value);
+    m_client.async_did_request_navigation_preload(environment_id, registration_id, operation, header_value, m_client.agent_requests().track(move(on_reply)));
 }
 
-void PageHost::page_did_request_service_worker_clients(Web::ServiceWorker::ServiceWorkerRequestId request_id, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type)
+void PageHost::page_did_request_service_worker_clients(String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type, Function<void(IPC::ReplyOr<Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>>)> on_reply)
 {
-    m_client.async_did_request_service_worker_clients(request_id, client_id, is_get, include_uncontrolled, type);
+    m_client.async_did_request_service_worker_clients(client_id, is_get, include_uncontrolled, type, m_client.agent_requests().track(move(on_reply)));
 }
 
 Web::HubWillReply PageHost::page_did_request_service_worker_match(Web::HTML::EnvironmentId const& reserved_client, URL::URL const& url, GC::Ref<GC::Function<void(Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>)>> on_match)
@@ -315,23 +315,27 @@ Web::HubWillReply PageHost::page_did_request_service_worker_match(Web::HTML::Env
     return Web::HubWillReply::Yes;
 }
 
-void PageHost::page_did_request_service_worker_claim(Web::ServiceWorker::ServiceWorkerRequestId request_id)
+void PageHost::page_did_request_service_worker_claim(Function<void(IPC::ReplyOr<bool>)> on_reply)
 {
-    m_client.async_did_request_service_worker_claim(request_id);
+    m_client.async_did_request_service_worker_claim(m_client.agent_requests().track(move(on_reply)));
 }
 
-void PageHost::page_did_request_service_worker_client_navigation(Web::ServiceWorker::ServiceWorkerRequestId request_id, String client_id, URL::URL url)
+void PageHost::page_did_request_service_worker_client_navigation(String client_id, URL::URL url, Function<void(Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>)> on_reply)
 {
-    m_client.async_did_request_service_worker_client_navigation(request_id, move(client_id), move(url));
+    m_client.async_did_request_service_worker_client_navigation(move(client_id), move(url), m_client.agent_requests().track([on_reply = move(on_reply)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestServiceWorkerClientNavigationResponse> reply) {
+        if (reply.is_error())
+            return on_reply(Web::ServiceWorker::ServiceWorkerJobError::TypeError, {});
+        on_reply(reply.value().error(), reply.value().take_client());
+    }));
 }
 
 void PageHost::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel)
 {
-    m_client.async_did_request_service_worker_fetch_channel(client, service_worker_id, [on_channel = move(on_channel)](auto reply) {
+    m_client.async_did_request_service_worker_fetch_channel(client, service_worker_id, m_client.agent_requests().track([on_channel = move(on_channel)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestServiceWorkerFetchChannelResponse> reply) {
         if (reply.is_error())
             return on_channel(false, {});
         on_channel(reply.value().should_skip_fetch_events(), reply.value().take_handle());
-    });
+    }));
 }
 
 void PageHost::did_change_service_worker_pending_events(bool has_pending_events)

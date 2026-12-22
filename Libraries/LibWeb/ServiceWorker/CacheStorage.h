@@ -13,9 +13,6 @@
 
 namespace Web::ServiceWorker {
 
-WEB_API void cache_storage_operation_finished(u64 request_id, CacheStorageResult);
-
-// For an agent that goes away, whose pending operations would keep roots beyond the end of its heap.
 WEB_API void forget_pending_cache_storage_operations_of_this_agent();
 
 }

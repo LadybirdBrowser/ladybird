@@ -20,7 +20,7 @@
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
-#include <LibIPC/Reply.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
@@ -55,8 +55,6 @@ public:
         });
     }
 
-    void service_worker_job_settled(Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerJobResult const&) const;
-    void service_worker_registration_lookup_finished(Web::ServiceWorker::ServiceWorkerRequestId, Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> const&) const;
     void report_violation_of_environment(Web::HTML::EnvironmentId const&, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective, URL::URL const& resource) const;
 
 private:
@@ -96,10 +94,10 @@ public:
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id);
     static void client_has_no_active_service_worker(Web::HTML::EnvironmentId const&);
 
-    void schedule_job(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerJobRequest);
-    void get_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL client_url);
-    void get_registrations(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId);
-    void get_ready_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL creation_url);
+    void schedule_job(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerJobRequest, IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply);
+    void get_registration(ServiceWorkerClientEnvironment const&, URL::URL client_url, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>> reply);
+    void get_registrations(ServiceWorkerClientEnvironment const&, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot>> reply);
+    void get_ready_registration(ServiceWorkerClientEnvironment const&, URL::URL creation_url, IPC::Reply<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> reply);
     void client_did_dispatch_dom_content_loaded(Web::HTML::EnvironmentId const&);
 
     bool is_service_worker_agent(Web::HTML::WorkerAgentId) const;
@@ -110,17 +108,15 @@ public:
     void service_worker_did_change_pending_events(Web::HTML::WorkerAgentId, bool has_pending_events);
     void terminate_service_worker_for_testing(Web::ServiceWorker::ServiceWorkerId, bool kill_process);
 
-    void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
-    void service_worker_did_request_claim(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
-    void service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, URL::URL const&);
-    void client_did_navigate_service_worker_client(u64 navigation_id, ServiceWorkerClientConnection const& provider, Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>, Optional<Utf16String> started_navigation_id);
+    void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>> reply);
+    void service_worker_did_request_claim(Web::HTML::WorkerAgentId, IPC::Reply<bool> reply);
+    void service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId, String const& client_id, URL::URL const&, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply);
     void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply);
-    void cache_storage_operation(ServiceWorkerClientEnvironment const&, u64 request_id, Web::ServiceWorker::CacheStorageRequest const&);
+    void cache_storage_operation(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::CacheStorageRequest const&, IPC::Reply<Web::ServiceWorker::CacheStorageResult> reply);
     void cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     u64 storage_usage(ServiceWorkerClientEnvironment const&);
     void client_did_fetch_subresource(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
-    void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
-    void client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>);
+    void service_worker_did_request_clients(Web::HTML::WorkerAgentId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType, IPC::Reply<Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply);
 
     void post_message_to_service_worker(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerClientSnapshot, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord);
     void service_worker_did_post_message_to_service_worker(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord);
@@ -260,37 +256,31 @@ private:
         u64 creation_order { 0 };
         u64 last_focus_order { 0 };
         Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshot;
+        bool awaiting_snapshot { true };
     };
 
+    using OnClients = Function<void(Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>)>;
+
     struct ClientsRequest {
-        u64 id { 0 };
+        AK_ALLOC_WITH_KMALLOC;
+
         Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
-        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
-        bool is_get { false };
-        bool is_client_navigation { false };
+        OnClients on_clients;
         Vector<MatchedClient> clients;
         RefPtr<Core::Timer> timeout;
+        IPC::ReplyScope queries;
     };
 
     struct WaitingClientsGet {
         Web::HTML::WorkerAgentId agent_id { 0 };
-        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
         String client_id;
-        bool is_client_navigation { false };
-    };
-
-    // The clients that one process was asked to describe for a ClientsRequest.
-    struct ClientsQuery {
-        u64 id { 0 };
-        u64 request_id { 0 };
-        void const* process { nullptr };
-        Vector<Web::HTML::EnvironmentId> clients;
+        OnClients on_clients;
     };
 
     struct JobClient {
         ServiceWorkerClientConnection connection;
         Web::HTML::EnvironmentId environment_id;
-        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply;
         Web::HTML::SerializedEnvironmentSettingsObject settings;
         Optional<Web::HTML::CrossProcessId> navigable_id;
         Optional<Web::HTML::CrossProcessId> top_level_traversable_id;
@@ -332,9 +322,8 @@ private:
     };
 
     struct ReadyRequest {
-        ServiceWorkerClientConnection connection;
         Web::HTML::EnvironmentId environment_id;
-        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        IPC::Reply<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> reply;
         Partition partition;
         URL::URL creation_url;
     };
@@ -425,8 +414,8 @@ private:
     void forget_stored_registration(Registration&, KeepWorkersRunnable);
     Optional<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> script_resource_map_of(ServiceWorkerRecord const&) const;
     void clear_registrations_matching(Function<bool(Registration const&)> const&);
-    void finish_clients_request_if_described(u64 clients_request_id);
-    void finish_clients_request(u64 clients_request_id);
+    void finish_clients_request_if_described(ClientsRequest&);
+    void finish_clients_request(ClientsRequest&);
     void for_each_process_in_partition(Partition const&, Function<void(ServiceWorkerClientConnection const&)> const&) const;
 
     Registration& set_registration(Job const&);
@@ -449,27 +438,20 @@ private:
 
     Vector<PartitionTermination> m_partition_terminations;
 
-    Vector<ClientsRequest> m_clients_requests;
-    Vector<ClientsQuery> m_clients_queries;
-    u64 m_next_clients_request_id { 0 };
-    u64 m_next_clients_query_id { 0 };
+    Vector<NonnullOwnPtr<ClientsRequest>> m_clients_requests;
 
     // FIXME: Settle the navigation of a navigable whose navigation ends without a new document, such as one whose
     //        response has a 204 status.
     struct ClientNavigation {
-        u64 id { 0 };
-        Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
-        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        Web::HTML::WorkerAgentId agent_id;
+        IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply;
         WeakPtr<CanonicalNavigable> navigable;
-        void const* client_process { nullptr };
         URL::Origin worker_origin;
         Optional<Utf16String> started_navigation_id;
     };
-    void resolve_client_navigation(ClientNavigation const&);
-    void request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType, bool is_client_navigation);
-    void finish_client_navigation(u64 navigation_id, Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> const&);
+    void resolve_client_navigation(ClientNavigation);
+    void request_clients(Web::HTML::WorkerAgentId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType, OnClients);
     Vector<ClientNavigation> m_client_navigations;
-    u64 m_next_client_navigation_id { 0 };
 
     HashMap<Web::ServiceWorker::ServiceWorkerId, NonnullOwnPtr<ServiceWorkerRecord>> m_service_workers;
 

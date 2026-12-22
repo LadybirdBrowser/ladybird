@@ -43,10 +43,10 @@ endpoint WebWorkerClient {
     connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) => (Optional<u64> client_id)
     indexed_db_request(u64 client_id, ByteBuffer request) =|
     disconnect_from_indexed_db(u64 client_id) =|
-    did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request) =|
-    did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url) =|
-    did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id) =|
-    did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url) =|
+    did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request) => async (Web::ServiceWorker::ServiceWorkerJobResult result)
+    did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, URL::URL client_url) => async (Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
+    did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id) => async (Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
+    did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, URL::URL creation_url) => async (Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration)
     did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource script) =|
     did_use_service_worker_script(URL::URL url) =|
     did_fetch_imported_service_worker_script_from_network() =|
@@ -54,14 +54,13 @@ endpoint WebWorkerClient {
     did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, u64 service_worker_id, Web::HTML::SerializedTransferRecord message) =|
     did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord message) =|
     did_change_service_worker_pending_events(bool has_pending_events) =|
-    did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value) =|
-    did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request) =|
+    did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value) => async (Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState> state)
+    did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, Web::ServiceWorker::CacheStorageRequest request) => async (Web::ServiceWorker::CacheStorageResult result)
     did_release_cache_objects(Web::HTML::EnvironmentId environment_id, Vector<u64> cache_ids) =|
-    did_request_service_worker_clients(u64 request_id, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type) =|
-    did_provide_service_worker_client_snapshots(u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots) =|
+    did_request_service_worker_clients(String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type) => async (Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> clients)
     did_request_service_worker_match(Web::HTML::EnvironmentId reserved_client, URL::URL url) => async (Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match)
-    did_request_service_worker_claim(u64 request_id) =|
-    did_request_service_worker_client_navigation(u64 request_id, String client_id, URL::URL url) =|
+    did_request_service_worker_claim() => async (bool succeeded)
+    did_request_service_worker_client_navigation(String client_id, URL::URL url) => async (Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> client)
     did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id) => async (bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
     did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
 }

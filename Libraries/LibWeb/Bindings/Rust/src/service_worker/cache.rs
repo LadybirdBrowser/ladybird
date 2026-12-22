@@ -37,7 +37,7 @@ use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::{Request, RequestInfo, RequestInit};
 use crate::fetch::response::Response;
 use crate::service_worker::service_worker_container::{
-    ServiceWorkerRequestKind, add_pending_request, take_pending_request_of_kinds,
+    ServiceWorkerRequestKind, add_pending_request, answered_request,
 };
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
@@ -54,7 +54,7 @@ unsafe extern "C" {
     fn web_service_worker_fetch(settings_object: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
     fn web_service_worker_cache_query(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         cache_id: u64,
         kind: u8,
         request: *mut c_void,
@@ -66,7 +66,7 @@ unsafe extern "C" {
     /// operations.
     fn web_service_worker_cache_batch(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         cache_id: u64,
         cache_object: *mut c_void,
         operations: *const FfiCacheBatchOperation,
@@ -889,12 +889,12 @@ fn query(
         QueryKind::Keys => ServiceWorkerRequestKind::CacheKeys,
         QueryKind::MatchAll | QueryKind::FirstMatch => ServiceWorkerRequestKind::CacheMatchAll,
     };
-    let request_id = add_pending_request(vm, promise, kind);
+    let callback = add_pending_request(vm, promise, kind);
     // SAFETY: The realm is live, and so is the request, if there is one.
     unsafe {
         web_service_worker_cache_query(
             settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
-            request_id,
+            callback.as_non_null().cast(),
             cache_id,
             query_kind as u8,
             request.map_or(core::ptr::null_mut(), CppRequest::as_ptr),
@@ -926,7 +926,7 @@ fn run_cache_job(vm: &Vm, job: CacheJobRef, result: CacheJobResult) {
         CacheJobResult::Undefined => ServiceWorkerRequestKind::CachePut,
         CacheJobResult::RemovedAnyItems => ServiceWorkerRequestKind::CacheDelete,
     };
-    let request_id = add_pending_request(vm, job.promise, kind);
+    let callback = add_pending_request(vm, job.promise, kind);
     let operations = job.operations.borrow();
     let requests: Vec<CppRequest> = operations
         .iter()
@@ -954,7 +954,7 @@ fn run_cache_job(vm: &Vm, job: CacheJobRef, result: CacheJobResult) {
     unsafe {
         web_service_worker_cache_batch(
             settings_object_of_realm(Vm::of_this_thread(), job.realm).as_ptr(),
-            request_id,
+            callback.as_non_null().cast(),
             job.cache.cache_id,
             job.cache.as_ptr().cast(),
             ffi_operations.as_ptr(),
@@ -1099,26 +1099,17 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
     });
 }
 
-const CACHE_REQUEST_KINDS: [ServiceWorkerRequestKind; 9] = [
-    ServiceWorkerRequestKind::CacheMatchAll,
-    ServiceWorkerRequestKind::CacheKeys,
-    ServiceWorkerRequestKind::CachePut,
-    ServiceWorkerRequestKind::CacheDelete,
-    ServiceWorkerRequestKind::CacheStorageHas,
-    ServiceWorkerRequestKind::CacheStorageOpen,
-    ServiceWorkerRequestKind::CacheStorageDelete,
-    ServiceWorkerRequestKind::CacheStorageKeys,
-    ServiceWorkerRequestKind::CacheStorageMatch,
-];
-
 /// The steps that the Hub ran for the request threw. `error` is 0 for a TypeError, 1 for an "InvalidStateError"
 /// DOMException, 2 for a "SecurityError" DOMException and 3 for a QuotaExceededError.
+///
+/// # Safety
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_failed(request_id: u64, error: u8) {
+pub unsafe extern "C" fn web_rust_service_worker_cache_operation_failed(callback: NonNull<c_void>, error: u8) {
     let vm = Vm::of_this_thread();
-    let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
-        return;
-    };
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
+
     let exception = match error {
         0 => Exception::type_error("The cache operation failed"),
         1 => Exception::Dom(
@@ -1140,12 +1131,18 @@ pub extern "C" fn web_rust_service_worker_cache_operation_failed(request_id: u64
 }
 
 /// The steps that the Hub ran for the request gave a boolean.
+///
+/// # Safety
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(request_id: u64, boolean: bool) {
+pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(
+    callback: NonNull<c_void>,
+    boolean: bool,
+) {
     let vm = Vm::of_this_thread();
-    let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
-        return;
-    };
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
+
     let value = if request.kind() == ServiceWorkerRequestKind::CachePut {
         Value::UNDEFINED
     } else {
@@ -1158,17 +1155,19 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(
 
 /// The Hub opened the cache of the id for CacheStorage.open(). LibWeb knows the Cache object that this creates by
 /// `object_id`.
+///
+/// # Safety
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_cache(
-    request_id: u64,
+pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_cache(
+    callback: NonNull<c_void>,
     cache_id: u64,
     object_id: u64,
 ) {
     let vm = Vm::of_this_thread();
-    let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
-        web_service_worker_cache_object_was_collected(object_id);
-        return;
-    };
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
+
     let realm = request.promise.realm();
     with_temporary_execution_context_and_callbacks(realm, || {
         // https://w3c.github.io/ServiceWorker/#cache-storage-open
@@ -1181,15 +1180,18 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_cache(
 }
 
 /// The Hub got the keys of the name to cache map for CacheStorage.keys().
+///
+/// # Safety
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
-    request_id: u64,
+pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
+    callback: NonNull<c_void>,
     names: ak::Span<'_, ak::Span<'_, u16>>,
 ) {
     let vm = Vm::of_this_thread();
-    let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
-        return;
-    };
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
+
     let realm = request.promise.realm();
     with_temporary_execution_context_and_callbacks(realm, || {
         // https://w3c.github.io/ServiceWorker/#cache-storage-keys
@@ -1208,14 +1210,18 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
 
 /// The steps that the Hub ran for the request gave items of a request response list. The caller hands over a
 /// reference to the request of each item, and lends its response.
+///
+/// # Safety
+/// The callback must be a live pending request.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
-    request_id: u64,
+pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
+    callback: NonNull<c_void>,
     requests: ak::Span<'_, *mut c_void>,
     responses: ak::Span<'_, *mut c_void>,
 ) {
     let vm = Vm::of_this_thread();
-    // The references to the requests are adopted whether or not anything still waits for them.
+    // SAFETY: The caller lends the live request.
+    let request = unsafe { answered_request(vm, callback) };
     let requests: Vec<CppRequest> = requests
         .as_slice()
         .iter()
@@ -1232,9 +1238,7 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
         // SAFETY: LibWeb lends each live response.
         .map(|&response| unsafe { CppResponseView::from_raw(response) })
         .collect();
-    let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
-        return;
-    };
+
     let promise = request.promise;
     let realm = promise.realm();
 

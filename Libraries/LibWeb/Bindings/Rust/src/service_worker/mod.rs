@@ -37,7 +37,6 @@ use crate::service_worker::service_worker_registration::ServiceWorkerUpdateViaCa
 
 /// Lets go of what the service worker code of an agent that is going away keeps outside its heap.
 pub(crate) fn shut_down_service_workers_of_agent() {
-    service_worker_container::forget_pending_requests_of_agent();
     service_worker::forget_service_worker_objects_of_agent();
     service_worker_registration::forget_registration_objects_of_agent();
     lifecycle_events::forget_lifecycle_event_of_agent();

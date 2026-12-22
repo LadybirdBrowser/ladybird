@@ -14,8 +14,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, IntegrityLevel, MarkedVec,
-    Must, Object, Realm, Trace, Value, Vm,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, IntegrityLevel, MarkedVec, Must, Object, Realm,
+    Trace, Value, Vm,
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
@@ -74,7 +74,7 @@ unsafe extern "C" {
     /// web_rust_service_worker_job_settled() says.
     fn web_service_worker_schedule_job(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         job_type: u8,
         scope_url: ak::Span<'_, u8>,
         script_url: ak::Span<'_, u8>,
@@ -86,13 +86,13 @@ unsafe extern "C" {
 
     /// Has the Hub resolve the ready promise of the realm's settings object, which
     /// web_rust_service_worker_ready() reports.
-    fn web_service_worker_request_ready(settings_object: *mut c_void, request_id: u64);
+    fn web_service_worker_request_ready(settings_object: *mut c_void, callback: NonNull<c_void>);
 
     /// Has the Hub look up the registration that matches the client URL, or every registration if the URL is
     /// empty, for the realm's settings object, which web_rust_service_worker_registration_lookup_finished() reports.
     fn web_service_worker_request_registrations(
         settings_object: *mut c_void,
-        request_id: u64,
+        callback: NonNull<c_void>,
         client_url: ak::Span<'_, u8>,
     );
 }
@@ -221,24 +221,12 @@ impl EmbedderValue for PendingRequest {
 }
 
 pub(crate) type PendingRequestRef = Gc<EmbedderCell<PendingRequest>>;
-pub(crate) type PendingRequestRoot = CellRoot<EmbedderCell<PendingRequest>>;
-type PendingRequestWeak = GcWeak<EmbedderCell<PendingRequest>>;
 
-thread_local! {
-    static NEXT_REQUEST_ID: Cell<u64> = const { Cell::new(0) };
-    // Only the realm of a request's promise keeps the request alive, as an answer may never come.
-    static PENDING_REQUESTS: RefCell<Vec<(u64, PendingRequestWeak)>> = const { RefCell::new(Vec::new()) };
-}
-
-pub(crate) fn forget_pending_requests_of_agent() {
-    PENDING_REQUESTS.with_borrow_mut(Vec::clear);
-}
-
-pub(crate) fn add_pending_request(vm: &Vm, promise: StoredPromise, kind: ServiceWorkerRequestKind) -> u64 {
-    let request_id = NEXT_REQUEST_ID.with(|next| {
-        next.set(next.get() + 1);
-        next.get()
-    });
+pub(crate) fn add_pending_request(
+    vm: &Vm,
+    promise: StoredPromise,
+    kind: ServiceWorkerRequestKind,
+) -> PendingRequestRef {
     let request = PENDING_REQUEST_CLASS.allocate(vm, |_| PendingRequest { promise, kind });
 
     realm_data(vm, promise.realm())
@@ -246,16 +234,12 @@ pub(crate) fn add_pending_request(vm: &Vm, promise: StoredPromise, kind: Service
         .borrow_mut(vm)
         .push(request);
 
-    PENDING_REQUESTS.with_borrow_mut(|requests| {
-        requests.retain(|(_, request)| request.get().is_some());
-        requests.push((request_id, GcWeak::new(vm.heap(), request)));
-    });
-    request_id
+    request
 }
 
 /// Has the realm of an answered request's promise let go of the request. The realm would otherwise keep the promise,
 /// and what the promise is settled with, alive.
-fn release_request(vm: &Vm, request: PendingRequestRef) {
+pub(crate) fn release_request(vm: &Vm, request: PendingRequestRef) {
     let Some(data) = request.promise.realm().embedder_data::<RealmData>() else {
         return;
     };
@@ -264,37 +248,14 @@ fn release_request(vm: &Vm, request: PendingRequestRef) {
         .retain(|candidate| candidate.as_ptr() != request.as_ptr());
 }
 
-/// The request's promise, and a root that keeps it alive while its caller holds it.
-pub(crate) fn take_pending_request(
-    vm: &Vm,
-    request_id: u64,
-    kind: ServiceWorkerRequestKind,
-) -> Option<(PendingRequestRef, PendingRequestRoot)> {
-    let request = PENDING_REQUESTS.with_borrow_mut(|requests| {
-        let index = requests
-            .iter()
-            .position(|(id, request)| *id == request_id && request.get().is_some_and(|request| request.kind == kind))?;
-        requests.remove(index).1.get()
-    })?;
-    let root = CellRoot::new(request);
+/// # Safety
+///
+/// C++ lends the live cell that add_pending_request() returned.
+pub(crate) unsafe fn answered_request(vm: &Vm, callback: NonNull<c_void>) -> PendingRequestRef {
+    // SAFETY: The caller lends the request.
+    let request = unsafe { PendingRequestRef::from_non_null(callback.cast()) };
     release_request(vm, request);
-    Some((request, root))
-}
-
-pub(crate) fn take_pending_request_of_kinds(
-    vm: &Vm,
-    request_id: u64,
-    kinds: &[ServiceWorkerRequestKind],
-) -> Option<(PendingRequestRef, PendingRequestRoot)> {
-    let request = PENDING_REQUESTS.with_borrow_mut(|requests| {
-        let index = requests.iter().position(|(id, request)| {
-            *id == request_id && request.get().is_some_and(|request| kinds.contains(&request.kind))
-        })?;
-        requests.remove(index).1.get()
-    })?;
-    let root = CellRoot::new(request);
-    release_request(vm, request);
-    Some((request, root))
+    request
 }
 
 pub(crate) enum ServiceWorkerJobResult {
@@ -408,10 +369,10 @@ impl ServiceWorkerContainer {
 
         // 3. If readyPromise is pending, run the following substeps in parallel:
         // NB: The Hub runs the substeps once for each new promise, and answers when it can resolve the promise.
-        let request_id = add_pending_request(vm, ready_promise, ServiceWorkerRequestKind::Ready);
+        let callback = add_pending_request(vm, ready_promise, ServiceWorkerRequestKind::Ready);
         let settings_object = settings_object_of_realm(vm, self.realm);
         // SAFETY: The settings object is live.
-        unsafe { web_service_worker_request_ready(settings_object.as_ptr(), request_id) };
+        unsafe { web_service_worker_request_ready(settings_object.as_ptr(), callback.as_non_null().cast()) };
 
         // 4. Return readyPromise.
         // NOTE: The returned ready promise will never reject. If it does not resolve in this algorithm, it will
@@ -530,13 +491,13 @@ impl ServiceWorkerContainer {
         //       task source, to run the following steps:
         // NB: The Hub matches the registration, and service_worker_registration_lookup_finished() queues the
         //     task.
-        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistration);
+        let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistration);
         let client_url = client_url.serialize(ExcludeFragment::No);
         // SAFETY: The realm is live, and the URL is lent for the call.
         unsafe {
             web_service_worker_request_registrations(
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-                request_id,
+                callback.as_non_null().cast(),
                 ak::Span::new(client_url.as_bytes()),
             );
         }
@@ -559,12 +520,12 @@ impl ServiceWorkerContainer {
         // 4. Run the following steps in parallel:
         // NB: The Hub lists the registrations, and service_worker_registration_lookup_finished() queues the task
         //     of step 4.3.
-        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistrations);
+        let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistrations);
         // SAFETY: The realm is live.
         unsafe {
             web_service_worker_request_registrations(
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-                request_id,
+                callback.as_non_null().cast(),
                 ak::Span::default(),
             );
         };
@@ -711,12 +672,12 @@ pub(crate) fn schedule_job(
         return;
     }
 
-    let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::Job);
+    let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::Job);
     // SAFETY: The realm is live, and the URLs are lent for the call.
     unsafe {
         web_service_worker_schedule_job(
             settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
-            request_id,
+            callback.as_non_null().cast(),
             job_type as u8,
             ak::Span::new(scope_url.as_bytes()),
             ak::Span::new(script_url.unwrap_or_default().as_bytes()),
@@ -730,10 +691,7 @@ pub(crate) fn schedule_job(
 
 // https://w3c.github.io/ServiceWorker/#resolve-job-promise-algorithm
 // https://w3c.github.io/ServiceWorker/#reject-job-promise-algorithm
-pub(crate) fn service_worker_job_settled(vm: &Vm, request_id: u64, result: ServiceWorkerJobResult) {
-    let Some((request, _root)) = take_pending_request(vm, request_id, ServiceWorkerRequestKind::Job) else {
-        return;
-    };
+pub(crate) fn service_worker_job_settled(vm: &Vm, request: PendingRequestRef, result: ServiceWorkerJobResult) {
     let promise = request.promise;
     let settlement = JOB_SETTLEMENT_CLASS.allocate(vm, |_| JobSettlement { promise, result });
 
@@ -779,14 +737,9 @@ pub(crate) fn service_worker_job_settled(vm: &Vm, request_id: u64, result: Servi
 
 pub(crate) fn service_worker_registration_lookup_finished(
     vm: &Vm,
-    request_id: u64,
+    request: PendingRequestRef,
     registrations: Vec<ServiceWorkerRegistrationSnapshot>,
 ) {
-    let request = take_pending_request(vm, request_id, ServiceWorkerRequestKind::GetRegistration)
-        .or_else(|| take_pending_request(vm, request_id, ServiceWorkerRequestKind::GetRegistrations));
-    let Some((request, _root)) = request else {
-        return;
-    };
     let (promise, kind) = (request.promise, request.kind);
     let lookup = REGISTRATION_LOOKUP_CLASS.allocate(vm, |_| RegistrationLookup {
         promise,
@@ -847,10 +800,11 @@ fn resolve_registration_lookup(vm: &Vm, realm: Gc<Realm>, lookup: &RegistrationL
 }
 
 // https://w3c.github.io/ServiceWorker/#activation-algorithm
-pub(crate) fn service_worker_ready(vm: &Vm, request_id: u64, registration: ServiceWorkerRegistrationSnapshot) {
-    let Some((request, _root)) = take_pending_request(vm, request_id, ServiceWorkerRequestKind::Ready) else {
-        return;
-    };
+pub(crate) fn service_worker_ready(
+    vm: &Vm,
+    request: PendingRequestRef,
+    registration: ServiceWorkerRegistrationSnapshot,
+) {
     let promise = request.promise;
     let lookup = REGISTRATION_LOOKUP_CLASS.allocate(vm, |_| RegistrationLookup {
         promise,

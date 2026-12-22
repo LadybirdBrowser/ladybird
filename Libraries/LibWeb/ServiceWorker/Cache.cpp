@@ -62,18 +62,18 @@ struct FfiCacheBatchOperation {
 };
 
 // Declared in Bindings/Rust/src/service_worker/cache.rs and cache_storage.rs.
-void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsObject* settings, u64 request_id, u8 operation, u16 const* cache_name, size_t cache_name_length);
-void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* settings, u64 request_id, Request*, bool ignore_search, bool ignore_method, bool ignore_vary, bool has_cache_name, u16 const* cache_name, size_t cache_name_length);
-void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, u64 request_id, u64 cache_id, u8 kind, Request*, bool ignore_search, bool ignore_method, bool ignore_vary);
-void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings, u64 request_id, u64 cache_id, void* cache_object, FfiCacheBatchOperation const* operations, size_t operation_count);
+void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u8 operation, u16 const* cache_name, size_t cache_name_length);
+void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, Request*, bool ignore_search, bool ignore_method, bool ignore_vary, bool has_cache_name, u16 const* cache_name, size_t cache_name_length);
+void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, u8 kind, Request*, bool ignore_search, bool ignore_method, bool ignore_vary);
+void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, void* cache_object, FfiCacheBatchOperation const* operations, size_t operation_count);
 void web_service_worker_cache_object_was_collected(u64 object_id);
 
 // Defined in Bindings/Rust/src/service_worker/cache.rs.
-void web_rust_service_worker_cache_operation_failed(u64 request_id, u8 error);
-void web_rust_service_worker_cache_operation_finished_with_boolean(u64 request_id, bool);
-void web_rust_service_worker_cache_operation_finished_with_cache(u64 request_id, u64 cache_id, u64 object_id);
-void web_rust_service_worker_cache_operation_finished_with_names(u64 request_id, ReadonlySpan<ReadonlySpan<u16>>);
-void web_rust_service_worker_cache_operation_finished_with_items(u64 request_id, ReadonlySpan<Request*> requests, ReadonlySpan<GC::Ref<ResponseView>> responses);
+void web_rust_service_worker_cache_operation_failed(GC::Cell& callback, u8 error);
+void web_rust_service_worker_cache_operation_finished_with_boolean(GC::Cell& callback, bool);
+void web_rust_service_worker_cache_operation_finished_with_cache(GC::Cell& callback, u64 cache_id, u64 object_id);
+void web_rust_service_worker_cache_operation_finished_with_names(GC::Cell& callback, ReadonlySpan<ReadonlySpan<u16>>);
+void web_rust_service_worker_cache_operation_finished_with_items(GC::Cell& callback, ReadonlySpan<Request*> requests, ReadonlySpan<GC::Ref<ResponseView>> responses);
 }
 
 bool web_service_worker_request_method_is_get(Request* request)
@@ -110,13 +110,6 @@ Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::Environme
     return Fetch::Fetching::fetch(*settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), create_body_stream).ptr();
 }
 
-// The settings objects that the operations of this thread's agent that wait for the Hub run in.
-static auto& settings_objects_of_pending_operations()
-{
-    static thread_local NeverDestroyed<HashMap<u64, GC::Root<HTML::EnvironmentSettingsObject>>> settings_objects;
-    return *settings_objects;
-}
-
 // The Cache objects of this thread's agent. The Hub keeps a request response list that has lost its name for as long as
 // one of them represents it, so it is told of each that is collected.
 struct CacheObject {
@@ -139,7 +132,6 @@ static CacheObjects& cache_objects()
 
 void forget_pending_cache_storage_operations_of_this_agent()
 {
-    settings_objects_of_pending_operations().clear();
     cache_objects().live.clear();
     cache_objects().collected.clear();
 }
@@ -213,31 +205,35 @@ static Utf16String cache_name_from(u16 const* cache_name, size_t length)
     return Utf16String::from_utf16({ reinterpret_cast<char16_t const*>(cache_name), length });
 }
 
+static void cache_storage_operation_finished(HTML::EnvironmentSettingsObject&, GC::Cell&, CacheStorageResult);
+
 // The Hub holds the caches, and runs the steps of the methods that work on them.
-static void perform(HTML::EnvironmentSettingsObject& settings, u64 request_id, CacheStorageRequest request)
+static void perform(HTML::EnvironmentSettingsObject& settings, GC::Cell& callback, CacheStorageRequest request)
 {
-    settings_objects_of_pending_operations().set(request_id, GC::make_root(settings));
-    if (settings.page().client().page_did_request_cache_storage_operation(settings.id, request_id, request) == HubWillReply::Yes)
+    if (settings.page().client().page_did_request_cache_storage_operation(settings.id, request, [settings = GC::make_root(settings), callback = GC::make_root(callback)](auto result) {
+            cache_storage_operation_finished(*settings, *callback, result.is_error() ? CacheStorageResult { CacheStorageError::InvalidStateError } : result.release_value());
+        })
+        == HubWillReply::Yes)
         return;
 
     // Without a Hub to hold the caches, there are none to use.
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, settings, GC::create_function(GC::Heap::the(), GC::captures(request_id), [](auto& request_id) {
-        cache_storage_operation_finished(request_id, CacheStorageError::SecurityError);
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, settings, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { callback }), [](auto& callback) {
+        web_rust_service_worker_cache_operation_failed(*callback, to_underlying(CacheStorageError::SecurityError));
     }));
 }
 
-void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsObject* settings, u64 request_id, u8 operation, u16 const* cache_name, size_t cache_name_length)
+void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u8 operation, u16 const* cache_name, size_t cache_name_length)
 {
-    perform(*settings, request_id,
+    perform(*settings, callback,
         { CacheStorageNameRequest {
             .operation = static_cast<CacheStorageNameOperation>(operation),
             .cache_name = cache_name_from(cache_name, cache_name_length),
         } });
 }
 
-void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* settings, u64 request_id, Request* request, bool ignore_search, bool ignore_method, bool ignore_vary, bool has_cache_name, u16 const* cache_name, size_t cache_name_length)
+void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, Request* request, bool ignore_search, bool ignore_method, bool ignore_vary, bool has_cache_name, u16 const* cache_name, size_t cache_name_length)
 {
-    perform(*settings, request_id,
+    perform(*settings, callback,
         { CacheStorageMatchRequest {
             .request = cached_request_from(*request),
             .options = query_parameters(ignore_search, ignore_method, ignore_vary),
@@ -245,9 +241,9 @@ void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* set
         } });
 }
 
-void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, u64 request_id, u64 cache_id, u8 kind, Request* request, bool ignore_search, bool ignore_method, bool ignore_vary)
+void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, u8 kind, Request* request, bool ignore_search, bool ignore_method, bool ignore_vary)
 {
-    perform(*settings, request_id,
+    perform(*settings, callback,
         { CacheQueryRequest {
             .cache = cache_id,
             .kind = static_cast<CacheQueryKind>(kind),
@@ -261,7 +257,7 @@ namespace {
 struct PendingBatch final : public RefCounted<PendingBatch> {
     GC_HOLDS_NO_CELL_EDGES;
 
-    u64 request_id { 0 };
+    GC::Root<GC::Cell> callback;
     CacheBatchRequest request;
     size_t bodies_to_read { 0 };
     bool failed { false };
@@ -276,15 +272,15 @@ static void body_of_batch_was_read(HTML::EnvironmentSettingsObject& settings, Pe
 {
     if (batch.failed || --batch.bodies_to_read > 0)
         return;
-    perform(settings, batch.request_id, { move(batch.request) });
+    perform(settings, *batch.callback, { move(batch.request) });
 }
 
 // https://w3c.github.io/ServiceWorker/#batch-cache-operations-algorithm
-void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings_pointer, u64 request_id, u64 cache_id, void* cache_object, FfiCacheBatchOperation const* operations, size_t operation_count)
+void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings_pointer, GC::Cell& callback, u64 cache_id, void* cache_object, FfiCacheBatchOperation const* operations, size_t operation_count)
 {
     auto& settings = *settings_pointer;
     auto batch = adopt_ref(*new PendingBatch);
-    batch->request_id = request_id;
+    batch->callback = GC::make_root(callback);
     batch->request.cache = cache_id;
     batch->cache_object = GC::make_root(*static_cast<GC::Cell*>(cache_object));
 
@@ -319,27 +315,23 @@ void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings_po
         auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(batch), [](auto& batch, Streams::StreamError) {
             if (exchange(batch->failed, true))
                 return;
-            settings_objects_of_pending_operations().remove(batch->request_id);
-            web_rust_service_worker_cache_operation_failed(batch->request_id, to_underlying(CacheStorageError::TypeError));
+            web_rust_service_worker_cache_operation_failed(*batch->callback, to_underlying(CacheStorageError::TypeError));
         });
         body->fully_read(settings, process_body, process_body_error, GC::Ref { settings });
     }
     body_of_batch_was_read(settings, *batch);
 }
 
-void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
+static void cache_storage_operation_finished(HTML::EnvironmentSettingsObject& settings, GC::Cell& callback, CacheStorageResult result)
 {
-    auto settings = settings_objects_of_pending_operations().take(request_id);
-    if (!settings.has_value())
-        return;
     result.visit(
-        [&](CacheStorageError error) { web_rust_service_worker_cache_operation_failed(request_id, to_underlying(error)); },
-        [&](bool boolean) { web_rust_service_worker_cache_operation_finished_with_boolean(request_id, boolean); },
+        [&](CacheStorageError error) { web_rust_service_worker_cache_operation_failed(callback, to_underlying(error)); },
+        [&](bool boolean) { web_rust_service_worker_cache_operation_finished_with_boolean(callback, boolean); },
         [&](CacheStorageOpenedCache const& opened_cache) {
             auto& objects = cache_objects();
             auto object_id = ++objects.next_object_id;
-            objects.live.set(object_id, { (*settings)->id, opened_cache.cache });
-            web_rust_service_worker_cache_operation_finished_with_cache(request_id, opened_cache.cache, object_id);
+            objects.live.set(object_id, { settings.id, opened_cache.cache });
+            web_rust_service_worker_cache_operation_finished_with_cache(callback, opened_cache.cache, object_id);
         },
         [&](CacheStorageNames const& names) {
             Vector<Vector<u16>> code_units;
@@ -353,10 +345,10 @@ void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
             }
             for (auto const& units : code_units)
                 spans.append(units.span());
-            web_rust_service_worker_cache_operation_finished_with_names(request_id, spans.span());
+            web_rust_service_worker_cache_operation_finished_with_names(callback, spans.span());
         },
         [&](CacheStorageItems& items) {
-            HTML::TemporaryExecutionContext const execution_context { **settings, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            HTML::TemporaryExecutionContext const execution_context { settings, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             Vector<Request*> requests;
             GC::RootVector<GC::Ref<ResponseView>> responses;
             for (auto& item : items.items) {
@@ -375,14 +367,14 @@ void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
                         auto length = item.response.body->size();
                         internal_response->set_body(Fetch::Infrastructure::ResponseBody { Core::ImmutableBytes::adopt(item.response.body.release_value()), length });
                     }
-                    response = ResponseView::create(**settings, response_of_type(response_description.value().type, move(internal_response)));
+                    response = ResponseView::create(settings, response_of_type(response_description.value().type, move(internal_response)));
                 }
                 responses.append(*response);
 
                 // Rust adopts the reference to the request.
                 requests.append(&request_from(request_description.release_value()).leak_ref());
             }
-            web_rust_service_worker_cache_operation_finished_with_items(request_id, requests.span(), responses.span());
+            web_rust_service_worker_cache_operation_finished_with_items(callback, requests.span(), responses.span());
         });
 }
 
