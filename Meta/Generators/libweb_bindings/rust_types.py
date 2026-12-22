@@ -310,28 +310,19 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
     static_operations = [
         operation for operation in interface.static_operations if "FIXME" not in operation.extended_attributes
     ]
-    stringifier = interface.stringifier
-    if not attributes and not operations and not static_operations and stringifier is None:
+    if not attributes and not operations and not static_operations and interface.stringifier is None:
         return None
-
-    def without_implemented_in(member):
-        extended_attributes = dict(member.extended_attributes)
-        # NB: A stringifier that is an attribute is implemented where the attribute is, which carries the extended
-        #     attribute.
-        extended_attributes.pop("ImplementedIn", None)
-        return replace(member, extended_attributes=extended_attributes)
 
     return replace(
         interface,
         extended_attributes={},
         parent_name="",
         constants=[],
-        regular_attributes=[without_implemented_in(attribute) for attribute in attributes],
+        regular_attributes=attributes,
         static_attributes=[],
-        regular_operations=[without_implemented_in(operation) for operation in operations],
-        static_operations=[without_implemented_in(operation) for operation in static_operations],
+        regular_operations=operations,
+        static_operations=static_operations,
         constructors=[],
-        stringifier=without_implemented_in(stringifier) if stringifier is not None else None,
         iterable=None,
         async_iterable=None,
         named_property_getter=None,
