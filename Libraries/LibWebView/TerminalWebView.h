@@ -15,6 +15,7 @@
 #include <LibGfx/Rect.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/Options.h>
 #include <LibWebView/TerminalInputParser.h>
 
 #include <termios.h>
@@ -22,14 +23,14 @@
 namespace WebView {
 
 // A view that shows its page in the terminal it was started from: frames as Kitty graphics, and the terminal's mouse
-// and keyboard reports as input. The last row of the terminal is a status line.
+// and keyboard reports as input.
 class WEBVIEW_API TerminalWebView final : public HeadlessWebView {
 public:
     // Keeps the terminal for drawing, and sends what this process and every helper it starts would print there to a
     // log file instead. Must run before any helper process is started.
     static ErrorOr<void> take_over_terminal();
 
-    static ErrorOr<NonnullOwnPtr<TerminalWebView>> create(Core::AnonymousBuffer theme, double device_pixel_ratio);
+    static ErrorOr<NonnullOwnPtr<TerminalWebView>> create(Core::AnonymousBuffer theme, double device_pixel_ratio, ShowTerminalStatusLine);
     virtual ~TerminalWebView() override;
 
 private:
@@ -40,8 +41,11 @@ private:
 
         int cell_width() const { return columns > 0 ? pixel_size.width() / columns : 0; }
         int cell_height() const { return rows > 0 ? pixel_size.height() / rows : 0; }
-        // Everything but the last row, which holds the status line.
-        Gfx::IntSize page_pixel_size() const { return { columns * cell_width(), (rows - 1) * cell_height() }; }
+        Gfx::IntSize page_pixel_size(bool show_status_line) const
+        {
+            auto page_rows = show_status_line ? rows - 1 : rows;
+            return { columns * cell_width(), page_rows * cell_height() };
+        }
     };
 
     enum class GraphicsTransmission : u8 {
@@ -75,9 +79,15 @@ private:
     void handle_url_prompt_key(TerminalKeyReport const&);
     void handle_command(TerminalCommand const&);
 
+    enum class FromURLPrompt : u8 {
+        No,
+        Yes,
+    };
     void open_url_prompt();
-    void open_url(StringView);
-    void show_notice(ByteString);
+    void open_url(StringView, FromURLPrompt);
+    void show_notice(ByteString, FromURLPrompt = FromURLPrompt::No);
+    void dismiss_notice();
+    bool status_line_visible() const { return m_show_status_line || m_url_prompt_text.has_value() || !m_notice.is_empty(); }
     void draw_status_line();
 
     struct termios m_original_terminal_attributes {};
@@ -106,6 +116,7 @@ private:
     MonotonicTime m_last_press_time { MonotonicTime::now_coarse() };
     int m_click_count { 0 };
 
+    bool m_show_status_line { true };
     Optional<ByteString> m_url_prompt_text;
     ByteString m_notice;
     RefPtr<Core::Timer> m_notice_timer;

@@ -24,6 +24,7 @@ struct WEBVIEW_API BrowserArguments {
     Optional<int> window_width;
     Optional<int> window_height;
     Optional<double> device_pixel_ratio;
+    bool hide_status_line { false };
     Optional<u32> screenshot_delay;
     Optional<StringView> screenshot_path;
     bool new_window { false };

@@ -101,18 +101,20 @@ TerminalWebView::PaneGeometry TerminalWebView::query_pane_geometry()
     return { .rows = size.ws_row, .columns = size.ws_col, .pixel_size = { size.ws_xpixel, size.ws_ypixel } };
 }
 
-ErrorOr<NonnullOwnPtr<TerminalWebView>> TerminalWebView::create(Core::AnonymousBuffer theme, double device_pixel_ratio)
+ErrorOr<NonnullOwnPtr<TerminalWebView>> TerminalWebView::create(Core::AnonymousBuffer theme, double device_pixel_ratio, ShowTerminalStatusLine show_terminal_status_line)
 {
     if (s_terminal_fd < 0)
         return Error::from_string_literal("The terminal must be taken over before a terminal view is created");
 
     auto geometry = query_pane_geometry();
-    auto page_pixel_size = geometry.page_pixel_size();
+    bool show_status_line = show_terminal_status_line == ShowTerminalStatusLine::Yes;
+    auto page_pixel_size = geometry.page_pixel_size(show_status_line);
     if (page_pixel_size.is_empty())
         page_pixel_size = { 800, 600 };
 
     auto view = adopt_own(*new TerminalWebView(move(theme), page_pixel_size.to_type<Web::DevicePixels>(), device_pixel_ratio));
     view->m_pane_geometry = geometry;
+    view->m_show_status_line = show_status_line;
     view->enter_terminal_modes();
     TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
     view->set_presents_from_cpu_memory(true);
@@ -236,10 +238,8 @@ void TerminalWebView::apply_pane_geometry()
     write_to_terminal("\x1b[2J"sv);
     draw_status_line();
 
-    auto page_pixel_size = m_pane_geometry.page_pixel_size();
-    if (page_pixel_size.is_empty())
-        return;
-    if (page_pixel_size != viewport_size().to_type<int>())
+    auto page_pixel_size = m_pane_geometry.page_pixel_size(status_line_visible());
+    if (!page_pixel_size.is_empty() && page_pixel_size != viewport_size().to_type<int>())
         reset_viewport_size(page_pixel_size.to_type<Web::DevicePixels>());
     schedule_frame_flush();
 }
@@ -330,9 +330,11 @@ ErrorOr<void> TerminalWebView::send_image_data(StringView keys, ReadonlyBytes pi
 
 ErrorOr<void> TerminalWebView::transmit_frame(Gfx::Bitmap const& bitmap)
 {
-    // A frame laid out for a larger pane than this one is cut to fit above the status line.
+    if (m_pane_geometry.rows == 1 && status_line_visible())
+        return {};
+
     auto size = bitmap.size();
-    auto page_pixel_size = m_pane_geometry.page_pixel_size();
+    auto page_pixel_size = m_pane_geometry.page_pixel_size(status_line_visible());
     if (!page_pixel_size.is_empty())
         size = { min(size.width(), page_pixel_size.width()), min(size.height(), page_pixel_size.height()) };
     if (size.is_empty())
@@ -426,7 +428,10 @@ static Web::MouseEvent mouse_event(Web::MouseEvent::Type type, Gfx::IntPoint pos
 void TerminalWebView::handle_mouse_report(TerminalMouseReport const& report)
 {
     auto viewport = viewport_size().to_type<int>();
-    auto is_in_status_line = report.position.y() >= viewport.height();
+    auto status_line_top = m_pane_geometry.pixel_size.is_empty() ? viewport.height() : m_pane_geometry.page_pixel_size(true).height();
+    // Until the terminal reports its pixel size, nothing tells which reports are over a row the page gave up.
+    auto knows_status_line_position = m_show_status_line || m_pane_geometry.rows == 1 || !m_pane_geometry.pixel_size.is_empty();
+    auto is_in_status_line = status_line_visible() && (m_pane_geometry.rows == 1 || !knows_status_line_position || report.position.y() >= status_line_top);
     auto position_in_page = Gfx::IntPoint {
         clamp(report.position.x(), 0, max(0, viewport.width() - 1)),
         clamp(report.position.y(), 0, max(0, viewport.height() - 1)),
@@ -468,7 +473,8 @@ void TerminalWebView::handle_mouse_report(TerminalMouseReport const& report)
 
     case TerminalMouseReport::Kind::Press: {
         if (is_in_status_line) {
-            open_url_prompt();
+            if (knows_status_line_position)
+                open_url_prompt();
             return;
         }
 
@@ -552,7 +558,7 @@ void TerminalWebView::handle_url_prompt_key(TerminalKeyReport const& report)
         m_url_prompt_text.clear();
         break;
     case KeyCode::Key_Return:
-        open_url(m_url_prompt_text.release_value());
+        open_url(m_url_prompt_text.release_value(), FromURLPrompt::Yes);
         break;
     case KeyCode::Key_Backspace: {
         Utf8View text { m_url_prompt_text->view() };
@@ -571,7 +577,10 @@ void TerminalWebView::handle_url_prompt_key(TerminalKeyReport const& report)
         break;
     }
     }
-    draw_status_line();
+    if (status_line_visible())
+        draw_status_line();
+    else
+        apply_pane_geometry();
 }
 
 void TerminalWebView::handle_key_report(TerminalKeyReport const& report)
@@ -581,8 +590,12 @@ void TerminalWebView::handle_key_report(TerminalKeyReport const& report)
         return;
     }
 
-    if (report.phase != TerminalKeyReport::Phase::Release && handle_browser_shortcut(report))
-        return;
+    if (report.phase != TerminalKeyReport::Phase::Release) {
+        if (!m_show_status_line && !m_notice.is_empty())
+            dismiss_notice();
+        if (handle_browser_shortcut(report))
+            return;
+    }
 
     auto code_point = code_point_for_key_event(report);
     auto types_text = code_point != 0 && (!report.text_code_points.is_empty() || !has_shortcut_modifier(report.modifiers));
@@ -623,7 +636,7 @@ void TerminalWebView::handle_key_report(TerminalKeyReport const& report)
 void TerminalWebView::handle_command(TerminalCommand const& command)
 {
     if (command.name == "open"sv) {
-        open_url(command.argument);
+        open_url(command.argument, FromURLPrompt::No);
     } else if (command.name == "back"sv) {
         traverse_the_history_by_delta(-1);
     } else if (command.name == "forward"sv) {
@@ -644,42 +657,61 @@ void TerminalWebView::handle_command(TerminalCommand const& command)
 
 void TerminalWebView::open_url_prompt()
 {
+    auto was_visible = status_line_visible();
     m_url_prompt_text = displayed_url().serialize().to_byte_string();
-    draw_status_line();
+    if (!m_show_status_line && !m_notice.is_empty())
+        dismiss_notice();
+    else if (was_visible)
+        draw_status_line();
+    else
+        apply_pane_geometry();
 }
 
-void TerminalWebView::open_url(StringView text)
+void TerminalWebView::open_url(StringView text, FromURLPrompt from_prompt)
 {
     auto url = sanitize_url(text, Application::settings().search_engine_settings().engine);
     if (!url.has_value()) {
-        show_notice(ByteString::formatted("not a URL: {}", text));
+        show_notice(ByteString::formatted("not a URL: {}", text), from_prompt);
         return;
     }
     load_from_browser_ui(*url);
 }
 
-void TerminalWebView::show_notice(ByteString notice)
+void TerminalWebView::show_notice(ByteString notice, FromURLPrompt from_prompt)
 {
+    if (!m_show_status_line && from_prompt == FromURLPrompt::No) {
+        warnln("{}", notice);
+        return;
+    }
+
     m_notice = move(notice);
     draw_status_line();
 
-    if (!m_notice_timer) {
-        m_notice_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [this] {
-            m_notice = {};
-            draw_status_line();
-        });
-    }
+    if (!m_notice_timer)
+        m_notice_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [this] { dismiss_notice(); });
     m_notice_timer->restart();
+}
+
+void TerminalWebView::dismiss_notice()
+{
+    m_notice_timer->stop();
+    m_notice = {};
+    if (status_line_visible())
+        draw_status_line();
+    else
+        apply_pane_geometry();
 }
 
 void TerminalWebView::draw_status_line()
 {
-    if (!m_terminal_modes_entered || m_pane_geometry.rows <= 0 || m_pane_geometry.columns <= 0)
+    if (!status_line_visible() || !m_terminal_modes_entered || m_pane_geometry.rows <= 0 || m_pane_geometry.columns <= 0)
         return;
 
     StringBuilder text;
     if (m_url_prompt_text.has_value()) {
         text.appendff(" Go to: {}█", *m_url_prompt_text);
+    } else if (!m_show_status_line) {
+        text.appendff(" {}", m_notice);
     } else {
         auto url = displayed_url().serialize();
         auto heading = title().is_empty() ? url.to_byte_string() : title().to_byte_string();
