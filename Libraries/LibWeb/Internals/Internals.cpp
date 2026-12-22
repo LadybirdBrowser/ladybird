@@ -1782,23 +1782,23 @@ static bool can_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 
     return channels != 0 && channels <= 2 && sample_count % channels == 0 && sample_count / channels <= sample_rate;
 }
 
-void Internals::deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, Vector<float> const& samples, u32 channels)
+void Internals::deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels)
 {
     if (!can_deliver_audio_frames(track, sample_rate, samples.size(), channels))
         return;
     track.media().deliver_audio_frames(samples.data(), samples.size() / channels, static_cast<u8>(channels), sample_rate, MonotonicTime::now());
 }
 
-void Internals::deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, Vector<float> const& samples, u32 channels)
+void Internals::deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels)
 {
     static constexpr u32 BLOCK_DURATION_MS = 10;
 
     if (!can_deliver_audio_frames(track, sample_rate, samples.size(), channels))
         return;
-    auto producer = Threading::Thread::construct("Audio Producer"sv, [&samples, fanout = track.media().audio_fanout(), sample_rate, channels] -> intptr_t {
+    auto producer = Threading::Thread::construct("Audio Producer"sv, [samples, fanout = track.media().audio_fanout(), sample_rate, channels] -> intptr_t {
         size_t const samples_per_block = sample_rate * BLOCK_DURATION_MS / 1000 * channels;
         for (size_t offset = 0; offset < samples.size(); offset += samples_per_block) {
-            auto block = samples.span().slice(offset, min(samples_per_block, samples.size() - offset));
+            auto block = samples.slice(offset, min(samples_per_block, samples.size() - offset));
             fanout->deliver(block.data(), block.size() / channels, static_cast<u8>(channels), sample_rate, MonotonicTime::now());
             MUST(Core::System::sleep_ms(BLOCK_DURATION_MS));
         }
@@ -1808,7 +1808,7 @@ void Internals::deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::
     (void)producer->join();
 }
 
-WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ErrorOr<ByteBuffer> media)
+WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ReadonlyBytes media)
 {
     static constexpr AK::Duration DEFAULT_FRAME_DURATION = AK::Duration::from_milliseconds(33);
 
@@ -1816,13 +1816,10 @@ WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_e
         return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "The media has no video track that can be read"_utf16 };
     };
 
-    if (media.is_error())
-        return invalid_media();
-
     auto client = MediaClient::Client::acquire();
     if (client.is_error())
         return invalid_media();
-    auto frames = client.value()->demux_video_frames(media.value());
+    auto frames = client.value()->demux_video_frames(media);
     if (!frames.has_value())
         return invalid_media();
 
@@ -2679,14 +2676,14 @@ GC::Ref<WebIDL::Promise> Internals::wait_for_media_session_artwork()
     return promise;
 }
 
-void Internals::trigger_media_session_action(Bindings::MediaSessionAction action, Bindings::InternalMediaSessionActionDetails const& details)
+void Internals::trigger_media_session_action(Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
 {
-    window().page().handle_media_session_action(action, details.seek_offset, details.seek_time, details.fast_seek);
+    window().page().handle_media_session_action(action, seek_offset, seek_time, fast_seek);
 }
 
-void Internals::trigger_now_playing_action_for_testing(Bindings::MediaSessionAction action, Bindings::InternalMediaSessionActionDetails const& details)
+void Internals::trigger_now_playing_action_for_testing(Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
 {
-    window().page().client().page_did_trigger_now_playing_action_for_testing(action, details.seek_offset, details.seek_time, details.fast_seek);
+    window().page().client().page_did_trigger_now_playing_action_for_testing(action, seek_offset, seek_time, fast_seek);
 }
 
 static JsonValue media_session_state_report(Optional<Web::MediaSession::MediaSessionState> const& state)
@@ -3461,11 +3458,11 @@ struct UnpulledBytes final : public RefCounted<UnpulledBytes> {
 
 }
 
-GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(String const& bytes, WebIDL::UnsignedLong pull_size)
+GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(ReadonlyBytes bytes, WebIDL::UnsignedLong pull_size)
 {
     auto& settings_object = HTML::relevant_settings_object(window());
     auto stream = Streams::ReadableStream::create(settings_object);
-    auto unpulled = make_ref_counted<UnpulledBytes>(MUST(ByteBuffer::copy(bytes.bytes())));
+    auto unpulled = make_ref_counted<UnpulledBytes>(MUST(ByteBuffer::copy(bytes)));
 
     auto pull_algorithm = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { settings_object }, stream, unpulled, pull_size), [](auto& settings_object, auto& stream, auto& unpulled, auto& pull_size) {
         auto& remaining = unpulled->bytes;
@@ -4140,6 +4137,13 @@ FlatPtr web_internals_web_element_reference(Internals&, GC::Cell& element);
 void web_internals_release_actions(Internals&, WebIDL::Promise&);
 void web_internals_wheel_through_ui_process(Internals&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise);
 void web_internals_wheel(Internals&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise);
+void web_internals_deliver_audio_frames(Internals&, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
+void web_internals_deliver_audio_frames_while_main_thread_is_blocked(Internals&, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
+MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException*, Internals&, ReadonlyBytes media);
+GC::Cell* web_internals_connect_virtual_gamepad(Internals&);
+void web_internals_trigger_now_playing_action_for_testing(Internals&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
+void web_internals_trigger_media_session_action(Internals&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
+Streams::ReadableStream* web_internals_create_stream_pulling_from_bytes(Internals&, ReadonlyBytes bytes, u32 pull_size);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5266,6 +5270,51 @@ void web_internals_wheel_through_ui_process(Internals& internals, double x, doub
 void web_internals_wheel(Internals& internals, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise)
 {
     internals.wheel(x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), promise);
+}
+
+void web_internals_deliver_audio_frames(Internals& internals, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels)
+{
+    internals.deliver_audio_frames(track, sample_rate, samples, channels);
+}
+
+void web_internals_deliver_audio_frames_while_main_thread_is_blocked(Internals& internals, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels)
+{
+    internals.deliver_audio_frames_while_main_thread_is_blocked(track, sample_rate, samples, channels);
+}
+
+MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException* exception, Internals& internals, ReadonlyBytes media)
+{
+    auto result = internals.create_encoded_video_track(media);
+    if (!DOM::completed_normally(*exception, result))
+        return nullptr;
+    return result.release_value().ptr();
+}
+
+GC::Cell* web_internals_connect_virtual_gamepad(Internals& internals)
+{
+    return internals.connect_virtual_gamepad().ptr();
+}
+
+static Optional<bool> optional_bool(bool const* value)
+{
+    if (!value)
+        return {};
+    return *value;
+}
+
+void web_internals_trigger_now_playing_action_for_testing(Internals& internals, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
+{
+    internals.trigger_now_playing_action_for_testing(action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
+}
+
+void web_internals_trigger_media_session_action(Internals& internals, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
+{
+    internals.trigger_media_session_action(action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
+}
+
+Streams::ReadableStream* web_internals_create_stream_pulling_from_bytes(Internals& internals, ReadonlyBytes bytes, u32 pull_size)
+{
+    return internals.create_stream_pulling_from_bytes(bytes, pull_size).ptr();
 }
 
 }
