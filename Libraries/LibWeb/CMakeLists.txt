@@ -472,6 +472,7 @@ set(SOURCES
     WebIDL/Promise.cpp
     WebRTC/FrameSourceLog.cpp
     WebRTC/IncomingAudioReceiver.cpp
+    WebRTC/IncomingAudioThread.cpp
     WebRTC/OutgoingAudioSender.cpp
     WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp

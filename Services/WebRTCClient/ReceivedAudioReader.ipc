@@ -1,0 +1,7 @@
+#include <AK/ByteBuffer.h>
+#include <AK/Vector.h>
+
+endpoint ReceivedAudioReader
+{
+    packet_received(u64 pc_id, u64 receiver_id, u32 ssrc, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload) =|
+}
