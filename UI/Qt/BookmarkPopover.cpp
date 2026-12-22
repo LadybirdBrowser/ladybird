@@ -74,25 +74,12 @@ BookmarkPopover::BookmarkPopover(QWidget* parent)
     layout->addWidget(m_title_label);
 
     auto add_field = [&](QString const& label_text, QWidget* field) {
-        auto* row = new QWidget(&card());
-        auto* row_layout = new QVBoxLayout(row);
-        row_layout->setContentsMargins(0, 0, 0, 0);
-        row_layout->setSpacing(5);
-        auto* label = new QLabel(label_text, row);
-        label->setObjectName("LadybirdBookmarkPopoverLabel");
-        label->setBuddy(field);
-        row_layout->addWidget(label);
-        field->setParent(row);
-        row_layout->addWidget(field);
+        auto* row = create_bookmark_field_row(&card(), label_text, field);
         layout->addWidget(row);
         return row;
     };
 
     m_name_field = new QLineEdit;
-    m_name_field->setObjectName("LadybirdBookmarkPopoverName");
-    // NB: The style sheet draws the field's focus, so the native focus ring isn't drawn over it.
-    m_name_field->setAttribute(Qt::WA_MacShowFocusRect, false);
-    m_name_field->setAccessibleName("Name");
     QObject::connect(m_name_field, &QLineEdit::returnPressed, this, [this] { close(); });
     add_field("Name", m_name_field);
 
@@ -146,7 +133,6 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
     if (m_folder_picker)
         m_folder_picker->deleteLater();
     m_folder_picker = create_bookmark_folder_picker(m_folder_row, store.root_items(), folder_id);
-    m_folder_picker->setObjectName("LadybirdBookmarkPopoverFolder");
     // NB: Long folder paths are cut short rather than widening the popover.
     m_folder_picker->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_folder_picker->setMinimumContentsLength(1);
