@@ -3733,6 +3733,12 @@ def check_rust_bindings(context: GenerationContext, usage: DefinitionUsage, intr
             )
         if is_implemented_in_rust(interface):
             check_interface_is_supported(interface, module, context)
+        elif interface.is_namespace:
+            raise without_rust_bindings(interface, "its members, as a namespace,")
+        elif interface.async_iterable is not None:
+            raise RuntimeError(
+                f"Async iterable declarations are only supported on Rust interfaces, not on '{interface.name}'"
+            )
         check_rust_members_of_interface(interface, context)
     write_rust_bindings(StringIO(), context, usage, intrinsics)
 
