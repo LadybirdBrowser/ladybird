@@ -22,7 +22,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use tokio::sync::mpsc;
 
-use ladybird_webrtc::ipc::{self, client as Client, server as Server};
+use ladybird_webrtc::ipc::{self, server as Server};
 use ladybird_webrtc::media::{play_track, push_sine_to_track};
 use ladybird_webrtc::peer::{build_default_api, new_peer_connection};
 use ladybird_webrtc::{service, signal};
@@ -97,23 +97,25 @@ async fn run_ipc_loopback() -> Result<()> {
     log::info!("→ InitTransport");
     ipc::send(
         &client,
-        &Server::InitTransport {
+        1,
+        Server::InitTransport {
             peer_pid: std::process::id() as i32,
         },
     )?;
-    let resp: Server::InitTransportResponse = read_msg(&client)?;
+    let resp: Server::InitTransportResponse = read_msg(&client, 1)?;
     log::info!("← InitTransportResponse peer_pid={}", resp.peer_pid);
     assert!(resp.peer_pid > 0);
 
     log::info!("→ CreatePeerConnection pc_id=1");
     ipc::send(
         &client,
-        &Server::CreatePeerConnection {
+        2,
+        Server::CreatePeerConnection {
             pc_id: 1,
             configuration: r#"{"ice_servers":[],"ice_transport_policy":"all","bundle_policy":"balanced","ice_candidate_pool_size":0}"#.into(),
         },
     )?;
-    let resp: Server::CreatePeerConnectionResponse = read_msg(&client)?;
+    let resp: Server::CreatePeerConnectionResponse = read_msg(&client, 2)?;
     let error = ipc::to_string(resp.error);
     log::info!("← CreatePeerConnectionResponse error={error:?}");
     assert!(error.is_empty());
@@ -122,26 +124,26 @@ async fn run_ipc_loopback() -> Result<()> {
     log::info!("→ CreateOffer pc_id=1");
     ipc::send(
         &client,
-        &Server::CreateOffer {
+        3,
+        Server::CreateOffer {
             pc_id: 1,
-            request_id: 1,
             ice_restart: false,
         },
     )?;
-    let resp: Client::OnCreateOfferResult = read_msg(&client)?;
+    let resp: Server::CreateOfferResponse = read_msg(&client, 3)?;
     let sdp_type = ipc::to_string(resp.sdp_type);
     log::info!(
-        "← OnCreateOfferResult ok={} sdp_type={} sdp_len={}",
-        resp.ok,
+        "← CreateOfferResponse ok={} sdp_type={} sdp_len={}",
+        resp.error.is_none(),
         sdp_type,
         resp.sdp.as_bytes().len()
     );
-    assert!(resp.ok);
+    assert!(resp.error.is_none());
     assert_eq!(sdp_type, "offer");
 
     // ClosePeerConnection has no response.
     log::info!("→ ClosePeerConnection pc_id=1");
-    ipc::send(&client, &Server::ClosePeerConnection { pc_id: 1 })?;
+    ipc::send(&client, 0, Server::ClosePeerConnection { pc_id: 1 })?;
 
     // Drain any state-change events the server emits before tearing down.
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -149,7 +151,7 @@ async fn run_ipc_loopback() -> Result<()> {
     Ok(())
 }
 
-fn read_msg<M: EndpointMessage + Decode>(socket: &ipc::Transport) -> Result<M> {
+fn read_msg<M: EndpointMessage + Decode>(socket: &ipc::Transport, request_id: u64) -> Result<M> {
     loop {
         let Some(message) = socket.receive() else {
             anyhow::bail!("peer disconnected before response");
@@ -158,6 +160,10 @@ fn read_msg<M: EndpointMessage + Decode>(socket: &ipc::Transport) -> Result<M> {
         let mut decoder = Decoder::new(bytes.as_ref(), attachments);
         let (magic, id) = decode_message_header(&mut decoder).map_err(|error| anyhow::anyhow!("{error:?}"))?;
         if magic == M::ENDPOINT_MAGIC && id == M::MESSAGE_ID {
+            assert_eq!(
+                libipc_rust::MessageHeader::read(bytes.as_ref()).unwrap().request_id,
+                request_id
+            );
             return decoder.decode().map_err(|error| anyhow::anyhow!("{error:?}"));
         }
     }

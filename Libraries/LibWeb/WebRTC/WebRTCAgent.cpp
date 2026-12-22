@@ -106,20 +106,18 @@ void WebRTCAgent::ensure_client()
     wire_event_handlers();
     m_client->async_set_received_audio_writer(received_audio_writer.release_value());
     // The helper has no resolver of its own, so that its lookups follow the browser's DNS settings like any other.
-    m_client->on_resolve_host = [client = m_client.ptr()](u64 request_id, String host) {
+    m_client->on_resolve_host = [](String host, IPC::Reply<Vector<String>> reply) {
         // NB: A lookup carries no site's state, so it goes to the RequestServer with no site.
         auto request_client = ResourceLoader::the().request_client_for_top_level_site({});
         if (!request_client) {
-            client->async_resolved_host(request_id, {});
+            reply({});
             return;
         }
-        request_client->resolve_host(host.to_byte_string(), Requests::RequestClient::HostCacheUse::Normal, [client = NonnullRefPtr { *client }, request_id](Vector<ByteString> addresses, ByteString) {
-            if (!client->is_open())
-                return;
+        request_client->resolve_host(host.to_byte_string(), Requests::RequestClient::HostCacheUse::Normal, [reply = move(reply)](Vector<ByteString> addresses, ByteString) {
             Vector<String> resolved;
             for (auto const& address : addresses)
                 resolved.append(MUST(String::from_byte_string(address)));
-            client->async_resolved_host(request_id, resolved);
+            reply(resolved);
         });
     };
     m_client->on_death = [this] {
@@ -139,7 +137,6 @@ void WebRTCAgent::ensure_client()
 
 void WebRTCAgent::wire_event_handlers()
 {
-    ROUTE_PC_EVENT(on_stats_result, on_stats_received);
     ROUTE_PC_EVENT(on_signaling_state_change, on_signaling_state_event);
     ROUTE_PC_EVENT(on_connection_state_change, on_connection_state_event);
     ROUTE_PC_EVENT(on_ice_gathering_state_change, on_ice_gathering_state_event);
@@ -154,11 +151,6 @@ void WebRTCAgent::wire_event_handlers()
     ROUTE_PC_EVENT(on_video_track_added_event, on_sender_track_ready);
     ROUTE_PC_EVENT(on_video_sender_codec_event, on_video_sender_codec);
     ROUTE_PC_EVENT(on_key_frame_requested_event, on_key_frame_requested);
-    ROUTE_PC_EVENT(on_create_offer_completion, on_create_offer_result_received);
-    ROUTE_PC_EVENT(on_create_answer_completion, on_create_answer_result_received);
-    ROUTE_PC_EVENT(on_set_local_description_completion, on_set_local_description_result_received);
-    ROUTE_PC_EVENT(on_set_remote_description_completion, on_set_remote_description_result_received);
-    ROUTE_PC_EVENT(on_add_ice_candidate_completion, on_add_ice_candidate_result_received);
     ROUTE_PC_EVENT(on_data_channel_event, on_remote_data_channel_received);
 
     m_client->on_data_channel_open_event = [this](u64 channel_id) {

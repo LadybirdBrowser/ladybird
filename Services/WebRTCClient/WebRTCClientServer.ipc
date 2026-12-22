@@ -1,5 +1,12 @@
 #include <LibIPC/TransportHandle.h>
 
+// Where one of the renderer's transceivers stands once a session description has been applied.
+struct WebRTCClient::TransceiverState {
+    u64 transceiver_id;
+    Optional<String> mid;
+    Optional<String> current_direction;
+}
+
 // Codec preference in RTCRtpCapabilities format.
 struct WebRTCClient::CodecPreference {
     String mime_type;
@@ -15,23 +22,23 @@ endpoint WebRTCClientServer
     // Received audio goes through a connection of its own, to a thread that plays it whatever the main thread is doing.
     set_received_audio_writer(IPC::TransportHandle writer) =|
 
-    create_peer_connection(u64 pc_id, String configuration) => (String error)
+    create_peer_connection(u64 pc_id, String configuration) => deferred (String error)
     // Validates without applying. An empty error means the configuration may be stored.
     set_configuration(u64 pc_id, String configuration) => (String error)
     close_peer_connection(u64 pc_id) =|
 
-    get_stats(u64 pc_id, u64 request_id) =|
+    get_stats(u64 pc_id) => async (String reports, String error)
     get_sender_ssrc(u64 sender_id) => (u32 ssrc)
 
-    create_offer(u64 pc_id, u64 request_id, bool ice_restart) =|
-    create_answer(u64 pc_id, u64 request_id) =|
+    create_offer(u64 pc_id, bool ice_restart) => async (String sdp_type, String sdp, Optional<String> error)
+    create_answer(u64 pc_id) => async (String sdp_type, String sdp, Optional<String> error)
 
     // An offer or answer without SDP stands for the one that was created last, as does one that the page modified,
     // whose SDP only has to be well-formed.
-    set_local_description(u64 pc_id, u64 request_id, String sdp_type, String sdp, bool is_modified) =|
-    set_remote_description(u64 pc_id, u64 request_id, String sdp_type, String sdp) =|
+    set_local_description(u64 pc_id, String sdp_type, String sdp, bool is_modified) => async (Optional<String> error, Vector<WebRTCClient::TransceiverState> transceivers)
+    set_remote_description(u64 pc_id, String sdp_type, String sdp) => async (Optional<String> error, Vector<WebRTCClient::TransceiverState> transceivers)
 
-    add_ice_candidate(u64 pc_id, u64 request_id, String candidate, Optional<String> sdp_mid, Optional<u32> sdp_mline_index, Optional<String> ufrag) =|
+    add_ice_candidate(u64 pc_id, String candidate, Optional<String> sdp_mid, Optional<u32> sdp_mline_index, Optional<String> ufrag) => async (Optional<String> error)
 
     add_transceiver(u64 pc_id, u64 transceiver_id, String kind, String direction) =|
     set_transceiver_direction(u64 pc_id, u64 transceiver_id, String direction) =|
@@ -62,7 +69,4 @@ endpoint WebRTCClientServer
     data_channel_send_text(u64 channel_id, String data) =|
     data_channel_send_binary(u64 channel_id, ByteBuffer data) =|
     data_channel_close(u64 channel_id) =|
-
-    // Answers resolve_host with the addresses the browser's resolver found, if any.
-    resolved_host(u64 request_id, Vector<String> addresses) =|
 }

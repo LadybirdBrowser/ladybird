@@ -6,11 +6,7 @@
 
 //! IPC dispatch loop for the WebRTCClient service.
 //!
-//! Reads `WebRTCClientServer` messages off a `libipc_rust` transport,
-//! dispatches each to a handler that drives `webrtc-rs`, and emits
-//! `WebRTCClientClient` events (state changes, on_track, ICE candidates,
-//! per-request completion replies). Promise-shaped commands carry a
-//! `request_id` that the host correlates with a stored promise on its end.
+//! Host lookup replies reach their callers on the reader thread while the dispatch loop drives peer connections.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -21,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use libipc_rust::{EndpointMessage, MessageHeader};
+use libipc_rust::{Connection, Endpoint, Reply, ReplyTo};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use webrtc::data_channel::RTCDataChannel;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
@@ -42,11 +38,13 @@ use crate::video::VideoCodec;
 use crate::video_sender::NegotiatedVideoTrack;
 
 use crate::ipc::{
-    ServerMessage as Message, TransceiverState, Transport, client as Client, received_audio, server as Server,
+    ServerMessage as Message, TransceiverState, Transport, client as Client, received_audio, send, server as Server,
     to_optional_string, to_string,
 };
 
-type SharedWriter = Arc<Transport>;
+use crate::ipc_types::{web_rtcclient_client, web_rtcclient_server};
+
+type SharedWriter = Arc<Connection<web_rtcclient_server::Endpoint, web_rtcclient_client::Endpoint>>;
 
 // A page controls everything below, so these bound what one renderer can make its helper hold.
 const MAX_PEER_CONNECTIONS: usize = 256;
@@ -115,51 +113,16 @@ impl Registry {
     }
 }
 
-/// Host names the renderer is looking up for us, by request id.
-#[derive(Default)]
-struct HostLookups {
-    next_request_id: AtomicU64,
-    pending: std::sync::Mutex<HashMap<u64, oneshot::Sender<Vec<String>>>>,
-}
-
-impl HostLookups {
-    fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<u64, oneshot::Sender<Vec<String>>>> {
-        self.pending.lock().unwrap_or_else(|error| error.into_inner())
-    }
-
-    fn start(&self) -> (u64, oneshot::Receiver<Vec<String>>) {
-        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = oneshot::channel();
-        self.pending().insert(request_id, sender);
-        (request_id, receiver)
-    }
-
-    fn finish(&self, request_id: u64, addresses: Vec<String>) {
-        if let Some(sender) = self.pending().remove(&request_id) {
-            let _ = sender.send(addresses);
-        }
-    }
-
-    fn forget(&self, request_id: u64) {
-        self.pending().remove(&request_id);
-    }
-
-    fn cancel_all(&self) {
-        self.pending().clear();
-    }
-}
-
 struct State {
     network_access: NetworkAccess,
     registry: AsyncMutex<Registry>,
     writer: SharedWriter,
     // Set by the renderer before it creates its first connection.
-    received_audio_writer: OnceLock<SharedWriter>,
+    received_audio_writer: OnceLock<Arc<Transport>>,
     next_remote_channel_id: AtomicU64,
     // Transceivers that a remote description made are given ids past the u32 range too, which the renderer then
     // knows them by.
     next_remote_transceiver_id: AtomicU64,
-    host_lookups: HostLookups,
 }
 
 impl State {
@@ -173,7 +136,6 @@ impl State {
             // host-allocated ids on either side. The host uses the lower range.
             next_remote_channel_id: AtomicU64::new(1u64 << 32),
             next_remote_transceiver_id: AtomicU64::new(1u64 << 32),
-            host_lookups: HostLookups::default(),
         }
     }
 
@@ -182,10 +144,10 @@ impl State {
     }
 }
 
-/// A message of the renderer, with the ID that its response carries back if it gets one.
+/// A message from the renderer and where its reply goes.
 struct Incoming {
     message: Message,
-    request_id: u64,
+    reply_to: ReplyTo,
 }
 
 /// A request in the dispatch loop, or the creation of a connection whose request was already answered.
@@ -199,42 +161,32 @@ async fn wait_for_disconnect(disconnected: &watch::Receiver<bool>) {
     let _ = disconnected.wait_for(|disconnected| *disconnected).await;
 }
 
-/// Run the dispatch loop on the given transport. Returns when the peer
-/// disconnects or an unrecoverable error occurs.
-pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<()> {
-    let transport: SharedWriter = Arc::new(transport);
-    let reader = transport.clone();
-    let state = Arc::new(State::new(transport, network_access));
-
-    let (message_sender, mut messages) = mpsc::channel::<Incoming>(INCOMING_QUEUE_CAPACITY);
+fn connect(transport: Transport) -> (SharedWriter, mpsc::Receiver<Incoming>, watch::Receiver<bool>) {
+    let (wake, arrivals) = std::sync::mpsc::sync_channel(1);
+    let (writer, mut reader) = Connection::new(transport, move |_| {
+        let _ = wake.try_send(());
+    });
+    let (message_sender, messages) = mpsc::channel(INCOMING_QUEUE_CAPACITY);
     let (disconnect_sender, disconnected) = watch::channel(false);
-    let weak_state = Arc::downgrade(&state);
     std::thread::spawn(move || {
-        while let Some(message) = reader.receive() {
-            let (bytes, attachments) = message.into_parts();
-            let request_id = MessageHeader::read(bytes.as_ref()).map_or(0, |header| header.request_id);
-            let message = match Message::decode(bytes.as_ref(), attachments) {
-                Ok(message) => message,
-                Err(error) => {
-                    log::warn!("refusing a message: {error:?}");
-                    continue;
+        // A handler may be waiting for a host lookup. Dispatch replies here so they do not wait behind it.
+        while let Ok(next) = reader.next_message_with_reply() {
+            if let Some((message, reply_to)) = next {
+                if message_sender.blocking_send(Incoming { message, reply_to }).is_err() {
+                    break;
                 }
-            };
-            // A handler in the dispatch loop may be waiting on this answer, so it can't wait in line behind it.
-            if let Message::ResolvedHost(response) = message {
-                if let Some(state) = weak_state.upgrade() {
-                    let addresses = response.addresses.into_iter().map(to_string).collect();
-                    state.host_lookups.finish(response.request_id, addresses);
-                }
-                continue;
-            }
-            if message_sender.blocking_send(Incoming { message, request_id }).is_err() {
+            } else if arrivals.recv().is_err() {
                 break;
             }
         }
-        log::info!("peer disconnected");
         let _ = disconnect_sender.send(true);
     });
+    (writer, messages, disconnected)
+}
+
+pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<()> {
+    let (writer, mut messages, disconnected) = connect(transport);
+    let state = Arc::new(State::new(writer, network_access));
 
     // A connection whose ICE servers need host lookups waits for the renderer to answer them, so the loop keeps
     // reading meanwhile: the renderer may be blocked on a synchronous request of its own, which would hold up those
@@ -268,23 +220,16 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
             // The renderer waits for the answer, so only the creation itself can wait in line.
             Deferred::Message(Incoming {
                 message: Message::CreatePeerConnection(req),
-                request_id,
-            }) => match begin_peer_connection(&state, request_id, req.pc_id, req.configuration).await {
-                Ok(Some(configuration)) => Deferred::Create(req.pc_id, configuration),
-                Ok(None) => continue,
-                Err(error) => {
-                    log::warn!("handler error: {error:?}");
-                    continue;
-                }
+                reply_to,
+            }) => match begin_peer_connection(&state, Reply::new(reply_to), req.pc_id, req.configuration).await {
+                Some(configuration) => Deferred::Create(req.pc_id, configuration),
+                None => continue,
             },
-            // Answer the synchronous request without waiting for pending connection creation.
             Deferred::Message(Incoming {
                 message: Message::SetConfiguration(req),
-                request_id,
+                reply_to,
             }) => {
-                if let Err(error) = check_new_configuration(&state, request_id, req.configuration) {
-                    log::warn!("handler error: {error:?}");
-                }
+                check_new_configuration(&state, Reply::new(reply_to), req.configuration);
                 continue;
             }
             next => next,
@@ -300,6 +245,9 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
         if pending_creation.is_some() && !renderer_waits {
             if deferred.len() >= MAX_DEFERRED_REQUESTS {
                 log::warn!("dropping a request: too many are waiting for a peer connection's host lookups");
+                if let Deferred::Message(incoming) = next {
+                    incoming.reply_to.abandon(web_rtcclient_server::Endpoint::MAGIC);
+                }
                 continue;
             }
             deferred.push_back(next);
@@ -324,7 +272,6 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
     }
     drop(pending_creation);
 
-    state.host_lookups.cancel_all();
     let teardown = async {
         let peers = {
             let mut registry = state.registry.lock().await;
@@ -441,29 +388,36 @@ fn validate_ice_servers(servers: Vec<RTCIceServer>) -> Result<Vec<RTCIceServer>>
 async fn look_up_hosts(state: &State, hosts: HashSet<String>) -> HashMap<String, Vec<Ipv4Addr>> {
     let mut lookups = Vec::new();
     for host in hosts {
-        let (request_id, response) = state.host_lookups.start();
-        let request = Client::ResolveHost {
-            request_id,
-            host: host.clone().into(),
-        };
-        if send(&state.writer, &request).is_err() {
-            state.host_lookups.forget(request_id);
-            continue;
+        let (sender, response) = oneshot::channel();
+        if state
+            .writer
+            .call(
+                Client::ResolveHost {
+                    host: host.clone().into(),
+                },
+                move |response| {
+                    if let Ok(response) = response {
+                        let _ = sender.send(response.addresses);
+                    }
+                },
+            )
+            .is_ok()
+        {
+            lookups.push((host, response));
         }
-        lookups.push((host, request_id, response));
     }
 
     let deadline = tokio::time::Instant::now() + HOST_LOOKUP_TIMEOUT;
     let mut addresses_by_host = HashMap::new();
-    for (host, request_id, response) in lookups {
+    for (host, response) in lookups {
         let Ok(Ok(addresses)) = tokio::time::timeout_at(deadline, response).await else {
-            state.host_lookups.forget(request_id);
             log::warn!("looking up '{host}' failed");
             continue;
         };
         // ICE only gathers over IPv4.
         let addresses = addresses
-            .iter()
+            .into_iter()
+            .map(to_string)
             .filter_map(|address| match address.parse::<IpAddr>() {
                 Ok(IpAddr::V4(address)) => Some(address),
                 _ => None,
@@ -639,10 +593,10 @@ fn add_rtpmap_lines_for_static_payload_types(sdp: &str) -> String {
 /// Answers a request to create a peer connection, and returns what to create it with if it may be.
 async fn begin_peer_connection(
     state: &State,
-    request_id: u64,
+    reply: Reply<Server::CreatePeerConnectionResponse>,
     pc_id: u64,
     configuration: libipc_rust::wire::Utf8String,
-) -> Result<Option<PeerConfiguration>> {
+) -> Option<PeerConfiguration> {
     let parsed = {
         let mut registry = state.registry.lock().await;
         // A connection replaced under its id would never be closed, and would keep its resources and its events.
@@ -663,25 +617,21 @@ async fn begin_peer_connection(
         Err(error) => error.to_string(),
     };
     // The renderer waits for this answer, so it has to come before the host lookups the renderer serves.
-    respond(
-        &state.writer,
-        request_id,
-        &Server::CreatePeerConnectionResponse { error: error.into() },
-    )?;
-    Ok(parsed.ok())
+    reply.send(Server::CreatePeerConnectionResponse { error: error.into() });
+    parsed.ok()
 }
 
 /// Validate without applying: webrtc-rs cannot change an existing gatherer's ICE servers or transport policy.
-fn check_new_configuration(state: &State, request_id: u64, configuration: libipc_rust::wire::Utf8String) -> Result<()> {
+fn check_new_configuration(
+    state: &State,
+    reply: Reply<Server::SetConfigurationResponse>,
+    configuration: libipc_rust::wire::Utf8String,
+) {
     let error = match parse_configuration(&to_string(configuration), state.network_access) {
         Ok(_) => String::new(),
         Err(error) => error.to_string(),
     };
-    respond(
-        &state.writer,
-        request_id,
-        &Server::SetConfigurationResponse { error: error.into() },
-    )
+    reply.send(Server::SetConfigurationResponse { error: error.into() });
 }
 
 fn needs_host_lookups(configuration: &PeerConfiguration) -> bool {
@@ -706,20 +656,20 @@ async fn create_peer_connection(state: &Arc<State>, pc_id: u64, configuration: P
         Err(error) => {
             // The renderer has already been told the connection exists, so it learns of this as a failure.
             log::warn!("creating peer connection {pc_id} failed: {error:#}");
-            send(
-                &state.writer,
-                &Client::OnIceConnectionState {
+            state
+                .writer
+                .post(Client::OnIceConnectionState {
                     pc_id,
                     state: "failed".into(),
-                },
-            )?;
-            send(
-                &state.writer,
-                &Client::OnConnectionState {
+                })
+                .map_err(|error| anyhow!("{error:?}"))?;
+            state
+                .writer
+                .post(Client::OnConnectionState {
                     pc_id,
                     state: "failed".into(),
-                },
-            )?;
+                })
+                .map_err(|error| anyhow!("{error:?}"))?;
             return Ok(());
         }
     };
@@ -735,14 +685,14 @@ async fn create_peer_connection(state: &Arc<State>, pc_id: u64, configuration: P
     Ok(())
 }
 
-async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming) -> Result<()> {
+async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) -> Result<()> {
     match message {
         Message::InitTransport(req) => {
             log::info!("InitTransport: peer_pid={}", req.peer_pid);
             let response = Server::InitTransportResponse {
                 peer_pid: std::process::id() as i32,
             };
-            respond(&state.writer, request_id, &response)?;
+            Reply::new(reply_to).send(response);
         }
         Message::SetReceivedAudioWriter(req) => {
             let writer = Arc::new(Transport::from_handle(req.writer.0)?);
@@ -751,11 +701,13 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
             }
         }
         Message::CreatePeerConnection(req) => {
-            if let Some(configuration) = begin_peer_connection(state, request_id, req.pc_id, req.configuration).await? {
+            if let Some(configuration) =
+                begin_peer_connection(state, Reply::new(reply_to), req.pc_id, req.configuration).await
+            {
                 create_peer_connection(state, req.pc_id, configuration).await?;
             }
         }
-        Message::SetConfiguration(req) => check_new_configuration(state, request_id, req.configuration)?,
+        Message::SetConfiguration(req) => check_new_configuration(state, Reply::new(reply_to), req.configuration),
         Message::ClosePeerConnection(req) => {
             let pc = {
                 let mut registry = state.registry.lock().await;
@@ -792,7 +744,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
             } else {
                 0
             };
-            respond(&state.writer, request_id, &Server::GetSenderSsrcResponse { ssrc })?;
+            Reply::new(reply_to).send(Server::GetSenderSsrcResponse { ssrc });
         }
         Message::GetStats(req) => {
             let reports = async {
@@ -807,136 +759,78 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
                 Ok(reports) => (reports, String::new()),
                 Err(error) => (String::new(), error.to_string()),
             };
-            send(
-                &state.writer,
-                &Client::OnStats {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    reports: reports.into(),
-                    error: error.into(),
-                },
-            )?;
+            Reply::new(reply_to).send(Server::GetStatsResponse {
+                reports: reports.into(),
+                error: error.into(),
+            });
         }
         Message::CreateOffer(req) => {
-            let event = match find_pc(state, req.pc_id).await {
-                Some(pc) => match create_offer(&pc, req.ice_restart).await {
-                    Ok(d) => Client::OnCreateOfferResult {
-                        pc_id: req.pc_id,
-                        request_id: req.request_id,
-                        ok: true,
-                        sdp_type: format!("{:?}", d.sdp_type).to_lowercase().into(),
-                        sdp: d.sdp.into(),
-                        error_kind: String::new().into(),
-                        error_message: String::new().into(),
-                    },
-                    Err(e) => Client::OnCreateOfferResult {
-                        pc_id: req.pc_id,
-                        request_id: req.request_id,
-                        ok: false,
-                        sdp_type: String::new().into(),
-                        sdp: String::new().into(),
-                        error_kind: "OperationError".to_string().into(),
-                        error_message: format!("{e}").into(),
-                    },
-                },
-                None => Client::OnCreateOfferResult {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    ok: false,
-                    sdp_type: String::new().into(),
-                    sdp: String::new().into(),
-                    error_kind: "InvalidStateError".to_string().into(),
-                    error_message: "unknown pc_id".to_string().into(),
-                },
+            let result = match find_pc(state, req.pc_id).await {
+                Some(pc) => create_offer(&pc, req.ice_restart)
+                    .await
+                    .map_err(|error| error.to_string()),
+                None => Err("unknown pc_id".to_owned()),
             };
-            send(&state.writer, &event)?;
+            let (sdp_type, sdp, error) = match result {
+                Ok(description) => (
+                    format!("{:?}", description.sdp_type).to_lowercase(),
+                    description.sdp,
+                    None,
+                ),
+                Err(error) => (String::new(), String::new(), Some(error.into())),
+            };
+            Reply::new(reply_to).send(Server::CreateOfferResponse {
+                sdp_type: sdp_type.into(),
+                sdp: sdp.into(),
+                error,
+            });
         }
         Message::CreateAnswer(req) => {
-            let event = match find_pc(state, req.pc_id).await {
-                Some(pc) => match pc.create_answer(None).await {
-                    Ok(d) => Client::OnCreateAnswerResult {
-                        pc_id: req.pc_id,
-                        request_id: req.request_id,
-                        ok: true,
-                        sdp_type: format!("{:?}", d.sdp_type).to_lowercase().into(),
-                        sdp: d.sdp.into(),
-                        error_kind: String::new().into(),
-                        error_message: String::new().into(),
-                    },
-                    Err(e) => Client::OnCreateAnswerResult {
-                        pc_id: req.pc_id,
-                        request_id: req.request_id,
-                        ok: false,
-                        sdp_type: String::new().into(),
-                        sdp: String::new().into(),
-                        error_kind: "OperationError".to_string().into(),
-                        error_message: format!("{e}").into(),
-                    },
-                },
-                None => Client::OnCreateAnswerResult {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    ok: false,
-                    sdp_type: String::new().into(),
-                    sdp: String::new().into(),
-                    error_kind: "InvalidStateError".to_string().into(),
-                    error_message: "unknown pc_id".to_string().into(),
-                },
+            let result = match find_pc(state, req.pc_id).await {
+                Some(pc) => pc.create_answer(None).await.map_err(|error| error.to_string()),
+                None => Err("unknown pc_id".to_owned()),
             };
-            send(&state.writer, &event)?;
+            let (sdp_type, sdp, error) = match result {
+                Ok(description) => (
+                    format!("{:?}", description.sdp_type).to_lowercase(),
+                    description.sdp,
+                    None,
+                ),
+                Err(error) => (String::new(), String::new(), Some(error.into())),
+            };
+            Reply::new(reply_to).send(Server::CreateAnswerResponse {
+                sdp_type: sdp_type.into(),
+                sdp: sdp.into(),
+                error,
+            });
         }
         Message::SetLocalDescription(req) => {
             let sdp_type = to_string(req.sdp_type);
             let sdp = to_string(req.sdp);
-            let (ok, error_kind, error_message) = if !req.is_modified {
+            let error = if !req.is_modified {
                 apply_description(state, req.pc_id, &sdp_type, sdp, true).await
             } else if parse_session_description(&sdp_type, sdp).is_none() {
-                (
-                    false,
-                    "InvalidAccessError".to_string(),
-                    "could not parse SDP".to_string(),
-                )
+                Some("could not parse SDP".to_string())
             } else {
                 // A modified description has no effect beyond what the page reads back, so apply the one created last.
                 apply_description(state, req.pc_id, &sdp_type, String::new(), true).await
             };
-            send(
-                &state.writer,
-                &Client::OnSetLocalDescriptionResult {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    ok,
-                    error_kind: error_kind.into(),
-                    error_message: error_message.into(),
-                    transceivers: transceiver_states(state, req.pc_id).await,
-                },
-            )?;
+            Reply::new(reply_to).send(Server::SetLocalDescriptionResponse {
+                error: error.map(Into::into),
+                transceivers: transceiver_states(state, req.pc_id).await,
+            });
         }
         Message::SetRemoteDescription(req) => {
-            let (ok, error_kind, error_message) =
-                apply_description(state, req.pc_id, &to_string(req.sdp_type), to_string(req.sdp), false).await;
-            send(
-                &state.writer,
-                &Client::OnSetRemoteDescriptionResult {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    ok,
-                    error_kind: error_kind.into(),
-                    error_message: error_message.into(),
-                    transceivers: transceiver_states(state, req.pc_id).await,
-                },
-            )?;
+            let error = apply_description(state, req.pc_id, &to_string(req.sdp_type), to_string(req.sdp), false).await;
+            Reply::new(reply_to).send(Server::SetRemoteDescriptionResponse {
+                error: error.map(Into::into),
+                transceivers: transceiver_states(state, req.pc_id).await,
+            });
         }
         Message::AddIceCandidate(req) => {
             let candidate = to_string(req.candidate);
-            let event = if should_ignore_remote_candidate(&candidate) {
-                Client::OnAddIceCandidateResult {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    ok: true,
-                    error_kind: String::new().into(),
-                    error_message: String::new().into(),
-                }
+            let error = if should_ignore_remote_candidate(&candidate) {
+                None
             } else if let Some(pc) = find_pc(state, req.pc_id).await {
                 let init = webrtc::ice_transport::ice_candidate::RTCIceCandidateInit {
                     candidate,
@@ -944,32 +838,14 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
                     sdp_mline_index: req.sdp_mline_index.map(|v| v as u16),
                     username_fragment: to_optional_string(req.ufrag),
                 };
-                match pc.add_ice_candidate(init).await {
-                    Ok(()) => Client::OnAddIceCandidateResult {
-                        pc_id: req.pc_id,
-                        request_id: req.request_id,
-                        ok: true,
-                        error_kind: String::new().into(),
-                        error_message: String::new().into(),
-                    },
-                    Err(e) => Client::OnAddIceCandidateResult {
-                        pc_id: req.pc_id,
-                        request_id: req.request_id,
-                        ok: false,
-                        error_kind: "OperationError".to_string().into(),
-                        error_message: format!("{e}").into(),
-                    },
-                }
+                pc.add_ice_candidate(init)
+                    .await
+                    .err()
+                    .map(|error| error.to_string().into())
             } else {
-                Client::OnAddIceCandidateResult {
-                    pc_id: req.pc_id,
-                    request_id: req.request_id,
-                    ok: false,
-                    error_kind: "InvalidStateError".to_string().into(),
-                    error_message: "unknown pc_id".to_string().into(),
-                }
+                Some("unknown pc_id".to_owned().into())
             };
-            send(&state.writer, &event)?;
+            Reply::new(reply_to).send(Server::AddIceCandidateResponse { error });
         }
         Message::AddTransceiver(req) => {
             if state.registry.lock().await.transceivers.len() >= MAX_TRANSCEIVERS {
@@ -1141,14 +1017,14 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
                 rtcp_feedback: vec![],
             };
             if let Some(ssrc) = add_audio_track(state, req.pc_id, req.sender_id, capability).await? {
-                send(
-                    &state.writer,
-                    &Client::OnAudioTrackAdded {
+                state
+                    .writer
+                    .post(Client::OnAudioTrackAdded {
                         pc_id: req.pc_id,
                         sender_id: req.sender_id,
                         ssrc,
-                    },
-                )?;
+                    })
+                    .map_err(|error| anyhow!("{error:?}"))?;
             }
         }
         Message::AddVideoTrack(req) => {
@@ -1158,14 +1034,14 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
                 .filter_map(|codec| VideoCodec::from_name(&to_string(codec)))
                 .collect();
             if let Some(ssrc) = add_video_track(state, req.pc_id, req.sender_id, codecs).await? {
-                send(
-                    &state.writer,
-                    &Client::OnVideoTrackAdded {
+                state
+                    .writer
+                    .post(Client::OnVideoTrackAdded {
                         pc_id: req.pc_id,
                         sender_id: req.sender_id,
                         ssrc,
-                    },
-                )?;
+                    })
+                    .map_err(|error| anyhow!("{error:?}"))?;
             }
         }
         Message::AudioTrackEncodedFrame(req) => {
@@ -1190,19 +1066,19 @@ async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming
         }
         Message::AddDataChannel(req) => {
             if state.registry.lock().await.data_channels.len() >= MAX_DATA_CHANNELS {
-                send(
-                    &state.writer,
-                    &Client::OnDataChannelError {
+                state
+                    .writer
+                    .post(Client::OnDataChannelError {
                         channel_id: req.channel_id,
                         error: "Too many data channels".to_owned().into(),
-                    },
-                )?;
-                send(
-                    &state.writer,
-                    &Client::OnDataChannelClosed {
+                    })
+                    .map_err(|error| anyhow!("{error:?}"))?;
+                state
+                    .writer
+                    .post(Client::OnDataChannelClosed {
                         channel_id: req.channel_id,
-                    },
-                )?;
+                    })
+                    .map_err(|error| anyhow!("{error:?}"))?;
                 return Ok(());
             }
             if let Some(pc) = find_pc(state, req.pc_id).await {
@@ -1423,7 +1299,7 @@ async fn add_video_track(
                     continue;
                 }
                 last_request = Some(now);
-                let _ = send(&writer, &Client::OnKeyFrameRequested { pc_id, sender_id });
+                let _ = writer.post(Client::OnKeyFrameRequested { pc_id, sender_id });
             }
         });
     }
@@ -1459,15 +1335,12 @@ fn new_video_track(state: &Arc<State>, pc_id: u64, sender_id: u64) -> Arc<Negoti
         Box::new(move |codec| {
             log::info!("pc_id={pc_id} sender_id={sender_id}: sending {codec:?}");
             let (codec, payload_type) = codec.map_or(("", 0), |(codec, payload_type)| (codec.name(), payload_type));
-            let _ = send(
-                &writer,
-                &Client::OnVideoSenderCodec {
-                    pc_id,
-                    sender_id,
-                    codec: codec.into(),
-                    payload_type,
-                },
-            );
+            let _ = writer.post(Client::OnVideoSenderCodec {
+                pc_id,
+                sender_id,
+                codec: codec.into(),
+                payload_type,
+            });
         }),
     ))
 }
@@ -1625,13 +1498,10 @@ async fn find_data_channel_with_room_for(
 
 async fn fail_data_channel(state: &State, channel_id: u64, dc: &Arc<RTCDataChannel>, error: &str) {
     log::warn!("closing data channel {channel_id}: {error}");
-    let _ = send(
-        &state.writer,
-        &Client::OnDataChannelError {
-            channel_id,
-            error: error.to_owned().into(),
-        },
-    );
+    let _ = state.writer.post(Client::OnDataChannelError {
+        channel_id,
+        error: error.to_owned().into(),
+    });
     state.registry.lock().await.remove_data_channel(channel_id);
     let _ = dc.close().await;
 }
@@ -1641,7 +1511,7 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
     dc.on_open(Box::new(move || {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(&writer, &Client::OnDataChannelOpen { channel_id });
+            let _ = writer.post(Client::OnDataChannelOpen { channel_id });
         })
     }));
 
@@ -1654,7 +1524,7 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
             if let Some(state) = weak_state.upgrade() {
                 state.registry.lock().await.remove_data_channel(channel_id);
             }
-            let _ = send(&writer, &Client::OnDataChannelClosed { channel_id });
+            let _ = writer.post(Client::OnDataChannelClosed { channel_id });
         })
     }));
 
@@ -1662,13 +1532,10 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
     dc.on_error(Box::new(move |err| {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(
-                &writer,
-                &Client::OnDataChannelError {
-                    channel_id,
-                    error: format!("{err}").into(),
-                },
-            );
+            let _ = writer.post(Client::OnDataChannelError {
+                channel_id,
+                error: format!("{err}").into(),
+            });
         })
     }));
 
@@ -1700,21 +1567,15 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
             }
             if msg.is_string {
                 let text = String::from_utf8_lossy(&msg.data).into_owned();
-                let _ = send(
-                    &writer,
-                    &Client::OnDataChannelMessageText {
-                        channel_id,
-                        data: text.into(),
-                    },
-                );
+                let _ = writer.post(Client::OnDataChannelMessageText {
+                    channel_id,
+                    data: text.into(),
+                });
             } else {
-                let _ = send(
-                    &writer,
-                    &Client::OnDataChannelMessageBinary {
-                        channel_id,
-                        data: msg.data.to_vec(),
-                    },
-                );
+                let _ = writer.post(Client::OnDataChannelMessageBinary {
+                    channel_id,
+                    data: msg.data.to_vec(),
+                });
             }
         })
     }));
@@ -1723,7 +1584,7 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
     dc.on_buffered_amount_low(Box::new(move || {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(&writer, &Client::OnDataChannelBufferedAmountLow { channel_id });
+            let _ = writer.post(Client::OnDataChannelBufferedAmountLow { channel_id });
         })
     }))
     .await;
@@ -1735,9 +1596,9 @@ async fn apply_description(
     sdp_type: &str,
     sdp: String,
     is_local: bool,
-) -> (bool, String, String) {
+) -> Option<String> {
     let Some(pc) = find_pc(state, pc_id).await else {
-        return (false, "InvalidStateError".to_string(), "unknown pc_id".to_string());
+        return Some("unknown pc_id".to_string());
     };
     // Discord's SDP marks every m= section as `a=inactive`, and webrtc-rs's
     // extract_ice_details skips inactive sections wholesale, so the SDP-embedded
@@ -1757,11 +1618,7 @@ async fn apply_description(
     log_sdp_summary(pc_id, if is_local { "local" } else { sdp_type }, &sdp);
     let parsed = parse_session_description(sdp_type, sdp);
     let Some(desc) = parsed else {
-        return (
-            false,
-            "InvalidAccessError".to_string(),
-            "could not parse SDP".to_string(),
-        );
+        return Some("could not parse SDP".to_string());
     };
     let result = if is_local {
         pc.set_local_description(desc).await
@@ -1777,9 +1634,9 @@ async fn apply_description(
                 }
             }
             rebind_video_tracks(state, pc_id).await;
-            (true, String::new(), String::new())
+            None
         }
-        Err(e) => (false, "OperationError".to_string(), format!("{e}")),
+        Err(e) => Some(e.to_string()),
     }
 }
 
@@ -1939,13 +1796,10 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
     pc.on_peer_connection_state_change(Box::new(move |s| {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(
-                &writer,
-                &Client::OnConnectionState {
-                    pc_id,
-                    state: format!("{s:?}").to_lowercase().into(),
-                },
-            );
+            let _ = writer.post(Client::OnConnectionState {
+                pc_id,
+                state: format!("{s:?}").to_lowercase().into(),
+            });
         })
     }));
 
@@ -1953,13 +1807,10 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
     pc.on_signaling_state_change(Box::new(move |s| {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(
-                &writer,
-                &Client::OnSignalingState {
-                    pc_id,
-                    state: format!("{s:?}").to_lowercase().into(),
-                },
-            );
+            let _ = writer.post(Client::OnSignalingState {
+                pc_id,
+                state: format!("{s:?}").to_lowercase().into(),
+            });
         })
     }));
 
@@ -1967,13 +1818,10 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
     pc.on_ice_connection_state_change(Box::new(move |s| {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(
-                &writer,
-                &Client::OnIceConnectionState {
-                    pc_id,
-                    state: format!("{s:?}").to_lowercase().into(),
-                },
-            );
+            let _ = writer.post(Client::OnIceConnectionState {
+                pc_id,
+                state: format!("{s:?}").to_lowercase().into(),
+            });
         })
     }));
 
@@ -1981,13 +1829,10 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
     pc.on_ice_gathering_state_change(Box::new(move |s| {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(
-                &writer,
-                &Client::OnIceGatheringState {
-                    pc_id,
-                    state: format!("{s:?}").to_lowercase().into(),
-                },
-            );
+            let _ = writer.post(Client::OnIceGatheringState {
+                pc_id,
+                state: format!("{s:?}").to_lowercase().into(),
+            });
         })
     }));
 
@@ -2009,7 +1854,7 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                     sdp_mline_index: None,
                 },
             };
-            let _ = send(&writer, &event);
+            let _ = writer.post(event);
         })
     }));
 
@@ -2017,7 +1862,7 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
     pc.on_negotiation_needed(Box::new(move || {
         let writer = writer.clone();
         Box::pin(async move {
-            let _ = send(&writer, &Client::OnNegotiationNeeded { pc_id });
+            let _ = writer.post(Client::OnNegotiationNeeded { pc_id });
         })
     }));
 
@@ -2068,9 +1913,7 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                 track_mid,
                 track_rid,
             );
-            let _ = send(
-                &writer,
-                &Client::OnTrack {
+            let _ = writer.post(Client::OnTrack {
                     pc_id,
                     receiver_id,
                     transceiver_id,
@@ -2125,7 +1968,8 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                                 }
                                 let _ = send(
                                     received_audio_writer,
-                                    &received_audio::PacketReceived {
+                                    0,
+                                    received_audio::PacketReceived {
                                         pc_id,
                                         receiver_id,
                                         ssrc,
@@ -2141,7 +1985,7 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                             }
                             Err(e) => {
                                 log::debug!("read_rtp ended pc_id={pc_id} track_ssrc={} after {pkt_count} pkts ssrcs={:?}: {e}", track.ssrc(), ssrcs_seen);
-                                let _ = send(&writer, &Client::OnTrackEnded { pc_id, receiver_id });
+                                let _ = writer.post(Client::OnTrackEnded { pc_id, receiver_id });
                                 break;
                             }
                         }
@@ -2178,20 +2022,17 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
             let negotiated = dc.negotiated();
             let id = dc.id();
 
-            let _ = send(
-                &state_for_dc.writer,
-                &Client::OnDataChannel {
-                    pc_id,
-                    channel_id,
-                    label: label.into(),
-                    ordered,
-                    max_packet_life_time,
-                    max_retransmits,
-                    protocol: protocol.into(),
-                    negotiated,
-                    id: Some(id),
-                },
-            );
+            let _ = state_for_dc.writer.post(Client::OnDataChannel {
+                pc_id,
+                channel_id,
+                label: label.into(),
+                ordered,
+                max_packet_life_time,
+                max_retransmits,
+                protocol: protocol.into(),
+                negotiated,
+                id: Some(id),
+            });
 
             wire_data_channel_events(&state_for_dc, channel_id, &dc).await;
             let mut registry = state_for_dc.registry.lock().await;
@@ -2234,7 +2075,7 @@ async fn forward_video_track(
             Ok((packet, _)) => packet,
             Err(error) => {
                 log::debug!("read_rtp ended pc_id={pc_id} track_ssrc={}: {error}", track.ssrc());
-                let _ = send(&writer, &Client::OnTrackEnded { pc_id, receiver_id });
+                let _ = writer.post(Client::OnTrackEnded { pc_id, receiver_id });
                 return;
             }
         };
@@ -2280,20 +2121,17 @@ async fn forward_video_track(
                 assembler.wait_for_key_frame();
                 continue;
             }
-            let _ = send(
-                &writer,
-                &Client::OnEncodedVideoFrame {
-                    pc_id,
-                    receiver_id,
-                    ssrc,
-                    csrcs: frame.csrcs,
-                    rtp_timestamp: frame.rtp_timestamp,
-                    payload_type,
-                    codec: assembler.codec().name().into(),
-                    is_key_frame: frame.is_key_frame,
-                    payload: frame.data.to_vec(),
-                },
-            );
+            let _ = writer.post(Client::OnEncodedVideoFrame {
+                pc_id,
+                receiver_id,
+                ssrc,
+                csrcs: frame.csrcs,
+                rtp_timestamp: frame.rtp_timestamp,
+                payload_type,
+                codec: assembler.codec().name().into(),
+                is_key_frame: frame.is_key_frame,
+                payload: frame.data.to_vec(),
+            });
         }
 
         if assembler.is_waiting_for_key_frame()
@@ -2306,14 +2144,6 @@ async fn forward_video_track(
             send_picture_loss_indication(&pc, ssrc).await;
         }
     }
-}
-
-fn send<M: EndpointMessage>(writer: &SharedWriter, msg: &M) -> Result<()> {
-    crate::ipc::send(writer, msg)
-}
-
-fn respond<M: EndpointMessage>(writer: &SharedWriter, request_id: u64, msg: &M) -> Result<()> {
-    crate::ipc::respond(writer, request_id, msg)
 }
 
 #[cfg(test)]
@@ -2345,6 +2175,7 @@ mod tests {
     }
 
     use super::*;
+    use libipc_rust::EndpointMessage;
     use webrtc::ice::network_type::NetworkType;
     use webrtc::stats::RTCStatsType;
 
@@ -2364,7 +2195,7 @@ mod tests {
     // The renderer's end has to stay open for the state to send anything.
     fn new_state(network_access: NetworkAccess) -> (Arc<State>, Transport) {
         let (writer, renderer) = crate::ipc::create_paired_transports().unwrap();
-        (Arc::new(State::new(Arc::new(writer), network_access)), renderer)
+        (Arc::new(State::new(connect(writer).0, network_access)), renderer)
     }
 
     #[test]
@@ -2462,20 +2293,23 @@ mod tests {
     #[tokio::test]
     async fn ice_server_names_are_looked_up_through_the_renderer() {
         use crate::ipc::ClientMessage;
-        let (writer, renderer) = crate::ipc::create_paired_transports().unwrap();
-        let state = Arc::new(State::new(Arc::new(writer), NetworkAccess::Allowed));
-        let lookups = state.clone();
+        let (state, renderer) = new_state(NetworkAccess::Allowed);
         let renderer = std::thread::spawn(move || {
             let (bytes, attachments) = renderer.receive().unwrap().into_parts();
+            let header = libipc_rust::MessageHeader::read(bytes.as_ref()).unwrap();
             let ClientMessage::ResolveHost(request) = ClientMessage::decode(bytes.as_ref(), attachments).unwrap()
             else {
                 panic!("expected a host lookup");
             };
             assert_eq!(to_string(request.host), "stun.example");
-            lookups.host_lookups.finish(
-                request.request_id,
-                vec!["192.0.2.1".to_owned(), "2001:db8::1".to_owned()],
-            );
+            crate::ipc::send(
+                &renderer,
+                header.request_id,
+                Client::ResolveHostResponse {
+                    addresses: vec!["192.0.2.1".to_owned().into(), "2001:db8::1".to_owned().into()],
+                },
+            )
+            .unwrap();
         });
         let servers = resolve_ice_servers(
             &state,
@@ -2497,9 +2331,8 @@ mod tests {
         );
     }
 
-    fn post<M: EndpointMessage>(renderer: &Transport, message: &M) {
-        let (bytes, attachments) = crate::ipc::encode(message).unwrap();
-        renderer.post_message(bytes, attachments).unwrap();
+    fn post<M: EndpointMessage>(renderer: &Transport, message: M) {
+        crate::ipc::send(renderer, 1, message).unwrap();
     }
 
     /// Waits for the service's next message to the renderer, which may be a client event or a synchronous answer.
@@ -2524,7 +2357,7 @@ mod tests {
             move || {
                 post(
                     &renderer,
-                    &Server::CreatePeerConnection {
+                    Server::CreatePeerConnection {
                         pc_id: 1,
                         configuration: configuration_with_urls(&["stun:stun.example:3478"]).into(),
                     },
@@ -2538,7 +2371,7 @@ mod tests {
                 // The renderer leaves the lookup unanswered while it waits for an answer of its own, as it does in
                 // RTCRtpSender::get_parameters().
                 let started = std::time::Instant::now();
-                post(&renderer, &Server::GetSenderSsrc { sender_id: 1 });
+                post(&renderer, Server::GetSenderSsrc { sender_id: 1 });
                 let Err(Message::GetSenderSsrcResponse(response)) = receive(&renderer) else {
                     panic!("expected the sender's SSRC");
                 };
@@ -2649,11 +2482,17 @@ mod tests {
     }
 
     async fn command<M: EndpointMessage>(state: &Arc<State>, message: M) {
-        let (bytes, attachments) = crate::ipc::encode(&message).unwrap();
+        let (bytes, attachments) = message.encode_message().unwrap();
         let message = Message::decode(&bytes, attachments).unwrap();
         tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            dispatch(state, Incoming { message, request_id: 0 }),
+            dispatch(
+                state,
+                Incoming {
+                    message,
+                    reply_to: ReplyTo::nobody(),
+                },
+            ),
         )
         .await
         .expect("IPC command deadlocked")
