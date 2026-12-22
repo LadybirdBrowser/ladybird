@@ -115,7 +115,7 @@ void request_permission_with_user_prompt(Web::Permissions::PermissionName name, 
         on_decided->function()(current_state);
     });
 
-    window->page().request_permission(window->associated_document().id(), Utf16String::from_utf8(Web::Permissions::to_string(name)), device_is_named == DeviceIsNamed::Yes, settle);
+    window->page().client().page_did_request_permission(window->associated_document().id(), Utf16String::from_utf8(Web::Permissions::to_string(name)), device_is_named == DeviceIsNamed::Yes, settle);
 }
 
 // https://w3c.github.io/permissions/#dfn-permission-state

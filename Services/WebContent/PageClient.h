@@ -298,7 +298,7 @@ private:
     virtual HTTP::Cookie::VersionedCookie page_did_request_cookie(Optional<Web::HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::Source) override;
     virtual void page_did_set_cookie(Optional<Web::HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::ParsedCookie const&, HTTP::Cookie::Source) override;
     virtual void page_did_update_cookie(HTTP::Cookie::Cookie const&) override;
-    virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<Web::WebIDL::Promise>) override;
+    virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<GC::Function<void(bool)>>) override;
     virtual void page_did_lose_request_server_connection(Optional<Utf16String> const& top_level_site) override;
     virtual void page_did_store_hsts_policy_for_testing(String const&, HTTP::HSTS::ParsedHSTSPolicy const&) override;
     virtual void page_did_request_clear_storage_for_testing(Web::StorageAPI::StorageEndpointType, Web::HTML::EnvironmentSettingsObject const&) override;
@@ -354,7 +354,7 @@ private:
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
     virtual void page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_stop_geolocation_position_watch(u64 request_id) override;
-    virtual void page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, Web::Page::PermissionPromptCallback) override;
+    virtual void page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback) override;
     virtual void page_did_request_display_capture(Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, Web::Page::DisplayCaptureCallback) override;
     virtual void page_did_fail_to_start_display_capture(u64 session_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id) override;
@@ -377,8 +377,8 @@ private:
     virtual void page_did_change_theme_color(Gfx::Color color) override;
     virtual void page_did_change_background_color(Gfx::Color color) override;
     virtual void page_did_insert_clipboard_item(Web::Clipboard::SystemClipboardItem const&, StringView presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) override;
-    virtual void page_did_request_clipboard_entries_for_paste(Web::Page::ClipboardRequest) override;
-    virtual void page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, Web::Page::ClipboardRequest) override;
+    virtual void page_did_request_clipboard_entries_for_paste(ClipboardRequest) override;
+    virtual void page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, ClipboardRequest) override;
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) override;
     virtual void page_did_request_spell_check(Utf16String const& text, Web::Page::SpellCheckRequest) override;
     virtual void page_did_request_translation(Web::TranslationUnit const&, Web::Page::TranslationCallback) override;

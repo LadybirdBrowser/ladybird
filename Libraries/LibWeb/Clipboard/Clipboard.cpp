@@ -51,10 +51,9 @@ bool web_clipboard_system_clipboard_data_being_pasted(HTML::Window* window, void
 void web_clipboard_request_system_clipboard_data(HTML::Window* window, GC::Cell* request, void (*steps)(GC::Cell*, Vector<SystemClipboardItem> const*))
 {
     auto& document = window->associated_document();
-    document.page().request_clipboard_entries(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *request }, steps), [](auto& request, auto& steps, Optional<Vector<SystemClipboardItem>> data) {
+    document.page().client().page_did_request_clipboard_entries(document.id(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *request }, steps), [](auto& request, auto& steps, Optional<Vector<SystemClipboardItem>> data) {
         steps(request.ptr(), data.has_value() ? &data.value() : nullptr);
-    }),
-        document.id());
+    }));
 }
 
 void web_clipboard_insert_clipboard_item(HTML::Window* window, ReadonlySpan<SystemClipboardRepresentationABI> representations, ReadonlyBytes presentation_style)

@@ -1427,7 +1427,13 @@ GC::Ref<WebIDL::Promise> Internals::delete_all_cookies()
     auto promise = WebIDL::create_promise_for(window());
     auto const& document = window().associated_document();
 
-    page().client().page_did_delete_all_cookies(document.url(), promise);
+    page().client().page_did_delete_all_cookies(document.url(), GC::create_function(heap(), GC::captures(promise), [](auto& promise, bool success) {
+        HTML::TemporaryExecutionContext execution_context { WebIDL::promise_relevant_settings_object(*promise), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        if (success)
+            WebIDL::resolve_promise(*promise);
+        else
+            WebIDL::reject_promise(*promise, "Could not delete cookies"_utf16);
+    }));
     return promise;
 }
 

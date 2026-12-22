@@ -52,7 +52,6 @@
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/DevToolsConsole.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -68,7 +67,6 @@
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/InputState.h>
 #include <LibWeb/WebDriver/UserPrompt.h>
-#include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
@@ -1539,7 +1537,7 @@ void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML
     }));
 }
 
-void PageClient::page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, Web::Page::PermissionPromptCallback callback)
+void PageClient::page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback callback)
 {
     client().async_did_request_permission(m_id, requesting_document_id, name, names_device, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Web::Permissions::EffectiveState> reply) {
         callback->function()(reply.value_or(Web::Permissions::EffectiveState::Denied));
@@ -2060,14 +2058,10 @@ void PageClient::page_did_update_cookie(HTTP::Cookie::Cookie const& cookie)
     }
 }
 
-void PageClient::page_did_delete_all_cookies(URL::URL const& url, GC::Ref<Web::WebIDL::Promise> promise)
+void PageClient::page_did_delete_all_cookies(URL::URL const& url, GC::Ref<GC::Function<void(bool)>> callback)
 {
-    client().async_did_request_delete_all_cookies(m_id, url, m_requests.track([promise = GC::Root { promise }](IPC::ReplyOr<void> reply) {
-        Web::HTML::TemporaryExecutionContext execution_context { Web::WebIDL::promise_relevant_settings_object(*promise), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        if (reply.is_error())
-            Web::WebIDL::reject_promise(*promise, "Could not delete cookies"_utf16);
-        else
-            Web::WebIDL::resolve_promise(*promise);
+    client().async_did_request_delete_all_cookies(m_id, url, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<void> reply) {
+        callback->function()(!reply.is_error());
     }));
 
     for (auto const& navigable : page().hosted_navigables()) {
@@ -2573,14 +2567,14 @@ void PageClient::page_did_insert_clipboard_item(Web::Clipboard::SystemClipboardI
     client().async_did_insert_clipboard_item(m_id, item, presentation_style, writing_document_id);
 }
 
-void PageClient::page_did_request_clipboard_entries_for_paste(Web::Page::ClipboardRequest callback)
+void PageClient::page_did_request_clipboard_entries_for_paste(ClipboardRequest callback)
 {
     client().async_did_request_clipboard_entries_for_paste(m_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply) {
         callback->function()(reply.is_error() ? Optional<Vector<Web::Clipboard::SystemClipboardItem>> {} : reply.release_value());
     }));
 }
 
-void PageClient::page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, Web::Page::ClipboardRequest callback)
+void PageClient::page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, ClipboardRequest callback)
 {
     client().async_did_request_clipboard_entries(m_id, reading_document_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply) {
         callback->function()(reply.is_error() ? Optional<Vector<Web::Clipboard::SystemClipboardItem>> {} : reply.release_value());

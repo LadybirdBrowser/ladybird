@@ -14,7 +14,6 @@
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibScreenCapture/DisplayCaptureRequest.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
-#include <LibWebCommon/WebView/Geolocation.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/StorageAPI/StorageKey.h>
@@ -85,6 +84,7 @@
 #include <LibWebCommon/WebView/ConsoleOutput.h>
 #include <LibWebCommon/WebView/Debugger.h>
 #include <LibWebCommon/Permissions/Permissions.h>
+#include <LibWebCommon/WebView/Geolocation.h>
 #include <LibWebCommon/WebView/Mutation.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
 
