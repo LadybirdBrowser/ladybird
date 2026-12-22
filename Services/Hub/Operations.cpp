@@ -496,14 +496,6 @@ void hub_view_click_extension_menu_item(View* view, u64 item_id, u32 modifiers)
     WebView::ExtensionMenus::click(*view, item_id, modifiers);
 }
 
-void hub_view_authentication_closed(View* view, u64 request_id, Arguments::ViewAuthenticationClosed& arguments)
-{
-    if (arguments.username.has_value())
-        view->authentication_closed(request_id, WebView::AuthenticationStore::Credentials { arguments.username->to_byte_string(), arguments.password.to_byte_string() });
-    else
-        view->authentication_closed(request_id, {});
-}
-
 void hub_view_save_screenshot(View* view, Arguments::ViewSaveScreenshot& arguments)
 {
     auto& bitmap = arguments.bitmap;

@@ -232,7 +232,6 @@ struct Hub::ExtensionPermissionGroup {
 // What the user is asked before an extension is installed from a file, all of it plain text that the Hub words and
 // the UI lays out. See LibWebView/ExtensionRegistry.h.
 struct Hub::ExtensionInstallPrompt {
-    u64 request_id;
     bool is_update;
     String title;
     String version_line;
@@ -425,8 +424,8 @@ endpoint HubClient
     extension_popup_resize(u64 view_id, Gfx::IntSize size) =|
     extension_popup_show(u64 view_id) =|
     extension_popup_close(u64 view_id) =|
-    extension_install_prompt(Hub::ExtensionInstallPrompt prompt) =|
-    extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) =|
+    extension_install_prompt(Hub::ExtensionInstallPrompt prompt) => async (bool accepted)
+    extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) => async (bool accepted)
     extension_permission_prompt_close(u64 request_id) =|
     extension_notice(String title, String text) =|
     choose_extension_to_install() =|
@@ -519,7 +518,7 @@ endpoint HubClient
     view_dismiss_passkey_prompt(u64 view_id) =|
     view_request_pin(u64 view_id, WebView::PinPromptReason reason, String rp_id) => async (Optional<String> pin)
     view_show_passkey_message(u64 view_id, WebView::PasskeyMessage message, String rp_id) =|
-    view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) =|
+    view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) => async (Optional<Utf16String> picked_value)
     view_request_dictionary_lookup(u64 view_id, WebView::DictionaryLookup lookup, Gfx::IntPoint position) =|
     view_open_new_view(u64 view_id, u64 new_view_id, Hub::ViewState new_view_state, Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints) =|
     view_update_zoom(u64 view_id) =|
@@ -561,14 +560,13 @@ endpoint HubClient
     view_enter_tooltip_area(u64 view_id, ByteString tooltip) =|
     view_leave_tooltip_area(u64 view_id) =|
     view_content_blocking_change(u64 view_id, WebView::ContentBlockingSnapshot snapshot) =|
-    view_request_alert(u64 view_id, Utf16String message) =|
-    view_request_confirm(u64 view_id, Utf16String message) =|
-    view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value) =|
+    view_request_alert(u64 view_id, Utf16String message) => async ()
+    view_request_confirm(u64 view_id, Utf16String message) => async (bool accepted)
+    view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value) => async (Optional<Utf16String> response)
     view_request_set_prompt_text(u64 view_id, Utf16String message) =|
     // The server at the URL challenges a navigation in the view for a username and a password.
     // navigates_top_level_traversable: whether the navigation replaces the page that the view shows.
-    // request_id: what view_authentication_closed() names the request with. A view has one request open at a time.
-    view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable) =|
+    view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable) => async (Optional<Utf16String> username, Utf16String password)
     view_cancel_authentication_request(u64 view_id, u64 request_id) =|
     // A navigation that asks the user to sign in covers the page that the view shows until its document is there.
     view_page_cover_change(u64 view_id, bool is_covered) =|
@@ -597,10 +595,11 @@ endpoint HubClient
     view_request_paste_confirmation(u64 view_id) => async (bool answer)
     view_cancel_paste_confirmation(u64 view_id) =|
     view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) =|
-    view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) =|
+    view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) => async (Vector<Web::HTML::SelectedFile> selected_files)
     view_show_validation_message(u64 view_id, Gfx::IntPoint position, Utf16String message) =|
     view_close_select_dropdown(u64 view_id) =|
-    view_request_select_dropdown(u64 view_id, u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) =|
+    // Updates of the items of an open menu have the same request ID.
+    view_request_select_dropdown(u64 view_id, u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) => async (Optional<u32> selected_item_id)
     view_picture_in_picture_control_activated(u64 view_id, Compositing::PictureInPictureControl control) =|
     view_find_in_page(u64 view_id, size_t current_match_index, Optional<size_t> total_match_count) =|
     view_page_background_color_change(u64 view_id, Gfx::Color color) =|

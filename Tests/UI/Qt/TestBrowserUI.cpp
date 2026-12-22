@@ -776,7 +776,7 @@ TEST_CASE(extension_install_prompt_fits_on_a_screen_that_is_too_short_for_all_pe
         prompt.groups.last().lines.append(MUST(String::formatted("Read and change data on site {}", i)));
     // This is long enough that the prompt would be taller than the screen if the list did not give way.
     prompt.notice = MUST(String::repeated("This text takes up some of the height. "_string, 20));
-    show_extension_install_prompt(prompt);
+    show_extension_install_prompt(prompt, [](bool) { FAIL("Prompt was closed without acceptance"); });
 
     VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
     QPointer<QWidget> dialog = QApplication::activeModalWidget();

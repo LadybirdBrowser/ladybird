@@ -9,6 +9,7 @@
 #include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/kmalloc.h>
+#include <LibIPC/Reply.h>
 #include <LibURL/URL.h>
 
 #include <QIcon>
@@ -73,15 +74,16 @@ private:
     PageCover* m_page_cover { nullptr };
     bool m_navigation_covers_page { false };
     JavaScriptDialog* m_javascript_dialog { nullptr };
-    Function<void(bool)> m_before_unload_completion;
+    Function<void(bool accepted, QString const& prompt_text)> m_dialog_completion;
 
     struct AuthenticationRequest {
         u64 id { 0 };
         URL::URL url;
         bool navigates_top_level_traversable { false };
+        IPC::Reply<Optional<Utf16String>, Utf16String> reply;
     };
     Optional<AuthenticationRequest> m_waiting_authentication_request;
-    Optional<u64> m_shown_authentication_request;
+    Optional<AuthenticationRequest> m_shown_authentication_request;
     QPointer<QColorDialog> m_color_picker_dialog;
     QPointer<QDialog> m_date_picker_dialog;
     QPointer<QFileDialog> m_file_picker_dialog;

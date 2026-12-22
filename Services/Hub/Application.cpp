@@ -198,20 +198,22 @@ void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt 
             result.append({ .heading = group.heading, .lines = group.lines });
         return result;
     };
-    ui->send<Messages::HubClient::ExtensionInstallPrompt>(Hub::ExtensionInstallPrompt {
-        .request_id = prompt.request_id,
-        .is_update = prompt.is_update,
-        .title = prompt.title,
-        .version_line = prompt.version_line,
-        .intro = prompt.intro,
-        .groups = groups_of(prompt.groups),
-        .kept_intro = prompt.kept_intro,
-        .kept_groups = groups_of(prompt.kept_groups),
-        .notice = prompt.notice,
-        .is_signed = prompt.is_signed,
-        .is_reapproval = prompt.is_reapproval,
-        .replaces_folder_copy = prompt.replaces_folder_copy,
-    });
+    FFI::async_extension_install_prompt(ui->service(), Hub::ExtensionInstallPrompt {
+                                                           .is_update = prompt.is_update,
+                                                           .title = prompt.title,
+                                                           .version_line = prompt.version_line,
+                                                           .intro = prompt.intro,
+                                                           .groups = groups_of(prompt.groups),
+                                                           .kept_intro = prompt.kept_intro,
+                                                           .kept_groups = groups_of(prompt.kept_groups),
+                                                           .notice = prompt.notice,
+                                                           .is_signed = prompt.is_signed,
+                                                           .is_reapproval = prompt.is_reapproval,
+                                                           .replaces_folder_copy = prompt.replaces_folder_copy,
+                                                       },
+        [this, request_id = prompt.request_id](auto reply) {
+            answer_extension_install(request_id, reply.value_or(false));
+        });
 }
 
 void Application::show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const& prompt)
@@ -224,12 +226,15 @@ void Application::show_extension_permission_prompt(WebView::ExtensionPermissionP
     Vector<Hub::ExtensionPermissionGroup> groups;
     for (auto const& group : prompt.groups)
         groups.append({ .heading = group.heading, .lines = group.lines });
-    ui->send<Messages::HubClient::ExtensionPermissionPrompt>(Hub::ExtensionPermissionPrompt {
-        .request_id = prompt.request_id,
-        .title = prompt.title,
-        .intro = prompt.intro,
-        .groups = move(groups),
-    });
+    FFI::async_extension_permission_prompt(ui->service(), Hub::ExtensionPermissionPrompt {
+                                                              .request_id = prompt.request_id,
+                                                              .title = prompt.title,
+                                                              .intro = prompt.intro,
+                                                              .groups = move(groups),
+                                                          },
+        [this, request_id = prompt.request_id](auto reply) {
+            answer_extension_permission_prompt(request_id, reply.value_or(false));
+        });
 }
 
 void Application::close_extension_permission_prompt(u64 request_id)

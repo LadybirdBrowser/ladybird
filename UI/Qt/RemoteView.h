@@ -187,14 +187,7 @@ public:
     void node_picker_preview(Web::DevicePixelPoint device_pixel_point) { HubConnection::the().async_view_node_picker_preview(view_id(), move(device_pixel_point)); }
     void node_picker_cancel() { HubConnection::the().async_view_node_picker_cancel(view_id()); }
     WebView::ContentBlockingSnapshot content_blocking_snapshot() const { return m_state.content_blocking_snapshot; }
-    void alert_closed() { HubConnection::the().async_view_alert_closed(view_id()); }
-    void confirm_closed(bool accepted) { HubConnection::the().async_view_confirm_closed(view_id(), accepted); }
-    void prompt_closed(Optional<Utf16String> const& response) { HubConnection::the().async_view_prompt_closed(view_id(), response); }
-    void authentication_closed(u64 request_id, Optional<Utf16String> const& username, Utf16String const& password) { HubConnection::the().async_view_authentication_closed(view_id(), request_id, username, password); }
     void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) { HubConnection::the().async_view_color_picker_update(view_id(), move(picked_color), move(state)); }
-    void date_picker_closed(Optional<Utf16String> picked_value) { HubConnection::the().async_view_date_picker_closed(view_id(), move(picked_value)); }
-    void file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files) { HubConnection::the().async_view_file_picker_closed(view_id(), move(selected_files)); }
-    void select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id) { HubConnection::the().async_view_select_dropdown_closed(view_id(), request_id, selected_item_id); }
     void set_marked_text_from_input_method(Utf16String const& text) { HubConnection::the().async_view_set_marked_text_from_input_method(view_id(), text); }
     void commit_text_from_input_method(Utf16String const& text, i32 replacement_start = 0, i32 replacement_length = 0) { HubConnection::the().async_view_commit_text_from_input_method(view_id(), text, replacement_start, replacement_length); }
     InputMethodState const& input_method_state() const { return m_state.input_method_state; }
@@ -412,12 +405,12 @@ public:
     decltype(Hub::View::on_enter_tooltip_area) on_enter_tooltip_area;
     decltype(Hub::View::on_leave_tooltip_area) on_leave_tooltip_area;
     decltype(Hub::View::on_content_blocking_change) on_content_blocking_change;
-    decltype(Hub::View::on_request_alert) on_request_alert;
+    Function<void(Utf16String, IPC::Reply<>)> on_request_alert;
     decltype(Hub::View::on_request_before_unload) on_request_before_unload;
-    decltype(Hub::View::on_request_confirm) on_request_confirm;
-    decltype(Hub::View::on_request_prompt) on_request_prompt;
+    Function<void(Utf16String, IPC::Reply<bool>)> on_request_confirm;
+    Function<void(Utf16String, Utf16String, IPC::Reply<Optional<Utf16String>>)> on_request_prompt;
     decltype(Hub::View::on_request_set_prompt_text) on_request_set_prompt_text;
-    Function<void(u64 request_id, URL::URL const&, bool navigates_top_level_traversable)> on_request_authentication;
+    Function<void(u64, URL::URL, bool, IPC::Reply<Optional<Utf16String>, Utf16String>)> on_request_authentication;
     decltype(Hub::View::on_cancel_authentication_request) on_cancel_authentication_request;
     decltype(Hub::View::on_page_cover_change) on_page_cover_change;
     decltype(Hub::View::on_before_browser_initiated_navigation) on_before_browser_initiated_navigation;
@@ -438,7 +431,7 @@ public:
     decltype(Hub::View::on_exit_fullscreen_window) on_exit_fullscreen_window;
     decltype(Hub::View::on_pointer_lock_change) on_pointer_lock_change;
     decltype(Hub::View::on_request_color_picker) on_request_color_picker;
-    decltype(Hub::View::on_request_date_picker) on_request_date_picker;
+    Function<void(Utf16String, Utf16String, Utf16String, Utf16String, IPC::Reply<Optional<Utf16String>>)> on_request_date_picker;
     decltype(Hub::View::on_request_permission) on_request_permission;
     Function<void(WebView::PermissionPromptRequest const&)> on_cancel_permission_prompt;
     decltype(Hub::View::on_request_paste_confirmation) on_request_paste_confirmation;
@@ -456,9 +449,9 @@ public:
     decltype(Hub::View::on_show_passkey_message) on_show_passkey_message;
     decltype(Hub::View::on_tab_indicator_change) on_tab_indicator_change;
     Function<void(Hub::ViewState const& previous_state)> on_state_change;
-    decltype(Hub::View::on_request_file_picker) on_request_file_picker;
+    Function<void(Web::HTML::FileFilter, Web::HTML::AllowMultipleFiles, IPC::Reply<Vector<Web::HTML::SelectedFile>>)> on_request_file_picker;
     decltype(Hub::View::on_show_validation_message) on_show_validation_message;
-    decltype(Hub::View::on_request_select_dropdown) on_request_select_dropdown;
+    Function<void(u64, Gfx::IntRect, float, Vector<Web::HTML::SelectItem>, IPC::Reply<Optional<u32>>)> on_request_select_dropdown;
     decltype(Hub::View::on_close_select_dropdown) on_close_select_dropdown;
     decltype(Hub::View::on_finish_handling_key_event) on_finish_handling_key_event;
     decltype(Hub::View::on_finish_handling_mouse_event) on_finish_handling_mouse_event;

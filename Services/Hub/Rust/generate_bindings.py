@@ -100,8 +100,6 @@ APPLICATION_METHODS = {
     "reset_private_browsing_session",
     "set_extension_pinned",
     "extension_sidebar_opened",
-    "answer_extension_install",
-    "answer_extension_permission_prompt",
     "destroy_view",
 }
 
@@ -131,7 +129,6 @@ CUSTOM_VIEW_CALLS = {
     "enqueue_mouse_event",
     "enqueue_drag_event",
     "enqueue_pinch_event",
-    "authentication_closed",
     "save_screenshot",
     "request_selected_text",
     "request_page_dumps",

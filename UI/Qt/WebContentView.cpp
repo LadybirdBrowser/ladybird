@@ -456,23 +456,17 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     };
 
     m_select_dropdown = new SelectDropdown(this);
-    m_select_dropdown->on_closed = [this](u64 request_id, Optional<u32> const& selected_item_id) {
-        select_dropdown_closed(request_id, selected_item_id);
-    };
 
     on_show_validation_message = [this](Gfx::IntPoint position, Utf16String const& message) {
         if (isVisible() && this->window()->isActiveWindow())
             show_tooltip(map_point_to_global_position(position), qstring_from_utf16_string(message), *this);
     };
 
-    on_request_select_dropdown = [this](u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) {
+    on_request_select_dropdown = [this](u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, auto reply) {
         if (!items.is_empty() && items.first().has<Web::HTML::DataListSuggestion>()) {
-            if (!m_data_list_popup) {
+            if (!m_data_list_popup)
                 m_data_list_popup = new DataListPopup(this);
-                m_data_list_popup->on_closed = [this](u64 id, Optional<u32> const& choice) {
-                    select_dropdown_closed(id, choice);
-                };
-            }
+            m_data_list_popup->on_closed = [reply = AK::move(reply)](u64, Optional<u32> const& choice) { reply(choice); };
             auto position = mapToGlobal(QPointF(select_rect.x(), select_rect.y()) / device_pixel_ratio());
             auto size = QSizeF(select_rect.width(), select_rect.height()) / device_pixel_ratio();
             m_data_list_popup->open(request_id, QRectF(position, size).toAlignedRect(), items);
@@ -480,14 +474,14 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         }
         // NB: Showing the dropdown runs a nested event loop, which may destroy this view along with this callback. So it
         //     runs with nothing of the request on the stack.
-        QTimer::singleShot(0, m_select_dropdown, [this, request_id, select_rect, item_font_size, items = AK::move(items), crash_count = m_select_dropdown_crash_count, refreshes_showing_menu = m_select_dropdown->isVisible() && m_select_dropdown_closes_queued == 0] {
+        QTimer::singleShot(0, m_select_dropdown, [this, request_id, select_rect, item_font_size, items = AK::move(items), reply = AK::move(reply), crash_count = m_select_dropdown_crash_count, refreshes_showing_menu = m_select_dropdown->isVisible() && m_select_dropdown_closes_queued == 0]() mutable {
             // NB: A request from a page that crashed since doesn't open, and neither do new options for a menu the user
             //     has closed since. The page hears that the request closed without a choice, as it can be another
             //     select's.
             if (crash_count != m_select_dropdown_crash_count)
                 return;
             if (refreshes_showing_menu && !m_select_dropdown->isVisible()) {
-                select_dropdown_closed(request_id, {});
+                reply({});
                 return;
             }
             // NB: The view has a native window of its own, which Qt refuses as the transient parent of a popup. The
@@ -497,6 +491,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
             auto top_left = map_point_to_global_position(select_rect.top_left());
             auto bottom_left = map_point_to_global_position(select_rect.bottom_left());
             auto size = QSize(qRound(select_rect.width() / device_pixel_ratio()), bottom_left.y() - top_left.y());
+            m_select_dropdown->on_closed = [request_id, reply = AK::move(reply)](u64 id, Optional<u32> const& choice) {
+                if (id == request_id)
+                    reply(choice);
+            };
             m_select_dropdown->open(request_id, { top_left, size }, item_font_size, items);
         });
     };
@@ -504,12 +502,15 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     // NB: The close comes after any request still queued above, so it closes the menu that request shows. And a request
     //     that comes after it is for a menu of its own, not new options for the menu it closes.
     on_close_select_dropdown = [this] {
-        if (m_data_list_popup)
+        if (m_data_list_popup) {
             m_data_list_popup->close_without_reporting();
+            m_data_list_popup->on_closed = nullptr;
+        }
         ++m_select_dropdown_closes_queued;
         QTimer::singleShot(0, m_select_dropdown, [this] {
             --m_select_dropdown_closes_queued;
             m_select_dropdown->close_without_reporting();
+            m_select_dropdown->on_closed = nullptr;
         });
     };
 }
@@ -1906,10 +1907,13 @@ private:
 
 void WebContentView::close_select_dropdown_after_crash()
 {
-    if (m_data_list_popup)
+    if (m_data_list_popup) {
         m_data_list_popup->close_without_reporting();
+        m_data_list_popup->on_closed = nullptr;
+    }
     ++m_select_dropdown_crash_count;
     m_select_dropdown->close_without_reporting();
+    m_select_dropdown->on_closed = nullptr;
 }
 
 void WebContentView::set_crash_overlay_visible(bool visible)
