@@ -36,7 +36,6 @@ public:
 private:
     explicit DedicatedWorkerGlobalScope(GC::Ref<Web::Page>);
 
-    virtual void initialize_web_interfaces_impl() override;
     virtual void visit_edges(Cell::Visitor&) override;
 
     void start_rendering_update_timer();

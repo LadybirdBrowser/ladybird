@@ -267,7 +267,7 @@ namespace Web::Bindings {
 
 void initialize_worker_web_interfaces(HTML::WorkerGlobalScope& worker_global_scope)
 {
-    worker_global_scope.initialize_web_interfaces_impl();
+    web_bindings_initialize_web_interfaces(&worker_global_scope, to_underlying(worker_global_scope.interface_name()));
 }
 
 }

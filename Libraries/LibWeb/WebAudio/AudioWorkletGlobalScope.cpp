@@ -50,7 +50,7 @@ HTML::EnvironmentSettingsObject* web_audio_create_worklet_global_scope(HTML::Env
     auto inside_settings = HTML::WorkletEnvironmentSettingsObject::setup(page, move(realm_execution_context), *scope, *outside_settings);
 
     // Bindings initialization requires the realm's [[HostDefined]] slot.
-    scope->initialize_web_interfaces_impl();
+    Bindings::web_bindings_initialize_web_interfaces(scope.ptr(), to_underlying(scope->interface_name()));
 
     return inside_settings.ptr();
 }

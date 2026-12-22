@@ -36,10 +36,6 @@ public:
     URL::URL const& url() const { return m_url; }
     void set_url(URL::URL url) { m_url = move(url); }
 
-    // Called once the realm's [[HostDefined]] is installed; subclass overrides are generated from IDL
-    // and install the global's exposed interfaces and mixin members.
-    virtual void initialize_web_interfaces_impl() { }
-
 protected:
     WorkletGlobalScope();
 

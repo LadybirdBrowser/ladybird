@@ -22,8 +22,6 @@ public:
 
     virtual ~AudioWorkletGlobalScope() override;
 
-    virtual void initialize_web_interfaces_impl() override;
-
 private:
     AudioWorkletGlobalScope();
 };

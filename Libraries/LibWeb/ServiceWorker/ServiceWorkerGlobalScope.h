@@ -52,7 +52,6 @@ protected:
     explicit ServiceWorkerGlobalScope(GC::Ref<Web::Page>);
 
 private:
-    virtual void initialize_web_interfaces_impl() override;
     virtual void visit_edges(Cell::Visitor&) override;
 
     // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope-service-worker

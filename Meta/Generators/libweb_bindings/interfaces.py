@@ -24,13 +24,6 @@ from Generators.libweb_bindings.wrappers import interface_needs_wrapper
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
 
-GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES = (
-    "AudioWorkletGlobalScope",
-    "DedicatedWorkerGlobalScope",
-    "ServiceWorkerGlobalScope",
-    "SharedWorkerGlobalScope",
-)
-
 
 def write_cpp_getter_export(
     out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
@@ -105,30 +98,6 @@ def write_implementation(
         parent_interface = context.interface(IDLType(interface.parent_name))
         includes.add_binding(parent_interface.implemented_name if parent_interface else interface.parent_name)
     includes.add(implementation_header_for_interface(interface))
-
-    if interface.name in GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES:
-        implementation_namespace = fully_qualified_name_for_interface(interface).rsplit("::", 1)[0]
-        out.write(
-            f"""}} // namespace Web::Bindings
-
-namespace Web::{implementation_namespace} {{
-
-// NB: The Rust bindings set up the interfaces exposed to the global scope and the members of the {interface.name}
-//     interface on the global object of the realm, a wrapper of the global scope, see
-//     web_bindings_initialize_web_interfaces() in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-void {interface.name}::initialize_web_interfaces_impl()
-{{
-    Bindings::web_bindings_initialize_web_interfaces(this, to_underlying(Bindings::InterfaceName::{interface.name}));
-
-    Base::initialize_web_interfaces_impl();
-}}
-
-}} // namespace Web::{implementation_namespace}
-
-namespace Web::Bindings {{
-
-"""
-        )
 
     for attribute in interface.regular_attributes:
         if "DirectGetter" in attribute.extended_attributes and cpp_defines_rust_attribute(attribute):
