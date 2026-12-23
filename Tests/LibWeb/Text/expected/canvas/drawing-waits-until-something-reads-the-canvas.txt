@@ -1,0 +1,14 @@
+source while it was red: 255, 0, 0, 255
+source while it was lime: 0, 255, 0, 255
+source while it was blue: 0, 0, 255, 255
+source while it was yellow: 255, 255, 0, 255
+source before it was resized: 255, 0, 0, 255
+end of the chain: 0, 0, 255, 255
+start of the chain: 255, 0, 0, 255
+canvas drawn into itself: 0, 255, 0, 255
+transparent image over red: 255, 0, 0, 255
+closed image: 255, 255, 0, 255
+pixels that changed since: 255, 255, 255, 255
+text was drawn: true
+first of many draws: 0, 255, 0, 255
+last of many draws: 0, 0, 255, 255

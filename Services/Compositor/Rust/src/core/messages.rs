@@ -265,7 +265,7 @@ impl MessagesFromWebContent<'_> {
                 let canvases_that_presented =
                     self.core
                         .canvas_2d_contexts()
-                        .play_stream(self.client_id, self.core.raster(), &segments);
+                        .record_stream(self.client_id, self.core.raster(), segments);
                 self.core
                     .canvases_changed(self.client_id, &canvases_that_presented, self.now);
             }
@@ -635,7 +635,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     fn destroy_canvas_2d_context(&mut self, message: DestroyCanvas2dContext) -> Result<(), Misbehavior> {
         self.core
             .canvas_2d_contexts()
-            .destroy(self.client_id, message.canvas_id);
+            .destroy(self.client_id, self.core.raster(), message.canvas_id);
         self.core.canvas_was_destroyed(self.client_id, message.canvas_id);
         Ok(())
     }
