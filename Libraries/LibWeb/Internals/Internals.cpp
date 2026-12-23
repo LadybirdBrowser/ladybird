@@ -37,10 +37,6 @@
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/CSSGroupingRule.h>
-#include <LibWeb/CSS/CSSImportRule.h>
-#include <LibWeb/CSS/CSSNestedDeclarations.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/InstalledStyle.h>
@@ -3159,133 +3155,6 @@ String Internals::take_rendering_trace()
     return HTML::main_thread_event_loop().take_rendering_trace();
 }
 
-// Names every rule identity StyleEngine was given, so a disagreement can be reported as the selector
-// that caused it rather than as a number.
-static void collect_style_engine_rule_names(Layout::BegunRead const& read, CSS::StyleComputer const& style_computer, CSS::CSSRule const& rule, HashMap<CSS::StyleEngineRuleID, Utf16String>& names, HashMap<CSS::StyleEngineRuleID, Utf16String>& places, Utf16String const& place)
-{
-    if (auto rule_id = style_computer.style_engine_rule_id_for(read, rule.native_rule()); rule_id != 0) {
-        places.set(rule_id, place);
-        if (auto const* style_rule = as_if<CSS::CSSStyleRule>(rule)) {
-            names.set(rule_id, style_rule->selector_text());
-        } else if (auto const* nested = as_if<CSS::CSSNestedDeclarations>(rule)) {
-            names.set(rule_id, Utf16String::formatted("{} (nested declarations)", nested->parent_style_rule().selector_text()));
-        } else {
-            names.set(rule_id, Utf16String::formatted("<rule {}>", rule_id.value()));
-        }
-    }
-    if (auto const* group = as_if<CSS::CSSGroupingRule>(rule)) {
-        for (size_t index = 0; index < group->css_rules().length(); ++index)
-            collect_style_engine_rule_names(read, style_computer, *group->css_rules().item(index), names, places, place);
-    }
-    // An imported sheet's rules are the importing sheet's rules as far as the cascade is concerned,
-    // and they are not in any style sheet list of their own, so nothing else would reach them.
-    if (auto const* import_rule = as_if<CSS::CSSImportRule>(rule)) {
-        if (auto const* imported = import_rule->loaded_style_sheet()) {
-            for (size_t index = 0; index < imported->css_rules()->length(); ++index)
-                collect_style_engine_rule_names(read, style_computer, *imported->css_rules()->item(index), names, places, place);
-        }
-    }
-}
-
-// What the style engine matches, element by element, in the order the cascade applies it.
-//
-// This is a snapshot of the engine's own answer rather than a comparison against a second matcher:
-// a shape whose matching changes shows up as a diff, and the expectation is readable enough to say
-// whether the change was meant.
-Utf16String Internals::style_engine_matched_rules()
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window().associated_document() };
-    auto& document = window().associated_document();
-    document.update_style();
-
-    auto& style_computer = document.style_computer();
-    // The page's own rules are what a test is about, so the engine leaves user-agent rules out and
-    // only the page's are named.
-    HashMap<CSS::StyleEngineRuleID, Utf16String> rule_names;
-    HashMap<CSS::StyleEngineRuleID, Utf16String> rule_places;
-    auto name_sheet = [&](CSS::StyleSheetState& source_sheet, StringView place) {
-        NonnullRefPtr sheet = source_sheet;
-        u64 identity = 0;
-        u8 const* base_url = nullptr;
-        size_t base_url_length = 0;
-        CSS::Parser::ValueParserFFI::NativeRuleList const* rules = nullptr;
-        if (source_sheet.shares_compiled_style_sheet() && CSS::Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(source_sheet.native_sheet().handle(), &identity, &base_url, &base_url_length, &rules))
-            sheet = CSS::StyleSheetState::create(CSS::RustRuleList { rules }, &document, CSS::RustMediaList {}, {});
-        for (size_t index = 0; index < sheet->css_rules()->length(); ++index)
-            collect_style_engine_rule_names(read, style_computer, *sheet->css_rules()->item(index), rule_names, rule_places, Utf16String::from_utf8(place));
-    };
-    document.style_scope().for_each_stylesheet(CSS::CascadeOrigin::User, [&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "user"sv); });
-    document.style_scope().for_each_stylesheet(CSS::CascadeOrigin::Author, [&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "author"sv); });
-    document.style_scope().for_each_css_style_sheet([&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "author"sv); });
-    document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-        shadow_root.style_scope().for_each_stylesheet(CSS::CascadeOrigin::Author, [&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "shadow"sv); });
-        shadow_root.style_scope().for_each_css_style_sheet([&](CSS::StyleSheetState& sheet) { name_sheet(sheet, "shadow"sv); });
-    });
-
-    GC::RootVector<GC::Ref<DOM::Element>> elements;
-    Vector<u32> nodes;
-    document.for_each_shadow_including_descendant([&](DOM::Node& node) {
-        if (auto* element = as_if<DOM::Element>(node); element && element->style_node_id() != 0) {
-            elements.append(*element);
-            nodes.append(element->style_node_id().value());
-        }
-        return TraversalDecision::Continue;
-    });
-
-    auto host = style_computer.style_engine().host();
-    Vector<CSS::StyleEngineFFI::FfiMatchedRule> matches;
-    matches.resize(max(nodes.size() * 4, 16uz));
-    auto count = CSS::StyleEngineFFI::style_engine_matched_rules(host, read, nodes.span(), matches.span(), false);
-    if (count > matches.size()) {
-        // Nothing was written, so grow and ask again.
-        matches.resize(count);
-        count = CSS::StyleEngineFFI::style_engine_matched_rules(host, read, nodes.span(), matches.span(), false);
-        VERIFY(count <= matches.size());
-    }
-    matches.shrink(count);
-
-    auto describe = [&](DOM::Element const& element) {
-        Utf16StringBuilder description;
-        description.append(element.local_name());
-        if (auto id = element.id(); id.has_value())
-            description.appendff("#{}", *id);
-        for (auto const& class_name : element.class_names())
-            description.appendff(".{}", class_name);
-        return description.to_string();
-    };
-
-    Utf16StringBuilder builder;
-    size_t next_match = 0;
-    for (u32 position = 0; position < elements.size(); ++position) {
-        auto const& element = *elements[position];
-        Utf16StringBuilder line;
-        bool answered = true;
-        for (; next_match < matches.size() && matches[next_match].node == position; ++next_match) {
-            auto const& match = matches[next_match];
-            if (match.rule == 0) {
-                answered = false;
-                continue;
-            }
-            auto name = rule_names.get(CSS::StyleEngineRuleID { match.rule }).value_or(Utf16String::formatted("<rule {}>", match.rule));
-            line.appendff(" {}", name);
-            if (match.pseudo_element != NumericLimits<u32>::max())
-                line.appendff("[pseudo {}]", match.pseudo_element);
-        }
-        if (!answered) {
-            builder.appendff("{}: the engine could not answer\n", describe(element));
-            continue;
-        }
-        if (line.is_empty())
-            continue;
-        builder.append(describe(element));
-        builder.append(":"sv);
-        builder.append(line.to_string());
-        builder.append("\n"sv);
-    }
-    return builder.to_string();
-}
-
 Utf16String Internals::dump_style_records(GC::Ptr<DOM::Node> root, bool custom_property_environments, bool layout, bool groups)
 {
     auto& document = window().associated_document();
@@ -4114,7 +3983,6 @@ bool web_internals_screen_wake_lock_active(Internals&);
 bool web_internals_needs_repaint(Internals&);
 bool web_internals_needs_display_list_record(Internals&);
 u64 web_internals_style_memory_of_frames(Internals&);
-FlatPtr web_internals_style_engine_matched_rules(Internals&);
 void web_internals_update_style(Internals&);
 void web_internals_set_user_style(Internals&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(Internals&, FlatPtr color_scheme);
@@ -4963,11 +4831,6 @@ bool web_internals_needs_display_list_record(Internals& internals)
 u64 web_internals_style_memory_of_frames(Internals& internals)
 {
     return internals.style_memory_of_frames();
-}
-
-FlatPtr web_internals_style_engine_matched_rules(Internals& internals)
-{
-    return internals.style_engine_matched_rules().into_raw();
 }
 
 void web_internals_update_style(Internals& internals)

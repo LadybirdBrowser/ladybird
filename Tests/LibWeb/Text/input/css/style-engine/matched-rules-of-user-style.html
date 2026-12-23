@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>.author { color: red }</style>
+<div class="author user">text</div>
+<script>
+    test(() => {
+        internals.setUserStyle(".user { color: green !important } @media all { div.user { top: 1px } }");
+        println(internals.styleEngineMatchedRules());
+        internals.setUserStyle("");
+        println(internals.styleEngineMatchedRules());
+    });
+</script>

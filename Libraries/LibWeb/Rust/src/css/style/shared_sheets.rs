@@ -308,14 +308,11 @@ pub extern "C" fn rust_style_sheet_shared_compiled_contents(
     true
 }
 
-/// A reference to the rules of the document's shared compiled sheet whose contents have the native identity `identity`,
-/// or null.
-pub(crate) fn shared_compiled_rules(host: &DocumentHost, identity: u64) -> *const NativeRuleList {
+/// The rules of the document's shared compiled sheet whose contents have the native identity `identity`.
+pub(crate) fn shared_compiled_rules(host: &DocumentHost, identity: u64) -> Option<Rc<NativeRuleList>> {
     host.shared_compiled_sheets()
         .by_contents
         .borrow()
         .get(&identity)
-        .map_or(std::ptr::null(), |shared| {
-            Rc::into_raw(shared.contents.shared_rules().clone())
-        })
+        .map(|shared| shared.contents.shared_rules().clone())
 }

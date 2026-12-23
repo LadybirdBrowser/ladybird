@@ -1430,26 +1430,6 @@ pub unsafe extern "C" fn rust_declaration_data_release(data: *const DeclarationB
     drop(unsafe { SharedDeclarationBlock::from_raw(data) });
 }
 
-/// Visit borrowed declaration values without materializing mutable owners or FFI arrays.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_data_visit(
-    data: &DeclarationBlockHeader,
-    context: *mut c_void,
-    visit: extern "C" fn(*mut c_void, &FfiDeclaredProperty),
-) {
-    for property in data.properties() {
-        visit(context, &property.view(FfiUtf16View::default()));
-    }
-    for property in data.custom_properties().iter() {
-        visit(
-            context,
-            &property
-                .declaration
-                .view(FfiUtf16View::from_utf16(property.name.units())),
-        );
-    }
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_declaration_block_destroy(block: OwnedBox<DeclarationBlock>) {
     drop(block);
@@ -1461,7 +1441,18 @@ pub extern "C" fn rust_declaration_block_visit(
     context: *mut c_void,
     visit: extern "C" fn(*mut c_void, &FfiDeclaredProperty),
 ) {
-    rust_declaration_data_visit(&block.data(), context, visit);
+    let data = block.data();
+    for property in data.properties() {
+        visit(context, &property.view(FfiUtf16View::default()));
+    }
+    for property in data.custom_properties().iter() {
+        visit(
+            context,
+            &property
+                .declaration
+                .view(FfiUtf16View::from_utf16(property.name.units())),
+        );
+    }
 }
 
 /// Visit the declaration itself for a longhand, or the longhands a shorthand expands to in order.

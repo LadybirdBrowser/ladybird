@@ -21,7 +21,7 @@ Optional<RustFFI::AnimationOwnerSlot> Animatable::owner_slot(Optional<CSS::Pseud
 {
     if (!pseudo_element.has_value())
         return RustFFI::AnimationOwnerSlot { 0 };
-    if (!CSS::Selector::PseudoElementSelector::is_known_pseudo_element_type(*pseudo_element))
+    if (!CSS::is_known_pseudo_element_type(*pseudo_element))
         return {};
     return RustFFI::AnimationOwnerSlot { static_cast<u8>(to_underlying(*pseudo_element) + 1) };
 }

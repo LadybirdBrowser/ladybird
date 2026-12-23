@@ -65,11 +65,6 @@ Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const& context
     return CSS::Parser::Parser { context }.parse_as_css_rule(css_text);
 }
 
-Optional<CSS::SelectorList> parse_selector(CSS::Parser::ParsingParams const& context, Utf16View selector_text)
-{
-    return CSS::Parser::Parser { context }.parse_as_selector(selector_text);
-}
-
 // https://drafts.csswg.org/css-syntax/#css-decode-bytes
 ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string)
 {

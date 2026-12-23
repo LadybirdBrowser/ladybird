@@ -28,7 +28,7 @@ use crate::css::parser::syntax_parser::{
 use crate::css::parser::value_parser::ParseContext;
 use crate::css::parser::value_parser::RandomFunctionIndex;
 use crate::css::property_metadata::is_custom_property_name;
-use crate::css::selector_serialization::serialize_a_group_of_selectors;
+use crate::css::selector_serialization::{serialize_a_group_of_selectors, serialize_selector_ref};
 use crate::css::serialize::{
     SerializationMode, StringUnits, TextSink, serialize_a_string, serialize_an_identifier, serialize_style_value,
 };
@@ -789,6 +789,24 @@ impl NativeRule {
     /// The group of selectors of a style rule, serialized in a sheet with the rules `sheet_rules`.
     pub fn style_selector_text(&self, sheet_rules: Option<&NativeRuleList>) -> Utf16String {
         serialize_a_group_of_selectors(&self.style_rule().selectors(), sheet_rules)
+    }
+
+    /// The text of each selector of a style rule.
+    pub fn style_selector_texts(&self) -> Vec<Utf16String> {
+        let selectors = self.style_rule().selectors().selectors;
+        selectors
+            .owned()
+            .map(|selector| serialize_selector_ref(&selector))
+            .collect()
+    }
+
+    /// The text of each selector of a style rule, with each `&` replaced by what it names.
+    pub fn absolutized_selector_texts(&self) -> Vec<Utf16String> {
+        let selectors = self.absolutized_selectors();
+        selectors
+            .owned()
+            .map(|selector| serialize_selector_ref(&selector))
+            .collect()
     }
 
     /// The serialized selector lists that a @scope or a scoped @import rule starts and ends with, where it has them.

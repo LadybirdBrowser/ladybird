@@ -209,7 +209,7 @@ impl NativeStyleSheet {
         self.media.matches()
     }
 
-    pub(super) fn rules(&self) -> &NativeRuleList {
+    pub(crate) fn rules(&self) -> &NativeRuleList {
         &self.rules
     }
 
@@ -217,7 +217,7 @@ impl NativeStyleSheet {
         &self.rules
     }
 
-    pub(super) fn imported_sheet(&self, identity: u64) -> Option<Rc<Self>> {
+    pub(crate) fn imported_sheet(&self, identity: u64) -> Option<Rc<Self>> {
         self.imports.borrow().get(&identity).cloned()
     }
 
@@ -232,28 +232,34 @@ impl NativeStyleSheet {
         self.media.clone()
     }
 
-    /// Visit loaded sheets in the order of their active @import rules.
-    pub fn for_each_loaded_import(&self, mut callback: impl FnMut(&NativeStyleSheet)) {
-        if self.imports.borrow().is_empty() {
-            return;
-        }
-
+    /// The active @import rules, each by its index in the list of the rules and its identity.
+    pub(crate) fn active_import_rules(&self) -> Vec<(usize, u64)> {
         // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
         // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
         // previous @import rules, or else the @import rule is invalid."
         // https://drafts.csswg.org/css-cascade-5/#at-import
         let mut imports = Vec::new();
         let mut seen_namespace = false;
+        let mut index = 0;
         let _ = self.rules().visit_rules(&mut |rule| {
             match rule.rule_type() {
-                NativeRuleType::Import if !seen_namespace => imports.push(rule.identity()),
+                NativeRuleType::Import if !seen_namespace => imports.push((index, rule.identity())),
                 NativeRuleType::Import => {}
                 NativeRuleType::Namespace => seen_namespace = true,
                 _ => return ControlFlow::Break(()),
             }
+            index += 1;
             ControlFlow::Continue(())
         });
-        for identity in imports {
+        imports
+    }
+
+    /// Visit loaded sheets in the order of their active @import rules.
+    pub fn for_each_loaded_import(&self, mut callback: impl FnMut(&NativeStyleSheet)) {
+        if self.imports.borrow().is_empty() {
+            return;
+        }
+        for (_, identity) in self.active_import_rules() {
             if let Some(imported) = self.imported_sheet(identity) {
                 callback(&imported);
             }

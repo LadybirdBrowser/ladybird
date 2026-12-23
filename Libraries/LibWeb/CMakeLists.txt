@@ -37,13 +37,7 @@ set(SOURCES
     CSS/CountersSet.cpp
     CSS/CustomPropertyRegistration.cpp
     CSS/CSS.cpp
-    CSS/CSSGroupingRule.cpp
-    CSS/CSSImportRule.cpp
-    CSS/CSSNestedDeclarations.cpp
-    CSS/CSSRule.cpp
-    CSS/CSSRuleList.cpp
     CSS/CSSStyleProperties.cpp
-    CSS/CSSStyleRule.cpp
     CSS/CustomPropertyData.cpp
     CSS/Display.cpp
     CSS/EasingFunction.cpp
@@ -65,12 +59,10 @@ set(SOURCES
     CSS/Parser/Parser.cpp
     CSS/Parser/RustValueParsing.cpp
     CSS/Parser/RustSyntaxParsing.cpp
-    CSS/Parser/SelectorParsing.cpp
     CSS/Screen.cpp
     CSS/Selector.cpp
     CSS/Serialize.cpp
     CSS/Sizing.cpp
-    CSS/DevToolsAppliedStyleRules.cpp
     CSS/StyleComputer.cpp
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
@@ -595,7 +587,6 @@ generate_rust_ffi_headers(
         RustFFI.h
         WebAudio/RustFFI.h
         SVG/ParserRustFFI.h
-        SelectorRustFFI.h
         StyleValueRustFFI.h
         ValueParserRustFFI.h
         ComputedValuesRustFFI.h

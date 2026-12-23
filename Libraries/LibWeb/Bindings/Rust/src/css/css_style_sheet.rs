@@ -44,6 +44,7 @@ unsafe extern "C" {
         media: *const c_void,
         base_url: *const usize,
     ) -> *mut c_void;
+    fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
     fn web_css_sheet_state_external_memory_size(companion: *const c_void) -> usize;
     fn web_css_sheet_state_parse_rule(companion: *const c_void, rule: usize) -> *const c_void;
     fn web_css_sheet_state_parse_rules(companion: *const c_void, text: usize) -> *const c_void;
@@ -75,8 +76,14 @@ impl Wrappable for CSSStyleSheet {
     const OWNS_EXTERNAL_MEMORY: bool = true;
 
     fn external_memory_size(&self) -> usize {
-        // SAFETY: The state is live.
-        let size = unsafe { web_css_sheet_state_external_memory_size(self.companion()) };
+        let companion = self.companion();
+        // NB: The contents that the sheets of a document share have no state.
+        let size = if companion.is_null() {
+            0
+        } else {
+            // SAFETY: The state is live.
+            unsafe { web_css_sheet_state_external_memory_size(companion) }
+        };
         // NB: The list of the rules reports them, once there is one.
         if self.rules.borrow().is_some() {
             return size;
@@ -100,6 +107,15 @@ impl CSSStyleSheet {
         });
         *object.object.borrow_mut(vm) = Some(object);
         object
+    }
+
+    /// The object of `sheet`, or a new one where the sheet is no sheet of a document, but the contents that some share.
+    pub(crate) fn of_native(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {
+        if sheet.companion().is_null() {
+            return Self::create(vm, sheet);
+        }
+        // SAFETY: The state is live, and LibWeb returns the live cell of its CSSStyleSheet.
+        unsafe { cell_from_abi(web_css_sheet_state_cssom_sheet(sheet.companion())) }
     }
 
     pub(crate) fn style_sheet(&self) -> &StyleSheet {

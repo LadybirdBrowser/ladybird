@@ -8,6 +8,7 @@
 
 #include <AK/RefCounted.h>
 #include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibWeb/CSS/RustImportRule.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/URL.h>

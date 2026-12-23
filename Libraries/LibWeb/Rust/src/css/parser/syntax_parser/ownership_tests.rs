@@ -463,10 +463,8 @@ fn worker_selector_normalization_survives_publication() {
     use crate::css::selector_parser::*;
     use crate::css::selector_serialization::serialize_selector_without_namespaces;
     fn text(parsed: &RustParsedSelectorList) -> Vec<u16> {
-        assert_eq!(rust_parsed_selector_list_length(parsed), 1);
-        // SAFETY: The selector is a new one, which the test owns.
-        let selector = unsafe { Box::from_raw(rust_parsed_selector_list_selector(parsed, 0)) };
-        serialize_selector_without_namespaces(&selector)
+        assert_eq!(parsed.selectors.len(), 1);
+        serialize_selector_without_namespaces(&parsed.selectors.owned().next().unwrap())
     }
     fn visit(
         sheet: &ParsedStyleSheet,
@@ -776,7 +774,6 @@ fn published_sheet_owns_non_ascii_declarations() {
 
 #[test]
 fn independent_workers_read_the_same_immutable_graph() {
-    use crate::css::selector_parser::rust_parsed_selector_list_length;
     let sheet = parse_shared_on_worker(
         ".é😀 { width: 13px } @supports (display: grid) { a { height: 7px } } @property --size { syntax: '<length>'; inherits: false; initial-value: 3px } @page :left { margin: 2px }",
     );
@@ -792,10 +789,7 @@ fn independent_workers_read_the_same_immutable_graph() {
             ));
             assert_eq!(serialize_style_value_to_utf16(&expected_value), utf16("13px"));
             assert_eq!(sheet.roots.len(), 4);
-            assert_eq!(
-                rust_parsed_selector_list_length(&sheet.rule_selectors(sheet.root(0)).unwrap()),
-                1
-            );
+            assert_eq!(sheet.rule_selectors(sheet.root(0)).unwrap().selectors.len(), 1);
             assert_eq!(
                 css_query_evaluate_supports(sheet.root(1).supports_condition().map(|value| &**value)),
                 1
@@ -803,10 +797,7 @@ fn independent_workers_read_the_same_immutable_graph() {
             let ParsedRuleChild::Rule(nested) = sheet.children_of(sheet.root(1))[0] else {
                 panic!()
             };
-            assert_eq!(
-                rust_parsed_selector_list_length(&sheet.rule_selectors(sheet.rule(nested)).unwrap()),
-                1
-            );
+            assert_eq!(sheet.rule_selectors(sheet.rule(nested)).unwrap().selectors.len(), 1);
             assert_eq!(
                 *sheet.root(2).property_rule().unwrap().syntax,
                 SyntaxNode::Type(SyntaxType::Length)
@@ -824,7 +815,6 @@ fn independent_workers_read_the_same_immutable_graph() {
 
 #[test]
 fn scope_presence_and_native_selector_names_survive_worker_exit() {
-    use crate::css::selector_parser::rust_parsed_selector_list_length;
     let sheet = parse_shared_on_worker(
         "@import 'data:text/css,'; @import 'data:text/css,' scope; @import 'data:text/css,' scope((.親) to (.限界)); @scope {} @scope (.親) to (.限界) {}",
     );
@@ -844,7 +834,7 @@ fn scope_presence_and_native_selector_names_survive_worker_exit() {
                 (scope.start.as_ref().unwrap(), "親"),
                 (scope.end.as_ref().unwrap(), "限界"),
             ] {
-                assert_eq!(rust_parsed_selector_list_length(selectors), 1);
+                assert_eq!(selectors.selectors.len(), 1);
                 let compounds = selectors.selectors().iter().next().unwrap().compound_selectors();
                 let selector = &compounds[0].simple_selectors.first().unwrap();
                 let crate::css::selector::SimpleSelector::Class(name) = selector else {

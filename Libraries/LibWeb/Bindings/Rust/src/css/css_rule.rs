@@ -6,7 +6,6 @@
 
 //! CSSRule, https://drafts.csswg.org/cssom/#the-cssrule-interface
 
-use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
 use std::rc::Rc;
@@ -311,11 +310,6 @@ impl AnyCSSRule {
         };
         object.set_object(vm, object);
         object
-    }
-
-    /// The cell of the object, which C++ names through the handles of the rules.
-    pub(crate) fn cell(self) -> *mut c_void {
-        for_each_rule!(self, object => cell_into_abi(object))
     }
 
     /// The object as a rule with child rules that it manages itself, if it is one.

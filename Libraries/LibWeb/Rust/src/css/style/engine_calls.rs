@@ -1201,18 +1201,6 @@ pub extern "C" fn style_engine_may_have_styles_decided_by_size_containers(
     }
 }
 
-/// The engine's id of the native rule `identity` names, plus one, or 0 for none.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_native_rule_id(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    identity: u64,
-) -> u32 {
-    with_engine(read, host, |engine| {
-        engine.native_rule_id(identity).map_or(0, |id| id.0 + 1)
-    })
-}
-
 /// The name of the style memory owner at `index`, with its length written out, or null past the last one.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_memory_owner_name(index: usize, out_name_length: &mut usize) -> *const u8 {

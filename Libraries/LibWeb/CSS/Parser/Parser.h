@@ -55,18 +55,6 @@ struct WEB_API ParsingParams {
     RustNamespaceContext declared_namespaces;
 };
 
-struct DevToolsStyleDeclaration {
-    Utf16FlyString name;
-    Utf16String value;
-    Important important { Important::No };
-    bool is_custom_property { false };
-    bool is_name_valid { false };
-    bool is_valid { false };
-};
-
-WEB_API Vector<DevToolsStyleDeclaration> parse_css_declaration_block_for_devtools(ParsingParams const&, StringView);
-WEB_API Vector<DevToolsStyleDeclaration> parse_css_declaration_block_for_devtools(ParsingParams const&, Utf16View);
-
 // Main-thread context extraction and result wrapping for the Rust CSS parser.
 class Parser {
     AK_MAKE_NONCOPYABLE(Parser);
@@ -83,19 +71,8 @@ public:
 
     // NB: When given, `parsed_cleanly` is set to whether the parse reported no diagnostics or rejected declarations.
     RustDeclarationBlock parse_as_property_declaration_block(Utf16View, bool* parsed_cleanly = nullptr);
-    Vector<DevToolsStyleDeclaration> parse_as_devtools_property_declaration_block(Utf16View);
     Optional<RustRule> parse_as_css_rule(Utf16View);
     RustRuleList parse_as_stylesheet_contents(Utf16View);
-
-    enum class SelectorParsingMode {
-        Standard,
-        // `<forgiving-selector-list>` and `<forgiving-relative-selector-list>`
-        // are handled with this parameter, not as separate functions.
-        // https://drafts.csswg.org/selectors/#forgiving-selector
-        Forgiving
-    };
-    // Contrary to the name, these parse a comma-separated list of selectors, according to the spec.
-    Optional<SelectorList> parse_as_selector(Utf16View, SelectorParsingMode = SelectorParsingMode::Standard);
 
     RefPtr<StyleValue const> parse_as_css_value(Utf16View, PropertyID);
     RefPtr<StyleValue const> parse_as_descriptor_value(Utf16View, AtRuleID, DescriptorID);
@@ -165,7 +142,6 @@ CSS::RustDeclarationBlock parse_css_property_declaration_block(CSS::Parser::Pars
 RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const&, StringView, CSS::PropertyID);
 RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const&, Utf16View, CSS::PropertyID);
 RefPtr<CSS::StyleValue const> parse_css_descriptor(CSS::Parser::ParsingParams const&, CSS::AtRuleID, CSS::DescriptorID, Utf16View);
-Optional<CSS::SelectorList> parse_selector(CSS::Parser::ParsingParams const&, Utf16View);
 Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const&, Utf16View);
 WEB_API ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string);
 

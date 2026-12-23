@@ -18,81 +18,13 @@
 
 namespace Web::CSS {
 
-class RustRule;
-class RustNamespaceContext;
-
-namespace SelectorFFI {
-
-struct RustSelector;
-struct RustParsedSelectorList;
-
+[[nodiscard]] inline bool is_known_pseudo_element_type(PseudoElement type)
+{
+    return to_underlying(type) < to_underlying(PseudoElement::KnownPseudoElementCount);
 }
 
-using SelectorList = Vector<NonnullRefPtr<class Selector>>;
-
-class Selector final : public RefCounted<Selector> {
-public:
-    enum class Combinator : u8 {
-        None,
-        ImmediateChild,
-        Descendant,
-        NextSibling,
-        SubsequentSibling,
-        Column,
-        PseudoElement,
-    };
-
-    class PseudoElementSelector {
-    public:
-        explicit PseudoElementSelector(PseudoElement type)
-            : m_type(type)
-        {
-        }
-
-        [[nodiscard]] static bool is_known_pseudo_element_type(PseudoElement type)
-        {
-            return to_underlying(type) < to_underlying(PseudoElement::KnownPseudoElementCount);
-        }
-
-        Utf16String serialize() const;
-
-    private:
-        PseudoElement m_type;
-    };
-
-    static NonnullRefPtr<Selector> create(SelectorFFI::RustSelector*);
-    ~Selector();
-
-    u32 specificity() const;
-    Utf16String serialize() const;
-    void serialize_to(Utf16StringBuilder&, StyleSheetState const* = nullptr) const;
-
-    SelectorFFI::RustSelector const& rust_selector() const { return *m_rust_selector; }
-
-private:
-    explicit Selector(SelectorFFI::RustSelector*);
-
-    SelectorFFI::RustSelector* m_rust_selector { nullptr };
-};
-
-SelectorList selector_list_from_rust(SelectorFFI::RustParsedSelectorList const*);
-SelectorList matching_selectors_for_rule(RustRule const&);
-Utf16String serialize_a_group_of_selectors(SelectorList const&, StyleSheetState const* = nullptr);
+Utf16String serialize_pseudo_element(PseudoElement);
 u8 pseudo_element_to_ffi(Optional<PseudoElement>);
 Optional<PseudoElement> pseudo_element_from_ffi(u8);
-
-Optional<SelectorList> parse_selector_list_in_rust(Utf16View, RustNamespaceContext const&, bool is_relative, bool is_forgiving);
-
-}
-
-namespace AK {
-
-template<>
-struct Formatter<Web::CSS::Selector> : Formatter<StringView> {
-    ErrorOr<void> format(FormatBuilder& builder, Web::CSS::Selector const& selector)
-    {
-        return Formatter<StringView>::format(builder, selector.serialize().to_utf8());
-    }
-};
 
 }

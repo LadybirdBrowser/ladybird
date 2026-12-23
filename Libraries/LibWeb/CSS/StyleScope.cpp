@@ -217,12 +217,12 @@ void StyleScope::build_user_style_sheet_if_needed() const
         auto selectors = current_loader_config()->config.site_compatibility->data.selectors_to_hide(top_level_origin, origin);
         for (auto const& selector : selectors) {
             auto text = Utf16String::from_utf8(selector);
-            auto parsed = parse_selector(params, text.utf16_view());
-            if (!parsed.has_value())
+            size_t serialized = 0;
+            if (!StyleEngineFFI::rust_css_serialize_selector_text(text.raw_identity(), &serialized))
                 continue;
             source.append_ascii('\n');
-            auto serialized = serialize_a_group_of_selectors(*parsed);
-            source.append(serialized.utf16_view());
+            auto serialized_selector = Utf16String::adopt_raw(serialized);
+            source.append(serialized_selector.utf16_view());
             source.append_ascii(" { display: none !important; }"sv);
         }
     }

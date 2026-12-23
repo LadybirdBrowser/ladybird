@@ -24,7 +24,6 @@ use hashbrown::HashTable;
 use smallvec::SmallVec;
 
 use super::id_map;
-use super::node::NodeCell;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
@@ -39,7 +38,6 @@ use crate::css::dom_selector_matching::DomIdLookupKind;
 use crate::css::dom_selector_matching::DomSelectorProgram;
 use crate::css::dom_selector_matching::DomSelectorQuery;
 use crate::css::dom_selector_matching::compile_program;
-use crate::css::selector::RustSelector;
 use crate::css::selector::SelectorRef;
 use crate::css::selector_operations::contains_named_namespace;
 use crate::css::selector_operations::query_facts;
@@ -49,8 +47,6 @@ use crate::css::selector_parser::StyleNestingParent;
 use crate::css::selector_parser::parse_selector_list;
 use crate::css::style::fast_hash::FastMap;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A selectors string parsed for use by querySelector(), querySelectorAll(), matches() and closest().
 /// Documents cache these per selector string, so one SelectorQuery may be reused by many queries.
@@ -564,20 +560,7 @@ pub(crate) fn closest(
     Ok(query.scoped_to(document, this).closest(main_thread, this))
 }
 
-/// Whether `element` matches `selector` with `scope` as the scoping root.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_matches_selector(
-    element: &NodeCell,
-    selector: &RustSelector,
-    scope: &NodeCell,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: Guaranteed by the caller.
-    let scope = unsafe { NodeRef::from_cell(scope, &main_thread) };
-    SelectorQuery::new(Box::new([selector.selector.clone()])).matches(&mut main_thread, element, scope)
+/// Whether `element` matches `selector` with its node document as the scoping root.
+pub(crate) fn matches_selector(main_thread: &mut MainThread<'_>, element: NodeRef, selector: SelectorRef) -> bool {
+    SelectorQuery::new(Box::new([selector])).matches(main_thread, element, element.document())
 }

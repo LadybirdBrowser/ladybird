@@ -7,11 +7,6 @@
  */
 
 #include <AK/StringBuilder.h>
-#include <LibWeb/CSS/CSSImportRule.h>
-#include <LibWeb/CSS/CSSKeyframesRule.h>
-#include <LibWeb/CSS/CSSNestedDeclarations.h>
-#include <LibWeb/CSS/CSSRule.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
@@ -31,6 +26,9 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 
 namespace Web {
+
+// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
+extern "C" FlatPtr web_css_style_sheet_dump(void* sheet);
 
 static void dump_session_history_entry(StringBuilder& builder, HTML::SessionHistoryEntry const& session_history_entry)
 {
@@ -135,53 +133,9 @@ void dump_tree(StringBuilder& builder, Layout::Node const& layout_node, bool int
     Painting::dump_layout_tree(builder, layout_node, interactive);
 }
 
-void dump_selector(CSS::Selector const& selector)
-{
-    StringBuilder builder;
-    dump_selector(builder, selector);
-    dbgln("{}", builder.string_view());
-}
-
-void dump_selector(StringBuilder& builder, CSS::Selector const& selector, int indent_levels)
-{
-    dump_serialized_selector(builder, selector.serialize().to_utf8(), indent_levels);
-}
-void dump_rule(CSS::CSSRule const& rule)
-{
-    StringBuilder builder;
-    dump_rule(builder, rule);
-    dbgln("{}", builder.string_view());
-}
-
-void dump_rule(StringBuilder& builder, CSS::CSSRule const& rule, int indent_levels)
-{
-    dump_indent(builder, indent_levels);
-    builder.appendff("{}\n", rule.serialized());
-
-    if (auto const* style_rule = as_if<CSS::CSSStyleRule>(rule)) {
-        for (auto const& selector : style_rule->selectors())
-            dump_selector(builder, selector, indent_levels + 1);
-        dump_indent(builder, indent_levels + 1);
-        builder.append("Absolutized selectors:\n"sv);
-        for (auto const& selector : style_rule->absolutized_selectors())
-            dump_selector(builder, selector, indent_levels + 2);
-    }
-}
-
 void dump_sheet(CSS::StyleSheetState const& sheet)
 {
-    StringBuilder builder;
-    dump_sheet(builder, sheet);
-    dbgln("{}", builder.string_view());
-}
-
-void dump_sheet(StringBuilder& builder, CSS::StyleSheetState const& sheet, int indent_levels)
-{
-    dump_indent(builder, indent_levels);
-    builder.appendff("CSSStyleSheet{{{}}}: {} rule(s)\n", &sheet, sheet.rules().length());
-
-    for (auto rule : sheet.rules())
-        dump_rule(builder, rule, indent_levels + 1);
+    dbgln("{}", Utf16String::adopt_raw(web_css_style_sheet_dump(&sheet.cssom_sheet())));
 }
 
 }

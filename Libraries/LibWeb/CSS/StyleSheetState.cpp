@@ -31,7 +31,6 @@ namespace Web::CSS {
 extern "C" {
 void* web_css_style_sheet_create(Parser::ValueParserFFI::NativeStyleSheet const* sheet);
 void web_css_style_sheet_set_owners(void* sheet, void* parent_style_sheet, void* owner_rule);
-void* web_css_style_sheet_rule_list(void* sheet);
 }
 
 // NB: What the implementation of the sheets in Rust asks of the C++ code of LibWeb.
@@ -147,11 +146,6 @@ Optional<Utf16String> StyleSheetState::source_text() const
     return text;
 }
 
-CSSRuleList const& StyleSheetState::rules() const
-{
-    return *static_cast<CSSRuleList const*>(web_css_style_sheet_rule_list(&cssom_sheet()));
-}
-
 void StyleSheetState::set_owner_import(RefPtr<StyleSheetImport> import)
 {
     m_owner_import = import;
@@ -208,15 +202,16 @@ size_t StyleSheetState::external_memory_size() const
     return size;
 }
 
-// https://www.w3.org/TR/cssom/#dom-cssstylesheet-insertrule
-WebIDL::ExceptionOr<unsigned> StyleSheetState::insert_rule(Utf16View rule, unsigned index)
+bool StyleSheetState::insert_rule(Utf16View rule, unsigned index)
 {
     auto parsed_rule = parse_rule(rule);
     if (!parsed_rule.has_value())
-        return WebIDL::SyntaxError::create("Unable to parse CSS rule."_utf16);
-    auto result = TRY(CSSRuleList::insert_a_css_rule(m_native_sheet.rules(), *parsed_rule, index, CSSRuleList::Nested::No));
+        return false;
+    auto result = Parser::ValueParserFFI::rust_rule_list_insert_css_rule(m_native_sheet.rules().handle(), index, parsed_rule->handle(), false);
+    if (result != Parser::ValueParserFFI::RuleInsertionResult::Success)
+        return false;
     StyleEngineFFI::rust_sheet_rule_inserted(m_native_sheet.handle(), parsed_rule->handle());
-    return result;
+    return true;
 }
 
 Optional<RustRule> StyleSheetState::parse_rule(Utf16View rule) const
@@ -308,32 +303,9 @@ bool StyleSheetState::evaluate_media_queries(DOM::Document const& document, Pars
     return result.any_changed;
 }
 
-Optional<Utf16FlyString> StyleSheetState::default_namespace() const
-{
-    return namespace_uri(u""sv);
-}
-
 RustNamespaceContext StyleSheetState::declared_namespaces() const
 {
     return RustNamespaceContext { Parser::ValueParserFFI::rust_rule_list_namespace_context(native_rules().handle()) };
-}
-
-Optional<Utf16FlyString> StyleSheetState::namespace_uri(Utf16View namespace_prefix) const
-{
-    Optional<Utf16FlyString> uri;
-    for_each_namespace([&](Utf16View prefix, Utf16View namespace_uri) {
-        if (prefix == namespace_prefix)
-            uri = Utf16FlyString::from_utf16(namespace_uri);
-    });
-    return uri;
-}
-
-void StyleSheetState::for_each_namespace(Function<void(Utf16View, Utf16View)> const& callback) const
-{
-    Parser::ValueParserFFI::rust_rule_list_visit_namespaces(native_rules().handle(), &callback, [](void const* context, auto prefix, auto uri) {
-        auto const& callback = *static_cast<Function<void(Utf16View, Utf16View)> const*>(context);
-        callback({ reinterpret_cast<char16_t const*>(prefix.utf16), prefix.length }, { reinterpret_cast<char16_t const*>(uri.utf16), uri.length });
-    });
 }
 
 void StyleSheetState::recalculate_rule_caches()

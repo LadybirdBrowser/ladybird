@@ -21,20 +21,16 @@ enum class CorsMode {
 
 using StyleResourceURL = Variant<::URL::URL, CSS::URL>;
 
-// FIXME: This awkward API represents a CSS rule or a css declaration block. This could be a variant of
-//        those two classes, but an image of a style does not have ready access to those types but still
-//        wants to go through CSS fetch. There is surely a less jank way of representing this.
+// FIXME: This awkward API represents a CSS rule or a css declaration block. An image of a style does not have ready
+//        access to those types but still wants to go through CSS fetch. There is surely a less jank way of representing
+//        this.
 struct RuleOrDeclaration {
-    struct StyleDeclaration {
-        GC::Ptr<CSSRule> parent_rule;
-    };
-
     struct Rule {
         RefPtr<StyleSheetState> parent_style_sheet;
     };
 
     GC::Ref<HTML::EnvironmentSettingsObject> environment_settings_object;
-    Variant<StyleDeclaration, Rule> value;
+    Rule value;
     Optional<::URL::URL> style_resource_base_url;
     Optional<bool> parent_style_sheet_origin_clean;
 };

@@ -1324,18 +1324,6 @@ pub(super) fn record_rules_replaced(sheet: &NativeStyleSheet) {
 
 /// Settles a style-change boundary deferred by a geometry read in each document whose engine holds a copy of the rules of
 /// `sheet`, before a rule of it changes its declaration block.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_flush_deferred_style_change_events(sheet: &NativeStyleSheet) {
-    // SAFETY: The caller runs on the main thread.
-    flush_deferred_style_change_events(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, sheet);
-}
-
-/// Settles a style-change boundary deferred by a geometry read in each document whose engine holds a copy of the rules of
-/// `sheet`, before a rule of it changes its declaration block.
 pub fn flush_deferred_style_change_events(_: impl OnMainThread, sheet: &NativeStyleSheet) {
     if let Some(sheet) = sheet.compiled_sheet() {
         flush_deferred_style_change_events_for_sheet(&sheet);
@@ -1408,15 +1396,13 @@ pub unsafe extern "C" fn rust_sheet_record_non_author_sheets(
     };
 }
 
-/// The state of the sheet the engine of `host` names `identity` as the source of rules of, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_sheet_source(host: &DocumentHost, identity: u64) -> *const c_void {
+/// The sheet the engine of `host` names `identity` as the source of rules of.
+pub(super) fn sheet_source(host: &DocumentHost, identity: u64) -> Option<Rc<NativeStyleSheet>> {
     host.sheet_inputs()
         .sources
         .borrow()
         .get(&identity)
         .and_then(Weak::upgrade)
-        .map_or(std::ptr::null(), |sheet| sheet.companion())
 }
 
 /// Visits the states of the constructed sheets the document of `host` keeps alive.

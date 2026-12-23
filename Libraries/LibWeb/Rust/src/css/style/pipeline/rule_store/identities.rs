@@ -78,11 +78,6 @@ impl DeclarationBlockID {
     pub fn new(raw: u32) -> Self {
         Self(std::num::NonZeroU32::new(raw).expect("a declaration block identity is not zero"))
     }
-
-    #[must_use]
-    pub fn raw(self) -> u32 {
-        self.0.get()
-    }
 }
 
 /// Where the selector list of a rule starts among the selectors of its sheet, which the sheet's
