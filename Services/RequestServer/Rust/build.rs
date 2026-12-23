@@ -14,7 +14,7 @@ use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use ladybird_build_support::{find_build_directory, find_library_directory};
+use ladybird_build_support::{find_build_directory, find_library_directory, link_sanitizer_runtimes};
 
 const ENDPOINTS: [&str; 4] = [
     "RequestClient",
@@ -38,6 +38,7 @@ fn link_libraries_for_unit_tests() {
     };
 
     if let Some(build_directory) = &build_directory {
+        link_sanitizer_runtimes();
         if let Some(library_directory) = find_library_directory() {
             link_directory(&library_directory);
         }

@@ -32,6 +32,26 @@ list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_BINARY_TARGET_FLAGS)
 list(APPEND RUSTC_TARGET_FLAGS ${RUSTC_TARGET_PGO_FLAGS})
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
+# The sanitizers whose runtime a Rust executable has to link where it links the C++ libraries, separated by commas. The
+# instrumented libraries call into it, but the compiler driver only links it into executables.
+set(RUST_SANITIZERS "")
+if (NOT WIN32)
+    if (ENABLE_ADDRESS_SANITIZER)
+        list(APPEND RUST_SANITIZERS address)
+    endif()
+    if (ENABLE_UNDEFINED_SANITIZER)
+        list(APPEND RUST_SANITIZERS undefined)
+    endif()
+endif()
+list(JOIN RUST_SANITIZERS "," RUST_SANITIZERS)
+
+# Whether unit tests can call into the C++ libraries. They only link shared libraries, and they are not instrumented,
+# which the memory and thread sanitizers need all of a program to be.
+set(RUST_TESTS_CAN_LINK_CXX_LIBRARIES ON)
+if (NOT BUILD_SHARED_LIBS OR ENABLE_MEMORY_SANITIZER OR ENABLE_THREAD_SANITIZER)
+    set(RUST_TESTS_CAN_LINK_CXX_LIBRARIES OFF)
+endif()
+
 # Cargo resolves dependencies before rustc sets cfg(test). Let manifests leave out dependencies
 # that only the non-test build of a crate needs, even when cargo test builds the whole workspace.
 set(RUSTC_TEST_TARGET_FLAGS "${RUSTC_TARGET_FLAGS} --cfg ladybird_unit_tests")
@@ -384,7 +404,7 @@ function(test_rust_crate)
         TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/tests/${ARG_CRATE_NAME}"
         UNIT_TEST
     )
-    list(APPEND cargo_env ${ARG_ENVIRONMENT})
+    list(APPEND cargo_env ${ARG_ENVIRONMENT} "LADYBIRD_SANITIZERS=${RUST_SANITIZERS}")
     # A test binary that links Ladybird's C++ libraries can also hold Rust definitions of their symbols, such as the
     # stubs of LibMedia's test support. The Unix linkers let those take precedence, and MSVC has to be told to allow it.
     if (MSVC)
