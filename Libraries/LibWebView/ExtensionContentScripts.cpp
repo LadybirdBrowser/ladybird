@@ -102,6 +102,12 @@ void add_to_population(WebContentPage& page, NavigationLoader const& loader, Can
             initialization.content_scripts.append(scripts.release_value());
             extensions_with_content_scripts.set(extension->load_serial());
         }
+        bool messaging = false;
+        if (auto scripts = extension->user_scripts_of_document(initialization.creation_url, !navigable->parent(), messaging); scripts.has_value()) {
+            initialization.content_scripts.append(scripts.release_value());
+            if (messaging)
+                extensions_with_content_scripts.set(extension->user_script_serial());
+        }
     }
     populated_document->did_get_content_scripts(move(extensions_with_content_scripts));
 }

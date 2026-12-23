@@ -105,6 +105,10 @@ void Extension::permissions_did_change(Badge<ExtensionRegistry>)
 void Extension::read_permission_state()
 {
     auto info = FFI::web_extensions_extension_info(m_extension);
+    if (!has_api_permission("userScripts"sv))
+        m_user_script_serial = 0;
+    else if (!m_user_script_serial)
+        m_user_script_serial = ++s_last_load_serial;
     m_has_side_panel_permission = info.has_side_panel_permission;
     m_uses_web_requests = info.uses_web_requests;
     m_uses_request_rules = info.uses_request_rules;
@@ -1587,6 +1591,48 @@ void Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
 String const& Extension::api_bootstrap_json(IsPrivate is_private) const
 {
     return is_private == IsPrivate::Yes ? m_private_api_bootstrap_json : m_api_bootstrap_json;
+}
+
+String Extension::user_script_context_id() const
+{
+    return MUST(String::formatted("user-script:{}", m_uuid));
+}
+
+Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::user_scripts_of_document(URL::URL const& url, bool is_top_level, bool& messaging) const
+{
+    if (!m_extension || !m_user_script_serial)
+        return {};
+    Web::WebExtensions::ContentScriptsOfExtension scripts {};
+    scripts.extension_load_serial = m_user_script_serial;
+    struct Context {
+        Web::WebExtensions::ContentScriptsOfExtension& scripts;
+        Extension const& extension;
+    } context { scripts, *this };
+    auto serialized = url.serialize();
+    messaging = FFI::web_extensions_extension_user_scripts_of_document(m_extension, bytes_of(serialized.bytes_as_string_view()), is_top_level, &context, [](void* pointer, FFI::FfiBytes bootstrap) { static_cast<Context*>(pointer)->scripts.api_bootstrap_json = string_of(bootstrap); }, [](void* pointer, FFI::ContentScriptInjection injection, bool main, FFI::FfiBytes path, FFI::FfiBytes contents) {
+        auto& context = *static_cast<Context*>(pointer);
+        Web::WebExtensions::ContentScriptFile file {
+            .url = MUST(String::formatted("{}{}", context.extension.base_url().serialize(), string_view_of(path))),
+            .source = string_of(contents),
+            .world = main ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated,
+        };
+        switch (injection) {
+        case FFI::ContentScriptInjection::DocumentStart:
+            context.scripts.document_start_scripts.append(move(file));
+            break;
+        case FFI::ContentScriptInjection::DocumentEnd:
+            context.scripts.document_end_scripts.append(move(file));
+            break;
+        case FFI::ContentScriptInjection::DocumentIdle:
+            context.scripts.document_idle_scripts.append(move(file));
+            break;
+        default:
+            VERIFY_NOT_REACHED();
+        } });
+    if (scripts.document_start_scripts.is_empty() && scripts.document_end_scripts.is_empty() && scripts.document_idle_scripts.is_empty())
+        return {};
+    scripts.extension_uuid = user_script_context_id();
+    return scripts;
 }
 
 Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, StringView fallback_url, bool is_top_level, IsPrivate is_private) const

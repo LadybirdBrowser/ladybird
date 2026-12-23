@@ -27,7 +27,9 @@ use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::promise::{OnceSteps, pending_steps, run_pending_steps};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::StoredValue;
-use crate::content_security_policy::blocking_algorithms::policies_block_string_compilation;
+use crate::content_security_policy::blocking_algorithms::{
+    policies_block_string_compilation, world_allows_compilation,
+};
 use crate::fetch::infrastructure::http::requests::ParserMetadata;
 use crate::fetch::request::RequestPriority;
 use crate::html::environments::with_settings_prepared_to_run_a_callback;
@@ -316,6 +318,9 @@ pub(crate) fn run_timer_initialization_steps(
     // FIXME: An extension world should get the content script policy of its extension.
     let handler = match handler {
         TimerHandler::Function(callback) => TaskHandler::Function(callback),
+        _ if world_realm.is_some_and(|realm| world_allows_compilation(vm, realm, false) == Some(false)) => {
+            return Ok(0);
+        }
         TimerHandler::DOMString(string) if world_realm.is_some() => TaskHandler::String(string),
         TimerHandler::TrustedScript(script) if world_realm.is_some() => TaskHandler::String(script.data().clone()),
         handler => {

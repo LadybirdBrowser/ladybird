@@ -23,6 +23,8 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 
 extern "C" {
 bool rust_html_the_end_has_dispatched_dom_content_loaded(Web::DOM::Document const&);
@@ -31,6 +33,7 @@ GC::Cell* web_bindings_realm_of_wrapper_world_for_window(Web::Bindings::Wrappabl
 // Defined in Bindings/Rust/src/bindings/wrapper_world.rs.
 bool web_bindings_wrapper_world_origin_is_decided(GC::ForeignCell& wrapper_world);
 void web_bindings_decide_wrapper_world_origin(GC::ForeignCell& wrapper_world, URL::FFI::FfiOrigin const*);
+void web_bindings_restrict_compilation_in_wrapper_world(GC::ForeignCell& wrapper_world, bool allows_eval, bool allows_wasm);
 // Defined in Bindings/Rust/src/html/running_scripts.rs.
 void web_html_run_a_classic_script_for_settled_json_result(Web::HTML::ClassicScript&, bool wants_result, u64 context, void (*on_settled)(u64 context, bool threw, FlatPtr string));
 }
@@ -157,6 +160,30 @@ static Optional<URL::Origin> origin_of_extension_world(String const& api_bootstr
     return (*base_url)->origin();
 }
 
+// https://w3c.github.io/webappsec-csp/#can-compile-strings
+// https://w3c.github.io/webappsec-csp/#can-compile-wasm-bytes
+static void apply_user_script_policy(GC::ForeignCell& world, String const& csp)
+{
+    using namespace ContentSecurityPolicy;
+    auto allows_eval = true;
+    auto allows_wasm = true;
+    for (auto text : csp.bytes_as_string_view().split_view(',')) {
+        auto policy = Policy::parse_a_serialized_csp(text.to_byte_string(), Policy::Source::Header, Policy::Disposition::Enforce);
+        auto* directive = policy->get_directive_by_name(Directives::Names::ScriptSrc.view());
+        if (!directive)
+            directive = policy->get_directive_by_name(Directives::Names::DefaultSrc.view());
+        if (!directive)
+            continue;
+        auto includes = [&](Utf16View source) {
+            return any_of(directive->value(), [&](auto const& value) { return value.equals_ignoring_ascii_case(source); });
+        };
+        auto eval = includes(u"'unsafe-eval'"sv);
+        allows_eval &= eval;
+        allows_wasm &= eval || includes(u"'wasm-unsafe-eval'"sv);
+    }
+    web_bindings_restrict_compilation_in_wrapper_world(world, allows_eval, allows_wasm);
+}
+
 // Makes the script of the extension with the file, to run in the extension's wrapper world of the document, in the
 // page's own world, or in the world of a user script, or nothing if the document is no longer fully active.
 static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& api_bootstrap_json, ContentScriptFile const& file)
@@ -184,7 +211,10 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
     }
     // NB: Each load of the extension has a world of its own, so that the scripts of a load that was replaced share no
     //     object with those of the load that replaced it.
-    auto world_name = Utf16String::formatted("{}/{}", extension_uuid, extension_load_serial);
+    auto is_user_script_world = extension_uuid.bytes_as_string_view().starts_with("user-script:"sv);
+    auto world_name = is_user_script_world
+        ? Utf16String::formatted("{}/{}/{}", extension_uuid, extension_load_serial, api_bootstrap_json)
+        : Utf16String::formatted("{}/{}", extension_uuid, extension_load_serial);
     auto& world = Bindings::extension_world(world_name);
     if (!web_bindings_wrapper_world_origin_is_decided(world)) {
         if (auto origin = origin_of_extension_world(api_bootstrap_json); origin.has_value()) {
@@ -193,6 +223,11 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
             });
         } else {
             web_bindings_decide_wrapper_world_origin(world, nullptr);
+        }
+        if (is_user_script_world) {
+            auto bootstrap = MUST(JsonValue::from_string(api_bootstrap_json));
+            auto config = bootstrap.as_object().get_object("userScriptWorld"sv);
+            apply_user_script_policy(world, config->get_string("csp"sv).value_or("script-src 'self'"_string));
         }
     }
     auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), world);

@@ -6,7 +6,7 @@
 
 //! Wrapper worlds, see Documentation/WrapperArchitecture.md.
 
-use core::cell::OnceCell;
+use core::cell::{Cell, OnceCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -38,6 +38,12 @@ pub(crate) struct WrapperWorldData {
     /// origin have. Its owner decides it once.
     #[gc(untraced)]
     origin: OnceCell<Option<Origin>>,
+
+    /// Whether script of the world may compile strings, and WebAssembly bytes, unless it is the main world.
+    #[gc(untraced)]
+    allows_eval: Cell<bool>,
+    #[gc(untraced)]
+    allows_wasm: Cell<bool>,
 }
 
 static WRAPPER_WORLD_CLASS: EmbedderClass<WrapperWorldData> = EmbedderClass::new("WrapperWorld");
@@ -59,6 +65,8 @@ impl WrapperWorld {
             r#type,
             wrappers: WorldWrappers::default(),
             origin: OnceCell::new(),
+            allows_eval: Cell::new(true),
+            allows_wasm: Cell::new(true),
         }))
     }
 
@@ -89,6 +97,14 @@ impl WrapperWorld {
 
     pub(crate) fn origin(&self) -> Option<&Origin> {
         self.0.origin.get()?.as_ref()
+    }
+
+    pub(crate) fn allows_compilation(self, wasm: bool) -> bool {
+        if wasm {
+            self.0.allows_wasm.get()
+        } else {
+            self.0.allows_eval.get()
+        }
     }
 }
 
@@ -157,4 +173,19 @@ pub unsafe extern "C" fn web_bindings_decide_wrapper_world_origin(world: NonNull
         .origin
         .set(origin)
         .expect("the origin of a wrapper world is decided once");
+}
+
+/// # Safety
+///
+/// `world` must be the live cell of a wrapper world.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_restrict_compilation_in_wrapper_world(
+    world: NonNull<c_void>,
+    allows_eval: bool,
+    allows_wasm: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let world = unsafe { WrapperWorld::from_cell(world) };
+    world.0.allows_eval.set(allows_eval);
+    world.0.allows_wasm.set(allows_wasm);
 }
