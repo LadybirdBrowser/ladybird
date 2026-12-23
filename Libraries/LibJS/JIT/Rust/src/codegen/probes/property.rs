@@ -402,14 +402,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move_imm64(output, value::UNDEFINED);
         self.masm.jump(done);
 
-        // Properties found in a prototype need its chain to be unchanged.
+        // Properties found in a prototype need its chain to be unchanged. An
+        // entry of the chain without a prototype is for the value an accessor
+        // of the chain keeps on the object.
         self.masm.bind(present);
         let own = self.masm.new_label();
-        self.masm.load64(
-            scratch,
-            &Address::new(entry, layout.property_lookup_cache_entry_prototype as i32),
+        self.masm.branch32_memory_imm(
+            Condition::NotEqual,
+            &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
+            layout.property_lookup_cache_entry_type_get_property_in_prototype_chain as i32,
+            own,
         );
-        self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, own);
         self.masm.load64(
             shape,
             &Address::new(
@@ -419,6 +422,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm.branch_test64(Condition::Zero, shape, u64::MAX, probe);
         self.branch_unless_prototype_chain_valid(shape, probe);
+        self.masm.load64(
+            scratch,
+            &Address::new(entry, layout.property_lookup_cache_entry_prototype as i32),
+        );
+        self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, own);
         self.masm.move64(object, scratch);
         self.masm.bind(own);
 

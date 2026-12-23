@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        // Reads of an attribute whose value the engine caches on the receiver, at sites that run often enough to
+        // compile: monomorphic, seeing other shapes, megamorphic and by key, of events read there for the first time,
+        // of events whose value is already cached, and after the accessor changed on the prototype.
+        function readChanged(object) {
+            return object.changed;
+        }
+        function readChangedMixed(object) {
+            return object.changed;
+        }
+        function readChangedMega(object) {
+            return object.changed;
+        }
+        function readByKey(object, key) {
+            return object[key];
+        }
+        const others = [];
+        for (let i = 0; i < 8; ++i) {
+            const other = { changed: i };
+            other["p" + i] = i;
+            others.push(other);
+        }
+        const megaShapes = [];
+        for (let i = 0; i < 64; ++i) {
+            const other = { changed: i };
+            other["q" + i] = i;
+            megaShapes.push(other);
+        }
+        class SubEvent extends CookieChangeEvent {}
+        const makeEvent = i => {
+            const init = { changed: [{ name: "n" + i, value: "v" }] };
+            return i % 4 === 3 ? new SubEvent("change", init) : new CookieChangeEvent("change", init);
+        };
+
+        let firstReadsCached = 0;
+        let monomorphic = 0;
+        let polymorphic = 0;
+        let megamorphic = 0;
+        let keyed = 0;
+        const cachedEvents = [];
+        for (let i = 0; i < 400; ++i) {
+            const event = makeEvent(i);
+            const first = readChanged(event);
+            if (first === readChanged(event) && first === event.changed) ++firstReadsCached;
+            else ++monomorphic;
+
+            for (const other of others) readChangedMixed(other);
+            const fresh = makeEvent(i);
+            const mixedFirst = readChangedMixed(fresh);
+            if (mixedFirst !== readChangedMixed(fresh) || mixedFirst !== fresh.changed) ++polymorphic;
+
+            for (let j = 0; j < 4; ++j) readChangedMega(megaShapes[(i * 4 + j) % megaShapes.length]);
+            const megaFresh = makeEvent(i);
+            if (readChangedMega(megaFresh) !== readChangedMega(megaFresh)) ++megamorphic;
+
+            const keyFresh = makeEvent(i);
+            if (readByKey(keyFresh, "changed") !== readByKey(keyFresh, "chan" + "ged")) ++keyed;
+            if (readByKey(keyFresh, "changed") !== keyFresh.changed) ++keyed;
+
+            cachedEvents.push(event);
+            const old = cachedEvents[(i * 7) % cachedEvents.length];
+            if (readChangedMixed(old) !== old.changed || readChanged(old) !== old.changed) ++polymorphic;
+        }
+        println(`first reads cached: ${firstReadsCached}`);
+        println(`monomorphic mismatches: ${monomorphic}`);
+        println(`polymorphic mismatches: ${polymorphic}`);
+        println(`megamorphic mismatches: ${megamorphic}`);
+        println(`keyed mismatches: ${keyed}`);
+
+        // The accessor changes on the prototype after values were cached on receivers.
+        const original = Object.getOwnPropertyDescriptor(CookieChangeEvent.prototype, "changed");
+        const event = cachedEvents[0];
+        Object.defineProperty(CookieChangeEvent.prototype, "changed", {
+            get() {
+                return "replaced";
+            },
+            configurable: true,
+        });
+        let replaced = 0;
+        for (let i = 0; i < 50; ++i) {
+            if (readChanged(event) === "replaced" && readChangedMixed(cachedEvents[i]) === "replaced") ++replaced;
+        }
+        println(`replaced getter reads: ${replaced}`);
+        delete CookieChangeEvent.prototype.changed;
+        let deleted = 0;
+        for (let i = 0; i < 50; ++i) {
+            if (readChanged(event) === undefined && readByKey(cachedEvents[i], "changed") === undefined) ++deleted;
+        }
+        println(`deleted reads: ${deleted}`);
+        Object.defineProperty(CookieChangeEvent.prototype, "changed", original);
+    });
+</script>

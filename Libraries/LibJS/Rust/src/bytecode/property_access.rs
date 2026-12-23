@@ -38,6 +38,8 @@ use crate::utf16::Utf16Display;
 pub enum GetByIdMode {
     Normal,
     Length,
+    /// A get with a this value of its own, which is not always the base.
+    WithThis,
 }
 
 /// Whether the code doing a property access is strict mode code.
@@ -479,7 +481,15 @@ pub fn get_by_id(
         return Ok(Value::from_f64(f64::from(base_obj.indexed_array_like_size())));
     }
 
-    get_with_property_lookup_cache(vm, base_obj, property_name, this_value, cache, 0)
+    get_with_property_lookup_cache(
+        vm,
+        base_obj,
+        property_name,
+        this_value,
+        cache,
+        0,
+        mode != GetByIdMode::WithThis,
+    )
 }
 
 /// The slot an entry of `cache` for the shape of `object` points to, which may hold an accessor, or undefined for a
@@ -503,20 +513,26 @@ pub fn cached_property_slot(object: Gc<Object>, cache: &PropertyLookupCache, cac
                 }
                 return Some(Value::UNDEFINED);
             }
-            PropertyLookupCacheEntryType::GetOwnProperty
-            | PropertyLookupCacheEntryType::GetPropertyInPrototypeChain => {
-                let value = match entry.prototype.get() {
-                    None => object.get_direct(entry.property_offset.get()),
-                    Some(prototype) => {
-                        if !prototype_chain_is_valid() {
-                            continue;
-                        }
-                        prototype.get_direct(entry.property_offset.get())
+            entry_type @ (PropertyLookupCacheEntryType::GetOwnProperty
+            | PropertyLookupCacheEntryType::GetPropertyInPrototypeChain) => {
+                // NB: An entry of the prototype chain without a prototype is for the value an accessor of the chain
+                //     keeps on the object.
+                let holder = if entry_type == PropertyLookupCacheEntryType::GetOwnProperty {
+                    object
+                } else {
+                    if !prototype_chain_is_valid() {
+                        continue;
                     }
+                    entry.prototype.get().unwrap_or(object)
                 };
+                let value = holder.get_direct(entry.property_offset.get());
                 if is_shared_accessor(value) {
                     continue;
                 }
+                debug_assert!(
+                    !value.is_accessor() || value.as_accessor().cached_value_key().is_none(),
+                    "no cache entry leads to the getter of an accessor with a cached value key"
+                );
                 return Some(value);
             }
             _ => continue,
@@ -526,7 +542,8 @@ pub fn cached_property_slot(object: Gc<Object>, cache: &PropertyLookupCache, cac
 }
 
 /// Gets the property from `base_obj` through `cache`, filling the cache on a miss. `cache_key` is the key the cache's
-/// entries are for (see PropertyLookupCacheEntry::key).
+/// entries are for (see PropertyLookupCacheEntry::key). `this_is_base` tells that every access that uses the cache has
+/// its base as this value.
 #[inline(always)]
 pub fn get_with_property_lookup_cache(
     vm: &Vm,
@@ -535,6 +552,7 @@ pub fn get_with_property_lookup_cache(
     this_value: Value,
     cache: &PropertyLookupCache,
     cache_key: u64,
+    this_is_base: bool,
 ) -> ThrowCompletionOr<Value> {
     // A proxy always runs [[Get]] and never supplies metadata for the caller's cache, even when it
     // forwards to its target. Avoid probing that cache and collecting prototype information on each read.
@@ -544,7 +562,7 @@ pub fn get_with_property_lookup_cache(
     if let Some(value) = cached_property_slot(base_obj, cache, cache_key) {
         return get_cached_property_value(vm, value, this_value);
     }
-    get_after_property_cache_miss(vm, base_obj, property_name, this_value, cache, cache_key)
+    get_after_property_cache_miss(vm, base_obj, property_name, this_value, cache, cache_key, this_is_base)
 }
 
 /// Look up a property of a non-proxy object and fill the cache after a miss in cached_property_slot().
@@ -556,8 +574,17 @@ pub(crate) fn get_after_property_cache_miss(
     this_value: Value,
     cache: &PropertyLookupCache,
     cache_key: u64,
+    this_is_base: bool,
 ) -> ThrowCompletionOr<Value> {
-    get_after_property_cache_miss_as::<CallAccessors>(vm, base_obj, property_name, this_value, cache, cache_key)
+    get_after_property_cache_miss_as::<CallAccessors>(
+        vm,
+        base_obj,
+        property_name,
+        this_value,
+        cache,
+        cache_key,
+        this_is_base,
+    )
 }
 
 /// Like `get_after_property_cache_miss()`, with a getter that the VM's keyed property lookup cache finds handed over as
@@ -570,6 +597,7 @@ pub(crate) fn get_after_property_cache_miss_as<A: AccessorCalls>(
     this_value: Value,
     cache: &PropertyLookupCache,
     cache_key: u64,
+    this_is_base: bool,
 ) -> ThrowCompletionOr<A::Get> {
     debug_assert!(!base_obj.is_proxy_object());
     if vm.is_static_property_lookup_cache(cache) && !base_obj.is_cacheable_across_realms() {
@@ -593,6 +621,10 @@ pub(crate) fn get_after_property_cache_miss_as<A: AccessorCalls>(
         // NB: Indexed properties live outside the shape, so a shape can't vouch for the absence of one.
         property_absence_is_cacheable: !property_name.is_number()
             && base_obj.is_cacheable_for_absence_of(vm, property_name),
+        // NB: An entry for a value an accessor keeps on the receiver loads it from the object the access is on. The
+        //     probes of keyed accesses take no entries of a prototype chain, and miss the check for the prototype
+        //     chain without a prototype.
+        receiver_values_are_cacheable: cache_key == 0 && this_is_base && this_value == Value::from_object(base_obj),
         ..Default::default()
     };
     let value = base_obj.internal_get(

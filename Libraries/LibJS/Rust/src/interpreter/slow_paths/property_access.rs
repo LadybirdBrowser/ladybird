@@ -213,7 +213,7 @@ pub fn get_by_id_with_this(
         pc,
         property_access::get_by_id(
             vm,
-            GetByIdMode::Normal,
+            GetByIdMode::WithThis,
             || None,
             property_key,
             base_value,
@@ -345,7 +345,7 @@ fn get_by_value_with_site_cache<A: AccessorCalls>(
     cache_key: u64,
 ) -> ThrowCompletionOr<A::Get> {
     if property_key.is_symbol() {
-        return get_with_property_lookup_cache(vm, object, property_key, base, cache, cache_key).map(A::value);
+        return get_with_property_lookup_cache(vm, object, property_key, base, cache, cache_key, false).map(A::value);
     }
     get_by_value_with_keyed_cache_as::<A>(vm, object, base, property_key, Some((cache, cache_key)))
 }

@@ -1,0 +1,7 @@
+cached: 0 mismatches
+shadowed on the object: 0 mismatches
+own shadow deleted: 0 mismatches
+shadowed on a prototype: 0 mismatches
+prototype shadow deleted: 0 mismatches
+replaced: 0 mismatches
+deleted: 0 mismatches

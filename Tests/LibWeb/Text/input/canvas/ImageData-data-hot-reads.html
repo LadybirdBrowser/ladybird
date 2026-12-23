@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A pixel loop that reads the data attribute of an ImageData for every component, often enough to compile.
+        const context = document.createElement("canvas").getContext("2d");
+        const image = context.createImageData(32, 32);
+        const data = image.data;
+        for (let i = 0; i < data.length; ++i) data[i] = i & 255;
+
+        function invert(image) {
+            for (let i = 0; i < image.data.length; ++i) image.data[i] = 255 - image.data[i];
+        }
+        for (let round = 0; round < 21; ++round) invert(image);
+        let wrong = 0;
+        for (let i = 0; i < data.length; ++i) {
+            if (data[i] !== 255 - (i & 255)) ++wrong;
+        }
+        println(`same array: ${image.data === data}`);
+        println(`wrong components: ${wrong}`);
+
+        // Objects read once each, at a site that also sees objects whose values are cached.
+        function read(image) {
+            return image.data;
+        }
+        let mismatches = 0;
+        for (let i = 0; i < 2000; ++i) {
+            const fresh = new ImageData(1, 1);
+            const first = read(fresh);
+            if (first !== read(fresh)) ++mismatches;
+            if (read(image) !== data) ++mismatches;
+        }
+        println(`fresh object mismatches: ${mismatches}`);
+    });
+</script>

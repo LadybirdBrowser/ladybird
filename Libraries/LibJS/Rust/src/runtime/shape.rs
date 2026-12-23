@@ -1475,7 +1475,7 @@ impl Shape {
         }
     }
 
-    fn invalidate_prototype_if_needed_for_change_without_transition(&self, vm: &Vm) {
+    pub(crate) fn invalidate_prototype_if_needed_for_change_without_transition(&self, vm: &Vm) {
         if !self.is_prototype_shape() {
             return;
         }
@@ -1657,9 +1657,9 @@ impl Shape {
             .is_some_and(|rare_data| rare_data.replaced_slots.contains(&offset))
     }
 
-    /// Notes that the value in slot `offset` of the object of this prototype shape changes, which fires the watchpoint
-    /// set of the slot.
-    pub fn note_slot_replacement(&self, vm: &Vm, offset: u32) {
+    /// Notes that the value `replaced` in slot `offset` of the object of this prototype shape changes, which fires the
+    /// watchpoint set of the slot.
+    pub fn note_slot_replacement(&self, vm: &Vm, offset: u32, replaced: Value) {
         if !self.has_watched_slots() {
             return;
         }
@@ -1676,6 +1676,12 @@ impl Shape {
         });
         if let Some(watchpoint_set) = watchpoint_set.flatten() {
             watchpoint_set.fire(vm);
+            // NB: Property lookup cache entries for the values an accessor with a cached value key keeps on receivers
+            //     rely on the prototype chain only (see `Object::internal_get()`), and watch its slot to learn of
+            //     its replacement.
+            if replaced.is_accessor() && replaced.as_accessor().cached_value_key().is_some() {
+                self.invalidate_prototype_if_needed_for_change_without_transition(vm);
+            }
         }
     }
 

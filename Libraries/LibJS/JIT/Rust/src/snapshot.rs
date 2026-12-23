@@ -957,10 +957,6 @@ pub struct PropertyCacheEntrySnapshot {
 /// The getter or setter of an accessor property that accesses call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccessorFunctionSnapshot {
-    /// The offset in the receiver of an engine-private cached getter value,
-    /// if its shape already contains one. The accessor and prototype chain
-    /// must still be checked before using it.
-    pub cached_value_offset: Option<u32>,
     pub function: CellId,
     /// Which intrinsic the function is, if it is one the compiler knows.
     pub intrinsic: Option<Intrinsic>,

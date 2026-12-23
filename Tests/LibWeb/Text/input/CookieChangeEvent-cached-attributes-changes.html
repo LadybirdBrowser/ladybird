@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        // Changes to an attribute whose value the engine caches on each object, after values were cached, at
+        // monomorphic, polymorphic and megamorphic sites that ran often enough to compile.
+        class SubEvent extends CookieChangeEvent {}
+        const makeEvent = (i, Class = CookieChangeEvent) =>
+            new Class("change", { changed: [{ name: "n" + i, value: "v" }] });
+        const events = [];
+        for (let i = 0; i < 32; ++i) events.push(makeEvent(i, i % 2 ? SubEvent : CookieChangeEvent));
+        const others = [];
+        for (let i = 0; i < 64; ++i) {
+            const other = { changed: i };
+            other["p" + i] = i;
+            others.push(other);
+        }
+
+        // Fresh sites, warmed up on events whose values are cached, for each change.
+        const makeSites = () => {
+            const sites = {
+                monomorphic: new Function("object", "return object.changed;"),
+                polymorphic: new Function("object", "return object.changed;"),
+                megamorphic: new Function("object", "return object.changed;"),
+            };
+            for (let round = 0; round < 40; ++round) {
+                for (const event of events) {
+                    sites.monomorphic(event);
+                    sites.polymorphic(event);
+                    sites.megamorphic(event);
+                }
+                for (let i = 0; i < 4; ++i) sites.polymorphic(others[i]);
+                for (const other of others) sites.megamorphic(other);
+            }
+            return sites;
+        };
+        const check = (name, sites, expected) => {
+            let mismatches = 0;
+            for (let round = 0; round < 20; ++round) {
+                events.forEach((event, i) => {
+                    for (const site of Object.values(sites)) {
+                        if (site(event) !== expected(event, i)) ++mismatches;
+                    }
+                });
+            }
+            println(`${name}: ${mismatches} mismatches`);
+        };
+
+        const cached = events.map(event => event.changed);
+        let sites = makeSites();
+        check("cached", sites, (event, i) => cached[i]);
+
+        Object.defineProperty(events[0], "changed", { value: "own", configurable: true });
+        check("shadowed on the object", sites, (event, i) => (i === 0 ? "own" : cached[i]));
+        delete events[0].changed;
+        check("own shadow deleted", sites, (event, i) => cached[i]);
+
+        sites = makeSites();
+        Object.defineProperty(SubEvent.prototype, "changed", { value: "sub", configurable: true });
+        check("shadowed on a prototype", sites, (event, i) => (i % 2 ? "sub" : cached[i]));
+        delete SubEvent.prototype.changed;
+        check("prototype shadow deleted", sites, (event, i) => cached[i]);
+
+        sites = makeSites();
+        Object.defineProperty(CookieChangeEvent.prototype, "changed", {
+            get() {
+                return "replaced";
+            },
+            configurable: true,
+        });
+        check("replaced", sites, () => "replaced");
+
+        sites = makeSites();
+        delete CookieChangeEvent.prototype.changed;
+        check("deleted", sites, () => undefined);
+    });
+</script>
