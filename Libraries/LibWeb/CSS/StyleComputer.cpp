@@ -666,14 +666,7 @@ void StyleComputer::compose_installed_engine_record(Layout::BegunRead const& rea
         stop_publishing_animated_custom_properties(abstract_element);
         return;
     }
-    auto const& style = abstract_element.installed_style();
-    if (!style)
-        return;
-    Animations::AnimationUpdateContext::ElementData element_data { style, create_animation_working_set(style) };
-    element_data.base_is_current = true;
-    Animations::AnimationUpdateContext context;
-    context.elements.set(abstract_element, move(element_data));
-    context.publish();
+    Animations::AnimationUpdateContext::sample_installed_style(abstract_element);
 }
 
 static Optional<double> collect_dimension_attribute(Vector<PresentationalHint>& properties, DOM::Element const& element, Utf16FlyString const& attribute_name, CSS::PropertyID property_id)
