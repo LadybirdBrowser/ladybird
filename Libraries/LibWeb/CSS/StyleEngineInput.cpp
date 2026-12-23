@@ -663,27 +663,29 @@ void StyleEngineFFI::web_css_sheet_lend_base_url(void const* companion, DOM::Nod
 
 void StyleEngineFFI::web_css_sheet_fonts(void const* companion, DOM::Node const* document, FfiSheetFontsChange change)
 {
+    // Unloading a font can run script that drops the last other reference to the sheet.
+    RefPtr sheet = companion ? &state_of(companion) : nullptr;
     switch (change) {
     case FfiSheetFontsChange::Rules:
-        state_of(companion).synchronize_fonts_after_rule_change();
+        sheet->synchronize_fonts_after_rule_change();
         break;
     case FfiSheetFontsChange::MediaQueries:
-        state_of(companion).reload_fonts_after_media_query_change();
+        sheet->reload_fonts_after_media_query_change();
         break;
     case FfiSheetFontsChange::Enabled:
     case FfiSheetFontsChange::Disabled:
-        state_of(companion).synchronize_fonts_after_disabled_change(document ? &document_of(document) : nullptr);
+        sheet->synchronize_fonts_after_disabled_change(document ? &document_of(document) : nullptr);
         break;
     case FfiSheetFontsChange::OwnerAddedLoadingFonts:
-        document_of(document).font_computer().load_fonts_from_sheet(state_of(companion));
-        state_of(companion).forget_font_feature_values();
+        document_of(document).font_computer().load_fonts_from_sheet(*sheet);
+        sheet->forget_font_feature_values();
         break;
     case FfiSheetFontsChange::OwnerRemovedUnloadingFonts:
-        document_of(document).font_computer().unload_fonts_from_sheet(state_of(companion));
-        state_of(companion).forget_font_feature_values();
+        document_of(document).font_computer().unload_fonts_from_sheet(*sheet);
+        sheet->forget_font_feature_values();
         break;
     case FfiSheetFontsChange::OwnersChanged:
-        state_of(companion).forget_font_feature_values();
+        sheet->forget_font_feature_values();
         break;
     case FfiSheetFontsChange::ConnectedFontOrder:
         document_of(document).fonts()->synchronize_css_connected_font_order();

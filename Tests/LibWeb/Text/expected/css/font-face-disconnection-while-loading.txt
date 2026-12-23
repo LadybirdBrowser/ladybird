@@ -1,0 +1,30 @@
+media, read: rules when ready: CSSMediaRule, CSSStyleRule
+media, read: rules: CSSMediaRule, CSSStyleRule
+media, read: fonts: none
+media, remove rule: rules when ready: CSSMediaRule, CSSStyleRule
+media, remove rule: rules: CSSStyleRule
+media, remove rule: fonts: none
+media, insert rule: rules when ready: CSSMediaRule, CSSStyleRule
+media, insert rule: rules: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+media, insert rule: fonts: Other
+media, remove sheet: rules when ready: CSSMediaRule, CSSStyleRule
+media, remove sheet: rules: CSSMediaRule, CSSStyleRule
+media, remove sheet: fonts: none
+import, remove rules: rules when ready: CSSImportRule, CSSImportRule, CSSStyleRule
+import, remove rules: rules: CSSStyleRule
+import, remove rules: fonts: none
+adopted, remove rule: rules when ready: CSSMediaRule, CSSStyleRule
+adopted, remove rule: rules: CSSStyleRule
+adopted, remove rule: fonts: none
+adopted, remove sheet: rules when ready: CSSMediaRule, CSSStyleRule
+adopted, remove sheet: rules: CSSMediaRule, CSSStyleRule
+adopted, remove sheet: fonts: none
+link, read: rules when ready: CSSFontFaceRule, CSSStyleRule
+link, read: rules: CSSFontFaceRule, CSSStyleRule
+link, read: fonts: none
+link, remove rule: rules when ready: CSSFontFaceRule, CSSStyleRule
+link, remove rule: rules: CSSStyleRule
+link, remove rule: fonts: none
+link, remove link: rules when ready: CSSFontFaceRule, CSSStyleRule
+link, remove link: rules: CSSFontFaceRule, CSSStyleRule
+link, remove link: fonts: none

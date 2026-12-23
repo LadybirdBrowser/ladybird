@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Disconnecting the only font face that is loading resolves document.fonts.ready. When no script is running at the
+    // time, the promise's reactions run at once, and they can read and change the sheet that the face came from.
+    const names = rules => [...rules].map(rule => rule.constructor.name).join(", ");
+    const blobURL = text => URL.createObjectURL(new Blob([text], { type: "text/css" }));
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
+
+    async function check(name, { head, adopt, sheetOf, disconnect, change }) {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const fontURL = await server.createEcho("GET", `/font-face-disconnection-while-loading-${token}.woff`, {
+            status: 404,
+            headers: { "Content-Type": "font/woff" },
+            wait_for_unblock: token,
+        });
+
+        const iframe = document.createElement("iframe");
+        iframe.style.width = "300px";
+        iframe.srcdoc = `<!DOCTYPE html>${head?.(fontURL) ?? ""}<p>Text</p>`;
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.append(iframe);
+        await loaded;
+
+        adopt?.(iframe, fontURL);
+        const fonts = iframe.contentDocument.fonts;
+        const sheet = sheetOf(iframe.contentDocument);
+        const loadPromise = [...fonts][0].load().catch(() => {});
+        const ready = fonts.ready.then(() => {
+            println(`${name}: rules when ready: ${names(sheet.cssRules)}`);
+            change?.(sheet, iframe.contentDocument);
+        });
+
+        await disconnect(iframe);
+        await ready;
+        println(`${name}: rules: ${names(sheet.cssRules)}`);
+        println(`${name}: fonts: ${[...fonts].map(face => face.family).join(", ") || "none"}`);
+
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        await loadPromise;
+        iframe.remove();
+    }
+
+    const pendingFont = url => `@font-face { font-family: Pending; src: url("${url}"); }`;
+    const otherFont = "@font-face { font-family: Other; src: url(data:font/woff2,other); }";
+
+    const mediaChange = {
+        head: url => `<style>@media (max-width: 400px) { ${pendingFont(url)} } p { color: green; }</style>`,
+        sheetOf: document => document.styleSheets[0],
+        disconnect: async iframe => {
+            iframe.style.width = "500px";
+            await frame();
+            await frame();
+        },
+    };
+    const linkChange = {
+        head: url => `<link rel="stylesheet" href="${blobURL(`${pendingFont(url)} p { color: green; }`)}">`,
+        sheetOf: document => document.styleSheets[0],
+        disconnect: async iframe => {
+            const link = iframe.contentDocument.querySelector("link");
+            const loaded = new Promise(resolve => link.addEventListener("load", resolve, { once: true }));
+            link.href = blobURL("p { color: blue; }");
+            await Promise.race([loaded, new Promise(resolve => setTimeout(resolve, 2000))]);
+        },
+    };
+    const importChange = {
+        ...mediaChange,
+        head: url => `<style>
+            @import url("${blobURL(`@media (max-width: 400px) { ${pendingFont(url)} }`)}");
+            @import url("${blobURL(`@media (max-width: 400px) { ${otherFont} }`)}");
+            p { color: green; }
+        </style>`,
+    };
+
+    const adoptedChange = {
+        ...mediaChange,
+        head: undefined,
+        adopt: ({ contentWindow, contentDocument }, url) => {
+            const sheet = new contentWindow.CSSStyleSheet();
+            sheet.replaceSync(`@media (max-width: 400px) { ${pendingFont(url)} } p { color: green; }`);
+            contentDocument.adoptedStyleSheets = [sheet];
+        },
+        sheetOf: document => document.adoptedStyleSheets[0],
+    };
+
+    promiseTest(async () => {
+        await check("media, read", mediaChange);
+        await check("media, remove rule", { ...mediaChange, change: sheet => sheet.deleteRule(0) });
+        await check("media, insert rule", { ...mediaChange, change: sheet => sheet.insertRule(otherFont, 0) });
+        await check("media, remove sheet", { ...mediaChange, change: (sheet, document) => document.querySelector("style").remove() });
+        await check("import, remove rules", { ...importChange, change: sheet => { sheet.deleteRule(0); sheet.deleteRule(0); } });
+        await check("adopted, remove rule", { ...adoptedChange, change: sheet => sheet.deleteRule(0) });
+        await check("adopted, remove sheet", { ...adoptedChange, change: (sheet, document) => { document.adoptedStyleSheets = []; } });
+        await check("link, read", linkChange);
+        await check("link, remove rule", { ...linkChange, change: sheet => sheet.deleteRule(0) });
+        await check("link, remove link", { ...linkChange, change: (sheet, document) => document.querySelector("link").remove() });
+    });
+</script>

@@ -120,6 +120,8 @@ public:
     RefPtr<FontFaceState> css_connected_font_face(u64 rule_identity) const;
     void set_css_connected_font_face(u64 rule_identity, NonnullRefPtr<FontFaceState>);
     void remove_css_connected_font_face(u64 rule_identity);
+    // This can run script, once all of the faces are disconnected.
+    void disconnect_font_faces(Vector<NonnullRefPtr<FontFaceState>> const&);
     void disconnect_font_faces_in_rule(RustRule const&);
     void disconnect_font_faces_in_rules(Parser::ValueParserFFI::NativeRuleList const*);
 
