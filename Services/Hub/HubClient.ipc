@@ -591,8 +591,7 @@ endpoint HubClient
     view_request_set_prompt_text(u64 view_id, Utf16String message) =|
     // The server at the URL challenges a navigation in the view for a username and a password.
     // navigates_top_level_traversable: whether the navigation replaces the page that the view shows.
-    view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable) => async (Optional<Utf16String> username, Utf16String password)
-    view_cancel_authentication_request(u64 view_id, u64 request_id) =|
+    view_request_authentication(u64 view_id, URL::URL url, bool navigates_top_level_traversable) => async (Optional<Utf16String> username, Utf16String password)
     // A navigation that asks the user to sign in covers the page that the view shows until its document is there.
     view_page_cover_change(u64 view_id, bool is_covered) =|
     view_before_browser_initiated_navigation(u64 view_id) =|

@@ -498,7 +498,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_request_authentication = [this](auto request_id, auto const& url, auto navigates_top_level_traversable) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            FFI::async_view_request_authentication(ui->service(), view_id(), request_id, url, navigates_top_level_traversable == NavigatesTopLevelTraversable::Yes, m_replies.track([this, request_id](IPC::ReplyOr<Messages::HubClient::ViewRequestAuthenticationResponse> reply) {
+            FFI::async_view_request_authentication(ui->service(), view_id(), url, navigates_top_level_traversable == NavigatesTopLevelTraversable::Yes, m_authentication_reply.track([this, request_id](IPC::ReplyOr<Messages::HubClient::ViewRequestAuthenticationResponse> reply) {
                 if (reply.is_error() || !reply.value().username().has_value())
                     return authentication_closed(request_id, {});
                 authentication_closed(request_id, WebView::AuthenticationStore::Credentials { reply.value().username()->to_byte_string(), reply.value().password().to_byte_string() });
@@ -508,10 +508,8 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
-    on_cancel_authentication_request = [this](auto request_id) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewCancelAuthenticationRequest>(view_id(), request_id);
-    };
+    // NB: The UI is asked for one authentication at a time.
+    on_cancel_authentication_request = [this](auto) { m_authentication_reply.cancel_all(); };
 
     on_page_cover_change = [this](bool is_covered) {
         if (auto* ui = ConnectionFromUI::the())

@@ -410,8 +410,7 @@ public:
     Function<void(Utf16String, IPC::Reply<bool>)> on_request_confirm;
     Function<void(Utf16String, Utf16String, IPC::Reply<Optional<Utf16String>>)> on_request_prompt;
     decltype(Hub::View::on_request_set_prompt_text) on_request_set_prompt_text;
-    Function<void(u64, URL::URL, bool, IPC::Reply<Optional<Utf16String>, Utf16String>)> on_request_authentication;
-    decltype(Hub::View::on_cancel_authentication_request) on_cancel_authentication_request;
+    Function<void(URL::URL, bool, IPC::Reply<Optional<Utf16String>, Utf16String>)> on_request_authentication;
     decltype(Hub::View::on_page_cover_change) on_page_cover_change;
     decltype(Hub::View::on_before_browser_initiated_navigation) on_before_browser_initiated_navigation;
     Function<void(URL::URL const&, URL::Origin const&, String const& application_name, Function<void(bool)>)> on_request_external_url_confirmation;

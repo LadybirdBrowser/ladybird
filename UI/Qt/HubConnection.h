@@ -228,8 +228,7 @@ private:
     virtual void view_request_alert(u64 view_id, Utf16String message, IPC::Reply<> reply) override;
     virtual void view_request_confirm(u64 view_id, Utf16String message, IPC::Reply<bool> reply) override;
     virtual void view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply) override;
-    virtual void view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply) override;
-    virtual void view_cancel_authentication_request(u64 view_id, u64 request_id) override;
+    virtual void view_request_authentication(u64 view_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply) override;
     virtual void view_page_cover_change(u64 view_id, bool is_covered) override;
     virtual void view_request_set_prompt_text(u64 view_id, Utf16String message) override;
     virtual void view_before_browser_initiated_navigation(u64 view_id) override;
