@@ -2749,7 +2749,7 @@
             TAB_ID_NONE: -1,
             query: tabsFunction("query", normalizeTabQuery),
             get: tabsFunction("get"),
-            getCurrent: tabsFunction("getCurrent", () => []),
+            getCurrent: tabsFunction("getCurrent", () => [], undefinedForNull),
             create: tabsFunction("create"),
             update: tabsFunction("update", normalizeTabArguments),
             remove: tabsFunction("remove"),

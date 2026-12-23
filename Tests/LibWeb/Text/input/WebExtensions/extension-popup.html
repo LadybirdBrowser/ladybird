@@ -54,6 +54,8 @@
 
         send({ type: "report" });
         const report = await nextMessage("report");
+        println(`Current tab of the popup: ${report.currentTab}`);
+        println(`Current tab in the callback: ${report.callbackTab}`);
         println(`In the process of the extension's other pages: ${report.processId === relay.processId}`);
         println(`Not in this page's process: ${report.processId !== internals.webContentProcessId()}`);
         println(`The background page answered the popup: ${report.ping}`);
