@@ -24,6 +24,8 @@ pub struct Segment<T> {
     pub canvases_read: Vec<CanvasId>,
     /// The ID of each image frame that the commands hold on to, and the size of its pixels.
     pub image_frames: Vec<(u64, usize)>,
+    /// Whether the canvas holds the same after the commands whatever it held before them.
+    pub replaces_every_pixel: bool,
     pub size: usize,
 }
 
@@ -34,6 +36,7 @@ struct RecordedSegment<T> {
 
 struct Recording<T> {
     segments: VecDeque<RecordedSegment<T>>,
+    latest_segment_that_replaces_every_pixel: Option<StreamPosition>,
     size: usize,
 }
 
@@ -41,6 +44,7 @@ impl<T> Default for Recording<T> {
     fn default() -> Self {
         Self {
             segments: VecDeque::new(),
+            latest_segment_that_replaces_every_pixel: None,
             size: 0,
         }
     }
@@ -133,6 +137,9 @@ impl<T> Recordings<T> {
         self.size += segment.size;
         let recording = self.recordings.entry(canvas_id).or_default();
         recording.size += segment.size;
+        if segment.replaces_every_pixel {
+            recording.latest_segment_that_replaces_every_pixel = Some(position);
+        }
         recording.segments.push_back(RecordedSegment { position, segment });
     }
 
@@ -178,6 +185,32 @@ impl<T> Recordings<T> {
                 canvas_id: read.reader,
                 position: read.position,
             })
+            .collect()
+    }
+
+    /// Takes what the canvas recorded before it last replaced every pixel, in order. Nothing where some of that is still
+    /// to be seen: by a canvas that reads it, or as what the canvas recorded up to `position_shown`.
+    pub fn take_overwritten_segments(&mut self, canvas_id: CanvasId, position_shown: StreamPosition) -> Vec<T> {
+        let Some(recording) = self.recordings.get(&canvas_id) else {
+            return Vec::new();
+        };
+        let (Some(first), Some(end)) = (
+            recording.segments.front().map(|segment| segment.position),
+            recording.latest_segment_that_replaces_every_pixel,
+        ) else {
+            return Vec::new();
+        };
+        if first >= end {
+            return Vec::new();
+        }
+        let is_seen_at = |position| (first..end).contains(&position);
+        if is_seen_at(position_shown) || self.reads_of(canvas_id).any(|read| is_seen_at(read.position)) {
+            return Vec::new();
+        }
+        let count = recording.segments.partition_point(|segment| segment.position < end);
+        (0..count)
+            .filter_map(|_| self.take_first_segment(canvas_id))
+            .map(|segment| segment.commands)
             .collect()
     }
 
@@ -276,6 +309,7 @@ mod tests {
                 commands: name,
                 canvases_read: reads.to_vec(),
                 image_frames: Vec::new(),
+                replaces_every_pixel: name.starts_with("clear"),
                 size: 1,
             },
         );
@@ -384,6 +418,7 @@ mod tests {
                 commands: "",
                 canvases_read: Vec::new(),
                 image_frames,
+                replaces_every_pixel: false,
                 size: 1,
             };
             recordings.record(canvas_id, segment);
@@ -394,5 +429,33 @@ mod tests {
         assert_eq!(held(&recordings), (1, 10));
         recordings.forget_canvas(B);
         assert_eq!(held(&recordings), (0, 0));
+    }
+
+    #[test]
+    fn what_a_canvas_recorded_before_it_replaced_every_pixel_is_taken_unless_it_is_still_to_be_seen() {
+        let mut recordings = Recordings::default();
+        let nothing_shown = StreamPosition::default();
+        record(&mut recordings, A, "a1", &[]);
+        record(&mut recordings, A, "a2", &[B]);
+        assert!(recordings.take_overwritten_segments(A, nothing_shown).is_empty());
+        let shown = recordings.latest_position();
+        record(&mut recordings, A, "clear a", &[]);
+        record(&mut recordings, A, "a3", &[]);
+        assert!(recordings.take_overwritten_segments(A, shown).is_empty());
+        let shown = recordings.latest_position();
+        assert_eq!(recordings.take_overwritten_segments(A, shown), ["a1", "a2"]);
+        assert!(recordings.goals_of_readers(B).is_empty());
+        assert_eq!((recordings.size(), recordings.size_of_canvas(A)), (2, 2));
+
+        record(&mut recordings, B, "b reads a", &[A]);
+        record(&mut recordings, A, "clear a again", &[]);
+        record(&mut recordings, B, "clear b", &[A]);
+        assert!(recordings.take_overwritten_segments(A, nothing_shown).is_empty());
+        assert_eq!(recordings.take_overwritten_segments(B, nothing_shown), ["b reads a"]);
+        assert_eq!(
+            recordings.take_overwritten_segments(A, nothing_shown),
+            ["clear a", "a3"]
+        );
+        assert_eq!(draw_all_of(&mut recordings, B), ["clear a again", "clear b"]);
     }
 }

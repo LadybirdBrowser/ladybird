@@ -11,7 +11,7 @@ use crate::raster_host::{Canvas2DPainter, Canvas2DResources, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::WebGLHost;
-use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
+use libcompositing_rust::display_list::canvas_2d::{Canvas2DTapeSummary, state_commands_of_canvas_2d_tape};
 use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_size;
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
 use libcompositing_rust::display_list::commands::CanvasId;
@@ -103,6 +103,7 @@ impl ClientContexts {
         let segment = Segment {
             canvases_read,
             image_frames: summary.image_frame_ids.iter().copied().zip(image_frame_sizes).collect(),
+            replaces_every_pixel: summary.replaces_every_pixel,
             size: tape.len(),
             commands: RecordedCommands {
                 tape,
@@ -111,6 +112,21 @@ impl ClientContexts {
             },
         };
         self.recordings.record(canvas_id, segment);
+    }
+
+    /// Forgets the draws that nothing will see, of which only the changes to the state of the context matter.
+    fn drop_overwritten_draws(&mut self, canvas_id: CanvasId, drawing: &Drawing<'_>) {
+        let context = self.contexts.get_mut(&canvas_id).expect("the canvas has a context");
+        let dropped = self
+            .recordings
+            .take_overwritten_segments(canvas_id, context.presented.position);
+        let mut state_commands = Vec::new();
+        for commands in dropped {
+            state_commands.extend(state_commands_of_canvas_2d_tape(&commands.tape));
+        }
+        if !state_commands.is_empty() {
+            context.play(drawing, &state_commands, None, &HashMap::new());
+        }
     }
 
     /// Has canvases draw what they recorded until each goal is reached.
@@ -563,6 +579,9 @@ impl Canvas2DContexts {
             canvases.dedup();
         }
 
+        for &canvas_id in &canvases_that_recorded {
+            contexts.drop_overwritten_draws(canvas_id, &drawing);
+        }
         contexts.draw_up_to(goals_that_cannot_wait, &mut drawing);
         contexts.draw_what_exceeds_limits(&canvases_that_recorded, &mut drawing);
         canvases_that_presented
