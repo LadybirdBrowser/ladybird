@@ -1407,6 +1407,8 @@ TEST_CASE(navigation_downloads)
     expect_navigation_downloads_body(theme, "a response of an unrenderable type"sv, "Content-Type: application/octet-stream\r\n"sv, body);
     expect_navigation_downloads_body(theme, "a response of an unrenderable type whose bytes arrive in parts"sv, "Content-Type: application/octet-stream\r\n"sv, body, 500);
     expect_navigation_downloads_cached_body(theme, "a response of an unrenderable type from the disk cache"sv, "Cache-Control: max-age=3600\r\nContent-Type: application/octet-stream\r\n"sv, body);
+    expect_navigation_downloads_body(theme, "a response of an XML type that is not rendered"sv, "Content-Type: application/vnd.apple.installer+xml\r\n"sv, body);
+    expect_navigation_downloads_body(theme, "a response of an XML image type that is not rendered"sv, "Content-Type: image/example+xml\r\n"sv, body);
     expect_navigation_downloads_body(theme, "a response sniffed as unrenderable"sv, {}, body);
     expect_navigation_downloads_body(theme, "a response sniffed from bytes that arrive in parts"sv, {}, body, 500);
     expect_navigation_downloads_cached_body(theme, "a response sniffed from the disk cache"sv, "Cache-Control: max-age=3600\r\n"sv, body);

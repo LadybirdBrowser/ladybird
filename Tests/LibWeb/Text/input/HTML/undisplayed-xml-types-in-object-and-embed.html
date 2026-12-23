@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    const types = ["application/xml", "image/svg+xml", "application/example+xml", "image/example+xml", "audio/example+xml", "video/example+xml"];
+    const elements = [];
+    for (const tagName of ["object", "embed"]) {
+        for (const type of types) {
+            const element = document.createElement(tagName);
+            element[tagName === "object" ? "data" : "src"] = `data:${type},<root/>`;
+            document.body.append(element);
+            elements.push([element, type]);
+        }
+    }
+
+    const objectWithImageData = document.createElement("object");
+    objectWithImageData.data = "data:image/example+xml;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    objectWithImageData.innerHTML = "<span>fallback</span>";
+    document.body.append(objectWithImageData);
+
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        for (const [element, type] of elements) {
+            const frameCount = window.length;
+            element.remove();
+            println(`${element.localName} with ${type}: ${window.length < frameCount ? "displayed" : "not displayed"}`);
+        }
+        println(`object with image/example+xml that contains a PNG shows its fallback content: ${objectWithImageData.firstChild.getClientRects().length > 0}`);
+    });
+</script>

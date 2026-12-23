@@ -614,7 +614,8 @@ fn run_object_representation_handler_steps(
     }
     // -> If the resource type starts with "image/", and support for images has not been disabled
     // FIXME: Handle disabling image support.
-    else if resource_type.essence().is_image() {
+    // NB: An XML MIME type only gets here if it is not displayed, so it goes to the fallback content below.
+    else if resource_type.essence().is_image() && !resource_type.essence().is_xml() {
         // Destroy a child navigable given the object element.
         destroy_the_child_navigable(main_thread, object);
 

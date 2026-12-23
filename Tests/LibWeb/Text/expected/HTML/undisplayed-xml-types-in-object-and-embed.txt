@@ -1,0 +1,13 @@
+object with application/xml: displayed
+object with image/svg+xml: displayed
+object with application/example+xml: not displayed
+object with image/example+xml: not displayed
+object with audio/example+xml: not displayed
+object with video/example+xml: not displayed
+embed with application/xml: displayed
+embed with image/svg+xml: displayed
+embed with application/example+xml: not displayed
+embed with image/example+xml: not displayed
+embed with audio/example+xml: not displayed
+embed with video/example+xml: not displayed
+object with image/example+xml that contains a PNG shows its fallback content: true
