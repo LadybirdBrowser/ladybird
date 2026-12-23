@@ -447,8 +447,8 @@ public:
     Function<void(Hub::ViewState const& previous_state)> on_state_change;
     Function<void(Web::HTML::FileFilter, Web::HTML::AllowMultipleFiles, IPC::Reply<Vector<Web::HTML::SelectedFile>>)> on_request_file_picker;
     decltype(Hub::View::on_show_validation_message) on_show_validation_message;
-    Function<void(u64, Gfx::IntRect, float, Vector<Web::HTML::SelectItem>, IPC::Reply<Optional<u32>>)> on_request_select_dropdown;
-    decltype(Hub::View::on_close_select_dropdown) on_close_select_dropdown;
+    Function<void(Gfx::IntRect, float, Vector<Web::HTML::SelectItem>, IPC::Reply<Optional<u32>>)> on_request_select_dropdown;
+    decltype(Hub::View::on_update_select_dropdown) on_update_select_dropdown;
     decltype(Hub::View::on_finish_handling_key_event) on_finish_handling_key_event;
     decltype(Hub::View::on_finish_handling_mouse_event) on_finish_handling_mouse_event;
     decltype(Hub::View::on_picture_in_picture_control_activated) on_picture_in_picture_control_activated;

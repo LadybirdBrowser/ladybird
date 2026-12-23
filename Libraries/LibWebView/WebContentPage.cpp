@@ -5098,12 +5098,6 @@ void WebContentPage::did_show_validation_message(Web::HTML::CrossProcessId local
         target->view.on_show_validation_message(target->view.to_widget_position(target->position), move(message));
 }
 
-void WebContentPage::did_close_select_dropdown()
-{
-    if (auto* view = view_if_exists())
-        view->did_close_select_dropdown({}, *this);
-}
-
 void WebContentPage::did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
 {
     if (auto target = view_position(local_root_id, select_rect.location()); target.has_value())
@@ -5113,7 +5107,7 @@ void WebContentPage::did_request_select_dropdown(Web::HTML::CrossProcessId local
 void WebContentPage::did_update_select_dropdown(Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)
 {
     if (auto target = view_position(local_root_id, select_rect.location()); target.has_value())
-        target->view.did_request_select_dropdown({}, *this, { target->position, select_rect.size() }, item_font_size, move(items), {});
+        target->view.did_update_select_dropdown({}, *this, { target->position, select_rect.size() }, item_font_size, move(items));
 }
 
 void WebContentPage::did_request_primary_paste()

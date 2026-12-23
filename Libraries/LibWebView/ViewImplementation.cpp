@@ -3989,38 +3989,39 @@ void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> sele
         m_file_picker_reply.release_value()(selected_files);
 }
 
-void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, Optional<IPC::Reply<Optional<u32>>> reply)
+void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
 {
-    if (reply.has_value()) {
-        // Tests can choose an item in the page without a native menu.
-        if (!on_request_select_dropdown && Application::browser_options().headless_mode != HeadlessMode::Test)
-            return;
-        if (another_page_awaits(m_select_dropdown_page, requesting_page))
-            return;
-        ++m_select_dropdown_request_id;
-        m_select_dropdown_page = requesting_page;
-        m_select_dropdown_reply = move(reply);
-    } else if (m_select_dropdown_page.ptr() != &requesting_page) {
-        // An update sent before the page heard that its picker closed has no menu to update.
+    // Tests can choose an item in the page without a native menu.
+    if (!on_request_select_dropdown && Application::browser_options().headless_mode != HeadlessMode::Test)
         return;
-    }
+    if (another_page_awaits(m_select_dropdown_page, requesting_page))
+        return;
+    // NB: The view owns the reply, and the callback goes with it.
+    reply.on_cancelled([this] { close_select_dropdown(); });
+    m_select_dropdown_page = requesting_page;
+    m_select_dropdown_reply = move(reply);
     if (on_request_select_dropdown)
-        on_request_select_dropdown(m_select_dropdown_request_id, { to_widget_position(select_rect.location()), select_rect.size() }, static_cast<float>(item_font_size / device_pixel_ratio()), move(items));
+        on_request_select_dropdown({ to_widget_position(select_rect.location()), select_rect.size() }, static_cast<float>(item_font_size / device_pixel_ratio()), move(items));
 }
 
-void ViewImplementation::did_close_select_dropdown(Badge<WebContentPage>, WebContentPage& closing_page)
+void ViewImplementation::did_update_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)
 {
-    if (m_select_dropdown_page.ptr() != &closing_page)
-        return;
+    // An update sent before the page heard that its picker closed has no menu to update.
+    if (m_select_dropdown_page.ptr() == &requesting_page && on_update_select_dropdown)
+        on_update_select_dropdown({ to_widget_position(select_rect.location()), select_rect.size() }, static_cast<float>(item_font_size / device_pixel_ratio()), move(items));
+}
+
+void ViewImplementation::close_select_dropdown()
+{
     m_select_dropdown_reply.clear();
     m_select_dropdown_page.clear();
     if (on_close_select_dropdown)
         on_close_select_dropdown();
 }
 
-void ViewImplementation::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id)
+void ViewImplementation::select_dropdown_closed(Optional<u32> const& selected_item_id)
 {
-    if (!m_select_dropdown_reply.has_value() || request_id != m_select_dropdown_request_id)
+    if (!m_select_dropdown_reply.has_value())
         return;
     m_select_dropdown_page.clear();
     m_select_dropdown_reply.release_value()(selected_item_id);
@@ -5065,7 +5066,7 @@ void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPa
     if (m_date_picker_page.ptr() == &page)
         date_picker_closed({});
     if (m_select_dropdown_page.ptr() == &page)
-        select_dropdown_closed(m_select_dropdown_request_id, {});
+        close_select_dropdown();
 
     if (process_lost == WebContentProcessLost::Yes && is_running_webdriver_input_command_in(page) && m_webdriver_input_commands.first().command.name != "element_click"sv) {
         m_webdriver_input_state = JsonValue {};
@@ -5635,7 +5636,7 @@ NonnullRefPtr<Core::Promise<Empty>> ViewImplementation::reset_state_for_testing(
     // automatic rendering before acknowledging the reset.
     traversable().append_history_queue_steps([this](NonnullRefPtr<Core::Promise<Empty>> promise) {
         m_pending_test_state_reset_queue_promise = move(promise);
-        select_dropdown_closed(m_select_dropdown_request_id, {});
+        select_dropdown_closed({});
         page().reset_state_for_testing();
     });
     return *m_pending_test_state_reset;

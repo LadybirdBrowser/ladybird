@@ -454,6 +454,7 @@ private:
     bool m_frame_rate_capped { false };
     IPC::ReplyScope m_requests;
     IPC::ReplyScope m_geolocation_request;
+    IPC::ReplyScope m_select_dropdown_request;
     struct WebAuthenticationRequest {
         AK_ALLOC_WITH_KMALLOC;
         u64 id { 0 };

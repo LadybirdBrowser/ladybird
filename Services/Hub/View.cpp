@@ -556,19 +556,18 @@ void View::forward_callbacks_to_ui(bool is_tab)
             ui->send<Messages::HubClient::ViewShowValidationMessage>(view_id(), position, message);
     };
 
-    on_close_select_dropdown = [this] {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewCloseSelectDropdown>(view_id());
-    };
-
-    on_request_select_dropdown = [this](auto const& request_id, auto const& select_rect, auto const& item_font_size, auto const& items) {
+    on_request_select_dropdown = [this](auto const& select_rect, auto const& item_font_size, auto const& items) {
+        m_select_dropdown.cancel_all();
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            FFI::async_view_request_select_dropdown(ui->service(), view_id(), request_id, select_rect, item_font_size, items, m_replies.track([this, request_id](IPC::ReplyOr<Optional<u32>> reply) {
-                select_dropdown_closed(request_id, reply.value_or({}));
+            FFI::async_view_request_select_dropdown(ui->service(), view_id(), select_rect, item_font_size, items, m_select_dropdown.track([this](IPC::ReplyOr<Optional<u32>> reply) {
+                if (!was_superseded(reply))
+                    select_dropdown_closed(reply.value_or({}));
             }));
         }
     };
+    on_update_select_dropdown = forward_event<Messages::HubClient::ViewUpdateSelectDropdown>(*this);
+    on_close_select_dropdown = [this] { m_select_dropdown.cancel_all(); };
     on_picture_in_picture_control_activated = forward_event<Messages::HubClient::ViewPictureInPictureControlActivated>(*this);
     on_find_in_page = forward_event<Messages::HubClient::ViewFindInPage>(*this);
     on_page_background_color_change = forward_event<Messages::HubClient::ViewPageBackgroundColorChange>(*this);
