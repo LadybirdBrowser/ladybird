@@ -782,6 +782,8 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return self.m_delaying_the_load_event.has_value();
     case Step::HasAttachedMediaSource:
         return self.m_attached_media_source != nullptr;
+    case Step::IsAddingMediaStreamTracks:
+        return self.m_media_stream_playback && self.m_media_stream_playback->is_adding_tracks();
     }
     VERIFY_NOT_REACHED();
 }
@@ -1769,6 +1771,9 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             });
             m_media_stream_playback->on_track_failed = GC::weak_callback(*this, [](auto& self) {
                 self.update_media_stream_ready_state();
+            });
+            m_media_stream_playback->on_adding_tracks_change = GC::weak_callback(*this, [](auto& self) {
+                self.update_pending_activity();
             });
             update_volume();
             playback_manager().start();

@@ -2156,6 +2156,8 @@ pub enum MediaStep {
     IsDelayingTheLoadEvent,
     /// Whether a MediaSource is attached to the element.
     HasAttachedMediaSource,
+    /// Whether the element's playback is still adding tracks of the MediaStream that the element plays.
+    IsAddingMediaStreamTracks,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or

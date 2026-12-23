@@ -10,6 +10,7 @@ use crate::connection::scripted_peer::{
     take_request_ids,
 };
 use crate::event_loop::testing::{pump, pump_until};
+use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
 use libmedia_rust::media_time::MediaTimeProgression;
@@ -361,6 +362,35 @@ fn a_refused_session_fails_what_waits_on_it() {
     drop(live_source);
     drop(playback_manager);
     assert!(take_posted_message_ids().is_empty());
+}
+
+#[test]
+fn ending_a_live_source_settles_its_addition_only_if_the_server_never_heard_of_it() {
+    let playback_manager = RemotePlaybackManager::create(PlaybackGroupId::new(1), PlaybackMode::Live);
+    let audio_source = RemoteLiveAudioSource::create(playback_manager.client().unwrap(), Box::new(|| {})).unwrap();
+    let never_played = RemoteLiveSource::create(&playback_manager);
+    let played = RemoteLiveSource::create(&playback_manager);
+    played.play_audio_source(&audio_source, 48000, 2, Utf16String::from("label"));
+    let video = RemoteLiveSource::create_for_video(&playback_manager, Utf16String::from("label"));
+    take_posted_message_ids();
+
+    never_played.end();
+    assert!(never_played.added().is_rejected());
+    assert!(take_posted_message_ids().is_empty());
+
+    for (source, r#type) in [(&played, TrackType::Audio), (&video, TrackType::Video)] {
+        source.end();
+        assert!(!source.added().is_rejected());
+        assert_eq!(
+            take_posted::<media_server::messages::EndLiveSource>()[0].source_id,
+            source.id()
+        );
+        playback_manager.live_source_added(source.id(), track(r#type, 0));
+        assert!(source.added().is_resolved());
+        source.end();
+        assert!(!source.added().is_rejected());
+        take_posted_message_ids();
+    }
 }
 
 #[test]

@@ -640,6 +640,11 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
         return true;
     }
 
+    // NB: A track that is still being added may still fire events, and raise the readyState.
+    if step(main_thread, element, MediaStep::IsAddingMediaStreamTracks) {
+        return true;
+    }
+
     let core = media_core(&element);
     if core.has(MEDIA_SEEKING) {
         return true;
