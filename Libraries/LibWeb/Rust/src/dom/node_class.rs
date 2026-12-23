@@ -162,6 +162,10 @@ pub(super) const NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS: u16 = 1 << 11;
 /// that has no parent yet.
 pub(super) const NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 12;
 
+pub const NODE_CLASS_HAS_FOCUS_CHANGE_STEPS: u16 = 1 << 13;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
+pub const NODE_CLASS_HAS_MUTABILITY: u16 = 1 << 14;
+
 #[cfg(not(test))]
 unsafe extern "C" {
     /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, which DOM/NodeClassSteps.cpp defines.

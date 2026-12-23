@@ -244,6 +244,7 @@ pub use crate::html::html_element::HTMLElementStringMember;
 pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
 pub use crate::html::html_element::InvalidContentEditableValue;
+use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::hyperlink;
@@ -284,7 +285,6 @@ pub use crate::html::select_rendering::ShowPickerException;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
-use crate::html::text_area;
 use crate::html::text_control;
 pub use crate::html::text_control::SelectionMode;
 use crate::html::the_end;
@@ -1314,19 +1314,19 @@ pub fn text_control_set_selection_range(
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub fn text_area_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (_main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::api_value(text_area)
+    html_text_area_element::api_value(text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub fn text_area_set_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
     let (mut main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::set_value(&mut main_thread, text_area, value);
+    html_text_area_element::set_value(&mut main_thread, text_area, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
 pub fn text_area_default_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::default_value(&main_thread, text_area)
+    html_text_area_element::default_value(&main_thread, text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
@@ -1335,14 +1335,16 @@ pub fn text_area_set_default_value(cx: impl OnMainThread, this: &NodeCell, value
     let value = BorrowedString::of(value);
     // SAFETY: The list lives on the stack of rooted node lists for the call.
     unsafe {
-        with_rooted_node_list(|list| text_area::set_default_value(&mut main_thread, text_area, value, list));
+        with_rooted_node_list(|list| {
+            html_text_area_element::set_default_value(&mut main_thread, text_area, value, list);
+        });
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-textlength
 pub fn text_area_text_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (_main_thread, text_area) = main_thread_and_node(cx, this);
-    text_area::text_length(text_area)
+    html_text_area_element::text_length(text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form

@@ -123,6 +123,9 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
         //     text control too.
         reveal_cursor_if_pending();
         return;
+    case DOM::RustFFI::TextControlStep::RevealCursorInControlIfPending:
+        reveal_cursor_in_control_if_pending();
+        return;
     case DOM::RustFFI::TextControlStep::SelectionWasChanged:
         if (flag) {
             queue_an_element_task(Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {

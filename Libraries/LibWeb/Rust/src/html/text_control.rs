@@ -13,6 +13,8 @@
 use core::cell::Cell;
 use core::ptr::NonNull;
 
+use libgc_api::Trace;
+
 use crate::css::style::language_inputs;
 use crate::dom::character_data;
 use crate::dom::dispatch::retarget_node;
@@ -28,38 +30,46 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::editing::history;
 use crate::html::focus::{RequestedFocusVisibility, ScrollIntoViewOnFocus, focus, focused_area};
+use crate::html::html_text_area_element;
 use crate::html::input::InputException;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_SELECT_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_DIRECTION_APPLIES;
-use crate::html::text_area;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+#[derive(Trace)]
 #[repr(C)]
 pub struct TextControlCore {
     /// The value of an input element, or the raw value of a textarea element.
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-textarea-raw-value
+    #[gc(untraced = "a string holds no cells")]
     pub value: StringField,
     /// The TEXT_CONTROL_*, INPUT_* and TEXT_AREA_* flags of the element.
+    #[gc(untraced = "flags hold no cells")]
     pub flags: Cell<u16>,
     /// The direction of the selection, a SELECTION_DIRECTION_*.
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction
+    #[gc(untraced = "a direction holds no cells")]
     pub selection_direction: Cell<u8>,
     /// Which visual line the selection end renders on when it sits at a soft wrap boundary, a TEXT_AFFINITY_*.
+    #[gc(untraced = "an affinity holds no cells")]
     pub selection_end_affinity: Cell<u8>,
     /// The anchor and the focus of the selection, as code unit offsets into the relevant value. The focus of a backward
     /// selection is its start, so that the user extends it from there; without a selection, both are the text entry
     /// cursor position.
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-selection
+    #[gc(untraced = "an offset holds no cells")]
     pub selection_start: Cell<u32>,
+    #[gc(untraced = "an offset holds no cells")]
     pub selection_end: Cell<u32>,
     /// The raw CSSPixels of the inline coordinate that consecutive moves of the selection end to other lines keep, until
     /// the selection changes another way, where TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE says there is one.
+    #[gc(untraced = "a coordinate holds no cells")]
     pub line_move_inline_coordinate: Cell<i32>,
     pub text_node: NodeMember,
 }
@@ -149,9 +159,8 @@ pub enum SelectionMode {
 #[inline(always)]
 pub(crate) fn text_control_core(element: &NodeRef) -> &TextControlCore {
     assert!(is_text_control(element));
-    // SAFETY: HTMLInputElement and HTMLTextAreaElement hold a TextControlCore at TEXT_CONTROL_CORE_OFFSET, which
-    //         HTML/HTMLInputElement.cpp and HTML/HTMLTextAreaElement.cpp assert, and it lives for as long as the
-    //         element does.
+    // SAFETY: An input or textarea element holds a TextControlCore at TEXT_CONTROL_CORE_OFFSET, which
+    //         HTML/HTMLInputElement.cpp and html/html_text_area_element.rs assert, and it lives for as long as the element does.
     unsafe {
         NonNull::from(element.cell())
             .cast::<u8>()
@@ -196,6 +205,19 @@ pub(crate) fn set_text_node(text_control: NodeRef, text_node: Option<NodeRef>) {
 }
 
 impl TextControlCore {
+    pub(crate) fn new() -> Self {
+        Self {
+            value: StringField::from_owned(ak::Utf16String::default()),
+            flags: Cell::new(0),
+            selection_direction: Cell::new(SELECTION_DIRECTION_NONE),
+            selection_end_affinity: Cell::new(TEXT_AFFINITY_DOWNSTREAM),
+            selection_start: Cell::new(0),
+            selection_end: Cell::new(0),
+            line_move_inline_coordinate: Cell::new(0),
+            text_node: NodeMember::null(),
+        }
+    }
+
     #[inline(always)]
     pub(crate) fn has(&self, flag: u16) -> bool {
         self.flags.get() & flag != 0
@@ -216,8 +238,7 @@ impl TextControlCore {
     /// Sets the value to `value`, and answers the value it replaced.
     #[inline(always)]
     pub(crate) fn replace_value(&self, value: ak::Utf16String) -> ak::Utf16String {
-        // SAFETY: C++ holds a live AK::Utf16String in the field, and nothing borrows its code units across a call that
-        //         sets the value.
+        // SAFETY: Nothing borrows the code units of the string across a call that sets the value.
         unsafe { self.value.replace(value) }
     }
 
@@ -253,7 +274,7 @@ pub(crate) fn set_value_was_last_changed_by_user_edit(
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 pub(crate) fn relevant_value(main_thread: &mut MainThread<'_>, text_control: NodeRef) -> ak::Utf16String {
     if text_control.class_id() == NodeClassId::HTMLTextAreaElement {
-        return text_area::api_value(text_control);
+        return html_text_area_element::api_value(text_control);
     }
 
     // AD-HOC: If a text node is present, use that as the raw text buffer, so that it can differ from the sanitized or
@@ -267,7 +288,7 @@ pub(crate) fn relevant_value(main_thread: &mut MainThread<'_>, text_control: Nod
 /// The length of the relevant value of `text_control`, which only a value that C++ works out needs a copy of.
 pub(crate) fn relevant_value_length(main_thread: &mut MainThread<'_>, text_control: NodeRef) -> usize {
     if text_control.class_id() == NodeClassId::HTMLTextAreaElement {
-        return text_area::api_value_length(text_control);
+        return html_text_area_element::api_value_length(text_control);
     }
     if let Some(text_node) = text_node(&text_control) {
         return text_node.read(main_thread).data().units().len();
@@ -291,7 +312,7 @@ fn replace_range_of_relevant_value(
     if text_control.class_id() == NodeClassId::HTMLTextAreaElement {
         // NB: Whoever sets the relevant value (setRangeText(), an edit) sets the selection afterward, so this doesn't
         //     move the cursor to the end, as the value setter does.
-        text_area::replace_range_of_api_value(main_thread, text_control, offset, count, replacement);
+        html_text_area_element::replace_range_of_api_value(main_thread, text_control, offset, count, replacement);
         return;
     }
     let the_relevant_value = relevant_value(main_thread, text_control);

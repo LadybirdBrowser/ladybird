@@ -44,8 +44,8 @@ use crate::editing::document_editing;
 use crate::editing::history::{self, HistoryAction, UndoStepCategory};
 use crate::editing::insertion::{InsertedHtml, insert_html};
 use crate::html::focus::focused_area;
+use crate::html::html_text_area_element;
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
-use crate::html::text_area;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control_editing;
 use crate::selection::caret_navigation::{AdjacentContent, adjacent_content_for_editing};
@@ -161,7 +161,7 @@ fn is_text_area(control: NodeRef) -> bool {
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
 pub(crate) fn is_mutable(main_thread: &MainThread<'_>, control: NodeRef) -> bool {
     if is_text_area(control) {
-        return text_area::is_mutable(main_thread, control);
+        return html_text_area_element::is_mutable(main_thread, control);
     }
     input_state::is_mutable(
         main_thread,

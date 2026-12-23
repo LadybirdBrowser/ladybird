@@ -63,7 +63,7 @@ use crate::dom::strings::{BorrowedString, units_equal, units_slice};
 use crate::dom::trace::WrappableMember;
 use crate::editing::command_values::Command;
 use crate::editing::formatting::attribute_value;
-use crate::html::text_area;
+use crate::html::html_text_area_element;
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
@@ -496,7 +496,7 @@ fn replay_replace_data(
     assert!(replaced.is_ok(), "the replaced range is ordered");
     // NB: History edits also create a pending change, while its input event is dispatched once by the history.
     if control.class_id().is_a(NodeClassId::HTMLTextAreaElement) {
-        text_area::record_user_edit(control, &current_data);
+        html_text_area_element::record_user_edit(control, &current_data);
     }
     true
 }

@@ -29,10 +29,12 @@ use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+use super::node_class::NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_FOCUSABILITY;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
+use super::node_class::NODE_CLASS_HAS_MUTABILITY;
 use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
@@ -67,6 +69,7 @@ use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::html_canvas_element;
 use crate::html::html_html_element;
+use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
@@ -94,7 +97,6 @@ use crate::html::source;
 use crate::html::style_element;
 use crate::html::summary;
 use crate::html::template;
-use crate::html::text_area;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
@@ -194,6 +196,10 @@ pub(crate) type FormValueStep = fn(&mut MainThread<'_>, NodeRef) -> Option<ak::U
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 pub(crate) type IsFocusableStep = fn(&mut MainThread<'_>, NodeRef) -> bool;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
+pub(crate) type IsMutableStep = fn(&MainThread<'_>, NodeRef) -> bool;
+/// The bool is whether the element receives the focus.
+pub(crate) type FocusChangeStep = fn(&mut MainThread<'_>, NodeRef, bool);
 
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
@@ -265,6 +271,8 @@ pub(crate) struct ElementSteps {
     /// of its C++ class.
     pub(crate) form_value: Option<FormValueStep>,
     pub(crate) is_focusable: Option<IsFocusableStep>,
+    pub(crate) focus_change_steps: Option<FocusChangeStep>,
+    pub(crate) is_mutable: Option<IsMutableStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -296,6 +304,8 @@ impl ElementSteps {
         clear_algorithm: None,
         form_value: None,
         is_focusable: None,
+        focus_change_steps: None,
+        is_mutable: None,
         payload: None,
     };
 
@@ -478,6 +488,20 @@ impl ElementSteps {
     const fn with_focusability(self, is_focusable: IsFocusableStep) -> Self {
         Self {
             is_focusable: Some(is_focusable),
+            ..self
+        }
+    }
+
+    const fn with_focus_change_steps(self, focus_change_steps: FocusChangeStep) -> Self {
+        Self {
+            focus_change_steps: Some(focus_change_steps),
+            ..self
+        }
+    }
+
+    const fn with_mutability(self, is_mutable: IsMutableStep) -> Self {
+        Self {
+            is_mutable: Some(is_mutable),
             ..self
         }
     }
@@ -834,14 +858,18 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLTextAreaElement,
         html::TEXT_AREA
             .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
-            .with_attribute_change_steps(text_area::attribute_change_steps)
+            .with_payload(&html_text_area_element::PAYLOAD)
+            .with_focusability(html_text_area_element::is_focusable)
+            .with_focus_change_steps(html_text_area_element::focus_change_steps)
+            .with_mutability(html_text_area_element::is_mutable)
+            .with_attribute_change_steps(html_text_area_element::attribute_change_steps)
             .ignoring_id_and_class()
-            .with_insertion_steps(text_area::insertion_steps)
-            .with_children_changed_steps(text_area::children_changed_steps)
-            .with_reset_algorithm(text_area::reset_algorithm)
-            .with_clear_algorithm(text_area::clear_algorithm)
-            .with_cloning_steps(text_area::cloning_steps)
-            .with_form_value(text_area::form_value),
+            .with_insertion_steps(html_text_area_element::insertion_steps)
+            .with_children_changed_steps(html_text_area_element::children_changed_steps)
+            .with_reset_algorithm(html_text_area_element::reset_algorithm)
+            .with_clear_algorithm(html_text_area_element::clear_algorithm)
+            .with_cloning_steps(html_text_area_element::cloning_steps)
+            .with_form_value(html_text_area_element::form_value),
     ),
     (
         NodeClassId::NavigableContainer,
@@ -1137,6 +1165,12 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.is_focusable.is_some() {
             bits[index] |= NODE_CLASS_HAS_FOCUSABILITY;
         }
+        if steps.focus_change_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
+        }
+        if steps.is_mutable.is_some() {
+            bits[index] |= NODE_CLASS_HAS_MUTABILITY;
+        }
         index += 1;
     }
     bits
@@ -1310,6 +1344,36 @@ pub unsafe extern "C" fn rust_dom_is_class_focusable(element: &NodeCell) -> bool
         .is_focusable
         .expect("only the C++ class of a class whose focusability Rust decides forwards to it");
     is_focusable(&mut main_thread, element)
+}
+
+/// The overrides of DOM::Element::did_receive_focus() and did_lose_focus() in the C++ class of `element`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_focus_change_steps(element: &NodeCell, has_focus: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let focus_change_steps = element_steps(element.class_id())
+        .focus_change_steps
+        .expect("only the C++ class of a class with focus change steps in Rust forwards to them");
+    focus_change_steps(&mut main_thread, element, has_focus);
+}
+
+/// The override of HTML::HTMLElement::is_mutable() in the C++ class of `element`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_class_mutable(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    let is_mutable = element_steps(element.class_id())
+        .is_mutable
+        .expect("only the C++ class of a class whose mutability Rust decides forwards to it");
+    is_mutable(&main_thread, element)
 }
 
 /// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its

@@ -88,7 +88,7 @@
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::FormAssociatedTextControlElement": {
                         "HTML::HTMLInputElement": {},
-                        "HTML::HTMLTextAreaElement": {}
+                        "HTML::HTMLTextAreaElement": ["shell", "insertion steps", "children changed steps", "focusability", "focus change steps", "mutability"]
                     },
                     "HTML::NavigableContainer": {
                         "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "removing steps", "adopting steps"],

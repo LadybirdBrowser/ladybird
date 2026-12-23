@@ -215,6 +215,8 @@ enum ForwardedStep {
     Adopting,
     ActivationBehavior,
     Focusability,
+    FocusChange,
+    Mutability,
 }
 
 impl ForwardedStep {
@@ -228,6 +230,8 @@ impl ForwardedStep {
             "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
             "focusability" => Some(Self::Focusability),
+            "focus change steps" => Some(Self::FocusChange),
+            "mutability" => Some(Self::Mutability),
             _ => None,
         }
     }
@@ -243,6 +247,8 @@ impl ForwardedStep {
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
             Self::Focusability => "NODE_CLASS_HAS_FOCUSABILITY",
+            Self::FocusChange => "NODE_CLASS_HAS_FOCUS_CHANGE_STEPS",
+            Self::Mutability => "NODE_CLASS_HAS_MUTABILITY",
         }
     }
 
@@ -305,6 +311,22 @@ impl ForwardedStep {
                  return DOM::RustFFI::rust_dom_is_class_focusable(this);\n    \
                  }\n"
             }
+            Self::FocusChange => {
+                "    virtual void did_receive_focus() override\n    \
+                 {\n        \
+                 DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, true);\n    \
+                 }\n\n    \
+                 virtual void did_lose_focus() override\n    \
+                 {\n        \
+                 DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, false);\n    \
+                 }\n"
+            }
+            Self::Mutability => {
+                "    virtual bool is_mutable() const override\n    \
+                 {\n        \
+                 return DOM::RustFFI::rust_dom_is_class_mutable(this);\n    \
+                 }\n"
+            }
         }
     }
 }
@@ -336,7 +358,7 @@ enum ShellInterface {
 const ELEMENT_LAYOUT_CLASSES: [&str; 3] = ["Element", "HTMLElement", "MathMLElement"];
 
 /// The classes other than the layout classes that add no member to theirs, and from which shells derive.
-const MEMBERLESS_BASE_CLASSES: [&str; 1] = ["NavigableContainer"];
+const MEMBERLESS_BASE_CLASSES: [&str; 2] = ["FormAssociatedTextControlElement", "NavigableContainer"];
 
 fn collect_node_classes(
     classes: &serde_json::Map<String, serde_json::Value>,
@@ -823,7 +845,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "SlotCore".to_string(),
         "OptionCore".to_string(),
         "SelectCore".to_string(),
-        "TextAreaCore".to_string(),
         "TextInputParts".to_string(),
         "InputShadowParts".to_string(),
         "TextControlCore".to_string(),
@@ -1108,7 +1129,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/table.rs"),
             manifest_dir.join("src/html/template.rs"),
-            manifest_dir.join("src/html/text_area.rs"),
+            manifest_dir.join("src/html/html_text_area_element.rs"),
             manifest_dir.join("src/html/text_control.rs"),
             manifest_dir.join("src/html/text_control_editing.rs"),
             manifest_dir.join("src/html/date_time_fields.rs"),

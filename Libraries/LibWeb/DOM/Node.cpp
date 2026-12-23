@@ -92,7 +92,6 @@
 #include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/HTMLTableCaptionElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -2103,6 +2102,8 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
         switch (reason) {
         case LayoutUpdateReason::CanvasWidthOrHeightChange:
             return SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange;
+        case LayoutUpdateReason::DefaultPreferredSizeAttributeChange:
+            return SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange;
         case LayoutUpdateReason::MathMLAttributeChange:
             return SetNeedsLayoutReason::MathMLAttributeChange;
         }
@@ -2113,6 +2114,11 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
 void RustFFI::web_dom_set_needs_layout_tree_update(Node* node)
 {
     node->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
+}
+
+void RustFFI::web_dom_set_needs_repaint(Node* node)
+{
+    node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
 void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
@@ -2895,11 +2901,6 @@ public:
         return as<HTML::HTMLInputElement>(*input).input_type_changed(static_cast<HTML::HTMLInputElement::TypeAttributeState>(new_state));
     }
 
-    static void text_area_step(Node* text_area, RustFFI::TextAreaStep step)
-    {
-        as<HTML::HTMLTextAreaElement>(*text_area).run_text_area_step(step);
-    }
-
     static void text_control_step(Node* text_control, RustFFI::TextControlStep step, bool flag, RustFFI::SelectionSource source)
     {
         as<HTML::FormAssociatedTextControlElement>(*text_control).run_text_control_step(step, flag, static_cast<HTML::SelectionSource>(source));
@@ -3224,6 +3225,8 @@ public:
         }
         case RustFFI::FocusStep::MeetsFocusableAreaRenderingRequirements:
             return as<Element>(*node).meets_focusable_area_rendering_requirements();
+        case RustFFI::FocusStep::FocusWasGivenByUser:
+            return first_is_one_of(as<Document>(*node).last_focus_trigger(), HTML::FocusTrigger::Click, HTML::FocusTrigger::Key);
         }
         VERIFY_NOT_REACHED();
     }
@@ -3786,7 +3789,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .input_step = RustDOMHooks::input_step,
         .input_type_changed = RustDOMHooks::input_type_changed,
         .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
-        .text_area_step = RustDOMHooks::text_area_step,
         .text_control_step = RustDOMHooks::text_control_step,
         .input_string = RustDOMHooks::input_string,
         .before_stepping_by_user_interaction = RustDOMHooks::before_stepping_by_user_interaction,

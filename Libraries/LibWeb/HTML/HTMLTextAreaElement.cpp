@@ -7,153 +7,35 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Text.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 
-namespace Web::HTML {
+namespace Web::DOM {
 
-// NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLTextAreaElement) == 248);
-
-HTMLTextAreaElement::HTMLTextAreaElement(DOM::RustMadePrefix prefix)
-    : FormAssociatedTextControlElement(prefix)
+void RustFFI::web_html_text_area_step(Node* text_area, TextAreaStep step)
 {
-    // NB: libweb_rust finds the TextControlCore of the element right after the prefix of its HTMLElement, see
-    //     Rust/src/html/text_control.rs, and its TextAreaCore right after that, see Rust/src/html/text_area.rs.
-    static_assert(offsetof(HTMLTextAreaElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
-    static_assert(offsetof(HTMLTextAreaElement, m_text_area_core) == offsetof(HTMLTextAreaElement, m_text_control_core) + sizeof(DOM::RustFFI::TextControlCore));
-}
-
-HTMLTextAreaElement::~HTMLTextAreaElement() = default;
-
-void HTMLTextAreaElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_text_area_core.inner_text_element);
-    visitor.visit(m_text_area_core.placeholder_element);
-    visitor.visit(m_text_area_core.placeholder_text_node);
-    visitor.visit(m_text_control_core.text_node);
-}
-
-void HTMLTextAreaElement::did_receive_focus()
-{
-    auto focus_trigger = document().last_focus_trigger();
-    DOM::RustFFI::rust_html_web_authentication_field_received_focus(this, focus_trigger == FocusTrigger::Click || focus_trigger == FocusTrigger::Key);
-
-    if (!form_associated_element_to_text_node())
-        return;
-    form_associated_element_to_text_node()->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    if (auto placeholder_text_node = m_text_area_core.placeholder_text_node)
-        placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    document().get_selection()->remove_all_ranges();
-}
-
-void HTMLTextAreaElement::did_lose_focus()
-{
-    reveal_cursor_in_control_if_pending();
-
-    if (form_associated_element_to_text_node())
-        form_associated_element_to_text_node()->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    if (auto placeholder_text_node = m_text_area_core.placeholder_text_node)
-        placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    // NB: libweb_rust keeps the user edit that no change event has committed yet, see Rust/src/html/text_area.rs.
-    DOM::RustFFI::rust_html_text_area_commit_user_edit(this);
-}
-
-void HTMLTextAreaElement::inserted()
-{
-    Base::inserted();
-    DOM::RustFFI::rust_dom_run_class_insertion_steps(this);
-}
-
-void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metadata)
-{
-    Base::children_changed(metadata);
-    DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr);
-}
-
-void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
-{
+    auto& element = as<HTML::HTMLTextAreaElement>(*text_area);
     switch (step) {
-    case DOM::RustFFI::TextAreaStep::InvalidateStyleAfterPlaceholderShownChange:
-        CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
+    case TextAreaStep::InvalidateStyleAfterPlaceholderShownChange:
+        CSS::Invalidation::invalidate_style_after_placeholder_shown_change(element);
         return;
-    case DOM::RustFFI::TextAreaStep::DefaultPreferredSizeAttributeChanged:
-        set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
-        return;
-    case DOM::RustFFI::TextAreaStep::FireClearInputEvent: {
+    case TextAreaStep::FireClearInputEvent: {
         UIEvents::InputEventOptions input_event_init;
-        auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-        dispatch_event(input_event);
+        auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
+        element.dispatch_event(input_event);
         return;
     }
-    case DOM::RustFFI::TextAreaStep::UpdateLayoutForHardWrap:
-        document().update_layout_if_needed_for_node(*form_associated_element_to_text_node(), DOM::UpdateLayoutReason::HTMLTextAreaElementHardWrap);
+    case TextAreaStep::UpdateLayoutForHardWrap:
+        element.document().update_layout_if_needed_for_node(*element.form_associated_element_to_text_node(), UpdateLayoutReason::HTMLTextAreaElementHardWrap);
         return;
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-api-value-3
-// NB: libweb_rust keeps the API value, see Rust/src/html/text_area.rs.
-Utf16String HTMLTextAreaElement::api_value() const
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_area_api_value(this));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-cols
-WebIDL::UnsignedLong HTMLTextAreaElement::cols() const
-{
-    // The cols and rows attributes are limited to only positive numbers with fallback. The cols IDL attribute's default value is 20.
-    if (auto cols_string = get_attribute(HTML::AttributeNames::cols); cols_string.has_value()) {
-        if (auto cols = parse_non_negative_integer(*cols_string); cols.has_value() && *cols > 0 && *cols <= 2147483647)
-            return *cols;
-    }
-    return 20;
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-rows
-WebIDL::UnsignedLong HTMLTextAreaElement::rows() const
-{
-    // The cols and rows attributes are limited to only positive numbers with fallback. The rows IDL attribute's default value is 2.
-    if (auto rows_string = get_attribute(HTML::AttributeNames::rows); rows_string.has_value()) {
-        if (auto rows = parse_non_negative_integer(*rows_string); rows.has_value() && *rows > 0 && *rows <= 2147483647)
-            return *rows;
-    }
-    return 2;
-}
-
-bool HTMLTextAreaElement::is_focusable() const
-{
-    return enabled() && meets_focusable_area_rendering_requirements();
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
-bool HTMLTextAreaElement::is_mutable() const
-{
-    // A textarea element is mutable if it is neither disabled nor has a readonly attribute specified.
-    return enabled() && !has_attribute(AttributeNames::readonly);
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#attr-textarea-placeholder
-bool HTMLTextAreaElement::shows_placeholder() const
-{
-    if (!form_associated_element_to_text_node() || !form_associated_element_to_text_node()->data().is_empty())
-        return false;
-    return has_attribute(HTML::AttributeNames::placeholder);
 }
 
 }
