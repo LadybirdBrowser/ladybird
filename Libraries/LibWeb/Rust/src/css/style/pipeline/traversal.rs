@@ -1401,7 +1401,7 @@ impl<'a> Scratch<'a> {
         if let Some(record) = matched_key.as_ref().and_then(|key| {
             context
                 .matched_declarations()
-                .find(state, node, Declared::Matched(matches), key, context.root_font())
+                .find(state, node, Declared::Matched(matches, &[]), key, context.root_font())
                 .map(|(record, _)| record)
         }) {
             if self.cache_audit.is_some() {
@@ -1686,7 +1686,7 @@ impl<'a> Scratch<'a> {
             context.matched_declarations().insert(
                 state,
                 node,
-                Declared::Matched(matches),
+                Declared::Matched(matches, &self.cascade.winners),
                 matched_key,
                 matched_conditions(context, computed.reads),
                 record.clone(),
@@ -1898,7 +1898,7 @@ impl<'a> Scratch<'a> {
                 context.matched_declarations().insert(
                     state,
                     node,
-                    Declared::Matched(matches),
+                    Declared::Matched(matches, &self.cascade.winners),
                     *key,
                     conditions,
                     record.clone(),
@@ -2190,7 +2190,14 @@ impl<'a> Scratch<'a> {
                 false => &self.matches,
             };
             let cache = context.matched_declarations();
-            cache.insert(state, node, Declared::Matched(matches), key, conditions, record.clone());
+            cache.insert(
+                state,
+                node,
+                Declared::Matched(matches, &self.cascade.winners),
+                key,
+                conditions,
+                record.clone(),
+            );
             if let Some(picked_key) = picked_key {
                 let declared = Declared::Picked {
                     winners: &self.cascade.winners,
@@ -2462,7 +2469,7 @@ impl<'a> Scratch<'a> {
             .find(
                 context.state,
                 node,
-                Declared::Matched(matches),
+                Declared::Matched(matches, &[]),
                 key,
                 context.root_font(),
             )
