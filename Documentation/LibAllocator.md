@@ -117,9 +117,9 @@ Return raw ownership only to the same owner type that released it.
 ## How the heap works
 
 An [allocator](../Libraries/LibAllocator/src/heap.rs) chooses a layout
-on first use. Each of the 13 domains gets up to 1 GiB for slabs and
+on first use. Each of the 14 domains gets up to 1 GiB for slabs and
 4 GiB for runs, including guards. The largest layout occupies about
-68 GiB of virtual address space including side metadata. The OS supplies
+73 GiB of virtual address space including side metadata. The OS supplies
 physical pages on demand. On Linux, the heap opts out of transparent
 huge pages. Each domain touches a few pages at a time in ranges far
 apart, and each of those could otherwise cost 2 MiB. Windows charges memory when a process commits

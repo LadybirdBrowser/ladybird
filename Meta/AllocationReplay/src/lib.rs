@@ -22,7 +22,7 @@ use std::ptr::null_mut;
 use std::time::Instant;
 use trace::{Operation, Request};
 
-pub const REPLAY_PARTITION_COUNT: u8 = 13;
+pub const REPLAY_PARTITION_COUNT: u8 = 14;
 const _: () = assert!(liballocator::PARTITIONS == REPLAY_PARTITION_COUNT as usize);
 
 unsafe extern "C" {

@@ -62,7 +62,15 @@ impl Layout {
         if self.run_stride() < 64 * 1024 * 1024 {
             0
         } else {
-            (2 * partition + 1) * 80 * 1024
+            // The odd multiples run out at 2 MiB, where the low bits start
+            // over. The even ones lie halfway between them.
+            const ODD_MULTIPLES: usize = 13;
+            let multiple = if partition < ODD_MULTIPLES {
+                2 * partition + 1
+            } else {
+                2 * (partition - ODD_MULTIPLES) + 2
+            };
+            multiple * 80 * 1024
         }
     }
 
