@@ -189,7 +189,6 @@ private:
         RefPtr<WebWorkerClient> process;
         AwaitedStep awaited_step { AwaitedStep::None };
         Optional<JobInProgress> job_in_progress;
-        RefPtr<Core::Timer> deadline_timer;
         Optional<URL::Origin> top_level_origin;
 
         // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
@@ -270,7 +269,6 @@ private:
         Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
         OnClients on_clients;
         Vector<MatchedClient> clients;
-        RefPtr<Core::Timer> timeout;
         IPC::ReplyScope queries;
     };
 

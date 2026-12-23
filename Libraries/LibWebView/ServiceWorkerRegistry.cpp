@@ -1451,7 +1451,6 @@ void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
                 .job_queue_key = ongoing_update.job_queue_key,
                 .newest_worker = ongoing_update.newest_worker,
             },
-            .deadline_timer = {},
             .top_level_origin = move(top_level_origin),
             .script_resources = {},
             .script_resources_are_stored = false,
@@ -1608,6 +1607,15 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
 
     auto is_first_run = worker.state == ServiceWorkerState::Parsed;
     worker.awaited_step = is_first_run ? AwaitedStep::Start : AwaitedStep::Restart;
+    // 10. Wait for serviceWorker to be running, or for startFailed to be true.
+    // NB: The worker's process reports whether the worker runs. One that does not in time failed to start.
+    auto did_run = [weak_this = make_weak_ptr(), agent_id = *worker.agent_id](IPC::ReplyOr<Messages::WebWorkerServer::StartServiceWorkerResponse> reply) {
+        if (!weak_this)
+            return;
+        if (reply.is_error())
+            return weak_this->service_worker_did_run(agent_id, RunServiceWorkerResult::Failure, {});
+        weak_this->service_worker_did_run(agent_id, reply.value().result(), reply.value().take_event_types_to_handle());
+    };
     worker.process->async_start_service_worker(ServiceWorkerStartRequest {
                                                    .worker = ServiceWorkerDescriptor { .id = worker.id, .script_url = worker.script_url, .state = worker.state },
                                                    .worker_type = worker.type,
@@ -1621,26 +1629,7 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
                                                    .force_bypass_cache_for_import_scripts = worker.force_bypass_cache_for_import_scripts,
                                                    .registration_is_stale = is_stale(*registration),
                                                },
-        [weak_this = make_weak_ptr(), agent_id = *worker.agent_id](auto reply) {
-            if (!weak_this)
-                return;
-            if (reply.is_error())
-                return weak_this->service_worker_did_run(agent_id, RunServiceWorkerResult::Failure, {});
-            weak_this->service_worker_did_run(agent_id, reply.value().result(), reply.value().take_event_types_to_handle());
-        });
-
-    // 10. Wait for serviceWorker to be running, or for startFailed to be true.
-    // NB: The worker's process reports whether the worker runs, to service_worker_did_run().
-    auto worker_id = worker.id;
-    auto start_deadline = is_first_run ? new_service_worker_start_deadline : installed_service_worker_start_deadline;
-    worker.deadline_timer = Core::Timer::create_single_shot(start_deadline, [weak_this = make_weak_ptr(), worker_id] {
-        auto* registry = weak_this.ptr();
-        if (!registry)
-            return;
-        if (auto worker = registry->m_service_workers.get(worker_id); worker.has_value())
-            registry->terminate_service_worker(**worker);
-    });
-    worker.deadline_timer->start();
+        { move(did_run), { .time_limit = is_first_run ? new_service_worker_start_deadline : installed_service_worker_start_deadline } });
     start_heartbeat(worker);
     return true;
 }
@@ -1751,8 +1740,6 @@ void ServiceWorkerRegistry::service_worker_did_run(Web::HTML::WorkerAgentId agen
 {
     auto* worker = service_worker_of_agent(agent_id);
     if (worker && worker->awaited_step == AwaitedStep::Restart) {
-        worker->deadline_timer->stop();
-
         // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
         // 11. If startFailed is true, then return failure.
         if (result == Web::ServiceWorker::RunServiceWorkerResult::Failure) {
@@ -1771,7 +1758,6 @@ void ServiceWorkerRegistry::service_worker_did_run(Web::HTML::WorkerAgentId agen
     }
     if (!worker || worker->awaited_step != AwaitedStep::Start)
         return;
-    worker->deadline_timer->stop();
 
     if (!registration_by_id(worker->registration_id)) {
         fail_update(*worker, ServiceWorkerJobError::TypeError);
@@ -2081,22 +2067,20 @@ void ServiceWorkerRegistry::finish_activate(ServiceWorkerRecord& worker)
 void ServiceWorkerRegistry::dispatch_lifecycle_event(ServiceWorkerRecord& worker, ServiceWorkerLifecycleEvent event)
 {
     worker.awaited_step = event == ServiceWorkerLifecycleEvent::Install ? AwaitedStep::InstallEvent : AwaitedStep::ActivateEvent;
-    worker.process->async_dispatch_service_worker_lifecycle_event(event, lifecycle_event_deadline().to_milliseconds(), [weak_this = make_weak_ptr(), agent_id = *worker.agent_id, event](auto reply) {
-        if (weak_this)
-            weak_this->service_worker_did_finish_lifecycle_event(agent_id, event, !reply.is_error() && reply.value());
-    });
-
-    // The worker's process ends the event at its deadline. One that does not report the event's end soon after is
-    // terminated.
-    auto worker_id = worker.id;
-    worker.deadline_timer = Core::Timer::create_single_shot(lifecycle_event_deadline() + lifecycle_event_deadline_grace_period, [weak_this = make_weak_ptr(), worker_id] {
-        auto* registry = weak_this.ptr();
-        if (!registry)
+    auto did_finish = [weak_this = make_weak_ptr(), agent_id = *worker.agent_id, event](IPC::ReplyOr<bool> reply) {
+        if (!weak_this)
             return;
-        if (auto worker = registry->m_service_workers.get(worker_id); worker.has_value())
-            registry->terminate_service_worker(**worker);
-    });
-    worker.deadline_timer->start();
+        // The worker's process ends the event at its deadline. One that does not report the event's end soon after is
+        // terminated.
+        if (reply.is_error() && reply.error() == IPC::ReplyError::TimedOut) {
+            if (auto* worker = weak_this->service_worker_of_agent(agent_id))
+                weak_this->terminate_service_worker(*worker);
+            return;
+        }
+        weak_this->service_worker_did_finish_lifecycle_event(agent_id, event, !reply.is_error() && reply.value());
+    };
+    auto time_limit = lifecycle_event_deadline() + lifecycle_event_deadline_grace_period;
+    worker.process->async_dispatch_service_worker_lifecycle_event(event, lifecycle_event_deadline().to_milliseconds(), { move(did_finish), { .time_limit = time_limit } });
 }
 
 void ServiceWorkerRegistry::service_worker_did_finish_lifecycle_event(Web::HTML::WorkerAgentId agent_id, ServiceWorkerLifecycleEvent event, bool succeeded)
@@ -2104,13 +2088,10 @@ void ServiceWorkerRegistry::service_worker_did_finish_lifecycle_event(Web::HTML:
     auto* worker = service_worker_of_agent(agent_id);
     if (!worker)
         return;
-    if (event == ServiceWorkerLifecycleEvent::Install && worker->awaited_step == AwaitedStep::InstallEvent) {
-        worker->deadline_timer->stop();
+    if (event == ServiceWorkerLifecycleEvent::Install && worker->awaited_step == AwaitedStep::InstallEvent)
         finish_install(*worker, !succeeded);
-    } else if (event == ServiceWorkerLifecycleEvent::Activate && worker->awaited_step == AwaitedStep::ActivateEvent) {
-        worker->deadline_timer->stop();
+    else if (event == ServiceWorkerLifecycleEvent::Activate && worker->awaited_step == AwaitedStep::ActivateEvent)
         finish_activate(*worker);
-    }
 }
 
 // https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
@@ -2800,7 +2781,8 @@ void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, S
                 }
             }
             finish_clients_request_if_described(request);
-        });
+        },
+            AK::Duration::from_seconds(5));
     };
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (&client.session() != &m_session)
@@ -2845,10 +2827,6 @@ void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, S
         client.async_request_service_worker_client_snapshots(ids, on_snapshots(client, ids));
     });
 
-    request.timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [this, &request] {
-        finish_clients_request(request);
-    });
-    request.timeout->start();
     finish_clients_request_if_described(request);
 }
 
@@ -2862,8 +2840,6 @@ void ServiceWorkerRegistry::finish_clients_request(ClientsRequest& request)
 {
     auto index = m_clients_requests.find_first_index_if([&](auto const& entry) { return entry.ptr() == &request; });
     auto keep_alive = m_clients_requests.take(index.value());
-    request.timeout->stop();
-    Core::deferred_invoke([timer = move(request.timeout)] { });
 
     // NB: A client that its process did not describe is not one that the request matches.
     request.clients.remove_all_matching([](auto const& client) { return !client.snapshot.has_value(); });
@@ -3055,11 +3031,9 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
     auto had_pending_events = exchange(worker.has_pending_events, false);
     auto registration_id = worker.registration_id;
 
-    for (auto* timer : { &worker.deadline_timer, &worker.heartbeat_timer }) {
-        if (!*timer)
-            continue;
-        (*timer)->stop();
-        Core::deferred_invoke([timer = move(*timer)] { });
+    if (auto timer = move(worker.heartbeat_timer)) {
+        timer->stop();
+        Core::deferred_invoke([timer = move(timer)] { });
     }
 
     switch (worker.awaited_step) {
@@ -3830,7 +3804,6 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .process = {},
                                                  .awaited_step = AwaitedStep::None,
                                                  .job_in_progress = {},
-                                                 .deadline_timer = {},
                                                  .top_level_origin = move(stored_worker->top_level_origin),
                                                  .script_resources = {},
                                                  .script_resources_are_stored = true,
@@ -3907,11 +3880,9 @@ void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
     auto worker = m_service_workers.get(worker_id);
     if (!worker.has_value())
         return;
-    for (auto* timer : { &(*worker)->deadline_timer, &(*worker)->heartbeat_timer }) {
-        if (!*timer)
-            continue;
-        (*timer)->stop();
-        Core::deferred_invoke([timer = move(*timer)] { });
+    if (auto timer = move((*worker)->heartbeat_timer)) {
+        timer->stop();
+        Core::deferred_invoke([timer = move(timer)] { });
     }
     if ((*worker)->agent_id.has_value())
         WorkerAgentManager::the().close_service_worker_agent(*(*worker)->agent_id);
