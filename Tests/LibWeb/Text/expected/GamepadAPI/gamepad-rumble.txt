@@ -40,6 +40,6 @@ Playing valid trigger rumble effect
 Trigger rumble promise resolved with 'complete'
 Testing preempting a rumble effect
 newDualRumbleResult: 'complete', preemptedResult: 'preempted'
-Received dual rumble effects: [{"lowFrequencyRumble":32767,"highFrequencyRumble":32767},{"lowFrequencyRumble":0,"highFrequencyRumble":0},{"lowFrequencyRumble":6553,"highFrequencyRumble":6553},{"lowFrequencyRumble":65535,"highFrequencyRumble":65535},{"lowFrequencyRumble":0,"highFrequencyRumble":0}]
+Received dual rumble effects: [{"highFrequencyRumble":32767,"lowFrequencyRumble":32767},{"highFrequencyRumble":0,"lowFrequencyRumble":0},{"highFrequencyRumble":6553,"lowFrequencyRumble":6553},{"highFrequencyRumble":65535,"lowFrequencyRumble":65535},{"highFrequencyRumble":0,"lowFrequencyRumble":0}]
 Received trigger rumble effects: [{"leftRumble":32767,"rightRumble":32767},{"leftRumble":0,"rightRumble":0}]
 Received gamepaddisconnected event for 'Ladybird Virtual Gamepad' at index 0
