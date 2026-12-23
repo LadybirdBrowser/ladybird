@@ -1,0 +1,12 @@
+overflow: auto: 40
+display: flow-root: 40
+display: inline-block: 40
+flex item: 40
+grid item: 40
+float: 40
+position: absolute: 40
+with a block child: 26
+not editable: 16
+contain: size: 16
+emptied: 40
+space above a spanner: 0

@@ -373,6 +373,10 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             == Some(formatting_context::FormattingContextType::Grid)
     }
 
+    fn has_block_size_without_children(&self, node: Node) -> bool {
+        self.has_size_without_children(node) || self.facts(node).is_editing_host()
+    }
+
     /// Whether a box with size containment still measures its tracks as if it had no content: a grid, unless it is a
     /// control with a default preferred size, which takes that size instead.
     fn measures_tracks_under_size_containment(&self, node: Node) -> bool {
@@ -4034,7 +4038,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                     formatting_context::ReplacedMaxContentSizeLimits::default(),
                 )
                 .is_some()
-            || (!self.has_children(node) && !self.has_size_without_children(node))
+            || (!self.has_children(node) && !self.has_block_size_without_children(node))
         {
             return None;
         }
@@ -4121,7 +4125,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         if self.establishes_orthogonal_flow(node)
             || facts.is_replaced_box()
             || (natural_block_size.is_some() && !is_text_control)
-            || (!self.has_children(node) && !self.has_size_without_children(node))
+            || (!self.has_children(node) && !self.has_block_size_without_children(node))
         {
             return None;
         }
@@ -4299,7 +4303,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             return fallback;
         }
         // Boxes with no children have zero intrinsic height.
-        if !self.has_children(node) && !self.has_size_without_children(node) {
+        if !self.has_children(node) && !self.has_block_size_without_children(node) {
             return CssPixels::default();
         }
         if self.establishes_orthogonal_flow(node) {
