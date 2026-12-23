@@ -45,12 +45,12 @@ sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const& frame, 
 
 Gfx::Font const* CanvasHost::Canvas2DPainterResources::font(Compositing::FontResourceId id) const
 {
-    return m_host.m_described_canvas_2d_fonts.contains(id) ? &m_host.m_described_canvas_2d_fonts.font(id) : nullptr;
+    return m_host.m_canvas_2d_resources ? m_host.m_canvas_2d_resources->fonts.get(id.value()).value_or(nullptr) : nullptr;
 }
 
 Compositing::RegisteredImageFrame const* CanvasHost::Canvas2DPainterResources::image_frame(Compositing::ImageFrameResourceId id) const
 {
-    return m_host.m_registered_image_frames.image_frame(id).ptr();
+    return m_host.m_canvas_2d_resources ? m_host.m_canvas_2d_resources->image_frames.get(id.value()).value_or(nullptr) : nullptr;
 }
 
 sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_image_frame(Compositing::RegisteredImageFrame const& image_frame, Compositing::ImageFrameResourceId) const
@@ -114,6 +114,20 @@ bool CanvasHost::describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDes
     return true;
 }
 
+NonnullOwnPtr<Canvas2DResources> CanvasHost::keep_canvas_2d_resources(ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) const
+{
+    auto resources = make<Canvas2DResources>();
+    for (auto id : font_ids) {
+        if (Compositing::FontResourceId font_id { id }; m_described_canvas_2d_fonts.contains(font_id))
+            resources->fonts.set(id, m_described_canvas_2d_fonts.font(font_id));
+    }
+    for (auto id : image_frame_ids) {
+        if (auto image_frame = m_registered_image_frames.image_frame(Compositing::ImageFrameResourceId { id }))
+            resources->image_frames.set(id, image_frame.release_nonnull());
+    }
+    return resources;
+}
+
 NonnullOwnPtr<SkiaPainter> CanvasHost::create_2d_painter(Gfx::PaintingSurface& surface)
 {
     Compositing::RustFFI::CanvasAtStart whole_canvas { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = surface.rect(), .allows_lcd_text = false };
@@ -123,7 +137,7 @@ NonnullOwnPtr<SkiaPainter> CanvasHost::create_2d_painter(Gfx::PaintingSurface& s
 
 void CanvasHost::write_image_frame(Gfx::PaintingSurface& surface, Compositing::ImageFrameResourceId id, Gfx::IntPoint position) const
 {
-    auto image_frame = m_registered_image_frames.image_frame(id);
+    auto const* image_frame = m_painter_resources_in_memory.image_frame(id);
     if (!image_frame)
         return;
     auto const& frame = image_frame->frame();

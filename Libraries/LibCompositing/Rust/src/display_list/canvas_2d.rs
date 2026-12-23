@@ -7,9 +7,12 @@
 //! The tape of a 2D canvas: the records that a recorder writes for the commands of the canvas, and how the compositor
 //! reads a tape that it received.
 
-use super::builder::{append_record, append_record_with_inline_data, for_each_command};
+use super::builder::{append_record, append_record_with_inline_data, for_each_command, read_command};
+use super::canvas_2d_replay::values_of_span;
 use super::commands::*;
 use super::ffi_bytes::FfiBytes;
+use super::nested_records::span_bytes;
+use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, FloatPoint, FloatRect, IntPoint, IntSize,
@@ -393,16 +396,104 @@ pub fn for_each_canvas_2d_command<'a>(tape: &'a [u8], mut play: impl FnMut(Displ
     });
 }
 
+/// Whether the command only changes the state that later commands draw with.
+fn only_changes_state(command_type: DisplayListCommandType) -> bool {
+    matches!(
+        command_type,
+        DisplayListCommandType::Canvas2DSetTransform
+            | DisplayListCommandType::Canvas2DSave
+            | DisplayListCommandType::Canvas2DRestore
+            | DisplayListCommandType::Canvas2DClipPath
+            | DisplayListCommandType::Canvas2DReset
+    )
+}
+
+/// What the commands of a tape do, and the IDs of what they draw that travels beside the tape, each of them once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Canvas2DTapeSummary {
+    /// Whether the commands draw, rather than only change the state that later commands draw with.
+    pub draws: bool,
+    pub font_ids: Vec<u64>,
+    pub image_frame_ids: Vec<u64>,
+}
+
+impl Canvas2DTapeSummary {
+    /// The summary of a tape that passed `validate_canvas_2d_tape`.
+    pub fn of(tape: &[u8]) -> Self {
+        let mut summary = Self::default();
+        for_each_canvas_2d_command(tape, |command_type, payload| {
+            summary.note_command(command_type, payload);
+        });
+        for ids in [&mut summary.font_ids, &mut summary.image_frame_ids] {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        summary
+    }
+
+    fn note_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]) {
+        self.draws |= !only_changes_state(command_type);
+        match command_type {
+            DisplayListCommandType::Canvas2DFillPath => {
+                let command: Canvas2DFillPath = read_command(payload);
+                self.note_paint(&command.paint);
+                self.note_compositing(payload, &command.compositing);
+            }
+            DisplayListCommandType::Canvas2DStrokePath => {
+                let command: Canvas2DStrokePath = read_command(payload);
+                self.note_paint(&command.paint);
+                self.note_compositing(payload, &command.compositing);
+            }
+            DisplayListCommandType::Canvas2DDrawGlyphRuns => {
+                let command: Canvas2DDrawGlyphRuns = read_command(payload);
+                let runs = values_of_span::<Canvas2DGlyphRun>(payload, command.runs);
+                self.font_ids.extend(runs.iter().map(|run| run.font_id.0));
+                self.note_paint(&command.paint);
+                self.note_compositing(payload, &command.compositing);
+            }
+            DisplayListCommandType::Canvas2DDrawImageFrame => {
+                let command: Canvas2DDrawImageFrame = read_command(payload);
+                self.image_frame_ids.push(command.frame_id.0);
+                self.note_compositing(payload, &command.compositing);
+            }
+            DisplayListCommandType::Canvas2DPutImageFrame => {
+                let command: Canvas2DPutImageFrame = read_command(payload);
+                self.image_frame_ids.push(command.frame_id.0);
+            }
+            DisplayListCommandType::Canvas2DDrawCanvas => {
+                self.note_compositing(payload, &read_command::<Canvas2DDrawCanvas>(payload).compositing);
+            }
+            DisplayListCommandType::Canvas2DDrawVideoFrame => {
+                self.note_compositing(payload, &read_command::<Canvas2DDrawVideoFrame>(payload).compositing);
+            }
+            _ => {}
+        }
+    }
+
+    fn note_paint(&mut self, paint: &Canvas2DPaint) {
+        if paint.kind == Canvas2DPaintKind::Pattern && paint.pattern_has_image {
+            self.image_frame_ids.push(paint.pattern_image_id.0);
+        }
+    }
+
+    fn note_compositing(&mut self, payload: &[u8], compositing: &Canvas2DCompositing) {
+        if !compositing.has_filter {
+            return;
+        }
+        if let Some(filter) = Filter::deserialize(span_bytes(payload, compositing.filter)) {
+            filter.for_each_image_frame_id(&mut |id| self.image_frame_ids.push(id));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display_list::builder::{HEADER_SIZE, read_command, read_header};
-    use crate::display_list::nested_records::span_bytes;
+    use crate::display_list::builder::{HEADER_SIZE, read_header};
     use crate::display_list::storage::write_run_with_zeroed_padding;
     use crate::display_list::validate::validate_canvas_2d_tape;
     use crate::display_list::validate::validate_tape;
     use libgfx_rust::IntRect;
-    use libgfx_rust::filter::Filter;
 
     fn records(tape: &[u8]) -> Vec<(DisplayListCommandType, Vec<u8>)> {
         let mut records = Vec::new();
@@ -552,6 +643,58 @@ mod tests {
             ]
         );
         assert_eq!(writer.bytes().len() % 8, 0);
+    }
+
+    #[test]
+    fn the_summary_names_what_the_commands_draw_once() {
+        let mut writer = TapeWriter::default();
+        writer.save();
+        writer.clip_path(&triangle(), WindingRule::Nonzero);
+        assert_eq!(Canvas2DTapeSummary::of(writer.bytes()), Canvas2DTapeSummary::default());
+
+        let filter = Filter::Image {
+            frame_id: 5,
+            src_rect: IntRect::new(0, 0, 1, 1),
+            dest_rect: IntRect::new(0, 0, 1, 1).to_float(),
+            scaling_mode: ScalingMode::NearestNeighbor,
+        }
+        .serialize();
+        let filtered = Compositing {
+            filter: Some(&filter),
+            ..Compositing::default()
+        };
+        let pattern = Paint::Pattern {
+            image: Some(ImageFrameResourceId(9)),
+            repetition: Canvas2DPatternRepetition::Repeat,
+            transform: None,
+            smoothing_enabled: true,
+        };
+        let rect = FloatRect::new(0.0, 0.0, 4.0, 4.0);
+        for _ in 0..2 {
+            let runs = [8, 7, 8].map(|font_id| Canvas2DGlyphRun {
+                font_id: FontResourceId(font_id),
+                glyph_count: 0,
+            });
+            writer.draw_glyph_runs(
+                &runs,
+                &[],
+                FloatPoint::default(),
+                1.0,
+                &pattern,
+                &Compositing::default(),
+            );
+            writer.put_image_frame(ImageFrameResourceId(4), IntPoint { x: 0, y: 0 });
+            writer.draw_image_frame(ImageFrameResourceId(6), rect, rect, ScalingMode::Bilinear, &filtered);
+        }
+        assert_eq!(validate_canvas_2d_tape(writer.bytes()), Ok(()));
+        assert_eq!(
+            Canvas2DTapeSummary::of(writer.bytes()),
+            Canvas2DTapeSummary {
+                draws: true,
+                font_ids: vec![7, 8],
+                image_frame_ids: vec![4, 5, 6, 9],
+            }
+        );
     }
 
     #[test]
