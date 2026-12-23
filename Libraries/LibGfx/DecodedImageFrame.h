@@ -56,8 +56,6 @@ public:
 
         u64 m_id { 0 };
         RefPtr<DecodedGainMap const> m_gain_map;
-        Optional<IntSize> m_natural_size;
-        u64 m_image_id { 0 };
         RasterizerDataSlot<DecodedImageFrameRasterizerData> m_rasterizer_data;
     };
 
@@ -94,17 +92,6 @@ public:
     int height() const { return m_size.height(); }
     IntRect rect() const { return { {}, m_size }; }
     IntSize size() const { return m_size; }
-
-    // The size of the image in its own pixels, of which the frame may hold a reduction. Only the process that decoded
-    // the image knows it, so a frame received over IPC has its own size. Copies of the frame share it, so it is set
-    // before the frame is handed out.
-    IntSize natural_size() const { return m_identity->m_natural_size.value_or(m_size); }
-    void set_natural_size(IntSize natural_size) { m_identity->m_natural_size = natural_size; }
-
-    // An id that the image's frames at every size share, or 0 for an image that is only decoded at one size. Like the
-    // natural size, a frame received over IPC does not have it, and copies of the frame share it.
-    u64 image_id() const { return m_identity->m_image_id; }
-    void set_image_id(u64 image_id) { m_identity->m_image_id = image_id; }
 
     size_t pitch() const { return m_pitch; }
     size_t size_in_bytes() const { return Bitmap::size_in_bytes(m_pitch, m_size.height()); }

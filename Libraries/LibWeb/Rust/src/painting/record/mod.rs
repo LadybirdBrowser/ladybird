@@ -244,16 +244,16 @@ impl<O: Observer> PaintRecorder<'_, O> {
         self.resources.note_image_frame(frame)
     }
 
-    /// Notes that the recording draws `frame` so that `image_source_size` of its image's own pixels cover `device_size`
-    /// of the current space, where the host decodes the image at the size its draws need.
+    /// Notes that the recording draws `image`, or would if it had a frame, so that `image_source_size` of the image's own
+    /// pixels cover `device_size` of the current space, where the host decodes the image at the size its draws need.
     pub(crate) fn note_image_draw(
         &mut self,
-        frame: &libgfx_rust::image_frame::ImageFrameHandle,
+        image: &crate::painting::image_content::RasterImage,
         image_source_size: (f32, f32),
         device_size: (f32, f32),
         image_rendering: u8,
     ) {
-        let Some(image_id) = frame.image_id() else {
+        let Some(image_id) = image.image_id else {
             return;
         };
         if image_source_size.0 <= 0.0 || image_source_size.1 <= 0.0 {

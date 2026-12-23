@@ -20,7 +20,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::trace::WrappableMember;
-use crate::html::bitmap_image::{BitmapImage, rust_bitmap_image_current_frame};
+use crate::html::bitmap_image::BitmapImage;
 use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
     SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
@@ -294,6 +294,9 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
         kind: FfiImageContentKind::None,
         vector_content_identity: 0,
         vector_has_active_view_box: false,
+        raster_natural_width: 0,
+        raster_natural_height: 0,
+        raster_image_id: 0,
         frame: core::ptr::null(),
     };
     let Some(image_data) = image_data else {
@@ -313,11 +316,17 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
         }
         DecodedImageKind::Bitmap => {
             content.kind = FfiImageContentKind::Raster;
+            content.raster_natural_width = facts.natural_width;
+            content.raster_natural_height = facts.natural_height;
             // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
-            content.frame = unsafe { rust_bitmap_image_current_frame(&*facts.content.cast::<BitmapImage>()) };
+            let image = unsafe { &*facts.content.cast::<BitmapImage>() };
+            content.raster_image_id = image.image_id();
+            content.frame = image.current_frame();
         }
         DecodedImageKind::AnimatedBitmap => {
             content.kind = FfiImageContentKind::Raster;
+            content.raster_natural_width = facts.natural_width;
+            content.raster_natural_height = facts.natural_height;
             // NB: The content of an animated image is the frame the compositor animates.
             content.frame = facts.content;
         }

@@ -644,6 +644,7 @@ pub(crate) fn to_gfx_scaling_mode(image_rendering: u8, source: (i32, i32), targe
 pub(crate) fn paint_decoded_image_frame<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     frame: &libgfx_rust::image_frame::ImageFrameHandle,
+    natural_size: (i32, i32),
     dest_rect: FloatRect,
     image_rendering: u8,
     blend: ImageBlend,
@@ -661,7 +662,7 @@ pub(crate) fn paint_decoded_image_frame<O: Observer>(
         dest_rect.width,
         dest_rect.height,
         recorder.inputs.device_pixels_per_css_pixel,
-        frame.natural_size(),
+        natural_size,
     );
     recorder
         .recorder
@@ -681,15 +682,25 @@ pub(crate) fn paint_image_content<O: Observer>(
 ) {
     use crate::painting::image_content::ImageContent;
     match content {
-        ImageContent::Raster(Some(frame)) => {
-            let natural_size = frame.natural_size();
+        ImageContent::Raster(image) => {
+            let natural_size = image.natural_size;
             recorder.note_image_draw(
-                frame,
+                image,
                 (natural_size.0 as f32, natural_size.1 as f32),
                 (dest_rect.width, dest_rect.height),
                 image_rendering,
             );
-            paint_decoded_image_frame(recorder, frame, dest_rect, image_rendering, blend, force_dark_role);
+            if let Some(frame) = &image.frame {
+                paint_decoded_image_frame(
+                    recorder,
+                    frame,
+                    natural_size,
+                    dest_rect,
+                    image_rendering,
+                    blend,
+                    force_dark_role,
+                );
+            }
         }
         ImageContent::Vector {
             content_identity,
@@ -702,7 +713,7 @@ pub(crate) fn paint_image_content<O: Observer>(
             object_size,
             blend,
         ),
-        ImageContent::None | ImageContent::Raster(None) => {}
+        ImageContent::None => {}
     }
 }
 
@@ -1137,23 +1148,26 @@ fn paint_image_layer<O: Observer>(
                 },
             );
         } else {
-            let crate::painting::image_content::ImageContent::Raster(Some(frame)) = &facts.content else {
+            let crate::painting::image_content::ImageContent::Raster(image) = &facts.content else {
                 return;
             };
-            let frame_id = recorder.register_image_frame(frame);
-            let frame_size = (frame.width(), frame.height());
-            let natural_size = frame.natural_size();
+            let natural_size = image.natural_size;
             let tile_device_rect = dest_rect;
             let clip_device_rect = clip_rect;
             let visible_rect = tile_device_rect.intersected(clip_device_rect);
             if tile_count >= 1.0 {
                 recorder.note_image_draw(
-                    frame,
+                    image,
                     (natural_size.0 as f32, natural_size.1 as f32),
                     (tile_device_rect.width as f32, tile_device_rect.height as f32),
                     image_rendering,
                 );
             }
+            let Some(frame) = &image.frame else {
+                return;
+            };
+            let frame_id = recorder.register_image_frame(frame);
+            let frame_size = (frame.width(), frame.height());
             if tile_count == 1.0 {
                 let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, frame_size);
                 let scaling_mode = to_gfx_scaling_mode(
@@ -1295,14 +1309,14 @@ fn paint_image_layer<O: Observer>(
     } else {
         // Tiles spaced apart are judged like the gapless repetition of the same image.
         let tile_role = match &facts.content {
-            crate::painting::image_content::ImageContent::Raster(Some(frame)) if repeat_x || repeat_y => {
+            crate::painting::image_content::ImageContent::Raster(image) if repeat_x || repeat_y => {
                 let tile = converter.rounded_device_rect(image_rect);
                 crate::painting::force_dark::role_for_repeated_background(
                     ForceDarkRole::Background,
                     if repeat_x { clip_rect.width } else { tile.width } as f32,
                     if repeat_y { clip_rect.height } else { tile.height } as f32,
                     recorder.inputs.device_pixels_per_css_pixel,
-                    frame.natural_size(),
+                    image.natural_size,
                 )
             }
             _ => ForceDarkRole::Background,
