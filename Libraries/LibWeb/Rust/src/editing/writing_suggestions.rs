@@ -13,6 +13,7 @@
 //! Nothing borrows the state across a call into C++.
 
 use crate::dom::entry_node::EntryNode;
+use crate::dom::node::NodeCell;
 use core::cell::RefCell;
 
 use ak::{Utf16String, Utf16StringUnits};
@@ -42,7 +43,7 @@ use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::presentational_hints::attribute;
 use crate::layout::layout_changes;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 /// How much text on each side of the caret goes with a request, in UTF-16 code units.
 const CONTEXT_SIZE: usize = 512;
@@ -476,10 +477,10 @@ pub(crate) fn run_request(main_thread: &mut MainThread<'_>, document: NodeRef, s
 
 /// A predicted continuation of the text around the caret: The text replaces the UTF-16 code units
 /// [replacement_start, replacement_start + replacement_length) of the text that was sent.
-struct Suggestion {
-    replacement_start: u32,
-    replacement_length: u32,
-    text: Utf16String,
+pub struct Suggestion {
+    pub replacement_start: u32,
+    pub replacement_length: u32,
+    pub text: Utf16String,
 }
 
 fn did_receive(main_thread: &mut MainThread<'_>, document: NodeRef, request_id: u64, suggestion: Option<Suggestion>) {
@@ -557,29 +558,14 @@ fn is_settled(document: NodeRef) -> bool {
     !state.request_scheduled && !state.selection_check_scheduled && state.requests.is_empty()
 }
 
-/// Hands the answer to the writing suggestion request `request_id` of `document` to its writing suggestions: none if
-/// `has_suggestion` is false, or else a suggestion whose text is the raw string `text`.
-///
-/// # Safety
-///
-/// The document must be live, `text` the raw value of a live string if `has_suggestion` is true, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_receive_writing_suggestion(
-    document: EntryNode<'_>,
+/// Hands the answer to the writing suggestion request `request_id` of `document` to its writing suggestions.
+pub fn did_receive_writing_suggestion(
+    cx: impl OnMainThread,
+    document: &NodeCell,
     request_id: u64,
-    has_suggestion: bool,
-    replacement_start: u32,
-    replacement_length: u32,
-    text: usize,
+    suggestion: Option<Suggestion>,
 ) {
-    let (mut main_thread, document) = document.enter();
-    let suggestion = has_suggestion.then(|| Suggestion {
-        replacement_start,
-        replacement_length,
-        // SAFETY: Guaranteed by the caller.
-        text: unsafe { Utf16String::from_raw_borrowed(text) },
-    });
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     did_receive(&mut main_thread, document, request_id, suggestion);
     update_follows_caret(document);
 }
@@ -617,30 +603,14 @@ pub(crate) fn is_showing(document: NodeRef) -> bool {
     suggestions_of(&document).and_then(showing_of).is_some()
 }
 
-/// Whether a writing suggestion shows in `document`, with what it would add as a new raw string in `remainder` if that
-/// is not null.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_showing_writing_suggestion(
-    document: EntryNode<'_>,
-    remainder: Option<&mut usize>,
-) -> bool {
-    let (_, document) = document.enter();
-    let Some(showing) = suggestions_of(&document).and_then(showing_of) else {
-        return false;
-    };
-    if let Some(remainder) = remainder {
-        *remainder = showing.2.into_raw();
-    }
-    true
+/// What the writing suggestion that shows in `document` would add, if one does.
+pub fn showing_writing_suggestion(cx: impl OnMainThread, document: &NodeCell) -> Option<Utf16String> {
+    let document = crate::dom::bindings::node(cx, document);
+    let (_, _, remainder) = suggestions_of(&document).and_then(showing_of)?;
+    Some(remainder)
 }
 
 /// Whether the writing suggestions of `document` have nothing queued or in flight.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_writing_suggestions_are_settled(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    is_settled(document)
+pub fn writing_suggestions_are_settled(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    is_settled(crate::dom::bindings::node(cx, document))
 }

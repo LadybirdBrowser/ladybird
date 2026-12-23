@@ -143,54 +143,10 @@ size_t RustEditingHooks::text_content_of_html_fragment(DOM::Node* document, size
     return move(text).into_raw();
 }
 
-void RustEditingHooks::queue_user_edit_tasks(DOM::Node* document, u8 tasks)
+void RustEditingHooks::scroll_selection_focus_into_view(DOM::Node* document)
 {
-    Editing::queue_editing_tasks(as<DOM::Document>(*document), tasks);
-}
-
-void RustEditingHooks::finish_editing_command(DOM::Node* node, u8 tasks)
-{
-    auto& document = as<DOM::Document>(*node);
-    Editing::queue_editing_tasks(document, tasks);
-    if (auto selection = document.get_selection())
+    if (auto selection = as<DOM::Document>(*document).get_selection())
         selection->scroll_focus_into_view();
-}
-
-void RustEditingHooks::request_spell_check(DOM::Node* node, u64 request_id, size_t text)
-{
-    auto& document = as<DOM::Document>(*node);
-    document.page().request_spell_check(Utf16String::from_raw(text), GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }, request_id), [](auto& document, auto& request_id, Vector<SpellingError> errors) {
-        auto strong_document = document.ptr();
-        if (!strong_document)
-            return;
-        Vector<DOM::RustFFI::SpellingError> ranges;
-        ranges.ensure_capacity(errors.size());
-        for (auto const& error : errors)
-            ranges.unchecked_append({ .offset = error.offset, .length = error.length });
-        queue_editing_tasks(*strong_document, DOM::RustFFI::rust_editing_did_check_spelling(strong_document.ptr(), request_id, ranges.span()));
-        strong_document->page().notify_spell_check_progress();
-    }));
-}
-
-bool RustEditingHooks::is_accepted_spelling_word(DOM::Node* document, size_t word)
-{
-    auto word_string = Utf16String::from_raw(word);
-    return document->document().page().is_accepted_spelling_word(word_string.utf16_view());
-}
-
-void RustEditingHooks::request_writing_suggestion(DOM::Node* node, u64 request_id, size_t text, u32 caret_offset)
-{
-    auto& document = as<DOM::Document>(*node);
-    document.page().request_writing_suggestion(Utf16String::from_raw(text), caret_offset, GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }, request_id), [](auto& document, auto& request_id, Optional<WritingSuggestion> suggestion) {
-        auto strong_document = document.ptr();
-        if (!strong_document)
-            return;
-        if (suggestion.has_value())
-            DOM::RustFFI::rust_editing_did_receive_writing_suggestion(strong_document.ptr(), request_id, true, suggestion->replacement_start, suggestion->replacement_length, suggestion->text.raw_identity());
-        else
-            DOM::RustFFI::rust_editing_did_receive_writing_suggestion(strong_document.ptr(), request_id, false, 0, 0, 0);
-        strong_document->page().notify_writing_suggestion_progress();
-    }));
 }
 
 void RustEditingHooks::writing_suggestion_changed(DOM::Node* text)
@@ -219,7 +175,7 @@ void dismiss_writing_suggestion(DOM::Document& document)
         DOM::RustFFI::rust_editing_dismiss_writing_suggestion(&document);
 }
 
-u8 editing_services(DOM::Node* node)
+u8 web_page_editing_services(DOM::Node* node)
 {
     auto& document = as<DOM::Document>(*node);
     u8 services = 0;
@@ -232,24 +188,6 @@ u8 editing_services(DOM::Node* node)
     if (document.is_input_method_composing())
         services |= DOM::RustFFI::EDITING_SERVICE_INPUT_METHOD_COMPOSING;
     return services;
-}
-
-void queue_editing_tasks(DOM::Document& document, u8 tasks)
-{
-    for (u8 task = 1; task && task <= tasks; task <<= 1) {
-        if (!(tasks & task))
-            continue;
-        HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(document), GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }, task), [](auto& document, auto& task) {
-            auto strong_document = document.ptr();
-            if (!strong_document)
-                return;
-            queue_editing_tasks(*strong_document, DOM::RustFFI::rust_editing_run_task(strong_document.ptr(), task, editing_services(strong_document.ptr())));
-            if (task & (DOM::RustFFI::EDITING_TASK_SPELL_TYPING_CHECK | DOM::RustFFI::EDITING_TASK_SPELL_EXEMPT_WORD_CHECK))
-                strong_document->page().notify_spell_check_progress();
-            else
-                strong_document->page().notify_writing_suggestion_progress();
-        }));
-    }
 }
 
 }

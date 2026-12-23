@@ -25,22 +25,14 @@ struct RustEditingHooks {
     static void did_make_user_edit(DOM::Node* document);
     static bool perform_clipboard_action(DOM::Node* document, bool cut);
     static size_t text_content_of_html_fragment(DOM::Node* document, size_t html);
-    static void queue_user_edit_tasks(DOM::Node* document, u8 tasks);
-    static void finish_editing_command(DOM::Node* document, u8 tasks);
-    static void request_spell_check(DOM::Node* document, u64 request_id, size_t text);
-    static bool is_accepted_spelling_word(DOM::Node* document, size_t word);
-    static void request_writing_suggestion(DOM::Node* document, u64 request_id, size_t text, u32 caret_offset);
+    static void scroll_selection_focus_into_view(DOM::Node* document);
     static void writing_suggestion_changed(DOM::Node* text);
     static bool can_draw_writing_suggestion_at(DOM::Node* text);
 };
 
 // What the spellchecker and the writing suggestions in Rust need to know of the page, the window and the input method,
 // as DOM::RustFFI::EDITING_SERVICE_* flags, see Rust/src/editing/document_editing.rs.
-u8 editing_services(DOM::Node* document);
-
-// Queues the global tasks the spellchecker and the writing suggestions in Rust want, as DOM::RustFFI::EDITING_TASK_*
-// flags.
-void queue_editing_tasks(DOM::Document&, u8 tasks);
+extern "C" u8 web_page_editing_services(DOM::Node* document);
 
 // Drops the writing suggestion that shows in the document, for code outside LibWeb.
 WEB_API void dismiss_writing_suggestion(DOM::Document&);

@@ -174,6 +174,7 @@
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
@@ -1063,7 +1064,7 @@ void Document::note_selection_changed()
     m_document_core.highlight_flags |= RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE;
     request_frame_for_pending_repaint();
     if (editing_follows_caret())
-        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_change_selection(this));
+        web_page_did_change_selection(*this);
 }
 
 static Optional<Bindings::ScrollLogicalPosition> scroll_position_for_snap_alignment(CSS::StyleValue const& value)
@@ -3175,10 +3176,10 @@ void Document::did_change_focused_area(GC::Ptr<Node> node)
     // NB: The spellchecker hears of focus only in a document with a navigable, and the writing suggestion only drops
     //     what shows or is on its way.
     if ((navigable() && page().spell_checking_available()) || editing_follows_caret()) {
-        auto services = Editing::editing_services(this);
+        auto services = Editing::web_page_editing_services(this);
         if (!navigable())
             services = static_cast<u8>(services & ~RustFFI::EDITING_SERVICE_SPELL_CHECKING);
-        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, focused_area().ptr(), services));
+        web_page_did_focus(*this, focused_area().ptr(), services);
     }
 
     if (navigable())

@@ -1299,15 +1299,11 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Media, .target = media_element, .position = page_viewport_position, .media = menu });
         m_navigable->page().did_request_media_context_menu(media_element.unique_id(), local_root_id, m_navigable->id(), page_viewport_position, "", modifiers, menu, move(navigation), { .cors_setting = media_element.crossorigin() });
     } else {
-        Optional<ContextMenuMisspelling> misspelling;
         ContextMenuText text;
         web_page_pointers_select_text_for_context_menu(pointers(), menu, nullptr, text);
-        if (auto [node, start, end, _] = text; node)
-            misspelling = ContextMenuMisspelling { *node, start, end, Utf16String::from_utf16(node->data().utf16_view().substring_view(start, end - start)) };
         Optional<Utf16String> misspelled_word;
-        if (misspelling.has_value())
-            misspelled_word = misspelling->word;
-        m_navigable->page().record_context_menu_misspelling({}, move(misspelling));
+        if (text.misspelled_word)
+            misspelled_word = Utf16String::adopt_raw(text.misspelled_word);
 
         auto for_input_events_target = DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr) ? ContextMenuForInputEventsTarget::Yes : ContextMenuForInputEventsTarget::No;
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Page, .target = *context_menu_node, .position = page_viewport_position });

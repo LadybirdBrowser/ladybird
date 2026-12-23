@@ -128,14 +128,6 @@ class ServiceWorkerFetchClientEndpoint;
 
 namespace Web {
 
-// The misspelling a right-click landed on, which the context menu's guesses replace.
-struct ContextMenuMisspelling {
-    GC::Weak<DOM::Text> text;
-    size_t start { 0 };
-    size_t end { 0 };
-    Utf16String word;
-};
-
 class PageClient;
 
 namespace Bindings {
@@ -423,13 +415,6 @@ public:
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     bool spell_checking_available() const { return m_spell_checking_available; }
     void set_spell_checking_available(bool available) { m_spell_checking_available = available; }
-    void request_spell_check(Utf16String const& text, SpellCheckRequest);
-    bool has_pending_spell_checks() const { return m_pending_spell_check_requests != 0; }
-
-    // For tests: Calls the callback once no document of the page has spellchecking queued or in flight.
-    void when_spell_checking_settled(GC::Ref<GC::Function<void()>>);
-    void notify_spell_check_progress();
-
     // Translating the page's documents: The UI process decides the languages, and translates each unit of text the
     // documents send it.
     using TranslationCallback = GC::Ref<GC::Function<void(Optional<Vector<TranslationRun>>)>>;
@@ -451,24 +436,7 @@ public:
     using WritingSuggestionRequest = GC::Ref<GC::Function<void(Optional<WritingSuggestion>)>>;
     bool writing_suggestions_available() const { return m_writing_suggestions_available; }
     void set_writing_suggestions_available(bool available) { m_writing_suggestions_available = available; }
-    void request_writing_suggestion(Utf16String const& text, u32 caret_offset, WritingSuggestionRequest);
-    bool has_pending_writing_suggestions() const { return m_pending_writing_suggestion_requests != 0; }
-
-    // For tests: Calls the callback once no document of the page has a writing suggestion request queued or in flight.
-    void when_writing_suggestions_settled(GC::Ref<GC::Function<void()>>);
-    void notify_writing_suggestion_progress();
-    // For tests: Calls the callback when the next writing suggestion request goes to the UI process.
-    void when_writing_suggestion_requested(GC::Ref<GC::Function<void()>>);
-
     using TextReplacementRequest = GC::Ref<GC::Function<void(Optional<TextReplacement>)>>;
-    void request_text_replacement(Utf16String const& text, TextReplacementRequest);
-    // For tests.
-    void when_text_replacements_settled(GC::Ref<GC::Function<void()>>);
-    // So an answer can find its word where an earlier replacement moved it.
-    u64 text_replacement_serial() const { return m_text_replacement_serial; }
-    void record_text_replacement(DOM::Text const&, size_t old_end, i64 delta);
-    i64 text_replacement_shift_since(DOM::Text const&, u64 serial, size_t position) const;
-
     using GeolocationPositionResult = Variant<Geolocation::CoordinatesData, Geolocation::GeolocationPositionErrorCode>;
     using GeolocationPositionCallback = GC::Ref<GC::Function<void(GeolocationPositionResult)>>;
     enum class GeolocationRequestType : u8 {
@@ -565,14 +533,11 @@ public:
     };
     void record_context_menu_request(Badge<EventHandler>, ContextMenuRequest);
     void clear_context_menu_request() { m_context_menu_request.clear(); }
-    void record_context_menu_misspelling(Badge<EventHandler>, Optional<ContextMenuMisspelling> misspelling) { m_context_menu_misspelling = move(misspelling); }
     void replace_context_menu_misspelling(Utf16String const& replacement);
     void accept_spelling_word(Utf16String const& word);
-    bool is_accepted_spelling_word(Utf16View word) const;
-    void forget_accepted_spelling_words() { m_accepted_spelling_words.clear(); }
+    void forget_accepted_spelling_words();
 
-    void request_spelling_menu_action_for_testing(SpellingMenuActionForTesting, u32 guess_index, GC::Ref<GC::Function<void(String)>> on_complete);
-    void did_complete_spelling_menu_action_for_testing(String menu);
+    void did_complete_spelling_menu_action_for_testing(String const& menu);
     Optional<ContextMenuRequest> take_context_menu_request();
 
     // The routing decisions this process makes for input events, which a test can trace.
@@ -637,6 +602,7 @@ public:
     FindInPageDim find_in_page_dim(DOM::Document const&) const;
     void stop_dimming_for_find_in_page();
     // The find-in-page session, a cell of the Rust bindings, or null for a page that was never searched.
+    GC::Ref<GC::ForeignCell> state() const { return m_state; }
     GC::Ptr<GC::ForeignCell> find_in_page_session() const { return m_find_in_page_session; }
 
     bool listen_for_dom_mutations() const { return m_listen_for_dom_mutations; }
@@ -680,6 +646,8 @@ private:
     void finish_discarding();
 
     GC::Ref<PageClient> m_client;
+    // What the page asked its client for, see Bindings/Rust/src/page/state.rs.
+    GC::Ref<GC::ForeignCell> m_state;
 
     GC::Weak<HTML::Navigable> m_focused_navigable;
 
@@ -775,9 +743,6 @@ private:
     Utf16String m_pending_date_picker_input_type;
 
     bool m_spell_checking_available { false };
-    size_t m_pending_spell_check_requests { 0 };
-    Vector<GC::Ref<GC::Function<void()>>> m_spell_checking_settled_callbacks;
-
     Optional<String> m_translation_source_language;
     Optional<String> m_translation_target_language;
     u64 m_next_translation_unit_id { 1 };
@@ -786,20 +751,6 @@ private:
     Vector<GC::Ref<GC::Function<void()>>> m_translation_settled_callbacks;
 
     bool m_writing_suggestions_available { false };
-    size_t m_pending_writing_suggestion_requests { 0 };
-    Vector<GC::Ref<GC::Function<void()>>> m_writing_suggestions_settled_callbacks;
-    Vector<GC::Ref<GC::Function<void()>>> m_writing_suggestion_requested_callbacks;
-    size_t m_pending_text_replacement_requests { 0 };
-    Vector<GC::Ref<GC::Function<void()>>> m_text_replacements_settled_callbacks;
-    struct TextReplacementShift {
-        GC::Weak<DOM::Text const> text;
-        size_t old_end { 0 };
-        i64 delta { 0 };
-        u64 serial { 0 };
-    };
-    Vector<TextReplacementShift> m_text_replacement_shifts;
-    u64 m_text_replacement_serial { 0 };
-
     struct PendingGeolocationRequest {
         GeolocationPositionCallback callback;
         GeolocationRequestType type;
@@ -827,9 +778,7 @@ private:
 
     Optional<ContextMenuRequest> m_context_menu_request;
     InputTraceRecorder m_input_trace;
-    Optional<ContextMenuMisspelling> m_context_menu_misspelling;
-    HashTable<Utf16String> m_accepted_spelling_words;
-    GC::Ptr<GC::Function<void(String)>> m_on_spelling_menu_action_for_testing;
+
     size_t m_active_screen_wake_lock_count { 0 };
 
     Optional<Utf16String> m_user_style_sheet_source;

@@ -8,7 +8,9 @@ use core::ffi::c_void;
 
 use ak::{Span, Utf16String};
 use libjs_rust::api::{Root, Trace, Value, Vm};
+use libweb_rust::editing::spelling::SpellingError;
 
+use super::text_services::{self, LentRequest, LentSuggestion};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
@@ -54,7 +56,29 @@ unsafe extern "C" {
         context: *mut c_void,
         steps: JsonCloneSteps,
     );
+    fn web_page_client_request_spell_check(
+        page_client: *mut c_void,
+        text: usize,
+        request: *mut c_void,
+        on_answer: unsafe extern "C" fn(&LentRequest, Span<'_, SpellingError>),
+    );
+    fn web_page_client_request_writing_suggestion(
+        page_client: *mut c_void,
+        text: usize,
+        caret_offset: u32,
+        request: *mut c_void,
+        on_answer: OnSuggestion,
+    );
+    fn web_page_client_request_text_replacement(
+        page_client: *mut c_void,
+        text: usize,
+        request: *mut c_void,
+        on_answer: OnSuggestion,
+    );
+    fn web_page_client_request_spelling_menu_action_for_testing(page_client: *mut c_void, action: u8, guess_index: u32);
 }
+
+type OnSuggestion = unsafe extern "C" fn(&LentRequest, Option<&LentSuggestion<'_>>);
 
 #[derive(Clone, Trace)]
 pub(crate) struct CppPageClient(CppCell);
@@ -135,5 +159,50 @@ impl CppPageClient {
         unsafe {
             web_page_client_received_message_from_web_ui(self.0.as_ptr(), name.raw_identity(), context, steps);
         }
+    }
+
+    // SAFETY (of each request): The page client is live, the strings are lent for the call, and the function that C++
+    //                           hands the client keeps the request alive until the answer calls back with it.
+
+    pub(super) fn request_spell_check(&self, text: &Utf16String, request: &CppCell) {
+        // SAFETY: See above.
+        unsafe {
+            web_page_client_request_spell_check(
+                self.0.as_ptr(),
+                text.raw_identity(),
+                request.as_ptr(),
+                text_services::did_check_spelling,
+            );
+        }
+    }
+
+    pub(super) fn request_writing_suggestion(&self, text: &Utf16String, caret_offset: u32, request: &CppCell) {
+        // SAFETY: See above.
+        unsafe {
+            web_page_client_request_writing_suggestion(
+                self.0.as_ptr(),
+                text.raw_identity(),
+                caret_offset,
+                request.as_ptr(),
+                text_services::did_suggest_writing,
+            );
+        }
+    }
+
+    pub(super) fn request_text_replacement(&self, text: &Utf16String, request: &CppCell) {
+        // SAFETY: See above.
+        unsafe {
+            web_page_client_request_text_replacement(
+                self.0.as_ptr(),
+                text.raw_identity(),
+                request.as_ptr(),
+                text_services::did_find_text_replacement,
+            );
+        }
+    }
+
+    pub(super) fn request_spelling_menu_action_for_testing(&self, action: u8, guess_index: u32) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_request_spelling_menu_action_for_testing(self.0.as_ptr(), action, guess_index) };
     }
 }

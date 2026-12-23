@@ -905,14 +905,6 @@ pub extern "C" fn rust_html_spellcheck(element: EntryNode<'_>) -> bool {
     spellcheck(&mut main_thread, element)
 }
 
-/// The used autocorrection state of `element`, an HTML element.
-/// https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_used_autocorrection_state(element: EntryNode<'_>) -> AutocorrectionState {
-    let (main_thread, element) = element.enter();
-    used_autocorrection_state(&main_thread, element)
-}
-
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
 pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(element)?.rarer()?.attached_internals.get()
