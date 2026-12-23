@@ -474,9 +474,10 @@ impl ArenaChange {
     }
 
     fn is_mint(&self) -> bool {
+        use crate::css::style::engine_calls::EngineWrite;
         matches!(
             self,
-            Self::Engine(crate::css::style::engine_calls::EngineWrite::MintStyleNodes(_))
+            Self::Engine(EngineWrite::MintStyleNodes(_) | EngineWrite::TextArrivals(_))
         )
     }
 
