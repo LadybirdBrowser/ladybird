@@ -91,6 +91,10 @@ pub struct HelperCall {
     /// setter, an array or a promise of a subclass, or a promise with own properties, for which a slow path costs
     /// more than a native call.
     pub declines_for_whole_kinds: bool,
+    /// The builtin looks at the scripts and realms of the frames on the stack, through the host hooks that make the
+    /// job callbacks of promise reactions and queue their jobs. NB: The stack has no frames for the calls that
+    /// compiled code inlined.
+    pub reads_stack_frames: bool,
 }
 
 impl HelperCall {
