@@ -222,6 +222,11 @@ ViewImplementation::~ViewImplementation()
     on_dismiss_passkey_prompt = nullptr;
     on_request_pin = nullptr;
     on_show_passkey_message = nullptr;
+    // Nor does the frontend take back what the view asked it, as those requests went with it.
+    on_cancel_permission_prompts = nullptr;
+    on_cancel_paste_confirmation = nullptr;
+    on_withdraw_display_capture_choice = nullptr;
+    on_close_select_dropdown = nullptr;
     TabPerformanceMonitor::forget_view(view_id());
     // Leave the views before the permission manager hears: a one-time grant that ends with this view has it revoke
     // location in every view that shows the site, and this one is on its way out.
@@ -389,14 +394,8 @@ void ViewImplementation::ignore_pending_permission_prompts()
     auto pending_prompts = move(m_pending_permission_prompts);
     m_held_permission_prompt_for_testing.clear();
     m_held_permission_prompt_release_waiters_for_testing.clear();
-    if (!pending_prompts.is_empty() && on_cancel_permission_prompts) {
-        // Withdraw queued prompts before the visible one so the UI never shows the next prompt.
-        Vector<PermissionPromptRequest, 1> requests;
-        requests.ensure_capacity(pending_prompts.size());
-        for (auto& pending : pending_prompts.in_reverse())
-            requests.unchecked_append(move(pending.request));
-        on_cancel_permission_prompts(requests);
-    }
+    if (!pending_prompts.is_empty() && on_cancel_permission_prompts)
+        on_cancel_permission_prompts();
     for (auto& pending : pending_prompts) {
         for (auto& waiter : pending.waiters)
             waiter(Web::Permissions::PromptOutcome::Ignored);

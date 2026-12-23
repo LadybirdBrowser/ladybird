@@ -233,10 +233,14 @@ void HubConnection::view_request_external_url_confirmation(u64 view_id, URL::URL
 
 void HubConnection::view_request_permission(u64 view_id, WebView::PermissionPromptRequest request, IPC::Reply<Web::Permissions::PromptOutcome> reply)
 {
-    if (auto* view = RemoteView::find(view_id); view && view->on_request_permission)
-        view->on_request_permission(request, move(reply));
-    else
-        reply(Web::Permissions::PromptOutcome::Dismissed);
+    auto* view = RemoteView::find(view_id);
+    if (!view || !view->on_request_permission)
+        return reply(Web::Permissions::PromptOutcome::Dismissed);
+    reply.on_cancelled([view_id, request] {
+        if (auto* view = RemoteView::find(view_id); view && view->on_cancel_permission_prompt)
+            view->on_cancel_permission_prompt(request);
+    });
+    view->on_request_permission(request, move(reply));
 }
 
 void HubConnection::view_request_passkey_choice(u64 view_id, WebView::PasskeyChoiceKind kind, String rp_id, Vector<Utf16String> options, IPC::Reply<Optional<u32>> reply)
@@ -1334,12 +1338,6 @@ void HubConnection::view_request_color_picker(u64 view_id, Color current_color)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_color_picker)
         view->on_request_color_picker(move(current_color));
-}
-
-void HubConnection::view_cancel_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request)
-{
-    if (auto* view = RemoteView::find(view_id); view && view->on_cancel_permission_prompt)
-        view->on_cancel_permission_prompt(move(request));
 }
 
 void HubConnection::view_request_paste_confirmation(u64 view_id, IPC::Reply<bool> reply)
