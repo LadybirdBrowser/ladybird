@@ -1,0 +1,35 @@
+Deleted shader attached to two programs
+  isShader(): NO_ERROR, returns true
+  DELETE_STATUS: NO_ERROR, returns true
+  is a fragment shader: NO_ERROR, returns true
+  getShaderSource(): NO_ERROR, returns uniform lowp vec4 u; void main() { gl_FragColor = u; }
+Detaching a shader that is not attached: INVALID_OPERATION, returns undefined
+Attached shaders after that: NO_ERROR, returns 2
+Detached from the first program
+  isShader(): NO_ERROR, returns true
+  DELETE_STATUS: NO_ERROR, returns true
+  is a fragment shader: NO_ERROR, returns true
+  getShaderSource(): NO_ERROR, returns uniform lowp vec4 u; void main() { gl_FragColor = u; }
+Deleted current program
+  isProgram(): NO_ERROR, returns true
+  DELETE_STATUS: NO_ERROR, returns true
+  is current: NO_ERROR, returns true
+  attached shaders: NO_ERROR, returns 2
+  uniform4f(): NO_ERROR, returns undefined
+  getUniform(): NO_ERROR, returns 1,2,3,4
+Shader of the deleted current program
+  isShader(): NO_ERROR, returns true
+  DELETE_STATUS: NO_ERROR, returns true
+  is a fragment shader: NO_ERROR, returns true
+  getShaderSource(): NO_ERROR, returns uniform lowp vec4 u; void main() { gl_FragColor = u; }
+Deleted program that is no longer current
+  isProgram(): NO_ERROR, returns false
+  DELETE_STATUS: INVALID_VALUE, returns null
+  is current: NO_ERROR, returns false
+  attached shaders: INVALID_VALUE, returns undefined
+Shader of the program that is gone
+  isShader(): NO_ERROR, returns false
+  DELETE_STATUS: INVALID_VALUE, returns null
+  is a fragment shader: INVALID_VALUE, returns false
+  getShaderSource(): INVALID_VALUE, returns null
+Other shader of that program: NO_ERROR, returns true
