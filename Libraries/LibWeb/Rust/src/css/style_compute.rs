@@ -4610,8 +4610,9 @@ pub extern "C" fn rust_animation_values_declare_timelines(
         || is_declared(&values.timeline_scope)
 }
 
-/// Whether a parsed `view-timeline-inset` value has a length in a unit that is not absolute.
-pub(crate) fn view_timeline_inset_has_relative_length(value: &StyleValueData) -> bool {
+/// Whether a parsed style value, such as a `view-timeline-inset` or an `animation-range-start` value, has a length in a
+/// unit that is not absolute.
+pub(crate) fn style_value_has_relative_length(value: &StyleValueData) -> bool {
     let is_absolute = |unit: u8| {
         matches!(
             length_unit_kinds().get(unit as usize),

@@ -815,10 +815,11 @@ impl ViewTimelineInsetValue {
     }
 }
 
-/// Whether a parsed `view-timeline-inset` value has a length in a unit that is not absolute.
+/// Whether a parsed style value, such as a `view-timeline-inset` or an `animation-range-start` value, has a length in a
+/// unit that is not absolute.
 #[must_use]
-pub fn view_timeline_inset_has_relative_length(value: &StyleValue) -> bool {
-    crate::css::style_compute::view_timeline_inset_has_relative_length(value.data())
+pub fn style_value_has_relative_length(value: &StyleValue) -> bool {
+    crate::css::style_compute::style_value_has_relative_length(value.data())
 }
 
 /// A style value that script gave, computed as the values of `document` that are not of an element are.
