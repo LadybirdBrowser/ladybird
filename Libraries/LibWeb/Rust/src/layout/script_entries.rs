@@ -25,9 +25,9 @@ use crate::painting::chrome_geometry::{PhysicalAxes, is_chrome_mirrored, physica
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
-use crate::painting::space::PageRect;
+use crate::painting::space::{PageRect, PlacedContext};
 use crate::painting::text_fragment::{CaretMatch, caret_match, for_each_unelided_fragment_of_nodes};
-use crate::painting::viewport_mapping::{FfiViewportMapping, ResolvedViewportMapping, ViewportSpace};
+use crate::painting::viewport_mapping::{FfiViewportMapping, ResolvedViewportMapping, ViewportMapping, ViewportSpace};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
 use core::cmp::Ordering;
@@ -543,17 +543,18 @@ pub(crate) fn auto_scroll_step(
     })
 }
 
-/// The width and height that resizing the element whose box is in `slot` by its resizer sets in its style, as the
-/// pointer moves by `delta` from where it was pressed, given the size of the border box as the resize started, or none
-/// where the box has no committed box or does not resize.
 /// https://drafts.csswg.org/css-ui#resize
 pub(crate) fn resized_size(
     host: &DocumentHost,
     slot: NodeSlotId,
     initial_border_box_size: FfiCssPixelSize,
-    delta: CssPixelPoint,
-) -> Option<(FfiCssPixelSize, PhysicalAxes)> {
+    mapping: &ViewportMapping<'_>,
+    origin: CssPixelPoint,
+    position: CssPixelPoint,
+) -> Option<(FfiCssPixelSize, PhysicalAxes, CssPixelPoint)> {
     use crate::css::css_enums::box_sizing;
+    use crate::painting::hit_test::to_css_point;
+    use crate::painting::visual_context::ClipBehavior;
 
     read_rows(host, |rows| {
         if !rows.paintable_row_is_populated(slot) {
@@ -565,6 +566,15 @@ pub(crate) fn resized_size(
             return None;
         }
 
+        let context = PlacedContext::of_box(rows, slot);
+        let local_point = |point| {
+            mapping
+                .point_to_page(context, point, ViewportSpace::VisualViewport, ClipBehavior::Ignore)
+                .map(to_css_point)
+        };
+        let start = local_point(origin)?;
+        let end = local_point(position)?;
+        let delta = CssPixelPoint::new(end.x - start.x, end.y - start.y);
         let dx = if is_chrome_mirrored(rows, slot) {
             -delta.x
         } else {
@@ -594,7 +604,7 @@ pub(crate) fn resized_size(
             height -= padding.top + padding.bottom + style.border_top_width() + style.border_bottom_width();
         }
 
-        Some((FfiCssPixelSize { width, height }, axes))
+        Some((FfiCssPixelSize { width, height }, axes, delta))
     })
 }
 

@@ -26,10 +26,10 @@
 </style>
 <div id="image-box"><img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'/>"></div>
 <script>
-    function drag(element, dx, dy, back = false) {
+    function drag(element, dx, dy, back = false, inset = 5) {
         const rect = element.getBoundingClientRect();
-        const x = element.style.writingMode === "vertical-rl" ? rect.left + 5 : rect.right - 5;
-        const y = rect.bottom - 5;
+        const x = element.style.writingMode === "vertical-rl" ? rect.left + inset : rect.right - inset;
+        const y = rect.bottom - inset;
         internals.mouseDown(x, y);
         if (dx || dy) {
             internals.mouseMove(x + dx / 2, y + dy / 2, 0, 1);
@@ -40,12 +40,12 @@
         internals.mouseUp(back ? x : x + dx, back ? y : y + dy);
     }
 
-    function check(resize, dx, dy, { style = "", tag = "div", back = false } = {}) {
+    function check(resize, dx, dy, { style = "", tag = "div", back = false, inset } = {}) {
         const element = document.createElement(tag);
         element.style.cssText = style;
         element.style.resize = resize;
         document.body.append(element);
-        drag(element, dx, dy, back);
+        drag(element, dx, dy, back, inset);
         const size = property => element.style[property] + (element.style.getPropertyPriority(property) ? " !important" : "");
         println(`${tag} ${resize} (${dx}, ${dy})${back ? " and back" : ""}${style ? " " + style : ""}: width=${size("width")} height=${size("height")}`);
         element.remove();
@@ -73,6 +73,9 @@
             check("block", dx, 20, { style });
         }
         check("both", 40, 20, { style: "width: 100.4px; height: 80.6px" });
+        const scaled = { style: "transform: scale(2); transform-origin: 0 0", inset: 14 };
+        check("both", 40, 20, scaled);
+        check("horizontal", 40, 20, scaled);
         check("both", 40, 0);
         check("both", 0, 20);
         check("both", 0, 0);

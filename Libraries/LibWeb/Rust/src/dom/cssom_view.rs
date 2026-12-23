@@ -1738,20 +1738,21 @@ fn resize_element(
     pointer_position: CssPixelPoint,
 ) {
     use crate::css::property_metadata::property_id;
-    let delta = CssPixelPoint {
-        x: pointer_position.x - action.pointer_down_origin.x,
-        y: pointer_position.y - action.pointer_down_origin.y,
-    };
-    let previous = core::mem::replace(&mut action.last_delta, delta);
-    if delta == previous {
-        return;
-    }
-    let Some((size, axes)) = host_of(main_thread, element).and_then(|host| {
+    let Some((size, axes, delta)) = host_of(main_thread, element).and_then(|host| {
         let slot = layout_node(main_thread, host, element)?;
-        crate::layout::script_entries::resized_size(host, slot, action.initial_border_box_size, delta)
+        let mapping = viewport_mapping_of(main_thread, host, element.document());
+        crate::layout::script_entries::resized_size(
+            host,
+            slot,
+            action.initial_border_box_size,
+            &mapping.mapping(),
+            action.pointer_down_origin,
+            pointer_position,
+        )
     }) else {
         return;
     };
+    let previous = core::mem::replace(&mut action.last_delta, delta);
     // https://drafts.csswg.org/css-ui/#resize
     // If an element is resized in only one dimension, only the corresponding property is set, not both.
     for (property, length, changed) in [
