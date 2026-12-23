@@ -43,6 +43,7 @@ use crate::dom::strings::units_equal_ascii;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
 use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
+use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::parser::set_document_source;
 use crate::html::parser::utf16_view_from_ffi;
@@ -164,6 +165,9 @@ struct XmlDocumentBuilder<'a> {
     /// OPTIMIZATION: A document has few distinct names and uses each of them many times, so a name becomes an interned
     ///               string the first time a row uses it, and every later row takes another reference to it.
     names: Vec<Option<ak::Utf16FlyString>>,
+    /// The registry the document element is created with, which the XML fragment parsing algorithm looks up from its
+    /// target, rather than from the new document.
+    context_registry: Option<ElementRegistry>,
 }
 
 impl<'a> XmlDocumentBuilder<'a> {
@@ -312,7 +316,11 @@ impl<'a> XmlDocumentBuilder<'a> {
             && attributes
                 .iter()
                 .any(|&(attribute_row, _)| rows.name(attribute_row) == "customelementregistry");
-        let registry = match keep_registry_null {
+        // NB: The context element of the XML fragment parsing algorithm only holds the fragment, and is discarded. So it
+        //     is created without a registry, which looks up no definition that would upgrade it, and only takes the
+        //     registry that the elements inside it look up once it is inserted.
+        let context_registry = self.context_registry.filter(|_| open_elements.is_empty());
+        let registry = match keep_registry_null || context_registry.is_some() {
             true => ElementRegistry::Other(None),
             false => ElementRegistry::look_up(self.document, self.current_node(open_elements)),
         };
@@ -373,6 +381,10 @@ impl<'a> XmlDocumentBuilder<'a> {
             }
         }
         self.insert_element(main_thread, open_elements, rows, element, attributes);
+        // NB: It only takes its registry once it is inserted, since becoming connected with one would upgrade it.
+        if !keep_registry_null && let Some(context_registry) = context_registry {
+            set_custom_element_registry(main_thread, element, context_registry.registry(self.document));
+        }
 
         // NB: The reactions of the element run once it is inserted and has its attributes.
         if let Some(queue) = queue {
@@ -617,6 +629,7 @@ fn parse_xml_document(
     source: &[u8],
     scripting_support: XmlScriptingSupport,
     preserve_comments: bool,
+    context_registry: Option<ElementRegistry>,
 ) -> Result<(), XmlParseFailure> {
     let parsed = libxml_rust::parse(
         source,
@@ -639,6 +652,7 @@ fn parse_xml_document(
             depth: 1,
         }],
         names: vec![None; parsed.names.len()],
+        context_registry,
     };
 
     document
@@ -742,11 +756,17 @@ pub(crate) fn parse_document(
     let (recorded_source, _) = UTF_8.decode_with_bom_removal(source);
     set_document_source(document, &ak::Utf16String::from_utf8(&recorded_source));
 
-    parse_xml_document(main_thread, document, source, scripting_support, preserve_comments).map_err(|failure| {
-        match failure {
-            XmlParseFailure::ParseError(message) => message,
-            XmlParseFailure::NotNamespaceWellFormed => String::from("not namespace-well-formed"),
-        }
+    parse_xml_document(
+        main_thread,
+        document,
+        source,
+        scripting_support,
+        preserve_comments,
+        None,
+    )
+    .map_err(|failure| match failure {
+        XmlParseFailure::ParseError(message) => message,
+        XmlParseFailure::NotNamespaceWellFormed => String::from("not namespace-well-formed"),
     })
 }
 
@@ -800,10 +820,11 @@ fn push_units(feed: &mut String, units: ak::Utf16StringUnits<'_>) -> Result<(), 
 }
 
 /// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-/// NB: Steps 3 to 12, given the context element `context` and the new Document `document` of the parser. On failure,
-///     returns none and the message of the "SyntaxError" DOMException to throw.
+/// NB: Steps 3 to 12, given its `target`, the context element `context` and the new Document `document` of the parser.
+///     On failure, returns none and the message of the "SyntaxError" DOMException to throw.
 fn parse_xml_fragment(
     main_thread: &mut MainThread<'_>,
+    target: NodeRef,
     context: NodeRef,
     document: NodeRef,
     input: ak::Utf16View<'_>,
@@ -861,13 +882,31 @@ fn parse_xml_fragment(
 
     // 7. If there is an XML well-formedness or XML namespace well-formedness error, then throw a "SyntaxError"
     //    DOMException.
-    match parse_xml_document(
+    let result = parse_xml_document(
         main_thread,
         document,
         feed.as_bytes(),
         XmlScriptingSupport::Disabled,
         true,
-    ) {
+        // INTEROP: The spec doesn't say which custom element registry the elements an XML fragment parser creates get.
+        //          Like the root of the HTML fragment parser, its context element takes the one looked up from the
+        //          target, which the elements inside it then look up from it, as in other engines.
+        Some(ElementRegistry::look_up(document, target)),
+    );
+
+    // NB: The context element stays behind in the new document, which a scoped registry may still upgrade the elements
+    //     of once it defines the name of the context element. So once parsing is over, whatever the outcome, the
+    //     context element drops the registry it lent the elements inside it.
+    let mut child = document.first_child();
+    while let Some(node) = child {
+        if node.is_element() {
+            set_custom_element_registry(main_thread, node, None);
+            break;
+        }
+        child = node.next_sibling();
+    }
+
+    match result {
         Ok(()) => {}
         Err(XmlParseFailure::ParseError(message)) => return Err(message),
         Err(XmlParseFailure::NotNamespaceWellFormed) => {
@@ -904,9 +943,9 @@ fn parse_xml_fragment(
     Ok(fragment)
 }
 
-/// Runs steps 3 to 12 of the XML fragment parsing algorithm, given the context element `context`, the new XML Document
-/// `document` for the parser, and the `input` that C++ lends. On failure, returns null and passes C++ a reference to the
-/// message of the "SyntaxError" DOMException to throw in `error`.
+/// Runs steps 3 to 12 of the XML fragment parsing algorithm, given its `target`, the context element `context`, the new
+/// XML Document `document` for the parser, and the `input` that C++ lends. On failure, returns null and passes C++ a
+/// reference to the message of the "SyntaxError" DOMException to throw in `error`.
 /// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
 ///
 /// # Safety
@@ -914,6 +953,7 @@ fn parse_xml_fragment(
 /// The nodes must be live, the input live for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_xml_parse_fragment(
+    target: &NodeCell,
     context: &NodeCell,
     document: &NodeCell,
     input: RustFfiHtmlUtf16View,
@@ -922,14 +962,15 @@ pub unsafe extern "C" fn rust_xml_parse_fragment(
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The nodes are live, and C++ lends the input for the call.
-    let (context, document, input) = unsafe {
+    let (target, context, document, input) = unsafe {
         (
+            NodeRef::from_cell(target, &main_thread),
             NodeRef::from_cell(context, &main_thread),
             NodeRef::from_cell(document, &main_thread),
             utf16_view_from_ffi(input),
         )
     };
-    match parse_xml_fragment(&mut main_thread, context, document, input) {
+    match parse_xml_fragment(&mut main_thread, target, context, document, input) {
         Ok(fragment) => Some(NonNull::from(fragment.cell())),
         Err(message) => {
             *error = ak::Utf16String::from_utf8(&message).into_raw();

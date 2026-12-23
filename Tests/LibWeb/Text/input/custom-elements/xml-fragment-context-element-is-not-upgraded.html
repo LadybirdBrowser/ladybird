@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const registry = new CustomElementRegistry();
+        let constructions = 0;
+        registry.define("x-host", class extends HTMLElement {
+            constructor() {
+                super();
+                constructions++;
+            }
+        });
+        registry.define("a-b", class extends HTMLElement {});
+        const doc = new Document();
+        const host = doc.createElementNS("http://www.w3.org/1999/xhtml", "x-host");
+        doc.appendChild(host);
+        registry.initialize(doc);
+        constructions = 0;
+        host.innerHTML = '<a-b xmlns="http://www.w3.org/1999/xhtml"></a-b>';
+        queueMicrotask(() => {
+            println(`Constructions of the context element: ${constructions}`);
+            println(`Child uses the host's registry: ${host.firstChild.customElementRegistry === registry}`);
+
+            // A name defined later finds no context element left behind in the parser's document.
+            const lateHost = doc.createElementNS("http://www.w3.org/1999/xhtml", "y-host");
+            host.appendChild(lateHost);
+            lateHost.innerHTML = '<a-b xmlns="http://www.w3.org/1999/xhtml"></a-b>';
+            let lateConstructions = 0;
+            registry.define("y-host", class extends HTMLElement {
+                constructor() {
+                    super();
+                    if (this !== lateHost)
+                        lateConstructions++;
+                }
+            });
+            println(`Constructions of the context element after a later definition: ${lateConstructions}`);
+            done();
+        });
+    });
+</script>

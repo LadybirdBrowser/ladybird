@@ -22,7 +22,7 @@ namespace Web {
 extern "C" {
 // Defined in Rust/src/html/xml_parser.rs.
 bool rust_xml_parse_document(DOM::Document&, ReadonlyBytes source, XMLScriptingSupport, bool preserve_comments, size_t& error);
-DOM::DocumentFragment* rust_xml_parse_fragment(DOM::Element& context, DOM::Document&, RustFfiHtmlUtf16View input, size_t& error);
+DOM::DocumentFragment* rust_xml_parse_fragment(DOM::Node& target, DOM::Element& context, DOM::Document&, RustFfiHtmlUtf16View input, size_t& error);
 }
 
 Optional<Utf16String> XMLParser::parse_document(DOM::Document& document, StringView source, XMLScriptingSupport scripting_support, PreserveXMLComments preserve_comments)
@@ -50,7 +50,8 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Va
     document->set_document_type(DOM::Document::Type::XML);
 
     size_t error = 0;
-    auto* fragment = rust_xml_parse_fragment(*context, document, HTML::utf16_view_to_ffi(input), error);
+    auto& target_node = target.visit([](auto& node) -> DOM::Node& { return *node; });
+    auto* fragment = rust_xml_parse_fragment(target_node, *context, document, HTML::utf16_view_to_ffi(input), error);
     if (!fragment)
         return WebIDL::SyntaxError::create(Utf16String::adopt_raw(error));
     return GC::Ref { *fragment };
