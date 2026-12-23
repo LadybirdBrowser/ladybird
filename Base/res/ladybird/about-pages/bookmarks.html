@@ -1090,9 +1090,18 @@
                     return items;
                 }
 
-                // The top-level <DL> is the root bookmark list
-                const topDl = doc.querySelector("DL");
-                return parseItems(topDl);
+                const topLevelList = doc.body.querySelector(":scope > DL");
+                if (topLevelList) {
+                    return parseItems(topLevelList);
+                }
+
+                // NB: Safari exports top-level <DT> entries directly in <body> without a wrapping <DL>.
+                if (doc.body.querySelector(":scope > DT")) {
+                    return parseItems(doc.body);
+                }
+
+                // Fall back to the first <DL> inside a wrapper.
+                return parseItems(doc.querySelector("DL"));
             }
 
             importButton.addEventListener("click", () => {

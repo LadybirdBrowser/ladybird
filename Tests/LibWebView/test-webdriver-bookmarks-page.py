@@ -507,6 +507,25 @@ def test_importing_wrapped_bookmark_list(page):
     assert bookmark["url"] == "https://a.example/", bookmark
 
 
+def test_importing_safari_bookmarks(page):
+    def child_urls(folder):
+        return [child["url"] for child in folder["children"]]
+
+    folders = page.import_bookmarks("""
+        <DT><H3>Empty Folder</H3>
+        <DT><H3>Favorites</H3>
+        <DL><p><DT><A HREF="https://a.example/">A</A></DL><p>
+        <DT><H3>Bookmarks Menu</H3>
+        <DL><p><DT><A HREF="https://b.example/">B</A></DL><p>
+    """)
+    assert all(item["type"] == "folder" for item in folders), folders
+    assert [(folder["title"], child_urls(folder)) for folder in folders] == [
+        ("Empty Folder", []),
+        ("Favorites", ["https://a.example/"]),
+        ("Bookmarks Menu", ["https://b.example/"]),
+    ], folders
+
+
 def run_test(webdriver_binary):
     # The browser's UI answers about:bookmarks, so there is no such page without it. The offscreen platform lets the UI
     # run with no display, as on CI, unless the environment names another.
@@ -523,6 +542,7 @@ def run_test(webdriver_binary):
         test_moving_a_selection_to_a_folder,
         test_editing_multiple_items,
         test_importing_wrapped_bookmark_list,
+        test_importing_safari_bookmarks,
     ):
         with tempfile.TemporaryDirectory() as directory:
             bookmarks_path = Path(directory) / "config" / "Bookmarks.json"
