@@ -846,7 +846,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "InputShadowParts".to_string(),
         "TextControlCore".to_string(),
         "MediaCore".to_string(),
-        "LinkCore".to_string(),
         "RadioButtonGroupMembership".to_string(),
         "ShadowRootCore".to_string(),
         "ToggleAttributeForce".to_string(),

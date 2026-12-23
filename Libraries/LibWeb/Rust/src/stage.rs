@@ -286,6 +286,7 @@ ffi_entry!(crate::html::data_list::MainThreadFfiEntry);
 ffi_entry!(crate::html::details::MainThreadFfiEntry);
 ffi_entry!(crate::html::dialog::MainThreadFfiEntry);
 ffi_entry!(crate::html::inertness::MainThreadFfiEntry);
+ffi_entry!(crate::html::link::MainThreadFfiEntry);
 ffi_entry!(crate::html::media::MainThreadFfiEntry);
 ffi_entry!(crate::html::script::MainThreadFfiEntry);
 ffi_entry!(crate::html::style_element::MainThreadFfiEntry);

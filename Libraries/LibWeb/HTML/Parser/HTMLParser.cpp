@@ -34,7 +34,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
@@ -446,20 +445,12 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
     timer.stop();
 }
 
-void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool parsing_fragment, bool has_disabled_attribute)
+void web_html_parser_did_create_media_element(HTMLMediaElement& element)
 {
-    // AD-HOC: Let <link> elements know which document they were originally parsed for.
-    //         This is used for the render-blocking logic.
-    if (auto* link_element = as_if<HTMLLinkElement>(element); link_element && !parsing_fragment) {
-        link_element->set_parser_document(HTMLParser::badge(), document);
-        link_element->set_was_enabled_when_created_by_parser(HTMLParser::badge(), !has_disabled_attribute);
-    }
-
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    if (auto* media_element = as_if<HTMLMediaElement>(element))
-        media_element->set_blocked_on_parser();
+    element.set_blocked_on_parser();
 }
 
 void web_html_parser_set_had_duplicate_attribute(DOM::Element& element)

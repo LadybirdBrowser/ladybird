@@ -105,6 +105,7 @@ use crate::html::fragment_fast_path;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
 use crate::html::fragment_fast_path::newline_then_spaces_string;
 use crate::html::html_element::the_html_element;
+use crate::html::link;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -183,13 +184,8 @@ unsafe extern "C" {
 
     // The steps of "create an element for the token" and of the "in body" insertion mode that need the C++ state
     // of elements.
-    /// Sets up the C++ state of `element`, a link, style or media element that the parser just created in `document`.
-    fn web_html_parser_did_create_element(
-        element: &NodeCell,
-        document: &NodeCell,
-        parsing_fragment: bool,
-        has_disabled_attribute: bool,
-    );
+    /// Sets up the C++ state of `element`, a media element that the parser just created.
+    fn web_html_parser_did_create_media_element(element: &NodeCell);
     /// Records that the token of `element`, which the parser made from it, had a duplicate attribute.
     fn web_html_parser_set_had_duplicate_attribute(element: &NodeCell);
 }
@@ -447,17 +443,16 @@ unsafe extern "C" fn create_an_element_for_the_token(
         style_element::set_parser_document(&mut main_thread, element, document);
     }
 
-    // NB: C++ sets up a link element and a media element.
-    if class_id == NodeClassId::HTMLLinkElement || class_id.is_a(NodeClassId::HTMLMediaElement) {
-        // SAFETY: The nodes are live.
-        unsafe {
-            web_html_parser_did_create_element(
-                element.cell(),
-                document.cell(),
-                parser.parsing_fragment,
-                token_attribute_value(token_attributes, "disabled").is_some(),
-            );
-        }
+    // AD-HOC: Let link elements know which document they were originally parsed for.
+    //         This is used for the script-blocking and render-blocking logic.
+    if class_id == NodeClassId::HTMLLinkElement && !parser.parsing_fragment {
+        let is_enabled = token_attribute_value(token_attributes, "disabled").is_none();
+        link::set_parser_document(element, document, is_enabled);
+    }
+
+    if class_id.is_a(NodeClassId::HTMLMediaElement) {
+        // SAFETY: The element is live.
+        unsafe { web_html_parser_did_create_media_element(element.cell()) };
     }
 
     // NB: An element that a URL's fragment may indicate notes that it is on the stack of open elements of its

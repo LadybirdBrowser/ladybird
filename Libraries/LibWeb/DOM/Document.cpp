@@ -3114,6 +3114,16 @@ void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* 
         navigable->report_state_to_remote_container();
 }
 
+void RustFFI::web_dom_document_increment_number_of_pending_style_sheet_requests(Node* document)
+{
+    as<Document>(*document).increment_number_of_pending_style_sheet_requests();
+}
+
+void RustFFI::web_dom_document_decrement_number_of_pending_style_sheet_requests(Node* document)
+{
+    as<Document>(*document).decrement_number_of_pending_style_sheet_requests();
+}
+
 void Document::update_active_element()
 {
     set_active_element(calculate_active_element(*this));
@@ -4463,7 +4473,7 @@ void Document::unregister_document_observer(Badge<DocumentObserver>, DocumentObs
     VERIFY(was_removed);
 }
 
-void Document::increment_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>)
+void Document::increment_number_of_pending_style_sheet_requests()
 {
     ++m_number_of_pending_style_sheet_requests;
     set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, m_number_of_pending_style_sheet_requests + m_pending_css_import_rules.size());
@@ -4471,7 +4481,7 @@ void Document::increment_number_of_pending_style_sheet_requests(Badge<DocumentLo
     page().client().request_frame_for(*this);
 }
 
-void Document::decrement_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>)
+void Document::decrement_number_of_pending_style_sheet_requests()
 {
     VERIFY(m_number_of_pending_style_sheet_requests);
     --m_number_of_pending_style_sheet_requests;
@@ -4589,12 +4599,13 @@ static GC::Ptr<HTML::HTMLLinkElement> select_favicon(Document& document)
     // declared in tree order at the time that the user agent collected the list of icons.
     GC::Ptr<HTML::HTMLLinkElement> selected;
     head->for_each_in_subtree_of_type<HTML::HTMLLinkElement>([&](auto& link) {
-        if (!link.favicon())
+        auto favicon = HTML::Favicon::of_link_element(link);
+        if (!favicon)
             return TraversalDecision::Continue;
-        auto media = link.media();
+        auto media = link.get_attribute_value(HTML::AttributeNames::media);
         if (!media.is_empty() && !CSS::RustMediaList::parse(media).evaluate(document))
             return TraversalDecision::Continue;
-        if (!selected || link.favicon()->bitmap().size().area() >= selected->favicon()->bitmap().size().area())
+        if (!selected || favicon->bitmap().size().area() >= HTML::Favicon::of_link_element(*selected)->bitmap().size().area())
             selected = link;
         return TraversalDecision::Continue;
     });
@@ -4616,7 +4627,7 @@ void Document::update_favicon(HTML::FaviconChangeCause cause)
     bool changed = link.ptr() != m_active_favicon.ptr();
     m_active_favicon = link;
     if (link) {
-        auto& favicon = *link->favicon();
+        auto& favicon = *HTML::Favicon::of_link_element(*link);
         if (!favicon.update_svg_for_color_scheme(page().preferred_color_scheme()) && !changed && cause == HTML::FaviconChangeCause::MediaQuery)
             return;
         navigable->page().client().page_did_change_favicon(id(), favicon.url(), favicon.bitmap(), cause);

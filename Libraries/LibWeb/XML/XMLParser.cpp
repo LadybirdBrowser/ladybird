@@ -10,7 +10,6 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -57,20 +56,12 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Va
     return GC::Ref { *fragment };
 }
 
-void web_xml_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool has_disabled_attribute)
+void web_xml_parser_did_create_media_element(HTML::HTMLMediaElement& element)
 {
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(element))
-        media_element->set_blocked_on_parser();
-
-    // AD-HOC: Let <link> elements know which document they were originally parsed for.
-    //         This is used for the script-blocking and render-blocking logic.
-    if (auto* link_element = as_if<HTML::HTMLLinkElement>(element)) {
-        link_element->set_parser_document(XMLParser::badge(), document);
-        link_element->set_was_enabled_when_created_by_parser(XMLParser::badge(), !has_disabled_attribute);
-    }
+    element.set_blocked_on_parser();
 }
 
 void web_xml_parser_media_element_popped(HTML::HTMLMediaElement& element)

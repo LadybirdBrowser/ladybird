@@ -667,10 +667,12 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLLinkElement,
         ElementSteps::NONE
+            .with_payload(&link::PAYLOAD)
             .with_attribute_change_steps(link::attribute_change_steps)
             .with_insertion_steps(link::insertion_steps)
             .with_removing_steps(link::removing_steps)
-            .with_moving_steps(link::moving_steps),
+            .with_moving_steps(link::moving_steps)
+            .with_adopting_steps(link::adopting_steps),
     ),
     (
         NodeClassId::HTMLMapElement,

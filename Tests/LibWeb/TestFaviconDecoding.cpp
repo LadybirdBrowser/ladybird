@@ -84,11 +84,11 @@ TEST_CASE(each_favicon_is_decoded_once)
     for (auto const& source : { "data:image/png,first"_utf16, "data:image/png,second"_utf16 }) {
         auto element = MUST(Web::DOM::create_element(*document, "link"_utf16_fly_string, Web::Namespace::HTML));
         auto& link = static_cast<Web::HTML::HTMLLinkElement&>(*element);
-        link.set_rel("icon"_utf16);
-        link.set_href(source);
+        link.set_attribute_value(Web::HTML::AttributeNames::rel, "icon"_utf16);
+        link.set_attribute_value(Web::HTML::AttributeNames::href, source);
         MUST(document->head()->append_child(element));
         Web::HTML::main_thread_event_loop().spin_until(GC::create_function(document->heap(), GC::captures(GC::Ref { link }), [](auto& link) {
-            return !!link->favicon();
+            return !!Web::HTML::Favicon::of_link_element(link);
         }));
         ++expected_decode_count;
         EXPECT_EQ(image_codec.decode_count, expected_decode_count);
@@ -123,15 +123,15 @@ TEST_CASE(restore_default_or_cached_svg_favicon_when_light_icon_stops_matching)
     page->set_preferred_color_scheme_override_for_testing(PreferredColorScheme::Light);
     auto element = MUST(Web::DOM::create_element(*document, "link"_utf16_fly_string, Web::Namespace::HTML));
     auto& link = static_cast<Web::HTML::HTMLLinkElement&>(*element);
-    link.set_rel("icon"_utf16);
+    link.set_attribute_value(Web::HTML::AttributeNames::rel, "icon"_utf16);
     link.set_attribute_value(Web::HTML::AttributeNames::media, "(prefers-color-scheme: light)"_utf16);
-    link.set_href("data:image/png,light"_utf16);
+    link.set_attribute_value(Web::HTML::AttributeNames::href, "data:image/png,light"_utf16);
     MUST(document->head()->append_child(element));
     Web::HTML::main_thread_event_loop().spin_until(GC::create_function(document->heap(), GC::captures(GC::Ref { link }), [](auto& link) {
-        return !!link->favicon();
+        return !!Web::HTML::Favicon::of_link_element(link);
     }));
     EXPECT(document->has_active_favicon());
-    EXPECT(client->favicon_url == link.favicon()->url());
+    EXPECT(client->favicon_url == Web::HTML::Favicon::of_link_element(link)->url());
 
     page->set_preferred_color_scheme_override_for_testing(PreferredColorScheme::Dark);
     page->invalidate_style_for_preference_change();
@@ -141,7 +141,7 @@ TEST_CASE(restore_default_or_cached_svg_favicon_when_light_icon_stops_matching)
 
     page->set_preferred_color_scheme_override_for_testing(PreferredColorScheme::Light);
     page->invalidate_style_for_preference_change();
-    EXPECT(client->favicon_url == link.favicon()->url());
+    EXPECT(client->favicon_url == Web::HTML::Favicon::of_link_element(link)->url());
     EXPECT(client->has_favicon_bitmap);
 
     auto fallback_url = URL::Parser::basic_parse("https://example.test/favicon.ico"sv).release_value();
@@ -168,11 +168,11 @@ TEST_CASE(restore_default_or_cached_svg_favicon_when_light_icon_stops_matching)
     page->set_preferred_color_scheme_override_for_testing(PreferredColorScheme::Light);
     page->invalidate_style_for_preference_change();
     EXPECT(document->has_active_favicon());
-    link.set_href("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3Crect%20width='32'%20height='32'/%3E%3C/svg%3E"_utf16);
+    link.set_attribute_value(Web::HTML::AttributeNames::href, "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3Crect%20width='32'%20height='32'/%3E%3C/svg%3E"_utf16);
     Web::HTML::main_thread_event_loop().spin_until(GC::create_function(document->heap(), GC::captures(GC::Ref { link }, deadline->make_weak_ptr<Core::Timer>()), [](auto& link, auto& deadline) {
-        return !link->favicon() || !deadline || !deadline->is_active();
+        return !Web::HTML::Favicon::of_link_element(link) || !deadline || !deadline->is_active();
     }));
-    EXPECT(!link.favicon());
+    EXPECT(!Web::HTML::Favicon::of_link_element(link));
     EXPECT(!document->has_active_favicon());
     EXPECT(client->favicon_url == fallback_url);
 }

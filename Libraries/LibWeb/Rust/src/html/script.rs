@@ -54,7 +54,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::trace::WrappableMember;
-use crate::encoding_detection::standardized_encoding;
+use crate::encoding_detection::get_an_encoding;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::image::cors_setting_attribute_from_keyword;
 use crate::html::presentational_hints::attribute;
@@ -668,39 +668,8 @@ pub unsafe extern "C" fn rust_html_has_a_style_sheet_that_is_blocking_scripts(do
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
-///
-/// # Safety
-///
-/// The document and the element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_contains(
-    document: &NodeCell,
-    element: &NodeCell,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: As above.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    script_blocking_style_sheet_set_contains(document, element)
-}
-
-/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
 pub(crate) fn script_blocking_style_sheet_set_contains(document: NodeRef, element: NodeRef) -> bool {
     document_scripts(document).is_some_and(|scripts| scripts.script_blocking_style_sheet_set.contains(element))
-}
-
-/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
-///
-/// # Safety
-///
-/// The document and the element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_append(document: &NodeCell, element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: As above.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    script_blocking_style_sheet_set_append(&mut main_thread, document, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
@@ -713,20 +682,6 @@ pub(crate) fn script_blocking_style_sheet_set_append(
     if !set.contains(element) {
         set.push(element);
     }
-}
-
-/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
-///
-/// # Safety
-///
-/// The document and the element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_remove(document: &NodeCell, element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: As above.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    script_blocking_style_sheet_set_remove(document, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
@@ -1022,19 +977,9 @@ fn encoding_of_charset_attribute(main_thread: &MainThread<'_>, element: NodeRef)
         return None;
     }
     let charset = attribute(as_element(main_thread, element), ak::fly_string_raw!("charset"))?;
-    let label = match charset.units() {
-        Utf16StringUnits::Ascii(bytes) => standardized_encoding(bytes),
-        Utf16StringUnits::Latin1(bytes) if bytes.is_ascii() => standardized_encoding(bytes),
-        Utf16StringUnits::Utf16(units) => {
-            let bytes: Option<Vec<u8>> = units
-                .iter()
-                .map(|&unit| u8::try_from(unit).ok().filter(u8::is_ascii))
-                .collect();
-            standardized_encoding(&bytes?)
-        }
-        Utf16StringUnits::Latin1(_) => None,
-    };
-    Some(ak::Utf16String::from_ascii(label?.as_bytes()))
+    Some(ak::Utf16String::from_ascii(
+        get_an_encoding(charset.units())?.as_bytes(),
+    ))
 }
 
 /// Steps 23 to 32, and the steps of step 33 from step 5 on, of preparing the script element `element`, whose core is

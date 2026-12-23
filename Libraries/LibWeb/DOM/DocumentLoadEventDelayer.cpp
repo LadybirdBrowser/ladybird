@@ -16,7 +16,7 @@ DocumentLoadEventDelayer::DocumentLoadEventDelayer(Document& document, DocumentL
 {
     RustFFI::rust_dom_document_start_delaying_the_load_event(m_document.ptr().ptr());
     if (m_reason == DocumentLoadEventDelayerReason::StyleSheetRequest)
-        m_document->increment_number_of_pending_style_sheet_requests({});
+        m_document->increment_number_of_pending_style_sheet_requests();
 }
 
 DocumentLoadEventDelayer::DocumentLoadEventDelayer(DocumentLoadEventDelayer&& delayer)
@@ -33,7 +33,7 @@ DocumentLoadEventDelayer& DocumentLoadEventDelayer::operator=(DocumentLoadEventD
 
     if (m_document) {
         if (m_reason == DocumentLoadEventDelayerReason::StyleSheetRequest)
-            m_document->decrement_number_of_pending_style_sheet_requests({});
+            m_document->decrement_number_of_pending_style_sheet_requests();
         RustFFI::rust_dom_document_stop_delaying_the_load_event(m_document.ptr().ptr());
     }
 
@@ -48,7 +48,7 @@ DocumentLoadEventDelayer::~DocumentLoadEventDelayer()
 {
     if (m_document && !m_document->has_been_destroyed()) {
         if (m_reason == DocumentLoadEventDelayerReason::StyleSheetRequest)
-            m_document->decrement_number_of_pending_style_sheet_requests({});
+            m_document->decrement_number_of_pending_style_sheet_requests();
         RustFFI::rust_dom_document_stop_delaying_the_load_event(m_document.ptr().ptr());
     }
 }

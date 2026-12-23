@@ -1067,21 +1067,6 @@ pub(crate) fn shadow_root_adopted_sheets_moved(shadow_root: NodeRef, attach: boo
     });
 }
 
-/// Associates `sheet`, a sheet of a live state, with `link`, a link element.
-///
-/// # Safety
-///
-/// The link must be live, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_link_associate_style_sheet(
-    link: &NodeCell,
-    sheet: &NativeStyleSheet,
-    origin_clean: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    crate::html::link::associate_style_sheet(unsafe { node(link) }, ScopeSheet::new(sheet), origin_clean);
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FfiNonAuthorSheets {

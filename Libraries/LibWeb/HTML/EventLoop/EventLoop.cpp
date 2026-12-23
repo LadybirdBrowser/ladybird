@@ -1098,7 +1098,7 @@ void EventLoop::update_the_rendering()
     // FIXME: 5. Remove from docs all Document objects for which the user agent believes that it's preferable to skip updating the rendering for other reasons.
 
     // AD-HOC: A style sheet link only holds the first rendering of its document, see
-    //         HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps().
+    //         stylesheet_linked_resource_fetch_setup_steps() in Rust/src/html/link.rs.
     for (auto& document : docs)
         document->set_has_been_rendered();
 

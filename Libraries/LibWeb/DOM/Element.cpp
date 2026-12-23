@@ -3533,7 +3533,7 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     // Whenever a render-blocking element el becomes browsing-context disconnected, or el's blocking attribute's
     // value is changed so that el is no longer potentially render-blocking, then unblock rendering on el.
     // AD-HOC: An element that was not potentially render-blocking before the change is in the set for another reason,
-    //         which the change does not take away. See HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps().
+    //         which the change does not take away. See stylesheet_linked_resource_fetch_setup_steps() in Rust/src/html/link.rs.
     if (local_name == HTML::AttributeNames::blocking
         && document().is_render_blocking_element(*this)
         && !is_potentially_render_blocking()
@@ -3968,7 +3968,7 @@ bool Element::is_potentially_render_blocking()
 {
     // An element is potentially render-blocking if its blocking tokens set contains "render", or if it is
     // implicitly potentially render-blocking, which will be defined at the individual elements.
-    if (is_implicitly_potentially_render_blocking())
+    if (is_html_link_element() && RustFFI::rust_html_link_is_implicitly_potentially_render_blocking(this))
         return true;
     if (is_html_script_element() && RustFFI::rust_html_script_is_implicitly_potentially_render_blocking(this))
         return true;

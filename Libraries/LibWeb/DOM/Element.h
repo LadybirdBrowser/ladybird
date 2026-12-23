@@ -701,8 +701,6 @@ public:
     void unblock_rendering();
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
     bool is_potentially_render_blocking();
-    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
-    virtual bool is_implicitly_potentially_render_blocking() const { return false; }
 
     virtual void initialize_element() { }
 

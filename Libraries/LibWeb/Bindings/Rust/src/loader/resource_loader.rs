@@ -11,10 +11,18 @@ use liburl_rust::{RustUrl, Url};
 use crate::dom::document::CppDocument;
 
 unsafe extern "C" {
+    fn web_loader_may_make_speculative_request() -> bool;
+
     fn web_loader_prefetch_dns(document: *mut c_void, url: *const RustUrl, source_url: *const RustUrl);
 
     /// The document can be null.
     fn web_loader_preconnect(document: *mut c_void, url: *const RustUrl, source_url: *const RustUrl);
+}
+
+/// Whether to make a request that nothing needs yet, which this counts for tests.
+pub(crate) fn may_make_speculative_request() -> bool {
+    // SAFETY: This is called on the main thread.
+    unsafe { web_loader_may_make_speculative_request() }
 }
 
 /// Resolves the host of the URL, if there is a ResourceLoader.

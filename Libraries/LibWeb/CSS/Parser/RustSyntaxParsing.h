@@ -41,6 +41,7 @@ public:
     }
 
     auto* handle() const { return m_parse; }
+    [[nodiscard]] auto* leak_handle() { return exchange(m_parse, nullptr); }
     RustRuleList native_rules() const;
 
 private:

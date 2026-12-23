@@ -38,6 +38,9 @@ public:
     Gfx::Bitmap const& bitmap() const { return m_bitmap; }
     bool is_svg() const { return !!m_svg_image; }
 
+    // The loaded icon of the link element, where it has the icon keyword.
+    static GC::Ptr<Favicon> of_link_element(HTMLLinkElement const&);
+
     // An SVG favicon is rasterized in the page's preferred color scheme. Returns whether the bitmap changed.
     bool update_svg_for_color_scheme(CSS::PreferredColorScheme);
 

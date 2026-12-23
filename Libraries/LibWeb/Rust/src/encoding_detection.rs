@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use ak::Utf16StringUnits;
 use chardetng::EncodingDetector;
 use chardetng::Iso2022JpDetection;
 use chardetng::Utf8Detection;
@@ -42,6 +43,22 @@ pub fn detect_encoding(input: &[u8], tld: Option<&[u8]>, allow_utf8: bool) -> &'
 
 pub fn standardized_encoding(label: &[u8]) -> Option<&'static str> {
     Encoding::for_label(label).map(Encoding::name)
+}
+
+/// https://encoding.spec.whatwg.org/#concept-encoding-get
+pub(crate) fn get_an_encoding(label: Utf16StringUnits<'_>) -> Option<&'static str> {
+    match label {
+        Utf16StringUnits::Ascii(bytes) => standardized_encoding(bytes),
+        Utf16StringUnits::Latin1(bytes) if bytes.is_ascii() => standardized_encoding(bytes),
+        Utf16StringUnits::Latin1(_) => None,
+        Utf16StringUnits::Utf16(units) => {
+            let bytes: Option<Vec<u8>> = units
+                .iter()
+                .map(|&unit| u8::try_from(unit).ok().filter(u8::is_ascii))
+                .collect();
+            standardized_encoding(&bytes?)
+        }
+    }
 }
 
 pub(crate) fn write_encoding_name(

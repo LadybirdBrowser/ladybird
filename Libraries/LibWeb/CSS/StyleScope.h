@@ -66,11 +66,6 @@ public:
     // Calls the callback with each of those sheets, then with each adopted sheet.
     WEB_API void for_each_css_and_adopted_style_sheet(Function<void(StyleSheetState&)> const&) const;
 
-    enum class OriginClean : u8 {
-        No,
-        Yes,
-    };
-
     // What the scope holds that is about the program rather than about any element, which Rust collects and keeps, or
     // null for nothing.
     [[nodiscard]] StyleEngineFFI::StyleRuleCache const* rule_cache() const;
