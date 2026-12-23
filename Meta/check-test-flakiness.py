@@ -14,6 +14,7 @@ import threading
 import time
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
@@ -23,9 +24,13 @@ TEST_ROOT_RELATIVE = Path("Tests")
 WEB_TEST_ROOT_RELATIVE = TEST_ROOT_RELATIVE / "LibWeb"
 # CI uploads the test-dumps directory of test-web as an artifact.
 TIMED_OUT_RUNS_RELATIVE = WEB_TEST_ROOT_RELATIVE / "test-web" / "test-dumps" / "flakiness-timeouts"
+CGROUP_ROOT = Path("/sys/fs/cgroup")
 HARNESS_STATUS_POLL_INTERVAL_SECONDS = 0.1
+MEMORY_POLL_INTERVAL_SECONDS = 0.25
 PROCESS_TERMINATION_TIMEOUT_SECONDS = 5
 SUITE_LIST_TIMEOUT_SECONDS = 60
+# The rest leaves room for runs that use more memory than the ones measured.
+SUITE_MEMORY_SHARE = 0.75
 WEB_DRY_RUN_TIMEOUT_SECONDS = 300
 
 
@@ -43,6 +48,7 @@ class LevelResult:
 class CandidateReport:
     name: str
     levels: list = field(default_factory=list)
+    lowered: bool = False
 
     def status(self):
         if any(level.error for level in self.levels):
@@ -490,6 +496,67 @@ class WebTest:
         return LevelResult(level=level, repeat=self.repeat, runs=runs, failures=failures, timed_out=timed_out)
 
 
+# Returns the directories of this process's cgroup and its ancestors, since a limit on any of them applies.
+def own_cgroups():
+    try:
+        lines = Path("/proc/self/cgroup").read_text().splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        if line.startswith("0::/"):
+            path = Path(line.removeprefix("0::/"))
+            return [CGROUP_ROOT / ancestor for ancestor in (path, *path.parents)]
+    return []
+
+
+# Returns how many bytes of memory processes can still use before the machine swaps, or None where that isn't known.
+def available_memory():
+    try:
+        meminfo = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+        available = int(meminfo["MemAvailable"].split()[0]) * 1024
+    except (OSError, KeyError, ValueError):
+        return None
+    for cgroup in own_cgroups():
+        try:
+            limit = int((cgroup / "memory.max").read_text())
+            used = int((cgroup / "memory.current").read_text())
+            statistics = dict(line.split() for line in (cgroup / "memory.stat").read_text().splitlines())
+            file_cache = int(statistics["active_file"]) + int(statistics["inactive_file"])
+        except (OSError, KeyError, ValueError):
+            # A cgroup without a limit has "max" in its memory.max.
+            continue
+        available = min(available, limit - used + file_cache)
+    return max(available, 0)
+
+
+# Yields a function that returns the largest drop in available memory since the start, or None where that isn't known.
+@contextmanager
+def measure_memory_use():
+    initial = available_memory()
+    if initial is None:
+        yield lambda: None
+        return
+    highest = initial
+    largest_drop = 0
+    stopped = threading.Event()
+
+    def poll():
+        nonlocal highest, largest_drop
+        while not stopped.wait(MEMORY_POLL_INTERVAL_SECONDS):
+            available = available_memory()
+            if available is not None:
+                highest = max(highest, available)
+                largest_drop = max(largest_drop, highest - available)
+
+    poller = threading.Thread(target=poll)
+    poller.start()
+    try:
+        yield lambda: largest_drop
+    finally:
+        stopped.set()
+        poller.join()
+
+
 @dataclass
 class Suite:
     suite_name: str
@@ -497,6 +564,7 @@ class Suite:
     working_directory: str
     environment: dict
     args: argparse.Namespace
+    memory_per_run: Optional[int] = None
 
     @property
     def name(self):
@@ -506,7 +574,27 @@ class Suite:
     def repeat(self):
         return self.args.suite_repeat
 
+    def level_that_fits_in_memory(self, level):
+        available = available_memory()
+        if available is None or not self.memory_per_run:
+            return level
+        fitting_level = min(max(int(available * SUITE_MEMORY_SHARE / self.memory_per_run), 1), level)
+        log(
+            f"  {self.name}: a run at -j1 used up to {self.memory_per_run // 1024**2} MiB, and "
+            f"{available // 1024**2} MiB is available, so "
+            + (f"-j{level} fits." if fitting_level == level else f"lowering -j{level} to -j{fitting_level}.")
+        )
+        return fitting_level
+
     def run(self, level, deadline):
+        if level == 1:
+            with measure_memory_use() as memory_used:
+                result = self.run_at_level(level, deadline)
+                self.memory_per_run = memory_used()
+            return result
+        return self.run_at_level(level, deadline)
+
+    def run_at_level(self, level, deadline):
         if deadline is not None and time.monotonic() >= deadline:
             return None
 
@@ -716,7 +804,15 @@ def check_candidates(candidates, levels, deadline):
         report = CandidateReport(name=candidate.name)
         saw_pass = False
         saw_fail = False
-        for level in levels:
+        ran_all_levels = False
+        for requested_level in levels:
+            level = requested_level
+            if isinstance(candidate, Suite):
+                level = candidate.level_that_fits_in_memory(requested_level)
+            if level < requested_level:
+                report.lowered = True
+                if any(result.level == level for result in report.levels):
+                    continue
             try:
                 level_result = candidate.run(level, deadline)
             except (RuntimeError, OSError) as error:
@@ -732,9 +828,11 @@ def check_candidates(candidates, levels, deadline):
             saw_fail = saw_fail or level_result.failures > 0
             if level_result.timed_out or (saw_pass and saw_fail):
                 break
+        else:
+            ran_all_levels = True
         status = report.status()
         # Without failures, a candidate whose runs did not all finish has not been checked.
-        cut_short = len(report.levels) < len(levels) or any(
+        cut_short = not ran_all_levels or any(
             result.runs is None or result.runs < result.repeat for result in report.levels
         )
         if not report.levels or (status == "reliable" and cut_short):
@@ -810,6 +908,14 @@ def write_summary(reports, skipped, levels):
         lines.append("Tests that could not run")
         lines.append("")
         for report in errors:
+            lines.append(f"- {report.name} at {format_levels(report)}")
+        lines.append("")
+
+    lowered = [report for report in reports if report.lowered]
+    if lowered:
+        lines.append("Run at lower levels, to fit in memory")
+        lines.append("")
+        for report in lowered:
             lines.append(f"- {report.name} at {format_levels(report)}")
         lines.append("")
 
