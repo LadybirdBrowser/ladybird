@@ -2936,7 +2936,7 @@ static Optional<WebAuthenticationDocumentFacts> web_authentication_document_fact
     return facts;
 }
 
-void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request, IPC::Reply<Web::WebAuthentication::MakeCredentialResult> reply)
+void WebContentPage::did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request, IPC::Reply<Web::WebAuthentication::MakeCredentialResult> reply)
 {
     auto facts = web_authentication_document_facts(*this, document_id, Web::PermissionsPolicy::PolicyControlledFeature::PublickeyCredentialsCreate);
     // NB: A renderer that asks for a document that is not a secure context, or whose permissions policy does not
@@ -2957,11 +2957,12 @@ void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::Cros
     auto document = facts->document;
     // NB: This goes into the client data that the Relying Party trusts, so it is never what the renderer says.
     request.same_origin_with_ancestors = facts->same_origin_with_ancestors;
+    auto request_id = m_next_web_authentication_request_id++;
     auto cancellation = start_web_authentication_request(request_id, move(reply), false, request.timeout);
     AuthenticatorManager::Caller caller { .view_id = view().view_id(), .origin = document->origin(), .top_level_origin = document->top_level_origin(), .cancellation = cancellation };
     auto user_interface = web_authentication_user_interface(*this, IsConditionalMediation::No, cancellation);
     AuthenticatorManager::the().make_credential(move(caller), move(request), move(user_interface), [page = NonnullRefPtr { *this }, request_id, cancellation](auto result) {
-        // NB: A request that was taken back has its answer, and its ID can be that of another request by now.
+        // NB: A request that was taken back has no use for an answer.
         if (cancellation->is_cancelled())
             return;
         dismiss_passkey_prompt(*page, *cancellation);
@@ -2970,7 +2971,7 @@ void WebContentPage::did_request_make_credential(u64 request_id, Web::HTML::Cros
     });
 }
 
-void WebContentPage::did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult> reply)
+void WebContentPage::did_request_get_assertion(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult> reply)
 {
     // NB: A page can host a document before it has a view, and after its view is gone.
     if (!view_if_exists())
@@ -3006,6 +3007,7 @@ void WebContentPage::did_request_get_assertion(u64 request_id, Web::HTML::CrossP
             return;
     }
 
+    auto request_id = m_next_web_authentication_request_id++;
     (void)start_web_authentication_request(request_id, move(reply), request.is_conditional, request.timeout);
 
     // NB: A virtual authenticator answers at once, as there is no user to wait for.
@@ -3030,7 +3032,7 @@ void WebContentPage::run_get_assertion(u64 request_id, Web::HTML::CrossProcessId
 
     auto is_conditional = request.is_conditional;
     auto complete = [page = NonnullRefPtr { *this }, request_id, is_conditional, cancellation](Web::WebAuthentication::GetAssertionResult result) {
-        // NB: A request that was taken back has its answer, and its ID can be that of another request by now.
+        // NB: A request that was taken back has no use for an answer.
         if (cancellation->is_cancelled())
             return;
         dismiss_passkey_prompt(*page, *cancellation);
@@ -3124,10 +3126,10 @@ static constexpr u32 DEFAULT_WEB_AUTHENTICATION_TIMEOUT_IN_MILLISECONDS = SHORTE
 // https://w3c.github.io/webauthn/#sctn-getAssertion
 NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> WebContentPage::start_web_authentication_request(u64 request_id, WebAuthenticationReply reply, bool is_conditional, Optional<u32> timeout)
 {
-    // NB: A process that an attacker controls can use the ID of a request again.
-    if (auto earlier_request = m_active_web_authentication_requests.find(request_id); earlier_request != m_active_web_authentication_requests.end())
-        dismiss_passkey_prompt(*this, *earlier_request->value.cancellation);
-    (void)end_web_authentication_request(request_id);
+    // NB: The page owns the reply, and the callback goes with it.
+    reply.visit([&](auto& reply) {
+        reply.on_cancelled([this, request_id] { cancel_web_authentication_request(request_id); });
+    });
 
     auto cancellation = adopt_ref(*new AuthenticatorManager::CeremonyCancellation);
 
@@ -3142,14 +3144,12 @@ NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> WebContentPage::start_
             auto request = m_active_web_authentication_requests.find(request_id);
             if (request == m_active_web_authentication_requests.end())
                 return;
-            // NB: The timer and the page outlive the end of the request, which would otherwise take both away here.
-            NonnullRefPtr protected_page { *this };
+            // NB: The timer outlives the end of the request, which would otherwise take it away here.
             auto protected_timer = request->value.lifetime_timer;
 
             // If lifetimeTimer expires, for each authenticator in issuedRequests invoke the authenticatorCancel
             // operation on authenticator and remove authenticator from issuedRequests.
-            dismiss_passkey_prompt(*this, *request->value.cancellation);
-            (void)end_web_authentication_request(request_id);
+            cancel_web_authentication_request(request_id);
         });
         lifetime_timer->start();
     }
@@ -3172,13 +3172,15 @@ Optional<WebContentPage::ActiveWebAuthenticationRequest> WebContentPage::end_web
     return request;
 }
 
-void WebContentPage::did_cancel_web_authentication_request(u64 request_id)
+void WebContentPage::cancel_web_authentication_request(u64 request_id)
 {
-    if (auto request = m_active_web_authentication_requests.find(request_id); request != m_active_web_authentication_requests.end()) {
-        dismiss_passkey_prompt(*this, *request->value.cancellation);
-        (void)end_web_authentication_request(request_id);
-    }
-    m_conditional_get_assertion_requests.remove_all_matching([&](auto const& pending) { return pending.request_id == request_id; });
+    // NB: The end of the request can take the last reference to the page away.
+    NonnullRefPtr protected_page { *this };
+    auto request = m_active_web_authentication_requests.find(request_id);
+    if (request == m_active_web_authentication_requests.end())
+        return;
+    dismiss_passkey_prompt(*this, *request->value.cancellation);
+    (void)end_web_authentication_request(request_id);
 }
 
 void WebContentPage::did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id)
