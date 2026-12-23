@@ -801,7 +801,7 @@ fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) ->
     let (failure, success) = match (&graph.node(probe).op, &graph.node(control).op) {
         (
             Op::ProbePropertyCache { .. }
-            | Op::ProbeDirectIndexedGetter
+            | Op::ProbeDirectIndexedGetter { .. }
             | Op::ProbeKeyedCache { .. }
             | Op::ProbeGlobalCache { .. }
             | Op::ProbeHasProperty { .. },
@@ -2176,7 +2176,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 cache,
                 native_getters,
             } => self.emit_probe_keyed_cache(node_id, *executable, *cache, native_getters)?,
-            Op::ProbeDirectIndexedGetter => self.emit_direct_indexed_getter(node_id),
+            Op::ProbeDirectIndexedGetter { reads_past_end } => {
+                self.emit_direct_indexed_getter(node_id, *reads_past_end);
+            }
             Op::ProbeKeyedStore { executable, cache } => self.emit_probe_keyed_store(node_id, *executable, *cache)?,
             Op::ProbeFieldDefinition { executable, cache } => {
                 self.emit_probe_field_definition(node_id, *executable, *cache)?;

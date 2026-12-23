@@ -1504,7 +1504,10 @@ define_ops! {
         },
         /// The object returned by a host object's indexed getter (tagged receiver, int32 index), or
         /// the empty sentinel on a miss. An out-of-bounds index may name an inherited property.
-        ProbeDirectIndexedGetter,
+        /// With `reads_past_end`, an index at or past the length the collection knows reads
+        /// `undefined` where the receiver's prototype and %Object.prototype% after it have no
+        /// indexed properties and nothing that may interfere with indexed property access.
+        ProbeDirectIndexedGetter { reads_past_end: bool },
         /// The value of the data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in
         /// input 0, where keyed property lookup cache `cache` of executable

@@ -503,7 +503,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The object's property storage, then the accessor.
         Op::CheckAccessorFunction { .. } => plain.with_object_address(1).with_temps(1),
         Op::LoadDirectGetter { .. } => plain.with_temps(1),
-        Op::ProbeDirectIndexedGetter => plain.with_temps(2),
+        Op::ProbeDirectIndexedGetter { .. } => plain.with_temps(2),
         Op::LoadAccessorFunction { .. } | Op::LoadNamed { .. } => plain.with_object_address(1),
         // The object's property storage.
         Op::AddNamed { .. } | Op::StoreNamed { .. } => plain.with_object_address(2).with_temps(1),

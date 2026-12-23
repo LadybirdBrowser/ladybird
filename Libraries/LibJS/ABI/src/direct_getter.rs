@@ -132,6 +132,11 @@ pub enum WrapperLink {
 /// Indexed properties of the listed exact host classes, whose implementations hold their main world wrappers.
 /// The embedder keeps a read-only view of either a single item or an array of compressed pointers to wrappables.
 /// A stale generation or a missing index requires ordinary lookup.
+/// The embedder vouches that an index at or past a current, known length has no own property on the wrapper. This
+/// holds for legacy platform objects, whose [[DefineOwnProperty]] at an array index fails or runs the indexed
+/// property setter, so a read there goes to the prototype chain.
+/// Compiled code then walks the prototypes the receiver's shape stores, so the classes have no hooks for
+/// [[GetPrototypeOf]], [[Get]] or [[HasProperty]], which registration asserts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirectIndexedGetter {
     pub classes: &'static [u64],
