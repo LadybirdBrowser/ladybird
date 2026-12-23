@@ -43,14 +43,17 @@ bool is_dark()
     case WebView::ThemePreference::Dark:
         return true;
     case WebView::ThemePreference::System:
-        break;
+        return system_is_dark(QGuiApplication::styleHints()->colorScheme());
     }
+    VERIFY_NOT_REACHED();
+}
 
-    auto color_scheme = QGuiApplication::styleHints()->colorScheme();
-    if (color_scheme != Qt::ColorScheme::Unknown)
-        return color_scheme == Qt::ColorScheme::Dark;
+bool system_is_dark(Qt::ColorScheme color_scheme)
+{
     if (s_desktop_prefers_dark.has_value())
         return *s_desktop_prefers_dark;
+    if (color_scheme != Qt::ColorScheme::Unknown)
+        return color_scheme == Qt::ColorScheme::Dark;
     return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
 }
 
