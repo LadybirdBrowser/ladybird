@@ -30,6 +30,7 @@ unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
     pub(crate) fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_page_id(window: *mut c_void) -> u64;
+    fn web_bindings_window_browsing_context(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_is_webdriver_active(window: *mut c_void) -> bool;
     fn web_bindings_window_media_devices(window: *mut c_void) -> *mut c_void;
@@ -204,6 +205,15 @@ impl CppWindow {
     pub(crate) fn page_id(&self) -> u64 {
         // SAFETY: The Window is live.
         unsafe { web_bindings_window_page_id(self.0.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-bc
+    pub(crate) fn browsing_context(&self) -> Option<CppCell> {
+        // SAFETY: The Window is live, and LibWeb returns a live browsing context or null.
+        unsafe {
+            let browsing_context = web_bindings_window_browsing_context(self.0.as_ptr());
+            (!browsing_context.is_null()).then(|| CppCell::from_raw(browsing_context))
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-supported

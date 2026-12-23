@@ -11,13 +11,7 @@ namespace Web::HTML {
 
 extern "C" {
 // Called by Bindings/Rust/src/html/bar_prop.rs.
-BrowsingContext* web_html_bar_prop_window_browsing_context(Window*);
 bool web_html_bar_prop_top_level_browsing_context_is_popup(BrowsingContext*);
-}
-
-BrowsingContext* web_html_bar_prop_window_browsing_context(Window* window)
-{
-    return window->associated_document().browsing_context().ptr();
 }
 
 bool web_html_bar_prop_top_level_browsing_context_is_popup(BrowsingContext* browsing_context)
