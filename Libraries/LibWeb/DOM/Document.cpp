@@ -1791,6 +1791,8 @@ enum class GeometryReadConcern : u32 {
     EmbeddingDocument = 1 << 17,
     // The viewport snaps, so a layout update may scroll it to where a snap area moved.
     ViewportSnaps = 1 << 18,
+    // The next style update builds the rows of a list box again.
+    ListBoxUpdate = 1 << 19,
 };
 AK_ENUM_BITWISE_OPERATORS(GeometryReadConcern);
 
@@ -1835,6 +1837,7 @@ static bool concern_stops_read(GeometryReadConcern concern, GeometryReadPath pat
         return path != GeometryReadPath::DeferPendingStyle && path != GeometryReadPath::LeavePendingLayout;
     case GeometryReadConcern::MediaRuleEvaluation:
     case GeometryReadConcern::AnimatedStyleUpdate:
+    case GeometryReadConcern::ListBoxUpdate:
         // NB: The style update that this path runs takes these in.
         return path != GeometryReadPath::LeavePendingLayout;
     case GeometryReadConcern::ScrollContainerResnap:
@@ -1902,6 +1905,7 @@ GeometryReadConcern Document::pending_work_concerns(Layout::BegunRead const& rea
     note(style_engine.has_pending_transaction(read), GeometryReadConcern::StyleTransaction);
     note(m_needs_media_rule_evaluation, GeometryReadConcern::MediaRuleEvaluation);
     note(m_needs_animated_style_update, GeometryReadConcern::AnimatedStyleUpdate);
+    note(style_engine.has_pending_list_box_updates(), GeometryReadConcern::ListBoxUpdate);
     note(has_size_containers_needing_evaluation_after_layout(read), GeometryReadConcern::SizeContainerEvaluation);
     note(!m_elements_with_pending_top_layer_membership_change.is_empty(), GeometryReadConcern::TopLayerMembershipChange);
     note(has_pending_scroll_container_resnap(), GeometryReadConcern::ScrollContainerResnap);

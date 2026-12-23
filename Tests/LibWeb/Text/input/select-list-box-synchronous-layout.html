@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<select multiple id="parsed"><option>First option</option><option>Second option</option></select>
+<div id="container"></div>
+<script>
+    function geometry(select) {
+        const box = select.getBoundingClientRect();
+        const rows = Array.from(select.options, option => {
+            const row = option.getBoundingClientRect();
+            return [row.top - box.top, row.width, row.height];
+        });
+        return [box.width, box.height, select.scrollHeight, rows];
+    }
+
+    const parsed = document.getElementById("parsed");
+    const initial = geometry(parsed);
+    const container = document.getElementById("container");
+    container.innerHTML = '<select size="4">' + parsed.innerHTML + '</select>';
+    const list = container.firstChild;
+    const inserted = geometry(list);
+
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        println(`Parsed geometry stable: ${same(initial, geometry(parsed))}`);
+        println(`innerHTML geometry stable: ${same(inserted, geometry(list))}`);
+        println(`Both rows have boxes: ${initial[3].every(([, width, height]) => width > 0 && height > 0)}`);
+
+        const wideText = "Longer than either of the original options";
+        const changes = {
+            text: option => { option.firstChild.data = wideText; },
+            label: option => { option.label = wideText; },
+        };
+        for (const [name, change] of Object.entries(changes)) {
+            container.innerHTML = `<select size="4">${parsed.innerHTML}</select>`;
+            const changed = container.firstChild;
+            const width = changed.offsetWidth;
+            await animationFrame();
+            await animationFrame();
+            change(changed.options[0]);
+            const isWider = changed.offsetWidth > width;
+            println(`Wider after changing the ${name} of an option: ${isWider}`);
+        }
+
+        container.replaceChildren(list);
+        list.innerHTML = "<option>Longer than either of the original options</option>";
+        println(`Wider after replacing the options: ${list.getBoundingClientRect().width > inserted[0]}`);
+        list.remove();
+        list.add(new Option("Second"));
+        container.append(list);
+        println(`Added row visible after reconnection: ${list.options[1].getBoundingClientRect().height > 0}`);
+    });
+</script>

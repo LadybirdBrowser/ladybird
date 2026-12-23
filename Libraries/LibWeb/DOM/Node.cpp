@@ -3393,11 +3393,6 @@ public:
         }
         auto& element = as<HTML::HTMLSelectElement>(*select);
         switch (step) {
-        case RustFFI::SelectStep::QueueListBoxUpdate:
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self) {
-                RustFFI::rust_html_select_update_list_box(&self);
-            }));
-            return false;
         case RustFFI::SelectStep::QueuePickerUpdate:
             element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self) {
                 RustFFI::rust_html_select_update_picker(&self);

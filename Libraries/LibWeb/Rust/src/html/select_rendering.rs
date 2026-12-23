@@ -403,6 +403,7 @@ pub(crate) fn size_or_multiple_attribute_changed(
         set_member(member, None);
     }
     select::set_flag(select, SELECT_CHEVRON_ICON_HIDDEN, false);
+    select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, false);
     // NB: Removing the shadow root of an option allocates, which can move the options, so the list is rooted.
     with_rooted_nodes(main_thread, |main_thread, options| {
         for option in select::list_of_options(select) {
@@ -530,8 +531,6 @@ fn create_list_box_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef
     update_list_box(main_thread, select);
 }
 
-/// Has the open drop-down box of `select` show its options again, and its list box build its rows again, before the
-/// next task, where it has either.
 pub(crate) fn options_did_change(main_thread: &mut MainThread<'_>, select: NodeRef) {
     // An open picker shows the options as they are once the changes made before the next task are done.
     if select::has_flag(select, SELECT_IS_OPEN)
@@ -542,15 +541,13 @@ pub(crate) fn options_did_change(main_thread: &mut MainThread<'_>, select: NodeR
         hooks::select_step(main_thread, select, SelectStep::QueuePickerUpdate, None);
     }
 
-    // NB: The rows are built again once for any number of changes made to the options before the next task, so that
-    //     inserting the options of a long list one by one does not build its rows over and over.
     if element_of(&select_core(&select).list_box_element).is_none()
         || select::has_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED)
     {
         return;
     }
     select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, true);
-    hooks::select_step(main_thread, select, SelectStep::QueueListBoxUpdate, None);
+    crate::css::style::arrival_walk::defer_list_box_update(main_thread, select);
 }
 
 fn index_of(index: u32) -> Option<usize> {
@@ -563,9 +560,16 @@ fn list_box_index(index: Option<usize>) -> u32 {
         .unwrap_or(NO_LIST_BOX_INDEX)
 }
 
+pub(crate) fn update_list_box_if_needed(main_thread: &mut MainThread<'_>, select: NodeRef) {
+    if select::has_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED) {
+        update_list_box(main_thread, select);
+    }
+}
+
 /// Builds the rows of the list box of `select` again.
 fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
     let core = select_core(&select);
+    select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, false);
     let list_box = element_of(&core.list_box_element).expect("the select element has a list box");
 
     let rows = select::display_size(main_thread, select).max(1);
@@ -1003,9 +1007,7 @@ fn handle_list_box_mousedown(
     if element_of(&core.list_box_element).is_none() {
         return;
     }
-    if select::has_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED) {
-        update_list_box(main_thread, select);
-    }
+    update_list_box_if_needed(main_thread, select);
 
     let Some(index) = core.list_box_options.position(option) else {
         return;
@@ -1067,8 +1069,8 @@ fn type_ahead(main_thread: &mut MainThread<'_>, select: NodeRef, code_point: u32
         return false;
     }
     // A keydown listener can replace the options before its default action runs.
-    if list_box && select::has_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED) {
-        update_list_box(main_thread, select);
+    if list_box {
+        update_list_box_if_needed(main_thread, select);
     }
     with_rooted_nodes(main_thread, |main_thread, options| {
         if list_box {
@@ -1145,9 +1147,12 @@ fn handle_list_box_key(main_thread: &mut MainThread<'_>, select: NodeRef, key: L
     let core = select_core(&select);
     if !select::renders_as_list_box(main_thread, select)
         || element_of(&core.list_box_element).is_none()
-        || core.list_box_options.is_empty()
         || !is_mutable(main_thread, select)
     {
+        return false;
+    }
+    update_list_box_if_needed(main_thread, select);
+    if core.list_box_options.is_empty() {
         return false;
     }
 
@@ -1293,16 +1298,6 @@ pub extern "C" fn rust_html_select_list_box_mousedown(
     let (mut main_thread, select) = select.enter();
     let target = target.map(|target| target.hold(&main_thread));
     handle_list_box_mousedown(&mut main_thread, select, target, button, modifiers);
-}
-
-/// Builds the rows of the list box of `select` again, as the task that SelectStep::QueueListBoxUpdate queues.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_select_update_list_box(select: EntryNode<'_>) {
-    let (mut main_thread, select) = select.enter();
-    select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, false);
-    if element_of(&select_core(&select).list_box_element).is_some() {
-        update_list_box(&mut main_thread, select);
-    }
 }
 
 /// Sends the items of the open drop-down box of `select` again, as the task that SelectStep::QueuePickerUpdate queues.

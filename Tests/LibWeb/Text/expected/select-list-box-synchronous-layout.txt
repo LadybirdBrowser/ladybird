@@ -1,0 +1,7 @@
+Parsed geometry stable: true
+innerHTML geometry stable: true
+Both rows have boxes: true
+Wider after changing the text of an option: true
+Wider after changing the label of an option: true
+Wider after replacing the options: true
+Added row visible after reconnection: true

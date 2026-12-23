@@ -45,7 +45,7 @@ pub const SELECT_USER_VALIDITY: u8 = 1 << 0;
 pub const SELECT_IS_OPEN: u8 = 1 << 1;
 /// Whether the chevron icon of the button of the select element is hidden, as its appearance is none.
 pub const SELECT_CHEVRON_ICON_HIDDEN: u8 = 1 << 2;
-/// Whether a task that builds the rows of the list box of the select element again is queued.
+/// Whether the rows of the list box of the select element are built again before style is next computed.
 pub(crate) const SELECT_LIST_BOX_UPDATE_QUEUED: u8 = 1 << 3;
 /// Whether a task that sends the items of the open drop-down box again is queued.
 pub(crate) const SELECT_PICKER_UPDATE_QUEUED: u8 = 1 << 4;
