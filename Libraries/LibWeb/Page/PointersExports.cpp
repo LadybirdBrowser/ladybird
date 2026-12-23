@@ -6,6 +6,7 @@
 
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Page/EventHandler.h>
@@ -46,7 +47,7 @@ void web_page_content_pointers(DOM::Node* node, ContentPointers& content)
         return;
     if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable)) {
         content.pointers = &local_navigable->event_handler().pointers();
-        content.ignores_input = local_navigable->event_handler().should_ignore_device_input_event();
+        content.has_user_scroll_in_flight = local_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight);
     } else {
         content.is_in_another_process = true;
     }
@@ -62,6 +63,45 @@ void web_page_set_node_and_ancestors_being_activated(DOM::Node* node, bool activ
                 break;
         }
     }
+}
+
+void web_page_note_press_event(DOM::Document* document, PressEvent event)
+{
+    auto navigable = document->navigable();
+    if (!navigable)
+        return;
+    auto& page = navigable->page();
+    switch (event) {
+    case PressEvent::GoesToContent:
+        page.stop_dimming_for_find_in_page();
+        break;
+    case PressEvent::IsTracked:
+        page.set_mouse_event_tracking_navigable(*navigable);
+        break;
+    case PressEvent::TakesFocus:
+        page.set_focused_navigable(*navigable);
+        break;
+    case PressEvent::ChangesKeyboardScrollTarget:
+        page.invalidate_compositor_keyboard_scroll_state_for_document(*document);
+        break;
+    }
+}
+
+void web_page_note_hover_may_be_stale(DOM::Document* document)
+{
+    if (auto navigable = document->navigable())
+        HTML::main_thread_event_loop().note_hover_may_be_stale(*navigable);
+}
+
+void web_page_set_caret_hit_test_debug_rect(DOM::Document* document, CSSPixelRect const* rect)
+{
+    document->set_caret_hit_test_debug_rect(rect ? Optional<CSSPixelRect> { *rect } : OptionalNone {});
+}
+
+void web_page_forward_hover_to_remote_content(DOM::Node* container, CSSPixelPoint const* position, CSSPixelPoint screen_position, u32 buttons, u32 modifiers)
+{
+    auto content_navigable = as<HTML::NavigableContainer>(*container).content_navigable();
+    container->document().page().client().forward_hover_to_remote_navigable(content_navigable->id(), position ? Optional<CSSPixelPoint> { *position } : OptionalNone {}, screen_position, buttons, modifiers);
 }
 }
 

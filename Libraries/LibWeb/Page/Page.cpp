@@ -561,7 +561,7 @@ EventResult Page::handle_mouseup(HTML::LocalNavigable& root, DevicePixelPoint po
     };
     GC::Ptr<HTML::LocalNavigable> middle_button_scrolling_navigable = m_middle_button_scrolling_navigable.ptr();
     auto pointer = mouse_pointer(root, position, screen_position);
-    auto result = pointer.event_handler.handle_mouseup(pointer.position, pointer.screen_position, button, buttons, modifiers, remote_target);
+    auto result = pointer.event_handler.handle_mouse_input({ .visual_viewport_position = pointer.position, .screen_position = pointer.screen_position, .button = button, .buttons = buttons, .modifiers = modifiers, .type = MouseInput::Type::Up }, remote_target);
     if (middle_button_scrolling_navigable && !middle_button_scrolling_navigable->has_been_destroyed())
         middle_button_scrolling_navigable->event_handler().end_middle_button_scroll_after_release_elsewhere({}, button);
     return result;
@@ -589,9 +589,8 @@ EventResult Page::handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint 
         ends_middle_button_scroll = true;
         scrolling->event_handler().end_middle_button_scroll_for_press({});
     }
-    TemporaryChange ending_scroll { m_press_ends_a_middle_button_scroll, ends_middle_button_scroll };
     auto pointer = mouse_pointer(root, position, screen_position);
-    return pointer.event_handler.handle_mousedown(pointer.position, pointer.screen_position, button, buttons, modifiers, click_count, scrollbar_dragged_by_compositor, remote_target);
+    return pointer.event_handler.handle_mouse_input({ .visual_viewport_position = pointer.position, .screen_position = pointer.screen_position, .button = button, .buttons = buttons, .modifiers = modifiers, .click_count = click_count, .type = MouseInput::Type::Down, .ends_middle_button_scroll = ends_middle_button_scroll }, remote_target, scrollbar_dragged_by_compositor);
 }
 
 EventResult Page::handle_mousedown(DevicePixelPoint position, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count)
@@ -601,16 +600,16 @@ EventResult Page::handle_mousedown(DevicePixelPoint position, DevicePixelPoint s
     return handle_mousedown(local_traversable(), position, screen_position, button, buttons, modifiers, click_count, {}, nullptr);
 }
 
-void Page::set_mouse_event_tracking_navigable(Badge<EventHandler>, HTML::LocalNavigable& navigable)
+void Page::set_mouse_event_tracking_navigable(HTML::LocalNavigable& navigable)
 {
     m_mouse_event_tracking_navigable = navigable;
 }
 
-void Page::set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable> navigable)
+void Page::set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable> navigable, u64 input_event_id)
 {
     m_middle_button_scrolling_navigable = navigable;
     if (navigable)
-        m_middle_button_scroll_input_event_id = navigable->event_handler().handling_input_event_id();
+        m_middle_button_scroll_input_event_id = input_event_id;
     else if (auto id = exchange(m_middle_button_scroll_input_event_id, 0))
         client().page_did_stop_middle_button_scroll(id);
 }
@@ -627,7 +626,7 @@ void Page::end_middle_button_scroll_for_press(u64 input_event_id)
 void Page::did_lock_pointer(DOM::Document& document)
 {
     if (auto navigable = document.navigable())
-        navigable->event_handler().release_mouse_pointer_capture({});
+        navigable->event_handler().release_mouse(MouseRelease::PointerLock);
 }
 
 // NB: The hover catches up with where the pointer rests, which it did not follow while the pointer was locked.
@@ -643,7 +642,7 @@ EventResult Page::handle_mousemove(HTML::LocalNavigable& root, DevicePixelPoint 
     if (auto navigable = m_middle_button_scrolling_navigable; navigable && !navigable->has_been_destroyed())
         navigable->event_handler().update_middle_button_scroll({}, device_to_css_point(screen_position));
     auto pointer = mouse_pointer(root, position, screen_position);
-    return pointer.event_handler.handle_mousemove(pointer.position, pointer.screen_position, buttons, modifiers, remote_target);
+    return pointer.event_handler.handle_mouse_input({ .visual_viewport_position = pointer.position, .screen_position = pointer.screen_position, .buttons = buttons, .modifiers = modifiers, .type = MouseInput::Type::Move }, remote_target);
 }
 
 EventResult Page::handle_mousemove(DevicePixelPoint position, DevicePixelPoint screen_position, unsigned buttons, unsigned modifiers)
@@ -655,7 +654,7 @@ EventResult Page::handle_mousemove(DevicePixelPoint position, DevicePixelPoint s
 
 EventResult Page::handle_mouseleave(HTML::LocalNavigable& root)
 {
-    return root.event_handler().handle_mouseleave();
+    return root.event_handler().handle_mouse_input({ .type = MouseInput::Type::Leave });
 }
 
 EventResult Page::handle_mouseleave()
@@ -672,10 +671,10 @@ EventResult Page::handle_mousecancel(HTML::LocalNavigable& root)
     m_mouse_event_tracking_navigable = nullptr;
     if (!navigable)
         navigable = root;
-    auto result = navigable->event_handler().handle_mousecancel();
+    auto result = navigable->event_handler().handle_mouse_input({ .type = MouseInput::Type::Cancel });
 
     // The cancelled pointer has left the page, so no document in it hovers anything until the pointer moves again.
-    (void)root.event_handler().handle_mouseleave();
+    (void)handle_mouseleave(root);
     return result;
 }
 

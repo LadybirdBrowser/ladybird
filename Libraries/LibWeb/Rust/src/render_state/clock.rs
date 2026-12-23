@@ -2101,23 +2101,6 @@ pub extern "C" fn document_host_take_hover_events_owed(
     true
 }
 
-/// Answers whether a tick of the lanes of `host`'s document took the pointer move of the mouse event with the input event
-/// id `input_event_id`, as the rendering update handling it took the lanes in, and writes the style node id of the
-/// element the lane hovered there to `target`, or 0 for none: that is the element the screen shows the hover on, which
-/// the host's events hover in place of the one its own layout has under the pointer.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_lane_hover_target_for(
-    host: &DocumentHost,
-    input_event_id: u64,
-    target: &mut u32,
-) -> bool {
-    let Some(hovered) = host.lane_hover_target_for(input_event_id) else {
-        return false;
-    };
-    *target = hovered.map_or(0, StyleNodeID::raw);
-    true
-}
-
 /// What the lane of the frame `host`'s document presented last does, once the lane of a frame presented by then has
 /// come together. For a test.
 pub(crate) fn clock_lane_state_for_testing(host: &DocumentHost) -> FfiClockLaneState {

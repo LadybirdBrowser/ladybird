@@ -8,15 +8,20 @@
 //! contact with it or hover it, with what each of them is over, presses and is captured by, and the events they fire.
 //!
 //! A cell of this holds the state of an EventHandler, which C++ creates it for and traces once the first pointer reaches
-//! its navigable. The event handler hit tests the input of the mouse and runs the default actions of its presses, see
-//! Page/EventHandler.cpp. The input of the other pointers is handled here from start to end.
+//! its navigable. The input of the pointers is handled here from start to end, but for what the wheel of the mouse
+//! scrolls, see Page/EventHandler.cpp.
 
 mod capture;
 mod contact;
+mod dragging;
 mod exports;
+mod hover;
 mod legacy_mouse;
 mod mouse;
+mod mouse_input;
+mod press;
 mod slider_drag;
+mod wheel;
 
 pub(crate) use capture::{has_pointer_capture, release_pointer_capture, set_pointer_capture};
 
@@ -30,7 +35,9 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::mouse_selection::MouseSelection;
 
+use self::press::{MousePosition, MousePress, WeakNodeSlot};
 use self::slider_drag::SliderDrag;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::web_bindings_dispatch_event;
@@ -38,6 +45,7 @@ use crate::bindings::interface::Ref;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
+use crate::html::drag_and_drop::DragAndDropOperationRef;
 use crate::ui_events::platform_event::{PRIMARY_BUTTON, PlatformPointerInput, PointerProperties, PointerType};
 use crate::ui_events::pointer_event::MOUSE_POINTER_ID;
 use crate::ui_events::touch::Touch;
@@ -45,6 +53,7 @@ use crate::ui_events::touch::Touch;
 /// UIEvents::MouseButton.
 const NO_BUTTON: u32 = 0;
 const SECONDARY_BUTTON: u32 = 2;
+const MIDDLE_BUTTON: u32 = 4;
 
 unsafe extern "C" {
     /// The cell of the pointers of the navigable of `document`, or null if it has none yet.
@@ -76,9 +85,7 @@ impl NodeSlot {
     }
 }
 
-/// Where a mouse event is, https://drafts.csswg.org/cssom-view/#extensions-to-the-mouseevent-interface. Laid out as
-/// MouseEventCoordinates in Page/Pointers.h.
-#[repr(C)]
+/// Where a mouse event is, https://drafts.csswg.org/cssom-view/#extensions-to-the-mouseevent-interface.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct MouseEventCoordinates {
     page: FfiCssPixelPoint,
@@ -261,6 +268,18 @@ pub(crate) struct Pointers {
     legacy_mouse: LegacyMouse,
     /// The document whose resizer captured the mouse.
     resize_capture_document: NodeSlot,
+    #[gc(untraced)]
+    mouse_position: MousePosition,
+    press: MousePress,
+    /// The navigable container whose content navigable the mouse is over.
+    container_under_mouse: WeakNodeSlot,
+    /// The selection that follows the mouse.
+    selection: MouseSelection,
+    /// Whether the selection started an auto scroll, which ends with it.
+    #[gc(untraced)]
+    has_started_auto_scroll: Cell<bool>,
+    /// The drag-and-drop operation in progress.
+    drag_and_drop: GcRefCell<Option<DragAndDropOperationRef>>,
 }
 
 static POINTERS_CLASS: EmbedderClass<Pointers> = EmbedderClass::new("Pointers");
@@ -285,6 +304,12 @@ impl Pointers {
             contacts: GcRefCell::default(),
             legacy_mouse: LegacyMouse::default(),
             resize_capture_document: NodeSlot::default(),
+            mouse_position: MousePosition::default(),
+            press: MousePress::default(),
+            container_under_mouse: WeakNodeSlot::default(),
+            selection: MouseSelection::idle(),
+            has_started_auto_scroll: Cell::new(false),
+            drag_and_drop: GcRefCell::new(None),
         }
     }
 
@@ -354,6 +379,11 @@ fn is_connected(vm: &Vm, node: DomNode) -> bool {
 fn node_document(vm: &Vm, node: DomNode) -> DomNode {
     // SAFETY: The document of a live node is live.
     unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node.cell())) }
+}
+
+fn is_fully_active(document: DomNode) -> bool {
+    // SAFETY: The node is a live document.
+    unsafe { CppDocument::from_raw(document.as_ptr()) }.is_fully_active()
 }
 
 /// # Safety

@@ -406,18 +406,6 @@ unsafe fn visual_viewport_of(document: &NodeCell) -> DocumentVisualViewport {
     DocumentVisualViewport::of(unsafe { OnMainThreadByContract::new() }, document)
 }
 
-/// See [`map_to_layout_viewport`], for C++.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_map_to_layout_viewport(document: &NodeCell, position: &mut FfiCssPixelPoint) {
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    *position = map_to_layout_viewport(cx, document, CssPixelPoint::from(*position)).into();
-}
-
 /// Maps `position` from the visual viewport of `document` to its layout viewport.
 pub(crate) fn map_to_layout_viewport(
     cx: impl OnMainThread,

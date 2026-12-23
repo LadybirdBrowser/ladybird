@@ -998,7 +998,7 @@ Vector<GC::Root<DOM::Document>> EventLoop::take_clock_lanes_and_input_events_in(
         if (owed.pointer.has_value())
             owed.navigable->event_handler().update_hover_at(owed.navigable->page().device_to_css_point(*owed.pointer), hover_target);
         else
-            owed.navigable->event_handler().handle_mouseleave();
+            owed.navigable->event_handler().handle_mouse_input({ .type = MouseInput::Type::Leave });
     }
     // AD-HOC: A hover left stale between the tasks, as the style or layout it reads was pending, follows now. The
     //         update brings the style and layout up to date next, so the hover may bring them up to date first.

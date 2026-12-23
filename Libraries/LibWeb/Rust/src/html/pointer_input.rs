@@ -5,7 +5,7 @@
  */
 
 //! The steps of the input of pointing devices that need the tree, style and layout of a document, for
-//! Bindings/Rust/src/ui_events and Page/EventHandler.cpp.
+//! Bindings/Rust/src/ui_events and Bindings/Rust/src/page/pointers.
 
 use core::ptr::NonNull;
 
@@ -13,22 +13,24 @@ use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::arrival_walk::record_hover;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::bindings::{OnMainThread, OnMainThreadByContract, main_thread_and_node};
+use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::cssom_view::{MouseEventGeometry, document_and_host, forced_read, layout_node};
 use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::visual_viewport;
+use crate::html::hover_link::enclosing_link_element;
 pub use crate::html::input_interaction::{
     committed_slider_value, drag_slider_to, end_slider_drag, may_drag_slider, slider_dragged_by_press, slider_value,
 };
 use crate::html::offset_parent::flat_tree_parent_element;
 pub use crate::html::popover::LightDismissEventType;
-use crate::html::{dialog, mouse_selection, press_targets};
+use crate::html::{dialog, focus, mouse_selection, press_targets};
 use crate::layout::node_data::{
     GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, NodeKind, NodeSlotId,
 };
 use crate::layout::row_reads::RowIdentities;
+use crate::painting::ffi::{event_dispatch_target_of_paintable, render_state_has_paintable_row};
 use crate::render_state::DocumentHost;
 use crate::render_state::mouse_event_is_outdated as host_mouse_event_is_outdated;
 use crate::stage::MainThread;
@@ -172,16 +174,37 @@ pub struct Hit {
     pub node: Option<NonNull<NodeCell>>,
     /// The box that was hit, which is not always one of the node's own, if it is committed.
     pub slot: Option<NodeSlotId>,
+    /// The box whose resize handle was hit, if one was.
+    pub resize_handle: Option<NodeSlotId>,
+    pub is_scrollbar: bool,
+    pub is_text_fragment: bool,
 }
 
-/// Hit tests `document` at `position` in its visual viewport.
-pub fn hit_test(cx: impl OnMainThread, document: &NodeCell, position: CssPixelPoint) -> Option<Hit> {
+/// Hit tests `document` at `position` in its visual viewport, with the animations that the compositor runs as they were at
+/// the time, if one is given.
+pub fn hit_test(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    position: CssPixelPoint,
+    visual_animation_sample_time_ns: Option<i64>,
+) -> Option<Hit> {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    let (node, slot) = mouse_selection::hit_test(&mut main_thread, document, position)?;
+    let hit = mouse_selection::hit_test(&mut main_thread, document, position, visual_animation_sample_time_ns)?;
     Some(Hit {
-        node: node.map(|node| NonNull::from(node.cell())),
-        slot,
+        node: hit.node.map(|node| NonNull::from(node.cell())),
+        slot: hit.row,
+        resize_handle: hit.resize_handle,
+        is_scrollbar: hit.is_scrollbar,
+        is_text_fragment: hit.is_text_fragment,
     })
+}
+
+/// The element that a tick of the render clock's lane hovered as it took the pointer move with the id `input_event_id`,
+/// if one did.
+pub fn lane_hover_target(cx: impl OnMainThread, document: &NodeCell, input_event_id: u64) -> Option<NonNull<NodeCell>> {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    let target = document_and_host(&main_thread, document)?.lane_hover_target_for(input_event_id)??;
+    node_for_style_node(document, target.raw()).map(|node| NonNull::from(node.cell()))
 }
 
 /// See [`event_dispatch_target`].
@@ -195,6 +218,40 @@ pub fn event_dispatch_target_of_hit(
     Some((NonNull::from(target.cell()), slot))
 }
 
+/// The node that a wheel event over the box in `slot` of the layout of `document` is dispatched to, and the box that its
+/// offset is relative to.
+pub fn wheel_event_target_of_box(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    slot: NodeSlotId,
+) -> Option<(NonNull<NodeCell>, NodeSlotId)> {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    let (target, target_slot) = wheel_event_target(&main_thread, document, slot)?;
+    Some((NonNull::from(target.cell()), target_slot))
+}
+
+fn wheel_event_target(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    slot: NodeSlotId,
+) -> Option<(NodeRef, NodeSlotId)> {
+    let host = document_and_host(main_thread, document)?;
+    let node = event_dispatch_target_of_paintable(host, slot);
+    let node = if node.is_document {
+        document
+    } else {
+        node_for_style_node(document, node.style_node)?
+    };
+    // NB: Search for the first parent of the hit target that's an element.
+    let (target, target_slot) = event_dispatch_target(main_thread, node, slot)?;
+    let target_slot = if render_state_has_paintable_row(host, target_slot) {
+        target_slot
+    } else {
+        slot
+    };
+    Some((target, target_slot))
+}
+
 /// The box of the layout node of `element`, if it has one.
 pub fn box_of_element(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeSlotId> {
     let (main_thread, element) = main_thread_and_node(cx, element);
@@ -203,6 +260,14 @@ pub fn box_of_element(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeS
         document_and_host(&main_thread, element.document())?,
         element,
     )
+}
+
+/// The box of the viewport of `document`, if it has one.
+pub fn box_of_viewport(cx: impl OnMainThread, document: &NodeCell) -> Option<NodeSlotId> {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    document_and_host(&main_thread, document)?
+        .row_identities(forced_read())
+        .bound_viewport_row()
 }
 
 /// The position in the viewport of the content navigable that the box in `slot` of the layout of `document` shows, of
@@ -257,6 +322,34 @@ pub fn link_reached_by_click(cx: impl OnMainThread, click_target: &NodeCell) -> 
     press_targets::link_reached_by_click(&main_thread, click_target).map(|link| NonNull::from(link.cell()))
 }
 
+/// Whether a press of the middle button on `node` may start a middle button scroll.
+pub fn middle_press_may_scroll(cx: impl OnMainThread, node: &NodeCell) -> bool {
+    let (main_thread, node) = main_thread_and_node(cx, node);
+    press_targets::middle_press_may_scroll(&main_thread, node)
+}
+
+/// Whether the text at `node` has words that a dictionary lookup can find.
+pub fn has_words_to_look_up(cx: impl OnMainThread, node: &NodeCell) -> bool {
+    press_targets::has_words_to_look_up(main_thread_and_node(cx, node).1)
+}
+
+pub fn document_element(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
+    let (_, document) = main_thread_and_node(cx, document);
+    crate::dom::cssom_view::document_element(document).map(|element| NonNull::from(element.cell()))
+}
+
+/// Whether `document` has a focused area.
+pub fn has_focused_area(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let (_, document) = main_thread_and_node(cx, document);
+    focus::focused_area(document).is_some()
+}
+
+/// Whether `node` is in a link, as the flat tree has it.
+pub fn is_in_link(cx: impl OnMainThread, node: &NodeCell) -> bool {
+    let (main_thread, node) = main_thread_and_node(cx, node);
+    enclosing_link_element(&main_thread, node).is_some()
+}
+
 /// `node` and its shadow-including ancestors, innermost first.
 pub fn for_each_shadow_including_inclusive_ancestor(
     cx: impl OnMainThread,
@@ -306,22 +399,4 @@ pub fn run_light_dismiss_activities(
 /// Maps `position` from the visual viewport of `document` to its layout viewport.
 pub fn map_to_layout_viewport(cx: impl OnMainThread, document: &NodeCell, position: CssPixelPoint) -> CssPixelPoint {
     visual_viewport::map_to_layout_viewport(cx, document, position)
-}
-
-/// See [`event_dispatch_target`], for C++, which has `slot` replaced with the box the coordinates are relative to.
-///
-/// # Safety
-///
-/// The node must be live, the slot must hold a box of the layout of its document, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_event_dispatch_target(
-    node: &NodeCell,
-    slot: &mut NodeSlotId,
-) -> Option<NonNull<NodeCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = main_thread_and_node(unsafe { OnMainThreadByContract::new() }, node);
-    let (target, box_of_coordinates) = event_dispatch_target(&main_thread, node, *slot)?;
-    *slot = box_of_coordinates;
-    Some(NonNull::from(target.cell()))
 }

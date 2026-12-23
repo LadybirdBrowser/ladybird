@@ -35,9 +35,9 @@ use crate::dom::document::window_proxy_of_document;
 use crate::dom::event::{AnyEvent, EventInterface, dispatch_an_event_of_the_user_agent};
 
 /// The UIEvents::KeyModifier flags of PlatformPointerInput::modifiers.
-const KEY_MODIFIER_ALT: u32 = 1 << 0;
+pub(crate) const KEY_MODIFIER_ALT: u32 = 1 << 0;
 pub(crate) const KEY_MODIFIER_CTRL: u32 = 1 << 1;
-const KEY_MODIFIER_SHIFT: u32 = 1 << 2;
+pub(crate) const KEY_MODIFIER_SHIFT: u32 = 1 << 2;
 const KEY_MODIFIER_SUPER: u32 = 1 << 3;
 
 /// UIEvents::MouseButton::Primary.
@@ -476,73 +476,36 @@ pub(crate) fn create_platform_pointer_event(
     create(&event, coalesced_event.as_slice()).into()
 }
 
-/// The contextmenu event of the mouse for `document`.
-///
-/// # Safety
-///
-/// The document must be live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_platform_contextmenu_event(
-    document: &NodeCell,
+/// A wheel event from the platform for `document`, which bubbles and is composed. The deltas are in pixels.
+pub(crate) fn create_platform_wheel_event(
+    vm: &Vm,
+    document: DomNode,
     input: &PlatformPointerInput,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { DomNode::from_cell(document) };
-    let event_type = fly_string_raw!("contextmenu");
-    let event = create_platform_pointer_event(Vm::of_this_thread(), document, event_type, input, None);
-    core::ptr::from_ref(event.cell()).cast_mut().cast()
-}
-
-/// A wheel event from the platform, which bubbles and is composed. The deltas are in pixels.
-///
-/// # Safety
-///
-/// The view must be null or live.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments, reason = "the attributes of the event")]
-pub(crate) unsafe extern "C" fn web_ui_events_create_platform_wheel_event(
-    view: *mut c_void,
-    r#type: LentUtf16FlyString<'_>,
-    input: &PlatformPointerInput,
-    delta_x: f64,
-    delta_y: f64,
-    wheel_tick_120ths_x: f64,
-    wheel_tick_120ths_y: f64,
+    deltas: (f64, f64),
+    wheel_tick_120ths: (f64, f64),
     cancelable: bool,
-    time_stamp: f64,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
+) -> AnyEvent {
+    // SAFETY: The view is the live WindowProxy of the document.
     let ui_event = unsafe {
         input.ui_event::<WheelEvent>(
             EventKind::MouseEvent,
-            view,
-            r#type.raw_identity(),
+            window_proxy_of_document(&document),
+            fly_string_raw!("wheel"),
             cancelable,
-            time_stamp,
+            time_stamp_for(document.cell()),
         )
     };
-    cell_into_abi(WheelEvent::create_for_pixel_deltas(
-        Vm::of_this_thread(),
-        MouseEvent::new(ui_event, input.mouse_event_data_with_platform_button()),
-        (delta_x, delta_y),
-        (wheel_tick_120ths_x, wheel_tick_120ths_y),
-    ))
+    let mouse_event = MouseEvent::new(ui_event, input.mouse_event_data_with_platform_button());
+    WheelEvent::create_for_pixel_deltas(vm, mouse_event, deltas, wheel_tick_120ths).into()
 }
 
 /// Fires the events of a click of the mouse at `node`. Answers whether the click may run its activation behavior.
-///
-/// # Safety
-///
-/// The node must be live. Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_fire_click_events(node: &NodeCell, input: &PlatformPointerInput) -> bool {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node)) };
-    let target = core::ptr::from_ref(node).cast_mut().cast();
+pub(crate) fn fire_click_events(vm: &Vm, node: DomNode, input: &PlatformPointerInput) -> bool {
+    // SAFETY: The document of a live node is live.
+    let document = unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node.cell())) };
     let fire = |event: AnyEvent| {
-        // SAFETY: The caller guarantees that the node is live, and the conservative scan finds it on its stack.
-        unsafe { web_bindings_dispatch_event(target, core::ptr::from_ref(event.cell()).cast_mut().cast()) }
+        // SAFETY: The node is a live EventTarget, and the event is live.
+        unsafe { web_bindings_dispatch_event(node.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
     };
     let fire_pointer_event = |r#type| fire(create_platform_pointer_event(vm, document, r#type, input, None));
     if input.button != PRIMARY_BUTTON {

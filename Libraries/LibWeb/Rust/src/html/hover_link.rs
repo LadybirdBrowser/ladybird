@@ -316,7 +316,7 @@ pub(crate) fn update_hover_link(main_thread: &mut MainThread<'_>, element: NodeR
 
 /// The link that covers `node`, if any. The walk follows the flat tree, so a link covers the content of a shadow tree
 /// inside it, and a slot's enclosing link covers the content assigned to that slot, as in other browsers.
-fn enclosing_link_element(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+pub(super) fn enclosing_link_element(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     core::iter::successors(Some(node), |node| flat_tree_parent(*node))
         .find(|node| node.is_element() && creates_a_hyperlink(main_thread, *node))
 }

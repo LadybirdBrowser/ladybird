@@ -397,7 +397,7 @@ pub unsafe extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: &NodeCell, b: 
 
 /// The shadow root whose tree holds the node, where it is no shadow root, or the one whose tree holds the host of the
 /// shadow root the node is, or none.
-fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {
     let mut node = node;
     while node.is_shadow_root() {
         node = node.host()?;

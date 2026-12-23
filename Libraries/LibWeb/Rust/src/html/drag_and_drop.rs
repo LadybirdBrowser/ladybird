@@ -20,8 +20,6 @@ use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The first element, going up the ancestor chain, starting at `node`, that has the IDL attribute draggable set to true.
 /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
 pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
@@ -40,17 +38,6 @@ pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, n
 pub unsafe fn draggable_inclusive_ancestor(cx: impl OnMainThread, node: &NodeCell) -> Option<&NodeCell> {
     let (main_thread, this) = crate::dom::bindings::main_thread_and_node(cx, node);
     first_draggable_inclusive_ancestor(&main_thread, this).map(|element| cell_of(node, element))
-}
-
-/// See first_draggable_inclusive_ancestor().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_first_draggable_inclusive_ancestor(node: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { draggable_inclusive_ancestor(crate::dom::bindings::OnMainThreadByContract::new(), node) }
 }
 
 /// Step 7.2 of the drag-and-drop processing model for one of the dragged nodes: the URLs it adds to urls.

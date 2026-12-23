@@ -11,10 +11,11 @@ use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::html::pointer_input;
 
-use super::{PRIMARY_BUTTON, Pointer, SECONDARY_BUTTON, dom_node};
+use super::mouse_input::press_opens_context_menu;
+use super::{PRIMARY_BUTTON, Pointer, dom_node};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
-use crate::ui_events::platform_event::{KEY_MODIFIER_CTRL, PointerType};
+use crate::ui_events::platform_event::PointerType;
 
 /// The drag of the thumb of a range input by the pointer that presses it.
 #[derive(Trace)]
@@ -31,11 +32,6 @@ pub(super) enum SliderMouseEvent {
     Move,
     /// The release of a button.
     Up(u32),
-}
-
-fn press_opens_context_menu(button: u32, modifiers: u32) -> bool {
-    button == SECONDARY_BUTTON
-        || (cfg!(target_os = "macos") && button == PRIMARY_BUTTON && modifiers & KEY_MODIFIER_CTRL != 0)
 }
 
 impl Pointer {

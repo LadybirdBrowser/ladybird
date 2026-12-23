@@ -95,9 +95,7 @@ bool hover_lane_is_enabled()
     return enabled;
 }
 
-// The page's cursor, as a hover of the render clock asks it to show the cursor of what it hovers, on the Render
-// thread.
-static Layout::RustFFI::FfiPageCursor ffi_page_cursor(PageCursor& cursor)
+Layout::RustFFI::FfiPageCursor ffi_page_cursor(PageCursor& cursor)
 {
     return {
         .cursor = &cursor,
@@ -235,10 +233,9 @@ bool seal_clock_plan(DOM::Document& document, bool may_plan, u64 update_serial)
                         add_effect_timing(animation);
                 }
             }
-            Optional<Web::EventHandler::SelectionDragForLanes> selection_drag;
+            SelectionDragForLanes selection_drag;
             if (auto navigable = document.navigable())
                 selection_drag = navigable->event_handler().selection_drag_for_lanes();
-            auto scrollport = selection_drag.has_value() ? selection_drag->scrollport.value_or(CSSPixelRect {}) : CSSPixelRect {};
             hover = Layout::RustFFI::FfiHoverPlanInputs {
                 .device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel(),
                 .chrome_metrics = document.page().chrome_metrics(),
@@ -249,14 +246,14 @@ bool seal_clock_plan(DOM::Document& document, bool may_plan, u64 update_serial)
                 .effect_timing_identities = effect_timing_identities.data(),
                 .effect_timings = effect_timings.data(),
                 .effect_timing_count = effect_timings.size(),
-                .selection_drag_anchor = selection_drag.has_value() ? selection_drag->anchor.value() : 0,
-                .selection_drag_anchor_offset = selection_drag.has_value() ? selection_drag->anchor_offset : 0,
-                .selection_drag_anchor_child = selection_drag.has_value() ? selection_drag->anchor_child.value() : 0,
+                .selection_drag_anchor = selection_drag.anchor,
+                .selection_drag_anchor_offset = selection_drag.anchor_offset,
+                .selection_drag_anchor_child = selection_drag.anchor_child,
                 .selection_drag_scrollport = {
-                    .x = scrollport.x().to_float(),
-                    .y = scrollport.y().to_float(),
-                    .width = scrollport.width().to_float(),
-                    .height = scrollport.height().to_float(),
+                    .x = selection_drag.scrollport.x().to_float(),
+                    .y = selection_drag.scrollport.y().to_float(),
+                    .width = selection_drag.scrollport.width().to_float(),
+                    .height = selection_drag.scrollport.height().to_float(),
                 },
             };
         }
