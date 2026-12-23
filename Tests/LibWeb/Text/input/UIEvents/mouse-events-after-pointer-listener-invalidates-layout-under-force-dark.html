@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #targets div { width: 100px; height: 100px; }
+</style>
+<div id="targets"></div>
+<div id="spare">spare</div>
+<div id="popover" popover>popover</div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        internals.setForceDarkEnabled(true);
+        const mutations = {
+            "append an element": () => document.body.append(document.createElement("section")),
+            "remove an element": () => spare.remove(),
+            "resize the list": () => targets.style.paddingBottom = "5px",
+            "show a popover": () => popover.showPopover(),
+        };
+        for (const [name, mutate] of Object.entries(mutations)) {
+            println(name);
+            targets.style.paddingBottom = "";
+            targets.innerHTML = "<div id='first'></div><div id='second'></div>";
+            internals.mouseMove(20, 20);
+            await animationFrame();
+            await animationFrame();
+
+            // Removing the hovered element makes the pointer and mouse events of the next move two separate batches.
+            first.remove();
+            second.addEventListener("pointerover", mutate, { once: true });
+            second.addEventListener("mouseover", e => println(`  mouseover at ${e.offsetX},${e.offsetY}`), { once: true });
+            internals.mouseMove(30, 40);
+            await animationFrame();
+            await animationFrame();
+            internals.mouseMove(500, 500);
+        }
+        done();
+    });
+</script>
