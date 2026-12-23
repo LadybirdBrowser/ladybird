@@ -21,6 +21,7 @@
             image.onload = resolve;
             image.onerror = () => reject(new Error("Failed to load image"));
         });
+        await image.decode();
 
         println(`discarded at least one frame: ${internals.discardDecodedImageFrames() > 0}`);
         println(`natural size after discard: ${image.naturalWidth}x${image.naturalHeight}`);

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 20000px;
+    }
+    #spacer {
+        height: 10000px;
+    }
+    img {
+        display: block;
+        width: 256px;
+    }
+</style>
+<body>
+<div id="spacer"></div>
+<script>
+    // A large still image that a document shows far from the viewport loads without being decoded. Once it is scrolled
+    // near the viewport, it is decoded at the size it is drawn at. Any other image is decoded before it loads: a small
+    // one, or one outside of a document, whose pixels script may be about to read.
+    function imageURL(type, width, height) {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(255, 0, 0)";
+        context.fillRect(0, 0, width, height);
+        context.fillStyle = "rgb(0, 0, 255)";
+        context.fillRect(0, 0, width / 2, height);
+        return canvas.toDataURL(type, 1);
+    }
+
+    function loaded(image) {
+        return new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    function frameSize(image) {
+        return internals.decodedImageFrameSize(image) || "none";
+    }
+
+    promiseTest(async () => {
+        const sources = [
+            ["JPEG", imageURL("image/jpeg", 2048, 1536)],
+            ["PNG", imageURL("image/png", 1024, 768)],
+            ["WebP", "../../../Assets/2048x1536.webp"],
+            ["small PNG", imageURL("image/png", 64, 64)],
+        ];
+        const images = [];
+        for (const [name, url] of sources) {
+            const image = document.createElement("img");
+            image.src = url;
+            document.body.appendChild(image);
+            await loaded(image);
+            images.push([name, image]);
+        }
+        await afterDrawsAreDecoded();
+        for (const [name, image] of images)
+            println(`${name} far from the viewport: complete ${image.complete}, natural size ${image.naturalWidth}x${image.naturalHeight}, laid out at ${image.offsetWidth}x${image.offsetHeight}, frame ${frameSize(image)}`);
+
+        scrollTo(0, 10000);
+        await afterDrawsAreDecoded();
+        for (const [name, image] of images)
+            println(`${name} near the viewport: frame ${frameSize(image)}`);
+
+        // NB: Another image than the ones above, which are decoded by now.
+        const detached = new Image();
+        detached.src = imageURL("image/png", 1000, 750);
+        await loaded(detached);
+        println(`outside of a document: frame ${frameSize(detached)}`);
+    });
+</script>

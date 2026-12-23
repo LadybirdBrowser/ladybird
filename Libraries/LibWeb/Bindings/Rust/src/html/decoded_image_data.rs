@@ -667,22 +667,23 @@ fn into_raw(data: DataRef) -> NonNull<c_void> {
     NonNull::new(data.as_ptr().cast()).expect("a cell is not null")
 }
 
-/// New image data of a raster image that shows `frame`, the first of the `frame_count` frames the decoder gave, in the
-/// heap of `document`, see libweb_rust's bitmap_image::create().
+/// New image data of a raster image that shows `frame`, the first of the `frame_count` frames the decoder gave, or null
+/// for one that is yet to be decoded, in the heap of `document`, see libweb_rust's bitmap_image::create().
 ///
 /// # Safety
 ///
-/// `document` must be a live document, the frame must be live, the encoded data must be a C++ ByteBuffer that nothing
+/// `document` must be a live document, the frame must be null or live, the encoded data must be a C++ ByteBuffer that nothing
 /// reads after the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
     document: NonNull<c_void>,
-    frame: NonNull<c_void>,
+    frame: *const c_void,
     frame_count: usize,
     natural_width: i32,
     natural_height: i32,
     can_decode_at_reduced_sizes: bool,
+    first_reduction_denominator: u8,
     draws_are_reported: bool,
     encoded_data: *mut c_void,
     encoded_data_size: usize,
@@ -694,11 +695,12 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
     let (image, natural_size) = unsafe {
         bitmap_image::create(
             Rc::clone(&clients),
-            frame.as_ptr(),
+            frame,
             frame_count,
             natural_width,
             natural_height,
             can_decode_at_reduced_sizes,
+            first_reduction_denominator,
             draws_are_reported,
             encoded_data,
             encoded_data_size,

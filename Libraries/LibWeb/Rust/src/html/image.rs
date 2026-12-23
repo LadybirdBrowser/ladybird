@@ -2199,6 +2199,8 @@ pub(super) fn process_shown_image_that_finished_loading(main_thread: &mut MainTh
 pub struct ImageDecodeFacts {
     /// The C++ HTML::SharedResourceRequest of the current request, which the img element keeps alive, if any.
     pub shared_resource_request: Option<NonNull<c_void>>,
+    /// The C++ HTML::DecodedImageData of the current request, which the img element keeps alive, if any.
+    pub image_data: Option<NonNull<c_void>>,
     pub node_document_is_fully_active: bool,
     pub has_lazy_load_resumption_steps: bool,
     /// An IMAGE_REQUEST_STATE_*.
@@ -2216,6 +2218,7 @@ pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeF
         shared_resource_request: request
             .as_ref()
             .and_then(|request| NonNull::new(request.shared_resource_request())),
+        image_data: request.as_ref().and_then(|request| NonNull::new(request.image_data())),
         node_document_is_fully_active: hooks::is_fully_active(&mut main_thread, img.document()),
         has_lazy_load_resumption_steps: has_lazy_load_resumption_steps(img),
         state: core.current_request_state(),

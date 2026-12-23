@@ -43,6 +43,9 @@
         internals.synchronizeCompositor();
         while (internals.hasPendingImageLoads)
             await new Promise(resolve => setTimeout(resolve, 10));
+        // NB: What is drawn once the image is decoded lands with a later frame.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        internals.synchronizeCompositor();
     }
 
     async function check(color, enlarge, description, cleanUp = () => {}) {

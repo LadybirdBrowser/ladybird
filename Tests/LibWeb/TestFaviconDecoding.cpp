@@ -30,7 +30,7 @@ namespace {
 
 class CountingImageCodecPlugin final : public Web::Platform::ImageCodecPlugin {
 public:
-    virtual NonnullRefPtr<Core::Promise<Web::Platform::DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize>, Function<ErrorOr<void>(Web::Platform::DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected) override
+    virtual NonnullRefPtr<Core::Promise<Web::Platform::DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize>, Function<ErrorOr<void>(Web::Platform::DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64>) override
     {
         ++decode_count;
         auto promise = Core::Promise<Web::Platform::DecodedImage>::construct();

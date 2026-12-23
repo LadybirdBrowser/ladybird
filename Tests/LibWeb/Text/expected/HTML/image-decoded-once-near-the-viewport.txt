@@ -1,0 +1,9 @@
+JPEG far from the viewport: complete true, natural size 2048x1536, laid out at 256x192, frame none
+PNG far from the viewport: complete true, natural size 1024x768, laid out at 256x192, frame none
+WebP far from the viewport: complete true, natural size 2048x1536, laid out at 256x192, frame none
+small PNG far from the viewport: complete true, natural size 64x64, laid out at 256x256, frame 64x64
+JPEG near the viewport: frame 256x192
+PNG near the viewport: frame 1024x768
+WebP near the viewport: frame 256x192
+small PNG near the viewport: frame 64x64
+outside of a document: frame 1000x750

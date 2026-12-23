@@ -1,0 +1,10 @@
+image/jpeg: frame once loaded: none
+image/jpeg: frame once decode() resolved: 1024x768
+image/jpeg: frame once discarded: none
+image/jpeg: left is blue: true, right is red: true
+image/jpeg: frame once drawn into a canvas: 2048x1536
+image/png: frame once loaded: none
+image/png: frame once decode() resolved: 2048x1536
+image/png: frame once discarded: none
+image/png: left is blue: true, right is red: true
+image/png: frame once drawn into a canvas: 2048x1536

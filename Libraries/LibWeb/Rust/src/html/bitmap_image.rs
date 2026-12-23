@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use libgfx_rust::image_frame::ImageFrameHandle;
 
-use super::decoded_image::ImageClients;
+use super::decoded_image::{DecodedImageKind, ImageClients, facts_of};
 use crate::painting::record::image_draw_scales::ImageDrawScale;
 use crate::render_state::DocumentId;
 
@@ -47,7 +47,8 @@ unsafe extern "C" {
     ) -> *mut c_void;
     /// Starts decoding the encoded data at 1/`reduction_denominator` of the natural size, after which C++ calls
     /// rust_bitmap_image_did_decode() with `image`, a weak reference to the image that it hands back, and what the decode
-    /// gave, which has the id `id` where `keeps_id` is set.
+    /// gave, which has the id `id` where `keeps_id` is set, and then `steps`, if any, with `cell`, a cell that it keeps
+    /// alive until then.
     fn web_html_bitmap_image_decode(
         image: *const c_void,
         encoded_data: *const c_void,
@@ -56,6 +57,8 @@ unsafe extern "C" {
         reduction_denominator: u8,
         keeps_id: bool,
         id: u64,
+        cell: *mut c_void,
+        steps: Option<unsafe extern "C" fn(*mut c_void)>,
     );
     /// Whether something other than the frame holds the pixels of the Gfx::DecodedImageFrame.
     fn web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame: *const c_void) -> bool;
@@ -71,8 +74,9 @@ const FRAME_IDLE_TIME_BEFORE_DISCARD: Duration = Duration::from_secs(5);
 // NB: Frames that something else holds may be let go of at any time, which nothing tells us about, so they are looked
 //     at again after this long.
 const HELD_FRAME_RECHECK_DELAY: Duration = Duration::from_secs(30);
-// NB: Discarding a small frame saves little, so the encoded data of such an image is not kept.
-const MINIMUM_DISCARDABLE_FRAME_SIZE: usize = 32 * 1024;
+// NB: Discarding a small frame saves little, so the encoded data of such an image is not kept, and it is always decoded
+//     before it counts as loaded.
+pub const MINIMUM_DISCARDABLE_FRAME_SIZE: usize = 32 * 1024;
 // NB: Decoding again can fail for a while, e.g. while the image decoder is restarted, so it is tried again after this,
 //     with the delay doubling after each failure, until it has failed this many times.
 const DELAY_BEFORE_DECODING_AGAIN_AFTER_FAILURE: Duration = Duration::from_secs(1);
@@ -191,6 +195,7 @@ pub struct BitmapImage {
     /// With the encoded data the image was decoded from, the decoded frame may be discarded while it is not in use and
     /// decoded again when it is needed.
     encoded_data: RefCell<Option<EncodedData>>,
+    /// The id of the last frame the image had, or 0 before it had any.
     frame_id: Cell<u64>,
     /// The id by which a recording reports how large it draws the image, or 0 for an image that is not decoded for the
     /// recordings that draw it: one that cannot be decoded again, or whose draws nothing reports.
@@ -337,12 +342,13 @@ impl BitmapImage {
             return core::ptr::null();
         }
 
-        // NB: The pixels are those of the discarded frame, so the frame keeps its id, by which caches may still hold it.
-        let Some(frame) =
-            self.decode_frame_synchronously_at(self.reduction_denominator.get(), Some(self.frame_id.get()))
-        else {
+        // NB: The pixels are those of the discarded frame, if there was one, so the frame keeps its id, by which caches may
+        //     still hold it.
+        let id_to_keep = Some(self.frame_id.get()).filter(|&id| id != 0);
+        let Some(frame) = self.decode_frame_synchronously_at(self.reduction_denominator.get(), id_to_keep) else {
             return core::ptr::null();
         };
+        self.frame_id.set(frame.id());
         self.failed_attempts_to_decode_again.set(0);
         let raw = frame.as_raw();
         self.frame.replace(Some(frame));
@@ -406,7 +412,7 @@ impl BitmapImage {
             1
         };
         // NB: Nothing shows for an image without a frame, so it does not wait to be decoded, however small it is drawn.
-        if self.frame.borrow().is_none() {
+        if !self.has_frame() {
             self.wanted_reduction_denominator.set(reduction_denominator);
             self.decode_at_wanted_size();
             return;
@@ -441,12 +447,38 @@ impl BitmapImage {
 
     fn decode_at_wanted_size(&self) {
         let reduction_denominator = self.wanted_reduction_denominator.get();
-        let has_frame = self.frame.borrow().is_some();
-        let had_wanted_size = reduction_denominator == self.reduction_denominator.get();
-        if (has_frame && had_wanted_size) || self.is_decoding.get() || !self.has_encoded_data() || self.hold().is_some()
+        if (self.has_frame() && reduction_denominator == self.reduction_denominator.get())
+            || self.is_decoding.get()
+            || !self.has_encoded_data()
+            || self.hold().is_some()
         {
             return;
         }
+        self.start_decode(core::ptr::null_mut(), None);
+    }
+
+    /// Decodes the image if it has no frame, and runs `steps` with `cell` once that ended. Answers whether it does, which
+    /// it cannot without the image's encoded data.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be a live cell, which `steps` must take.
+    pub unsafe fn decode_and_then(&self, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void)) -> bool {
+        if !self.has_encoded_data() {
+            return false;
+        }
+        self.stop_decode_again_hold();
+        self.start_decode(cell, Some(steps));
+        true
+    }
+
+    pub fn has_frame(&self) -> bool {
+        self.frame.borrow().is_some()
+    }
+
+    /// Starts decoding the image at the size wanted.
+    fn start_decode(&self, cell: *mut c_void, steps: Option<unsafe extern "C" fn(*mut c_void)>) {
+        let reduction_denominator = self.wanted_reduction_denominator.get();
         self.is_decoding.set(true);
         with_images(|images| images.decodes_in_flight += 1);
         // NB: The frame shown meanwhile is the one the image has, so the decode does not hold the image alive.
@@ -458,9 +490,11 @@ impl BitmapImage {
                 self.natural_size.0,
                 self.natural_size.1,
                 reduction_denominator,
-                // NB: The pixels are those of the discarded frame, whose id caches may still hold.
-                had_wanted_size,
+                // NB: The pixels are those of the discarded frame, if there was one, whose id caches may still hold.
+                reduction_denominator == self.reduction_denominator.get() && self.frame_id.get() != 0,
                 self.frame_id.get(),
+                cell,
+                steps,
             );
         }
     }
@@ -469,7 +503,7 @@ impl BitmapImage {
         self.is_decoding.set(false);
         // NB: The draws and reads of the image may want another size by now, or the image may have this one already. A
         //     frame of any size is better than none, though.
-        if self.frame.borrow().is_some()
+        if self.has_frame()
             && (reduction_denominator != self.wanted_reduction_denominator.get()
                 || reduction_denominator == self.reduction_denominator.get())
         {
@@ -531,7 +565,7 @@ impl BitmapImage {
         self.decode_again_hold.set(None);
         // NB: An image that is not decoded for the recordings that draw it is decoded as it is painted, so it tells its
         //     clients it may be, which makes a client that paints it paint again.
-        if self.frame.borrow().is_none() && self.image_id == 0 {
+        if !self.has_frame() && self.image_id == 0 {
             self.clients.notify();
         } else {
             self.decode_at_wanted_size();
@@ -746,16 +780,32 @@ fn discard_idle_frames(budget: usize, idle_time: Duration) -> usize {
     discarded
 }
 
-/// Makes the image of decoded image data with the clients, which shows `frame`, the first of the `frame_count` frames the
-/// decoder gave, of an image of the natural size the decoder gave, and answers it with its natural size. With the encoded
-/// data at `encoded_data`, which the image takes where it can discard its frame and decode it again, the frame of an image
-/// that can be decoded at reduced sizes may be smaller than the image's natural size, and is then decoded again at its
-/// full size when that is needed. `draws_are_reported` tells whether the recordings that draw the image report so, which
-/// have it decoded again.
+/// The image that the C++ HTML::DecodedImageData `image_data` holds, if it is a raster image whose frame the main thread
+/// keeps.
 ///
 /// # Safety
 ///
-/// The frame must be live, the encoded data must be a C++ ByteBuffer that nothing reads after the call, and the call
+/// `image_data` must be live decoded image data, which stays live for `'a`, and the call must be made on the main thread.
+pub unsafe fn bitmap_image_of<'a>(image_data: NonNull<c_void>) -> Option<&'a BitmapImage> {
+    // SAFETY: Guaranteed by the caller.
+    let facts = unsafe { facts_of(image_data) };
+    // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
+    (facts.kind == DecodedImageKind::Bitmap).then(|| unsafe { &*facts.content.cast::<BitmapImage>() })
+}
+
+/// Makes the image of decoded image data with the clients, which shows `frame`, the first of the `frame_count` frames the
+/// decoder gave, of an image of the natural size the decoder gave, and answers it with its natural size. The frame is null
+/// for a still image that is yet to be decoded, at 1/`first_reduction_denominator` of its size unless a recording draws it
+/// before that.
+///
+/// With the encoded data at `encoded_data`, which the image takes where it can discard its frame and decode it again, the
+/// frame of an image that can be decoded at reduced sizes may be smaller than the image's natural size, and is then
+/// decoded again at its full size when that is needed. `draws_are_reported` tells whether the recordings that draw the
+/// image report so, which have it decoded again.
+///
+/// # Safety
+///
+/// The frame must be null or live, the encoded data must be a C++ ByteBuffer that nothing reads after the call, and the call
 /// must be made on the main thread.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn create(
@@ -765,26 +815,30 @@ pub unsafe fn create(
     natural_width: i32,
     natural_height: i32,
     can_decode_at_reduced_sizes: bool,
+    first_reduction_denominator: u8,
     draws_are_reported: bool,
     encoded_data: *mut c_void,
     encoded_data_size: usize,
 ) -> (Rc<BitmapImage>, (i32, i32)) {
     // SAFETY: Guaranteed by the caller.
-    let frame = unsafe { ImageFrameHandle::retain(frame) };
-    let (frame_width, frame_height) = (frame.width(), frame.height());
+    let frame = (!frame.is_null()).then(|| unsafe { ImageFrameHandle::retain(frame) });
 
+    let mut natural_size = (natural_width, natural_height);
+    let mut can_decode_at_reduced_sizes = can_decode_at_reduced_sizes;
+    let mut reduction_denominator = first_reduction_denominator;
     // NB: The decoder parses untrusted data, so its word that the frame is a reduction of a larger image is only taken
     //     for a size the frame could have been reduced to.
-    let frame_size = (frame_width, frame_height);
-    let mut natural_size = (natural_width, natural_height);
-    let denominator_giving_frame = (frame_count == 1 && can_decode_at_reduced_sizes)
-        .then(|| reduction_denominator_giving(frame_size, natural_size))
-        .flatten();
-    let reduction_denominator = denominator_giving_frame.unwrap_or(1);
-    if denominator_giving_frame.is_none() {
-        natural_size = frame_size;
+    if let Some(frame) = &frame {
+        let frame_size = (frame.width(), frame.height());
+        let denominator_giving_frame = (frame_count == 1 && can_decode_at_reduced_sizes)
+            .then(|| reduction_denominator_giving(frame_size, natural_size))
+            .flatten();
+        reduction_denominator = denominator_giving_frame.unwrap_or(1);
+        if denominator_giving_frame.is_none() {
+            natural_size = frame_size;
+        }
+        can_decode_at_reduced_sizes = denominator_giving_frame.is_some();
     }
-    let can_decode_at_reduced_sizes = denominator_giving_frame.is_some();
 
     // NB: Only the first frame is kept, so only an image that has just the one can be decoded again. A reduced frame
     //     keeps the encoded data however small the image is, as only that data has the image's pixels at full size,
@@ -795,7 +849,7 @@ pub unsafe fn create(
     let frame_is_reduced = reduction_denominator != 1;
     let keeps_encoded_data = frame_count == 1
         && encoded_data_size != 0
-        && (frame_is_reduced || natural_size_in_bytes >= MINIMUM_DISCARDABLE_FRAME_SIZE);
+        && (frame.is_none() || frame_is_reduced || natural_size_in_bytes >= MINIMUM_DISCARDABLE_FRAME_SIZE);
     let encoded_data = keeps_encoded_data.then(|| {
         let mut capacity = 0;
         // SAFETY: Guaranteed by the caller.
@@ -819,8 +873,8 @@ pub unsafe fn create(
     let image = Rc::new_cyclic(|this| BitmapImage {
         clients,
         this: this.clone(),
-        frame_id: Cell::new(frame.id()),
-        frame: RefCell::new(Some(frame)),
+        frame_id: Cell::new(frame.as_ref().map_or(0, ImageFrameHandle::id)),
+        frame: RefCell::new(frame),
         natural_size,
         reduction_denominator: Cell::new(reduction_denominator),
         wanted_reduction_denominator: Cell::new(reduction_denominator),
@@ -837,7 +891,7 @@ pub unsafe fn create(
     if image_id != 0 {
         with_images(|images| images.images_decoded_for_draws.insert(image_id, Rc::downgrade(&image)));
     }
-    if image.has_encoded_data() {
+    if image.has_encoded_data() && image.has_frame() {
         image.did_decode_frame();
     }
     (image, natural_size)

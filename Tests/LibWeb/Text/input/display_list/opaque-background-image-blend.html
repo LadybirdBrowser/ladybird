@@ -17,7 +17,12 @@
 <div id="target"></div>
 <script>
     asyncTest(done => {
-        window.addEventListener("load", () => {
+        window.addEventListener("load", async () => {
+            // NB: The image is decoded once a recording that draws it lands.
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            internals.synchronizeCompositor();
+            while (internals.hasPendingImageLoads)
+                await new Promise(resolve => setTimeout(resolve, 10));
             println(internals.dumpDisplayList());
             done();
         });

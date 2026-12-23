@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<!-- NB: Nothing draws the images here, so only their load decodes them. -->
+<div id="container" style="display: none"></div>
+<script>
+    // A large image that a document shows loads without its pixels. One that script removes from the document while it
+    // still loads has them by its load event, like any image outside of a document, as script may be about to read them.
+    function imageBlob() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 512;
+        const context = canvas.getContext("2d");
+        for (let i = 0; i < 4096; ++i) {
+            context.fillStyle = `rgb(${(i * 37) % 256}, ${(i * 91) % 256}, ${(i * 151) % 256})`;
+            context.fillRect((i % 64) * 8, Math.floor(i / 64) * 8, 8, 8);
+        }
+        return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    }
+
+    function nextTask() {
+        const { promise, resolve } = Promise.withResolvers();
+        const channel = new MessageChannel();
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(null);
+        return promise;
+    }
+
+    promiseTest(async () => {
+        const blob = await imageBlob();
+        const container = document.getElementById("container");
+        let imagesWithoutPixels = 0;
+        // NB: How long each step of a load takes varies, so the images are removed after different numbers of tasks.
+        for (let tasks = 0; tasks < 80; ++tasks) {
+            const image = document.createElement("img");
+            const loaded = new Promise((resolve, reject) => {
+                image.onload = () => resolve(internals.decodedImageFrameSize(image));
+                image.onerror = () => reject(new Error("Failed to load image"));
+            });
+            image.src = URL.createObjectURL(blob);
+            container.appendChild(image);
+            for (let i = 0; i < tasks; ++i)
+                await nextTask();
+            const wasLoading = internals.hasPendingImageLoads;
+            image.remove();
+            const frameSize = await loaded;
+            if (wasLoading && frameSize !== "512x512")
+                ++imagesWithoutPixels;
+        }
+        println(`images removed while they loaded that had no pixels: ${imagesWithoutPixels}`);
+    });
+</script>
