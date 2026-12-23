@@ -39,7 +39,8 @@
 namespace Web {
 
 extern "C" {
-// Called by Bindings/Rust/src/html/html_link_element.rs.
+// Called by Bindings/Rust/src/loader/resource_loader.rs.
+bool web_loader_may_make_speculative_request();
 void web_loader_prefetch_dns(DOM::Document&, URL::FFI::RustUrl const*, URL::FFI::RustUrl const* source_url);
 void web_loader_preconnect(DOM::Document*, URL::FFI::RustUrl const*, URL::FFI::RustUrl const* source_url);
 }
@@ -232,6 +233,11 @@ void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL cons
     // FIXME: We could put this request in a queue until the client connection is re-established.
     if (auto request_client = request_client_for(speculative_network_isolation_key(document)))
         request_client->ensure_connection(url, RequestServer::CacheLevel::ResolveOnly);
+}
+
+bool web_loader_may_make_speculative_request()
+{
+    return ResourceLoader::may_make_speculative_request();
 }
 
 void web_loader_prefetch_dns(DOM::Document& document, URL::FFI::RustUrl const* rust_url, URL::FFI::RustUrl const* rust_source_url)

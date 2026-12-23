@@ -32,6 +32,7 @@ unsafe extern "C" {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskSource {
     DOMManipulation = 1,
+    Networking = 3,
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#embed-task-source
     Embed = 30,
 }

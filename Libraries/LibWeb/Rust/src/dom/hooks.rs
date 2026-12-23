@@ -841,8 +841,6 @@ pub struct ElementStepHooks {
     ) -> u64,
     /// See [`drop_image_client_set`].
     pub drop_image_client_set: unsafe extern "C" fn(resources: NonNull<c_void>, id: u64),
-    /// See [`link_step`].
-    pub link_step: unsafe extern "C" fn(link: RawNodeRef, step: LinkStep, argument: usize),
     /// See [`issue_speculative_fetch`].
     pub issue_speculative_fetch: unsafe extern "C" fn(document: RawNodeRef, fetch: &SpeculativeFetch<'_>),
     /// See [`rendered_text_box`].
@@ -2754,59 +2752,6 @@ pub(crate) fn image_step(
 ) -> f64 {
     // SAFETY: The callback is called on the main thread with live nodes and a live string.
     unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, other.into()) }
-}
-
-/// A step that C++ takes for a link element, whose fetches and icons C++ keeps, see [`link_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinkStep {
-    /// Cancels the processing of the style sheet resource of the element that is pending, if any, which then stops
-    /// blocking scripts, rendering and the load event on it.
-    CancelPendingStyleSheetProcessing,
-    /// Fetching and processing the linked resource of the element ends with one of the steps from here on, which C++
-    /// takes after it cancels the pending processing of the style sheet resource of the element, which keeps blocking
-    /// rendering, and stops the fetch of the element, if any, which then stops blocking scripts. After the step, it
-    /// unblocks rendering on the element where it is render-blocking but no longer fetches a style sheet that blocks
-    /// rendering.
-    ///
-    /// This step fetches nothing.
-    FetchNothing,
-    /// Removes the style sheet associated with the element, if any.
-    RemoveAssociatedStyleSheet,
-    /// Runs steps 1 to 6 of the default fetch and process the linked resource steps for the element, which has an href
-    /// attribute that is not the empty string.
-    /// https://html.spec.whatwg.org/multipage/semantics.html#default-fetch-and-process-the-linked-resource
-    DefaultFetchAndProcess,
-    /// The fetch and process the linked resource steps for the dns-prefetch link type.
-    /// https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource-2
-    FetchAndProcessDnsPrefetch,
-    /// The fetch and process the linked resource steps for the preconnect link type.
-    /// https://html.spec.whatwg.org/multipage/links.html#link-type-preconnect:fetch-and-process-the-linked-resource-2
-    FetchAndProcessPreconnect,
-    /// Steps 1 to 6 of the fetch and process the linked resource steps for the preload link type, for an element whose
-    /// media attribute matches the environment.
-    /// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
-    FetchAndProcessPreload,
-    /// Steps 4 to 14 of the fetch and process the linked resource steps for the modulepreload link type, with the
-    /// argument, a RequestDestination, as the destination.
-    /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
-    FetchAndProcessModulePreload,
-    /// Queues an element task on the networking task source given the element to fire an event named error at it,
-    /// unless the element fetched again before the task runs.
-    QueueErrorEventTask,
-    /// Steps 2 to 7 of the fetch and process the linked resource steps for the prefetch link type.
-    /// https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
-    FetchAndProcessPrefetch,
-}
-
-/// Runs `step` for `link`, a link element, with `argument` as `step` says.
-///
-/// Can allocate and start fetches. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn link_step(main_thread: &mut MainThread<'_>, link: NodeRef, step: LinkStep, argument: usize) {
-    // SAFETY: The callback is called on the main thread with a live element, and the caller keeps a string it names
-    //         alive.
-    unsafe { (hooks(main_thread).element_steps.link_step)(link, step, argument) }
 }
 
 /// The speculative fetch of the element that `entry` describes, whose URL is `url`.

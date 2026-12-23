@@ -378,11 +378,6 @@ unsafe fn destroy<T: ElementLayoutObject>(object: &T) {
             .event_target
             .wrappable
             .release_main_world_wrapper(objects.null_weak_impl);
-        if has_payload
-            && NodeClassId::of_cell(core::ptr::from_ref(object).cast::<c_void>()) == NodeClassId::HTMLLinkElement
-        {
-            crate::html::link::release(&main_thread, object.node());
-        }
         if has_payload || element.needs_cxx_destroy() {
             (objects.hooks.destroy)(object.node());
         }

@@ -896,8 +896,8 @@ public:
     void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
     void remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
     bool has_pending_style_sheet_requests() const { return m_number_of_pending_style_sheet_requests > 0 || !m_pending_css_import_rules.is_empty(); }
-    void increment_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>);
-    void decrement_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>);
+    void increment_number_of_pending_style_sheet_requests();
+    void decrement_number_of_pending_style_sheet_requests();
 
     bool page_showing() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing); }
     void set_page_showing(bool);

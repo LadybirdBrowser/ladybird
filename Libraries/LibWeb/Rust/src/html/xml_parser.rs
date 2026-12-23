@@ -45,6 +45,7 @@ use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
+use crate::html::link;
 use crate::html::parser::set_document_source;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::script;
@@ -70,8 +71,8 @@ pub enum XmlScriptingSupport {
 }
 
 unsafe extern "C" {
-    /// Sets up the C++ state of `element`, a media or link element that the parser just created in `document`.
-    fn web_xml_parser_did_create_element(element: &NodeCell, document: &NodeCell, has_disabled_attribute: bool);
+    /// Sets up the C++ state of `element`, a media element that the parser just created.
+    fn web_xml_parser_did_create_media_element(element: &NodeCell);
     /// Runs the steps for `element`, a media element that the parser pops off its stack of open elements.
     fn web_xml_parser_media_element_popped(element: &NodeCell);
     /// Spins the event loop until `document` has no style sheet that is blocking scripts and the "ready to be
@@ -373,12 +374,15 @@ impl<'a> XmlDocumentBuilder<'a> {
             script::set_force_async(main_thread, element, false);
         }
 
-        // NB: C++ sets up a media element and a link element.
-        if class_id.is_a(NodeClassId::HTMLMediaElement) || class_id == NodeClassId::HTMLLinkElement {
-            // SAFETY: The nodes are live.
-            unsafe {
-                web_xml_parser_did_create_element(element.cell(), self.document.cell(), has_disabled_attribute);
-            }
+        // AD-HOC: Let link elements know which document they were originally parsed for.
+        //         This is used for the script-blocking and render-blocking logic.
+        if class_id == NodeClassId::HTMLLinkElement {
+            link::set_parser_document(element, self.document, !has_disabled_attribute);
+        }
+
+        if class_id.is_a(NodeClassId::HTMLMediaElement) {
+            // SAFETY: The element is live.
+            unsafe { web_xml_parser_did_create_media_element(element.cell()) };
         }
         self.insert_element(main_thread, open_elements, rows, element, attributes);
         // NB: It only takes its registry once it is inserted, since becoming connected with one would upgrade it.

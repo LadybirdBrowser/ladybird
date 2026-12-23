@@ -68,6 +68,11 @@ RefPtr<Gfx::Bitmap const> Favicon::rasterize_svg(DecodedImageData const& image, 
     return frame->bitmap_sharing_pixels();
 }
 
+GC::Ptr<Favicon> Favicon::of_link_element(HTMLLinkElement const& link)
+{
+    return static_cast<Favicon*>(DOM::RustFFI::rust_html_link_element_favicon(&link));
+}
+
 bool Favicon::update_svg_for_color_scheme(CSS::PreferredColorScheme color_scheme)
 {
     if (!m_svg_image || m_svg_color_scheme == color_scheme)
@@ -140,7 +145,7 @@ void load_fallback_favicon_if_needed(GC::Ref<DOM::Document> document)
         return;
     bool has_icon_link = false;
     document->for_each_in_subtree_of_type<HTMLLinkElement>([&](HTMLLinkElement const& link) {
-        has_icon_link = link.has_icon_keyword();
+        has_icon_link = DOM::RustFFI::rust_html_link_element_has_icon_link_type(&link);
         return has_icon_link ? TraversalDecision::Break : TraversalDecision::Continue;
     });
     if (has_icon_link)

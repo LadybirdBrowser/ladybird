@@ -18,7 +18,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOMURL/DOMURL.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/RenderDocument.h>
@@ -423,8 +422,8 @@ void StyleSheetState::check_if_loading_completed()
         // We're finished loading, so propagate that to our owner.
         if (auto* owner = owner_node(); owner && (owner->is_html_style_element() || owner->is_svg_style_element())) {
             DOM::RustFFI::rust_html_style_element_finished_loading_critical_subresources(owner, state == LoadingState::Error);
-        } else if (auto* link_element = as_if<HTML::HTMLLinkElement>(owner_node())) {
-            link_element->finished_loading_critical_style_subresources(state == LoadingState::Error ? HTML::HTMLLinkElement::AnyFailed::Yes : HTML::HTMLLinkElement::AnyFailed::No);
+        } else if (owner && owner->is_html_link_element()) {
+            DOM::RustFFI::rust_html_link_element_finished_loading_critical_subresources(owner, state == LoadingState::Error);
         } else if (auto* import_rule = owner_import()) {
             import_rule->set_loading_state(state);
         }

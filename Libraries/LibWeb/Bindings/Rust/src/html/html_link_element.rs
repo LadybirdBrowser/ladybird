@@ -12,7 +12,7 @@
 //! https://html.spec.whatwg.org/multipage/semantics.html#htmllinkelement, and fetching the resources of links,
 //! https://html.spec.whatwg.org/multipage/semantics.html#fetching-and-processing-a-resource-from-a-link-element
 
-use core::ffi::c_void;
+use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16String;
@@ -28,11 +28,12 @@ use libweb_rust::dom::bindings::TokenListAttribute;
 use libweb_rust::domurl;
 use libweb_rust::html::image::referrer_policy_attribute_state;
 use libweb_rust::html::link::{
-    LINK_TYPE_ICON, LINK_TYPE_STYLESHEET, current_fetch_generation, link_types_of, module_preload_destination,
-    remove_associated_css_style_sheet, type_matches_destination,
+    self, LINK_TYPE_ICON, LINK_TYPE_STYLESHEET, LinkedResource, LinkedResourceSteps, current_fetch_generation,
+    link_types_of, module_preload_destination, remove_associated_css_style_sheet, type_matches_destination,
 };
 use libweb_rust::html::source_set::{SourceSet, create_a_source_set_for_document, source_set_of_link_element};
 use libweb_rust::{NativeMediaList, media_queries_match_document};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
@@ -55,7 +56,7 @@ use crate::fetch::infrastructure::http::requests::{
     request_priority_from_string,
 };
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
-use crate::fetch::infrastructure::http::responses::{BodyBytes, CppResponse, ImmutableBytes};
+use crate::fetch::infrastructure::http::responses::{BodyBytes, CppResponse};
 use crate::fetch::request::{ReferrerPolicy, RequestPriority};
 use crate::fetch::response::is_ok_status;
 use crate::html::cors_setting_attribute::{
@@ -74,32 +75,6 @@ use crate::html::preload_entry::{
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::window::device_pixel_ratio_of;
 use crate::loader::resource_loader;
-
-unsafe extern "C" {
-    /// Sets the controller of the fetch that the link element stops when it fetches again, which can be null.
-    fn web_html_link_element_set_fetch_controller(link: *mut c_void, controller: *mut c_void);
-
-    /// https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
-    /// NB: Sets render_blocking to whether the request's render-blocking is to be set to true.
-    fn web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(
-        link: *mut c_void,
-        render_blocking: &mut bool,
-    ) -> bool;
-
-    /// Stops blocking scripts, rendering and the load event on the style sheet of the link element.
-    fn web_html_link_element_stop_blocking_on_style_sheet(link: *mut c_void);
-
-    /// The body bytes are null if success is false.
-    /// https://html.spec.whatwg.org/multipage/semantics.html#process-the-linked-resource
-    fn web_html_link_element_process_linked_resource(
-        link: *mut c_void,
-        success: bool,
-        request_url: *const RustUrl,
-        response: *mut c_void,
-        origin_clean: bool,
-        body_bytes: *const ImmutableBytes,
-    );
-}
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#link-processing-options
 // FIXME: Add the initiator, origin and on document ready items, which nothing uses yet.
@@ -182,9 +157,8 @@ fn fetch_generation_of(el: &CppElement) -> u64 {
 }
 
 fn set_fetch_controller(el: &CppElement, controller: Option<&CppFetchController>) {
-    let controller = controller.map_or(core::ptr::null_mut(), CppFetchController::as_ptr);
-    // SAFETY: The element and the controller are live.
-    unsafe { web_html_link_element_set_fetch_controller(el.as_ptr(), controller) };
+    let controller = controller.and_then(|controller| NonNull::new(controller.as_ptr()));
+    link::set_fetch_controller(el.on_main_thread(), el.cell(), controller);
 }
 
 /// A fetch of a link element, which does not keep the element alive.
@@ -217,7 +191,8 @@ impl LinkFetch {
             return;
         };
 
-        // 1. If response is a network error, fire an event named error at el. Otherwise, fire an event named load at el.
+        // 1. If response is a network error, fire an event named error at element. Otherwise, fire an event named load
+        //    at element.
         if response.is_network_error() {
             fire_an_event(&el, "error");
         } else {
@@ -232,20 +207,20 @@ impl LinkFetch {
             return;
         };
 
-        // 1. If result is null, then fire an event named error at el, and return.
+        // 1. If result is null, then fire an event named error at element, and return.
         if result.is_none() {
             fire_an_event(&el, "error");
             return;
         }
 
-        // 2. Fire an event named load at el.
+        // 2. Fire an event named load at element.
         fire_an_event(&el, "load");
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#create-link-options-from-element
 fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
-    // 1. Let document be el's node document.
+    // 1. Let document be element's node document.
     let document = el.document();
 
     // 2. Let options be a new link processing options with
@@ -256,15 +231,15 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
         destination: None,
 
         // crossorigin
-        //     the state of el's crossorigin content attribute
+        //     the state of element's crossorigin content attribute
         crossorigin: cors_setting_attribute_from_keyword(el.get_attribute(&ak::fly_string!("crossorigin")).as_ref()),
 
         // referrer policy
-        //     the state of el's referrerpolicy content attribute
+        //     the state of element's referrerpolicy content attribute
         referrer_policy: referrer_policy_state(el.get_attribute(&ak::fly_string!("referrerpolicy")).as_ref()),
 
         // source set
-        //     el's source set
+        //     element's source set
         // NB: The preload steps, which alone use it, set it.
         source_set: None,
 
@@ -285,26 +260,26 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
         document: Some(document),
 
         // cryptographic nonce metadata
-        //     the current value of el's [[CryptographicNonce]] internal slot
+        //     the current value of element's [[CryptographicNonce]] internal slot
         cryptographic_nonce_metadata: nonce_of_element(el),
 
         // fetch priority
-        //     the state of el's fetchpriority content attribute
+        //     the state of element's fetchpriority content attribute
         fetch_priority: fetch_priority_state(el.get_attribute(&ak::fly_string!("fetchpriority")).as_ref()),
     };
 
-    // 3. If el has an href attribute, then set options's href to the value of el's href attribute.
+    // 3. If element has an href attribute, then set options's href to the value of element's href attribute.
     if let Some(href) = el.get_attribute(&ak::fly_string!("href")) {
         options.href = href;
     }
 
-    // 4. If el has an integrity attribute, then set options's integrity to the value of el's integrity content
-    //    attribute.
+    // 4. If element has an integrity attribute, then set options's integrity to the value of element's integrity
+    //    content attribute.
     if let Some(integrity) = el.get_attribute_ns(None, &ak::fly_string!("integrity")) {
         options.integrity = integrity;
     }
 
-    // 5. If el has a type attribute, then set options's type to the value of el's type attribute.
+    // 5. If element has a type attribute, then set options's type to the value of element's type attribute.
     if let Some(r#type) = el.get_attribute(&ak::fly_string!("type")) {
         options.r#type = r#type;
     }
@@ -380,15 +355,27 @@ struct DefaultFetch {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_link_element_default_fetch_and_process_the_linked_resource(
+pub extern "C" fn web_rust_html_link_element_run_linked_resource_steps(
     el: &LentCppCell<cpp_class::Element>,
+    steps: &LinkedResourceSteps,
 ) {
-    default_fetch_and_process_the_linked_resource(el.vm(), &CppElement::from_lent(el));
+    let vm = el.vm();
+    let el = &CppElement::from_lent(el);
+    match *steps {
+        LinkedResourceSteps::Default => default_fetch_and_process_the_linked_resource(vm, el),
+        LinkedResourceSteps::DnsPrefetch => fetch_and_process_the_linked_dns_prefetch_resource(el),
+        LinkedResourceSteps::Preconnect => fetch_and_process_the_linked_preconnect_resource(el),
+        LinkedResourceSteps::Preload => fetch_and_process_the_linked_preload_resource(vm, el),
+        LinkedResourceSteps::ModulePreload(destination) => {
+            fetch_and_process_the_linked_modulepreload_resource(vm, el, destination);
+        }
+        LinkedResourceSteps::Prefetch => fetch_and_process_the_linked_prefetch_resource(vm, el),
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#default-fetch-and-process-the-linked-resource
 fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
-    // 1. Let options be the result of creating link options from el.
+    // 1. Let options be the result of creating link options from element.
     let options = create_link_options_from_element(el);
 
     // 2. Let request be the result of creating a link request given options.
@@ -401,12 +388,13 @@ fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
         return;
     };
 
-    // 4. Run the linked resource fetch setup steps, given el and request. If the result is false, then return.
+    // 4. Run the linked resource fetch setup steps, given element and request. If the result is false, then return.
     if !linked_resource_fetch_setup_steps(el, &mut request) {
         return;
     }
 
-    // 5. Set request's initiator type to "css" if el's rel attribute contains the keyword stylesheet; "link" otherwise.
+    // 5. Set request's initiator type to "css" if element's rel attribute contains the keyword stylesheet; "link"
+    //    otherwise.
     if link_types_of(el.on_main_thread(), el.cell()) & LINK_TYPE_STYLESHEET != 0 {
         request.initiator_type = Some(InitiatorType::Css);
     } else {
@@ -438,9 +426,7 @@ fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
         let Some(el) = fetch.element() else {
             return;
         };
-        set_fetch_controller(&el, None);
-        // SAFETY: The element is live.
-        unsafe { web_html_link_element_stop_blocking_on_style_sheet(el.as_ptr()) };
+        link::did_stop_fetch(el.on_main_thread(), el.cell());
     });
 }
 
@@ -455,41 +441,36 @@ impl ProcessResponseConsumeBody for DefaultFetch {
 
         // NB: The unsafe response below is always CORS-same-origin, so determine the origin-clean flag beforehand.
         let described = response.describe();
-        let origin_clean = described.is_cors_same_origin();
+        let is_cors_same_origin = described.is_cors_same_origin();
 
         // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
         //        https://github.com/whatwg/html/issues/9355
         let response = response.unsafe_response();
 
         // 1. Let success be true.
-        let mut success = true;
-
         // 2. If either of the following conditions are met:
         // - bodyBytes is null or failure; or
         // - response's status is not an ok status,
         // then set success to false.
-        let mut successful_body_bytes = core::ptr::null();
-        match body_bytes {
-            BodyBytes::ByteSequence(body_bytes) if is_ok_status(described.unsafe_response().status) => {
-                successful_body_bytes = core::ptr::from_ref(body_bytes);
-            }
-            _ => success = false,
-        }
+        // NB: The body bytes are none where success is false.
+        let described = described.unsafe_response();
+        let body_bytes = body_bytes.byte_sequence().filter(|_| is_ok_status(described.status));
 
         // FIXME: 3. Otherwise, wait for the link resource's critical subresources to finish loading.
 
-        // 4. Process the linked resource given el, success, response, and bodyBytes.
-        // SAFETY: The element and the response are live, and the URL and the bytes are lent for the call.
-        unsafe {
-            web_html_link_element_process_linked_resource(
-                self.element.as_ptr(),
-                success,
-                &RustUrl::from_url(&self.request_url),
-                response.as_ptr(),
-                origin_clean,
-                successful_body_bytes,
-            );
-        }
+        // 4. Process the linked resource given element, success, response, and bodyBytes.
+        let resource = LinkedResource {
+            body_bytes,
+            request_url: &self.request_url,
+            url_list: &described.url_list,
+            mime_type: extract_mime_type(&*described.header_list.borrow()),
+            is_cors_same_origin,
+            is_same_origin_with_document: described
+                .url()
+                .is_some_and(|url| self.element.document().origin().is_same_origin(&url.origin())),
+            referrer_policy: response.parse_referrer_policy() as u8,
+        };
+        link::process_the_linked_resource(self.element.on_main_thread(), self.element.cell(), resource);
     }
 }
 
@@ -500,15 +481,12 @@ fn linked_resource_fetch_setup_steps(el: &CppElement, request: &mut Infrastructu
         return icon_linked_resource_fetch_setup_steps(request);
     }
     if link_types & LINK_TYPE_STYLESHEET != 0 {
-        let mut render_blocking = false;
-        // SAFETY: The element is live.
-        if !unsafe {
-            web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(el.as_ptr(), &mut render_blocking)
-        } {
+        if !link::stylesheet_linked_resource_fetch_setup_steps(
+            el.on_main_thread(),
+            el.cell(),
+            &mut request.render_blocking,
+        ) {
             return false;
-        }
-        if render_blocking {
-            request.render_blocking = true;
         }
         // FIXME: We currently don't set the destination for stylesheets, so we do it here.
         //        File a spec issue that the destination for stylesheets is not actually set if the `as` attribute is
@@ -532,17 +510,13 @@ fn icon_linked_resource_fetch_setup_steps(request: &mut InfrastructureRequest) -
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource-2
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_dns_prefetch_resource(
-    el: &LentCppCell<cpp_class::Element>,
-) {
-    let el = CppElement::from_lent(el);
+fn fetch_and_process_the_linked_dns_prefetch_resource(el: &CppElement) {
     let Some(href) = el.get_attribute(&ak::fly_string!("href")) else {
         return;
     };
 
-    // 1. Let url be the result of encoding-parsing a URL given el's href attribute's value, relative to el's node
-    //    document.
+    // 1. Let url be the result of encoding-parsing a URL given element's href attribute's value, relative to element's
+    //    node document.
     let document = el.document();
     let url = document.encoding_parse_url(&href);
 
@@ -551,7 +525,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_dns_prefetc
         return;
     };
 
-    // FIXME: 3. Let partitionKey be the result of determining the network partition key given el's node document's
+    // FIXME: 3. Let partitionKey be the result of determining the network partition key given element's node document's
     //           relevant settings object.
 
     // 4. The user agent should resolve an origin given partitionKey and url's origin.
@@ -564,31 +538,22 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_dns_prefetc
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-preconnect:fetch-and-process-the-linked-resource-2
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_preconnect_resource(
-    el: &LentCppCell<cpp_class::Element>,
-) {
-    // The fetch and process the linked resource steps for this type of linked resource, given a link element el, are to
-    // create link options from el and to preconnect given the result.
-    preconnect(&create_link_options_from_element(&CppElement::from_lent(el)));
+fn fetch_and_process_the_linked_preconnect_resource(el: &CppElement) {
+    // The fetch and process the linked resource steps for this type of linked resource, given element (a link element),
+    // are to create link options from element and to preconnect given the result.
+    preconnect(&create_link_options_from_element(el));
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_preload_resource(
-    el: &LentCppCell<cpp_class::Element>,
-) {
-    let vm = el.vm();
-    let el = CppElement::from_lent(el);
-
-    // 1. Update the source set for el.
+fn fetch_and_process_the_linked_preload_resource(vm: &Vm, el: &CppElement) {
+    // 1. Update the source set for element.
     let source_set = source_set_of_link_element(el.on_main_thread(), el.cell());
 
-    // 2. Let options be the result of creating link options from el.
-    let mut options = create_link_options_from_element(&el);
+    // 2. Let options be the result of creating link options from element.
+    let mut options = create_link_options_from_element(el);
     options.source_set = Some(source_set);
 
-    // 3. Let destination be the result of translating the keyword representing the state of el's as attribute.
+    // 3. Let destination be the result of translating the keyword representing the state of element's as attribute.
     let destination = translate_a_preload_destination(&el.get_attribute(&ak::fly_string!("as")).unwrap_or_default());
 
     // 4. If destination is null, then return.
@@ -602,22 +567,16 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_preload_res
     // 6. Preload options, with the following steps given a response response:
     // NB: LinkFetch::preload_complete() runs these steps. The preload's fetch is not stopped when el is fetched again,
     //     since other fetches may be waiting on it as a consumer of the preloaded resource.
-    preload(vm, &mut options, Some(LinkFetch::current(vm, &el)));
+    preload(vm, &mut options, Some(LinkFetch::current(vm, el)));
 }
 
 /// Steps 4 to 14 of
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_modulepreload_resource(
-    el: &LentCppCell<cpp_class::Element>,
-    destination: Destination,
-) {
-    let vm = el.vm();
-    let el = CppElement::from_lent(el);
+fn fetch_and_process_the_linked_modulepreload_resource(vm: &Vm, el: &CppElement, destination: Destination) {
     let document = el.document();
 
-    // 4. Let url be the result of encoding-parsing a URL given el's href attribute's value, relative to el's node
-    //    document.
+    // 4. Let url be the result of encoding-parsing a URL given element's href attribute's value, relative to element's
+    //    node document.
     let url = document.encoding_parse_url(&el.get_attribute(&ak::fly_string!("href")).unwrap_or_default());
 
     // 5. If url is failure, then return.
@@ -625,29 +584,29 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_moduleprelo
         return;
     };
 
-    // 6. Let settings object be el's node document's relevant settings object.
+    // 6. Let settings object be element's node document's relevant settings object.
     let settings_object = document.relevant_settings_object();
 
-    // 7. Let credentials mode be the CORS settings attribute credentials mode for el's crossorigin attribute.
+    // 7. Let credentials mode be the CORS settings attribute credentials mode for element's crossorigin attribute.
     let credentials_mode = cors_settings_attribute_credentials_mode(cors_setting_attribute_from_keyword(
         el.get_attribute(&ak::fly_string!("crossorigin")).as_ref(),
     ));
 
-    // 8. Let cryptographic nonce be el.[[CryptographicNonce]].
-    let cryptographic_nonce = nonce_of_element(&el);
+    // 8. Let cryptographic nonce be element.[[CryptographicNonce]].
+    let cryptographic_nonce = nonce_of_element(el);
 
-    // 9. Let integrity metadata be the value of el's integrity attribute, if it is specified, or the empty string
+    // 9. Let integrity metadata be the value of element's integrity attribute, if it is specified, or the empty string
     //    otherwise.
-    // 10. If el does not have an integrity attribute, then set integrity metadata to the result of resolving a module
-    //     integrity metadata with url and settings object.
+    // 10. If element does not have an integrity attribute, then set integrity metadata to the result of resolving a
+    //     module integrity metadata with url and settings object.
     let integrity_metadata = el
         .get_attribute(&ak::fly_string!("integrity"))
         .unwrap_or_else(|| resolve_a_module_integrity_metadata(vm, &url, settings_object.realm()));
 
-    // 11. Let referrer policy be the current state of el's referrerpolicy attribute.
+    // 11. Let referrer policy be the current state of element's referrerpolicy attribute.
     let referrer_policy = referrer_policy_state(el.get_attribute(&ak::fly_string!("referrerpolicy")).as_ref());
 
-    // 12. Let fetch priority be the current state of el's fetchpriority attribute.
+    // 12. Let fetch priority be the current state of element's fetchpriority attribute.
     let fetch_priority = fetch_priority_state(el.get_attribute(&ak::fly_string!("fetchpriority")).as_ref());
 
     // 13. Let options be a script fetch options whose cryptographic nonce is cryptographic nonce, integrity metadata is
@@ -666,7 +625,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_moduleprelo
     // 14. Fetch a modulepreload module script graph given url, destination, settings object, options, and with the
     //     following steps given result:
     // NB: LinkFetch::modulepreload_complete() runs these steps.
-    let on_complete = OnFetchScriptComplete::FireEventAtLink(LinkFetch::current(vm, &el));
+    let on_complete = OnFetchScriptComplete::FireEventAtLink(LinkFetch::current(vm, el));
     fetch_a_modulepreload_module_script_graph(vm, url, destination, &settings_object, options, on_complete);
 }
 
@@ -679,15 +638,14 @@ struct PrefetchFetch {
 
 /// Steps 2 to 7 of
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_prefetch_resource(
-    el: &LentCppCell<cpp_class::Element>,
-) {
-    let vm = el.vm();
-    let el = CppElement::from_lent(el);
+fn fetch_and_process_the_linked_prefetch_resource(vm: &Vm, el: &CppElement) {
+    // NB: A prefetch is a hint, which the user agent may ignore, as it does while speculative requests are off.
+    if !resource_loader::may_make_speculative_request() {
+        return;
+    }
 
-    // 2. Let options be the result of creating link options from el.
-    let options = create_link_options_from_element(&el);
+    // 2. Let options be the result of creating link options from element.
+    let options = create_link_options_from_element(el);
 
     // 3. Let request be the result of creating a link request given options.
     let request = create_a_link_request(&options);
@@ -705,7 +663,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_prefetch_re
     // NB: PrefetchFetch::process_response() runs these steps.
     let process_prefetch_response = PrefetchFetch {
         element: el.clone(),
-        fetch_generation: fetch_generation_of(&el),
+        fetch_generation: fetch_generation_of(el),
     };
 
     // 7. The user agent should fetch request, with processResponseConsumeBody set to processPrefetchResponse. User
@@ -720,7 +678,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_prefetch_re
         },
         UseParallelQueue::No,
     );
-    set_fetch_controller(&el, Some(&controller));
+    set_fetch_controller(el, Some(&controller));
 }
 
 impl ProcessResponseConsumeBody for PrefetchFetch {
@@ -732,11 +690,11 @@ impl ProcessResponseConsumeBody for PrefetchFetch {
         }
         set_fetch_controller(&self.element, None);
 
-        // 1. If response is a network error, fire an event named error at el.
+        // 1. If response is a network error, fire an event named error at element.
         if response.describe().is_network_error() {
             fire_an_event(&self.element, "error");
         }
-        // 2. Otherwise, fire an event named load at el.
+        // 2. Otherwise, fire an event named load at element.
         else {
             fire_an_event(&self.element, "load");
         }

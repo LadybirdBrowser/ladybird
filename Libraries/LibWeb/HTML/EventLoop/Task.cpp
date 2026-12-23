@@ -142,6 +142,7 @@ TaskID ParallelQueue::enqueue(GC::Ref<GC::Function<void()>> algorithm)
 namespace Web::DOM::RustFFI {
 
 static_assert(to_underlying(TaskSource::DOMManipulation) == to_underlying(HTML::Task::Source::DOMManipulation));
+static_assert(to_underlying(TaskSource::Networking) == to_underlying(HTML::Task::Source::Networking));
 static_assert(to_underlying(TaskSource::Embed) == to_underlying(HTML::Task::Source::Embed));
 
 namespace {

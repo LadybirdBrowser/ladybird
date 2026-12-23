@@ -22,15 +22,39 @@ crate::stage::main_thread_ffi_entries!(without_host);
 unsafe extern "C" {
     fn web_dom_document_did_change_number_of_things_delaying_the_load_event(document: RawNodeRef, number: usize);
     fn web_dom_document_report_navigable_state_to_remote_container(document: RawNodeRef);
+    fn web_dom_document_increment_number_of_pending_style_sheet_requests(document: RawNodeRef);
+    fn web_dom_document_decrement_number_of_pending_style_sheet_requests(document: RawNodeRef);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DocumentLoadEventDelayerReason {
+    Other,
+    StyleSheetRequest,
 }
 
 /// Delays the load event of a document for as long as it lives.
-pub struct DocumentLoadEventDelayer(WeakNode);
+pub struct DocumentLoadEventDelayer {
+    document: WeakNode,
+    reason: DocumentLoadEventDelayerReason,
+}
 
 impl DocumentLoadEventDelayer {
     pub(crate) fn new(document: NodeRef) -> Self {
         start_delaying_the_load_event(document);
-        Self(WeakNode::new(document))
+        Self {
+            document: WeakNode::new(document),
+            reason: DocumentLoadEventDelayerReason::Other,
+        }
+    }
+
+    pub(crate) fn for_style_sheet_request(document: NodeRef) -> Self {
+        start_delaying_the_load_event(document);
+        // SAFETY: The document is live.
+        unsafe { web_dom_document_increment_number_of_pending_style_sheet_requests(document) };
+        Self {
+            document: WeakNode::new(document),
+            reason: DocumentLoadEventDelayerReason::StyleSheetRequest,
+        }
     }
 
     /// # Safety
@@ -44,11 +68,15 @@ impl DocumentLoadEventDelayer {
 
 impl Drop for DocumentLoadEventDelayer {
     fn drop(&mut self) {
-        if let Some(document) = self.0.get()
+        if let Some(document) = self.document.get()
             && !document
                 .document_core()
                 .has_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed)
         {
+            if self.reason == DocumentLoadEventDelayerReason::StyleSheetRequest {
+                // SAFETY: The document is live.
+                unsafe { web_dom_document_decrement_number_of_pending_style_sheet_requests(document) };
+            }
             stop_delaying_the_load_event(document);
         }
     }
@@ -147,4 +175,10 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_dom_document_report_navigable_state_to_remote_container(_: RawNodeRef) {}
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_dom_document_increment_number_of_pending_style_sheet_requests(_: RawNodeRef) {}
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_dom_document_decrement_number_of_pending_style_sheet_requests(_: RawNodeRef) {}
 }
