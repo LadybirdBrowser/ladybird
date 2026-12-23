@@ -11,9 +11,14 @@ use core::ffi::c_void;
 
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
+use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
 use crate::dom::element::Element;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::stage::MainThread;
+use crate::svg::referrers::{LayoutTreeRebuild, web_svg_request_layout_tree_rebuild};
 
 unsafe extern "C" {
     /// The preferred languages of the user, each as the bytes that LibWeb lends for the call.
@@ -117,4 +122,22 @@ pub(crate) fn conditional_processing_attributes_evaluate_to_true(element: Elemen
         return false;
     }
     true
+}
+
+/// The attribute change steps that every SVG graphics element has for an attribute in no namespace.
+pub(crate) fn graphics_element_attribute_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+) {
+    if !matches!(
+        name.local_name().raw_identity(),
+        ak::fly_string_raw!("requiredExtensions") | ak::fly_string_raw!("systemLanguage")
+    ) {
+        return;
+    }
+    // NB: Whether the conditional processing attributes evaluate to true decides whether the element has a box.
+    record_element_facts(main_thread, element, ELEMENT_FACTS_BOX_KIND);
+    // SAFETY: The element is live.
+    unsafe { web_svg_request_layout_tree_rebuild(element, LayoutTreeRebuild::ConditionalProcessingAttributeChange) };
 }

@@ -32,11 +32,15 @@ crate::stage::main_thread_ffi_entries!(without_host);
 pub(crate) enum LayoutTreeRebuild {
     UseElementShadowTree = 0,
     ResourceContentChange = 1,
+    ConditionalProcessingAttributeChange = 2,
 }
 
 unsafe extern "C" {
     /// Has the layout tree of `element` rebuilt for `reason`.
     pub(crate) fn web_svg_request_layout_tree_rebuild(element: RawNodeRef, reason: LayoutTreeRebuild);
+
+    /// Has `element` laid out again.
+    pub(crate) fn web_svg_request_layout_update(element: RawNodeRef);
 }
 
 /// The marker IDs that the ‘marker-start’, ‘marker-mid’ and ‘marker-end’ of an element name.

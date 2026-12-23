@@ -99,9 +99,4 @@ void web_svg_geometry_element_measure(DOM::Node* node, void* context, void (*mea
     measure_with_style(*view);
 }
 
-void web_svg_geometry_element_set_needs_layout_update(DOM::Node* node)
-{
-    node->set_needs_layout_update(DOM::SetNeedsLayoutReason::StyleChange);
-}
-
 }
