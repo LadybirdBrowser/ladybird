@@ -16,6 +16,8 @@ use super::Locations;
 use super::Op;
 use crate::code::ExitKind;
 use crate::code::Repr;
+use crate::snapshot::CellId;
+use crate::snapshot::DirectGetter;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
 
@@ -696,13 +698,11 @@ impl Op<'_> {
             //     checks). Its input, the call, ties it there.
             Op::SlowPathOutput { .. } => OpInfo::pure(I::TAGGED),
             Op::ProbePropertyCache { native_getters, .. } => {
-                let mut reads = Locations::NAMED;
-                if native_getters.iter().any(|(_, descriptor)| descriptor.is_some()) {
-                    reads = reads.union(Locations::HOST_FIELDS);
-                }
-                OpInfo::pure(I::TAGGED).with_properties(P::reading(reads))
+                OpInfo::pure(I::TAGGED).with_properties(P::reading(probe_reads(native_getters)))
             }
-            Op::ProbeKeyedCache { .. } => OpInfo::pure(I::OBJECT_KEY).with_properties(P::reading(Locations::NAMED)),
+            Op::ProbeKeyedCache { native_getters, .. } => {
+                OpInfo::pure(I::OBJECT_KEY).with_properties(P::reading(probe_reads(native_getters)))
+            }
             Op::ProbeDirectIndexedGetter => OpInfo::pure(I::Exactly(&[Repr::Tagged, Repr::Int32]))
                 .with_properties(P::reading(Locations::HOST_FIELDS)),
             // NB: Additions may grow the object's storage.
@@ -769,6 +769,16 @@ impl Op<'_> {
                 | Op::StoreDataViewValue { .. }
                 | Op::AtomicsAccess { .. }
         )
+    }
+}
+
+/// What a property probe reads: named properties, and the fields of host
+/// objects where it reads them for direct getters among `native_getters`.
+fn probe_reads(native_getters: &[(CellId, Option<&DirectGetter>)]) -> Locations {
+    if native_getters.iter().any(|(_, descriptor)| descriptor.is_some()) {
+        Locations::NAMED.union(Locations::HOST_FIELDS)
+    } else {
+        Locations::NAMED
     }
 }
 

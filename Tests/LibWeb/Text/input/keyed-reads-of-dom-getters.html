@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<div id="first" class="one two"><b>bold</b> text <i id="italic">i</i><u></u></div>
+<span id="second">span text</span>
+<ul id="list"><li>a</li><li>b</li></ul>
+<input id="field" value="typed">
+<script src="include.js"></script>
+<script>
+    test(() => {
+        // Keyed reads of attributes of DOM objects at sites that run often enough to compile, next to data properties
+        // of the same names. Each section has a site of its own, and each receiver keeps its own count of outcomes,
+        // so that a read that gave the value of another receiver shows.
+        function tally(counts, outcome) {
+            counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+        }
+        function outcomes(counts) {
+            return [...counts].map(([outcome, count]) => outcome + " x" + count).join(", ");
+        }
+        function show(value) {
+            if (value instanceof Node) return value.nodeName + (value.id ? "#" + value.id : "");
+            return String(value);
+        }
+        function run(title, reader, cases, rounds) {
+            const counts = cases.map(() => new Map());
+            for (let n = 0; n < rounds; ++n) {
+                for (let index = 0; index < cases.length; ++index) {
+                    const [, object, key] = cases[index];
+                    try {
+                        tally(counts[index], show(reader(object, key)));
+                    } catch (error) {
+                        tally(counts[index], "threw " + error.name);
+                    }
+                }
+            }
+            for (let index = 0; index < cases.length; ++index)
+                println(title + ": " + cases[index][0] + " " + outcomes(counts[index]));
+        }
+        function record(name, value, index) {
+            const object = { [name]: value };
+            object["f" + index] = index;
+            return object;
+        }
+
+        const first = document.getElementById("first");
+        const second = document.getElementById("second");
+        const list = document.getElementById("list");
+        const field = document.getElementById("field");
+        const text = first.childNodes[1];
+
+        function readIds(object, key) {
+            return object[key];
+        }
+        run("ids", readIds, [
+            ["div id", first, "id"],
+            ["span id", second, "id"],
+            ["div className", first, "className"],
+            ["record id", record("id", "data", 0), "id"],
+        ], 1000);
+        function readChildren(object, key) {
+            return object[key];
+        }
+        run("children", readChildren, [
+            ["div firstChild", first, "firstChild"],
+            ["ul firstChild", list, "firstChild"],
+            ["div lastChild", first, "lastChild"],
+            ["record firstChild", record("firstChild", "fake", 2), "firstChild"],
+        ], 1000);
+        function readLengths(object, key) {
+            return object[key];
+        }
+        run("lengths", readLengths, [
+            ["div children length", first.children, "length"],
+            ["div childNodes length", first.childNodes, "length"],
+            ["ul children length", list.children, "length"],
+            ["record length", record("length", 42, 1), "length"],
+        ], 1000);
+        function readOthers(object, key) {
+            return object[key];
+        }
+        run("others", readOthers, [
+            ["body tagName", document.body, "tagName"],
+            ["input value", field, "value"],
+            ["text data", text, "data"],
+            ["text nextSibling", text, "nextSibling"],
+        ], 1000);
+
+        // The getters check their receivers.
+        function readBrands(object, key) {
+            return object[key];
+        }
+        run("brand check", readBrands, [
+            ["div", first, "id"],
+            ["HTMLElement.prototype heir", Object.create(HTMLElement.prototype), "id"],
+            ["span", second, "id"],
+        ], 1000);
+
+        // Many shapes at one site, past what the site's cache holds.
+        function readMany(object, key) {
+            return object[key];
+        }
+        const many = [
+            ["div children", first.children, "length"],
+            ["ul childNodes", list.childNodes, "length"],
+        ];
+        for (let i = 0; i < 12; ++i) many.push(["record " + i, record("length", 100 + i, i), "length"]);
+        run("megamorphic", readMany, many, 300);
+
+        // A value the engine caches on the receiver, at a site that also calls native getters.
+        function readCached(object, key) {
+            return object[key];
+        }
+        const events = [];
+        for (let i = 0; i < 2; ++i) events.push(new CookieChangeEvent("change", { changed: [{ name: "n" + i, value: "v" }] }));
+        const identities = events.map(() => new Map());
+        for (let n = 0; n < 1000; ++n) {
+            readCached(first, "id");
+            readCached(first.children, "length");
+            for (let index = 0; index < events.length; ++index) {
+                const event = events[index];
+                const value = readCached(event, "changed");
+                tally(identities[index], value === event.changed && value === readCached(event, "changed") ? "same" : "different");
+            }
+        }
+        for (let index = 0; index < events.length; ++index)
+            println("cached value: event " + index + " " + outcomes(identities[index]));
+
+        // A replaced getter is called, not the one the cache saw; a deleted getter leaves elements without an id.
+        function readChanging(object, key) {
+            return object[key];
+        }
+        const ids = [
+            ["div", first, "id"],
+            ["div children length", first.children, "length"],
+            ["record", record("id", "data", 0), "id"],
+        ];
+        run("before", readChanging, ids, 1000);
+        const original = Object.getOwnPropertyDescriptor(Element.prototype, "id");
+        Object.defineProperty(Element.prototype, "id", {
+            get() {
+                return "replaced";
+            },
+            configurable: true,
+        });
+        run("replaced", readChanging, ids, 300);
+        delete Element.prototype.id;
+        run("deleted", readChanging, ids, 300);
+        Object.defineProperty(Element.prototype, "id", original);
+        run("restored", readChanging, ids, 300);
+
+        // Reads in an inlined callee.
+        function readInner(object, key) {
+            return object[key];
+        }
+        function readOuter(object, key) {
+            return readInner(object, key);
+        }
+        run("inlined", readOuter, [
+            ["div firstChild", first, "firstChild"],
+            ["span id", second, "id"],
+            ["ul children length", list.children, "length"],
+            ["HTMLElement.prototype heir", Object.create(HTMLElement.prototype), "id"],
+        ], 1000);
+    });
+</script>

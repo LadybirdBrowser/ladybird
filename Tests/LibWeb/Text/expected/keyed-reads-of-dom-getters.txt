@@ -1,0 +1,51 @@
+ids: div id first x1000
+ids: span id second x1000
+ids: div className one two x1000
+ids: record id data x1000
+children: div firstChild B x1000
+children: ul firstChild LI x1000
+children: div lastChild U x1000
+children: record firstChild fake x1000
+lengths: div children length 3 x1000
+lengths: div childNodes length 4 x1000
+lengths: ul children length 2 x1000
+lengths: record length 42 x1000
+others: body tagName BODY x1000
+others: input value typed x1000
+others: text data  text  x1000
+others: text nextSibling I#italic x1000
+brand check: div first x1000
+brand check: HTMLElement.prototype heir threw TypeError x1000
+brand check: span second x1000
+megamorphic: div children 3 x300
+megamorphic: ul childNodes 2 x300
+megamorphic: record 0 100 x300
+megamorphic: record 1 101 x300
+megamorphic: record 2 102 x300
+megamorphic: record 3 103 x300
+megamorphic: record 4 104 x300
+megamorphic: record 5 105 x300
+megamorphic: record 6 106 x300
+megamorphic: record 7 107 x300
+megamorphic: record 8 108 x300
+megamorphic: record 9 109 x300
+megamorphic: record 10 110 x300
+megamorphic: record 11 111 x300
+cached value: event 0 same x1000
+cached value: event 1 same x1000
+before: div first x1000
+before: div children length 3 x1000
+before: record data x1000
+replaced: div replaced x300
+replaced: div children length 3 x300
+replaced: record data x300
+deleted: div undefined x300
+deleted: div children length 3 x300
+deleted: record data x300
+restored: div first x300
+restored: div children length 3 x300
+restored: record data x300
+inlined: div firstChild B x1000
+inlined: span id second x1000
+inlined: ul children length 2 x1000
+inlined: HTMLElement.prototype heir threw TypeError x1000

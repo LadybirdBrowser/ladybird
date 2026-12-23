@@ -143,7 +143,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     ) -> Result<(), CompileFailure> {
         let layout = self.runtime.layout;
         let scratch = self.pinned.scratch;
-        let CacheRegisters { object, shape, entry } = *registers;
+        let &CacheRegisters { object, shape, entry } = registers;
         let found = self.masm.new_label();
         self.property_cache_address(entry, executable, cache_index)?;
         self.masm.load64(entry, &Address::new(entry, 0));
@@ -340,6 +340,49 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(cacheable);
     }
 
+    /// Checks the value a property probe found for the receiver in `base`,
+    /// in `output`: a data value is the result, and so is an accessor whose
+    /// getter is one of the raw native functions of `native_getters` (see
+    /// `Op::ProbePropertyCache`) where the receiver is an object. For a
+    /// direct getter the output then is the field it reads, and for the
+    /// others the accessor, whose calls the graph makes. Other accessors
+    /// jump to `fail`. Results jump to `done` or fall through. Clobbers the
+    /// cache registers.
+    pub(in crate::codegen) fn emit_native_getter_dispatch(
+        &mut self,
+        base: Gpr,
+        registers: &CacheRegisters,
+        output: Gpr,
+        native_getters: &[(CellId, Option<&DirectGetter>)],
+        done: Label,
+        fail: Label,
+    ) {
+        let &CacheRegisters { object, shape, entry } = registers;
+        let scratch = self.pinned.scratch;
+        if native_getters.is_empty() {
+            self.branch_on_tag(Condition::Equal, output, value::ACCESSOR_TAG, scratch, fail);
+            return;
+        }
+        self.branch_on_tag(Condition::NotEqual, output, value::ACCESSOR_TAG, scratch, done);
+        self.emit_unbox_cell(entry, output);
+        self.unbox_object_or_branch(object, base, fail);
+        let getter = Address::new(entry, self.runtime.offsets.accessor_getter as i32);
+        for (index, &(function, descriptor)) in native_getters.iter().enumerate() {
+            let last = index + 1 == native_getters.len();
+            let next = if last { fail } else { self.masm.new_label() };
+            self.masm
+                .branch32_memory_cell(Condition::NotEqual, &getter, function.compressed(), next);
+            // NB: The graph calls the other getters with the accessor in the output, which it checks again.
+            if let Some(descriptor) = descriptor {
+                self.emit_boxed_getter(object, descriptor, shape, output, fail);
+            }
+            if !last {
+                self.masm.jump(done);
+                self.masm.bind(next);
+            }
+        }
+    }
+
     /// A `ProbePropertyCache` node looks up the shape of the object (or the
     /// prototype of a string, number or boolean) and returns a data property,
     /// a direct getter result, the accessor of another native getter (which
@@ -462,28 +505,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // Its holder may be a prototype, so check the getter on the original receiver.
         let loaded = self.masm.new_label();
         self.masm.bind(loaded);
-        if native_getters.is_empty() {
-            self.branch_on_tag(Condition::Equal, output, value::ACCESSOR_TAG, scratch, fail);
-        } else {
-            self.branch_on_tag(Condition::NotEqual, output, value::ACCESSOR_TAG, scratch, done);
-            self.emit_unbox_cell(entry, output);
-            self.unbox_object_or_branch(object, base, fail);
-            let getter = Address::new(entry, self.runtime.offsets.accessor_getter as i32);
-            for (index, &(function, descriptor)) in native_getters.iter().enumerate() {
-                let last = index + 1 == native_getters.len();
-                let next = if last { fail } else { self.masm.new_label() };
-                self.masm
-                    .branch32_memory_cell(Condition::NotEqual, &getter, function.compressed(), next);
-                // NB: The graph calls the other getters with the accessor in the output, which it checks again.
-                if let Some(descriptor) = descriptor {
-                    self.emit_boxed_getter(object, descriptor, shape, output, fail);
-                }
-                if !last {
-                    self.masm.jump(done);
-                    self.masm.bind(next);
-                }
-            }
-        }
+        self.emit_native_getter_dispatch(base, &registers, output, native_getters, done, fail);
         if let (Some(name), Some(vm_cache)) = (vm_cache_name, vm_cache) {
             self.deferred_vm_cache_probes.push(DeferredVmCacheProbe {
                 node,
@@ -533,7 +555,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         done: Label,
         miss: Label,
     ) {
-        let CacheRegisters { object, shape, entry } = *registers;
+        let &CacheRegisters { object, shape, entry } = registers;
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         if layout.keyed_lookup_cache_entries == 0
@@ -757,7 +779,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let offsets = self.runtime.offsets;
-        let CacheRegisters { object, shape, entry } = *registers;
+        let &CacheRegisters { object, shape, entry } = registers;
 
         self.masm.branch32_memory_imm(
             Condition::NotEqual,

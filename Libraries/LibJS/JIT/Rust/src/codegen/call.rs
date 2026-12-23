@@ -1697,9 +1697,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
         let (dst, argument) = match (part, decoded.instruction) {
-            (AccessorPart::Getter, Instruction::GetById { dst, .. } | Instruction::GetLength { dst, .. }) => {
-                (Some(dst), None)
-            }
+            (
+                AccessorPart::Getter,
+                Instruction::GetById { dst, .. }
+                | Instruction::GetLength { dst, .. }
+                | Instruction::GetByValue { dst, .. },
+            ) => (Some(dst), None),
             (AccessorPart::Setter, Instruction::PutById { .. }) => {
                 (None, Some(CallOperand::Register(self.input(node, 1))))
             }

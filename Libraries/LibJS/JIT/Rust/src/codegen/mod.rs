@@ -2171,7 +2171,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             } => {
                 self.emit_probe_property_cache(node_id, *executable, *cache, *property, native_getters)?;
             }
-            Op::ProbeKeyedCache { executable, cache } => self.emit_probe_keyed_cache(node_id, *executable, *cache)?,
+            Op::ProbeKeyedCache {
+                executable,
+                cache,
+                native_getters,
+            } => self.emit_probe_keyed_cache(node_id, *executable, *cache, native_getters)?,
             Op::ProbeDirectIndexedGetter => self.emit_direct_indexed_getter(node_id),
             Op::ProbeKeyedStore { executable, cache } => self.emit_probe_keyed_store(node_id, *executable, *cache)?,
             Op::ProbeFieldDefinition { executable, cache } => {
