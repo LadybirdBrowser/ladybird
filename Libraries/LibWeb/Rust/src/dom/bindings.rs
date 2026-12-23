@@ -193,9 +193,12 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+use crate::html::accessible_name::{self, ShouldComputeRole};
 use crate::html::all_collection;
+use crate::html::aria_attributes;
+use crate::html::aria_role;
 use crate::html::attr_associated;
-pub use crate::html::attr_associated::ReflectedElementAttribute;
+pub use crate::html::attr_associated::{ReflectedElementAttribute, ReflectedElementsAttribute, ReflectedTarget};
 use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
 pub use crate::html::canvas::{CanvasContextMode, CanvasPresentation};
@@ -1357,9 +1360,9 @@ pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &Nod
     form::set_form_action(&mut main_thread, element, value);
 }
 
-/// The getter steps of the IDL attribute of type Element? of the element that reflects `attribute`, which return the
-/// result of running its get the attr-associated element.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+/// The result of running get the attr-associated element of the reflected target `target` of the element `this`, which
+/// an IDL attribute of type Element? that reflects `attribute` returns.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-element
 ///
 /// # Safety
 ///
@@ -1369,46 +1372,113 @@ pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &Nod
 pub unsafe fn attr_associated_element(
     cx: impl OnMainThread,
     this: &NodeCell,
+    target: ReflectedTarget,
     attribute: ReflectedElementAttribute,
 ) -> Option<&NodeCell> {
     let (main_thread, element) = main_thread_and_node(cx, this);
-    let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, attribute)?;
+    let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, target, attribute)?;
     Some(cell_of(this, associated))
 }
 
-pub fn is_descendant_of_any_shadow_including_ancestor(
+/// Hands `append` each of the attr-associated elements of the reflected target `target` of the element `this` for
+/// `attribute`, and returns whether they are not null.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-elements
+pub fn attr_associated_elements(
     cx: impl OnMainThread,
-    attr_element: &NodeCell,
     this: &NodeCell,
+    target: ReflectedTarget,
+    attribute: ReflectedElementsAttribute,
+    mut append: impl FnMut(&NodeCell),
 ) -> bool {
-    attr_associated::is_descendant_of_any_shadow_including_ancestor(node(cx, attr_element), node(cx, this))
+    let (main_thread, element) = main_thread_and_node(cx, this);
+    attr_associated::get_the_attr_associated_elements(&main_thread, element, target, attribute, |attr_element| {
+        append(cell_of(this, attr_element));
+    })
 }
 
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn first_element_with_id_in_the_same_tree<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    id: ak::Utf16StringUnits<'_>,
-) -> Option<&'a NodeCell> {
-    let candidate = get_an_element_by_id(node(cx, this).root(), id)?;
-    Some(cell_of(this, candidate))
-}
-
-/// The setter steps of the IDL attribute of type Element? of the element that reflects `attribute`, given `value`.
+/// The setter steps of an IDL attribute of type Element? of the reflected target `target` of the element `this` that
+/// reflects `attribute`, given `value`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 #[inline(always)]
 pub fn set_attr_associated_element(
     cx: impl OnMainThread,
     this: &NodeCell,
+    target: ReflectedTarget,
     attribute: ReflectedElementAttribute,
     value: Option<&NodeCell>,
 ) {
     let mut main_thread = main_thread(cx);
     let (element, value) = (node(cx, this), value.map(|value| node(cx, value)));
-    attr_associated::set_the_attr_associated_element(&mut main_thread, element, attribute, value);
+    attr_associated::set_the_attr_associated_element(&mut main_thread, element, target, attribute, value);
+}
+
+/// The setter steps of an IDL attribute of type FrozenArray<Element>? of the reflected target `target` of the element
+/// `this` that reflects `attribute`, given `value`.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+pub fn set_attr_associated_elements(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    target: ReflectedTarget,
+    attribute: ReflectedElementsAttribute,
+    value: Option<&mut dyn Iterator<Item = &NodeCell>>,
+) {
+    let mut main_thread = main_thread(cx);
+    let element = node(cx, this);
+    let mut value = value.map(|value| value.map(|value| node(cx, value)));
+    attr_associated::set_the_attr_associated_elements(
+        &mut main_thread,
+        element,
+        target,
+        attribute,
+        value.as_mut().map(|value| value as &mut dyn Iterator<Item = NodeRef>),
+    );
+}
+
+/// The entry of the internal content attribute map of the element `this` for `attribute`, if it exists.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
+pub fn internal_content_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: ReflectedAttribute,
+) -> Option<ak::Utf16String> {
+    attr_associated::internal_content_attribute(node(cx, this), attribute.raw())
+}
+
+/// Sets the entry of the internal content attribute map of the element `this` for `attribute` to `value`, or removes it.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
+pub fn set_internal_content_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: ReflectedAttribute,
+    value: Option<ak::Utf16String>,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // SAFETY: A ReflectedAttribute is the raw word of an interned name.
+    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(attribute.raw()) };
+    attr_associated::set_internal_content_attribute(&mut main_thread, element, name, value);
+}
+
+/// The name of the role of the element `this`, if it has one.
+/// https://w3c.github.io/core-aam/#roleMappingComputedRole
+pub fn computed_role(cx: impl OnMainThread, this: &NodeCell) -> Option<&'static str> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    aria_role::role_or_default(&mut main_thread, element).map(aria_role::role_name)
+}
+
+/// The accessible name of `this`.
+/// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
+pub fn accessible_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    accessible_name::accessible_name(&mut main_thread, node, ShouldComputeRole::Yes).0
+}
+
+/// The aria-level of the element `this` or its default semantics for it, as it serializes: its integer value, or the
+/// empty string when it has none.
+pub fn computed_aria_level(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
+    aria_attributes::aria_level(&main_thread, element).map_or_else(ak::Utf16String::default, |level| {
+        ak::Utf16String::from_ascii(level.to_string().as_bytes())
+    })
 }
 
 pub use crate::html::button::ButtonMember;

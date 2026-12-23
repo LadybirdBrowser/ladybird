@@ -9,6 +9,7 @@
 pub(crate) mod accessibility_tree;
 pub(crate) mod accessible_name;
 pub(crate) mod all_collection;
+pub(crate) mod aria_attributes;
 pub(crate) mod aria_role;
 pub(crate) mod attr_associated;
 pub(crate) mod attribute_change_steps;
@@ -34,6 +35,7 @@ pub mod decoded_image;
 pub(crate) mod details;
 pub(crate) mod dialog;
 pub(crate) mod directionality;
+pub(crate) mod document_accessibility;
 pub mod drag_and_drop;
 pub(crate) mod embed;
 pub(crate) mod event_loop;

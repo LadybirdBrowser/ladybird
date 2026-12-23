@@ -26,8 +26,6 @@ struct Element::RareData
     GC::Ptr<CSS::StylePropertyMap> attribute_style_map;
     GC::Ptr<DOMTokenList> class_list;
     mutable OwnPtr<PseudoElementData> pseudo_element_data;
-    // NB: Few elements have an ARIA element reference, and many have rare data, so the references are a block of their own.
-    OwnPtr<ARIA::ARIAMixin::RareData> aria;
 
     // NB: Elements with only a class list or pseudo-elements need no additional allocation.
     struct AdditionalData {

@@ -34,6 +34,7 @@ use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::strings::{BorrowedString, units_start_with_ascii};
 use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::attr_associated::get_the_attr_associated_element;
 use crate::html::dialog;
@@ -111,14 +112,24 @@ pub(crate) fn attribute_change_steps(
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext
             // 1. If localName is not attr or namespace is not null, then return.
             // 2. Set element's explicitly set attr-element to null.
-            clear_explicitly_set_attr_element(main_thread, button, ReflectedElementAttribute::PopoverTarget);
+            clear_explicitly_set_attr_element(
+                main_thread,
+                button,
+                ReflectedTarget::Element,
+                ReflectedElementAttribute::PopoverTarget,
+            );
             return;
         }
         b"commandfor" => {
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext
             // 1. If localName is not attr or namespace is not null, then return.
             // 2. Set element's explicitly set attr-element to null.
-            clear_explicitly_set_attr_element(main_thread, button, ReflectedElementAttribute::CommandFor);
+            clear_explicitly_set_attr_element(
+                main_thread,
+                button,
+                ReflectedTarget::Element,
+                ReflectedElementAttribute::CommandFor,
+            );
         }
         b"command" => {}
         _ => return,
@@ -331,7 +342,12 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
     }
 
     // 4. Let target be the result of running element's get the commandfor-associated element.
-    let target = get_the_attr_associated_element(main_thread, element, ReflectedElementAttribute::CommandFor);
+    let target = get_the_attr_associated_element(
+        main_thread,
+        element,
+        ReflectedTarget::Element,
+        ReflectedElementAttribute::CommandFor,
+    );
 
     // 5. If target is not null:
     if let Some(target) = target {
@@ -470,8 +486,13 @@ pub(crate) fn popover_target_element(main_thread: &MainThread<'_>, node: NodeRef
     }
 
     // 4. Let popoverElement be the result of running node's get the popovertarget-associated element.
-    let popover_element = get_the_attr_associated_element(main_thread, node, ReflectedElementAttribute::PopoverTarget)
-        .filter(|element| element.class_id().is_a(NodeClassId::HTMLElement));
+    let popover_element = get_the_attr_associated_element(
+        main_thread,
+        node,
+        ReflectedTarget::Element,
+        ReflectedElementAttribute::PopoverTarget,
+    )
+    .filter(|element| element.class_id().is_a(NodeClassId::HTMLElement));
 
     // 5. If popoverElement is null, then return null.
     let popover_element = popover_element?;

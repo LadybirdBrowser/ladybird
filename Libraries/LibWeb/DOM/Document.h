@@ -1649,9 +1649,6 @@ public:
     void invalidate_content_blocker_style_sheet();
     bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
-    // Whether the aria-labelledby or aria-describedby of an element in the tree of root references id.
-    bool tree_references_element_from_aria(Node const& root, Element const&) const;
-
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
     GC::Ptr<HTML::CustomElementRegistry> effective_global_custom_element_registry() const;
@@ -2258,15 +2255,6 @@ private:
     void const* m_rust_custom_property_registry { nullptr };
     bool m_rust_custom_property_registry_synced { false };
     bool m_custom_property_environments_need_republishing { false };
-
-    // The ids that aria-labelledby and aria-describedby reference in a tree, validated lazily against the tree's
-    // dom_tree_version. Computing accessible names asks this for the parent and the ancestors of every text node.
-    struct ElementsReferencedFromAria {
-        u64 dom_tree_version { 0 };
-        HashTable<Utf16FlyString> ids;
-        HashTable<UniqueNodeID> explicitly_set_elements;
-    };
-    mutable GC::WeakHashMap<Node, ElementsReferencedFromAria> m_elements_referenced_from_aria;
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
     ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;

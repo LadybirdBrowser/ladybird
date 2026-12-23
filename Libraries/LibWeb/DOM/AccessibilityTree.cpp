@@ -208,25 +208,22 @@ Utf16String accessibility_tree_as_json(Document& document)
 {
     document.update_layout(UpdateLayoutReason::InspectAccessibilityTree);
     Layout::ForcedReadScope read { document };
-    AccessibleNameContext context { read, document };
-    return Utf16String::adopt_raw(RustFFI::rust_accessibility_tree_as_json(&document, &context, &s_callbacks));
+    return Utf16String::adopt_raw(RustFFI::rust_accessibility_tree_as_json(&document, &s_callbacks));
 }
 
 void build_accessibility_node_data(Document& document, Vector<WebView::AccessibilityNodeData>& out, AccessibilityChangeTracker* tracker)
 {
     Layout::ForcedReadScope read { document };
-    AccessibleNameContext context { read, document };
     AccessibilityNodeDataSink sink { document, out, tracker, document.page().accessibility_interested(), {} };
-    RustFFI::rust_accessibility_tree_build_node_data(&document, &context, &s_callbacks, &sink, sink.keeps_records);
+    RustFFI::rust_accessibility_tree_build_node_data(&document, &s_callbacks, &sink, sink.keeps_records);
 }
 
 Document::CachedAccessibleText compute_accessible_text(Element const& element, Document const& document)
 {
     Layout::ForcedReadScope read { document };
-    AccessibleNameContext context { read, document };
     size_t name = 0;
     size_t description = 0;
-    RustFFI::rust_accessibility_tree_accessible_text(&element, &context, &name, &description);
+    RustFFI::rust_accessibility_tree_accessible_text(&element, &name, &description);
     return { to_utf8(name), to_utf8(description) };
 }
 

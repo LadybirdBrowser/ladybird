@@ -10,17 +10,17 @@
 //! element registry, definition and is value of elements (see html/custom_element_registry.rs) and their custom element
 //! reaction queues (see html/custom_element_reactions.rs), and behind one more pointer, the state
 //! that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), the explicitly set
-//! attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover lists of documents
-//! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
-//! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
-//! validation state of submittable elements (see html/constraint_validation.rs), the submission value and the state of
-//! form-associated custom elements (see html/form_associated_custom_element.rs), the attached internals of custom
-//! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the
-//! objects that nodes keep once they made them, such as those of [SameObject] attributes (see
-//! svg/reflected_objects.rs), the scripts that documents are going to execute (see html/script.rs), the lists of
-//! speculative fetch URLs of documents (see html/speculative_html_parser.rs), and the state of navigable containers (see
-//! html/navigable_container.rs). Most nodes have none of these, so a node spends no more than the one pointer of its
-//! rare data on them.
+//! attr-elements and the internal content attribute map of elements (see html/attr_associated.rs), the state of
+//! popovers and the popover lists of documents (see html/popover.rs), the open dialogs lists of documents (see
+//! html/dialog.rs), the top layers of documents (see top_layer.rs), the lists of pending fullscreen events of
+//! documents (see fullscreen.rs), and the constraint validation state of submittable elements (see
+//! html/constraint_validation.rs), the submission value and the state of form-associated custom elements (see
+//! html/form_associated_custom_element.rs), the attached internals of custom elements, the DOMTokenLists of the
+//! reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the objects that nodes keep once
+//! they made them, such as those of [SameObject] attributes (see svg/reflected_objects.rs), the scripts that
+//! documents are going to execute (see html/script.rs), the lists of speculative fetch URLs of documents (see
+//! html/speculative_html_parser.rs), and the state of navigable containers (see html/navigable_container.rs). Most
+//! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
 //!
 //! SVG elements and documents keep SvgExtras instead: the state of use and animation elements (see svg/use_element.rs
 //! and svg/animation.rs) and of SVG script elements (see html/script.rs), and a pointer to the extras above.
@@ -45,6 +45,7 @@ use super::top_layer::TopLayerField;
 use super::trace::WrappableMember;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
+use crate::html::attr_associated::AriaReferencesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::canvas::CanvasContextField;
 use crate::html::constraint_validation::ConstraintValidationState;
@@ -134,6 +135,9 @@ pub(crate) struct RarerExtras {
     pub(crate) hyperlink_url: HyperlinkUrlField,
     /// The explicitly set attr-elements of an element.
     pub(crate) explicitly_set_attr_elements: ExplicitlySetAttrElements,
+    /// The elements that the ARIA attributes of an element and of its ElementInternals refer to, and the internal
+    /// content attribute map of an element.
+    pub(crate) aria_references: AriaReferencesField,
     /// The state of an HTML element that was shown as a popover.
     pub(crate) popover: PopoverField,
     /// The showing popover lists of a document.

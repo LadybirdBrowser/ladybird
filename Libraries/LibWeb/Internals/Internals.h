@@ -233,9 +233,6 @@ public:
     void record_display_list_for_testing(bool paint_overlay, bool cold, bool finest_runs);
     void set_autoplay_policy(Utf16String const& policy);
 
-    Utf16String get_computed_role(DOM::Element& element);
-    Utf16String get_computed_label(DOM::Element& element);
-    Utf16String get_computed_aria_level(DOM::Element& element);
     void set_accessibility_focus_target(DOM::Element& element);
     void set_accessibility_interested();
     void set_listen_for_dom_mutations();

@@ -95,12 +95,6 @@ class TimelineView;
 
 }
 
-namespace Web::ARIA {
-
-class ARIAMixin;
-
-}
-
 namespace Web::Bindings {
 
 class Intrinsics;

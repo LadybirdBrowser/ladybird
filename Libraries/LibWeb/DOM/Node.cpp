@@ -171,16 +171,6 @@ static bool final_direct_list_item_does_not_renumber_existing_content(Element co
     return CSS::innermost_list_item_counter_is_own_forward_counter(*list_owner);
 }
 
-// The text the pseudo-element's content resolved to when its box was built: its alt text when it has one, otherwise
-// every string in it.
-static Utf16String generated_content_accessible_text(Element const& element, CSS::PseudoElement pseudo_element)
-{
-    auto* arena = element.document().layout_node_arena_if_created();
-    VERIFY(arena);
-    return Utf16String::adopt_raw(Layout::RustFFI::layout_script_generated_content_accessible_text(
-        arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element)));
-}
-
 Node* Node::from_unique_id(UniqueNodeID unique_id)
 {
     // NB: libweb_rust keeps the node directory, see Rust/src/dom/node_directory.rs.
@@ -2117,24 +2107,11 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
     mark_box(marks);
 }
 
-// The elements that the given element's aria-labelledby or aria-describedby refers to: its attr-associated elements if
-// it has the attribute, and otherwise those given by its default ARIA state and property semantics.
-static Optional<GC::RootVector<GC::Ref<Element>>> elements_referenced_for_name_or_description(Element const& element, Utf16FlyString const& attribute, Optional<Vector<GC::Weak<Element>> const&> explicitly_set_elements)
-{
-    if (element.has_attribute(attribute))
-        return element.get_the_attribute_associated_elements(attribute, explicitly_set_elements);
-    if (auto const* html_element = as_if<HTML::HTMLElement>(element))
-        return html_element->default_aria_state_or_property_elements(attribute);
-    return {};
-}
-
 // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
 // NB: libweb_rust runs the computation, see Rust/src/html/accessible_name.rs.
-ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldComputeRole should_compute_role) const
+Utf16String Node::accessible_name() const
 {
-    Layout::ForcedReadScope read { document };
-    AccessibleNameContext context { read, document };
-    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this, &context, should_compute_role == ShouldComputeRole::Yes));
+    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this));
 }
 
 GC::Ptr<ShadowRoot> Node::containing_shadow_root()
@@ -2559,7 +2536,7 @@ public:
         // as they would for a role change on it. And so do the names of the elements around the slot it left.
         auto& document = slottable->document();
         if (document.page().accessibility_interested()) {
-            document.invalidate_cached_accessibility_data(*slottable, ARIA::AttributeNames::role);
+            document.invalidate_cached_accessibility_data(*slottable, "role"_utf16_fly_string);
             if (old_slot)
                 document.invalidate_cached_accessibility_data(*old_slot);
         }
@@ -2711,93 +2688,6 @@ public:
         // NB: A process hosting a child navigable reads its container's node document's policy container from the
         //     container's state.
         node_document.report_container_state_of_child_navigables();
-    }
-
-    static bool accessible_name_step(void const* raw_context, Node* node, RustFFI::AccessibleNameStep step, size_t* string)
-    {
-        auto const& context = *static_cast<AccessibleNameContext const*>(raw_context);
-        auto give = [&](Optional<Utf16String> value) {
-            if (!value.has_value())
-                return false;
-            *string = move(*value).into_raw();
-            return true;
-        };
-        auto generated_content = [&](CSS::PseudoElement pseudo_element) {
-            auto const& element = as<Element>(*node);
-            // NB: The generated content of a pseudo-element is only known once layout has built its box.
-            const_cast<Document&>(*context.document).update_layout(UpdateLayoutReason::NodeNameOrDescription);
-            if (!element.pseudo_element_layout_node(context.read, pseudo_element))
-                return false;
-            // NB: The build that registers this box also resolves its content — and it stays put until the box is
-            //     rebuilt. So, a registered box in an up-to-date layout tree always has one.
-            return give(generated_content_accessible_text(element, pseudo_element));
-        };
-        switch (step) {
-        case RustFFI::AccessibleNameStep::AriaLabel:
-            return give(as<Element>(*node).aria_label_or_default_semantics());
-        case RustFFI::AccessibleNameStep::AriaDescription:
-            return give(as<Element>(*node).aria_description_or_default_semantics());
-        case RustFFI::AccessibleNameStep::AriaSelected:
-            return give(as<Element>(*node).aria_selected_or_default_semantics());
-        case RustFFI::AccessibleNameStep::AriaValueNow:
-            return give(as<Element>(*node).aria_value_now_or_default_semantics());
-        case RustFFI::AccessibleNameStep::AriaValueText:
-            return give(as<Element>(*node).aria_value_text_or_default_semantics());
-        case RustFFI::AccessibleNameStep::InputValue:
-            return give(as<HTML::HTMLInputElement>(*node).value());
-        case RustFFI::AccessibleNameStep::SelectFormValue:
-            return give(as<HTML::HTMLSelectElement>(*node).form_value());
-        case RustFFI::AccessibleNameStep::GeneratedContentBefore:
-            return generated_content(CSS::PseudoElement::Before);
-        case RustFFI::AccessibleNameStep::GeneratedContentAfter:
-            return generated_content(CSS::PseudoElement::After);
-        case RustFFI::AccessibleNameStep::ChildTakesSpace: {
-            const_cast<Document&>(*context.document).update_layout(UpdateLayoutReason::NodeNameOrDescription);
-            auto const* layout_node = node->layout_node(context.read);
-            if (!layout_node)
-                return true;
-            auto const* layout_node_with_style = as_if<Layout::NodeWithStyle>(*layout_node);
-            return layout_node_with_style && !(layout_node_with_style->display().is_inline_outside() && layout_node_with_style->display().is_flow_inside());
-        }
-        case RustFFI::AccessibleNameStep::TextAlternative: {
-            auto parent = node->parent_element();
-            if (parent && !(parent->is_referenced() || !parent->is_hidden(context.read) || !parent->has_hidden_ancestor(context.read) || parent->has_referenced_and_hidden_ancestor(context.read)))
-                return false;
-            if (auto const* text_node = node->layout_node(context.read); text_node && text_node->is_text_node()) {
-                auto text = Utf16String::adopt_raw(Layout::RustFFI::layout_script_rendered_text(text_node->document_host(), Layout::Node::slot_id(text_node)));
-                if (!text.is_empty())
-                    return give(move(text));
-            }
-            return give(node->text_content().value());
-        }
-        }
-        VERIFY_NOT_REACHED();
-    }
-
-    static void accessible_name_elements(Node* node, RustFFI::AccessibleNameElements elements, void* list, void (*append)(void*, Node*))
-    {
-        auto& element = as<Element>(*node);
-        auto append_all = [&](Optional<GC::RootVector<GC::Ref<Element>>> const& referenced_elements) {
-            if (!referenced_elements.has_value())
-                return;
-            for (auto referenced_element : *referenced_elements)
-                append(list, referenced_element.ptr());
-        };
-        switch (elements) {
-        case RustFFI::AccessibleNameElements::LabelledBy:
-            append_all(elements_referenced_for_name_or_description(element, ARIA::AttributeNames::aria_labelled_by, element.aria_labelled_by_elements()));
-            return;
-        case RustFFI::AccessibleNameElements::DescribedBy:
-            append_all(elements_referenced_for_name_or_description(element, ARIA::AttributeNames::aria_described_by, element.aria_described_by_elements()));
-            return;
-        case RustFFI::AccessibleNameElements::Labels:
-            if (auto labels = as<HTML::HTMLElement>(element).labels()) {
-                for (u32 i = 0; i < labels->length(); ++i)
-                    append(list, const_cast<Node*>(labels->item(i)));
-            }
-            return;
-        }
-        VERIFY_NOT_REACHED();
     }
 
     static AbstractRange* create_range(Node* start_node, u32 start_offset, Node* end_node, u32 end_offset)
@@ -3685,6 +3575,17 @@ public:
         SlottableMixin::set_manual_slot_assignment(*slottable, slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
     }
 
+    // Asks the client to rebuild the accessibility tree, as mutation_side_effects() does.
+    static void default_aria_semantics_changed(Node* element)
+    {
+        auto& document = element->document();
+        if (!document.page().accessibility_interested())
+            return;
+        // Default ARIA semantics can change the element's role, and so its descendants' roles, as its role attribute can.
+        document.invalidate_cached_accessibility_data(*element, "role"_utf16_fly_string);
+        document.page().client().page_did_change_accessibility_tree();
+    }
+
     static void invalidate_cached_accessibility_data(Node* node)
     {
         if (node->document().page().accessibility_interested())
@@ -3863,6 +3764,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
         .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
         .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
+        .default_aria_semantics_changed = RustDOMHooks::default_aria_semantics_changed,
         .set_link_color = RustDOMHooks::set_link_color,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
@@ -3926,14 +3828,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .link_step = HTML::HTMLLinkElement::rust_link_step,
         .issue_speculative_fetch = web_html_issue_speculative_fetch,
         .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
-        .aria_step = HTML::HTMLElement::rust_aria_step,
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .does_not_snap = Element::rust_does_not_snap,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
-        .accessible_name_step = RustDOMHooks::accessible_name_step,
-        .accessible_name_elements = RustDOMHooks::accessible_name_elements,
         .directionality_step = RustDOMHooks::directionality_step,
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
         .scroll_into_view = web_dom_scroll_into_view,

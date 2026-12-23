@@ -428,12 +428,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_internals_simulate_drag_move(internals: *mut c_void, x: f64, y: f64);
     fn web_internals_simulate_drop(internals: *mut c_void, x: f64, y: f64);
-    /// The computed role of the element, an AK::Utf16String that the callee gives up.
-    fn web_internals_get_computed_role(internals: *mut c_void, element: *mut c_void) -> usize;
-    /// The computed label of the element, an AK::Utf16String that the callee gives up.
-    fn web_internals_get_computed_label(internals: *mut c_void, element: *mut c_void) -> usize;
-    /// The computed aria-level of the element, an AK::Utf16String that the callee gives up.
-    fn web_internals_get_computed_aria_level(internals: *mut c_void, element: *mut c_void) -> usize;
     fn web_internals_set_accessibility_focus_target(internals: *mut c_void, element: *mut c_void);
     fn web_internals_set_accessibility_interested(internals: *mut c_void);
     fn web_internals_set_listen_for_dom_mutations(internals: *mut c_void);
@@ -3115,45 +3109,31 @@ pub(crate) fn simulate_drop(this: &CppInterface, _: &BrandedCallContext<'_>, x: 
 }
 
 pub(crate) fn get_computed_role(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
     element: CppInterface,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object and the element are live, and the callee gives up the role.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_get_computed_role(
-            this.cell().as_ptr(),
-            element.cell().as_ptr(),
-        ))
-    })
+    let element = node_of_wrapper(element);
+    Ok(dom_bindings::computed_role(cx, element.cell())
+        .map_or_else(Utf16String::default, |role| Utf16String::from_ascii(role.as_bytes())))
 }
 
 pub(crate) fn get_computed_label(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
     element: CppInterface,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object and the element are live, and the callee gives up the label.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_get_computed_label(
-            this.cell().as_ptr(),
-            element.cell().as_ptr(),
-        ))
-    })
+    let element = node_of_wrapper(element);
+    Ok(dom_bindings::accessible_name(cx, element.cell()))
 }
 
 pub(crate) fn get_computed_aria_level(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
     element: CppInterface,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object and the element are live, and the callee gives up the level.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_get_computed_aria_level(
-            this.cell().as_ptr(),
-            element.cell().as_ptr(),
-        ))
-    })
+    let element = node_of_wrapper(element);
+    Ok(dom_bindings::computed_aria_level(cx, element.cell()))
 }
 
 pub(crate) fn set_accessibility_focus_target(

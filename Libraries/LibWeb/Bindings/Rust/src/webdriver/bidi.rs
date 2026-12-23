@@ -101,15 +101,6 @@ unsafe extern "C" {
     /// Whether a BiDi session is active, and enables the event if one is named.
     fn web_bidi_is_active(event_name: Span<'_, u8>) -> bool;
 
-    /// Gives the computed role of the element, or its accessible name where `name`, to the steps, or returns false if
-    /// it has none.
-    fn web_bidi_accessibility_attribute(
-        element: *mut c_void,
-        name: bool,
-        context: *mut c_void,
-        steps: StringSteps,
-    ) -> bool;
-
     /// Gives the navigable id of the content navigable of the node to the steps, or returns false if the node is no
     /// navigable container or has none.
     fn web_bidi_content_navigable_id(node: *mut c_void, context: *mut c_void, steps: StringSteps) -> bool;
@@ -2509,7 +2500,8 @@ impl Command<'_> {
                 collect_nodes_using_accessibility_attributes(
                     self.vm,
                     context_nodes,
-                    [role_selector, name_selector],
+                    &[role_selector, name_selector]
+                        .map(|selector| selector.map(|selector| utf16_string_of_utf8(Span::new(selector)))),
                     maximum_returned_node_count,
                     &result_nodes,
                 );
@@ -2737,7 +2729,7 @@ impl InnerTextSearch<'_> {
 fn collect_nodes_using_accessibility_attributes(
     vm: &Vm,
     context_nodes: &MarkedVec<'_, DomNode>,
-    selector: [Option<&[u8]>; 2],
+    selector: &[Option<Utf16String>; 2],
     maximum_returned_node_count: Option<usize>,
     returned_nodes: &MarkedVec<'_, DomNode>,
 ) {
@@ -2759,12 +2751,14 @@ fn collect_nodes_using_accessibility_attributes(
         // 3. Otherwise, set match to false.
         let is_match = is_a(context_node, NodeClassId::Element)
             && selector.iter().zip([false, true]).all(|(selector, name)| {
-                selector.is_none_or(|selector| {
-                    string_given_by_cpp(|context, steps| {
-                        // SAFETY: The node is a live element, and the context outlives the call.
-                        unsafe { web_bidi_accessibility_attribute(context_node.as_ptr(), name, context, steps) };
-                    })
-                    .is_some_and(|attribute| attribute == selector)
+                selector.as_ref().is_none_or(|selector| {
+                    let element = context_node.cell();
+                    if name {
+                        dom_bindings::accessible_name(on_main_thread(vm), element) == *selector
+                    } else {
+                        dom_bindings::computed_role(on_main_thread(vm), element)
+                            .is_some_and(|role| Utf16String::from_ascii(role.as_bytes()) == *selector)
+                    }
                 })
             });
 

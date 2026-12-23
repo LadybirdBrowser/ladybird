@@ -1135,45 +1135,48 @@ fn remember_nodes_in_own_order(main_thread: &mut MainThread<'_>, collection: &Co
                 }
             }
         }
-        CollectionFilter::LabelsOfElement => {
-            let element = core.root();
-            let is_label_of_element = |main_thread: &MainThread<'_>, node: NodeRef| {
-                node.class_id() == NodeClassId::HTMLLabelElement && label::control(main_thread, node) == Some(element)
-            };
-            let tree_root = element.root();
-            if tree_root.is_document() {
-                // OPTIMIZATION: Every labelable element's labels list looks for the labels in its tree, and a document
-                //               can have thousands of labelable elements but only a handful of labels. So the document
-                //               finds its labels once per change to its tree, rather than each list walking the whole
-                //               tree for them.
-                let labels = cached_collection(main_thread, tree_root, CollectionFilter::LabelElements);
-                // SAFETY: The document keeps the collection.
-                let labels = unsafe { labels.as_ref() }.collection();
-                labels.core.validate(main_thread);
-                if labels.core.list().is_none() {
-                    remember_nodes(main_thread, labels);
-                }
-                for label in labels.core.list().expect("the document remembers its labels") {
-                    // SAFETY: The versions are current, and were so found since the last garbage collection, so
-                    //         the nodes of the list are alive, see the module.
-                    let label = unsafe { NodeRef::from_member(label) }.expect("a list holds no null");
-                    if is_label_of_element(main_thread, label) {
-                        push(label);
-                    }
-                }
-            } else {
-                let mut current = Some(tree_root);
-                while let Some(node) = current {
-                    if is_label_of_element(main_thread, node) {
-                        push(node);
-                    }
-                    current = node.next_in_subtree(tree_root);
-                }
-            }
-        }
+        CollectionFilter::LabelsOfElement => for_each_label(main_thread, core.root(), push),
         _ => unreachable!("the collection walks its scope"),
     }
     core.set_list(nodes);
+}
+
+/// Calls `push` with the labels of the labelable element `element`, in tree order.
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+pub(crate) fn for_each_label(main_thread: &mut MainThread<'_>, element: NodeRef, mut push: impl FnMut(NodeRef)) {
+    let is_label_of_element = |main_thread: &MainThread<'_>, node: NodeRef| {
+        node.class_id() == NodeClassId::HTMLLabelElement && label::control(main_thread, node) == Some(element)
+    };
+    let tree_root = element.root();
+    if tree_root.is_document() {
+        // OPTIMIZATION: Every labelable element's labels list looks for the labels in its tree, and a document
+        //               can have thousands of labelable elements but only a handful of labels. So the document
+        //               finds its labels once per change to its tree, rather than each list walking the whole
+        //               tree for them.
+        let labels = cached_collection(main_thread, tree_root, CollectionFilter::LabelElements);
+        // SAFETY: The document keeps the collection.
+        let labels = unsafe { labels.as_ref() }.collection();
+        labels.core.validate(main_thread);
+        if labels.core.list().is_none() {
+            remember_nodes(main_thread, labels);
+        }
+        for label in labels.core.list().expect("the document remembers its labels") {
+            // SAFETY: The versions are current, and were so found since the last garbage collection, so
+            //         the nodes of the list are alive, see the module.
+            let label = unsafe { NodeRef::from_member(label) }.expect("a list holds no null");
+            if is_label_of_element(main_thread, label) {
+                push(label);
+            }
+        }
+    } else {
+        let mut current = Some(tree_root);
+        while let Some(node) = current {
+            if is_label_of_element(main_thread, node) {
+                push(node);
+            }
+            current = node.next_in_subtree(tree_root);
+        }
+    }
 }
 
 /// Make the list of nodes represented by a collection with no list.

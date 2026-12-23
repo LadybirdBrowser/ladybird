@@ -12,12 +12,6 @@
 
 namespace Web::DOM {
 
-// NB: What the hooks of the accessible name and description computation read, see accessible_name_step() in Node.cpp.
-struct AccessibleNameContext {
-    Layout::BegunRead const& read;
-    GC::Ref<Document const> document;
-};
-
 // NB: libweb_rust builds the accessibility tree, see Rust/src/html/accessibility_tree.rs.
 Utf16String accessibility_tree_as_json(Document&);
 void build_accessibility_node_data(Document&, Vector<WebView::AccessibilityNodeData>&, AccessibilityChangeTracker*);

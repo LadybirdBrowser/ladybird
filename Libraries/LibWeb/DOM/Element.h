@@ -14,7 +14,6 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/ARIA/ARIAMixin.h>
 #include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PresentationalHint.h>
@@ -73,11 +72,6 @@ namespace Web::Bindings {
 class WrapperWorld;
 enum class ScrollBehavior : u8;
 enum class ScrollLogicalPosition : u8;
-// NB: The frozen arrays of the reflected FrozenArray<Element>? attributes are created by the Rust bindings, see
-//     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
-WEB_API GC::Ptr<GC::ForeignCell> cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&);
-WEB_API void set_cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&, GC::Ptr<GC::ForeignCell>);
-WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell>, GC::RootVector<GC::Ref<DOM::Element>> const&);
 
 }
 
@@ -122,7 +116,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES Element
     : public ParentNode
     , public ChildNode<Element>
     , public NonDocumentTypeChildNode<Element>
-    , public ARIA::ARIAMixin
     , public Animations::Animatable {
     WEB_WRAPPABLE(Element, ParentNode);
 
@@ -202,9 +195,6 @@ public:
 
     GC::Ptr<NamedNodeMap const> attributes() const;
     GC::Ptr<NamedNodeMap> attributes();
-
-    GC::Ptr<DOM::Element> get_the_attribute_associated_element(Utf16FlyString const& content_attribute, GC::Ptr<DOM::Element> explicitly_set_attribute_element) const;
-    Optional<GC::RootVector<GC::Ref<DOM::Element>>> get_the_attribute_associated_elements(Utf16FlyString const& content_attribute, Optional<Vector<GC::Weak<DOM::Element>> const&> explicitly_set_attribute_elements) const;
 
     GC::Ref<DOMTokenList> class_list();
 
@@ -616,26 +606,11 @@ public:
     bool is_actually_disabled() const;
     bool is_disabled_form_control() const;
 
-    // https://www.w3.org/TR/wai-aria-1.2/#ARIAMixin
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
-    Optional<Utf16String> name() const;             \
-    void set_##name(Optional<Utf16String> const& value);
-    ENUMERATE_ARIA_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-    // https://www.w3.org/TR/html-aria/#docconformance
-
-    // The value of the default ARIA state or property semantics for the given state or property, if the host language
-    // defines one.
-    virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const { return {}; }
-
     bool has_display_contents() const;
 
-    bool is_hidden(Layout::BegunRead const& read) const;
-    bool has_hidden_ancestor(Layout::BegunRead const& read) const;
-
-    bool is_referenced() const;
-    bool has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const;
+    // The name of the role of the element, a static string, if it has one.
+    // https://w3c.github.io/core-aam/#roleMappingComputedRole
+    Optional<StringView> computed_role() const;
 
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
     bool has_custom_element_definition() const { return !!custom_element_definition(); }
@@ -793,8 +768,6 @@ protected:
     virtual void finalize() override;
     virtual size_t external_memory_size() const override;
 
-    bool id_reference_exists(Utf16View) const;
-
     CustomElementState custom_element_state() const { return m_custom_element_state; }
 
     template<typename>
@@ -865,10 +838,6 @@ private:
     friend class SlottableMixin;
     SlottableMixin::RareData* slottable_rare_data();
     SlottableMixin::RareData& ensure_slottable_rare_data();
-    friend class ARIA::ARIAMixin;
-    ARIA::ARIAMixin::RareData* aria_rare_data();
-    ARIA::ARIAMixin::RareData const* aria_rare_data() const;
-    ARIA::ARIAMixin::RareData& ensure_aria_rare_data();
     RareData& ensure_element_rare_data() const;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;
