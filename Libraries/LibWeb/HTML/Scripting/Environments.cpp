@@ -444,6 +444,7 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
             return SerializedWindow {
                 .associated_document {
                     .url = window->associated_document().url(),
+                    .fallback_base_url = window->associated_document().fallback_base_url(),
                     .site_for_cookies = window->associated_document().site_for_cookies(),
                     .relevant_settings_object_is_secure_context = relevant_settings_object_is_secure_context,
                     .relevant_settings_object_policy_container = move(relevant_settings_object_policy_container),

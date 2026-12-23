@@ -15,6 +15,7 @@ template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::SerializedWindow const& window)
 {
     TRY(encoder.encode(window.associated_document.url));
+    TRY(encoder.encode(window.associated_document.fallback_base_url));
     TRY(encoder.encode(window.associated_document.site_for_cookies));
     TRY(encoder.encode(window.associated_document.relevant_settings_object_is_secure_context));
     TRY(encoder.encode(window.associated_document.relevant_settings_object_policy_container));
@@ -29,6 +30,7 @@ ErrorOr<Web::HTML::SerializedWindow> decode(Decoder& decoder)
     return Web::HTML::SerializedWindow {
         .associated_document {
             .url = TRY(decoder.decode<URL::URL>()),
+            .fallback_base_url = TRY(decoder.decode<URL::URL>()),
             .site_for_cookies = TRY(decoder.decode<URL::Origin>()),
             .relevant_settings_object_is_secure_context = TRY(decoder.decode<bool>()),
             .relevant_settings_object_policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),

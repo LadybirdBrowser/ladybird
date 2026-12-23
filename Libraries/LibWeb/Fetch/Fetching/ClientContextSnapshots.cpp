@@ -142,6 +142,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .active_service_worker = client.active_service_worker.map([](auto const& service_worker) { return service_worker.id; }),
         .referrer_source = referrer_source_of_client(client),
         .content_blocker_source_url = document ? document->fallback_base_url() : client.api_base_url(),
+        .web_request_document_url = document ? document->fallback_base_url() : client.api_base_url(),
         .keepalive_quota_accountant = client.keepalive_quota_accountant(),
     });
 }

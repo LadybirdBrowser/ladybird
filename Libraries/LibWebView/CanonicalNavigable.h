@@ -121,6 +121,7 @@ public:
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     CanonicalDocument& active_document() const;
     URL::URL const& active_document_url() const;
+    URL::URL fallback_base_url_of_active_document(URL::URL const& document_url) const;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-target-name
     Utf16String const& target_name() const;

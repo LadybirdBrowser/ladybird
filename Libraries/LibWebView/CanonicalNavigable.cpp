@@ -115,6 +115,19 @@ URL::URL const& CanonicalNavigable::active_document_url() const
     return m_active_session_history_entry->url;
 }
 
+// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
+URL::URL CanonicalNavigable::fallback_base_url_of_active_document(URL::URL const& document_url) const
+{
+    // 1. If document's URL matches about:blank or matches about:srcdoc, and document's about base URL is non-null,
+    //    then return document's about base URL.
+    auto const& about_base_url = active_session_history_entry()->document_state->about_base_url;
+    if ((Web::HTML::url_matches_about_blank(document_url) || Web::HTML::url_matches_about_srcdoc(document_url)) && about_base_url.has_value())
+        return *about_base_url;
+
+    // 2. Return document's URL.
+    return document_url;
+}
+
 CanonicalBrowsingContext& CanonicalNavigable::active_browsing_context() const
 {
     // A navigable's active browsing context is its active document's browsing context.
