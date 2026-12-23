@@ -9,6 +9,7 @@ Half-float texture complete: true
 Half-float texture component type is FLOAT: true
 Unclamped clear read as FLOAT: 2, -1, 0.5, 1
 Read as FLOAT: NO_ERROR
+Read as FLOAT into a Uint32Array: INVALID_OPERATION
 Read as UNSIGNED_BYTE: INVALID_OPERATION
 RGBA16F_EXT renderbuffer complete: true
 Depth-stencil component type: null
