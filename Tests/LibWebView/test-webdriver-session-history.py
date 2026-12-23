@@ -5153,6 +5153,7 @@ return [Math.floor(rect.left + rect.width / 2), Math.floor(rect.top + rect.heigh
         )
 
         load_url_from_ui(webdriver_port, session_id, url_reload_blocked)
+        wait_for_event(page_server.reload_blocked_document_ran, "document to reload")
         expect_url(webdriver_port, session_id, "after /reload-blocked", url_reload_blocked, log)
         expect_current_ui_entry_reload_pending(webdriver_port, session_id, "before blocked reload", False, log)
         page_server.blocked_reload_requested.clear()
