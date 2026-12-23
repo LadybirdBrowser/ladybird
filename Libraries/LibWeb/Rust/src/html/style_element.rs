@@ -43,6 +43,8 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::strings::BorrowedString;
 use crate::editing::document_editing::WeakNode;
+use crate::html::event_loop::task::TaskSource;
+use crate::html::event_loop::task::queue_an_element_task;
 use crate::html::link::HeldSheet;
 use crate::html::presentational_hints::attribute;
 use crate::html::script;
@@ -62,13 +64,6 @@ unsafe extern "C" {
     fn web_html_style_element_parse_a_style_sheet(element: NonNull<NodeCell>, text: usize) -> NonNull<c_void>;
     /// The CSS::StyleSheetState::LoadingState of the critical subresources of the state `companion`.
     fn web_html_style_element_sheet_loading_state(companion: *const c_void) -> u8;
-    /// Queues an element task on the networking task source given `element` that runs
-    /// rust_html_style_element_critical_subresources_task() with `success` and `generation`.
-    fn web_html_style_element_queue_critical_subresources_task(
-        element: NonNull<NodeCell>,
-        success: bool,
-        generation: u64,
-    );
 }
 
 /// The CSS::StyleSheetState::LoadingState values that the steps tell apart.
@@ -406,13 +401,18 @@ fn create_the_associated_css_style_sheet(
     // AD-HOC: Check if we have already loaded the sheet's resources.
     let loading_state = loading_state(&sheet_ref);
     if loading_state == LOADING_STATE_LOADED || loading_state == LOADING_STATE_ERROR {
-        finished_loading_critical_subresources(element, core, loading_state == LOADING_STATE_ERROR);
+        finished_loading_critical_subresources(main_thread, element, core, loading_state == LOADING_STATE_ERROR);
     }
     keep_render_blocking
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#the-style-element:critical-subresources
-fn finished_loading_critical_subresources(element: NodeRef, core: &StyleCore, any_failed: bool) {
+fn finished_loading_critical_subresources(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    core: &StyleCore,
+    any_failed: bool,
+) {
     // 1. Let element be the style element associated with the style sheet in question.
     let style_sheet_update_generation = core.style_sheet_update_generation.get();
 
@@ -428,15 +428,14 @@ fn finished_loading_critical_subresources(element: NodeRef, core: &StyleCore, an
     }
 
     // 4. Queue an element task on the networking task source given element and the following steps:
-    // NB: rust_html_style_element_critical_subresources_task() runs the steps.
-    // SAFETY: The element is live.
-    unsafe {
-        web_html_style_element_queue_critical_subresources_task(
-            element.cell().into(),
-            success,
-            style_sheet_update_generation,
-        );
-    }
+    queue_an_element_task(
+        main_thread,
+        element,
+        TaskSource::Networking,
+        move |main_thread, element| {
+            critical_subresources_task(main_thread, element, success, style_sheet_update_generation);
+        },
+    );
     core.stop_delaying_document_load_event();
 }
 
@@ -679,24 +678,7 @@ pub unsafe extern "C" fn rust_html_style_element_finished_loading_critical_subre
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     let core = style_core(&mut main_thread, element);
-    finished_loading_critical_subresources(element, core, any_failed);
-}
-
-/// Runs the steps of the element task that
-/// web_html_style_element_queue_critical_subresources_task() queued for `element`.
-///
-/// # Safety
-///
-/// As for [`rust_html_style_element_associated_css_style_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_style_element_critical_subresources_task(
-    element: &NodeCell,
-    success: bool,
-    style_sheet_update_generation: u64,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    critical_subresources_task(&mut main_thread, element, success, style_sheet_update_generation);
+    finished_loading_critical_subresources(&mut main_thread, element, core, any_failed);
 }
 
 /// Whether `element`, an HTML style element, is implicitly potentially render-blocking.

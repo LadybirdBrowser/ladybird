@@ -540,12 +540,4 @@ u8 DOM::RustFFI::web_html_style_element_sheet_loading_state(void const* companio
     return to_underlying(static_cast<CSS::StyleSheetState const*>(companion)->loading_state());
 }
 
-void DOM::RustFFI::web_html_style_element_queue_critical_subresources_task(DOM::Node* node, bool success, u64 generation)
-{
-    auto& element = as<DOM::Element>(*node);
-    element.queue_an_element_task(HTML::Task::Source::Networking, GC::create_function<void()>(GC::Heap::the(), GC::captures(element, success, generation), [](DOM::Element& element, auto& success, auto& generation) {
-        DOM::RustFFI::rust_html_style_element_critical_subresources_task(&element, success, generation);
-    }));
-}
-
 }
