@@ -68,6 +68,7 @@ use super::slots;
 use super::slots::IsSlotName;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
+use super::strings::StringField;
 use super::strings::ascii_lowercase_short_raw;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
@@ -227,6 +228,25 @@ pub(crate) fn get_an_attribute_by_name(
 
     // 2. Return the first attribute in element's attribute list whose qualified name is qualifiedName; otherwise null.
     find_by_qualified_name(main_thread, element, name)
+}
+
+/// What `read` makes of the value of the changed attribute `name`, if `element` still has it.
+pub(crate) fn changed_attribute_value<R>(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    read: impl FnOnce(&StringField) -> R,
+) -> Option<R> {
+    let element = as_element(main_thread, element);
+    element
+        .attributes()
+        .iter()
+        .find(|attribute| {
+            attribute.name().local_name().raw_identity() == name.local_name().raw_identity()
+                && attribute.name().namespace().map(|namespace| namespace.raw_identity())
+                    == name.namespace().map(|namespace| namespace.raw_identity())
+        })
+        .map(|attribute| read(attribute.value()))
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace

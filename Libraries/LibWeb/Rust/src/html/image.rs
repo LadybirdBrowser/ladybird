@@ -25,6 +25,7 @@ use std::rc::Rc;
 use ak::Utf16StringUnits;
 
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
@@ -50,7 +51,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
-use crate::html::body::changed_attribute_value;
 use crate::html::image_provider::{
     image_data_of_shared_resource_request, shared_resource_request_is_fetching, shown_image_of,
 };

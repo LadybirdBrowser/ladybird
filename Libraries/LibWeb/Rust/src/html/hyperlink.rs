@@ -26,6 +26,7 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::UrlInput;
 use smallvec::SmallVec;
 
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
@@ -47,7 +48,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
-use crate::html::body::changed_attribute_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
 use crate::html::presentational_hints::attribute;
