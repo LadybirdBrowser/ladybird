@@ -32,7 +32,12 @@ namespace Ladybird {
 
 QIcon load_icon_from_uri(StringView uri)
 {
-    auto resource = MUST(Core::Resource::load_from_uri(uri));
+    auto resource_or_error = Core::Resource::load_from_uri(uri);
+    if (resource_or_error.is_error()) {
+        warnln("Unable to load the icon at '{}': {}", uri, resource_or_error.error());
+        return {};
+    }
+    auto resource = resource_or_error.release_value();
     auto path = resource->filesystem_path();
     auto name = QFile::decodeName(path.characters());
     if (QFile::encodeName(name) == path.characters())
