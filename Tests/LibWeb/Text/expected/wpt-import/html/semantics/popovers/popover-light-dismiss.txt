@@ -1,9 +1,8 @@
-Harness status: Error
+Harness status: OK
 
 Found 33 tests
 
-29 Pass
-4 Fail
+33 Pass
 Pass	Clicking outside a popover will dismiss the popover
 Pass	Canceling pointer events should not keep clicks from light dismissing popovers
 Pass	Clicking inside a popover does not close that popover
@@ -26,10 +25,10 @@ Pass	Moving focus back to the invoker element should not dismiss the popover
 Pass	Ensure circular/convoluted ancestral relationships are functional
 Pass	Ensure circular/convoluted ancestral relationships are functional, with a direct showPopover()
 Pass	Hide the target popover during "hide all popovers until"
-Fail	Show a sibling popover during "hide all popovers until"
-Fail	Show an unrelated popover during "hide popover"
-Fail	Show other auto popover during "hide all popover until"
-Fail	Nested showPopover
+Pass	Show a sibling popover during "hide all popovers until"
+Pass	Show an unrelated popover during "hide popover"
+Pass	Show other auto popover during "hide all popover until"
+Pass	Nested showPopover
 Pass	Pointer down in one document and pointer up in another document shouldn't dismiss popover
 Pass	Pointer down inside invoker and up outside that invoker shouldn't dismiss popover
 Pass	Invoker and DOM ancestor relationship - "latest" wins

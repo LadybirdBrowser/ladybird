@@ -13,7 +13,11 @@
         x.addEventListener("beforetoggle", event => {
             if (event.newState === "closed" && !t.matches(":popover-open"))
             {
-                t.showPopover();
+                try {
+                    t.showPopover();
+                } catch (e) {
+                    println(`showing t while hiding x threw: ${e.name}`);
+                }
                 println(`t open as a popover while hiding x: ${t.matches(":popover-open")}`);
             }
         });
