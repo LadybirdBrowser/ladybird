@@ -242,12 +242,16 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
     // be true for the Document.
 }
 
+static Optional<ByteBuffer>& pdf_viewer_markup()
+{
+    static NeverDestroyed<Optional<ByteBuffer>> markup;
+    return *markup;
+}
+
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
 // NB: Steps 1 to 4 ran when navigationParams was created. The bundled pdf.js viewer renders the PDF response.
 static void load_pdf_document(GC::Ref<DOM::Document> document, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
-    static NeverDestroyed<ByteBuffer> viewer_bytes { MUST(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data() };
-
     document->set_is_pdf_viewer();
     document->set_navigation_parser_is_pending(true);
     add_pdf_viewer_ready_listener(document, pdf_response);
@@ -259,7 +263,7 @@ static void load_pdf_document(GC::Ref<DOM::Document> document, GC::Ref<Fetch::In
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document), [](auto& document) {
         if (document->navigation_parser_was_aborted())
             return;
-        auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, *viewer_bytes);
+        auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, *pdf_viewer_markup());
         if (document->ready_to_run_scripts()) {
             parser->run_and_record_source();
         } else {
@@ -271,8 +275,10 @@ static void load_pdf_document(GC::Ref<DOM::Document> document, GC::Ref<Fetch::In
     }));
 }
 
-GC::Ref<HTML::PendingDocument> load_pdf_viewer(GC::Ref<HTML::NavigationParams> navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
+ErrorOr<GC::Ref<HTML::PendingDocument>> load_pdf_viewer(GC::Ref<HTML::NavigationParams> navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
+    if (!pdf_viewer_markup().has_value())
+        pdf_viewer_markup() = TRY(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data();
     return HTML::PendingDocument::create(navigation_params, HTML::DocumentLoadingAlgorithm::PDF, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), GC::captures(pdf_response), [](auto& pdf_response, GC::Ref<DOM::Document> document, HTML::NavigationParams const&) {
         load_pdf_document(document, pdf_response);
     }),
