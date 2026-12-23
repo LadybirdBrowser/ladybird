@@ -1,0 +1,10 @@
+Ladybird serializes extension storage writes across processes that
+use the same profile. A writer can reserve the next turn while the
+current writer still holds the storage file’s lock.
+
+In the sources, Chromium’s StorageFrontend::RunWithStorage() posts
+writes to the sequenced GetBackendTaskRunner(). WebKit dispatches
+WebExtensionStorageSQLiteStore::setKeyedData() to the store’s queue.
+Gecko’s ExtensionStorageLocalIDB.set() uses a readwrite transaction.
+Those paths serialize writes through their backends, so none needs
+Ladybird’s two locks for a shared JSON file.
