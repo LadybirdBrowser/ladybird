@@ -72,3 +72,25 @@ test("an object that changes its prototype does not keep its old prototypes aliv
     });
     expect(collected).toBeTrue();
 });
+
+test("a shared descriptor array still finds every key after branching and deleting properties", () => {
+    const symbol = Symbol("key");
+    const build = () => ({ a: 1, [symbol]: 2 });
+    const first = build();
+    const second = build();
+    for (let i = 0; i < 40; ++i) first["key" + i] = i;
+    second.other = 3;
+    delete first.key5;
+    gc();
+
+    expect(second[symbol]).toBe(2);
+    expect(second.other).toBe(3);
+    expect("key6" in second).toBeFalse();
+    expect("other" in first).toBeFalse();
+    expect("key5" in first).toBeFalse();
+    for (let i = 0; i < 40; ++i) {
+        if (i !== 5) expect(first["key" + i]).toBe(i);
+    }
+    first.key5 = 55;
+    expect(first.key5).toBe(55);
+});
