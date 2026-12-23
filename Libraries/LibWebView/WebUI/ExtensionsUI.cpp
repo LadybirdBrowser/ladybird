@@ -79,6 +79,19 @@ void ExtensionsUI::register_interfaces()
         else
             installed_extensions_changed();
     });
+    register_interface("setUserScriptsAllowed"sv, [this](auto const& data) {
+        auto id = id_of(data);
+        if (!id.has_value())
+            return;
+        auto allowed = data.as_object().get_bool("allowed"sv);
+        auto from_folder = data.as_object().get_bool("fromFolder"sv);
+        auto* page = client().page(page_id());
+        if (!allowed.has_value() || !from_folder.has_value() || !page || !page->consume_transient_user_activation()) {
+            load_extensions();
+            return;
+        }
+        Application::the().set_user_scripts_allowed({}, *id, *from_folder, *allowed);
+    });
     register_interface("review"sv, [](auto const& data) {
         if (auto id = id_of(data); id.has_value())
             Application::the().begin_extension_install(*id, Application::ExtensionInstallSource::Installed);
@@ -131,6 +144,10 @@ void ExtensionsUI::load_extensions()
         object.set("updatePending"sv, extension.is_update_pending);
         object.set("removed"sv, extension.removed);
         object.set("removalPending"sv, extension.is_removal_pending);
+        if (extension.user_scripts_allowed.has_value()) {
+            object.set("userScriptsAllowed"sv, *extension.user_scripts_allowed);
+            object.set("userScriptsWarning"sv, extension.user_scripts_warning);
+        }
         object.set("privateBrowsingAllowed"sv, extension.private_browsing_allowed);
         object.set("privateBrowsingRefused"sv, extension.private_browsing_refused);
         object.set("hasOptions"sv, extension.is_loaded && extension_with_options_page(extension.id) != nullptr);

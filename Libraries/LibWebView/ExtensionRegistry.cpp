@@ -401,6 +401,11 @@ Vector<JsonObject> ExtensionRegistry::folder_extensions() const
     return extensions;
 }
 
+void ExtensionRegistry::store_user_scripts_allowed(StringView id, bool allowed)
+{
+    FFI::web_extensions_registry_store_user_scripts_allowed(m_registry, bytes_of(id), allowed);
+}
+
 Vector<InstalledExtension> ExtensionRegistry::installed() const
 {
     String list;
@@ -426,6 +431,8 @@ Vector<InstalledExtension> ExtensionRegistry::installed() const
             .is_removal_pending = object.get_bool("removalPending"sv).value_or(false),
             .private_browsing_allowed = object.get_bool("privateBrowsingAllowed"sv).value_or(false),
             .private_browsing_refused = object.get_bool("privateBrowsingRefused"sv).value_or(false),
+            .user_scripts_allowed = object.get_bool("userScriptsAllowed"sv),
+            .user_scripts_warning = object.get_string("userScriptsWarning"sv).value_or({}),
         });
     });
     return extensions;

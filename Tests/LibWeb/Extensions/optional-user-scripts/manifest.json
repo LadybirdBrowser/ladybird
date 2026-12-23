@@ -1,0 +1,7 @@
+{
+    "manifest_version": 3,
+    "name": "Optional user scripts",
+    "version": "1",
+    "optional_permissions": ["userScripts", "storage"],
+    "web_accessible_resources": [{ "resources": ["page.html", "register.html"], "matches": ["<all_urls>"] }]
+}

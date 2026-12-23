@@ -51,6 +51,7 @@ class ExtensionBackgroundPage;
 class ExtensionPopup;
 class ExtensionRegistry;
 class ExtensionSidebar;
+class ExtensionsUI;
 struct ExtensionInstallPrompt;
 struct ExtensionPermissionPrompt;
 class ExternalURLHandler;

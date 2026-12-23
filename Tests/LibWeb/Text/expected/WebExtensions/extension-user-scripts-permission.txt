@@ -1,0 +1,6 @@
+no gesture undefined undefined
+false undefined undefined
+added userScripts object object
+true object object
+removed userScripts undefined undefined
+false undefined undefined

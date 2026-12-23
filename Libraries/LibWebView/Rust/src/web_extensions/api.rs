@@ -358,6 +358,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             return Answer::Error("permissions is not available to content scripts".to_owned());
         }
         return match permissions::handle(
+            context.manifest_version,
             context.permissions,
             context.optional_permissions,
             context.granted_optional_permissions,

@@ -30,6 +30,8 @@ pub enum PermissionGroupKind {
     Unknown,
 }
 
+pub const USER_SCRIPTS_WARNING: &str = "Lets the extension run scripts that aren\u{2019}t part of it, and that nobody may have reviewed, on the sites it has access to. Allow this only if you trust the extension and its scripts.";
+
 impl PermissionGroupKind {
     pub const ALL: [Self; 4] = [Self::Sites, Self::Sensitive, Self::Other, Self::Unknown];
 

@@ -89,6 +89,8 @@ struct InstalledExtension {
     bool private_browsing_allowed { false };
     // Whether the manifest of the loaded extension keeps it out of private windows.
     bool private_browsing_refused { false };
+    Optional<bool> user_scripts_allowed;
+    String user_scripts_warning;
 };
 
 // What became of an extension that the user installed, enabled or removed.
@@ -207,6 +209,7 @@ public:
     };
     ErrorOr<InstallAnswer, ExtensionError> answer_install(u64 request_id, bool accepted);
     Vector<InstalledExtension> installed() const;
+    void store_user_scripts_allowed(StringView id, bool allowed);
     // Describes the extensions that are loaded from folders, for about:extensions.
     Vector<JsonObject> folder_extensions() const;
     // What the user is asked before the extension gets the permissions, as JSON that permissions.request() made, or

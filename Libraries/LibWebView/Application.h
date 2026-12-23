@@ -182,6 +182,7 @@ public:
     // Enables, disables or removes an extension that the user installed, which loads or unloads it at once. What cannot
     // take effect at once, as in a browser that does not own the profile, does at the next start, which the UI tells.
     void set_installed_extension_enabled(StringView id, bool enabled);
+    void set_user_scripts_allowed(Badge<ExtensionsUI>, StringView id, bool from_folder, bool allowed);
     void allow_unsigned_extensions_setting_changed(Badge<ApplicationSettingsObserver>);
     // Lets the extension run in private windows or not, which takes effect as it loads again. The user is shown why it
     // could not be changed, which this returns too.

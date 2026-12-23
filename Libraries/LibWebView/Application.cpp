@@ -1339,6 +1339,22 @@ void Application::deny_extension_permission_prompts_if(Function<bool(PendingExte
     }
 }
 
+void Application::set_user_scripts_allowed(Badge<ExtensionsUI>, StringView id, bool from_folder, bool allowed)
+{
+    auto extension = m_extension_registry->find_by_id(id);
+    auto folders = m_extension_registry->folder_extensions();
+    bool is_folder = any_of(folders, [&](auto const& row) { return row.get_string("id"sv) == id; });
+    if (extension && extension->is_loaded() && is_folder == from_folder && extension->manifest_version() == 3
+        && extension->has_api_permission("userScripts"sv) != allowed) {
+        auto permissions = R"({"permissions":["userScripts"],"origins":[]})"_string;
+        if (extension_permissions_did_change(*extension, permissions, allowed ? "permissions.onAdded"sv : "permissions.onRemoved"sv))
+            return;
+    } else if (!from_folder) {
+        m_extension_registry->store_user_scripts_allowed(id, allowed);
+    }
+    ExtensionsUI::installed_extensions_changed();
+}
+
 bool Application::remove_extension_permissions(Extension& extension, String const& permissions_json)
 {
     return extension_permissions_did_change(extension, permissions_json, "permissions.onRemoved"sv);
@@ -1358,6 +1374,7 @@ void Application::answer_next_extension_permission_prompt_for_testing(String ext
 //     of the pages they create from now on with them too, and the open pages hear of the change and rebuild theirs.
 bool Application::extension_permissions_did_change(Extension& extension, String const& permissions_json, StringView event_name)
 {
+    auto had_user_scripts = extension.has_api_permission("userScripts"sv);
     auto had_side_panel_permission = extension.has_side_panel_permission();
     auto changed = m_extension_registry->change_granted_permissions(extension, permissions_json, event_name == "permissions.onAdded"sv);
     if (changed.is_error())
@@ -1374,6 +1391,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     if (!extension.has_api_permission("nativeMessaging"sv))
         ExtensionPorts::close_native_ports(extension.uuid(), "The extension no longer has the nativeMessaging permission"sv);
     ExtensionWebRequests::extension_permissions_did_change(extension);
+    if (had_user_scripts != extension.has_api_permission("userScripts"sv))
+        ExtensionsUI::installed_extensions_changed();
     if (had_side_panel_permission != extension.has_side_panel_permission()) {
         if (!extension.has_sidebar())
             m_extension_sidebars_to_open_on_activation.remove_all_matching([&](auto, auto const& id) { return id == extension.id(); });

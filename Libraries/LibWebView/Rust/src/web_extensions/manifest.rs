@@ -810,6 +810,10 @@ impl Manifest {
         let mut permissions = read_permissions(&reader, "permissions")?;
         let mut optional_permissions = read_permissions(&reader, "optional_permissions")?;
         if manifest_version >= 3 {
+            if permissions.has("userScripts") {
+                permissions.api.retain(|name| name != "userScripts");
+                warnings.push("permissions: userScripts belongs in optional_permissions".to_owned());
+            }
             // NB: In Manifest V3, hosts go in host_permissions. A host in permissions is not a permission.
             for host in permissions.hosts.drain(..) {
                 warnings.push(format!(
@@ -1988,6 +1992,16 @@ mod tests {
         assert!(!entries[0].match_about_blank);
         assert!(!entries[1].match_origin_as_fallback);
         assert!(!entries[1].match_about_blank);
+    }
+
+    #[test]
+    fn user_scripts_is_optional_only_in_manifest_v3() {
+        let manifest =
+            manifest_v3(r#""permissions": ["storage", "userScripts"], "optional_permissions": ["userScripts"]"#)
+                .unwrap();
+        assert_eq!(manifest.permissions.api, ["storage"]);
+        assert_eq!(manifest.optional_permissions.api, ["userScripts"]);
+        assert!(manifest.warnings.iter().any(|warning| warning.contains("userScripts")));
     }
 
     #[test]

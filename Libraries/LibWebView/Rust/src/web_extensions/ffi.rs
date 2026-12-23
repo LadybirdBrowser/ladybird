@@ -449,6 +449,7 @@ pub unsafe extern "C" fn web_extensions_registry_permission_prompt(
             "title": format!("Allow \u{201c}{}\u{201d} more access?", sanitize_ui_text(&name, MAX_NAME_LENGTH)),
             "intro": "It will also be able to:",
             "groups": permission_text::groups_json(&permissions::prompt_groups(
+                extension.extension.manifest.manifest_version,
                 &extension.extension.manifest.permissions,
                 &asked
             )),
@@ -823,11 +824,30 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                     "installTime": extension.install_time,
                     "updateTime": extension.update_time,
                     "privateBrowsingAllowed": extension.private_browsing_allowed,
+                    "userScriptsAllowed": registry.installed_user_scripts_allowed(extension),
+                    "userScriptsWarning": permission_text::USER_SCRIPTS_WARNING,
                     "privateBrowsingRefused": registry.is_installed_private_browsing_refused(&extension.id),
                 })
             })
             .collect();
         report(ctx, on_list, &serde_json::Value::Array(list).to_string());
+    });
+}
+
+/// # Safety
+/// `registry` must be live and `id` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_store_user_scripts_allowed(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    allowed: bool,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        if let Err(error) = registry.store_user_scripts_allowed(&id, allowed) {
+            eprintln!("Could not change the userScripts permission of {id}: {error}");
+        }
     });
 }
 
@@ -855,6 +875,9 @@ pub unsafe extern "C" fn web_extensions_registry_folder_extension(
             "enabled": true,
             "loaded": true,
             "privateBrowsingAllowed": extension.private_browsing_allowed,
+            "userScriptsAllowed": (extension.manifest.manifest_version == 3 && extension.manifest.optional_permissions.has("userScripts"))
+                .then(|| extension.manifest.permissions.has("userScripts")),
+            "userScriptsWarning": permission_text::USER_SCRIPTS_WARNING,
             "privateBrowsingRefused": registry.is_private_browsing_refused(&extension.id),
             "permissions": permission_text::groups_json(&permission_text::describe_permissions(&extension.manifest)),
         });
