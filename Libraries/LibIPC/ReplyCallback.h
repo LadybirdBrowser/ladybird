@@ -12,6 +12,7 @@
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
+#include <AK/kmalloc.h>
 #include <LibIPC/Reply.h>
 
 namespace IPC {
@@ -34,6 +35,7 @@ struct RequestTerms {
 // with the scope.
 template<typename T>
 class ReplyCallback {
+    AK_ALLOC_WITH_KMALLOC;
     AK_MAKE_NONCOPYABLE(ReplyCallback);
     AK_MAKE_DEFAULT_MOVABLE(ReplyCallback);
 
