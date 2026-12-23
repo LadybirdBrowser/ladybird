@@ -19,9 +19,10 @@ use std::time::Duration;
 
 use crate::openssl::{Certificate, certificates_from_pem};
 use crate::openssl_sys::{
-    BIO, BIO_free, BIO_new_mem_buf, OPENSSL_STACK, SSL_CIPHER, SSL_CIPHER_get_name, SSL_CTX, SSL_CTX_free, SSL_CTX_new,
-    SSL_METHOD, pem_password_cb,
+    BIO, BIO_free, BIO_new_mem_buf, OPENSSL_STACK, SSL, SSL_CB_HANDSHAKE_DONE, SSL_CIPHER, SSL_CIPHER_get_name,
+    SSL_CTX, SSL_CTX_free, SSL_CTX_new, SSL_METHOD, SSL_OP_NO_RENEGOTIATION, SSL_ctrl, pem_password_cb,
 };
+use crate::tls::configure_ssl_context;
 
 /// How long the server waits for a client to send or to take something.
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,12 +31,8 @@ const SSL_CLIENT_HELLO_SUCCESS: c_int = 1;
 const SSL_TLSEXT_ERR_OK: c_int = 0;
 const SSL_TLSEXT_ERR_NOACK: c_int = 3;
 const SSL_CTRL_SET_MIN_PROTO_VERSION: c_int = 123;
+const SSL_CTRL_SET_MAX_PROTO_VERSION: c_int = 124;
 const TLS1_2_VERSION: c_long = 0x0303;
-
-#[repr(C)]
-pub struct SSL {
-    _opaque: [u8; 0],
-}
 
 #[repr(C)]
 struct EVP_PKEY {
@@ -64,17 +61,22 @@ unsafe extern "C" {
         callback: Option<SSL_CTX_alpn_select_cb>,
         argument: *mut c_void,
     );
+    fn SSL_CTX_clear_options(context: *mut SSL_CTX, options: u64) -> u64;
+    fn SSL_CTX_get_info_callback(
+        context: *mut SSL_CTX,
+    ) -> Option<unsafe extern "C" fn(ssl: *const SSL, location: c_int, value: c_int)>;
     fn SSL_client_hello_get0_ciphers(ssl: *mut SSL, identifiers: *mut *const c_uchar) -> usize;
     fn SSL_CIPHER_find(ssl: *mut SSL, identifier: *const c_uchar) -> *const SSL_CIPHER;
 
     fn SSL_new(context: *mut SSL_CTX) -> *mut SSL;
     fn SSL_free(ssl: *mut SSL);
-    fn SSL_ctrl(ssl: *mut SSL, command: c_int, long_argument: c_long, argument: *mut c_void) -> c_long;
     fn SSL_get1_supported_ciphers(ssl: *mut SSL) -> *mut OPENSSL_STACK;
     fn SSL_set_fd(ssl: *mut SSL, fd: c_int) -> c_int;
     fn SSL_get_fd(ssl: *const SSL) -> c_int;
     fn SSL_pending(ssl: *const SSL) -> c_int;
     fn SSL_accept(ssl: *mut SSL) -> c_int;
+    fn SSL_connect(ssl: *mut SSL) -> c_int;
+    fn SSL_get_options(ssl: *const SSL) -> u64;
     fn SSL_read(ssl: *mut SSL, buffer: *mut c_void, length: c_int) -> c_int;
     fn SSL_write(ssl: *mut SSL, buffer: *const c_void, length: c_int) -> c_int;
     fn SSL_shutdown(ssl: *mut SSL) -> c_int;
@@ -113,6 +115,38 @@ pub fn enabled_cipher_suites() -> Vec<String> {
         SSL_CTX_free(context);
     }
     names
+}
+
+pub fn client_options_after_handshake(server: Option<&TlsServer>) -> u64 {
+    // SAFETY: The context and the connection are made and freed here, and the socket stays open meanwhile.
+    unsafe {
+        let context = SSL_CTX_new(crate::openssl_sys::TLS_client_method());
+        // The OpenSSL configuration of this machine may disable renegotiation.
+        SSL_CTX_clear_options(context, SSL_OP_NO_RENEGOTIATION);
+        configure_ssl_context(std::ptr::null_mut(), context.cast(), std::ptr::null_mut());
+        let ssl = SSL_new(context);
+        SSL_ctrl(
+            ssl,
+            SSL_CTRL_SET_MAX_PROTO_VERSION,
+            TLS1_2_VERSION,
+            std::ptr::null_mut(),
+        );
+        let connection = server.map(|server| {
+            let connection = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).expect("the server listens");
+            SSL_set_fd(ssl, connection.as_raw_fd());
+            assert_eq!(SSL_connect(ssl), 1);
+            connection
+        });
+        if connection.is_none() {
+            let callback = SSL_CTX_get_info_callback(context).expect("the context has an info callback");
+            callback(ssl, SSL_CB_HANDSHAKE_DONE, 1);
+        }
+        let options = SSL_get_options(ssl);
+        SSL_free(ssl);
+        SSL_CTX_free(context);
+        drop(connection);
+        options
+    }
 }
 
 /// What the server agrees to speak over a connection.

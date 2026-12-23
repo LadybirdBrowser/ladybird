@@ -36,6 +36,7 @@ opaque_types!(
     CRYPTO_EX_DATA,
     EVP_MD,
     OPENSSL_STACK,
+    SSL,
     SSL_CIPHER,
     SSL_CTX,
     SSL_METHOD,
@@ -131,7 +132,11 @@ pub const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
 
 pub const SSL_VERIFY_NONE: c_int = 0x00;
 pub const SSL_VERIFY_PEER: c_int = 0x01;
+pub const SSL_OP_LEGACY_SERVER_CONNECT: u64 = 1 << 2;
 pub const SSL_OP_IGNORE_UNEXPECTED_EOF: u64 = 1 << 7;
+pub const SSL_OP_NO_RENEGOTIATION: u64 = 1 << 30;
+pub const SSL_CB_HANDSHAKE_DONE: c_int = 0x20;
+pub const SSL_CTRL_GET_RI_SUPPORT: c_int = 76;
 pub const SSL_CTRL_SET_GROUPS_LIST: c_int = 92;
 pub const SSL_CTRL_GET_MAX_PROTO_VERSION: c_int = 131;
 pub const TLS1_3_VERSION: c_long = 0x0304;
@@ -272,6 +277,13 @@ unsafe extern "C" {
     pub fn SSL_CTX_free(context: *mut SSL_CTX);
     pub fn SSL_CTX_ctrl(context: *mut SSL_CTX, command: c_int, long_argument: c_long, argument: *mut c_void) -> c_long;
     pub fn SSL_CTX_set_options(context: *mut SSL_CTX, options: u64) -> u64;
+    pub fn SSL_CTX_set_info_callback(
+        context: *mut SSL_CTX,
+        callback: Option<unsafe extern "C" fn(ssl: *const SSL, location: c_int, value: c_int)>,
+    );
+    pub fn SSL_ctrl(ssl: *mut SSL, command: c_int, long_argument: c_long, argument: *mut c_void) -> c_long;
+    pub fn SSL_set_options(ssl: *mut SSL, options: u64) -> u64;
+    pub fn SSL_clear_options(ssl: *mut SSL, options: u64) -> u64;
     pub fn SSL_CTX_get_ciphers(context: *const SSL_CTX) -> *mut OPENSSL_STACK;
     pub fn SSL_CIPHER_get_name(cipher: *const SSL_CIPHER) -> *const c_char;
     pub fn SSL_CTX_get_verify_mode(context: *const SSL_CTX) -> c_int;
