@@ -377,13 +377,29 @@ unsafe fn peer_of(ssl_context: *mut SSL_CTX) -> Peer {
     }
 }
 
+/// # Safety
+/// `ssl` must be a live connection.
+unsafe extern "C" fn restrict_renegotiation_after_handshake(ssl: *const SSL, location: c_int, _: c_int) {
+    if location & SSL_CB_HANDSHAKE_DONE == 0 {
+        return;
+    }
+    let ssl = ssl.cast_mut();
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        if SSL_ctrl(ssl, SSL_CTRL_GET_RI_SUPPORT, 0, core::ptr::null_mut()) == 0 {
+            SSL_set_options(ssl, SSL_OP_NO_RENEGOTIATION);
+        }
+        SSL_clear_options(ssl, SSL_OP_LEGACY_SERVER_CONNECT);
+    }
+}
+
 /// The `CURLOPT_SSL_CTX_FUNCTION` callback, which libcurl calls with each SSL context it makes for a handle. The
 /// collector arrives as `CURLOPT_SSL_CTX_DATA`, and is null on handles that lack AIA state.
 ///
 /// # Safety
 /// `ssl_context` must be the live SSL context of libcurl's TLS backend, and `aia_collector` must be null or point
 /// into a live `Rc<AiaCollector>`.
-unsafe extern "C" fn configure_ssl_context(
+pub(crate) unsafe extern "C" fn configure_ssl_context(
     _: *mut CURL,
     ssl_context: *mut c_void,
     aia_collector: *mut c_void,
@@ -442,6 +458,12 @@ unsafe extern "C" fn configure_ssl_context(
         // SAFETY: The context is alive, and the caller gave a collector that an Rc owns.
         unsafe {
             let peer = peer_of(ssl_context);
+            if peer == Peer::Site {
+                // By default, OpenSSL 3 refuses servers without secure renegotiation (RFC 5746). We allow this for
+                // sites, but not for proxies and DNS servers.
+                SSL_CTX_set_options(ssl_context, SSL_OP_LEGACY_SERVER_CONNECT);
+                SSL_CTX_set_info_callback(ssl_context, Some(restrict_renegotiation_after_handshake));
+            }
             apply_aia_verification(ssl_context, aia_collector.cast::<AiaCollector>().cast_const(), peer);
         }
     }
