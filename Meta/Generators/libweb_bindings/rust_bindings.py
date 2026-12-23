@@ -2253,15 +2253,9 @@ def write_rust_item_value(
         }};"""
     out.write(
         f"""
-    /// The value of the indexed property of the wrapper, if the index is a supported property index.
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface in the given VM.
-    pub(crate) unsafe fn {item_value_entry_point(interface)}(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<Value> {{
-        let realm = wrapper.shape().realm();
+    pub(crate) fn {item_value_entry_point(interface)}(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<Value> {{
         let implementation = {implementation};
-        let cx = CallContext::new(vm, realm);
+        let cx = CallContext::new(vm, wrapper.shape().realm());
         {value_steps}
         Some({conversion}.expect("converting an object to a JS value does not throw"))
     }}
@@ -2349,66 +2343,41 @@ def write_rust_named_properties(
         implementation = "receiver_of(wrapper)"
     out.write(
         f"""
-    /// The value of the named property of the wrapper, if the name is a supported property name.
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface, and the name a live AK::Utf16FlyString.
-    pub(crate) unsafe extern "C" fn {named_item_value_entry_point(interface)}(
-        wrapper: *mut c_void,
-        name: usize,
-        out_value: &mut u64,
-    ) -> bool {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
-        // SAFETY: The caller passes a live fly string.
-        let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
+    pub(crate) fn {named_item_value_entry_point(interface)}(
+        vm: &Vm,
+        wrapper: Gc<Object>,
+        name: &Utf16FlyString,
+    ) -> Option<Value> {{
+        let name = Utf16String::from(name);
         let implementation = {implementation};
-        let cx = CallContext::new(vm, realm);
+        let cx = CallContext::new(vm, wrapper.shape().realm());
         let {getter_result} = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, name)) else {{
-            return false;
+            return None;
         }};
         let value = {conversion}.expect("converting a named property value to a JS value does not throw");
-        *out_value = value.to_raw();
-        true
+        Some(value)
     }}
 
-    /// Calls `append` with each of the supported property names of the wrapper, an AK::Utf16FlyString whose reference
-    /// it transfers.
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface, and `append` must accept `names`.
-    pub(crate) unsafe extern "C" fn {supported_property_names_entry_point(interface)}(
-        wrapper: *mut c_void,
-        names: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, usize),
+    pub(crate) fn {supported_property_names_entry_point(interface)}(
+        vm: &Vm,
+        wrapper: Gc<Object>,
+        names: &mut Vec<Utf16FlyString>,
     ) {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
         let implementation = {implementation};
-        let cx = CallContext::new(vm, realm);
+        let cx = CallContext::new(vm, wrapper.shape().realm());
         for name in cx.with_brand(|cx| Implementation::supported_property_names(&implementation, cx)) {{
-            // SAFETY: The caller's append takes the reference that into_raw() gives up.
-            unsafe {{ append(names, Utf16FlyString::from_utf16_string(&name).into_raw()) }};
+            names.push(Utf16FlyString::from_utf16_string(&name));
         }}
     }}
 
-    /// Whether the name is a supported property name of the wrapper.
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface, and the name a live AK::Utf16FlyString.
-    pub(crate) unsafe extern "C" fn {is_supported_property_name_entry_point(interface)}(
-        wrapper: *mut c_void,
-        name: usize,
+    pub(crate) fn {is_supported_property_name_entry_point(interface)}(
+        vm: &Vm,
+        wrapper: Gc<Object>,
+        name: &Utf16FlyString,
     ) -> bool {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
-        // SAFETY: The caller passes a live fly string.
-        let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
+        let name = Utf16String::from(name);
         let implementation = {implementation};
-        let cx = CallContext::new(vm, realm);
+        let cx = CallContext::new(vm, wrapper.shape().realm());
         cx.with_brand(|cx| Implementation::is_supported_property_name(&implementation, cx, &name))
     }}
 """
