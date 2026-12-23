@@ -333,12 +333,19 @@ impl<'a> GraphBuilder<'a, '_> {
         if let Some((block, key)) = paths.named {
             self.block = block;
             let executable = self.function.index;
+            let calls = Some((dst, base));
+            let getters = self.native_getters_of_cache(cache, calls);
             let value = self.emit(
-                Op::ProbeKeyedCache { executable, cache },
+                Op::ProbeKeyedCache {
+                    executable,
+                    cache,
+                    native_getters: getters.listed,
+                },
                 &[object, key],
                 Some(Repr::Tagged),
             );
             let value = self.branch_if_empty(&mut slow_paths, value);
+            self.call_native_getters(&mut slow_paths, object, value, calls, &getters);
             self.end_hot_path(&mut slow_paths, &[value]);
         }
         let result = self.join_hot_paths(slow_paths);

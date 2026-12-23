@@ -741,12 +741,13 @@ define_ops! {
             through_call: bool,
             target: u32,
         },
-        /// The `GetById` or `GetLength` (for the getter) or `PutById` (for the
-        /// setter) at `pc` of `executable`, whose checks established that the
-        /// property is an accessor whose `part` is the raw native function
-        /// `target`: calls it like `CallNative` calls its target, with input 0
-        /// as the `this` value and input 1 (for the setter) as the argument.
-        /// The value is the getter's result (for the setter, its result too).
+        /// The `GetById`, `GetLength` or `GetByValue` (for the getter) or
+        /// `PutById` (for the setter) at `pc` of `executable`, whose checks
+        /// established that the property is an accessor whose `part` is the
+        /// raw native function `target`: calls it like `CallNative` calls its
+        /// target, with input 0 as the `this` value and input 1 (for the
+        /// setter) as the argument. The value is the getter's result (for the
+        /// setter, its result too).
         ///
         /// In an inlined callee, the call runs without the frames of the
         /// inlined calls it is in, with `inlined_frame_bytes` like
@@ -1504,17 +1505,20 @@ define_ops! {
         /// The object returned by a host object's indexed getter (tagged receiver, int32 index), or
         /// the empty sentinel on a miss. An out-of-bounds index may name an inherited property.
         ProbeDirectIndexedGetter,
-        /// The value of the own data property (or, for a missing property,
+        /// The value of the data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in
         /// input 0, where keyed property lookup cache `cache` of executable
         /// `executable` or the VM's keyed lookup cache has it, or the empty
-        /// value. Where the key is a for-in loop's key at an index (see
-        /// `LoadPropertyIteratorKey`), inputs 2 and 3 are its property
-        /// iterator cache address and that index, and objects of the shape the cache
-        /// has read the property at the offset it has for the key first.
+        /// value. Accessors whose getters are among `native_getters` give what
+        /// they give in `ProbePropertyCache`. Where the key is a for-in loop's
+        /// key at an index (see `LoadPropertyIteratorKey`), inputs 2 and 3 are
+        /// its property iterator cache address and that index, and objects of
+        /// the shape the cache has read the property at the offset it has for
+        /// the key first.
         ProbeKeyedCache {
             executable: u32,
             cache: u32,
+            native_getters: &'z [(CellId, Option<&'static DirectGetter>)],
         },
         /// Stores input 1 into the writable own data property of the object in
         /// input 0 (or adds it) that an entry of property lookup cache `cache`

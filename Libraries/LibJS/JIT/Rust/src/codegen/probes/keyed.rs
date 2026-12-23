@@ -24,6 +24,8 @@ use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
 use crate::ir::NodeId;
 use crate::ir::value;
+use crate::snapshot::CellId;
+use crate::snapshot::DirectGetter;
 
 /// The name a lookup in a VM-wide keyed cache is for: the string in a
 /// register, or a name whose identity (the storage word of its fly string)
@@ -35,14 +37,15 @@ pub(in crate::codegen) enum KeyName {
 }
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
-    /// Looks up the data property that the string `key` names on the object
-    /// in `base` or its prototype chain in the VM's keyed property lookup
-    /// cache, like the runtime's keyed get does when the access's own cache
-    /// has nothing for it (see `RuntimeLayout::keyed_lookup_cache_entries`):
-    /// puts it, or `undefined` where the entry says the object and its
-    /// prototype chain have no such property, in `output` and jumps to
-    /// `done`, or jumps to `miss`. Clobbers the cache registers and the
-    /// scratch register.
+    /// Looks up the property that the string `key` names on the object in
+    /// `base` or its prototype chain in the VM's keyed property lookup cache,
+    /// like the runtime's keyed get does when the access's own cache has
+    /// nothing for it (see `RuntimeLayout::keyed_lookup_cache_entries`): puts
+    /// the value of its slot, which may be an accessor for the dispatch at
+    /// `loaded` (see `emit_native_getter_dispatch()`), or `undefined` where
+    /// the entry says the object and its prototype chain have no such
+    /// property, in `output` and jumps to `loaded`, or jumps to `miss`.
+    /// Clobbers the cache registers and the scratch register.
     fn emit_keyed_lookup_cache_get(
         &mut self,
         base: Gpr,
@@ -50,7 +53,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         registers: CacheRegisters,
         output: Gpr,
         miss: Label,
-        done: Label,
+        loaded: Label,
     ) {
         let layout = self.runtime.layout;
         let entry_type = layout.property_lookup_cache_entry_type_get_own_property;
@@ -94,7 +97,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             let validity = Address::new(entry, layout.keyed_lookup_cache_prototype_chain_validity as i32);
             self.branch_unless_property_absence_applies(object, shape, &validity, miss);
             self.masm.move_imm64(output, value::UNDEFINED);
-            self.masm.jump(done);
+            self.masm.jump(loaded);
 
             // Properties found in a prototype need its chain to be unchanged.
             self.masm.bind(inherited);
@@ -112,10 +115,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         // NB: Both kinds of entries leave the address of the property in the shape and scratch registers.
         self.masm.bind(load);
-        self.masm.load64(entry, &property);
-        self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, scratch, miss);
-        self.masm.move64(output, entry);
-        self.masm.jump(done);
+        self.masm.load64(output, &property);
+        self.masm.jump(loaded);
     }
 
     /// Stores `source` into the writable own data property that `key` names
@@ -402,15 +403,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// A `ProbeKeyedCache` node: an entry of the property lookup cache for
-    /// an own data property or a missing property, or the VM's keyed lookup
-    /// cache.
+    /// a property or a missing property, or the VM's keyed lookup cache. Its
+    /// accessors go through the dispatch of the property probe (see
+    /// `emit_native_getter_dispatch()`).
     pub(in crate::codegen) fn emit_probe_keyed_cache(
         &mut self,
         node: NodeId,
         executable: u32,
         cache: u32,
+        native_getters: &[(CellId, Option<&DirectGetter>)],
     ) -> Result<(), CompileFailure> {
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let (base, key, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let (object, shape, entry) = (self.temp(node, 0), self.temp(node, 1), self.temp(node, 2));
@@ -449,9 +451,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.load_keyed_prototype_holder(object, shape, &validity, &prototype, fail);
         self.masm.bind(own);
         let property = self.keyed_cache_property_address(object, entry, shape);
-        self.masm.load64(entry, &property);
-        self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, scratch, fail);
-        self.masm.move64(output, entry);
+        self.masm.load64(output, &property);
+        let loaded = self.masm.new_label();
+        self.masm.bind(loaded);
+        self.emit_native_getter_dispatch(base, &registers, output, native_getters, done, fail);
         self.masm.jump(done);
 
         self.masm.bind(missing);
@@ -464,7 +467,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(done);
 
         self.masm.bind(lookup_cache);
-        self.emit_keyed_lookup_cache_get(base, key, registers, output, fail, done);
+        self.emit_keyed_lookup_cache_get(base, key, registers, output, fail, loaded);
         self.bind_probe_failure(output, value::EMPTY, failure, done);
         Ok(())
     }

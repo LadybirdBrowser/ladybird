@@ -440,6 +440,11 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             cache,
             native_getters,
             ..
+        }
+        | Op::ProbeKeyedCache {
+            executable,
+            cache,
+            native_getters,
         } if !native_getters.is_empty() => inputs.after(
             f,
             format_args!(
@@ -448,7 +453,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             ),
         ),
         Op::ProbePropertyCache { executable, cache, .. }
-        | Op::ProbeKeyedCache { executable, cache }
+        | Op::ProbeKeyedCache { executable, cache, .. }
         | Op::ProbeKeyedStore { executable, cache }
         | Op::ProbeFieldDefinition { executable, cache }
         | Op::ProbePropertyStore { executable, cache, .. } => {
