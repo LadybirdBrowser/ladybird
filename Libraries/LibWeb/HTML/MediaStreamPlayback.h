@@ -53,6 +53,7 @@ public:
     Function<void()> on_track_failed;
     // A video track is added once the playback knows what the track holds, from its first key frame.
     bool is_adding_tracks() const;
+    Function<void()> on_adding_tracks_change;
     // Called when the stream becomes active or inactive, or audible or inaudible, as its tracks come, go and end.
     // https://w3c.github.io/mediacapture-main/#stream-active
     // https://w3c.github.io/mediacapture-main/#stream-audible
@@ -74,8 +75,8 @@ private:
         NonnullRefPtr<MediaClient::RemoteLiveSource> live_source;
         // Set once the playback has added the track, or has been unable to.
         bool addition_is_settled { false };
-        // Set once the stream has stopped being active, after which the source takes no more media and the sinks are
-        // detached.
+        // Set once the stream has stopped being active, or the track has left a stream that isn't active, after which the
+        // source takes no more media and the sinks are detached.
         bool source_has_ended { false };
         OwnPtr<MediaCapture::AudioTrackSource::Subscription> audio_subscription {};
         RefPtr<MediaCapture::VideoFrameSink> video_sink {};
@@ -84,8 +85,10 @@ private:
 
     void update_subscriptions();
     void update_active_state();
+    void update_whether_adding_tracks();
     void subscribe(MediaCapture::MediaStreamTrack&);
     void unsubscribe(Subscription&);
+    void end_source(Subscription&);
     // The track's media stops going to the subscription's source.
     void detach_sinks_from_track(Subscription&);
     NonnullRefPtr<MediaClient::RemoteLiveSource> create_live_source(MediaCapture::MediaStreamTrack&);
@@ -97,6 +100,7 @@ private:
     Vector<Subscription> m_subscriptions;
     ActivityOf m_activity_of { ActivityOf::AnyTrack };
     bool m_is_active { false };
+    bool m_was_adding_tracks { false };
 };
 
 }

@@ -1,0 +1,14 @@
+video with audio, track removed: alive while adding a track: true, loadeddata fired: false
+video with audio, track removed: collected afterwards: true
+video with audio, track removed: loadeddata fired: true
+audio with audio, track removed: alive while adding a track: true, loadeddata fired: false
+audio with audio, track removed: collected afterwards: true
+audio with audio, track removed: loadeddata fired: true
+video, only track removed: alive while adding a track: true, loadeddata fired: false
+video, only track removed: collected afterwards: true
+video, only track stopped: alive while adding a track: true, loadeddata fired: false
+video, only track stopped: collected afterwards: true
+audio, only track removed: alive while adding a track: true, loadeddata fired: false
+audio, only track removed: collected afterwards: true
+audio, only track stopped: alive while adding a track: true, loadeddata fired: false
+audio, only track stopped: collected afterwards: true

@@ -83,19 +83,35 @@ void MediaStreamPlayback::update_active_state()
     // A stream that is no longer active, or audible, has given all the media it will. New tracks join it with sources
     // of their own.
     if (!is_active) {
-        for (auto& subscription : m_subscriptions) {
-            detach_sinks_from_track(subscription);
-            subscription.live_source->end();
-            subscription.source_has_ended = true;
-        }
+        for (auto& subscription : m_subscriptions)
+            end_source(subscription);
     }
     if (on_active_change)
         on_active_change(is_active);
 }
 
+void MediaStreamPlayback::end_source(Subscription& subscription)
+{
+    if (subscription.source_has_ended)
+        return;
+    detach_sinks_from_track(subscription);
+    subscription.live_source->end();
+    subscription.source_has_ended = true;
+}
+
 bool MediaStreamPlayback::is_adding_tracks() const
 {
     return any_of(m_subscriptions, [](auto const& subscription) { return !subscription.addition_is_settled; });
+}
+
+void MediaStreamPlayback::update_whether_adding_tracks()
+{
+    auto adding_tracks = is_adding_tracks();
+    if (adding_tracks == m_was_adding_tracks)
+        return;
+    m_was_adding_tracks = adding_tracks;
+    if (on_adding_tracks_change)
+        on_adding_tracks_change();
 }
 
 MediaStreamPlayback::Subscription* MediaStreamPlayback::find_subscription_for_live_source(MediaClient::RemoteLiveSource const& live_source)
@@ -123,7 +139,13 @@ void MediaStreamPlayback::update_subscriptions()
     for (size_t index = m_subscriptions.size(); index-- > 0;) {
         auto track = m_subscriptions[index].track.ptr();
         auto still_present = track && any_of(tracks, [&](auto const& candidate) { return candidate.ptr() == track.ptr(); });
-        if (!stream_is_active || (still_present && !is_ended(*track) && !m_subscriptions[index].source_has_ended))
+        auto track_can_give_media = still_present && !is_ended(*track);
+        if (!stream_is_active) {
+            if (!track_can_give_media)
+                end_source(m_subscriptions[index]);
+            continue;
+        }
+        if (track_can_give_media && !m_subscriptions[index].source_has_ended)
             continue;
         auto live_source = m_subscriptions[index].live_source;
         unsubscribe(m_subscriptions[index]);
@@ -138,6 +160,8 @@ void MediaStreamPlayback::update_subscriptions()
             continue;
         subscribe(track);
     }
+
+    update_whether_adding_tracks();
 }
 
 NonnullRefPtr<MediaClient::RemoteLiveSource> MediaStreamPlayback::create_live_source(MediaCapture::MediaStreamTrack& track)
@@ -164,6 +188,7 @@ void MediaStreamPlayback::watch_addition_of_live_source(MediaClient::RemoteLiveS
         if (!subscription)
             return;
         subscription->addition_is_settled = true;
+        weak_self->update_whether_adding_tracks();
         if (weak_self->on_track_added)
             weak_self->on_track_added(playback_track, media_stream_track_id);
     });
@@ -177,6 +202,7 @@ void MediaStreamPlayback::watch_addition_of_live_source(MediaClient::RemoteLiveS
             return;
         subscription->audio_subscription = nullptr;
         subscription->addition_is_settled = true;
+        weak_self->update_whether_adding_tracks();
         if (weak_self->on_track_failed)
             weak_self->on_track_failed();
     });

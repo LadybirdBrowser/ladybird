@@ -16,7 +16,7 @@ use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::track::Track;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub type AddedPromise = Promise<Track, DecoderError>;
@@ -30,6 +30,7 @@ pub struct RemoteLiveSource {
     session_id: u64,
     id: u64,
     added: Rc<AddedPromise>,
+    was_sent_to_server: Cell<bool>,
 
     // The video that the source is given can't be decoded until it includes a keyframe.
     on_keyframe_needed: CallbackSlot<KeyframeNeededCallback>,
@@ -56,6 +57,7 @@ impl RemoteLiveSource {
                 source_id: source.id,
                 label,
             });
+            source.was_sent_to_server.set(true);
         }
         source
     }
@@ -66,6 +68,7 @@ impl RemoteLiveSource {
             session_id,
             id,
             added: AddedPromise::construct(),
+            was_sent_to_server: Cell::new(false),
             on_keyframe_needed: CallbackSlot::new(),
         }
     }
@@ -129,6 +132,7 @@ impl RemoteLiveSource {
                 channel_count,
                 label,
             });
+            self.was_sent_to_server.set(true);
         }
     }
 
@@ -149,6 +153,17 @@ impl RemoteLiveSource {
 
     // The track plays out what it has been given, and then has reached its end.
     pub fn end(&self) {
+        // The server only hears of an audio track once there is a RemoteLiveAudioSource to play, so it can't answer for a
+        // track that ends before then.
+        if !self.was_sent_to_server.get() {
+            if !self.added.is_resolved() && !self.added.is_rejected() {
+                self.added.reject(DecoderError::with_description(
+                    DecoderErrorCategory::EndOfStream,
+                    "The live source ended before it was played",
+                ));
+            }
+            return;
+        }
         if self.can_send() {
             self.send(media_server::messages::EndLiveSource {
                 session_id: self.session_id,
