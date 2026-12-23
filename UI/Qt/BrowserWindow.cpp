@@ -2633,6 +2633,7 @@ void BrowserWindow::changeEvent(QEvent* event)
     if (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::ThemeChange) {
         update_chrome_style();
         update_menu_bar_window_control_icons();
+        m_tabs_container->update_window_button_icons();
         update_tab_button_icons();
     } else if (event->type() == QEvent::WindowStateChange) {
         if (isMaximized() || isFullScreen())

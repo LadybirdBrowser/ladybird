@@ -6,6 +6,7 @@
 
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/Icon.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WindowControlButton.h>
 
@@ -14,6 +15,7 @@
 
 #include <QBoxLayout>
 #include <QEnterEvent>
+#include <QIcon>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -70,6 +72,31 @@ static char const* object_name_for_type(ControlButton type)
     VERIFY_NOT_REACHED();
 }
 
+// The icon that the desktop's icon theme has for a window control. A theme without all of them gives none, so that its
+// icons never sit next to our own glyphs.
+static QIcon window_control_theme_icon(ControlButton type, bool is_maximized, QColor const& color)
+{
+    static auto const minimize = QStringLiteral("window-minimize-symbolic");
+    static auto const maximize = QStringLiteral("window-maximize-symbolic");
+    static auto const restore = QStringLiteral("window-restore-symbolic");
+    static auto const close = QStringLiteral("window-close-symbolic");
+
+    for (auto const& name : { minimize, maximize, restore, close }) {
+        if (!QIcon::hasThemeIcon(name))
+            return {};
+    }
+
+    switch (type) {
+    case ControlButton::Minimize:
+        return theme_icon_in_color(minimize, color);
+    case ControlButton::Maximize:
+        return theme_icon_in_color(is_maximized ? restore : maximize, color);
+    case ControlButton::Close:
+        return theme_icon_in_color(close, color);
+    }
+    VERIFY_NOT_REACHED();
+}
+
 WindowControlButton::WindowControlButton(ControlButton type, QString const& tool_tip, QSize icon_size, QSize button_size, QWidget* parent)
     : QToolButton(parent)
     , m_type(type)
@@ -114,6 +141,19 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
         painter.drawEllipse(circle);
     }
 
+    auto inactive = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive;
+    auto glyph_color = inactive ? chrome.muted : chrome.icon;
+    if (is_close_hovered)
+        glyph_color = ChromeStyle::chrome_destructive_text();
+
+    auto is_maximized = window()->isMaximized();
+    if (auto icon = window_control_theme_icon(m_type, is_maximized, glyph_color); !icon.isNull()) {
+        QRect icon_rect { {}, iconSize() };
+        icon_rect.moveCenter(circle.toRect().center());
+        icon.paint(&painter, icon_rect);
+        return;
+    }
+
     QPainterPath glyph;
     switch (m_type) {
     case ControlButton::Minimize:
@@ -121,7 +161,7 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
         glyph.lineTo(8.5, 5);
         break;
     case ControlButton::Maximize:
-        if (window()->isMaximized()) {
+        if (is_maximized) {
             // The restored window, in front of the top and right edges of another.
             glyph.addRoundedRect(QRectF(1, 3.5, 5.5, 5.5), 1.5, 1.5);
             glyph.moveTo(3.5, 1);
@@ -139,10 +179,6 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
         glyph.lineTo(1.5, 8.5);
         break;
     }
-    auto inactive = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive;
-    auto glyph_color = inactive ? chrome.muted : chrome.icon;
-    if (is_close_hovered)
-        glyph_color = ChromeStyle::chrome_destructive_text();
     painter.translate(circle.center() - QPointF(ROUND_BUTTON_GLYPH_SIZE / 2, ROUND_BUTTON_GLYPH_SIZE / 2));
     painter.setPen(QPen(glyph_color, ROUND_BUTTON_GLYPH_STROKE_WIDTH, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.setBrush(Qt::NoBrush);

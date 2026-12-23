@@ -17,6 +17,7 @@
 #include <QImage>
 #include <QPixmap>
 #include <QSize>
+#include <QString>
 
 class QBrush;
 class QPainter;
@@ -90,6 +91,8 @@ QImage image_borrowing_bitmap(Gfx::Bitmap const&);
 QPixmap favicon_with_rounded_corners(QPixmap const&);
 QIcon favicon_from_png(ReadonlyBytes, int logical_size);
 QIcon favicon_in_color(QIcon const&, QColor const&);
+// A symbolic icon of the desktop's icon theme in one color, or a null icon if the theme lacks it.
+QIcon theme_icon_in_color(QString const& name, QColor const&);
 QIcon create_chrome_icon(ChromeIcon, QPalette const&, ChromeStyle::WindowActivity = ChromeStyle::WindowActivity::Active, int logical_size = CHROME_ICON_CANVAS_SIZE);
 // The site settings icon with its two knobs moved toward each other's place, by a travel from 0 to 1.
 QIcon create_site_settings_icon(QPalette const&, qreal knob_travel);

@@ -61,7 +61,7 @@ own identity everywhere else.
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Window controls | Traffic lights, top left | Minimize, maximize, close on the right, 46 px wide each | Follow the desktop: right by default, left if configured |
+| Window controls | Traffic lights, top left | Minimize, maximize, close on the right, 46 px wide each | Follow the desktop: right by default, left if configured, with the icon theme's symbolic icons in our own circles |
 | Ladybird button | After the traffic lights | First item, 13 px from the left edge | First item on the side without window controls |
 | UI font | SF Pro (`system-ui`) | Segoe UI Variable | The desktop's UI font (Adwaita Sans, Noto Sans, …) |
 | Accent | System accent color | Windows accent color | Desktop accent where offered, otherwise blue |
@@ -332,7 +332,9 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 - Icon colors are always opaque. Never draw an icon with a translucent stroke: where its lines overlap, the color adds up and the crossings show as brighter spots. To dim an icon (disabled, inactive window), apply opacity to the whole icon at once.
 - Render icons from the vector at the screen's device pixel ratio, positioned on whole pixels. Never scale a pre-rendered bitmap.
 - On 1× screens, small chrome icons (close, new tab, speaker, muted, sidebar, downloads) use a pixel-snapped drawing: 1 px lines on half-pixel coordinates so straight edges are crisp, and a 1.25 line for diagonal-only glyphs like ×. At 2× and above, use the regular drawing. See the "Icons at 1×" board.
-- New icons are drawn in this style, never taken from another icon family.
+- New icons are drawn in this style, never taken from another icon family. The window controls on
+  Linux are the exception: they use the desktop's icon theme, and our own glyphs only where it
+  lacks any of the four icons.
 
 ### The logomark
 
