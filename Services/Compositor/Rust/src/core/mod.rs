@@ -551,21 +551,21 @@ impl CompositorCore {
         let _entered = self.enter();
 
         assert!(refresh_rate.is_finite() && refresh_rate > 0.0);
-        let Some(presenting) = self.presenting_of(context_id) else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
-        let (pending_present_frame_scheduled, headroom_changed) = {
-            let mut presenting = presenting.borrow_mut();
-            let previous_headroom = presenting.quantized_high_dynamic_range_headroom();
-            presenting.display_high_dynamic_range_headroom = high_dynamic_range_headroom;
-            presenting.display_id = display_id;
-            presenting.display_refresh_rate = refresh_rate;
-            (
-                presenting.pending_present_frame_scheduled(),
-                previous_headroom != presenting.quantized_high_dynamic_range_headroom(),
-            )
+        let headroom_changed = {
+            let mut context = context.borrow_mut();
+            let previous_headroom = context.quantized_high_dynamic_range_headroom();
+            context.display_high_dynamic_range_headroom = high_dynamic_range_headroom;
+            context.display_id = display_id;
+            context.display_refresh_rate = refresh_rate;
+            previous_headroom != context.quantized_high_dynamic_range_headroom()
         };
-        if pending_present_frame_scheduled {
+        if self
+            .presenting_of(context_id)
+            .is_some_and(|presenting| presenting.borrow().pending_present_frame_scheduled())
+        {
             self.schedule_pending_present_frame(context_id, now);
         }
         // The contexts nested in it that know no display of their own are shown on its display too.
@@ -597,13 +597,13 @@ impl CompositorCore {
     ) {
         let _entered = self.enter();
 
-        let Some(presenting) = self.presenting_of(context_id) else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
-        if presenting.borrow().presents_from_cpu_memory == presents_from_cpu_memory {
+        if context.borrow().presents_from_cpu_memory == presents_from_cpu_memory {
             return;
         }
-        presenting.borrow_mut().presents_from_cpu_memory = presents_from_cpu_memory;
+        context.borrow_mut().presents_from_cpu_memory = presents_from_cpu_memory;
         // NB: Without a GPU, the backing stores are in CPU memory either way.
         if !self.has_gpu {
             return;
@@ -620,13 +620,13 @@ impl CompositorCore {
         now: MonotonicTime,
     ) {
         let _entered = self.enter();
-        let Some(presenting) = self.presenting_of(context_id) else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
-        if presenting.borrow().scales_frames_to_fit == scales_frames_to_fit {
+        if context.borrow().scales_frames_to_fit == scales_frames_to_fit {
             return;
         }
-        presenting.borrow_mut().scales_frames_to_fit = scales_frames_to_fit;
+        context.borrow_mut().scales_frames_to_fit = scales_frames_to_fit;
         self.present_current_frame(context_id, now);
         self.finish_entry(now);
     }
@@ -635,10 +635,10 @@ impl CompositorCore {
     pub fn request_clock_tick(&self, context_id: CompositorContextId, maximum_frames_per_second: f64) {
         let _entered = self.enter();
 
-        let Some(presenting) = self.presenting_of(context_id) else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
-        if !presenting
+        if !context
             .borrow_mut()
             .clock_tick_request
             .request(maximum_frames_per_second)
@@ -660,15 +660,16 @@ impl CompositorCore {
     ) {
         let _entered = self.enter();
 
-        let Some(presenting) = self.presenting_of(context_id) else {
+        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
+        else {
             return;
+        };
+        context.borrow_mut().size_laid_out_by_page = IntSize {
+            width: viewport_rect.width,
+            height: viewport_rect.height,
         };
         {
             let mut presenting = presenting.borrow_mut();
-            presenting.size_laid_out_by_page = IntSize {
-                width: viewport_rect.width,
-                height: viewport_rect.height,
-            };
             presenting.latest_page_generation = generation;
             // The frame joins whatever is queued, so a frame queued earlier cannot be presented after it.
             presenting.queue_present_frame(PendingFrame::within(viewport_rect));

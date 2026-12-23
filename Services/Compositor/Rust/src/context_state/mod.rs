@@ -25,6 +25,7 @@ use crate::host::{ContextTimer, Host, PendingFrame, PresentationId, WebContentCl
 use crate::input_event::is_keyboard_scroll_key;
 use crate::keyboard_scroll_controller::{KeyRelease, KeyStep, KeyboardScrollController};
 use crate::overlays::{ContextOverlays, DragImage, UIOverlays};
+use crate::presenting::pacing::PacedTickRequest;
 use crate::scroll_fling_controller::ScrollFlingController;
 use crate::scroll_snap_controller::{ScrollSnapController, SnapScrollStart, StepDecision};
 use crate::scrollbar_controller::{Drag, ScrollbarController};
@@ -34,6 +35,7 @@ use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::css_pixels::CssPixels;
 use libcompositing_rust::display_list::commands::{CanvasId, EffectNodeIndex};
 use libcompositing_rust::display_list::replay::layer_filter_cache_key;
+use libcompositing_rust::ipc_types::render_clock_server::messages::RequestWorkerDisplayTickResponse;
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking,
     Compositing_ContextVisibility as ContextVisibility, Compositing_RequestedRelativeScroll as RequestedRelativeScroll,
@@ -460,6 +462,20 @@ pub struct ContextState {
     caret_blink_cycle_start_time_ns: Option<i64>,
     input_trace: InputTraceRecorder,
     visibility: ContextVisibility,
+
+    pub display_id: Option<u64>,
+    pub display_refresh_rate: f64,
+    /// None on a display that never shows high dynamic range.
+    pub display_high_dynamic_range_headroom: Option<f32>,
+    /// Whether the presentation shows this context's frames from CPU memory for now, as when the UI paints it itself.
+    pub presents_from_cpu_memory: bool,
+    pub scales_frames_to_fit: bool,
+    /// The viewport size of the frame that the page presented last, which it laid out at.
+    pub size_laid_out_by_page: IntSize,
+    pub rendering_opportunity_request: PacedTickRequest,
+    pub clock_tick_request: PacedTickRequest,
+    pub worker_display_tick_request: PacedTickRequest,
+    pub worker_display_tick_reply: Option<libipc_rust::Reply<RequestWorkerDisplayTickResponse>>,
 }
 
 // INTEROP: Holding a press beside the thumb pages again after these delays, as in Chromium and Firefox.
@@ -568,6 +584,16 @@ impl ContextState {
             caret_blink_cycle_start_time_ns: Default::default(),
             input_trace: Default::default(),
             visibility: ContextVisibility::Visible,
+            display_id: None,
+            display_refresh_rate: 60.0,
+            display_high_dynamic_range_headroom: None,
+            presents_from_cpu_memory: false,
+            scales_frames_to_fit: false,
+            size_laid_out_by_page: IntSize::default(),
+            rendering_opportunity_request: PacedTickRequest::default(),
+            clock_tick_request: PacedTickRequest::default(),
+            worker_display_tick_request: PacedTickRequest::default(),
+            worker_display_tick_reply: None,
         }
     }
     pub fn web_content_client_id(&self) -> WebContentClientId {
