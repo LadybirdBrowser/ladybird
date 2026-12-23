@@ -3398,6 +3398,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         let (content_baselines, measured_block_size) = self.sizing().content_baselines_at_inline_size(
             item.box_,
             item.main_size?,
+            None,
             self.item_containing_block_constraints(),
         )?;
         if measured_block_size != item.hypothetical_cross_size {

@@ -4098,6 +4098,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         &self,
         node: Node,
         inline_size: CssPixels,
+        definite_content_block_size: Option<CssPixels>,
         constraints: ContainingBlockConstraints,
     ) -> Option<(formatting_context::DerivedBaselines, CssPixels)> {
         let facts = self.facts(node);
@@ -4111,12 +4112,34 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         {
             return None;
         }
-        let result = self.measure_block_size_with_normal_layout(
-            node,
-            inline_size,
-            constraints,
-            ContentBlockSizeMeasurement::WithLayout,
-        );
+        // NB: A box whose block size is definite lays out its contents at that size, as where they wrap in it.
+        let mut root = used_values::cells_before_sizing(&self.pass, node, constraints);
+        root.set_content_inline_size(inline_size);
+        let result = match definite_content_block_size {
+            Some(block_size) => {
+                let block_size = clamp_to_max_dimension_value(block_size);
+                root.set_content_block_size(block_size);
+                root.has_definite_block_size = true;
+                let input = LayoutInput::new(
+                    AvailableSpace {
+                        inline_size: AvailableSize::definite(inline_size),
+                        block_size: AvailableSize::definite(block_size),
+                    },
+                    constraints,
+                    ParticipationInParentFormattingContext::Root,
+                );
+                formatting_context::lay_out_shape_for_its_result(
+                    self.pass,
+                    formatting_context::ChildRunShape::of_measurement_root(&self.pass, node, root, input),
+                )
+            }
+            None => self.measure_block_size_with_normal_layout(
+                node,
+                inline_size,
+                constraints,
+                ContentBlockSizeMeasurement::WithLayout,
+            ),
+        };
         Some((
             result.baselines,
             natural_block_size.unwrap_or(result.automatic_content_block_size),
