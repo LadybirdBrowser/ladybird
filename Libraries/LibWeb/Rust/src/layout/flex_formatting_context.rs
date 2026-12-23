@@ -3368,12 +3368,6 @@ impl<'pass> FlexFormattingContext<'pass> {
         {
             return None;
         }
-        // NB: The measurement lays the item out with an indefinite block size, which an item with a definite cross size
-        //     may lay out differently (a percentage block size inside it resolves only against the definite size), so
-        //     such an item sizes the line by its outer size.
-        if self.has_definite_cross_size(index) {
-            return None;
-        }
         let item = &self.flex_items[index];
         let mut metrics = self.flex_item_details[index].cells;
         Self::size_item_cells_for_its_run(
@@ -3395,14 +3389,24 @@ impl<'pass> FlexFormattingContext<'pass> {
         //     contents (a size-contained box keeps them), so it sizes the line by its outer size. So does an item the
         //     measurement lays out at another block size than its hypothetical cross size (where a minimum size or an
         //     aspect ratio sizes it), as its contents may then lay out differently.
+        // NB: An item with a definite cross size lays out at it, as a percentage block size inside it resolves only
+        //     against the definite size.
+        let definite_cross_size = self
+            .has_definite_cross_size(index)
+            .then_some(item.hypothetical_cross_size);
         let (content_baselines, measured_block_size) = self.sizing().content_baselines_at_inline_size(
             item.box_,
             item.main_size?,
-            None,
+            definite_cross_size,
             self.item_containing_block_constraints(),
         )?;
-        if measured_block_size != item.hypothetical_cross_size {
+        if definite_cross_size.is_none() && measured_block_size != item.hypothetical_cross_size {
             return None;
+        }
+        if baseline_set == formatting_context::BaselineSet::Last
+            && let Some(baseline) = self.scroll_container_last_baseline_with(index, content_baselines, &metrics)
+        {
+            return Some(baseline);
         }
         Some(formatting_context::box_baseline_with_content_baselines(
             &self.run.pass,
@@ -3563,12 +3567,12 @@ impl<'pass> FlexFormattingContext<'pass> {
             baseline_set,
             extras.content_baselines,
         );
-        if !self.run.pass.frame.is_transposed() {
-            return baseline;
-        }
         if baseline_set == formatting_context::BaselineSet::Last
             && let Some(baseline) = self.scroll_container_last_baseline(index)
         {
+            return baseline;
+        }
+        if !self.run.pass.frame.is_transposed() {
             return baseline;
         }
         // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
@@ -3598,27 +3602,38 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
     }
 
-    /// For an item that is a scroll container in a vertical container, the last baseline of its contents, from its
-    /// margin-box block-start edge, both to align by and to give the container.
+    /// For an item that is a scroll container, the last baseline of its contents, from its margin-box block-start edge,
+    /// both to align by and to give the container.
     fn scroll_container_last_baseline(&self, index: usize) -> Option<CssPixels> {
+        let extras = &self.flex_item_details[index];
+        self.scroll_container_last_baseline_with(index, extras.content_baselines, &extras.cells)
+    }
+
+    /// The last baseline `scroll_container_last_baseline` gives an item whose contents give it `content_baselines`, at
+    /// the size `metrics` gives it.
+    fn scroll_container_last_baseline_with(
+        &self,
+        index: usize,
+        content_baselines: formatting_context::DerivedBaselines,
+        metrics: &impl BoxMetricCells,
+    ) -> Option<CssPixels> {
         let box_ = self.flex_items[index].box_;
         let extras = &self.flex_item_details[index];
-        let last = extras.content_baselines.last?;
-        // INTEROP: In a vertical flex container, other engines align a scroll container by the last baseline of its
-        //          contents, rather than by its block-end margin edge.
+        let last = content_baselines.last?;
+        // INTEROP: Like other engines, a scroll container is aligned by the last baseline of its contents, rather than
+        //          by its block-end margin edge. A flex item is no block-level or inline-level box, which the legacy
+        //          rule for scroll containers covers.
         // FIXME: So would a line-clamp container, by its last line before the clamp point, but its content baselines
         //        don't stop there yet.
-        if !self.run.pass.frame.is_transposed()
-            || !self.facts(box_).is_scroll_container()
+        if !self.facts(box_).is_scroll_container()
             || block_formatting_context::is_line_clamp_container(&self.facts(box_))
         {
             return None;
         }
-        let metrics = &extras.cells;
         let collapsed = metrics.uses_collapsing_borders_model();
         // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
         let last = if extras.inputs.style.writing_mode() == writing_mode::VERTICAL_LR {
-            last + extras.content_baselines.last_mirror_shift
+            last + content_baselines.last_mirror_shift
         } else {
             last
         };
