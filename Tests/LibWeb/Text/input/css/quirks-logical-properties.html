@@ -1,0 +1,19 @@
+<!DOCTYPE quirks>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = document.createElement("div").style;
+        function check(property, value) {
+            const declaration = `${property}: ${value}`;
+            style.cssText = declaration;
+            println(`${declaration} -> ${style.getPropertyValue(property) || "invalid"}`);
+        }
+
+        check("width", "10");
+        check("inline-size", "10");
+        check("padding-left", "10");
+        check("padding-inline-start", "10");
+        check("border-left-color", "ff0000");
+        check("border-inline-start-color", "ff0000");
+    });
+</script>

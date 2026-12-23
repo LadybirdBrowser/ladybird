@@ -787,6 +787,13 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
         if let Some(value) = object.get(field) {
             return Some(value.clone());
         }
+        // https://drafts.csswg.org/css-values-4/#deprecated-quirky-length
+        // https://drafts.csswg.org/css-color-4/#quirky-color
+        // NB: Both quirks apply only to explicitly listed properties. Logical properties don't
+        //     inherit them from their physical counterparts.
+        if field == "quirks" {
+            return None;
+        }
         let group = object.get("logical-alias-for")?.as_object()?.get("group")?.as_str()?;
         let physical = first_physical_in_group(group)?;
         properties[physical].as_object().unwrap().get(field).cloned()
