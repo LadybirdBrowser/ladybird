@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    asyncTest(done => {
+        const input = document.createElement("input");
+        input.autofocus = true;
+        document.getElementById("host").attachShadow({ mode: "open" }).appendChild(input);
+
+        requestAnimationFrame(() => {
+            println(`Active element: ${document.activeElement.nodeName}`);
+            done();
+        });
+    });
+</script>

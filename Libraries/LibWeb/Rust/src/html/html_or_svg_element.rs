@@ -17,6 +17,7 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::is_browsing_context_connected;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::strings::{BorrowedString, StringField};
+use crate::html::base::is_in_a_document_tree;
 use crate::html::focus::register_an_autofocus_candidate;
 use crate::html::html_element::set_attribute_value;
 use crate::html::presentational_hints::attribute;
@@ -106,7 +107,9 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
     // 6. If insertedNode is an element with an autofocus attribute and is in a document tree, then register an
     //    autofocus candidate given insertedNode.
-    if attribute_value(main_thread, inserted_node, ak::fly_string_raw!("autofocus")).is_some() {
+    if attribute_value(main_thread, inserted_node, ak::fly_string_raw!("autofocus")).is_some()
+        && is_in_a_document_tree(inserted_node)
+    {
         register_an_autofocus_candidate(main_thread, inserted_node);
     }
 }
