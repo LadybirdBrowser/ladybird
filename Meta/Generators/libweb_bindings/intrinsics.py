@@ -20,12 +20,12 @@ ALL_WORKERS_EXPOSURE = {
     "DedicatedWorker",
     "SharedWorker",
     "ServiceWorker",
-    "AudioWorklet",
 }
 
 ALL_EXPOSURE = ALL_WORKERS_EXPOSURE | {
     "Window",
     "Worklet",
+    "AudioWorklet",
 }
 
 

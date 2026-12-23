@@ -1,0 +1,6 @@
+WorkerLocation: false
+Blob: false
+Event: true
+WorkletGlobalScope: true
+MessagePort: true
+AudioWorkletProcessor: true
