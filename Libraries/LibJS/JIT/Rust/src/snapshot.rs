@@ -1522,18 +1522,24 @@ impl Default for Float64FunctionAddresses {
 }
 
 /// The `&'static HelperCall` of a row of `Intrinsic::helper_call()`: `receiver; [arguments] => result`, as kinds of
-/// `HelperOperand` and `HelperResult`, then the locations the helper reads and writes, if it reads or writes any.
+/// `HelperOperand` and `HelperResult`, then the locations the helper reads and writes, if it reads or writes any, and
+/// the facts about the builtin that hold (the `bool` fields of `HelperCall`).
 macro_rules! helper {
     ($receiver:expr; [$($argument:expr),*] => $result:ident
-        $(, reads($($read:ident)|+))? $(, writes($($write:ident)|+))? $(,)?) => {
+        $(, reads($($read:ident)|+))? $(, writes($($write:ident)|+))? $(, facts($($fact:ident),+))? $(,)?) => {
         const {
             use HelperOperand::*;
-            &HelperCall {
-                receiver: $receiver,
-                arguments: &[$($argument),*],
-                result: HelperResult::$result,
-                reads: Locations::NONE$($(.union(Locations::$read))+)?,
-                writes: Locations::NONE$($(.union(Locations::$write))+)?,
+            &{
+                let call = HelperCall {
+                    receiver: $receiver,
+                    arguments: &[$($argument),*],
+                    result: HelperResult::$result,
+                    reads: Locations::NONE$($(.union(Locations::$read))+)?,
+                    writes: Locations::NONE$($(.union(Locations::$write))+)?,
+                    extra_arguments_are_observable: false,
+                };
+                $($(let call = HelperCall { $fact: true, ..call };)+)?
+                call
             }
         }
     };
@@ -1591,7 +1597,10 @@ impl Intrinsic {
             //     to the shape of objects with that prototype leaves the
             //     realm's empty object shape unstable.
             Intrinsic::ObjectCreate => Some(helper!(
-                Value; [Value, OptionalValue] => Value, reads(SHAPES), writes(SHAPES)
+                Value; [Value, OptionalValue] => Value,
+                reads(SHAPES),
+                writes(SHAPES),
+                facts(extra_arguments_are_observable),
             )),
             // NB: The helper declines for an object key, where the object
             //     lacks the ordinary internal methods, and where the realm
@@ -1614,7 +1623,10 @@ impl Intrinsic {
             //     target without a transition, and keeps a copy plan, with
             //     the shapes it makes, on the shape of the source.
             Intrinsic::ObjectAssign => Some(helper!(
-                Value; [Value, OptionalValue] => Value, reads(NAMED | ELEMENT_COUNTS), writes(NAMED)
+                Value; [Value, OptionalValue] => Value,
+                reads(NAMED | ELEMENT_COUNTS),
+                writes(NAMED),
+                facts(extra_arguments_are_observable),
             )),
             // NB: The helper declines where binding may run other code. The
             //     first bound function of a realm makes the shape of bound
@@ -1733,11 +1745,13 @@ impl Intrinsic {
             //     default collator of the realm. The helper declines where
             //     the realm has not made it yet: making it runs the
             //     Intl.Collator constructor, which changes shapes.
-            Intrinsic::StringPrototypeLocaleCompare => Some(helper!(String; [String] => Value)),
+            Intrinsic::StringPrototypeLocaleCompare => Some(helper!(
+                String; [String] => Value, facts(extra_arguments_are_observable)
+            )),
             // NB: Without locales, the builtins map the case for the default
             //     locale.
             Intrinsic::StringPrototypeToLocaleLowerCase | Intrinsic::StringPrototypeToLocaleUpperCase => {
-                Some(helper!(String; [] => String))
+                Some(helper!(String; [] => String, facts(extra_arguments_are_observable)))
             }
             // NB: The helpers take the steps of the builtins where they run
             //     no code (see the running_no_code() functions of
@@ -1789,7 +1803,10 @@ impl Intrinsic {
                 Value; [Value, Int32 { absent: None }] => Value, reads(NAMED), writes(SHAPES)
             )),
             Intrinsic::ArrayPrototypeConcat => Some(helper!(
-                Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), writes(SHAPES)
+                Value; [Value] => Value,
+                reads(NAMED | ELEMENTS_AND_COUNTS),
+                writes(SHAPES),
+                facts(extra_arguments_are_observable),
             )),
             // NB: The helpers decline for receivers that are neither empty arrays nor simple packed arrays, whose
             //     elements a search may read through getters and proxies.
@@ -1802,7 +1819,10 @@ impl Intrinsic {
             Intrinsic::ArrayPrototypeJoin => Some(helper!(Value; [OptionalValue] => Value, reads(ELEMENTS_AND_COUNTS))),
             // NB: The helper declines for receivers whose Sets of elements and length may be observable or throw.
             Intrinsic::ArrayPrototypeUnshift => Some(helper!(
-                Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS), writes(ELEMENTS_AND_COUNTS)
+                Value; [Value] => Value,
+                reads(SHAPES | ELEMENTS_AND_COUNTS),
+                writes(ELEMENTS_AND_COUNTS),
+                facts(extra_arguments_are_observable),
             )),
             // NB: The helper declines for values whose ToPrimitive may run code, and for those that NumberToBigInt
             //     or ToBigInt throw for or parse. Only calls use it: constructs of BigInt throw.

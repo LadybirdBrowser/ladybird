@@ -74,8 +74,7 @@ pub enum HelperResult {
 /// code, so only calls of the builtin of that realm use it. A helper that
 /// writes `SHAPES` moves objects off their shapes, which may invalidate the
 /// calling code (see `Dependency::StableShape`). Arguments past those
-/// listed are ignored. For a variadic builtin the builder must check the
-/// argument count before using the helper.
+/// listed are ignored, unless `extra_arguments_are_observable`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HelperCall {
     pub receiver: HelperOperand,
@@ -83,6 +82,11 @@ pub struct HelperCall {
     pub result: HelperResult,
     pub reads: Locations,
     pub writes: Locations,
+    /// The builtin uses arguments past those the helper takes, like the arrays after the first of
+    /// `Array.prototype.concat`, the properties of `Object.create`, the sources after the first of `Object.assign`,
+    /// the items after the first of `Array.prototype.unshift`, or locales and options. Calls that pass them do not
+    /// use the helper.
+    pub extra_arguments_are_observable: bool,
 }
 
 impl HelperCall {
