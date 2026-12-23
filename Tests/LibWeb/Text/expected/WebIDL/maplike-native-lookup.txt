@@ -1,0 +1,9 @@
+true
+false
+true
+convert
+true
+1
+true
+0
+TypeError
