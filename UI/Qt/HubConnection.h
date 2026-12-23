@@ -249,7 +249,6 @@ private:
     virtual void view_exit_fullscreen_window(u64 view_id) override;
     virtual void view_pointer_lock_change(u64 view_id, bool locked, String host) override;
     virtual void view_request_color_picker(u64 view_id, Color current_color) override;
-    virtual void view_cancel_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request) override;
     virtual void view_request_paste_confirmation(u64 view_id, IPC::Reply<bool> reply) override;
     virtual void view_cancel_paste_confirmation(u64 view_id) override;
     virtual void view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply) override;

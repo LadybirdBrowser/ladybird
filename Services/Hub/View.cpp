@@ -282,20 +282,12 @@ void View::forward_callbacks_to_ui(bool is_tab)
             }
             push_state_to_ui();
             FFI::async_view_request_permission(ui->service(), view_id(), request, m_permission_replies.track([on_outcome = move(on_outcome)](IPC::ReplyOr<Web::Permissions::PromptOutcome> reply) {
-                if (!reply.is_error() || reply.error() != IPC::ReplyError::Cancelled)
+                if (!was_superseded(reply))
                     on_outcome(reply.value_or(Web::Permissions::PromptOutcome::Dismissed));
             }));
         };
 
-        on_cancel_permission_prompts = [this](ReadonlySpan<WebView::PermissionPromptRequest> requests) {
-            auto* ui = ConnectionFromUI::the();
-            if (!ui)
-                return;
-            m_permission_replies.cancel_all();
-            push_state_to_ui();
-            for (auto const& request : requests)
-                ui->send<Messages::HubClient::ViewCancelPermissionPrompt>(view_id(), request);
-        };
+        on_cancel_permission_prompts = [this] { m_permission_replies.cancel_all(); };
 
         on_request_display_capture_choice = [this](u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin const& origin_of_asking_document) {
             auto* ui = ConnectionFromUI::the();
