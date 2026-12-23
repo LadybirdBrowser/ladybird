@@ -39,7 +39,8 @@
 //! the result an int32 (and, for multiplications, from being -0) stop
 //! checking for that, like `(a & 0x3fff) * (b >> 14)` and the `i + 1` after
 //! an access at `i`. Besides the ranges above, the ranges of operands come
-//! from masks and shifts of any int32, and from the bounds checks of
+//! from masks and shifts of any int32, from the elements of small integer
+//! typed arrays, and from the bounds checks of
 //! accesses (and the branches on an index being in bounds) that dominate
 //! the operation: an index is below the elements' count there.
 
@@ -54,10 +55,12 @@ use crate::ir::BinaryOp;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
+use crate::ir::ElementsKind;
 use crate::ir::Graph;
 use crate::ir::Node;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::ir::TypedArrayElement;
 use ak::ZoneBitSet;
 use ak::ZoneMap;
 
@@ -208,6 +211,16 @@ impl Ranges<'_, '_> {
                     _ => None,
                 }
             }
+            Op::LoadElementAt {
+                kind: ElementsKind::TypedArray(element),
+            }
+            | Op::LoadDataViewValue { element } => match element {
+                TypedArrayElement::Uint8 | TypedArrayElement::Uint8Clamped => Range::new(0, 0xff),
+                TypedArrayElement::Int8 => Range::new(-0x80, 0x7f),
+                TypedArrayElement::Uint16 => Range::new(0, 0xffff),
+                TypedArrayElement::Int16 => Range::new(-0x8000, 0x7fff),
+                _ => None,
+            },
             // NB: Storage capacities are int32 values (see
             //     `Op::LoadElementsCapacity`), which are never negative.
             Op::LoadElementsCapacity => Range::new(0, Range::INT32.max),
