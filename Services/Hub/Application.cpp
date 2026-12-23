@@ -264,7 +264,7 @@ void Application::choose_extension_to_install()
 Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Extension const& extension, WebView::ExtensionActionState const& state, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use)
 {
     if (state.icon_serial == 0)
-        return m_extension_toolbar_icons.icon_of(extension);
+        return m_extension_toolbar_icons.icon_of(extension, Web::CSS::PreferredColorScheme::Light);
     if (auto icon = icons_in_use.get(state.icon_serial); icon.has_value())
         return *icon;
     Optional<Gfx::ShareableBitmap> icon;
@@ -275,7 +275,7 @@ Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Exten
         auto size = Gfx::IntSize { static_cast<int>(state.icon_width), static_cast<int>(state.icon_height) };
         auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied, size);
         if (bitmap.is_error() || state.icon_rgba.size() != static_cast<size_t>(size.width()) * size.height() * 4)
-            return m_extension_toolbar_icons.icon_of(extension);
+            return m_extension_toolbar_icons.icon_of(extension, Web::CSS::PreferredColorScheme::Light);
         for (int y = 0; y < size.height(); ++y)
             memcpy(bitmap.value()->scanline_u8(y), state.icon_rgba.offset_pointer(y * size.width() * 4), size.width() * 4);
         icon = bitmap.value()->to_shareable_bitmap();
@@ -310,9 +310,13 @@ void Application::send_extension_actions_to_ui()
                         return {};
                     return Gfx::Color((*rgba)[0], (*rgba)[1], (*rgba)[2], (*rgba)[3]);
                 };
+                Optional<Gfx::ShareableBitmap> dark_icon;
+                if (!state->icon_serial)
+                    dark_icon = m_extension_toolbar_icons.icon_of(*extension, Web::CSS::PreferredColorScheme::Dark, sidebar);
                 return ExtensionActionState {
                     .title = move(state->title),
-                    .icon = sidebar && !state->icon_serial ? m_extension_toolbar_icons.icon_of(*extension, true) : extension_action_icon(*extension, *state, action_icons),
+                    .icon = sidebar && !state->icon_serial ? m_extension_toolbar_icons.icon_of(*extension, Web::CSS::PreferredColorScheme::Light, true) : extension_action_icon(*extension, *state, action_icons),
+                    .dark_icon = move(dark_icon),
                     .badge_text = move(state->badge_text),
                     .badge_background_color = color_of(state->badge_background_color),
                     .badge_text_color = color_of(state->badge_text_color),

@@ -233,6 +233,8 @@ struct Hub::ExtensionActionState {
     String title;
     // The icon of the button, once it is decoded, if the extension has one.
     Optional<Gfx::ShareableBitmap> icon;
+    // The icon for a dark surface, unless the extension set one with setIcon().
+    Optional<Gfx::ShareableBitmap> dark_icon;
     // The text of the badge over the icon, if any, and its colors, if the extension set them. Otherwise they are the
     // UI's own.
     String badge_text;

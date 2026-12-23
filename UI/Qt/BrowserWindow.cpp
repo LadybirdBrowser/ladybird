@@ -2106,6 +2106,7 @@ void BrowserWindow::update_chrome_style()
 {
     if (auto* panel = m_tabs_container->extension_side_panel())
         panel->update_chrome_style();
+    update_extension_side_panel_header();
     menuBar()->setStyleSheet(ChromeStyle::menu_bar_style_sheet(Theme::chrome_palette(*this)));
     if (m_ladybird_menu_zoom_row)
         m_ladybird_menu_zoom_row->update_style();
@@ -2884,7 +2885,7 @@ void BrowserWindow::update_extension_side_panel_header()
         return;
     auto tab_id = m_current_tab ? Optional<u64> { m_current_tab->view().view_id() } : Optional<u64> {};
     auto const& state = extension_action_state(*sidebar, tab_id);
-    panel->set_header(qstring_from_ak_string(state.title), icon_of_extension_action(state));
+    panel->set_header(qstring_from_ak_string(state.title), icon_of_extension_action(state, panel->palette().color(QPalette::Window)));
 }
 
 void BrowserWindow::close_extension_side_panel(ExtensionSidePanel& panel)

@@ -2367,7 +2367,7 @@ void WindowToolbar::update_extensions_button()
     }
     auto show_state = [&](QToolButton& button, Hub::ExtensionAction const& action) {
         auto const& state = extension_action_state(action, tab_id);
-        auto icon = icon_of_extension_action(state);
+        auto icon = icon_of_extension_action(state, Theme::chrome(*this).toolbar);
         if (icon.isNull())
             icon = create_chrome_icon(ChromeIcon::Extensions, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE);
         // NB: A button that the extension disabled for the tab shows so, but stays enabled for its context menu.
@@ -2468,7 +2468,7 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
 
 static void show_extension_menu_row_state(QToolButton& open_button, Hub::ExtensionActionState const& state, bool can_open)
 {
-    open_button.setIcon(icon_of_extension_action(state));
+    open_button.setIcon(icon_of_extension_action(state, Theme::panel().surface));
     open_button.setToolTip(qstring_from_ak_string(state.title));
     open_button.setEnabled(can_open);
 }
