@@ -185,7 +185,6 @@
       "name": "sdl3",
       "default-features": false
     },
-    "simdjson",
     "simdutf",
     {
       "name": "skia",
@@ -442,10 +441,6 @@
     {
       "name": "sdl3",
       "version": "3.4.20#0"
-    },
-    {
-      "name": "simdjson",
-      "version": "5.1.1#0"
     },
     {
       "name": "simdutf",
