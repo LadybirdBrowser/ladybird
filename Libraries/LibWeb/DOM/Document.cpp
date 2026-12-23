@@ -52,7 +52,6 @@
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -262,6 +261,8 @@ ShownImageData* web_rust_css_image_resources_shown_image_data(GC::ForeignCell&);
 bool web_rust_css_image_resources_shows_image_data_of(ShownImageData const&, HTML::SharedResourceRequest const*);
 void web_rust_css_image_resources_destroy_shown_image_data(ShownImageData*);
 
+// Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
+void web_media_query_lists_evaluate_and_report_changes(DOM::Document*);
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
 bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
 bool web_rust_document_resize_observers_gather_active_observations_at_depth(GC::ForeignCell*, size_t depth, u64 rendering_update_serial);
@@ -1099,11 +1100,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_intersection_observers);
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
-    // A MediaQueryList with change listeners must outlive its last script reference to receive change events.
-    for (auto const& media_query_list : m_media_query_lists) {
-        if (media_query_list && media_query_list->has_change_listener())
-            visitor.visit(media_query_list.ptr());
-    }
     visitor.visit(m_list_owners_pending_item_renumber);
     visitor.visit(m_list_owners_with_stale_item_counters);
 
@@ -4769,21 +4765,6 @@ void Document::note_matching_dark_color_scheme_query()
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
-void Document::add_media_query_list(GC::Ref<CSS::MediaQueryList> media_query_list)
-{
-    // NB: A list that was collected leaves an entry that only the next evaluation of the lists removes, which a document
-    //     that gets no rendering updates never runs. Remove them before the vector grows, and leave it at least half
-    //     empty, so that this takes constant time per list on average. A change listener that runs while the lists are
-    //     evaluated only appends, as the evaluation walks the vector by index.
-    if (!m_evaluating_media_query_lists && m_media_query_lists.size() == m_media_query_lists.capacity()) {
-        m_media_query_lists.remove_all_matching([](auto& it) { return !it; });
-        if (m_media_query_lists.size() > m_media_query_lists.capacity() / 2)
-            m_media_query_lists.ensure_capacity(m_media_query_lists.capacity() * 2);
-    }
-    m_media_query_lists.append(media_query_list);
-    m_needs_media_query_list_evaluation = true;
-}
-
 static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
     .wider_than = -AK::Infinity<double>,
     .narrower_than = AK::Infinity<double>,
@@ -4794,28 +4775,17 @@ static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
 // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
 void Document::evaluate_media_queries_and_report_changes()
 {
-    if (!m_needs_media_query_list_evaluation && !m_needs_media_rule_evaluation)
+    if (!m_document_core.needs_media_query_list_evaluation && !m_needs_media_rule_evaluation)
         return;
 
-    bool evaluate_media_query_lists = m_needs_media_query_list_evaluation;
-    m_needs_media_query_list_evaluation = false;
+    bool evaluate_media_query_lists = m_document_core.needs_media_query_list_evaluation;
+    m_document_core.needs_media_query_list_evaluation = false;
 
     if (evaluate_media_query_lists) {
         m_steady_viewport_for_media_query_lists = every_viewport;
         update_favicon(HTML::FaviconChangeCause::MediaQuery);
 
-        // NOTE: Not in the spec, but we take this opportunity to prune null WeakPtrs.
-        m_media_query_lists.remove_all_matching([](auto& it) {
-            return !it;
-        });
-
-        // 1. For each MediaQueryList object target that has doc as its document,
-        //    in the order they were created, oldest first, run these substeps:
-        TemporaryChange evaluating_media_query_lists { m_evaluating_media_query_lists, true };
-        for (auto& media_query_list_ptr : m_media_query_lists) {
-            if (GC::Ptr<CSS::MediaQueryList> media_query_list = media_query_list_ptr.ptr())
-                media_query_list->evaluate_and_report_change();
-        }
+        web_media_query_lists_evaluate_and_report_changes(this);
 
         for_each_viewport_client([](ViewportClient& client) {
             client.did_evaluate_media_queries();
@@ -4834,7 +4804,7 @@ void Document::set_needs_media_query_evaluation_for_viewport_change()
         return window && window->inner_width() > steady.wider_than && window->inner_width() < steady.narrower_than
             && window->inner_height() > steady.taller_than && window->inner_height() < steady.shorter_than;
     };
-    m_needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
+    m_document_core.needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
     m_needs_media_rule_evaluation |= !is_steady(m_steady_viewport_for_media_rules);
 }
 

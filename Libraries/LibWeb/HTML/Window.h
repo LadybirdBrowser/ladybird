@@ -152,8 +152,6 @@ public:
 
     Variant<GC::Ref<DOM::Event>, Empty> event(Bindings::WrapperWorld const&) const;
 
-    WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> match_media(Utf16View query);
-
     void update_layout_that_sizes_viewport();
     i32 inner_width() const;
     i32 inner_height() const;

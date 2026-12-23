@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -150,7 +149,6 @@ u32 web_html_window_cross_origin_number(DOM::EventTarget*, RemoteWindow*, Window
 void web_html_window_cross_origin_steps(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginSteps);
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
 void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget*);
-CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr query);
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
@@ -396,11 +394,6 @@ void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget* targe
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget* target)
 {
     return as_window(target).custom_elements().ptr();
-}
-
-CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget* target, FlatPtr query)
-{
-    return MUST(as_window(target).match_media(Utf16String::from_raw(query))).ptr();
 }
 
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget* target)

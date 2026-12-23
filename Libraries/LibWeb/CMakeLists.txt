@@ -52,7 +52,6 @@ set(SOURCES
     CSS/Invalidation/PseudoClassInvalidator.cpp
     CSS/Length.cpp
     CSS/MediaList.cpp
-    CSS/MediaQueryList.cpp
     CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
     CSS/Parser/Parser.cpp

@@ -74,6 +74,7 @@ pub(crate) mod css_unit_value;
 pub(crate) mod css_unparsed_value;
 pub(crate) mod css_variable_reference_value;
 pub(crate) mod devtools_applied_rules;
+mod document_media_query_lists;
 pub(crate) mod exports;
 pub(crate) mod font_computer;
 pub(crate) mod font_face;

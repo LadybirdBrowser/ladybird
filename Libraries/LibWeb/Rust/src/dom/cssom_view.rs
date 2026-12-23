@@ -2459,3 +2459,27 @@ pub fn layout_is_usable(cx: impl OnMainThread, document: &NodeCell) -> bool {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::LayoutIsUsable).layout_is_usable
 }
+
+/// Brings the layout of `document` up to date, for the media queries of a document in a frame of it.
+pub fn update_layout_for_media_queries_of_a_frame(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::MediaQueryListMatches);
+}
+
+/// The cell of the media query lists of `document`, or none where script made none.
+pub fn media_query_lists(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<c_void>> {
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    document.document_core().media_query_lists().get()
+}
+
+/// Has `document` keep `media_query_lists`, the cell of its media query lists.
+pub fn set_media_query_lists(cx: impl OnMainThread, document: &NodeCell, media_query_lists: NonNull<c_void>) {
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    document.document_core().media_query_lists().set(media_query_lists);
+}
+
+/// Has the next rendering update of `document` evaluate its media query lists.
+pub fn set_needs_media_query_list_evaluation(cx: impl OnMainThread, document: &NodeCell) {
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    document.document_core().set_needs_media_query_list_evaluation();
+}

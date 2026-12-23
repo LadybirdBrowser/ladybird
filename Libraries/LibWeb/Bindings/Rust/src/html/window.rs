@@ -18,6 +18,7 @@ use libjs_rust::api::{
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
+use libweb_rust::NativeMediaList;
 use libweb_rust::computed_style_read::computed_style_declarations;
 use libweb_rust::dom::bindings::HookException;
 
@@ -558,7 +559,6 @@ unsafe extern "C" {
         features: usize,
         result: *mut *mut c_void,
     ) -> bool;
-    fn web_html_window_match_media(window: *mut c_void, query: usize) -> *mut c_void;
     fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
     fn web_html_window_custom_elements(window: *mut c_void) -> *mut c_void;
 }
@@ -847,11 +847,16 @@ pub(crate) fn print(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdl
 /// https://drafts.csswg.org/cssom-view/#dom-window-matchmedia
 pub(crate) fn match_media(
     this: &DomEventTarget,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     query: Utf16String,
 ) -> WebIdlResult<Ref<MediaQueryList>> {
-    // SAFETY: The Window is live, the query is lent for the call, and LibWeb returns the cell of a live MediaQueryList.
-    Ok(unsafe { cell_from_abi(web_html_window_match_media(window_cell(this), query.raw_identity())) })
+    // 1. Let parsed media query list be the result of parsing query.
+    let parsed_media_query_list = NativeMediaList::parse(query.as_units()).queries();
+
+    // 2. Return a new MediaQueryList object, with this's associated Document as the document, with parsed media query list as its associated media query list.
+    // SAFETY: The Window is live.
+    let document = unsafe { CppWindow::from_raw(window_cell(this)) }.associated_document();
+    Ok(MediaQueryList::create(cx.vm(), document, parsed_media_query_list))
 }
 
 /// https://w3c.github.io/selection-api/#dom-window-getselection

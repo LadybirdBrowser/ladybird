@@ -616,10 +616,16 @@ void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
     return document_of(document).style_computer().style_engine().host();
 }
 
-void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document, void* context, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment))
+void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document_node, MediaEnvironmentReaders readers, void* context, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment))
 {
-    MediaEnvironmentSnapshot environment { document_of(document) };
-    call(context, environment.ffi_environment(&document_of(document).steady_viewport_for_media_rules()));
+    auto& document = document_of(document_node);
+    MediaEnvironmentSnapshot environment { document };
+    call(context, environment.ffi_environment(readers == MediaEnvironmentReaders::MediaRules ? &document.steady_viewport_for_media_rules() : &document.steady_viewport_for_media_query_lists()));
+}
+
+void StyleEngineFFI::web_css_note_matching_dark_color_scheme_query(DOM::Node const* document)
+{
+    document_of(document).note_matching_dark_color_scheme_query();
 }
 
 void StyleEngineFFI::web_css_take_in_pending_style_arrivals(DOM::Node const* document_node)

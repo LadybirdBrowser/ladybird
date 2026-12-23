@@ -223,7 +223,6 @@ class FontFace;
 class KeywordStyleValue;
 class Length;
 class LengthStyleValue;
-class MediaQueryList;
 class NumberStyleValue;
 class Percentage;
 class PercentageStyleValue;
