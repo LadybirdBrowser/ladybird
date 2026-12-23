@@ -166,6 +166,9 @@ pub fn link_library_for_tests(environment_variable: &str, vcpkg_paths: &[&str], 
     };
     let (kind, name) = place_library_for_tests(&library);
     println!("cargo::rustc-link-lib={kind}={name}");
+    if kind == "static" && system_name == "harfbuzz" && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo::rustc-link-lib=framework=ApplicationServices");
+    }
 }
 
 // The path that the environment variable holds, unless it is unset or empty.

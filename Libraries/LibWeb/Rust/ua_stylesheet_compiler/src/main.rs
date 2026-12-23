@@ -91,9 +91,12 @@ extern "C" fn ladybird_gfx_font_data_backing_release(_raw: *const c_void) {}
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_rasterizer_data_destroy(_raw: *mut c_void) {}
 
+// The workspace tests link HarfBuzz through libgfx_rust, so these stubs would clash with the static library.
+#[cfg(not(test))]
 #[unsafe(no_mangle)]
 extern "C" fn hb_font_destroy(_raw: *mut c_void) {}
 
+#[cfg(not(test))]
 #[unsafe(no_mangle)]
 extern "C" fn hb_face_destroy(_raw: *mut c_void) {}
 
