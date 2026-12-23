@@ -58,10 +58,10 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::ProcessingInstructionCore;
 use super::node_core::TreeVersions;
+use super::node_objects::AttrObject;
 use super::node_objects::DocumentObject;
 use super::node_objects::DocumentTypeObject;
 use super::node_objects::ProcessingInstructionObject;
-use super::prefix::AttrPrefix;
 use super::prefix::DocumentFragmentPrefix;
 use super::prefix::DocumentPrefix;
 use super::prefix::ElementPrefix;
@@ -402,8 +402,8 @@ impl NodeRef {
         if self.class_id() != NodeClassId::Attr {
             return None;
         }
-        // SAFETY: Every Attr node starts with an AttrPrefix, which Attr.cpp asserts.
-        Some(&unsafe { prefix_of::<AttrPrefix, _>(self.pinned_cell()) }.core)
+        // SAFETY: Rust makes every Attr node as an AttrObject.
+        Some(&unsafe { prefix_of::<AttrObject, _>(self.pinned_cell()) }.core)
     }
 
     /// The processing instruction's core, read for as long as the reference is borrowed, during which nothing may call

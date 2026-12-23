@@ -82,7 +82,6 @@ set(SOURCES
     DOM/AccessibilityTree.cpp
     DOM/AdoptedStyleSheets.cpp
     DOM/AnchorNameMap.cpp
-    DOM/Attr.cpp
     DOM/ElementData.cpp
     DOM/CharacterData.cpp
     DOM/ClassNames.cpp
@@ -570,6 +569,7 @@ generate_rust_ffi_headers(
         Compositor/RenderClockRustFFI.h
         Animations/RustFFI.h
         DOM/RustFFI.h
+        DOM/Attr.h
         DOM/CDATASection.h
         DOM/Comment.h
         DOM/DocumentType.h

@@ -17,7 +17,8 @@ use super::attr::AttrCore;
 use super::collection::{RARE_DATA_CHILD_NODES_OFFSET, RARE_DATA_CHILDREN_OFFSET};
 use super::node_class::NodeClassId;
 use super::node_core::{DocumentCore, NODE_IS_CONNECTED, NodeCore};
-use super::prefix::{AttrPrefix, DocumentPrefix, NodePrefix, WrappablePrefix};
+use super::node_objects::AttrObject;
+use super::prefix::{DocumentPrefix, NodePrefix, WrappablePrefix};
 use crate::html::text_control::{INPUT_CHECKED, INPUT_INDETERMINATE, TEXT_CONTROL_CORE_OFFSET, TextControlCore};
 
 /// Fields of C++ implementations, named by interface and attribute.
@@ -112,7 +113,7 @@ impl Fields {
 
     pub const DOCUMENT_CURRENT_SCRIPT: Field =
         member(offset_of!(DocumentPrefix, core) + DocumentCore::CURRENT_SCRIPT_OFFSET);
-    pub const ATTR_OWNER_ELEMENT: Field = member(offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET);
+    pub const ATTR_OWNER_ELEMENT: Field = member(offset_of!(AttrObject, core) + AttrCore::OWNER_ELEMENT_OFFSET);
     pub const HTML_INPUT_ELEMENT_CHECKED: Field = flag16(INPUT_FLAGS, INPUT_CHECKED);
     pub const HTML_INPUT_ELEMENT_INDETERMINATE: Field = flag16(INPUT_FLAGS, INPUT_INDETERMINATE);
 }

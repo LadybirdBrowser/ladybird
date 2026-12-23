@@ -1,6 +1,6 @@
 {
     "DOM::Node": {
-        "DOM::Attr": {},
+        "DOM::Attr": "shell",
         "DOM::CharacterData": {
             "DOM::Comment": "shell",
             "DOM::ProcessingInstruction": "shell",
