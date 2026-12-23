@@ -197,6 +197,8 @@ public:
 
     GC::Ref<HTML::LocalNavigable> local_traversable() const;
     bool has_local_traversable() const;
+    // The tab's document, or null if another process hosts it.
+    GC::Ptr<DOM::Document> local_top_level_document() const;
     GC::RootVector<GC::Ref<HTML::LocalNavigable>> local_roots() const;
     Vector<GC::Root<HTML::LocalNavigable>> hosted_navigables() const;
     GC::Ptr<HTML::Navigable> navigable_with_id(HTML::CrossProcessId) const;
@@ -734,6 +736,7 @@ private:
         Optional<UniqueNodeID> node_id;
         ScreenshotOrigin origin { ScreenshotOrigin::Document };
     };
+    void cancel_queued_screenshots();
     Queue<ScreenshotTask> m_screenshot_tasks;
 
     bool m_is_scripting_enabled { true };

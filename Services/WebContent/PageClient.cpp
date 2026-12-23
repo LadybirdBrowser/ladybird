@@ -2932,7 +2932,7 @@ void PageClient::set_webdriver_session_config(Web::WebDriver::UserPromptHandler 
 
 ErrorOr<void> PageClient::connect_to_web_ui(IPC::ChannelEnd<WebUIServerEndpoint> const& end)
 {
-    auto active_document = page().local_traversable()->active_document();
+    auto active_document = page().local_top_level_document();
     if (!active_document || !active_document->window())
         return {};
 
@@ -3079,7 +3079,7 @@ Optional<Web::HTML::ConsoleInputCompletion> PageClient::complete_js_console_inpu
 
 void PageClient::run_javascript(StringView js_source)
 {
-    auto active_document = page().local_traversable()->active_document();
+    auto active_document = page().local_top_level_document();
 
     if (!active_document)
         return;
@@ -3114,7 +3114,7 @@ Vector<Web::CSS::StyleSheetIdentifier> PageClient::list_style_sheets() const
 {
     Vector<Web::CSS::StyleSheetIdentifier> results;
 
-    auto document = page().local_traversable()->active_document();
+    auto document = page().local_top_level_document();
     if (document)
         results = Web::CSS::style_sheet_identifiers_of(*document);
 

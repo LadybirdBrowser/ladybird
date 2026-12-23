@@ -321,6 +321,10 @@ void Page::navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigab
 
 void Page::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Optional<UniqueNodeID> node_id, ScreenshotOrigin origin)
 {
+    if (!has_local_traversable()) {
+        cancel_screenshot(request_id);
+        return;
+    }
     m_screenshot_tasks.enqueue({ request_id, node_id, origin });
     local_traversable()->set_needs_repaint();
     client().request_frame();
@@ -765,6 +769,9 @@ Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixel
 
 UniqueNodeID Page::node_id_at_position(DevicePixelPoint position)
 {
+    if (!has_local_traversable())
+        return 0;
+
     // DevTools selects only elements, and its DOM tree leaves out whitespace-only text, so a hit on text resolves to
     // the element around it here.
     GC::Ptr<DOM::Node> node = local_traversable()->event_handler().target_node_for_mouse_position(device_to_css_point(position));
@@ -1018,6 +1025,13 @@ GC::Ref<HTML::LocalNavigable> Page::local_traversable() const
     return as<HTML::LocalNavigable>(*m_top_level_traversable);
 }
 
+GC::Ptr<DOM::Document> Page::local_top_level_document() const
+{
+    if (!has_local_traversable())
+        return nullptr;
+    return local_traversable()->active_document();
+}
+
 void Page::set_force_dark_for_local_roots(bool enabled)
 {
     if (m_force_dark_for_local_roots == enabled)
@@ -1148,6 +1162,7 @@ void Page::discard_provisional_navigable_of(HTML::RemoteNavigable& remote_naviga
     // The tab's stand-in gives the page's traversable back to the RemoteNavigable it stood in for.
     if (m_top_level_traversable.ptr() == navigable.ptr()) {
         m_top_level_traversable = remote_navigable;
+        cancel_queued_screenshots();
         update_needs_beforeunload_check();
         update_had_user_edits();
         retire_page_compositor_context(navigable->take_compositor_context());
@@ -1265,6 +1280,7 @@ void Page::stop_hosting(HTML::LocalNavigable& local_navigable, HTML::ReplicatedN
     } else {
         VERIFY(m_top_level_traversable.ptr() == &local_navigable);
         m_top_level_traversable = remote_navigable;
+        cancel_queued_screenshots();
         retire_page_compositor_context(local_navigable.take_compositor_context());
     }
     local_navigable.set_has_been_destroyed();
@@ -2170,6 +2186,12 @@ void Page::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
 {
     m_screenshots_held_until_finished.remove(request_id);
     client().page_did_cancel_screenshot(request_id);
+}
+
+void Page::cancel_queued_screenshots()
+{
+    while (!m_screenshot_tasks.is_empty())
+        cancel_screenshot(m_screenshot_tasks.dequeue().request_id);
 }
 
 void Page::when_compositor_reconnects(Function<void()> callback)
