@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+    <style>
+        body {
+            margin: 0;
+            padding-top: 1000px;
+            height: 20000px;
+        }
+        .box {
+            width: 160px;
+            height: 120px;
+            margin: 10px;
+        }
+        #background {
+            background: url(../../../Assets/120.png) no-repeat 20px 0;
+        }
+        #repeated {
+            background: url(../../../Assets/120.png) 10px 10px / 50px 50px;
+        }
+        #border {
+            box-sizing: border-box;
+            border: 30px solid;
+            border-image: url(../../../Assets/120.png) 30;
+        }
+        #content::before {
+            content: url(../../../Assets/120.png);
+        }
+    </style>
+    <img class="box" src="../../../Assets/120.png">
+    <div class="box" id="background"></div>
+    <div class="box" id="repeated"></div>
+    <div class="box" id="border"></div>
+    <div class="box" id="content"></div>
+    <svg class="box"><image width="160" height="120" href="../../../Assets/120.png"/></svg>
+<script>
+    scrollTo(0, 1000);
+</script>

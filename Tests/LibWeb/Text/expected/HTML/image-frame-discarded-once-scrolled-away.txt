@@ -1,0 +1,6 @@
+near the viewport: image/jpeg: 256x192
+near the viewport: image/png: 1024x768
+far from the viewport: image/jpeg: none
+far from the viewport: image/png: none
+near the viewport again: image/jpeg: 256x192
+near the viewport again: image/png: 1024x768

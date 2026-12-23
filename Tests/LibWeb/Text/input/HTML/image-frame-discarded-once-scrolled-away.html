@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    /* NB: What lies along the top edge of the body is recorded with the body's background, wherever the viewport is. */
+    body {
+        margin: 0;
+        padding-top: 1000px;
+        height: 20000px;
+    }
+    img {
+        display: block;
+        width: 256px;
+        height: 192px;
+    }
+</style>
+<body>
+<script>
+    // The decoded frame of an image near the viewport is kept. Once the image is far from the viewport, its frame can be
+    // discarded, and it is decoded again, at the size it is drawn at, once it is scrolled back near the viewport.
+    function imageURL(type, color) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1024;
+        canvas.height = 768;
+        const context = canvas.getContext("2d");
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1024, 768);
+        return canvas.toDataURL(type, 1);
+    }
+
+    promiseTest(async () => {
+        internals.setDelayBeforeDecodingImagesSmaller(0);
+        const images = [];
+        for (const [type, color] of [["image/jpeg", "rgb(200, 100, 0)"], ["image/png", "rgb(0, 100, 200)"]]) {
+            const image = document.createElement("img");
+            image.src = imageURL(type, color);
+            document.body.appendChild(image);
+            await new Promise((resolve, reject) => {
+                image.onload = resolve;
+                image.onerror = () => reject(new Error("Failed to load image"));
+            });
+            images.push([type, image]);
+        }
+
+        function printFrames(description) {
+            for (const [type, image] of images)
+                println(`${description}: ${type}: ${internals.decodedImageFrameSize(image) || "none"}`);
+        }
+
+        await afterDrawsAreDecoded();
+        internals.discardUnneededImageFrames();
+        printFrames("near the viewport");
+
+        scrollTo(0, 10000);
+        await afterDrawsAreDecoded();
+        internals.discardUnneededImageFrames();
+        printFrames("far from the viewport");
+
+        scrollTo(0, 0);
+        await afterDrawsAreDecoded();
+        printFrames("near the viewport again");
+    });
+</script>

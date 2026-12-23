@@ -52,6 +52,18 @@ function timeout(ms) {
     return promise;
 }
 
+// Waits until every image that is drawn now is decoded at the size it is drawn at.
+async function afterDrawsAreDecoded() {
+    // NB: A frame can wait for the one before it, so what is drawn now may take a second round to be known.
+    for (let round = 0; round < 2; ++round) {
+        await animationFrame();
+        await animationFrame();
+        // NB: What the compositor draws is known once it has the frame.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads) await timeout(10);
+    }
+}
+
 async function waitForCondition(condition, attempts = 600, interval = 25) {
     while (!condition()) {
         if (attempts-- === 0) return false;

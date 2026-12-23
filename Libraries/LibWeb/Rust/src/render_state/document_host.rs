@@ -279,6 +279,10 @@ impl DocumentHost {
         ));
     }
 
+    pub(crate) fn document_id(&self) -> DocumentId {
+        self.document
+    }
+
     /// How large the recording the document took in last draws the images that the host decodes at the size their
     /// draws need.
     pub(crate) fn image_draw_scales_of_landed_recording(
@@ -1891,6 +1895,7 @@ impl DocumentHost {
             0,
             "document host destroyed with layout nodes"
         );
+        crate::html::bitmap_image::document_was_destroyed(document);
         // A state no job made has nothing to drop, and the writes still queued for it go with the host.
         if seed.into_inner().is_none() {
             post_to_render_side(move || owner::retire(document));
