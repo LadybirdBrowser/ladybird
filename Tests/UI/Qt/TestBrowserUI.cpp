@@ -1104,6 +1104,17 @@ static QToolButton* button_of_slow_popup(BrowserWindow& window)
     return button_of_extension(window, slow_popup_extension_id);
 }
 
+TEST_CASE(extension_toolbar_button_shows_its_svg_icon)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto* button = button_of_slow_popup(window);
+    VERIFY(button);
+    EXPECT(QTest::qWaitFor([&] {
+        auto image = button->icon().pixmap(16, 16).toImage();
+        return !image.isNull() && image.pixelColor(image.rect().center()) == QColor(0x16, 0xb4, 0x7a);
+    }));
+}
+
 static ExtensionPopover* extension_popover(BrowserWindow& window)
 {
     for (auto* widget : window.findChildren<QWidget*>()) {

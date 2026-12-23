@@ -309,7 +309,7 @@ void Application::send_extension_actions_to_ui()
                 };
                 return ExtensionActionState {
                     .title = move(state->title),
-                    .icon = sidebar && !state->icon_serial ? m_extension_sidebar_icons.icon_of(*extension, true) : extension_action_icon(*extension, *state, action_icons),
+                    .icon = sidebar && !state->icon_serial ? m_extension_toolbar_icons.icon_of(*extension, true) : extension_action_icon(*extension, *state, action_icons),
                     .badge_text = move(state->badge_text),
                     .badge_background_color = color_of(state->badge_background_color),
                     .badge_text_color = color_of(state->badge_text_color),
@@ -341,7 +341,6 @@ void Application::send_extension_actions_to_ui()
             });
         }
     }
-    m_extension_sidebar_icons.keep_only(load_serials);
     m_extension_toolbar_icons.keep_only(load_serials);
     m_extension_action_icons = move(action_icons);
     ui->send<Messages::HubClient::ExtensionActionsChanged>(move(actions), has_loaded_extensions);

@@ -9,6 +9,7 @@
     },
     "browser_action": {
         "default_title": "Slow popup",
+        "default_icon": "icon.svg",
         "default_popup": "popup.html"
     },
     "sidebar_action": {

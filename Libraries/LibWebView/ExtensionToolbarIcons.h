@@ -8,7 +8,10 @@
 
 #include <AK/Function.h>
 #include <AK/HashMap.h>
+#include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
+#include <AK/Weakable.h>
+#include <LibCore/Forward.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibWebView/Forward.h>
 
@@ -20,9 +23,11 @@ class Client;
 
 namespace WebView {
 
-// The icons of the toolbar buttons of the loaded extensions. The files of an extension are as untrusted as a web page,
-// so the icons are decoded in a decoder process that serves only the browser.
-class WEBVIEW_API ExtensionToolbarIcons {
+class SVGIconView;
+
+// The icons of the toolbar buttons and sidebars of the loaded extensions. The files of an extension are as untrusted as
+// a web page, so a decoder process that serves only the browser decodes the images, and a hidden page renders the SVGs.
+class WEBVIEW_API ExtensionToolbarIcons final : public Weakable<ExtensionToolbarIcons> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
@@ -37,6 +42,18 @@ public:
     void keep_only(Vector<u64> const& load_serials);
 
 private:
+    struct Key {
+        u64 load_serial;
+        String path;
+        bool operator==(Key const&) const = default;
+    };
+    struct KeyTraits : public DefaultTraits<Key> {
+        static unsigned hash(Key const& key) { return pair_int_hash(u64_hash(key.load_serial), key.path.hash()); }
+    };
+    struct SVGIcon {
+        Key key;
+        ByteBuffer data;
+    };
     struct Icon {
         bool is_pending { true };
         // Whether the decoder has the file of the icon, which the icon waits for once it is read.
@@ -44,13 +61,20 @@ private:
         Optional<Gfx::ShareableBitmap> bitmap;
     };
 
-    void decode(u64 load_serial, ByteBuffer data);
-    void did_finish(u64 load_serial, Optional<Gfx::ShareableBitmap>);
+    void decode(Key, ByteBuffer data, Optional<ByteString> mime_type);
+    void did_finish(Key, Optional<Gfx::ShareableBitmap>);
     void release_decoder_if_idle();
+    void render_next_svg();
+    void load_svg();
+    void finish_svg(u64 request, Optional<Gfx::ShareableBitmap>);
 
     Function<void()> m_on_icon_decoded;
     // NB: The icon of each load of an extension, as one that loads again may have another.
-    HashMap<u64, Icon> m_icons;
+    HashMap<Key, Icon, KeyTraits> m_icons;
+    Vector<SVGIcon> m_svg_icons;
+    OwnPtr<SVGIconView> m_view;
+    RefPtr<Core::Timer> m_timeout;
+    u64 m_request { 0 };
     RefPtr<ImageDecoderClient::Client> m_decoder;
 };
 
