@@ -636,7 +636,6 @@ class Performance;
 namespace Web::Internals {
 
 class Internals;
-class WebUI;
 
 }
 
