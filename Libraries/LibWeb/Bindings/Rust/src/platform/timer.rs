@@ -94,6 +94,7 @@ impl CppTimer {
         unsafe { web_platform_timer_restart(self.0.as_ptr(), delay.to_nanoseconds()) };
     }
 
+    /// Stops the timer, which runs its steps again if it is restarted.
     pub(crate) fn stop(&self) {
         // SAFETY: The timer is live.
         unsafe { web_platform_timer_stop(self.0.as_ptr()) };
