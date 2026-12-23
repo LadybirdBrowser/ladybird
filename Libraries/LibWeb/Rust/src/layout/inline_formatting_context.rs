@@ -3543,20 +3543,26 @@ impl<'context> InlineFormattingContext<'context> {
         };
         let prepared = iterator.prepared_content();
         let items = iterator.remaining_items();
+        let plain_text = |item: &inline_level_iterator::Item| {
+            item.node == node
+                && item.type_ == inline_level_iterator::ItemType::Text
+                && item.length_in_node != 0
+                && item.inline_size >= CssPixels::default()
+                && !item.carries_inline_box_edges()
+                && !item.continues_grapheme(prepared)
+        };
+        let [first, _, ..] = items else {
+            return;
+        };
+        // Each fit check looks ahead to the following space. Only the first
+        // space hasn't already been checked when we reach the next pair.
+        if !plain_text(first) || !first.is_whitespace(self, prepared) {
+            return;
+        }
         let mut count = 0;
         while let [space, word, tail @ ..] = &items[count..] {
-            let plain_text = |item: &inline_level_iterator::Item| {
-                item.node == node
-                    && item.type_ == inline_level_iterator::ItemType::Text
-                    && item.length_in_node != 0
-                    && item.inline_size >= CssPixels::default()
-                    && !item.carries_inline_box_edges()
-                    && !item.continues_grapheme(prepared)
-            };
-            if !plain_text(space)
-                || !plain_text(word)
-                || !space.is_whitespace(self, prepared)
-                || space.is_collapsible_whitespace != items[0].is_collapsible_whitespace
+            if !plain_text(word)
+                || space.is_collapsible_whitespace != first.is_collapsible_whitespace
                 || space.collapses_into_preceding_space(prepared)
                 || word.is_whitespace(self, prepared)
                 || word.trailing_whitespace.length_in_code_units != 0
@@ -3587,7 +3593,7 @@ impl<'context> InlineFormattingContext<'context> {
         // All these pairs belong to the same node and line. Only the first
         // collapsible space sets a strut's position, and no new line can
         // observe the intermediate item positions.
-        if items[0].is_collapsible_whitespace {
+        if first.is_collapsible_whitespace {
             line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
         }
         self.set_current_line_start_offset(item_index + count, items[count - 1].offset_in_node);
