@@ -1,0 +1,16 @@
+With --devtools=0, Ladybird lets the kernel pick a port and reports
+the bound port on stderr. Both test-web and the headless browser
+already send startup errors there, so the tests need no profile file.
+
+Chrome and Firefox do the same with --remote-debugging-port=0. In
+Chromium, TCPServerSocketFactory::CreateForHttpServer() passes 0
+through to the socket. StartServerOnHandlerThread() reads the port
+with GetLocalAddress(), prints the endpoint on stderr, and writes
+the port and browser path to DevToolsActivePort.
+
+In Firefox, RemoteAgentParentProcess.#listen() maps 0 to the socket
+API’s -1 and saves the bound port from server._port. WebDriverBiDi
+reports it on stderr and in WebDriverBiDiServer.json from start().
+
+In headless Chrome 159.0.8154.108 and Firefox 162.0.1, the port on
+stderr matched the one in the file in each fresh profile.
