@@ -1897,6 +1897,7 @@ private:
     bool m_needs_animated_style_update { false };
     bool m_cursor_may_be_stale { false };
     bool m_reads_layout_as_it_flew { false };
+    bool m_force_dark_applied_to_visual_contexts { false };
     u64 m_svg_paint_resource_changes { 0 };
     u64 m_svg_paint_resource_changes_when_layout_flew { 0 };
     bool m_is_updating_animated_style { false };
