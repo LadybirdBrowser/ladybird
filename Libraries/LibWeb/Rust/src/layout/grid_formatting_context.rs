@@ -3151,6 +3151,19 @@ impl<'pass> GridFormattingContext<'pass> {
     //    in step 2, re-resolve the sizes of the grid columns with the new min-content and max-content contributions
     //    (once only).
     // NB: The items are then sized again within the rows, which are not resolved again, as in other engines.
+    // https://drafts.csswg.org/css-grid-2/#algo-grid-sizing
+    // "If the grid container's inline size is definite, also apply justify-content to account for the effective column
+    //  gap sizes."
+    // NB: The items that span a widened gap get wider grid areas, so they contribute to the rows at that width.
+    fn distribute_column_space_for_row_sizing(&mut self) {
+        if matches!(self.axis_available(Axis::Column), AvailableSize::Definite(_))
+            && self.resolve_track_spacing(Axis::Column)
+        {
+            self.resolve_metrics_of_items_where(Axis::Column, |item| item.column_span > 1);
+            self.resolve_sizes_of_items_where(Axis::Column, |item| item.column_span > 1);
+        }
+    }
+
     fn re_resolve_columns_with_row_sizes(&mut self) {
         let candidates = self.items_with_column_contributions_depending_on_row_sizes();
         if candidates.is_empty() {
@@ -3206,10 +3219,14 @@ impl<'pass> GridFormattingContext<'pass> {
             }
             return;
         }
+        // NB: The columns are sized again between the gaps as specified, not as widened by content distribution.
+        let available_inline_size = self.axis_available(Axis::Column);
+        self.initialize_gaps_for_axis(Axis::Column, available_inline_size);
         self.resolve_item_metrics(Axis::Column);
         self.run_track_sizing(Axis::Column);
         self.resolve_item_metrics(Axis::Column);
         self.resolve_item_sizes(Axis::Column);
+        self.distribute_column_space_for_row_sizing();
         self.resolve_item_metrics(Axis::Row);
         self.offer_runs_of_items_measured_in_their_rows(RowMeasurementsAhead::ItemBlockSizesOnly);
         self.resolve_item_sizes(Axis::Row);
@@ -4342,6 +4359,9 @@ impl<'pass> GridFormattingContext<'pass> {
                 context.run_track_sizing(axis_along_parent_columns);
                 context.resolve_item_metrics(axis_along_parent_columns);
                 context.resolve_item_sizes(axis_along_parent_columns);
+                if axis_along_parent_columns.is_column() {
+                    context.distribute_column_space_for_row_sizing();
+                }
             }
             context.resolve_item_metrics(axis);
 
@@ -7539,6 +7559,8 @@ impl<'pass> GridFormattingContext<'pass> {
         // blocks for grid items, ara calculated, it becomes possible to determine the final widths of the grid
         // items.
         self.resolve_item_sizes(Axis::Column);
+
+        self.distribute_column_space_for_row_sizing();
 
         // Do the first pass of resolving grid items box metrics to compute values that are independent of a track
         // height
