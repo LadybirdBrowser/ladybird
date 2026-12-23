@@ -11,6 +11,7 @@
 #include <AK/ByteString.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
+#include <AK/Vector.h>
 #include <LibCore/Forward.h>
 #include <LibGfx/Rect.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
@@ -94,7 +95,8 @@ private:
     bool m_frame_needs_full_redraw { true };
     Optional<Gfx::IntRect> m_pending_damage;
     ByteBuffer m_frame_pixels;
-    u64 m_image_data_transmissions { 0 };
+    static constexpr size_t max_recent_frame_paths = 4;
+    Vector<ByteString, max_recent_frame_paths> m_recent_frame_paths;
     GraphicsTransmission m_graphics_transmission { GraphicsTransmission::TemporaryFile };
     bool m_sends_damaged_rectangles { false };
     Optional<u32> m_displayed_image_id;

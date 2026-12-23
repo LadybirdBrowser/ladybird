@@ -61,12 +61,6 @@ static constexpr u32 first_image_id = 1;
 static constexpr size_t direct_transmission_raw_chunk_size = 3072;
 static constexpr size_t direct_transmission_flush_size = 256 * KiB;
 
-static ByteString temporary_frame_path(u64 transmission_number)
-{
-    // The terminal only reads image files whose path names them as such, in a temporary directory.
-    return ByteString::formatted("/tmp/tty-graphics-protocol-ladybird-{}-{}.rgb", getpid(), transmission_number);
-}
-
 static void append_graphics_command(StringBuilder& builder, StringView keys, StringView payload)
 {
     builder.appendff("\x1b_G{};{}\x1b\\", keys, payload);
@@ -80,16 +74,15 @@ ErrorOr<void> TerminalWebView::take_over_terminal()
     s_terminal_fd = TRY(Core::System::dup(STDOUT_FILENO));
     TRY(Core::System::fcntl(s_terminal_fd, F_SETFD, FD_CLOEXEC));
 
-    *s_log_path = ByteString::formatted("/tmp/ladybird-terminal-{}.log", getpid());
-    auto log_fd = TRY(Core::System::open(*s_log_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
+    auto log = TRY(Core::File::create_temporary("/tmp"sv, ByteString::formatted("ladybird-terminal-{}-", getpid()), ".log"sv, Core::File::OpenMode::Write));
+    *s_log_path = log.path;
 
     auto message = ByteString::formatted("Ladybird logs to {}\r\n", *s_log_path);
     (void)Core::System::write(s_terminal_fd, message.bytes());
 
     // Helper processes inherit these, so what any of them prints goes to the log rather than over the page.
-    if (::dup2(log_fd, STDOUT_FILENO) < 0 || ::dup2(log_fd, STDERR_FILENO) < 0)
+    if (::dup2(log.file->fd(), STDOUT_FILENO) < 0 || ::dup2(log.file->fd(), STDERR_FILENO) < 0)
         return Error::from_syscall("dup2"sv, errno);
-    TRY(Core::System::close(log_fd));
     return {};
 }
 
@@ -223,8 +216,9 @@ void TerminalWebView::leave_terminal_modes()
     ::tcsetattr(STDIN_FILENO, TCSANOW, &m_original_terminal_attributes);
 
     // The terminal deletes each frame's file once it reads it. Remove any it had not read yet.
-    for (u64 number = m_image_data_transmissions > 4 ? m_image_data_transmissions - 4 : 0; number < m_image_data_transmissions; ++number)
-        (void)Core::System::unlink(temporary_frame_path(number));
+    for (auto const& path : m_recent_frame_paths)
+        (void)Core::System::unlink(path);
+    m_recent_frame_paths.clear();
 }
 
 void TerminalWebView::apply_pane_geometry()
@@ -307,8 +301,12 @@ ErrorOr<void> TerminalWebView::send_image_data(StringView keys, ReadonlyBytes pi
 {
     StringBuilder command;
     if (m_graphics_transmission == GraphicsTransmission::TemporaryFile) {
-        auto path = temporary_frame_path(m_image_data_transmissions++);
-        auto file = TRY(Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate, 0600));
+        // The terminal only reads image files whose path names them as such, in a temporary directory.
+        auto prefix = ByteString::formatted("tty-graphics-protocol-ladybird-{}-", getpid());
+        auto [file, path] = TRY(Core::File::create_temporary("/tmp"sv, prefix, ".rgb"sv, Core::File::OpenMode::Write));
+        if (m_recent_frame_paths.size() == max_recent_frame_paths)
+            m_recent_frame_paths.take_first();
+        m_recent_frame_paths.append(path);
         TRY(file->write_until_depleted(pixels));
         append_graphics_command(command, ByteString::formatted("{},t=t", keys), TRY(encode_base64(path.bytes())));
         write_to_terminal(command.string_view());
