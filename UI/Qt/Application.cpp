@@ -625,6 +625,9 @@ Hub::UIInfo Application::current_ui_info() const
 
 [[maybe_unused]] static bool user_wants_to_replace_unresponsive_browser()
 {
+    // Qt keeps the cursor theme that it finds when the pointer first enters a window, so read the settings before that.
+    SystemAppearance::the();
+
     QMessageBox dialog;
     dialog.setIcon(QMessageBox::Warning);
     dialog.setText(QObject::tr(BROWSER_NAME " is already running, but it is not responding."));

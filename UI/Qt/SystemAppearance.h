@@ -39,6 +39,8 @@ public:
     void apply_color_theme(WebView::ColorTheme);
 
 #if defined(AK_OS_LINUX)
+    static void read_cursor_settings(bool is_flatpak, QString const& platform);
+
     // Takes in a setting that the desktop's settings portal reported.
     void apply_portal_setting(QString const& namespace_, QString const& key, QVariant const& value);
 #endif
