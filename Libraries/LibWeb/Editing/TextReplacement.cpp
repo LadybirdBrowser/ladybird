@@ -8,7 +8,7 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/TextReplacement.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
+#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/EventHandler.h>
@@ -56,7 +56,7 @@ struct Caret {
 // The caret in the active InputEventsTarget of the document, whose node is `target`.
 static Optional<Caret> caret_in(DOM::Document& document, DOM::Node& target)
 {
-    if (auto* control = target.fast_as<HTML::FormAssociatedTextControlElement>()) {
+    if (auto* control = as_if<HTML::FormAssociatedTextControlElement>(target)) {
         auto text = control->form_associated_element_to_text_node();
         if (!text || control->selection_start() != control->selection_end())
             return {};

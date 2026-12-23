@@ -624,25 +624,6 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         html::IMAGE.with_attribute_change_steps(image::attribute_change_steps),
     ),
     (
-        NodeClassId::HTMLInputElement,
-        html::INPUT
-            .with_box_kind(BoxKindStep::Of(box_kinds::input))
-            .with_activation_behavior_where(
-                input_activation::activation_behavior,
-                input_activation::has_activation_behavior,
-            )
-            .with_legacy_activation_behaviors(
-                radio_button_group::legacy_pre_activation_behavior,
-                radio_button_group::legacy_canceled_activation_behavior,
-            )
-            .with_attribute_change_steps_before_cxx(input_attributes::attribute_change_steps)
-            .ignoring_id_and_class()
-            .with_reset_algorithm(input_state::reset_algorithm)
-            .with_clear_algorithm(input_state::clear_algorithm)
-            .with_cloning_steps(input_state::cloning_steps)
-            .with_form_value(input_state::form_value),
-    ),
-    (
         NodeClassId::HTMLLIElement,
         html::LI
             .with_attribute_change_steps(attribute_change_steps::li)
@@ -813,19 +794,6 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_adopting_steps(template::adopting_steps),
     ),
     (
-        NodeClassId::HTMLTextAreaElement,
-        html::TEXT_AREA
-            .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
-            .with_attribute_change_steps(text_area::attribute_change_steps)
-            .ignoring_id_and_class()
-            .with_insertion_steps(text_area::insertion_steps)
-            .with_children_changed_steps(text_area::children_changed_steps)
-            .with_reset_algorithm(text_area::reset_algorithm)
-            .with_clear_algorithm(text_area::clear_algorithm)
-            .with_cloning_steps(text_area::cloning_steps)
-            .with_form_value(text_area::form_value),
-    ),
-    (
         NodeClassId::HTMLTitleElement,
         ElementSteps::NONE
             .with_insertion_steps(title::insertion_steps)
@@ -843,6 +811,38 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_moving_steps(html_track_element::moving_steps),
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
+    (
+        NodeClassId::HTMLInputElement,
+        html::INPUT
+            .with_box_kind(BoxKindStep::Of(box_kinds::input))
+            .with_activation_behavior_where(
+                input_activation::activation_behavior,
+                input_activation::has_activation_behavior,
+            )
+            .with_legacy_activation_behaviors(
+                radio_button_group::legacy_pre_activation_behavior,
+                radio_button_group::legacy_canceled_activation_behavior,
+            )
+            .with_attribute_change_steps_before_cxx(input_attributes::attribute_change_steps)
+            .ignoring_id_and_class()
+            .with_reset_algorithm(input_state::reset_algorithm)
+            .with_clear_algorithm(input_state::clear_algorithm)
+            .with_cloning_steps(input_state::cloning_steps)
+            .with_form_value(input_state::form_value),
+    ),
+    (
+        NodeClassId::HTMLTextAreaElement,
+        html::TEXT_AREA
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
+            .with_attribute_change_steps(text_area::attribute_change_steps)
+            .ignoring_id_and_class()
+            .with_insertion_steps(text_area::insertion_steps)
+            .with_children_changed_steps(text_area::children_changed_steps)
+            .with_reset_algorithm(text_area::reset_algorithm)
+            .with_clear_algorithm(text_area::clear_algorithm)
+            .with_cloning_steps(text_area::cloning_steps)
+            .with_form_value(text_area::form_value),
+    ),
     (
         NodeClassId::NavigableContainer,
         ElementSteps::NONE.as_navigable_container(),

@@ -15,8 +15,7 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
-#include <LibWeb/HTML/HTMLElement.h>
+#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/FileFilter.h>
@@ -61,10 +60,8 @@ extern "C" WEB_API Array<u32, DOM::RustFFI::INPUT_TYPE_STATE_COUNT> const ladybi
     __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE("reset", ResetButton)               \
     __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE("button", Button)
 
-class WEB_API HTMLInputElement final
-    : public HTMLElement
-    , public FormAssociatedTextControlElement {
-    WEB_WRAPPABLE(HTMLInputElement, HTMLElement);
+class WEB_API HTMLInputElement final : public FormAssociatedTextControlElement {
+    WEB_WRAPPABLE(HTMLInputElement, FormAssociatedTextControlElement);
 
 public:
     virtual ~HTMLInputElement() override;
@@ -183,10 +180,6 @@ public:
     bool is_open() const { return has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN); }
     void set_is_open(bool);
 
-    // ^FormAssociatedTextControlElement
-    virtual HTMLElement& text_control_to_html_element() override { return *this; }
-    virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const override { return m_text_input_parts ? static_cast<DOM::Element*>(m_text_input_parts->parts.inner_text_element.ptr()) : nullptr; }
-
     virtual bool is_mutable() const override;
 
     virtual bool uses_button_layout() const override { return has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT); }
@@ -215,7 +208,19 @@ private:
 
     WebIDL::ExceptionOr<void> handle_src_attribute(Utf16View value);
 
-    // NB: libweb_rust finds this as the first member of the element, see Rust/src/html/radio_button_group.rs.
+    // NB: This is the first member, where libweb_rust finds it, see Rust/src/html/text_control.rs.
+    DOM::RustFFI::TextControlCore m_text_control_core {
+        .value = {},
+        .flags = 0,
+        .selection_direction = DOM::RustFFI::SELECTION_DIRECTION_NONE,
+        .selection_end_affinity = DOM::RustFFI::TEXT_AFFINITY_DOWNSTREAM,
+        .selection_start = 0,
+        .selection_end = 0,
+        .line_move_inline_coordinate = 0,
+        .text_node = {},
+    };
+
+    // NB: libweb_rust finds this right after the core, see Rust/src/html/radio_button_group.rs.
     DOM::RustFFI::RadioButtonGroupMembership m_radio_button_group_membership {};
 
     // OPTIMIZATION: The parts of the shadow tree of a text input live outside the element, which allocates them the

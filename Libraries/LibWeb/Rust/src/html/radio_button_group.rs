@@ -44,15 +44,15 @@ use crate::html::text_control::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVI
 use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
 use crate::html::text_control::INPUT_INDETERMINATE;
 use crate::html::text_control::INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR;
-use crate::html::text_control::TEXT_CONTROL_TEXT_NODE_OFFSET;
+use crate::html::text_control::TEXT_CONTROL_CORE_OFFSET;
+use crate::html::text_control::TextControlCore;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// Where the RadioButtonGroupMembership of an input element starts: as the first member of HTMLInputElement, right
-/// after its FormAssociatedTextControlElement base, which ends with the pointer to the text node.
-const INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET: usize = TEXT_CONTROL_TEXT_NODE_OFFSET + size_of::<usize>();
+/// Where the RadioButtonGroupMembership of an input element starts: right after its TextControlCore.
+const INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET: usize = TEXT_CONTROL_CORE_OFFSET + size_of::<TextControlCore>();
 
 /// The radio button group an input element is registered with, which C++ visits.
 #[repr(C)]

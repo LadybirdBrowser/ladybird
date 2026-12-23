@@ -14,16 +14,13 @@
 #include <LibCore/Timer.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
-#include <LibWeb/HTML/HTMLElement.h>
+#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
-class WEB_API HTMLTextAreaElement final
-    : public HTMLElement
-    , public FormAssociatedTextControlElement {
-    WEB_WRAPPABLE(HTMLTextAreaElement, HTMLElement);
+class WEB_API HTMLTextAreaElement final : public FormAssociatedTextControlElement {
+    WEB_WRAPPABLE(HTMLTextAreaElement, FormAssociatedTextControlElement);
 
 public:
     virtual ~HTMLTextAreaElement() override;
@@ -53,10 +50,6 @@ public:
     WebIDL::UnsignedLong cols() const;
     WebIDL::UnsignedLong rows() const;
 
-    // ^FormAssociatedTextControlElement
-    virtual HTMLElement& text_control_to_html_element() override { return *this; }
-    virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const override { return this; }
-
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;
 
@@ -67,7 +60,19 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/text_area.rs.
+    // NB: This is the first member, where libweb_rust finds it, see Rust/src/html/text_control.rs.
+    DOM::RustFFI::TextControlCore m_text_control_core {
+        .value = {},
+        .flags = 0,
+        .selection_direction = DOM::RustFFI::SELECTION_DIRECTION_NONE,
+        .selection_end_affinity = DOM::RustFFI::TEXT_AFFINITY_DOWNSTREAM,
+        .selection_start = 0,
+        .selection_end = 0,
+        .line_move_inline_coordinate = 0,
+        .text_node = {},
+    };
+
+    // NB: libweb_rust finds this right after the core, see Rust/src/html/text_area.rs.
     DOM::RustFFI::TextAreaCore m_text_area_core {};
 };
 

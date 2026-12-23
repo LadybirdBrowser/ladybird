@@ -104,7 +104,7 @@ pub struct ImageProviderCore {
 
 /// Where HTMLInputElement holds the pointer to its type specific state, which starts with an ImageProviderCore, as
 /// HTML/HTMLInputElement.cpp asserts.
-pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 248;
+pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 240;
 
 /// Whether `element` shows the image of a shared resource request in its image box, and the C++
 /// HTML::SharedResourceRequest if it has one.
