@@ -6,7 +6,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::ops::ControlFlow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -50,11 +50,47 @@ use crate::runtime::value::{DecimalDigits, append_number_to_string, same_value};
 use crate::simdjson;
 use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
 
+enum JSONPropertyRecords {
+    Small(Vec<(Utf16String, usize)>),
+    #[expect(
+        clippy::box_collection,
+        reason = "Keep the hash table out of the size of every parse record, including primitives"
+    )]
+    Indexed(Box<HashMap<Utf16String, usize, foldhash::fast::RandomState>>),
+}
+
+impl JSONPropertyRecords {
+    fn insert(&mut self, key: Utf16String, record: usize) {
+        const LINEAR_SEARCH_LIMIT: usize = 16;
+        match self {
+            Self::Small(entries) => {
+                if let Some((_, previous)) = entries.iter_mut().find(|(name, _)| *name == key) {
+                    *previous = record;
+                } else {
+                    entries.push((key, record));
+                    if entries.len() > LINEAR_SEARCH_LIMIT {
+                        let index = entries.drain(..).collect();
+                        *self = Self::Indexed(Box::new(index));
+                    }
+                }
+            }
+            Self::Indexed(entries) => {
+                entries.insert(key, record);
+            }
+        }
+    }
+
+    fn get(&self, key: &Utf16String) -> Option<usize> {
+        match self {
+            Self::Small(entries) => entries.iter().find(|(name, _)| name == key).map(|(_, record)| *record),
+            Self::Indexed(entries) => entries.get(key).copied(),
+        }
+    }
+}
+
 /// A JSON Parse Record is a Record value used to describe the initial state of a value parsed from JSON text.
 /// https://tc39.es/ecma262/#sec-json-parse-record
 struct JSONParseRecord {
-    // [[Key]]: the property name with which [[Value]] is associated.
-    key: Utf16String,
     // NB: In place of the spec's [[ParseNode]] field, we capture the source text
     //     matched by the parse node up front. It is present only when [[Value]] is
     //     a primitive, since the reviver context only exposes "source" for those.
@@ -62,7 +98,7 @@ struct JSONParseRecord {
     // [[Elements]]: if [[Value]] is an Array, the records for its elements; else empty.
     elements: Vec<usize>,
     // [[Entries]]: if [[Value]] is a non-Array Object, the records for its entries; else empty.
-    entries: Vec<usize>,
+    entries: JSONPropertyRecords,
 }
 
 /// The JSON Parse Records of one text, by index, the root record first. Their [[Value]]s are kept in a marked list,
@@ -88,10 +124,9 @@ impl<'vm> JSONParseRecords<'vm> {
     fn create(&mut self) -> usize {
         self.values.push(Value::UNDEFINED);
         self.records.push(JSONParseRecord {
-            key: Utf16String::default(),
             source: None,
             elements: Vec::new(),
-            entries: Vec::new(),
+            entries: JSONPropertyRecords::Small(Vec::new()),
         });
         self.records.len() - 1
     }
@@ -1196,17 +1231,9 @@ fn parse_simdjson_object<'a, T: SimdjsonValueOrDocument<'a>>(
         let parsed = parse_simdjson_value(vm, state, field_value, entry_record)?;
         object.define_direct_property(vm, &key, parsed, DEFAULT_ATTRIBUTES);
         if let (Some(record), Some(entry_record)) = (record, entry_record) {
-            let records = state.records();
-            records.records[entry_record].key = key.to_utf16_string();
-            // Duplicate keys keep the last value, matching object property semantics.
-            let existing = records.records[record]
+            state.records().records[record]
                 .entries
-                .iter()
-                .position(|entry| records.records[*entry].key == records.records[entry_record].key);
-            match existing {
-                Some(existing) => records.records[record].entries[existing] = entry_record,
-                None => records.records[record].entries.push(entry_record),
-            }
+                .insert(key.to_utf16_string(), entry_record);
         }
         simdjson_object.advance();
     }
@@ -2200,7 +2227,7 @@ impl JSONObject {
         // 3. If parseRecord is a JSON Parse Record and SameValue(parseRecord.[[Value]], value) is true, then
         // NB: An empty List of records is represented as None here.
         let mut element_records: Option<&[usize]> = None;
-        let mut entry_records: Option<&[usize]> = None;
+        let mut entry_records = None;
         if let Some(parse_record) = parse_record
             && same_value(records.value(parse_record), value)
         {
@@ -2280,12 +2307,7 @@ impl JSONObject {
                     let key = property_key.as_string().utf16_string();
                     // 1. If there exists an element entry of entryRecords such that entry.[[Key]] is propertyKey,
                     //    let entryRecord be entry; else let entryRecord be empty.
-                    let entry_record = entry_records.and_then(|entry_records| {
-                        entry_records
-                            .iter()
-                            .find(|entry| records.records[**entry].key == key)
-                            .copied()
-                    });
+                    let entry_record = entry_records.and_then(|entries| entries.get(&key));
                     process_property(&PropertyKey::from(&key), entry_record)?;
                 }
             }
