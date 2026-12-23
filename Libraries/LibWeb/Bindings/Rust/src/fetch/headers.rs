@@ -203,7 +203,7 @@ impl Headers {
             .header_list
             .borrow()
             .values_of(b"Set-Cookie")
-            .map(|value| ByteString::from_bytes(value.to_vec()))
+            .map(ByteString::from_bytes)
             .collect())
     }
 

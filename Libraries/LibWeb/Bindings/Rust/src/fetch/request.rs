@@ -865,7 +865,7 @@ impl Request {
     // https://fetch.spec.whatwg.org/#dom-request-method
     pub(crate) fn method(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ByteString> {
         // The method getter steps are to return this’s request’s method.
-        Ok(ByteString::from_bytes(self.request.method.clone()))
+        Ok(ByteString::from_bytes(&self.request.method))
     }
 
     // https://fetch.spec.whatwg.org/#dom-request-url
