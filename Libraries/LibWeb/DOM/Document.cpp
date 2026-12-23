@@ -1743,7 +1743,7 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // Broadcast the current viewport rect to any new committed boxes, so they know whether
     // they're visible or not.
     if (layout_tree_changed == LayoutTreeChanged::Yes)
-        inform_all_viewport_clients_about_the_current_viewport_rect();
+        RustFFI::rust_html_images_did_set_viewport_rect(this);
 
     schedule_scroll_container_resnap();
 
@@ -4343,9 +4343,7 @@ void Document::evaluate_media_queries_and_report_changes()
 
         web_media_query_lists_evaluate_and_report_changes(this);
 
-        for_each_viewport_client([](ViewportClient& client) {
-            client.did_evaluate_media_queries();
-        });
+        RustFFI::rust_html_images_did_evaluate_media_queries(this);
     }
 
     // Also not in the spec, but this is as good a place as any to evaluate @media rules!
@@ -5668,39 +5666,6 @@ CSSPixelRect Document::viewport_rect() const
     if (auto const navigable = this->navigable())
         return navigable->viewport_rect();
     return CSSPixelRect {};
-}
-
-void Document::register_viewport_client(ViewportClient& client)
-{
-    auto result = m_viewport_clients.set(&client);
-    VERIFY(result == AK::HashSetResult::InsertedNewEntry);
-}
-
-void Document::unregister_viewport_client(ViewportClient& client)
-{
-    bool was_removed = m_viewport_clients.remove(&client);
-    VERIFY(was_removed);
-}
-
-// A client can register or unregister clients while it is called, and only the clients registered before and still
-// registered are called.
-void Document::for_each_viewport_client(Function<void(ViewportClient&)> const& callback)
-{
-    Vector<ViewportClient*, 8> clients;
-    clients.ensure_capacity(m_viewport_clients.size());
-    for (auto* client : m_viewport_clients)
-        clients.unchecked_append(client);
-    for (auto* client : clients) {
-        if (m_viewport_clients.contains(client))
-            callback(*client);
-    }
-}
-
-void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
-{
-    for_each_viewport_client([&](ViewportClient& client) {
-        client.did_set_viewport_rect(viewport_rect());
-    });
 }
 
 bool Document::has_intersection_observation_targets() const

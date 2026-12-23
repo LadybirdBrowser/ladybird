@@ -2550,10 +2550,6 @@ pub enum ImageStep {
     SetDimensionAttributeSource,
     /// The device pixel ratio of the window of the node document of the node, or 1 where it has none.
     DevicePixelRatio,
-    /// What the node, an img element, does as "update the image data" starts for a relevant mutation: sets its
-    /// dimension attribute source to `other`, a source element, or to the node itself where `other` is null, and notes
-    /// the size of the viewport that it selects an image source for.
-    BeginUpdateTheImageDataForMutation,
     /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed, or the
     /// selection that follows the mouse did.
     RequestDocumentRepaint,
@@ -2608,9 +2604,6 @@ pub enum ImageRequestStep {
     SharedResourceRequestForUrl,
     /// Removes the callbacks with the id of the number from the shared resource request.
     RemoveCallbacks,
-    /// Takes the resource from a navigation response that the img element was given, which its next request presents
-    /// instead of fetching the image, or answers 0.
-    TakeResourceFromNavigationResponse,
     /// Stops delaying the load event of the node document for the img element.
     ClearLoadEventDelayer,
     /// Delays the load event of the node document for the img element.
@@ -2713,6 +2706,8 @@ pub enum ImageContinuation {
     /// An element task that sets the pending request to null if the request whose fetch for "react to changes in the
     /// environment" failed is the pending request.
     EnvironmentFetchFailedTask,
+    /// A task that runs "react to changes in the environment".
+    ReactToChangesInTheEnvironment,
 }
 
 // The flags of an ImageContinuationState.

@@ -53,11 +53,10 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 384);
+static_assert(sizeof(HTMLImageElement) == 368);
 #endif
 
 extern "C" {
-void web_html_window_scroll(DOM::EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
 void web_rust_html_image_element_settle_decode(GC::Cell* waiter, bool resumed);
 void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_microtask(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
@@ -82,8 +81,6 @@ static GC::Ref<GC::Function<void()>> steps_with_cell(GC::Cell& cell, void (*step
 
 void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_change()
 {
-    if (m_image_document_zoom_level.has_value())
-        update_image_document_zoom();
     Painting::push_replaced_image_paint_facts(*this);
     // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
     // in a task beside a frame in flight, which holds the boxes.
@@ -96,9 +93,8 @@ HTMLImageElement::HTMLImageElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
     // NB: libweb_rust reads the core of an img element at this offset, see IMAGE_CORE_OFFSET in Rust/src/html/image.rs.
-    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
+    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
     m_image_core.recorded_box_kind = to_underlying(CSS::ElementBoxKind::Image);
-    document().register_viewport_client(*this);
 }
 
 HTMLImageElement::~HTMLImageElement() = default;
@@ -109,9 +105,7 @@ HTMLImageElement::~HTMLImageElement() = default;
 void HTMLImageElement::finalize()
 {
     Base::finalize();
-    DOM::RustFFI::rust_html_image_finalize(&m_image_core);
     web_rust_image_client_unregister(this, &m_image_core.registered_image_data);
-    document().unregister_viewport_client(*this);
 }
 
 void HTMLImageElement::initialize_element()
@@ -136,16 +130,12 @@ static void update_dimension_attribute_source(HTMLImageElement& image)
 
 void HTMLImageElement::adopted_from(DOM::Document& old_document)
 {
-    old_document.unregister_viewport_client(*this);
-    document().register_viewport_client(*this);
-    m_image_document_zoom_level.clear();
+    DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);
 
     m_document_observer->retarget_for_adoption(document());
 
     if (m_load_event_delayer.has_value())
         m_load_event_delayer.emplace(document());
-
-    DOM::RustFFI::rust_html_image_forget_associated_map_element(this);
 
     // NB: decode() rejects once the node document is not fully active. A decode() waiting for the lazy load
     //     resumption steps would otherwise not notice, so reject it now.
@@ -186,75 +176,10 @@ void HTMLImageElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* ol
     m_last_auto_sizes_width = {};
 }
 
-void HTMLImageElement::set_resource_from_navigation_response(GC::Ref<SharedResourceRequest> resource)
-{
-    m_resource_from_navigation_response = resource;
-    update_image_document_zoom();
-
-    auto callback = WebIDL::create_native_callback(relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLImageElement& image, DOM::Event* event) {
-        if (!event)
-            return;
-        if (auto mouse = UIEvents::mouse_event_attributes(*event); mouse.has_value())
-            image.toggle_image_document_zoom(mouse->offset_x, mouse->offset_y);
-    }));
-    add_event_listener(UIEvents::EventNames::click, callback, {});
-}
-
-double HTMLImageElement::image_document_zoom_factor() const
-{
-    auto navigable = document().navigable();
-    if (!m_image_document_zoom_level.has_value() || !navigable || !navigable->is_top_level_traversable() || !current_request_is_available())
-        return 1;
-
-    auto viewport = document().viewport_rect().size().to_type<double>();
-    if (viewport.is_empty())
-        return 1;
-
-    auto natural = density_corrected_natural_width_and_height().to_type<double>();
-    return max(natural.width() / viewport.width(), natural.height() / viewport.height()) / m_image_document_zoom_level.value();
-}
-
-void HTMLImageElement::toggle_image_document_zoom(double offset_x, double offset_y)
-{
-    auto factor = image_document_zoom_factor();
-    if (factor <= 1 || !document().is_fully_active())
-        return;
-
-    m_show_image_at_natural_size = !m_show_image_at_natural_size;
-    update_image_document_zoom();
-
-    auto viewport = document().viewport_rect().size().to_type<double>();
-    if (m_show_image_at_natural_size)
-        web_html_window_scroll(document().window().ptr(), offset_x * factor - viewport.width() / 2, offset_y * factor - viewport.height() / 2, nullptr, nullptr);
-    else
-        web_html_window_scroll(document().window().ptr(), 0, 0, nullptr, nullptr);
-}
-
-void HTMLImageElement::update_image_document_zoom()
-{
-    auto zoom_level = document().page().client().zoom_level();
-    m_image_document_zoom_level = zoom_level;
-
-    // Fit against the viewport at 100% page zoom. Viewport units keep the fit responsive to window resizing.
-    auto style = this->style();
-    auto cursor = m_show_image_at_natural_size ? u"zoom-out"sv : u"zoom-in"sv;
-    style->set_property(CSS::PropertyID::Cursor, image_document_zoom_factor() > 1 ? cursor : u"auto"sv);
-    if (m_show_image_at_natural_size) {
-        style->set_property(CSS::PropertyID::MaxWidth, u"none"sv);
-        style->set_property(CSS::PropertyID::MaxHeight, u"none"sv);
-        return;
-    }
-
-    auto max_width = Utf16String::formatted("{}vw", 100 * zoom_level);
-    auto max_height = Utf16String::formatted("{}vh", 100 * zoom_level);
-    style->set_property(CSS::PropertyID::MaxWidth, max_width.utf16_view());
-    style->set_property(CSS::PropertyID::MaxHeight, max_height.utf16_view());
-}
-
 void HTMLImageElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_resource_from_navigation_response);
+    visitor.visit(static_cast<SharedResourceRequest*>(m_image_core.resource_from_navigation_response));
     // NB: libweb_rust keeps the requests, whose cells the img element keeps alive.
     for (auto const* request : { m_image_core.current_request, m_image_core.pending_request }) {
         if (!request)
@@ -323,27 +248,9 @@ DOM::RustFFI::ImageRequestFacts const& HTMLImageElement::current_request() const
     return s_initial_request;
 }
 
-// https://html.spec.whatwg.org/multipage/images.html#img-available
-bool HTMLImageElement::current_request_is_available() const
-{
-    // When an image request's state is either partially available or completely available, the image request is said
-    // to be available.
-    auto state = current_request().state;
-    return state == DOM::RustFFI::IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE || state == DOM::RustFFI::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE;
-}
-
 GC::Ptr<SharedResourceRequest> HTMLImageElement::current_shared_resource_request() const
 {
     return static_cast<SharedResourceRequest*>(current_request().shared_resource_request);
-}
-
-// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-CSSPixelSize HTMLImageElement::density_corrected_natural_width_and_height() const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
-    CSSPixelSize size;
-    DOM::RustFFI::rust_html_image_density_corrected_natural_width_and_height(this, &size);
-    return size;
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
@@ -507,8 +414,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     case RemoveCallbacks:
         shared_resource_request->remove_callbacks(static_cast<u64>(number));
         return 0;
-    case TakeResourceFromNavigationResponse:
-        return bit_cast<FlatPtr>(exchange(image.m_resource_from_navigation_response, nullptr).ptr());
     case ClearLoadEventDelayer:
         image.m_load_event_delayer.clear();
         return 0;
@@ -558,29 +463,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     VERIFY_NOT_REACHED();
 }
 
-void HTMLImageElement::did_set_viewport_rect(CSSPixelRect const& viewport_rect)
-{
-    bool size_changed = viewport_rect.size() != m_last_seen_viewport_size;
-    if (m_image_document_zoom_level.has_value() && (size_changed || m_image_document_zoom_level.value() != document().page().client().zoom_level()))
-        update_image_document_zoom();
-
-    if (!size_changed)
-        return;
-    m_last_seen_viewport_size = viewport_rect.size();
-    update_dimension_attribute_source(*this);
-    queue_image_task(document(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-        DOM::RustFFI::rust_html_image_react_to_changes_in_the_environment(&self, &self.m_image_core);
-    }));
-}
-
-void HTMLImageElement::did_evaluate_media_queries()
-{
-    update_dimension_attribute_source(*this);
-    queue_image_task(document(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-        DOM::RustFFI::rust_html_image_react_to_changes_in_the_environment(&self, &self.m_image_core);
-    }));
-}
-
 double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, DOM::Node* other)
 {
     switch (step) {
@@ -603,13 +485,6 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
         if (auto window = node->document().window(); window && node->document().is_fully_active())
             return window->device_pixel_ratio();
         return 1.0;
-    case DOM::RustFFI::ImageStep::BeginUpdateTheImageDataForMutation: {
-        auto& image = as<HTMLImageElement>(*node);
-        image.set_dimension_attribute_source(as_if<DOM::Element>(other));
-        // NB: This selects a source for the viewport as it is, so only another viewport is a change in the environment.
-        image.m_last_seen_viewport_size = image.document().viewport_rect().size();
-        return 0;
-    }
     case DOM::RustFFI::ImageStep::RequestDocumentRepaint:
         Painting::request_document_repaint(as<DOM::Document>(*node), InvalidateDisplayList::PaintCommands);
         return 0;
@@ -647,6 +522,21 @@ bool HTMLImageElement::allows_auto_sizes() const
 GC::Ptr<DecodedImageData> HTMLImageElement::decoded_image_data() const
 {
     return static_cast<DecodedImageData*>(current_request().image_data);
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+void web_html_image_element_listen_for_image_document_click(Node* image)
+{
+    auto callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*image), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *image }), [](auto& image, Event* event) {
+        if (!event)
+            return;
+        if (auto mouse = UIEvents::mouse_event_attributes(*event); mouse.has_value())
+            rust_html_image_toggle_image_document_zoom(image.ptr(), mouse->offset_x, mouse->offset_y);
+    }));
+    image->add_event_listener(UIEvents::EventNames::click, callback, {});
 }
 
 }

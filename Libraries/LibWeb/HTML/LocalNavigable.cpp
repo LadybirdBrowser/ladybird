@@ -3117,7 +3117,7 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     if (auto document = active_document()) {
         document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, invalidate_display_list);
 
-        document->inform_all_viewport_clients_about_the_current_viewport_rect();
+        DOM::RustFFI::rust_html_images_did_set_viewport_rect(document.ptr());
 
         // Schedule the HTML event loop to ensure that a `resize` event gets fired.
         HTML::main_thread_event_loop().schedule();
@@ -3188,7 +3188,7 @@ bool LocalNavigable::store_viewport_scroll_offset(DOM::Document& document, CSSPi
     DOM::RustFFI::rust_dom_append_pending_scroll_event(&document, &document, DOM::RustFFI::PendingScrollEventType::Scroll);
 
     document.set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
-    document.inform_all_viewport_clients_about_the_current_viewport_rect();
+    DOM::RustFFI::rust_html_images_did_set_viewport_rect(&document);
     // Schedule the HTML event loop to ensure that a `resize` event gets fired.
     HTML::main_thread_event_loop().schedule();
     return true;

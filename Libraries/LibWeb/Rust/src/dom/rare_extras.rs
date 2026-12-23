@@ -58,6 +58,7 @@ use crate::html::form_associated_custom_element::FormValuesField;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::html_canvas_element::CanvasContextField;
+use crate::html::html_image_element::ImageElementsField;
 use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::input_extras::InputExtrasField;
 use crate::html::navigable_container::NavigableContainerField;
@@ -176,6 +177,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_focus: DocumentFocusField,
     /// The list of speculative fetch URLs of a document.
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
+    /// The img elements whose node document a document is.
+    pub(crate) image_elements: ImageElementsField,
     /// What an element has scrolled to.
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
     /// The pending scroll events, the snapped areas and the scroll-state() query containers of a document.

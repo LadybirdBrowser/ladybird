@@ -603,7 +603,9 @@ pub unsafe extern "C" fn web_rust_html_image_queue_continuation(
             });
             0
         }
-        ImageContinuation::FetchSucceeded | ImageContinuation::EnvironmentFetchSucceeded => {
+        ImageContinuation::FetchSucceeded
+        | ImageContinuation::EnvironmentFetchSucceeded
+        | ImageContinuation::ReactToChangesInTheEnvironment => {
             queue_image_task(vm, captures);
             0
         }
