@@ -8,8 +8,10 @@
 
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
+#include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
+#include <AK/Time.h>
 #include <LibIPC/Reply.h>
 
 namespace IPC {
@@ -22,7 +24,10 @@ public:
 };
 
 struct RequestTerms {
-    RefPtr<CancellableRequest> cancellable_request;
+    RefPtr<CancellableRequest> cancellable_request {};
+    // After this long without an answer, the request ends with ReplyError::TimedOut, and the peer hears that it is
+    // cancelled.
+    Optional<AK::Duration> time_limit {};
 };
 
 // What the sender of a request gets the reply with: any callback that takes a ReplyOr<T>. A ReplyScope makes one that ends

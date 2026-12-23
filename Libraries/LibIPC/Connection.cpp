@@ -11,6 +11,7 @@
 #include <AK/TemporaryChange.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibIPC/Connection.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Message.h>
@@ -138,28 +139,41 @@ void ConnectionBase::send_request(MessageBuffer& request, i32 response_message_i
     }
 
     auto cancellable_request = on_reply.terms().cancellable_request;
-    m_unanswered_requests.set(request_id, { endpoint_magic, response_message_id, on_reply.release_callback() });
+    RefPtr<Core::Timer> time_limit;
+    if (on_reply.terms().time_limit.has_value()) {
+        time_limit = Core::Timer::create_single_shot(*on_reply.terms().time_limit, [this, request_id] { time_out_request(request_id); });
+        time_limit->start();
+    }
+    m_unanswered_requests.set(request_id, { endpoint_magic, response_message_id, on_reply.release_callback(), move(time_limit) });
     if (cancellable_request) {
         cancellable_request->did_send([weak_this = make_weak_ptr<ConnectionBase>(), request_id] {
             if (weak_this)
-                weak_this->cancel_request(request_id);
+                (void)weak_this->cancel_request(request_id);
         });
     }
 }
 
-void ConnectionBase::cancel_request(u64 request_id)
+Function<void(ReplyOr<NonnullOwnPtr<Message>>)> ConnectionBase::cancel_request(u64 request_id)
 {
     VERIFY(m_owner_thread_id.is_current_thread());
     auto request = m_unanswered_requests.find(request_id);
     if (request == m_unanswered_requests.end())
-        return;
+        return {};
 
     MessageBuffer cancellation;
     Encoder encoder { cancellation };
     MUST(encoder.encode(MessageHeader { request->value.endpoint_magic, CANCELLED_REQUEST_MESSAGE_ID, request_id }));
     (void)post_message(cancellation);
     // NB: The request stays here, as the peer still answers it or lets go of it.
-    auto on_reply = move(request->value.on_reply);
+    if (auto time_limit = request->value.time_limit)
+        time_limit->stop();
+    return move(request->value.on_reply);
+}
+
+void ConnectionBase::time_out_request(u64 request_id)
+{
+    // NB: The callback can end the connection, and with it the timer that calls this.
+    Core::deferred_invoke([on_reply = cancel_request(request_id)] { on_reply(ReplyError::TimedOut); });
 }
 
 void ConnectionBase::handle_response(NonnullOwnPtr<Message> response)

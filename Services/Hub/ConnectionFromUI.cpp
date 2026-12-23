@@ -91,6 +91,7 @@ void ConnectionFromUI::post(IPC::MessageBuffer message)
 
 void ConnectionFromUI::did_send_request(FFI::Service const& service, u64 call_id, IPC::RequestTerms const& terms)
 {
+    VERIFY(!terms.time_limit.has_value());
     if (!terms.cancellable_request)
         return;
     terms.cancellable_request->did_send([&service, call_id] {

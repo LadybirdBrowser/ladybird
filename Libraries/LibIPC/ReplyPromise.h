@@ -23,6 +23,8 @@ inline Error error_from_reply_error(ReplyError error)
         return Error::from_string_literal("The process that was asked gave no answer");
     case ReplyError::Cancelled:
         return Error::from_string_literal("The request was cancelled");
+    case ReplyError::TimedOut:
+        return Error::from_string_literal("The process that was asked did not answer in time");
     }
     VERIFY_NOT_REACHED();
 }
