@@ -14,7 +14,7 @@
 
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
-use crate::dom::element::{Element, as_element};
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
@@ -41,6 +41,7 @@ use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::date_time_fields;
 use crate::html::document_accessibility;
 use crate::html::form_controls::is_disabled_form_control;
+use crate::html::form_controls::non_negative_attribute;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
 use crate::html::input::InputException;
@@ -48,7 +49,6 @@ use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
 use crate::html::input_shadow_tree;
 use crate::html::microsyntaxes::parse_floating_point_number;
-use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -734,15 +734,6 @@ pub(crate) fn optional_value(main_thread: &MainThread<'_>, input: NodeRef) -> Op
     // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-fe-optional-value
     // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
     attribute(as_element(main_thread, input), ak::fly_string_raw!("value")).map(StringField::to_utf16_string)
-}
-
-/// The value of the attribute of `element` whose name is `name`, limited to only non-negative numbers, or -1 where it
-/// has none.
-pub(crate) fn non_negative_attribute(element: Element<'_>, name: usize) -> i64 {
-    attribute(element, name)
-        .and_then(|value| parse_non_negative_integer_units(value.units()))
-        .filter(|&value| value <= 2147483647)
-        .map_or(-1, i64::from)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
