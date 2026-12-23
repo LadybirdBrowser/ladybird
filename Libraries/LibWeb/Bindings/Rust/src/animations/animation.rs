@@ -551,7 +551,10 @@ impl Animation {
         // If all of the following conditions are true:
         //  - The animation is associated with a progress-based timeline, and
         //  - time is not a CSSNumericValue with percent units:
+        // AD-HOC: An unresolved time is valid for a progress-based timeline too, as other engines agree. The callers
+        //         handle it as their procedures say.
         if progress_based
+            && time.is_some()
             && !numeric_type
                 .as_ref()
                 .is_some_and(|numeric_type| numeric_type.matches_percentage())
