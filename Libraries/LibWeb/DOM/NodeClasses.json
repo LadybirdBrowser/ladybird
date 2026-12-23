@@ -101,18 +101,18 @@
                     "MathML::MathMLMspaceElement": "non-IDL shell"
                 },
                 "SVG::SVGElement": {
-                    "SVG::SVGAnimationElement": {
+                    "SVG::SVGAnimationElement": ["shell", {
                         "SVG::SVGAnimateElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                         "SVG::SVGAnimateMotionElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                         "SVG::SVGAnimateTransformElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                         "SVG::SVGSetElement": ["shell", "insertion steps", "removing steps", "moving steps"]
-                    },
-                    "SVG::SVGComponentTransferFunctionElement": {
+                    }],
+                    "SVG::SVGComponentTransferFunctionElement": ["shell", {
                         "SVG::SVGFEFuncAElement": "shell",
                         "SVG::SVGFEFuncBElement": "shell",
                         "SVG::SVGFEFuncGElement": "shell",
                         "SVG::SVGFEFuncRElement": "shell"
-                    },
+                    }],
                     "SVG::SVGDescElement": "shell",
                     "SVG::SVGFEBlendElement": "shell",
                     "SVG::SVGFEColorMatrixElement": "shell",
@@ -135,10 +135,10 @@
                     "SVG::SVGFESpotLightElement": "shell",
                     "SVG::SVGFETurbulenceElement": "shell",
                     "SVG::SVGFilterElement": "shell",
-                    "SVG::SVGGradientElement": {
+                    "SVG::SVGGradientElement": ["shell", {
                         "SVG::SVGLinearGradientElement": "shell",
                         "SVG::SVGRadialGradientElement": "shell"
-                    },
+                    }],
                     "SVG::SVGGraphicsElement": {
                         "SVG::SVGAElement": ["shell", "activation behavior"],
                         "SVG::SVGClipPathElement": "shell",
@@ -161,10 +161,10 @@
                         "SVG::SVGSymbolElement": "shell",
                         "SVG::SVGTextContentElement": {
                             "SVG::SVGTextPathElement": "shell",
-                            "SVG::SVGTextPositioningElement": {
+                            "SVG::SVGTextPositioningElement": ["shell", {
                                 "SVG::SVGTSpanElement": "shell",
                                 "SVG::SVGTextElement": "shell"
-                            }
+                            }]
                         },
                         "SVG::SVGUseElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],
                         "SVG::SVGViewElement": "shell"

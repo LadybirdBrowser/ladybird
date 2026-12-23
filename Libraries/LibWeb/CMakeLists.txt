@@ -407,7 +407,6 @@ set(SOURCES
     SVG/SVGLength.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGTextContentElement.cpp
-    SVG/SVGTextPositioningElement.cpp
     TrustedTypes/InjectionSink.cpp
     TrustedTypes/RequireTrustedTypesForDirective.cpp
     TrustedTypes/TrustedHTML.cpp
@@ -667,6 +666,8 @@ generate_rust_ffi_headers(
         SVG/SVGAnimateElement.h
         SVG/SVGAnimateMotionElement.h
         SVG/SVGAnimateTransformElement.h
+        SVG/SVGAnimationElement.h
+        SVG/SVGComponentTransferFunctionElement.h
         SVG/SVGDefsElement.h
         SVG/SVGCircleElement.h
         SVG/SVGClipPathElement.h
@@ -699,6 +700,7 @@ generate_rust_ffi_headers(
         SVG/SVGFilterElement.h
         SVG/SVGForeignObjectElement.h
         SVG/SVGGElement.h
+        SVG/SVGGradientElement.h
         SVG/SVGImageElement.h
         SVG/SVGLinearGradientElement.h
         SVG/SVGLineElement.h
@@ -719,6 +721,7 @@ generate_rust_ffi_headers(
         SVG/SVGStyleElement.h
         SVG/SVGSwitchElement.h
         SVG/SVGSymbolElement.h
+        SVG/SVGTextPositioningElement.h
         SVG/SVGTSpanElement.h
         SVG/SVGTextElement.h
         SVG/SVGTextPathElement.h
