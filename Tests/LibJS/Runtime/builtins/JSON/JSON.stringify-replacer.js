@@ -34,3 +34,12 @@ test("basic functionality", () => {
     string = JSON.stringify(o, ["var1", "var1", "var2", "obj", "subarr"]);
     expect(string).toBe('{"var1":"foo","var2":42,"obj":{"subarr":[3]}}');
 });
+
+test("array replacers keep the first occurrence of each converted key", () => {
+    for (const count of [0, 29, 30, 31, 128, 40000]) {
+        const keys = Array.from({ length: count }, (_, i) => "k" + i);
+        const replacer = [new String("z"), 1, ...keys, "1", new Number(1), "z", new String("a"), "a"];
+        const object = { a: 2, 1: 1, z: 0, omitted: true };
+        expect(JSON.stringify(object, replacer)).toBe('{"z":0,"1":1,"a":2}');
+    }
+});

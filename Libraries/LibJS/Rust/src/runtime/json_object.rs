@@ -1459,7 +1459,9 @@ impl JSONObject {
                 if is_array {
                     let replacer_object = replacer.as_object();
                     let replacer_length = length_of_array_like(vm, &replacer_object)?;
+                    const LINEAR_SEARCH_LIMIT: usize = 32;
                     let mut list: Vec<Utf16String> = Vec::new();
+                    let mut seen: Option<HashSet<Utf16String, foldhash::fast::RandomState>> = None;
                     for i in 0..replacer_length {
                         let replacer_value = replacer_object.get(vm, &PropertyKey::from_number(i))?;
                         let mut item = None;
@@ -1473,9 +1475,16 @@ impl JSONObject {
                                 item = Some(replacer_value.to_utf16_string(vm)?);
                             }
                         }
-                        if let Some(item) = item
-                            && !list.contains(&item)
-                        {
+                        let Some(item) = item else {
+                            continue;
+                        };
+                        let is_new = if list.len() < LINEAR_SEARCH_LIMIT {
+                            !list.contains(&item)
+                        } else {
+                            seen.get_or_insert_with(|| list.iter().cloned().collect())
+                                .insert(item.clone())
+                        };
+                        if is_new {
                             list.push(item);
                         }
                     }
