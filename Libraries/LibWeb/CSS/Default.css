@@ -928,6 +928,11 @@ html|select {
     white-space: pre;
 }
 
+html|select:not([multiple], [size]:not([size="0"], [size="1"])) {
+    overflow: clip !important;
+    overflow-clip-margin: 0 !important;
+}
+
 html|input, html|button {
     display: inline-block;
 }

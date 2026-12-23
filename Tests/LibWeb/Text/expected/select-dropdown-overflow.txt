@@ -1,0 +1,5 @@
+Label overflow: ellipsis
+Picker open: true
+List box clipped: false
+auto baseline aligned: true
+none baseline aligned: true
