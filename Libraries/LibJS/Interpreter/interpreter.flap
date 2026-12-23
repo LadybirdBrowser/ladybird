@@ -3168,12 +3168,15 @@ handler GetById(
     let use_polymorphic_entry = |object: Object, entry: PropertyLookupCache, shape: Shape| {
         guard entry.entry_type != PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY else missing_property(entry, shape);
         guard entry.shape_dictionary_generation == shape.dictionary_generation else try_cache;
-        let entry_prototype = entry.prototype;
-        guard entry_prototype == 0 else @cold {
+        guard entry.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_OWN_PROPERTY else @cold {
             let entry_prototype_chain_validity = entry.prototype_chain_validity;
             guard entry_prototype_chain_validity != 0 else try_cache;
             guard entry_prototype_chain_validity.valid != 0 else try_cache;
-            goto load_polymorphic_value(entry_prototype, entry);
+            # An entry of the prototype chain without a prototype is for the value an accessor of the chain keeps on
+            # the object.
+            let entry_prototype = entry.prototype;
+            guard entry_prototype == 0 else load_polymorphic_value(entry_prototype, entry);
+            goto load_polymorphic_value(object, entry);
         };
         goto load_polymorphic_value(object, entry);
     };
@@ -3211,12 +3214,15 @@ handler GetById(
         dispatch_next;
     };
 
-    let cached_prototype = property_cache.prototype;
-    guard cached_prototype == 0 else @cold {
+    guard property_cache.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_OWN_PROPERTY else @cold {
         let prototype_chain_validity = property_cache.prototype_chain_validity;
         guard prototype_chain_validity != 0 else try_cache;
         guard prototype_chain_validity.valid != 0 else try_cache;
-        goto load_cached_value(cached_prototype, object, property_cache, shape);
+        # An entry of the prototype chain without a prototype is for the value an accessor of the chain keeps on the
+        # object.
+        let cached_prototype = property_cache.prototype;
+        guard cached_prototype == 0 else load_cached_value(cached_prototype, object, property_cache, shape);
+        goto load_cached_value(object, object, property_cache, shape);
     };
     goto load_cached_value(object, object, property_cache, shape);
 }
@@ -3603,8 +3609,7 @@ handler GetLength(
     let shape = object.shape;
     guard let property_cache = load_property_lookup_cache(cache) else slow;
     guard property_cache.shape == shape else slow;
-    guard property_cache.entry_type != PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY else slow;
-    guard property_cache.prototype == 0 else slow;
+    guard property_cache.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_OWN_PROPERTY else slow;
     guard property_cache.shape_dictionary_generation == shape.dictionary_generation else slow;
     let value = object.named_properties[property_cache.property_offset];
     guard value is not Value<Accessor> else slow;

@@ -46,6 +46,11 @@ pub(super) enum Holder {
         validity: CellId,
         valid: bool,
     },
+    /// In the object the access is on, which holds the value an accessor of
+    /// its prototype chain keeps there, while the `WatchpointSet` cell
+    /// `validity` is valid (and it was valid when the snapshot was taken if
+    /// `valid`).
+    ReceiverValue { validity: CellId, valid: bool },
 }
 
 /// What an access does where an entry applies.
@@ -117,6 +122,15 @@ impl CacheEntry {
             }),
             _ => None,
         };
+        // NB: An entry of the prototype chain without a prototype is for the
+        //     value an accessor of the chain keeps on the object.
+        let inherited_holder = || match (entry.prototype, entry.prototype_chain_validity) {
+            (None, Some(validity)) => Some(Holder::ReceiverValue {
+                validity,
+                valid: entry.prototype_chain_valid,
+            }),
+            _ => prototype_holder(),
+        };
         let (shape, action) = match entry.entry_type {
             PropertyCacheEntryType::GetOwnProperty if entry.prototype.is_none() => (
                 entry.shape?,
@@ -128,7 +142,7 @@ impl CacheEntry {
             PropertyCacheEntryType::GetPropertyInPrototypeChain => (
                 entry.shape?,
                 Action::Get {
-                    holder: prototype_holder()?,
+                    holder: inherited_holder()?,
                     offset: entry.property_offset,
                 },
             ),
@@ -205,12 +219,21 @@ impl CacheEntry {
     /// may call it there: in the receiver (no prototype) or in a prototype,
     /// at an offset. Setters are only called in prototypes.
     pub fn accessor_location(&self, part: AccessorPart) -> Option<(Option<CellId>, u32)> {
-        let prototype = |holder: Holder| match holder {
-            Holder::Receiver => None,
-            Holder::Prototype { prototype, .. } => Some(prototype),
-        };
         match (self.action, part) {
-            (Action::Get { holder, offset }, AccessorPart::Getter) => Some((prototype(holder), offset)),
+            (
+                Action::Get {
+                    holder: Holder::Receiver,
+                    offset,
+                },
+                AccessorPart::Getter,
+            ) => Some((None, offset)),
+            (
+                Action::Get {
+                    holder: Holder::Prototype { prototype, .. },
+                    offset,
+                },
+                AccessorPart::Getter,
+            ) => Some((Some(prototype), offset)),
             (
                 Action::Set {
                     holder: Holder::Prototype { prototype, .. },

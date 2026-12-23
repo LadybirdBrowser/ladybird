@@ -106,6 +106,9 @@ pub struct CacheableGetPropertyMetadata {
     pub prototype: Option<Gc<Object>>,
     pub property_absence_is_cacheable: bool,
     pub allow_cached_accessors: bool,
+    /// Whether every access that uses the cache reads from the object its entries are for, which can then hold the
+    /// value an accessor of its prototype chain cached on it: a GetPropertyInPrototypeChain entry without a prototype.
+    pub receiver_values_are_cacheable: bool,
 }
 
 impl Default for CacheableGetPropertyMetadata {
@@ -116,6 +119,7 @@ impl Default for CacheableGetPropertyMetadata {
             prototype: None,
             property_absence_is_cacheable: true,
             allow_cached_accessors: true,
+            receiver_values_are_cacheable: false,
         }
     }
 }
@@ -1051,7 +1055,7 @@ impl Object {
     ) -> ThrowCompletionOr<Value> {
         // 1. Return ? O.[[Get]](P, O).
         let object = self.as_gc();
-        get_with_property_lookup_cache(vm, object, property_key, Value::from_object(object), cache, 0)
+        get_with_property_lookup_cache(vm, object, property_key, Value::from_object(object), cache, 0, true)
     }
 
     /// Get a property through the VM's shared cache of lookups by shape and name.
@@ -3136,7 +3140,12 @@ impl Object {
         let allow_cached_accessors = cacheable_metadata
             .as_ref()
             .is_some_and(|metadata| metadata.allow_cached_accessors);
-        let mut update_inline_cache = |property_offset: u32| {
+        let receiver_values_are_cacheable = cacheable_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.receiver_values_are_cacheable);
+        // NB: With `in_receiver`, the property is one of the receiver, while the value was found in the prototype
+        //     chain.
+        let mut update_inline_cache = |property_offset: u32, in_receiver: bool| {
             // Non-standard: If the caller has requested cacheable metadata and the property is an own property, fill it in.
             let Some(cacheable_metadata) = cacheable_metadata.as_deref_mut() else {
                 return;
@@ -3162,7 +3171,7 @@ impl Object {
                     *cacheable_metadata = CacheableGetPropertyMetadata {
                         r#type: CacheableGetPropertyMetadataType::GetPropertyInPrototypeChain,
                         property_offset: Some(property_offset),
-                        prototype: Some(object),
+                        prototype: (!in_receiver).then_some(object),
                         ..Default::default()
                     };
                 }
@@ -3172,7 +3181,7 @@ impl Object {
         // 3. If IsDataDescriptor(desc) is true, return desc.[[Value]].
         if descriptor.is_data_descriptor() {
             if let Some(property_offset) = descriptor.property_offset {
-                update_inline_cache(property_offset);
+                update_inline_cache(property_offset, false);
             }
             return Ok(descriptor
                 .value
@@ -3214,23 +3223,33 @@ impl Object {
                     && let Some(cache_object) = cache_object
                     && let Some(cached_value) = cache_object.get_engine_private_property(cached_value_key)
                 {
-                    if !allow_cached_accessors {
-                        return Ok(cached_value.value);
+                    let cached_value_offset = cached_value
+                        .property_offset
+                        .expect("an engine private property is a named property");
+                    // NB: A value cached on the holder is a data property of the holder, which a cache entry can load.
+                    //     One cached on the receiver is a property of the receiver, which an entry for the shape of
+                    //     the receiver can load while the prototype chain keeps the accessor: a change of the chain
+                    //     invalidates its validity, and so does a replacement of the accessor, once something
+                    //     watches its slot.
+                    if allow_cached_accessors && cache_object == object {
+                        update_inline_cache(cached_value_offset, false);
+                    } else if receiver_values_are_cacheable
+                        && phase == PropertyLookupPhase::PrototypeChain
+                        && object
+                            .shape()
+                            .watch_slot_for_replacements(vm, property_offset)
+                            .is_some()
+                    {
+                        update_inline_cache(cached_value_offset, true);
                     }
-                    // NB: An inherited receiver cache keeps the accessor's offset in the prototype lookup cache.
-                    update_inline_cache(if cache_object == object {
-                        cached_value
-                            .property_offset
-                            .expect("an engine private property is a named property")
-                    } else {
-                        property_offset
-                    });
                     return Ok(cached_value.value);
                 }
             }
 
-            if allow_cached_accessors || accessor.is_none_or(|accessor| accessor.cached_value_key().is_none()) {
-                update_inline_cache(property_offset);
+            // NB: No cache entry may lead to the getter of an accessor with a cached value key, whose value a hit
+            //     would then neither use nor store.
+            if accessor.is_none_or(|accessor| accessor.cached_value_key().is_none()) {
+                update_inline_cache(property_offset, false);
             }
         }
 
@@ -4133,7 +4152,7 @@ impl Object {
             if shape.has_watched_slots()
                 && let Some(metadata) = shape.lookup(property_key)
             {
-                shape.note_slot_replacement(vm, metadata.offset);
+                shape.note_slot_replacement(vm, metadata.offset, Value::from_accessor(accessor));
             }
         } else {
             let accessor = Accessor::create(vm, getter, setter, None);
@@ -4637,7 +4656,7 @@ impl Object {
     pub fn replace_direct(&self, vm: &Vm, index: u32, value: Value) {
         let shape = self.shape();
         if shape.has_watched_slots() && self.get_direct(index) != value {
-            shape.note_slot_replacement(vm, index);
+            shape.note_slot_replacement(vm, index, self.get_direct(index));
         }
         // NB: JIT code may take the values of global object properties that were never assigned as constants.
         if self.has_global_object_flag() {

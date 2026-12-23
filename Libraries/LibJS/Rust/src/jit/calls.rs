@@ -1924,7 +1924,8 @@ pub fn get_by_id_from_jit(
         if object.is_proxy_object() {
             return finish(object.get(vm, key));
         }
-        let got = match get_after_property_cache_miss_as::<TakeAccessors>(vm, object, key, values.base, cache, 0) {
+        let got = match get_after_property_cache_miss_as::<TakeAccessors>(vm, object, key, values.base, cache, 0, true)
+        {
             Ok(got) => got,
             Err(throw) => return Some(handle_asm_exception(vm, pc, throw.value())),
         };

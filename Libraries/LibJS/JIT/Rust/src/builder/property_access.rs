@@ -210,13 +210,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Action::Get { holder, offset } = entry.action else {
             unreachable!("only gets load");
         };
-        let Holder::Prototype {
-            prototype,
-            validity,
-            valid,
-        } = holder
-        else {
-            return self.load_named_holding(object, offset, entry.property_holds_data);
+        let (prototype, validity, valid) = match holder {
+            Holder::Receiver => return self.load_named_holding(object, offset, entry.property_holds_data),
+            Holder::ReceiverValue { validity, valid } => {
+                self.check_prototype_chain(validity, valid);
+                return self.load_named_holding(object, offset, entry.property_holds_data);
+            }
+            Holder::Prototype {
+                prototype,
+                validity,
+                valid,
+            } => (prototype, validity, valid),
         };
         self.check_prototype_chain(validity, valid);
         self.embed(prototype);
@@ -333,46 +337,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(false);
         };
         self.build_get(dst, base, entries, None)
-    }
-
-    /// Loads a cached getter value from the receiver, after checking the
-    /// accessor's identity and the prototype chain that found it.
-    pub(super) fn try_build_cached_getter(
-        &mut self,
-        dst: Operand,
-        base: Operand,
-        cache: u32,
-    ) -> Result<bool, CompileFailure> {
-        let Some(entries) = self.cache_entries(cache) else {
-            return Ok(false);
-        };
-        let first = entries[0];
-        let Some(accessor) = first.accessor_function else {
-            return Ok(false);
-        };
-        let Some(offset) = accessor.cached_value_offset else {
-            return Ok(false);
-        };
-        let location @ Some((Some(_), _)) = first.accessor_location(AccessorPart::Getter) else {
-            return Ok(false);
-        };
-        let same_cached_getter = entries.iter().all(|entry| {
-            entry.holds_accessor
-                && entry.accessor_location(AccessorPart::Getter) == location
-                && entry.accessor_function.is_some_and(|entry_accessor| {
-                    entry_accessor.function == accessor.function
-                        && entry_accessor.cached_value_offset == accessor.cached_value_offset
-                })
-        });
-        let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::UnexpectedValue];
-        if !same_cached_getter || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
-            return Ok(false);
-        }
-        let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
-        debug_assert!(getter.is_none(), "all entries have the same checked getter");
-        let value = self.load_named(object, offset);
-        self.write(dst, value)?;
-        Ok(true)
     }
 
     /// Arrays whose magical length property was the only receiver kind seen
@@ -814,6 +778,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 self.constant(prototype)
             }
             Holder::Receiver => object,
+            Holder::ReceiverValue { .. } => unreachable!("values on receivers are no accessors"),
         };
         let address = self.cell_address(holder);
         if self.calls_known_accessor(entries) {

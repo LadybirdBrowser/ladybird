@@ -1,0 +1,7 @@
+first reads cached: 400
+monomorphic mismatches: 0
+polymorphic mismatches: 0
+megamorphic mismatches: 0
+keyed mismatches: 0
+replaced getter reads: 50
+deleted reads: 50

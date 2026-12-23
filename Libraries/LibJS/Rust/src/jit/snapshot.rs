@@ -1184,15 +1184,9 @@ impl SnapshotBuilder<'_> {
                 PropertyLookupCacheEntryType::GetMissingProperty => PropertyCacheEntryType::GetMissingProperty,
             };
             let prototype_property = prototype_property_object(&entry);
-            let cached_value_offset = prototype_property_value(&entry)
-                .filter(|value| value.is_accessor() && value.as_accessor().cache_on_receiver())
-                .and_then(|value| value.as_accessor().cached_value_key())
-                .and_then(|key| shape?.lookup(&PropertyKey::from_symbol(key)))
-                .map(|metadata| metadata.offset);
             let accessor_function = entry_accessor_function(&entry).map(|function| {
                 let cell = self.cell(function);
                 AccessorFunctionSnapshot {
-                    cached_value_offset,
                     function: cell,
                     intrinsic: intrinsic_of(self.vm, Some(Value::from_object(function.upcast::<Object>()).as_cell())),
                     inline_executable: self.inline_executable_index(
