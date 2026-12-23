@@ -18,8 +18,14 @@ if (WIN32 AND RUSTC_WRAPPER MATCHES "sccache")
 endif()
 
 # LADYBIRD_CARGO_REPLAY builds the Rust crates by running the compiler commands of a recording of cargo's builds, all in
-# the one build graph, rather than by running cargo. See Meta/CargoReplay/record.py.
-option(LADYBIRD_CARGO_REPLAY "Build Rust crates from a recording of cargo's builds rather than with cargo" OFF)
+# the one build graph, rather than by running cargo. See Meta/CargoReplay/record.py. It is the default where it is
+# supported, which is everywhere but Windows.
+set(cargo_replay_default ON)
+if (WIN32)
+    set(cargo_replay_default OFF)
+endif()
+option(LADYBIRD_CARGO_REPLAY "Build Rust crates from a recording of cargo's builds rather than with cargo"
+    ${cargo_replay_default})
 if (LADYBIRD_CARGO_REPLAY)
     if (WIN32)
         message(FATAL_ERROR "LADYBIRD_CARGO_REPLAY isn't supported on Windows")

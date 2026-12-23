@@ -52,7 +52,8 @@ def main():
         required=False,
         choices=("cargo", "cargo-replay"),
         help="How to build the Rust crates: with cargo, or from a recording of cargo's builds in the one build graph "
-        "(LADYBIRD_CARGO_REPLAY). Without it, a build directory keeps what it was configured with.",
+        "(LADYBIRD_CARGO_REPLAY), the default except on Windows. Without it, a build directory keeps what it was "
+        "configured with.",
     )
 
     target_parser = argparse.ArgumentParser(add_help=False)
