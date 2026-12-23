@@ -151,6 +151,7 @@ namespace Web::MediaCapture {
 class AudioFrameFanout;
 class CanvasCaptureMediaStreamTrack;
 class CanvasCaptureSource;
+class MediaDevices;
 class MediaStream;
 class MediaStreamTrack;
 class TrackMedia;

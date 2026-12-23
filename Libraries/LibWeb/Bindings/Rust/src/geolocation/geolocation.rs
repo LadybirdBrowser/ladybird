@@ -33,7 +33,7 @@ use crate::geolocation::geolocation_position_error_code::GeolocationPositionErro
 use crate::html::visibility_state::VisibilityState;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
-use crate::permissions_api::permissions::{permission_state, request_permission_to_use};
+use crate::permissions_api::permissions::{DeviceIsNamed, permission_state, request_permission_to_use};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::platform::timer::CppTimer;
 
@@ -448,6 +448,7 @@ impl Geolocation {
                 vm,
                 descriptor,
                 &settings,
+                DeviceIsNamed::No,
                 (this, arguments),
                 |vm, (this, arguments), permission| {
                     // 2. If permission is "denied", then:

@@ -158,7 +158,7 @@ void TrackMedia::share_source_with_clone(TrackMedia& clone)
     // NB: The tracks of a microphone or a camera end when the permission is taken away, and those of a display when
     //     their document unloads; the clone of such a track ends with it.
     if (auto media_devices = m_media_devices.ptr()) {
-        media_devices->track_was_cloned({}, *clone.m_track);
+        media_devices->track_was_cloned(*clone.m_track);
         clone.m_media_devices = m_media_devices;
     }
     if (clone_is_live && m_capture_device_kind == CaptureDeviceKind::Microphone)
@@ -172,7 +172,7 @@ void TrackMedia::share_source_with_clone(TrackMedia& clone)
         clone.set_encoded_video_source(*m_encoded_video_source);
 }
 
-void TrackMedia::set_media_devices(Badge<MediaDevices>, MediaDevices& media_devices, CaptureDeviceKind capture_device_kind, Optional<Utf16String> platform_device_id)
+void TrackMedia::set_media_devices(MediaDevices& media_devices, CaptureDeviceKind capture_device_kind, Optional<Utf16String> platform_device_id)
 {
     m_capture_device_kind = capture_device_kind;
     m_platform_device_id = move(platform_device_id);
@@ -467,7 +467,7 @@ void TrackMedia::start_audio_capture(GC::Ptr<GC::Function<void(ErrorOr<void>)>> 
 void TrackMedia::audio_source_ended()
 {
     if (auto media_devices = m_media_devices.ptr())
-        media_devices->track_source_ended({}, *m_track);
+        media_devices->track_source_ended(*m_track);
 }
 
 void TrackMedia::video_source_ended()
@@ -475,7 +475,7 @@ void TrackMedia::video_source_ended()
     m_video_encoders.clear();
     // A track that some MediaDevices made ends in a task, with its ended event; any other has nobody to tell.
     if (auto media_devices = m_media_devices.ptr())
-        media_devices->track_source_ended({}, *m_track);
+        media_devices->track_source_ended(*m_track);
     else
         m_track->end();
 }

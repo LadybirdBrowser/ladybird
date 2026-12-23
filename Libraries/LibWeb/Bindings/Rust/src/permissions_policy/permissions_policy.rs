@@ -8,9 +8,12 @@
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub(crate) enum PolicyControlledFeature {
+    Camera = 1,
+    DisplayCapture = 3,
     EncryptedMedia = 4,
     Gamepad = 7,
     Geolocation = 8,
+    Microphone = 9,
     PublickeyCredentialsCreate = 11,
     PublickeyCredentialsGet = 12,
 }

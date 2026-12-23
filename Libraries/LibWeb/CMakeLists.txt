@@ -332,7 +332,6 @@ set(SOURCES
     MediaCapture/CanvasCaptureMediaStreamTrack.cpp
     MediaCapture/DisplayCaptureVideoSource.cpp
     MediaCapture/EncodedVideoSource.cpp
-    MediaCapture/MediaDeviceInfo.cpp
     MediaCapture/MediaDevices.cpp
     MediaCapture/MediaStream.cpp
     MediaCapture/MediaStreamTrack.cpp

@@ -32,9 +32,18 @@ unsafe extern "C" {
     fn web_permissions_api_request_permission_to_use(
         settings_object: *mut c_void,
         name: u8,
+        device_is_named: DeviceIsNamed,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void, u8),
     );
+}
+
+/// Web::PermissionsAPI::DeviceIsNamed.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum DeviceIsNamed {
+    No,
+    Yes,
 }
 
 // https://w3c.github.io/permissions/#dom-permissiondescriptor
@@ -142,6 +151,7 @@ pub(crate) fn request_permission_to_use<C: Trace + Clone + 'static>(
     vm: &Vm,
     name: PermissionName,
     settings: &CppEnvironmentSettingsObject,
+    device_is_named: DeviceIsNamed,
     captures: C,
     steps: fn(&Vm, C, PermissionState),
 ) {
@@ -154,6 +164,7 @@ pub(crate) fn request_permission_to_use<C: Trace + Clone + 'static>(
         web_permissions_api_request_permission_to_use(
             settings.as_ptr(),
             name as u8,
+            device_is_named,
             cell.as_ptr().cast(),
             run_pending_decision,
         );
