@@ -12,12 +12,15 @@
 //! files and its radio button group stay in C++, which the steps here reach through hooks::input_step() and
 //! hooks::input_string().
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
+use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
@@ -27,6 +30,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
+use crate::dom::hooks::FocusStep;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::BorrowedString;
@@ -56,6 +60,7 @@ use crate::html::radio_button_group;
 use crate::html::text_control::INPUT_CHECKED;
 use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
 use crate::html::text_control::INPUT_INDETERMINATE;
+use crate::html::text_control::INPUT_PICKER_IS_OPEN;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
@@ -267,9 +272,25 @@ pub(crate) fn facts(type_state: u8) -> u32 {
 
 pub(crate) fn supports_a_picker(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     let facts = facts(type_state(input));
-    facts & INPUT_FACT_SUPPORTS_A_PICKER != 0
-        || (facts & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
-            && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list")))
+    facts & INPUT_FACT_SUPPORTS_A_PICKER != 0 || supports_data_list_suggestions(main_thread, input)
+}
+
+pub(crate) fn supports_data_list_suggestions(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    facts(type_state(input)) & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
+        && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list"))
+}
+
+/// Whether the picker or the drop-down box of `input` is open.
+pub(crate) fn is_open(input: NodeRef) -> bool {
+    text_control_core(&input).has(INPUT_PICKER_IS_OPEN)
+}
+
+pub(crate) fn set_is_open(input: NodeRef, open: bool) {
+    if open == is_open(input) {
+        return;
+    }
+    text_control_core(&input).set(INPUT_PICKER_IS_OPEN, open);
+    record_element_state_changed(input, FfiStateFact::Open, open);
 }
 
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none.
@@ -756,6 +777,13 @@ pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u3
     !is_disabled_form_control(main_thread, input)
         && !(facts & INPUT_FACT_READONLY_APPLIES != 0
             && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("readonly")))
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    type_state(input) != INPUT_TYPE_STATE_HIDDEN
+        && !is_disabled_form_control(main_thread, input)
+        && hooks::focus_step(main_thread, input, FocusStep::MeetsFocusableAreaRenderingRequirements).0
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing

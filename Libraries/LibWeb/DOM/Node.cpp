@@ -3456,9 +3456,9 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static bool request_select_dropdown(Node* select, ReadonlySpan<RustFFI::SelectPickerItem> picker_items)
+    static bool request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items)
     {
-        auto& element = as<HTML::HTMLSelectElement>(*select);
+        auto& element = as<HTML::HTMLElement>(*node);
         Vector<HTML::SelectItem> items;
         Optional<HTML::SelectItemOptionGroup> group;
         for (auto const& item : picker_items) {
@@ -3481,6 +3481,9 @@ public:
                 break;
             case RustFFI::SelectPickerItemKind::Separator:
                 items.append(HTML::SelectItemSeparator {});
+                break;
+            case RustFFI::SelectPickerItemKind::DataListSuggestion:
+                items.append(HTML::DataListSuggestion { item.id, move(value), move(label), item.selected });
                 break;
             }
         }

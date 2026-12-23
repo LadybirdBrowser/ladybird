@@ -94,8 +94,6 @@ public:
     bool can_have_text_editing_cursor() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR); }
 
     bool accepts_multiple_email_addresses() const { return type_state() == TypeAttributeState::Email && has_attribute(AttributeNames::multiple); }
-    bool show_data_list_suggestions();
-    void did_choose_data_list_suggestion(Utf16String const&);
 
     void did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state);
     void did_dismiss_color_picker(Optional<Utf16String> value_before_picker);
@@ -223,16 +221,11 @@ private:
         // The parts of the shadow tree of a range, color, search, number or file input or an image button, which
         // libweb_rust reads at the start of the state, see Rust/src/html/input_shadow_tree.rs.
         DOM::RustFFI::InputShadowParts shadow_parts {};
-
-        u32 next_suggestion_id { 0 };
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
 
     bool supports_data_list_suggestions() const;
-    bool close_data_list_suggestions();
-    bool move_data_list_highlight(bool down);
-    bool accept_highlighted_suggestion();
 };
 
 }

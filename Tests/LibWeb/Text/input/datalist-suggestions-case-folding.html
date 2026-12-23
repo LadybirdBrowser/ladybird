@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<input id="field" list="choices">
+<datalist id="choices">
+    <option>Hauptstraße</option>
+    <option>STRASSENBAHN</option>
+    <option value="ΟΔΟΣ" label="Straße"></option>
+    <option>Ångström</option>
+</datalist>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const field = document.getElementById("field");
+        for (const text of ["strass", "Straß", "οδος", "ÅNG"]) {
+            field.value = "";
+            internals.sendText(field, text);
+            println(`${text}: ${internals.dataListSuggestions() || "closed"}`);
+        }
+    });
+</script>

@@ -13,7 +13,6 @@
 //! the tree of a text input, and in an InputShadowParts at the start of its type specific state. C++ traces both.
 
 use crate::dom::entry_node::EntryNode;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use crate::css::property_metadata::property_id;
@@ -53,6 +52,8 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::data_list_suggestions::close_data_list_suggestions;
+use crate::html::data_list_suggestions::show_data_list_suggestions;
 use crate::html::date_time_fields;
 use crate::html::file_input;
 use crate::html::focus::focused_area;
@@ -71,13 +72,14 @@ use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_MAXLENGTH_APPLIES;
 use crate::html::input_state::INPUT_FACT_PLACEHOLDER_APPLIES;
 use crate::html::input_state::facts;
+use crate::html::input_state::is_open;
 use crate::html::input_state::sanitize_value;
+use crate::html::input_state::supports_data_list_suggestions;
 use crate::html::input_state::type_state;
 use crate::html::input_state::value;
 use crate::html::option;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::text_control::INPUT_PICKER_IS_OPEN;
 use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
 use crate::html::text_control::relevant_value_length;
@@ -1157,15 +1159,13 @@ pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MainThread
 }
 
 fn refresh_data_list_suggestions(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    if text_control_core(&input).has(INPUT_PICKER_IS_OPEN)
-        && facts(type_state(input)) & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
-    {
-        let step = if has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list")) {
-            InputStep::ShowDataListSuggestions
-        } else {
-            InputStep::CloseDataListSuggestions
-        };
-        hooks::input_step(main_thread, input, step, false);
+    if !is_open(input) || facts(type_state(input)) & INPUT_FACT_DATA_LIST_SUGGESTIONS == 0 {
+        return;
+    }
+    if supports_data_list_suggestions(main_thread, input) {
+        show_data_list_suggestions(main_thread, input);
+    } else {
+        close_data_list_suggestions(main_thread, input);
     }
 }
 
@@ -1358,41 +1358,6 @@ pub extern "C" fn rust_html_input_shadow_tree_step(
             update_shadow_tree(&mut main_thread, input);
         }
         InputShadowTreeStep::EnsureTextNode => return ensure_text_node(&mut main_thread, input).is_some(),
-    }
-    false
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_sanitized_prefix_length(input: EntryNode<'_>, prefix: usize) -> usize {
-    let (mut main_thread, input) = input.enter();
-    let prefix = unsafe { ak::Utf16String::from_raw_owned(prefix) };
-    sanitize_value(&mut main_thread, input, prefix).length_in_code_units()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_data_list_suggestions(
-    input: EntryNode<'_>,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(*mut c_void, usize, usize) -> bool,
-) -> bool {
-    let (main_thread, input) = input.enter();
-    let Some(list) = suggestions_source_element(&main_thread, input) else {
-        return false;
-    };
-    let mut current = list.next_in_subtree(list);
-    while let Some(node) = current {
-        current = node.next_in_subtree(list);
-        if !option::is_option(node) || option::is_disabled(&main_thread, node) {
-            continue;
-        }
-        let value = option::value(&main_thread, node);
-        if value.is_empty() {
-            continue;
-        }
-        let label = option::display_label(&main_thread, node);
-        if unsafe { visit(context, value.into_raw(), label.into_raw()) } {
-            return true;
-        }
     }
     false
 }

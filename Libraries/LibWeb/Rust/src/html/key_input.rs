@@ -38,7 +38,7 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
 use crate::dom::fullscreen::fullscreen_element;
-use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, InputStep, SelectStep};
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
@@ -54,6 +54,7 @@ use crate::editing::history::{HistoryAction, perform_history_action};
 use crate::editing::writing_suggestions;
 use crate::html::body::body_element;
 use crate::html::close_watcher::process_close_watchers;
+use crate::html::data_list_suggestions;
 use crate::html::date_time_fields::{self, DateTimeFieldKey};
 use crate::html::directionality::directionality;
 use crate::html::focus::{
@@ -365,7 +366,7 @@ pub struct TargetRange {
 }
 
 impl TargetRange {
-    fn none() -> Self {
+    pub(crate) fn none() -> Self {
         Self {
             start_container: None.into(),
             start_offset: 0,
@@ -2584,18 +2585,25 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         if let Some(element) = is_input(focused_area)
             && Some(element) == focused_area_before_keydown
         {
-            let step = match modifiers & !MOD_KEYPAD {
-                MOD_ALT if is_key(key, KeyCode::Key_Down) => Some(InputStep::ShowDataListSuggestions),
-                0 if is_key(key, KeyCode::Key_Down) || is_key(key, KeyCode::Key_Up) => {
-                    Some(InputStep::MoveDataListHighlight)
+            let handled = match modifiers & !MOD_KEYPAD {
+                MOD_ALT if is_key(key, KeyCode::Key_Down) => {
+                    data_list_suggestions::show_data_list_suggestions(self.main_thread, element)
                 }
-                0 if is_key(key, KeyCode::Key_Return) => Some(InputStep::AcceptDataListSuggestion),
-                0 if is_key(key, KeyCode::Key_Escape) => Some(InputStep::CloseDataListSuggestions),
-                _ => None,
+                0 if is_key(key, KeyCode::Key_Down) => {
+                    data_list_suggestions::move_highlight(self.main_thread, element, true)
+                }
+                0 if is_key(key, KeyCode::Key_Up) => {
+                    data_list_suggestions::move_highlight(self.main_thread, element, false)
+                }
+                0 if is_key(key, KeyCode::Key_Return) => {
+                    data_list_suggestions::accept_highlighted_suggestion(self.main_thread, element)
+                }
+                0 if is_key(key, KeyCode::Key_Escape) => {
+                    data_list_suggestions::close_data_list_suggestions(self.main_thread, element)
+                }
+                _ => false,
             };
-            if let Some(step) = step
-                && hooks::input_step(self.main_thread, element, step, is_key(key, KeyCode::Key_Down))
-            {
+            if handled {
                 return EventResult::Handled;
             }
         }
