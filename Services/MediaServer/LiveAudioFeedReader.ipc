@@ -4,5 +4,6 @@
 endpoint LiveAudioFeedReader
 {
     // A track supplies interleaved float PCM once, in the producer's format. Its time counts dropped samples too.
-    add_samples(MonotonicTime captured_at, i64 start_time_ns, u32 sample_rate, u8 channel_count, ByteBuffer interleaved_samples) =|
+    // Reply once the samples are taken: the producer drops samples while too many are not.
+    add_samples(MonotonicTime captured_at, i64 start_time_ns, u32 sample_rate, u8 channel_count, ByteBuffer interleaved_samples) => async ()
 }

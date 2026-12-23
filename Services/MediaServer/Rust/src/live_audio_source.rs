@@ -7,8 +7,8 @@
 use crate::audio::audio_converter::AudioConverter;
 use crate::audio_encoder::AudioEncoder;
 use crate::decoders::ffi::FFmpegAudioConverter;
-use crate::ipc_types::live_audio_feed_reader::{self, messages::AddSamples};
-use crate::ipc_types::live_audio_feed_writer::{self, messages::SamplesTaken};
+use crate::ipc_types::live_audio_feed_reader::messages::{AddSamples, AddSamplesResponse};
+use crate::ipc_types::{live_audio_feed_reader, live_audio_feed_writer};
 use crate::live_demuxer::LiveDemuxer;
 use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::channel_map::ChannelMap;
@@ -16,13 +16,12 @@ use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
+use libipc_rust::{ChannelEnd, DispatcherSlot, Reply};
 use libmedia_rust::audio_block::AudioBlock;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-type FeedConnection = Connection<live_audio_feed_reader::Endpoint, live_audio_feed_writer::Endpoint>;
 type FeedDispatcher = DispatcherSlot<live_audio_feed_reader::Endpoint, live_audio_feed_writer::Endpoint>;
 
 pub(crate) struct AudioPlayback(Arc<LiveDemuxer>);
@@ -57,7 +56,6 @@ impl Output {
 }
 
 pub(crate) struct LiveAudioSource {
-    feed: Arc<FeedConnection>,
     feed_dispatcher: FeedDispatcher,
     outputs: RefCell<Vec<Output>>,
     encoders: RefCell<Vec<Weak<AudioEncoder>>>,
@@ -77,14 +75,13 @@ impl LiveAudioSource {
         };
         Some(Rc::new_cyclic(|source| {
             let source = LoopBoundWeak::<Self>::new(event_loop, source.clone());
-            let (feed, feed_dispatcher) = FeedDispatcher::connect(transport, move || {
+            let (_, feed_dispatcher) = FeedDispatcher::connect(transport, move || {
                 source.post(|source| {
                     let mut handler = source.clone();
                     source.feed_dispatcher.dispatch_arrived(&mut handler);
                 });
             });
             Self {
-                feed,
                 feed_dispatcher,
                 outputs: RefCell::default(),
                 encoders: RefCell::default(),
@@ -164,7 +161,7 @@ impl LiveAudioSource {
 }
 
 impl live_audio_feed_reader::Handler for Rc<LiveAudioSource> {
-    fn add_samples(&mut self, message: AddSamples) -> Result<(), Misbehavior> {
+    fn add_samples(&mut self, message: AddSamples, reply: Reply<AddSamplesResponse>) -> Result<(), Misbehavior> {
         let frame_size = usize::from(message.channel_count).wrapping_mul(size_of::<f32>());
         let size = message.interleaved_samples.len();
         if audio_sample_rate_is_outside_limits(u64::from(message.sample_rate))
@@ -177,7 +174,7 @@ impl live_audio_feed_reader::Handler for Rc<LiveAudioSource> {
             return Err(Misbehavior("Invalid live audio block"));
         }
         self.play_and_encode(&message);
-        let _ = self.feed.post(SamplesTaken {});
+        reply.send(AddSamplesResponse);
         Ok(())
     }
 }
