@@ -23,6 +23,8 @@ enum class ReplyError : u8 {
     Abandoned,
     // A ReplyScope ended the request on this side.
     Cancelled,
+    // The request had a time limit, which passed.
+    TimedOut,
 };
 
 template<typename T>

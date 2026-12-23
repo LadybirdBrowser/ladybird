@@ -46,9 +46,9 @@ public:
     // Lets go of the callbacks without calling them, so a callback may use what owns the scope.
     ~ReplyScope() { release_all(); }
 
-    // Wraps the callback of a request to make it end with this scope.
+    // Wraps the callback of a request to make it end with this scope, or after the time limit.
     template<typename Callback>
-    auto track(Callback on_reply)
+    auto track(Callback on_reply, Optional<AK::Duration> time_limit = {})
     {
         using T = typename Detail::ReplyOfCallback<Callback>::Type;
         auto tracked = adopt_ref(*new TrackedCallback<T>(move(on_reply)));
@@ -56,7 +56,7 @@ public:
             tracked->release();
         else
             m_callbacks.append(*tracked);
-        return ReplyCallback<T> { [tracked](ReplyOr<T> reply) { tracked->call(move(reply)); }, { tracked } };
+        return ReplyCallback<T> { [tracked](ReplyOr<T> reply) { tracked->call(move(reply)); }, { tracked, time_limit } };
     }
 
     bool is_empty() const { return m_callbacks.is_empty(); }

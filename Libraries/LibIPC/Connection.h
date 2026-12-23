@@ -232,10 +232,12 @@ protected:
         // A synchronous request has none, and neither has one that was cancelled. A request stays here after its wait
         // gave up or it was cancelled, so that a late response is expected.
         Function<void(ReplyOr<NonnullOwnPtr<Message>>)> on_reply {};
+        RefPtr<Core::Timer> time_limit {};
     };
     void handle_response(NonnullOwnPtr<Message>);
-    // Tells the peer that nothing waits for the reply any longer, and drops the callback without calling it.
-    void cancel_request(u64 request_id);
+    // Tells the peer that nothing waits for the reply any longer, and gives up the callback without calling it.
+    Function<void(ReplyOr<NonnullOwnPtr<Message>>)> cancel_request(u64 request_id);
+    void time_out_request(u64 request_id);
     void fail_unanswered_requests();
     void handle_cancellation(u64 request_id);
     void cancel_unanswered_requests_of_peer();
