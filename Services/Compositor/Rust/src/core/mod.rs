@@ -56,6 +56,8 @@ pub struct CompositorCore {
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
     presentations: RefCell<HashMap<PresentationId, PresentationCapabilities>>,
     async_presents: RefCell<Vec<PendingAsyncPresent>>,
+    root_context_hidden_last: Cell<Option<CompositorContextId>>,
+    root_context_replaced_last: Cell<Option<CompositorContextId>>,
     window_server_may_show_high_dynamic_range: Cell<bool>,
     present_requests: RefCell<Vec<PresentRequest>>,
     is_entered: Cell<bool>,
@@ -193,6 +195,8 @@ impl CompositorCore {
             presenting: HashMap::new(),
             presentations: RefCell::new(HashMap::new()),
             async_presents: RefCell::new(Vec::new()),
+            root_context_hidden_last: Cell::new(None),
+            root_context_replaced_last: Cell::new(None),
             window_server_may_show_high_dynamic_range: Cell::new(true),
             present_requests: RefCell::new(Vec::new()),
             is_entered: Cell::new(false),
@@ -279,6 +283,7 @@ impl CompositorCore {
         self.contexts.remove(&context_id);
         self.presenting.remove(&context_id);
         self.remote_layers.borrow_mut().context_destroyed(context_id);
+        self.forget_hidden_root_context(context_id);
         self.host
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));
         self.display_list_chunk_stores.forget_context(context_id);
@@ -826,13 +831,12 @@ impl CompositorCore {
         let visibility_changes = context.borrow().visibility() != visibility;
         let became_visible = visibility_changes && visibility == ContextVisibility::Visible;
         context.borrow_mut().set_visibility(visibility);
-        if visibility_changes && visibility == ContextVisibility::Hidden {
-            self.schedule_release_of_surfaces_of_hidden_context(context_id);
+        if visibility == ContextVisibility::Visible {
+            self.root_context_is_shown(context_id);
+        } else if visibility_changes {
+            self.root_context_was_hidden(context_id);
         }
         if became_visible {
-            self.host.cancel_timer(context_id, ContextTimer::HiddenSurfaceRelease);
-            self.host
-                .cancel_timer(context_id, ContextTimer::HiddenPurgeableTileDrop);
             self.resume_presentation_after_becoming_visible(context_id, now);
         }
         self.finish_entry(now);

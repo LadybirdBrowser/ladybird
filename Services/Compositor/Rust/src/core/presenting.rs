@@ -32,10 +32,12 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
 
-// A tab the user left is likely to stay in the background for long, and the surfaces of many such tabs add up. A tab that
-// is shown again after this paints its first frame anew, while whoever shows it goes on showing the frame of the tab
-// before.
-const TIME_HIDDEN_BEFORE_RELEASING_SURFACES: Duration = Duration::from_milliseconds(300);
+// A context that is hidden with no other shown in its place, as when its window is minimized, has its last frame to show
+// for this long.
+const TIME_HIDDEN_BEFORE_RELEASING_SURFACES: Duration = Duration::from_milliseconds(10_000);
+// A tab the user left for another one is likely to stay in the background for long. If it is shown again after this,
+// whoever shows it goes on showing the frame of the other tab until this one painted its first frame anew.
+const TIME_REPLACED_BEFORE_RELEASING_SURFACES: Duration = Duration::from_milliseconds(300);
 // The system purges tiles only when it runs short of memory, so those it left alone are dropped after a while.
 const TIME_HIDDEN_BEFORE_DROPPING_PURGEABLE_TILES: Duration = Duration::from_milliseconds(10_000);
 
@@ -972,12 +974,38 @@ impl CompositorCore {
         }
     }
 
-    pub(super) fn schedule_release_of_surfaces_of_hidden_context(&self, context_id: CompositorContextId) {
-        self.host.set_timer(
-            context_id,
-            ContextTimer::HiddenSurfaceRelease,
-            TIME_HIDDEN_BEFORE_RELEASING_SURFACES,
-        );
+    pub(super) fn root_context_was_hidden(&self, context_id: CompositorContextId) {
+        self.root_context_hidden_last.set(Some(context_id));
+        self.schedule_release_of_surfaces_of_hidden_context(context_id, TIME_HIDDEN_BEFORE_RELEASING_SURFACES);
+    }
+
+    /// The context hidden last gave way to this one, as a tab is hidden before the next one is shown. Of the contexts
+    /// that gave way to others, only the latest keeps its surfaces for a while, for a user who comes right back.
+    pub(super) fn root_context_is_shown(&self, context_id: CompositorContextId) {
+        self.host.cancel_timer(context_id, ContextTimer::HiddenSurfaceRelease);
+        self.host
+            .cancel_timer(context_id, ContextTimer::HiddenPurgeableTileDrop);
+        self.forget_hidden_root_context(context_id);
+        let Some(replaced) = self.root_context_hidden_last.take() else {
+            return;
+        };
+        if let Some(replaced_before) = self.root_context_replaced_last.replace(Some(replaced)) {
+            self.release_surfaces_of_hidden_context(replaced_before, PurgeableTiles::Keep);
+        }
+        self.schedule_release_of_surfaces_of_hidden_context(replaced, TIME_REPLACED_BEFORE_RELEASING_SURFACES);
+    }
+
+    pub(super) fn forget_hidden_root_context(&self, context_id: CompositorContextId) {
+        for hidden in [&self.root_context_hidden_last, &self.root_context_replaced_last] {
+            if hidden.get() == Some(context_id) {
+                hidden.set(None);
+            }
+        }
+    }
+
+    fn schedule_release_of_surfaces_of_hidden_context(&self, context_id: CompositorContextId, delay: Duration) {
+        self.host
+            .set_timer(context_id, ContextTimer::HiddenSurfaceRelease, delay);
     }
 
     /// Has a hidden context and the contexts nested in it start over with the frame that each presents next, which lets
@@ -995,6 +1023,7 @@ impl CompositorCore {
         if !is_hidden_root_context {
             return;
         }
+        self.forget_hidden_root_context(context_id);
         let mut keeps_purgeable_tiles = false;
         for (&id, context) in &self.contexts {
             let Some(presenting) = self.presenting_of(id) else {
@@ -1448,7 +1477,10 @@ impl CompositorCore {
         );
         // The contexts nested in a hidden one painted what the screenshot shows of them into surfaces of their own.
         if !self.context_is_effectively_visible_inner(context_id) {
-            self.schedule_release_of_surfaces_of_hidden_context(self.root_context_id_of(context_id));
+            self.schedule_release_of_surfaces_of_hidden_context(
+                self.root_context_id_of(context_id),
+                TIME_REPLACED_BEFORE_RELEASING_SURFACES,
+            );
         }
         if screenshot_inputs.scrollbar_fades_changed {
             let viewport_rect = presenting.borrow().viewport_rect_of_current_frame();
