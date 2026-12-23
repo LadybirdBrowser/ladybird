@@ -751,6 +751,13 @@ fn is_latin_code_unit_outside_clusters(code_unit: u16) -> bool {
     code_unit < 0x300 && code_unit != 0x0d
 }
 
+// These code units have a boundary between them except for CR LF.
+// Leave out the join controls in General Punctuation and the combining marks for symbols.
+// https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundary_Rules
+fn is_simple_grapheme_unit(unit: u16) -> bool {
+    unit < 0x300 || matches!(unit, 0x2000..=0x200b | 0x200e..=0x20cf | 0x2100..=0x2bff)
+}
+
 impl GraphemeSegmenter {
     pub(crate) fn new(text: &[u16]) -> Self {
         let first_cluster_candidate = text
@@ -762,14 +769,8 @@ impl GraphemeSegmenter {
                 length_in_code_units: text.len(),
             };
         };
-        // These punctuation and symbol ranges also have Grapheme_Cluster_Break Other, Control or LF.
-        // Leave out the join controls in General Punctuation and the combining marks for symbols.
-        // https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundary_Rules
         let remaining = &text[first_cluster_candidate..];
-        if remaining
-            .iter()
-            .all(|&unit| unit < 0x300 || matches!(unit, 0x2000..=0x200b | 0x200e..=0x20cf | 0x2100..=0x2bff))
-        {
+        if remaining.iter().copied().all(is_simple_grapheme_unit) {
             if !remaining.contains(&0x0d) {
                 return Self::SingleCodeUnits {
                     length_in_code_units: text.len(),
@@ -1307,7 +1308,7 @@ fn break_all_adds_soft_wrap_opportunity(before: u32, after: u32, line_break: u8)
 struct LineBreaker<'text> {
     text: &'text [u16],
     line_segmenter: LineSegmenter<'text>,
-    /// The grapheme clusters of the text, which `line-break: anywhere` breaks between.
+    /// The grapheme clusters used for chunking and for `line-break: anywhere`.
     grapheme_segmenter: std::cell::OnceCell<GraphemeSegmenter>,
     word_break: u8,
     line_break: u8,
@@ -1332,6 +1333,25 @@ impl<'text> LineBreaker<'text> {
         }
     }
 
+    fn graphemes(&self) -> &GraphemeSegmenter {
+        self.grapheme_segmenter
+            .get_or_init(|| GraphemeSegmenter::new(self.text))
+    }
+
+    fn next_grapheme_boundary(&self, index: usize) -> usize {
+        // Word scanning can skip most code units. Don't scan the entire text to answer
+        // a boundary between two simple code units. Leave CR LF to the segmenter.
+        let next = index + 1;
+        if next == self.text.len()
+            || (self.text[index] != 0x0d
+                && is_simple_grapheme_unit(self.text[index])
+                && is_simple_grapheme_unit(self.text[next]))
+        {
+            return next;
+        }
+        self.graphemes().next_boundary(index, false).unwrap_or(self.text.len())
+    }
+
     fn is_at_line_break_opportunity(&self, index: usize) -> bool {
         // https://drafts.csswg.org/css-text-3/#valdef-line-break-anywhere
         // "There is a soft wrap opportunity around every typographic character unit, including around any punctuation
@@ -1339,13 +1359,7 @@ impl<'text> LineBreaker<'text> {
         // breaks, even those introduced by characters with the GL, WJ, or ZWJ line breaking classes or mandated by the
         // 'word-break' property."
         if self.line_break == line_break::ANYWHERE {
-            return index > 0
-                && index < self.text.len()
-                && self
-                    .grapheme_segmenter
-                    .get_or_init(|| GraphemeSegmenter::new(self.text))
-                    .next_boundary(index, true)
-                    == Some(index);
+            return index > 0 && index < self.text.len() && self.graphemes().next_boundary(index, true) == Some(index);
         }
         // https://drafts.csswg.org/css-text-3/#valdef-hyphens-none
         // Words are not hyphenated, even if characters inside the word explicitly define hyphenation opportunities.
@@ -1426,7 +1440,6 @@ impl<'text> LineBreaker<'text> {
 struct TextChunker<'text> {
     text: &'text [u16],
     frozen_font_list: &'text FrozenFontList,
-    grapheme_segmenter: GraphemeSegmenter,
     line_breaker: LineBreaker<'text>,
     font_variant_emoji: u8,
     case_language: libgfx_rust::font::CaseLanguage,
@@ -1470,7 +1483,6 @@ impl<'text> TextChunker<'text> {
         Self {
             text,
             frozen_font_list,
-            grapheme_segmenter: GraphemeSegmenter::new(text),
             line_breaker: LineBreaker::new(
                 text,
                 inputs.word_break,
@@ -1538,9 +1550,7 @@ impl<'text> TextChunker<'text> {
                 if self.should_respect_linebreaks && self.text.get(self.current_index) == Some(&u16::from(b'\r')) {
                     self.current_index + 1
                 } else {
-                    self.grapheme_segmenter
-                        .next_boundary(self.current_index, false)
-                        .unwrap_or(self.text.len())
+                    self.line_breaker.next_grapheme_boundary(self.current_index)
                 };
         }
         let current_level = bidi::resolved_level(self.current_bidi_level());
@@ -2086,9 +2096,18 @@ mod tests {
     fn punctuation_and_symbols_preserve_grapheme_boundaries_around_line_breaks() {
         let text = "“a”\r\n—€→☀\rb\n".encode_utf16().collect::<Vec<_>>();
         let segmenter = super::GraphemeSegmenter::new(&text);
+        let breaker = super::LineBreaker::new(
+            &text,
+            super::word_break::NORMAL,
+            super::line_break::ANYWHERE,
+            super::LineBreakLanguage::Other,
+            true,
+        );
         for index in 0..text.len() {
             let expected = if index == 3 { 5 } else { index + 1 };
             assert_eq!(segmenter.next_boundary(index, false), Some(expected));
+            assert_eq!(breaker.next_grapheme_boundary(index), expected);
+            assert_eq!(breaker.is_at_line_break_opportunity(index), index != 0 && index != 4);
             let expected = if index == 4 { 5 } else { index };
             assert_eq!(segmenter.next_boundary(index, true), Some(expected));
         }
