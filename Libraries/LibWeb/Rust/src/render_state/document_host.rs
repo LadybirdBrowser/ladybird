@@ -1929,6 +1929,40 @@ mod tests {
         host.changes.stop_holding_style();
     }
 
+    /// How many rows the engine's table of text nodes grows by: it only notices a gap that reaches past them.
+    const TEXT_ROWS_PER_GROWTH: u32 = 64;
+
+    fn queue_text_arrival(host: &DocumentHost, index: u32) {
+        host.queue_change(ArenaChange::Engine(
+            crate::css::style::engine_calls::EngineWrite::text_arrival_for_test(StyleNodeID::text(index)),
+        ));
+    }
+
+    #[test]
+    fn text_nodes_take_their_identities_in_order_beside_a_style_update_that_flew() {
+        let host = TestHost::new();
+        let host = host.host();
+        host.changes.take_for_flight(true);
+        (1..=TEXT_ROWS_PER_GROWTH).for_each(|index| queue_text_arrival(host, index));
+        begin_drain(host);
+        queue_text_arrival(host, TEXT_ROWS_PER_GROWTH + 1);
+        host.ask(ScriptForcedRead::for_test(), |_| ());
+        host.end_style_drain();
+        host.ask(ScriptForcedRead::for_test(), |_| ());
+    }
+
+    #[test]
+    fn text_nodes_take_their_identities_in_order_as_writes_are_set_aside() {
+        let host = TestHost::new();
+        let host = host.host();
+        (1..=TEXT_ROWS_PER_GROWTH).for_each(|index| queue_text_arrival(host, index));
+        host.set_writes_aside();
+        queue_text_arrival(host, TEXT_ROWS_PER_GROWTH + 1);
+        host.ask(ScriptForcedRead::for_test(), |_| ());
+        host.queue_writes_set_aside();
+        host.ask(ScriptForcedRead::for_test(), |_| ());
+    }
+
     #[test]
     fn a_click_supersedes_a_lane_hover_before_boundary_dispatch() {
         let host = TestHost::new();
