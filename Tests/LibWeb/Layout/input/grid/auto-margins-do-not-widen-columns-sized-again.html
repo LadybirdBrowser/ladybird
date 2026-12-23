@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .parent {
+        display: grid;
+        width: 300px;
+        grid-template-rows: 100px;
+    }
+
+    .two-columns {
+        grid-template-columns: auto auto;
+        justify-content: start;
+    }
+
+    .ratio {
+        aspect-ratio: 2 / 1;
+    }
+
+    .centered {
+        margin: 0 auto;
+    }
+
+    .content {
+        width: 50px;
+    }
+</style>
+<div class="parent"><div class="ratio centered"><div class="content"></div></div></div>
+<div class="parent two-columns"><div class="ratio"><div class="content"></div></div><div class="centered"><div class="content"></div></div></div>
