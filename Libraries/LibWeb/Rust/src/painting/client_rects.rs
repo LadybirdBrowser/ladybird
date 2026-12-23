@@ -109,8 +109,12 @@ pub(crate) fn can_compute_client_rects_without_visual_context_update(
 }
 
 /// Maps `rect`, in the user space of an SVG box `layout_node`, into document CSS pixels by composing the transforms of
-/// `layout_node` and its SVG ancestors up to its enclosing `<svg>` viewport.
-fn map_svg_rect_to_document(arena: &impl PaintRead, layout_node: NodeSlotId, rect: CssPixelRect) -> CssPixelRect {
+/// `layout_node` and its SVG ancestors up to its outermost enclosing `<svg>` viewport.
+pub(crate) fn map_svg_rect_to_document(
+    arena: &impl PaintRead,
+    layout_node: NodeSlotId,
+    rect: CssPixelRect,
+) -> CssPixelRect {
     // NB: Visual contexts compose the transforms from the outermost in, and so does this: the float math rounds the
     //     same way only in the same order.
     let mut matrices_from_innermost = Vec::new();
@@ -127,10 +131,16 @@ fn map_svg_rect_to_document(arena: &impl PaintRead, layout_node: NodeSlotId, rec
         if let Some((transform_data, _)) = visual_context::node_values::compute_transform(arena, current, 1.0) {
             matrices_from_innermost.push(transform_data.matrix_including_origin());
         }
-        if kind == NodeKind::SVGSVGBox {
+        // NB: A nested `<svg>` is laid out in the user space of the viewport around it, so the mapping goes on to the
+        //     outermost one.
+        let parent = row.parent();
+        let parent_is_svg_content = arena
+            .node_kind_if_live(parent)
+            .is_some_and(|kind| kind == NodeKind::SVGSVGBox || node_facts::kind_is_svg_box(kind));
+        if kind == NodeKind::SVGSVGBox && !parent_is_svg_content {
             break;
         }
-        current = row.parent();
+        current = parent;
     }
     let matrix = matrices_from_innermost
         .into_iter()
