@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from CargoReplay import subst  # noqa: E402
 from CargoReplay.record import read_invocation  # noqa: E402
+from CargoReplay.record import test_binary_target  # noqa: E402
 from CargoReplay.units import arg  # noqa: E402
 from CargoReplay.units import codegen_option  # noqa: E402
 from CargoReplay.units import crate_types  # noqa: E402
@@ -41,6 +42,11 @@ def cmake_quote(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace(";", "\\;") + '"'
 
 
+def dependency_quote(s):
+    # A generator expression, such as the file of a library the tests link, which CMake knows only when it generates.
+    return f'"{s}"' if s.startswith("$<") else cmake_quote(s)
+
+
 def name_of(path):
     # What is named for what it makes is the same from one recording to the next, unlike the order cargo ran things in,
     # so that a command that doesn't change isn't run again.
@@ -62,9 +68,14 @@ def main():
         for f in sorted(os.listdir(options.invocations))
         if f.endswith(".txt")
     ]
+    # What a build of a test binary depends on is for the test binary alone, unlike what a library's does.
     package_depends = {}
-    for invocation in invocations:
-        package_depends.setdefault(arg(invocation.args, "--package"), []).extend(invocation.depends)
+    test_depends = {}
+    for index, invocation in enumerate(invocations):
+        if test_binary_target(invocation) is not None:
+            test_depends[index] = invocation.depends
+        else:
+            package_depends.setdefault(arg(invocation.args, "--package"), []).extend(invocation.depends)
 
     units = []
     seen = {}
@@ -78,7 +89,7 @@ def main():
         )
         # cargo doesn't run a unit again once an earlier invocation built it.
         if key in seen:
-            if seen[key] != r:
+            if {**seen[key], "invocation": None} != {**r, "invocation": None}:
                 sys.exit(f"error: cargo invocations disagree about {key}")
             continue
         seen[key] = r
@@ -118,6 +129,10 @@ def main():
             stamp = stamp_of(r["env"]["OUT_DIR"])
             ins = [r["argv"][0]] + [stamps[t] for t in tags] + package_depends.get(package, [])
             ins += [r["env"][v] for v in options.file_variable if r["env"].get(v)]
+            # NB: A build script that a build of a test binary runs, and nothing else, is one of what only tests build,
+            #     such as for the test-support of a crate, which looks for the libraries the tests link.
+            if r["invocation"] in test_depends:
+                ins += test_depends[r["invocation"]]
             comment = f"Running build script of {package}"
             commands.append((r, r["argv"], [stamp], ins, stamp + ".d", comment, []))
             continue
@@ -129,7 +144,9 @@ def main():
         if "OUT_DIR" in r["env"] and crate != "build_script_build":
             # What the package's build script generates, which the crate includes.
             ins.append(stamp_of(r["env"]["OUT_DIR"]))
-        linking = any(t in LINKED for t in crate_types(args))
+        linking = any(t in LINKED for t in crate_types(args)) or "--test" in args
+        if linking and r["invocation"] in test_depends:
+            ins += test_depends[r["invocation"]]
         if linking:
             # Linking takes the rlibs of everything below, not just the metadata the compile needs.
             ins += sorted(p for p in set(under(externs(args), set(), 0)) if not p.endswith((".so", ".dylib")))
@@ -149,6 +166,9 @@ def main():
     cmake = []
     for r, argv, outs, ins, depfile, comment, dependencies in commands:
         env = r["env"]
+        if "panic-abort-tests" in argv or "-Zpanic-abort-tests" in argv:
+            # The one rustc of a test build that takes an unstable flag; see Meta/Generators/rustc-for-tests.sh.
+            env = {**env, "RUSTC_BOOTSTRAP": "1"}
         run_in_env = "env " + " ".join(
             [f"-u {shlex.quote(k)}" for k in r["unset"]] + [shlex.quote(f"{k}={v}") for k, v in env.items()]
         )
@@ -187,7 +207,7 @@ def main():
             "add_custom_command(\n"
             f"    OUTPUT {' '.join(map(cmake_quote, outs))}\n"
             f"    COMMAND /bin/sh {cmake_quote(script)}\n"
-            f"    DEPENDS {' '.join(map(cmake_quote, sorted(set(ins))))}\n"
+            f"    DEPENDS {' '.join(map(dependency_quote, sorted(set(ins))))}\n"
             + (f"    DEPFILE {cmake_quote(depfile)}\n" if depfile else "")
             + (f"    COMMENT {cmake_quote(comment)}\n" if comment else "")
             + "    VERBATIM\n)\n"

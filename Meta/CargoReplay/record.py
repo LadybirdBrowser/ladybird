@@ -50,6 +50,39 @@ def read_invocation(path):
     )
 
 
+def test_binary_target(invocation):
+    """The target a build of a test binary asks for, which test_rust_crate() names it after, or None."""
+    if "/cargo/test-binaries/" not in invocation.output:
+        return None
+    args = invocation.args
+    for flag in ("--test", "--example"):
+        if flag in args:
+            return args[args.index(flag) + 1].replace("-", "_")
+    return required_arg(args, "--package").replace("-", "_")
+
+
+def copy_test_binaries(log, invocations):
+    """Has each build of a test binary copy what it builds to where CMake runs it from, as cargo's uplifts are."""
+    records = [json.loads(line) for line in open(log)]
+    for index, invocation in enumerate(invocations):
+        target = test_binary_target(invocation)
+        if target is None:
+            continue
+        built = [
+            r
+            for r in records
+            if r["invocation"] == index and r["kind"] == "rustc" and arg(r["argv"][1:], "--crate-name") == target
+        ]
+        if not built:
+            sys.exit(f"error: recording {invocation.output} recorded no build of {target}")
+        unit = built[-1]
+        unit_outputs = outputs(unit["argv"][1:])
+        binary = unit_outputs.get("link:test") or unit_outputs.get("link:bin")
+        unit["uplifts"].append([binary, invocation.output])
+    with open(log, "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in records)
+
+
 def same_content(a, b):
     with open(a, "rb") as f, open(b, "rb") as g:
         return f.read() == g.read()
@@ -138,7 +171,10 @@ def main():
     with open(os.open(base_env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(dict(os.environ), f)
     atexit.register(os.remove, base_env)
+    # The records each invocation made, by where they start in the log.
+    starts = []
     for cwd, env, args in invocations:
+        starts.append(sum(1 for _ in open(log)) if os.path.exists(log) else 0)
         args = list(args)
         target_dir = args.index("--target-dir") + 1
         args[target_dir] = os.path.join(shadow, os.path.relpath(args[target_dir], build_dir))
@@ -163,11 +199,14 @@ def main():
             return value.replace(shadow, build_dir)
         if isinstance(value, list):
             return [moved(v) for v in value]
-        return {moved(k): moved(v) for k, v in value.items()}
+        if isinstance(value, dict):
+            return {moved(k): moved(v) for k, v in value.items()}
+        return value
 
     with open(log + ".moved", "w") as f:
-        for line in open(log):
+        for index, line in enumerate(open(log)):
             r = json.loads(line)
+            r["invocation"] = max(i for i, start in enumerate(starts) if start <= index)
             if r["kind"] == "build-script":
                 r["tag"] = tag(r["env"]["OUT_DIR"], shadow)
             else:
@@ -190,6 +229,7 @@ def main():
                         r["uplifts"].append([path, uplifted])
             f.write(json.dumps(moved(r)) + "\n")
     os.replace(log + ".moved", log)
+    copy_test_binaries(log, [read_invocation(f) for f in files])
 
     os.replace(log, records_path)
     new_manifests = sorted(set(manifests(records_path)) | set(workspace_manifests))

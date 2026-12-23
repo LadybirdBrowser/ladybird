@@ -73,7 +73,7 @@ def fake(args):
             else:
                 # Which tells a copy cargo makes of it from one of another output (see record.py).
                 f.write(path)
-        if kind == "link:bin":
+        if kind in ("link:bin", "link:test"):
             os.chmod(path, 0o755)
     if "artifacts" in (arg(args, "--json") or ""):
         for kind, path in outs.items():

@@ -67,4 +67,6 @@ def outputs(args):
         elif kind == "link":
             for t in crate_types(args):
                 out[f"link:{t}"] = os.path.join(out_dir, names[t])
+            if "--test" in args:
+                out["link:test"] = os.path.join(out_dir, f"{crate}{extra}")
     return out
