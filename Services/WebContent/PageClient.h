@@ -352,7 +352,7 @@ private:
     virtual void page_did_close_select_dropdown() override;
     virtual void page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>>) override;
     virtual void page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Web::Page::GeolocationPositionCallback) override;
-    virtual void page_did_cancel_geolocation_position_request(u64 request_id) override;
+    virtual void page_did_cancel_geolocation_position_request() override;
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
     virtual void page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_stop_geolocation_position_watch(u64 request_id) override;
@@ -453,6 +453,7 @@ private:
     double m_maximum_frames_per_second { 60.0 };
     bool m_frame_rate_capped { false };
     IPC::ReplyScope m_requests;
+    IPC::ReplyScope m_geolocation_request;
     struct DocumentCeremonies {
         AK_ALLOC_WITH_KMALLOC;
         Web::HTML::CrossProcessId document_id;

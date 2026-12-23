@@ -1530,7 +1530,7 @@ void PageClient::geolocation_position_response(u64 request_id, WebView::Geolocat
 
 void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Web::Page::GeolocationPositionCallback callback)
 {
-    client().async_did_request_geolocation_position(m_id, request_id, requesting_document_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Messages::WebContentClient::DidRequestGeolocationPositionResponse> reply) {
+    client().async_did_request_geolocation_position(m_id, request_id, requesting_document_id, m_geolocation_request.track([callback = GC::Root { callback }](IPC::ReplyOr<Messages::WebContentClient::DidRequestGeolocationPositionResponse> reply) {
         if (reply.is_error()) {
             if (reply.error() != IPC::ReplyError::Cancelled)
                 callback->function()(Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable);
@@ -1894,9 +1894,9 @@ Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_advance_perm
     return response->take_snapshot();
 }
 
-void PageClient::page_did_cancel_geolocation_position_request(u64 request_id)
+void PageClient::page_did_cancel_geolocation_position_request()
 {
-    client().async_did_cancel_geolocation_position_request(m_id, request_id);
+    m_geolocation_request.cancel_all();
 }
 
 void PageClient::page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id)
@@ -2236,6 +2236,7 @@ void PageClient::page_did_close()
     // FIXME: Rename this IPC call
     client().async_did_close_browsing_context(m_id);
     m_requests.cancel_all();
+    m_geolocation_request.cancel_all();
 
     page().drop_retired_page_compositor_context();
 
