@@ -608,17 +608,16 @@ pub unsafe extern "C" fn web_html_global_of_realm_execution_context(
 
 /// Sets up the web interfaces of a window in the realm of the realm execution context, a RealmExecutionContext cell
 /// from create_a_new_javascript_realm(), whose global object is a wrapper of the window, and gives the global object
-/// the internals property if C++ created an Internals object for the window, and the chrome property in the Chrome
+/// the internals property if the window exposes the Internals object, and the chrome property in the Chrome
 /// navigator compatibility mode, in the main world of a process that hosts no pages of an extension.
 ///
 /// # Safety
 ///
-/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its host defined data, and
-/// `internals` null or the cell of a live Internals object.
+/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its host defined data.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
     realm_execution_context: NonNull<c_void>,
-    internals: Option<NonNull<c_void>>,
+    is_internals_object_exposed: bool,
     process_hosts_extension_pages: bool,
 ) {
     // SAFETY: Guaranteed by the caller.
@@ -635,9 +634,8 @@ pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
         crate::html::chrome_object::define_chrome_property(realm);
     }
     crate::bindings::intrinsics::define_interfaces_exposed_on_window(Vm::of_this_thread(), realm);
-    if let Some(internals) = internals {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { crate::internals::internals::define_internals_property(realm, internals) };
+    if is_internals_object_exposed {
+        crate::internals::internals::define_internals_property(realm);
     }
 }
 

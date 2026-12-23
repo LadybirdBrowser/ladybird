@@ -15,7 +15,7 @@ use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::page::page_client::CppPageClient;
 pub(crate) use crate::page::page_client::{ReceivedDualRumbleEffect, ReceivedTriggerRumbleEffect};
@@ -87,7 +87,7 @@ impl InternalGamepad {
         Ok(())
     }
 
-    fn disconnect_if_connected(&self) {
+    pub(super) fn disconnect_if_connected(&self) {
         if !self.disconnected.replace(true) {
             self.page_client.disconnect_virtual_gamepad(self.handle);
         }
@@ -110,9 +110,4 @@ pub extern "C" fn web_internal_gamepad_create(
         triggers: triggers.as_slice().into(),
         disconnected: Cell::new(false),
     }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_internal_gamepad_disconnect(gamepad: &InterfaceCell) {
-    gamepad.implementation::<InternalGamepad>().disconnect_if_connected();
 }

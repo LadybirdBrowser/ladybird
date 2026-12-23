@@ -40,12 +40,6 @@ enum class CanPlayTypeResult : u8;
 
 }
 
-namespace Web::Internals {
-
-class Internals;
-
-}
-
 namespace Web::HTML {
 
 using MediaProvider = Variant<Empty, GC::Ref<MediaCapture::MediaStream>, GC::Ref<MediaSourceExtensions::MediaSource>, GC::Ref<FileAPI::Blob>>;
@@ -271,6 +265,8 @@ public:
 
     virtual void update_representation() { }
 
+    bool video_sink_is_ticking_for_testing() const { return m_video_sink_is_ticking.value_or(false); }
+
 protected:
     explicit HTMLMediaElement(DOM::RustMadePrefix);
 
@@ -297,8 +293,6 @@ private:
             m_media_core.flags &= ~flag;
     }
     void set_error(GC::Ptr<MediaError>);
-
-    friend class Web::Internals::Internals;
 
     class ActiveVideoSink;
     struct RemoteFetchData;
