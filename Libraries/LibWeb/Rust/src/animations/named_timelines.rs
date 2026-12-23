@@ -17,7 +17,8 @@ use std::rc::Rc;
 use super::animation::OwningElement;
 use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
 use super::timeline::{
-    ScrollTimelineSource, ScrollTimelineState, TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineState,
+    SCROLL_AXIS_BLOCK, ScrollTimelineSource, ScrollTimelineState, TimelineHandle, TimelineKind, ViewTimelineInset,
+    ViewTimelineState,
 };
 use super::timeline_host::{TimelineUpdateHost, create_timeline, document_animations, update_current_time_from_layout};
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
@@ -69,6 +70,8 @@ pub(crate) struct NamedTimelines {
     collected_dom_tree_version: Option<u64>,
     collected_declarations_generation: Option<u64>,
     timelines: HashMap<(u32, usize), (RetainedUtf16FlyString, TimelineHandle)>,
+    /// The inactive timelines of names that elements scope with no timeline of that name among their descendants.
+    inactive_timelines: HashMap<(u32, usize), (RetainedUtf16FlyString, TimelineHandle)>,
     tracked_animations_need_update: bool,
 }
 
@@ -144,10 +147,12 @@ impl NamedTimelines {
                 .get(&element)
                 .is_some_and(|&index| elements[index].declaration_named(name).is_some())
         });
+        self.inactive_timelines
+            .retain(|&(element, name), _| indices.get(&element).is_some_and(|&index| elements[index].scopes(name)));
     }
 
     // https://drafts.csswg.org/scroll-animations-1/#target-timeline
-    fn target_timeline_declaration(&self, owner: OwningElement, document: NodeRef, name: usize) -> Option<NodeRef> {
+    fn target_timeline_declaration(&self, owner: OwningElement, document: NodeRef, name: usize) -> TargetTimeline {
         // Whether |descendant| is a flat tree descendant of |ancestor| that a timeline name it defines is in scope for:
         // no element between them limits the scope of |name| to its own descendants.
         // INTEROP: The spec looks at all flat tree descendants, but like other browsers, a timeline inside an element
@@ -179,34 +184,77 @@ impl NamedTimelines {
             // If element defines a timeline matching name,
             if declaring_element.is_some_and(|declaring| declaring.declaration_named(name).is_some()) {
                 // That timeline.
-                return Some(current);
+                return TargetTimeline::DeclaredBy(current);
             }
 
             // Otherwise, if name is scoped by element, or if element is the document element,
-            if declaring_element.is_some_and(|declaring| declaring.scopes(name))
-                || (!is_pseudo_element && document_element(document) == Some(current))
-            {
+            let is_scoped_by_element = declaring_element.is_some_and(|declaring| declaring.scopes(name));
+            if is_scoped_by_element || (!is_pseudo_element && document_element(document) == Some(current)) {
                 // The last defined timeline matching name among element's flat tree descendants in flat tree order, or,
                 // if no such timeline exists, an inactive timeline.
-                return self
-                    .declaring_elements
-                    .iter()
-                    .rev()
-                    .find(|candidate| {
-                        candidate.declaration_named(name).is_some() && is_in_scope_of(candidate.element, current)
-                    })
-                    .map(|candidate| candidate.element);
+                // INTEROP: Like other browsers, a name nothing scopes or defines leaves the animation without a
+                //          timeline rather than with an inactive one.
+                let declared_by = self.declaring_elements.iter().rev().find(|candidate| {
+                    candidate.declaration_named(name).is_some() && is_in_scope_of(candidate.element, current)
+                });
+                return match declared_by {
+                    Some(candidate) => TargetTimeline::DeclaredBy(candidate.element),
+                    None if is_scoped_by_element => TargetTimeline::InactiveScopedBy(current),
+                    None => TargetTimeline::None,
+                };
             }
 
             // Otherwise, the target timeline for element's flat tree parent referencing name.
-            current = if is_pseudo_element {
+            let Some(parent) = (if is_pseudo_element {
                 Some(current)
             } else {
                 flat_tree_parent_element(current)
-            }?;
+            }) else {
+                return TargetTimeline::None;
+            };
+            current = parent;
             is_pseudo_element = false;
         }
     }
+}
+
+/// What the target timeline lookup found for a timeline name.
+enum TargetTimeline {
+    /// The timeline that the element declares.
+    DeclaredBy(NodeRef),
+    /// An inactive timeline, as the element scopes the name with no timeline of that name among its descendants.
+    InactiveScopedBy(NodeRef),
+    None,
+}
+
+/// The inactive timeline for the timeline name `name` that `element` scopes with no timeline of that name among its
+/// descendants. It keeps its identity while the element scopes the name.
+fn inactive_timeline_for(
+    state: &RefCell<NamedTimelines>,
+    document: NonNull<c_void>,
+    element: NodeRef,
+    name: &RetainedUtf16FlyString,
+) -> TimelineHandle {
+    let key = (element.pointer().compressed(), name.raw());
+    if let Some((_, timeline)) = state.borrow().inactive_timelines.get(&key) {
+        return timeline.clone();
+    }
+    // NB: A scroll timeline without a source is inactive.
+    let timeline = create_timeline(
+        document,
+        TimelineKind::Scroll(Box::new(ScrollTimelineState {
+            source: ScrollTimelineSource::Element(None),
+            axis: SCROLL_AXIS_BLOCK,
+            last_max_scroll_offset: None,
+            followed_scroller: None,
+            view: None,
+        })),
+    );
+    state
+        .borrow_mut()
+        .inactive_timelines
+        .insert(key, (name.clone(), timeline.clone()));
+    timeline
 }
 
 // https://drafts.csswg.org/css-scoping-1/#flat-tree
@@ -337,10 +385,14 @@ pub(crate) unsafe fn target_timeline(
     let state = refreshed_state(&main_thread, document, declarations_generation, true)?;
     // SAFETY: The document is a live node.
     let document_node = unsafe { NodeRef::from_cell_unchecked(document.cast()) };
-    let element = state
+    let target = state
         .borrow()
-        .target_timeline_declaration(owner, document_node, name.raw())?;
-    Some(timeline_for(&state, document, element, name.raw(), host))
+        .target_timeline_declaration(owner, document_node, name.raw());
+    match target {
+        TargetTimeline::DeclaredBy(element) => Some(timeline_for(&state, document, element, name.raw(), host)),
+        TargetTimeline::InactiveScopedBy(element) => Some(inactive_timeline_for(&state, document, element, name)),
+        TargetTimeline::None => None,
+    }
 }
 
 /// Whether the named timelines of `document`, collected again as `declarations_generation` says, changed since the
