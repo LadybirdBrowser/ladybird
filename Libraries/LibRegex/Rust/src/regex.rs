@@ -209,6 +209,16 @@ impl Regex {
         })
     }
 
+    /// If this pattern searches for just one code unit in a character class, give the caller
+    /// that search. Neither the VM's scratch space nor a capture buffer is needed to run it.
+    #[inline]
+    pub fn single_code_unit_search(&self) -> Option<vm::CodeUnitSearch<'_>> {
+        if self.flags.sticky || self.program.unicode || self.capture_count() != 0 {
+            return None;
+        }
+        self.hints.single_code_unit_search()
+    }
+
     /// Execute the regex, writing captures directly into a provided buffer.
     /// Returns a VmResult indicating match, no-match, or limit exceeded.
     /// The buffer should have `(capture_count + 1) * 2` i32 slots.

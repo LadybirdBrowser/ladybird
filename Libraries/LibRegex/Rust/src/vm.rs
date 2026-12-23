@@ -1292,7 +1292,30 @@ impl AlternativePrefixes {
     }
 }
 
+pub struct CodeUnitSearch<'a> {
+    ranges: &'a CharRanges,
+    negated: bool,
+}
+
+impl CodeUnitSearch<'_> {
+    #[inline]
+    pub fn find<I: Input>(&self, input: I, start: usize) -> Option<usize> {
+        input.find_in_class(start, input.len(), self.ranges, self.negated)
+    }
+}
+
 impl PatternHints {
+    #[inline]
+    pub(crate) fn single_code_unit_search(&self) -> Option<CodeUnitSearch<'_>> {
+        let SimpleScan::CharClass { ranges, negated } = self.simple_scan.as_ref()? else {
+            return None;
+        };
+        Some(CodeUnitSearch {
+            ranges,
+            negated: *negated,
+        })
+    }
+
     /// Not a part of `analyze_pattern()`, whose unit tests are not linked with the C++ LibUnicode that this calls.
     pub(crate) fn find_start_characters_if_no_other_start_hint(&mut self, program: &Program) {
         let has_start_hint = self.first_char.is_some()
