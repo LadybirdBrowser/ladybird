@@ -935,8 +935,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
     void update_the_visibility_state(HTML::VisibilityState);
 
-    void run_the_resize_steps();
-    bool has_resize_steps_to_run();
     void run_the_scroll_steps(double frame_timestamp);
 
     u32 increment_video_frame_request_callback_identifier() { return ++m_video_frame_request_callback_identifier; }
@@ -965,7 +963,8 @@ public:
     void invalidate_dark_color_scheme_query_cache();
     void add_media_query_list(GC::Ref<CSS::MediaQueryList>);
 
-    GC::Ref<CSS::VisualViewport> visual_viewport();
+    double visual_viewport_scale() const { return m_document_core.visual_viewport.scale; }
+    CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
     [[nodiscard]] CSSPixelRect viewport_rect() const;
 
     void register_viewport_client(ViewportClient&);
@@ -1516,7 +1515,7 @@ public:
     // The navigable whose active document this document, created for a navigation, is to become, until it does.
     GC::Ptr<HTML::LocalNavigable> navigable_awaiting_activation() const { return m_navigable_awaiting_activation.ptr(); }
 
-    void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, CSS::VisualViewport, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
+    void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
     {
         set_needs_repaint(should_invalidate_display_list);
     }
@@ -1968,17 +1967,6 @@ private:
 
     bool m_window_is_taken_over_after_unload { false };
 
-    // Used by run_the_resize_steps().
-    Optional<Gfx::IntSize> m_last_viewport_size;
-    struct VisualViewportState {
-        double scale { 1.0 };
-        CSSPixelSize size;
-
-        bool operator==(VisualViewportState const& other) const = default;
-    };
-    VisualViewportState visual_viewport_state();
-    Optional<VisualViewportState> m_last_visual_viewport_state;
-
     HashTable<ViewportClient*> m_viewport_clients;
 
     // Used by evaluate_media_queries_and_report_changes().
@@ -2106,8 +2094,6 @@ private:
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     // NB: libweb_rust keeps the list, which the document owns.
     DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
-
-    GC::Ptr<CSS::VisualViewport> m_visual_viewport;
 
     GC::Ptr<GC::ForeignCell> m_intersection_observers;
 

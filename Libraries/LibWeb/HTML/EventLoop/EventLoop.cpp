@@ -1092,7 +1092,7 @@ void EventLoop::update_the_rendering()
             && !document->has_intersection_observers()
             && !document->has_resize_observers()
             && !document->needs_media_query_list_evaluation()
-            && !document->has_resize_steps_to_run();
+            && !DOM::RustFFI::rust_dom_has_resize_steps_to_run(document);
     });
 
     // FIXME: 5. Remove from docs all Document objects for which the user agent believes that it's preferable to skip updating the rendering for other reasons.
@@ -1113,7 +1113,7 @@ void EventLoop::update_the_rendering()
 
     // 8. For each doc of docs, run the resize steps for doc. [CSSOMVIEW]
     for (auto& document : docs) {
-        document->run_the_resize_steps();
+        DOM::RustFFI::rust_dom_run_the_resize_steps(document);
     }
 
     // 9. For each doc of docs, run the scroll steps for doc. [CSSOMVIEW]

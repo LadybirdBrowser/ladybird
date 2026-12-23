@@ -38,7 +38,6 @@ WEB_API void dump_layout_tree(StringBuilder&, Layout::Node const&, bool interact
 
 WEB_API Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document&);
 WEB_API void register_geometry_host(Layout::NodeArena&);
-WEB_API void rust_update_visual_viewport_transform(Layout::BegunRead const&, DOM::Document&);
 struct InspectorOverlayInputs {
     Layout::Node const* highlighted_layout_node { nullptr };
     Color tooltip_color;

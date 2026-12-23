@@ -856,10 +856,10 @@ impl NavigableScrolling {
             .expect("a scrolled navigable has an active document");
 
         let in_flight_aware_page_position = || {
-            let visual_viewport = document.visual_viewport();
+            let mut visual_viewport = document.visual_viewport();
             let mut page_position = point(
-                CssPixels::nearest_value_for(visual_viewport.page_left_value()),
-                CssPixels::nearest_value_for(visual_viewport.page_top_value()),
+                CssPixels::nearest_value_for(visual_viewport.page_left()),
+                CssPixels::nearest_value_for(visual_viewport.page_top()),
             );
             if behavior != ScrollBehavior::Smooth {
                 return page_position;
@@ -914,28 +914,28 @@ impl NavigableScrolling {
         }
 
         // 2. Let vv be the VisualViewport whose associated document is doc.
-        let vv = doc.visual_viewport();
+        let mut vv = doc.visual_viewport();
 
         let viewport_rect = self.facts().viewport_rect;
 
         // 3. Let maxX be the difference between viewport’s scrolling box’s width and the value of vv’s width attribute.
-        let max_x = viewport_rect.width.to_double() - vv.width_value();
+        let max_x = viewport_rect.width.to_double() - vv.width();
 
         // 4. Let maxY be the difference between viewport’s scrolling box’s height and the value of vv’s height
         //    attribute.
-        let max_y = viewport_rect.height.to_double() - vv.height_value();
+        let max_y = viewport_rect.height.to_double() - vv.height();
 
         // 5. Let dx be the horizontal component of position - the value vv’s pageLeft attribute
-        let dx = position.x.to_double() - vv.page_left_value();
+        let dx = position.x.to_double() - vv.page_left();
 
         // 6. Let dy be the vertical component of position - the value of vv’s pageTop attribute
-        let dy = position.y.to_double() - vv.page_top_value();
+        let dy = position.y.to_double() - vv.page_top();
 
         // 7. Let visual x be the value of vv’s offsetLeft attribute.
-        let visual_x = vv.offset_left_value();
+        let visual_x = vv.offset_left();
 
         // 8. Let visual y be the value of vv’s offsetTop attribute.
-        let visual_y = vv.offset_top_value();
+        let visual_y = vv.offset_top();
 
         // 9. Let visual dx be min(maxX, max(0, visual x + dx)) - visual x.
         let visual_dx = max_x.min(0f64.max(visual_x + dx)) - visual_x;

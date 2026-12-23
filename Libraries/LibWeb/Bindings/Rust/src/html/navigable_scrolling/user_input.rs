@@ -153,12 +153,12 @@ impl NavigableScrolling {
         let Some(document) = self.active_document() else {
             return false;
         };
-        let visual_viewport = document.visual_viewport();
+        let mut visual_viewport = document.visual_viewport();
         let viewport_rect = visual_viewport.viewport_rect();
         let (delta_x, delta_y) = (delta.x.to_double(), delta.y.to_double());
-        let (offset_left, offset_top) = (visual_viewport.offset_left_value(), visual_viewport.offset_top_value());
-        let maximum_offset_left = viewport_rect.width.to_double() - visual_viewport.width_value();
-        let maximum_offset_top = viewport_rect.height.to_double() - visual_viewport.height_value();
+        let (offset_left, offset_top) = (visual_viewport.offset_left(), visual_viewport.offset_top());
+        let maximum_offset_left = viewport_rect.width.to_double() - visual_viewport.width();
+        let maximum_offset_top = viewport_rect.height.to_double() - visual_viewport.height();
         (delta_x < 0.0 && offset_left > 0.0)
             || (delta_x > 0.0 && offset_left < maximum_offset_left)
             || (delta_y < 0.0 && offset_top > 0.0)

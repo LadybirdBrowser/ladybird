@@ -1152,17 +1152,6 @@ WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> Window::match_media(Utf16View 
     return media_query_list;
 }
 
-GC::Ptr<CSS::VisualViewport> Window::visual_viewport()
-{
-    // If the associated document is fully active, the visualViewport attribute must return
-    // the VisualViewport object associated with the Window object’s associated document.
-    if (associated_document().is_fully_active())
-        return associated_document().visual_viewport();
-
-    // Otherwise, it must return null.
-    return nullptr;
-}
-
 // The viewport of a nested navigable has the size of the box of its container, which the layout of the container
 // document decides. This brings that layout up to date, outermost document first, for a read of the viewport's size.
 void Window::update_layout_that_sizes_viewport()

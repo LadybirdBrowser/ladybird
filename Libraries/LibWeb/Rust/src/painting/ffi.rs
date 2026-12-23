@@ -30,7 +30,7 @@ pub(crate) use main_thread_entries::{
     render_state_box_ending_scroll_chain, render_state_first_wheel_scrollable_box_in_containing_block_chain,
     render_state_is_scroll_snap_container, render_state_sticky_device_offset,
     render_state_translations_snap_to_device_pixels, select_resnap_destination, select_snap_destination,
-    take_recording_traces, topmost_point_hit,
+    take_recording_traces, topmost_point_hit, update_visual_viewport_transform,
 };
 
 crate::render_state::held_node_entries!();

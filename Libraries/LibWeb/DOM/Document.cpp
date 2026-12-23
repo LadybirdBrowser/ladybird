@@ -64,7 +64,6 @@
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
@@ -1100,7 +1099,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_intersection_observers);
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
-    visitor.visit(m_visual_viewport);
     // A MediaQueryList with change listeners must outlive its last script reference to receive change events.
     for (auto const& media_query_list : m_media_query_lists) {
         if (media_query_list && media_query_list->has_change_listener())
@@ -4682,57 +4680,6 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     }
 }
 
-Document::VisualViewportState Document::visual_viewport_state()
-{
-    auto const& visual_viewport = *this->visual_viewport();
-    return { visual_viewport.scale(), { visual_viewport.width(), visual_viewport.height() } };
-}
-
-bool Document::has_resize_steps_to_run()
-{
-    return m_last_viewport_size != viewport_rect().size().to_type<int>() || m_last_visual_viewport_state != visual_viewport_state();
-}
-
-// https://drafts.csswg.org/cssom-view/#document-run-the-resize-steps
-void Document::run_the_resize_steps()
-{
-    // 1. If doc’s viewport has had its width or height changed
-    //    (e.g. as a result of the user resizing the browser window, or changing the page zoom scale factor,
-    //    or an iframe element’s dimensions are changed) since the last time these steps were run,
-    //    fire an event named resize at the Window object associated with doc.
-    // 2. If the VisualViewport associated with doc has had its scale, width, or height properties changed
-    //    since the last time these steps were run, fire an event named resize at the VisualViewport.
-
-    auto viewport_size = viewport_rect().size().to_type<int>();
-    auto visual_viewport_state = this->visual_viewport_state();
-    bool is_initial_size = !m_last_viewport_size.has_value();
-
-    bool viewport_size_changed = m_last_viewport_size != viewport_size;
-    bool visual_viewport_state_changed = m_last_visual_viewport_state != visual_viewport_state;
-
-    if (!viewport_size_changed && !visual_viewport_state_changed)
-        return;
-
-    m_last_viewport_size = viewport_size;
-    m_last_visual_viewport_state = visual_viewport_state;
-
-    if (!is_initial_size) {
-        if (viewport_size_changed) {
-            auto window_resize_event = DOM::Event::create(
-                UIEvents::EventNames::resize,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            window()->dispatch_event(window_resize_event);
-        }
-
-        if (visual_viewport_state_changed) {
-            auto visual_viewport_resize_event = DOM::Event::create(
-                UIEvents::EventNames::resize,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            visual_viewport()->event_target()->dispatch_event(visual_viewport_resize_event);
-        }
-    }
-}
-
 void Document::schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation)
 {
     m_pending_marquee_frames.append({ marquee, generation });
@@ -6593,10 +6540,7 @@ void Document::set_initial_visibility_state(HTML::VisibilityState visibility_sta
 
     // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
     //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
-    if (!m_last_viewport_size.has_value()) {
-        m_last_viewport_size = viewport_rect().size().to_type<int>();
-        m_last_visual_viewport_state = visual_viewport_state();
-    }
+    RustFFI::rust_dom_record_initial_viewport_sizes(this);
 }
 
 CSSPixelRect Document::viewport_rect() const
@@ -6604,13 +6548,6 @@ CSSPixelRect Document::viewport_rect() const
     if (auto const navigable = this->navigable())
         return navigable->viewport_rect();
     return CSSPixelRect {};
-}
-
-GC::Ref<CSS::VisualViewport> Document::visual_viewport()
-{
-    if (!m_visual_viewport)
-        m_visual_viewport = CSS::VisualViewport::create(*this);
-    return *m_visual_viewport;
 }
 
 void Document::register_viewport_client(ViewportClient& client)
@@ -8696,7 +8633,7 @@ static double pinch_zoom_scale_of_top_level_document_of(Document const& document
     auto top_level_document = top_level_navigable->active_document();
     if (!top_level_document)
         return 1;
-    return top_level_document->visual_viewport()->scale();
+    return top_level_document->visual_viewport_scale();
 }
 
 // NB: The compositor rasters a navigable that another one draws at the scale that one draws it at, which takes in every

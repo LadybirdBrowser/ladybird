@@ -35,11 +35,11 @@ impl ScrollIntoViewSteps for Steps<'_> {
         let active_document = scrolling
             .active_document()
             .expect("the navigable of a document has it as its active document");
-        let visual_viewport = active_document.visual_viewport();
+        let mut visual_viewport = active_document.visual_viewport();
         (
             visual_viewport.offset(),
-            visual_viewport.width_value(),
-            visual_viewport.height_value(),
+            visual_viewport.width(),
+            visual_viewport.height(),
         )
     }
 

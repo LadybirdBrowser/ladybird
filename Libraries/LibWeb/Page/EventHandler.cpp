@@ -22,7 +22,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Clipboard/ClipboardEvent.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/DOMEventListener.h>
@@ -352,7 +351,8 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     if (!document->is_fully_active())
         return EventResult::Dropped;
 
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
 
     Layout::ForcedReadScope read { *document };
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
@@ -577,7 +577,8 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
     if (!document->is_fully_active())
         return EventResult::Dropped;
 
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
     Layout::ForcedReadScope read { *document };
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
 
@@ -832,7 +833,8 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
     if (!document->is_fully_active())
         return EventResult::Dropped;
 
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
     Layout::ForcedReadScope read { *document };
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseUp);
 
@@ -1311,7 +1313,8 @@ EventResult EventHandler::dispatch_wheel_event(Layout::BegunRead const& read, La
     if (auto pointer_lock_target = this->pointer_lock_target())
         node = pointer_lock_target;
 
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
     auto page_offset = compute_mouse_event_page_offset(viewport_position);
     auto const* offset_layout_node = Painting::has_committed_box(*layout_node) ? layout_node : &hit_layout_node;
     auto offset = Painting::mouse_event_offset(*offset_layout_node, viewport_position);
@@ -1683,7 +1686,8 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
     if (!document || !document->is_fully_active())
         return;
 
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
     Layout::ForcedReadScope read { *document };
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
 
@@ -1985,7 +1989,8 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         return EventResult::Dropped;
 
     auto& document = *m_navigable->active_document();
-    auto viewport_position = document.visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(&document, &viewport_position);
 
     Layout::ForcedReadScope read { document };
     document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleDragAndDrop);
@@ -2068,7 +2073,8 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         // NB: A drag that starts while another one goes on would replace it.
         if (operation)
             return EventResult::Dropped;
-        auto drag_origin = m_mousedown_visual_viewport_position.has_value() ? document.visual_viewport()->map_to_layout_viewport(*m_mousedown_visual_viewport_position) : viewport_position;
+        auto drag_origin = m_mousedown_visual_viewport_position.value_or(visual_viewport_position);
+        DOM::RustFFI::rust_dom_map_to_layout_viewport(&document, &drag_origin);
         // NB: The contents of the files pass to the drag data store, and the names are lent for the call.
         Vector<DraggedFile> dragged_files;
         for (auto& file : files) {
@@ -2107,7 +2113,8 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
     if (!document->is_fully_active())
         return EventResult::Dropped;
 
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
     auto page_offset = compute_mouse_event_page_offset(viewport_position);
     auto was_dragging = should_ignore_device_input_event();
     auto result = EventResult::Cancelled;
@@ -2808,7 +2815,8 @@ GC::Ptr<DOM::Range> EventHandler::dictionary_lookup_range_at(CSSPixelPoint visua
 
     DOM::RustFFI::MouseSelectionInput input {};
     input.point = visual_viewport_position;
-    input.viewport_point = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    input.viewport_point = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &input.viewport_point);
     return run_mouse_selection_step(*document, DOM::RustFFI::MouseSelectionStep::DictionaryLookup, input).lookup_range;
 }
 
@@ -3148,13 +3156,13 @@ void EventHandler::show_keyboard_context_menu(DOM::Document& document, unsigned 
     if (!element->is_connected() || &element->document() != &document || m_navigable->active_document().ptr() != &document || !document.is_fully_active())
         return;
 
-    auto const& visual_viewport = *document.visual_viewport();
-    auto position = visual_viewport.offset();
+    auto position = document.visual_viewport_offset();
 
     if (document.focused_area().ptr() == element) {
+        auto visual_viewport = DOM::RustFFI::rust_dom_visual_viewport_metrics(&document);
         CSSPixelSize viewport_size {
-            CSSPixels::nearest_value_for(visual_viewport.width()),
-            CSSPixels::nearest_value_for(visual_viewport.height()),
+            CSSPixels::nearest_value_for(visual_viewport.width),
+            CSSPixels::nearest_value_for(visual_viewport.height),
         };
 
         CSSPixelRect viewport_rect { position, viewport_size };
@@ -3483,7 +3491,8 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
     if (!has_committed_root_box() && !(is_touch && cancelled))
         return EventResult::Dropped;
-    auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+    auto viewport_position = visual_viewport_position;
+    DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
     auto hit = target_for_mouse_position(visual_viewport_position);
     GC::Ptr<DOM::Node> hit_target = hit.has_value() ? hit->dom_node() : nullptr;
     auto* layout_node = hit.has_value() ? hit->layout_node(read) : nullptr;
@@ -3545,7 +3554,8 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
             document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
             if (!has_committed_root_box())
                 return EventResult::Dropped;
-            viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+            viewport_position = visual_viewport_position;
+            DOM::RustFFI::rust_dom_map_to_layout_viewport(document.ptr(), &viewport_position);
             hit = target_for_mouse_position(visual_viewport_position);
             hit_target = hit.has_value() ? hit->dom_node() : nullptr;
             layout_node = hit.has_value() ? hit->layout_node(read) : nullptr;

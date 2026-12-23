@@ -251,13 +251,12 @@ pub(crate) enum GlobalScopeObject {
     History = 0,
     Navigation = 1,
     FrameElement = 2,
-    VisualViewport = 3,
-    Event = 4,
-    LocalStorage = 5,
-    SessionStorage = 6,
-    Document = 7,
-    ServiceWorkerRegistration = 8,
-    ServiceWorker = 9,
+    Event = 3,
+    LocalStorage = 4,
+    SessionStorage = 5,
+    Document = 6,
+    ServiceWorkerRegistration = 7,
+    ServiceWorker = 8,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.

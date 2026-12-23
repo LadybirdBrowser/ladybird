@@ -29,7 +29,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/SerializationMode.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
@@ -578,7 +577,7 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
     m_active_session_history_entry = entry;
     m_active_document = document;
     if (m_scrolling)
-        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr(), document->visual_viewport().ptr());
+        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
     DOM::Document::invalidate_full_activity();
     document->set_navigable(this);
 
@@ -873,7 +872,7 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 GC::ForeignCell& LocalNavigable::scrolling()
 {
     if (!m_scrolling)
-        m_scrolling = web_navigable_scrolling_create(*this, m_active_document.ptr(), m_active_document ? m_active_document->visual_viewport().ptr() : nullptr, &m_scrolling_work);
+        m_scrolling = web_navigable_scrolling_create(*this, m_active_document.ptr(), &m_scrolling_work);
     return *m_scrolling;
 }
 
@@ -1146,7 +1145,7 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         m_natural_size_of_active_document = {};
     m_active_document = document;
     if (m_scrolling)
-        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr(), document ? document->visual_viewport().ptr() : nullptr);
+        web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
     DOM::Document::invalidate_full_activity();
     if (document)
         document->set_navigable(this);
@@ -3025,7 +3024,7 @@ CSSPixelRect LocalNavigable::to_page_rect(CSSPixelRect const& a_rect)
     if (!rect.has_value())
         return { {}, a_rect.size() };
     if (auto document = local_root()->active_document())
-        return document->visual_viewport()->map_from_layout_viewport(*rect);
+        DOM::RustFFI::rust_dom_map_rect_from_layout_viewport(document.ptr(), &*rect);
     return *rect;
 }
 
@@ -3035,7 +3034,7 @@ CSSPixelPoint LocalNavigable::to_page_position(CSSPixelPoint a_position)
     if (!rect.has_value())
         return {};
     if (auto document = local_root()->active_document())
-        return document->visual_viewport()->map_from_layout_viewport(rect->location());
+        DOM::RustFFI::rust_dom_map_rect_from_layout_viewport(document.ptr(), &*rect);
     return rect->location();
 }
 

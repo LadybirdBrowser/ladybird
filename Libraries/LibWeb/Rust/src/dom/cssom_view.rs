@@ -100,7 +100,7 @@ pub(crate) fn effective_zoom(rows: &impl PaintRead, slot: NodeSlotId) -> f64 {
 }
 
 /// The viewport of the navigable of the document, as C++ answered it: where it is scrolled to and its size.
-fn viewport_rect(facts: &GeometryReadFacts) -> CssPixelRect {
+pub(super) fn viewport_rect(facts: &GeometryReadFacts) -> CssPixelRect {
     CssPixelRect::new(
         CssPixels::from_raw(facts.viewport_x),
         CssPixels::from_raw(facts.viewport_y),
@@ -1749,7 +1749,17 @@ pub fn append_pending_scroll_event(
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     // SAFETY: The caller keeps the target alive for the call.
     let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
-    let events = &crate::css::scroll_state::ensure_scroll_state(&mut main_thread, document).pending_scroll_events;
+    append_pending_scroll_event_at(&mut main_thread, document, target, event_type)
+}
+
+/// See [`append_pending_scroll_event`].
+pub(super) fn append_pending_scroll_event_at(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    target: EventTargetRef,
+    event_type: PendingScrollEventType,
+) -> bool {
+    let events = &crate::css::scroll_state::ensure_scroll_state(main_thread, document).pending_scroll_events;
     // SAFETY: Nothing borrows the list across a call out of this module.
     let pending = unsafe { &mut *events.events.get() };
     if pending

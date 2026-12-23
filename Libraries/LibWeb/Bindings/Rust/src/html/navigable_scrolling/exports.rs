@@ -40,14 +40,11 @@ pub(super) fn layout_box(document: &NodeCell, slot: u32) -> ScrollBox<'_> {
 
 /// # Safety
 ///
-/// `document` and `visual_viewport` must be a live document and its visual viewport, or both null.
-unsafe fn document(document: *mut c_void, visual_viewport: *mut c_void) -> Option<super::Document> {
+/// `document` must be a live document or null.
+unsafe fn document(document: *mut c_void) -> Option<super::Document> {
     // SAFETY: Guaranteed by the caller.
-    (!document.is_null()).then(|| unsafe {
-        super::Document {
-            cell: CppCell::from_raw(document),
-            visual_viewport: CppCell::from_raw(visual_viewport),
-        }
+    (!document.is_null()).then(|| super::Document {
+        cell: unsafe { CppCell::from_raw(document) },
     })
 }
 
@@ -55,13 +52,11 @@ unsafe fn document(document: *mut c_void, visual_viewport: *mut c_void) -> Optio
 ///
 /// # Safety
 ///
-/// `navigable` must be a live HTML::LocalNavigable, and `active_document` its active document with its visual viewport
-/// or null.
+/// `navigable` must be a live HTML::LocalNavigable, and `active_document` its active document or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_navigable_scrolling_create(
     navigable: NonNull<c_void>,
     active_document: *mut c_void,
-    visual_viewport: *mut c_void,
     work: &mut *const ScrollingWork,
 ) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
@@ -69,7 +64,7 @@ pub unsafe extern "C" fn web_navigable_scrolling_create(
         (
             vm_of_cell(navigable.as_ptr()),
             CppCell::from_raw(navigable.as_ptr()),
-            document(active_document, visual_viewport),
+            document(active_document),
         )
     };
     let scrolling = create(vm, navigable, active_document);
@@ -79,16 +74,12 @@ pub unsafe extern "C" fn web_navigable_scrolling_create(
 
 /// # Safety
 ///
-/// `document` must be the navigable's new active document with its visual viewport, or both null.
+/// `document` must be the navigable's new active document or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_set_active_document(
-    scrolling: &Scrolling,
-    document: *mut c_void,
-    visual_viewport: *mut c_void,
-) {
+pub unsafe extern "C" fn web_navigable_scrolling_set_active_document(scrolling: &Scrolling, document: *mut c_void) {
     let _call_in = scrolling.call_in(None);
     // SAFETY: Guaranteed by the caller.
-    *scrolling.active_document.borrow_mut(scrolling.vm()) = unsafe { self::document(document, visual_viewport) };
+    *scrolling.active_document.borrow_mut(scrolling.vm()) = unsafe { self::document(document) };
 }
 
 #[unsafe(no_mangle)]
@@ -669,7 +660,7 @@ pub extern "C" fn web_navigable_scrolling_zoom_visual_viewport(
     let Some(document) = scrolling.active_document() else {
         return;
     };
-    let visual_viewport = document.visual_viewport();
+    let mut visual_viewport = document.visual_viewport();
     let offset_before_zoom = visual_viewport.offset();
     if zoom == VisualViewportZoom::ByPinch {
         visual_viewport.zoom(position.into(), scale_delta);
