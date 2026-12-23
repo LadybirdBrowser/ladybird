@@ -101,6 +101,14 @@ class BookmarksPage:
         # The browser saves the bookmarks before it sends them to the page, so the file is complete by now.
         assert describe(json.loads(self.bookmarks_path.read_text())["items"]) == expected
 
+    def import_bookmarks(self, html):
+        export = self.bookmarks_path.with_suffix(".html")
+        export.write_text(html)
+        (picker_id,) = self.command("element", {"using": "css selector", "value": "#import-file"}).values()
+        self.command(f"element/{picker_id}/value", {"text": str(export)})
+        self.wait_until(lambda: self.script("return window.shownBookmarks?.at(-1).title;"), "Imported Bookmarks")
+        return json.loads(self.bookmarks_path.read_text())["items"][-1]["children"]
+
     def rows(self):
         return self.script("return [...document.querySelectorAll('.row')].map(row => row.dataset.id).join(' ');")
 
@@ -494,6 +502,11 @@ def test_editing_multiple_items(page):
     assert page.selected() == "d"
 
 
+def test_importing_wrapped_bookmark_list(page):
+    (bookmark,) = page.import_bookmarks('<div><DL><DT><A HREF="https://a.example/">A</A></DT></DL></div>')
+    assert bookmark["url"] == "https://a.example/", bookmark
+
+
 def run_test(webdriver_binary):
     # The browser's UI answers about:bookmarks, so there is no such page without it. The offscreen platform lets the UI
     # run with no display, as on CI, unless the environment names another.
@@ -509,6 +522,7 @@ def run_test(webdriver_binary):
         test_deleting_several_items_asks_first,
         test_moving_a_selection_to_a_folder,
         test_editing_multiple_items,
+        test_importing_wrapped_bookmark_list,
     ):
         with tempfile.TemporaryDirectory() as directory:
             bookmarks_path = Path(directory) / "config" / "Bookmarks.json"
