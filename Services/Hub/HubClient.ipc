@@ -280,7 +280,6 @@ struct Hub::ExtensionInstallPrompt {
 // What the user is asked before an extension gets optional permissions that it requested, all of it plain text that the
 // Hub words and the UI lays out. See LibWebView/ExtensionRegistry.h.
 struct Hub::ExtensionPermissionPrompt {
-    u64 request_id;
     String title;
     String intro;
     Vector<Hub::ExtensionPermissionGroup> groups;
@@ -458,7 +457,6 @@ endpoint HubClient
     extension_popup_close(u64 view_id) =|
     extension_install_prompt(Hub::ExtensionInstallPrompt prompt) => async (bool accepted)
     extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) => async (bool accepted)
-    extension_permission_prompt_close(u64 request_id) =|
     extension_notice(String title, String text) =|
     choose_extension_to_install() =|
     notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon) =|

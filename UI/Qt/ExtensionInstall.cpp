@@ -230,25 +230,12 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt, Fu
     dialog->present();
 }
 
-static QString permission_prompt_name(u64 request_id)
-{
-    return QString("extension-permission-prompt-%1").arg(request_id);
-}
-
-void close_extension_permission_prompt(u64 request_id)
-{
-    for (auto* widget : QApplication::topLevelWidgets()) {
-        if (widget->objectName() == permission_prompt_name(request_id))
-            widget->close();
-    }
-}
-
 // NB: As with the install prompt, all of it is plain text from the Hub.
-void show_extension_permission_prompt(Hub::ExtensionPermissionPrompt const& prompt, Function<void(bool)> on_accept)
+void show_extension_permission_prompt(Hub::ExtensionPermissionPrompt const& prompt, IPC::Reply<bool> reply)
 {
     // FIXME: Words for the user.
     auto* dialog = new ExtensionDialog("Extension Permissions", qstring_from_ak_string(prompt.title));
-    dialog->setObjectName(permission_prompt_name(prompt.request_id));
+    reply.on_cancelled([dialog] { dialog->close(); });
     dialog->add_permission_list(qstring_from_ak_string(prompt.intro), prompt.groups);
 
     // FIXME: Words for the user.
@@ -256,7 +243,7 @@ void show_extension_permission_prompt(Hub::ExtensionPermissionPrompt const& prom
     // The user did not start this, unlike an install. The extension asks by itself, so the answers look equal.
     dialog->add_accept_button("Allow", ExtensionDialog::IsPrimary::No);
 
-    QObject::connect(dialog, &QDialog::accepted, dialog, [on_accept = move(on_accept)] { on_accept(true); });
+    QObject::connect(dialog, &QDialog::accepted, dialog, [reply = move(reply)] { reply(true); });
     dialog->present();
 }
 
