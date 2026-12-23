@@ -15,7 +15,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWebCommon/Bindings/HTMLElement.h>
 
@@ -37,7 +36,6 @@ enum class ContentEditableState : u8 {
 //     Rust/src/dom/element_objects.rs. Its subclasses with members of their own C++ allocates.
 class WEB_API AK_COMPACT_EMPTY_BASES HTMLElement
     : public DOM::Element
-    , public HTML::HTMLOrSVGOrMathMLElement<HTMLElement>
     , public FormAssociatedElement {
     WEB_WRAPPABLE(HTMLElement, DOM::Element);
 
