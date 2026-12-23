@@ -89,10 +89,8 @@ set(SOURCES
     DOM/AnchorNameMap.cpp
     DOM/Attr.cpp
     DOM/ElementData.cpp
-    DOM/CDATASection.cpp
     DOM/CharacterData.cpp
     DOM/ClassNames.cpp
-    DOM/Comment.cpp
     DOM/CommitMessages.cpp
     DOM/CustomEvent.cpp
     DOM/Document.cpp
@@ -101,7 +99,6 @@ set(SOURCES
     DOM/DocumentLoadEventDelayer.cpp
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
-    DOM/DocumentType.cpp
     DOM/DOMEventListener.cpp
     DOM/DOMImplementation.cpp
     DOM/DOMTokenList.cpp
@@ -123,7 +120,6 @@ set(SOURCES
     DOM/NodeObjects.cpp
     DOM/ParentNode.cpp
     DOM/Position.cpp
-    DOM/ProcessingInstruction.cpp
     DOM/PseudoElement.cpp
     DOM/QualifiedName.cpp
     DOM/Range.cpp
@@ -588,8 +584,12 @@ generate_rust_ffi_headers(
         Compositor/RenderClockRustFFI.h
         Animations/RustFFI.h
         DOM/RustFFI.h
+        DOM/CDATASection.h
+        DOM/Comment.h
+        DOM/DocumentType.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
+        DOM/ProcessingInstruction.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h
         HTML/HTMLAudioElement.h

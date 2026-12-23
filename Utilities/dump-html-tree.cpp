@@ -239,12 +239,12 @@ static void dump_tree(Web::DOM::Node const& node, size_t indent)
         auto const& doctype = as<Web::DOM::DocumentType>(node);
         dump_line_prefix(indent);
         out("<!DOCTYPE");
-        if (!doctype.name().is_empty())
-            out(" {}", doctype.name());
-        if (!doctype.public_id().is_empty())
-            out(" public_id=\"{}\"", escape_for_dump(doctype.public_id()));
-        if (!doctype.system_id().is_empty())
-            out(" system_id=\"{}\"", escape_for_dump(doctype.system_id()));
+        if (auto name = doctype.node_name(); !name.is_empty())
+            out(" {}", name);
+        if (auto public_id = Web::DOM::document_type_public_id(doctype); !public_id.is_empty())
+            out(" public_id=\"{}\"", escape_for_dump(public_id));
+        if (auto system_id = Web::DOM::document_type_system_id(doctype); !system_id.is_empty())
+            out(" system_id=\"{}\"", escape_for_dump(system_id));
         outln(">");
         break;
     }

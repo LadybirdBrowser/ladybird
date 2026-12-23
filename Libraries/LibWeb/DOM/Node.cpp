@@ -38,9 +38,7 @@
 #include <LibWeb/DOM/AccessibilityTree.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/DOM/CDATASection.h>
 #include <LibWeb/DOM/CharacterData.h>
-#include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
@@ -57,7 +55,6 @@
 #include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ParentNode.h>
-#include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -353,6 +350,18 @@ Utf16String Node::node_name() const
 {
     // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
     return Utf16String::adopt_raw(RustFFI::rust_dom_node_name(this));
+}
+
+// https://dom.spec.whatwg.org/#concept-doctype-publicid
+Utf16String document_type_public_id(DocumentType const& doctype)
+{
+    return Utf16String::adopt_raw(RustFFI::rust_dom_document_type_public_id(&doctype));
+}
+
+// https://dom.spec.whatwg.org/#concept-doctype-systemid
+Utf16String document_type_system_id(DocumentType const& doctype)
+{
+    return Utf16String::adopt_raw(RustFFI::rust_dom_document_type_system_id(&doctype));
 }
 
 // https://dom.spec.whatwg.org/#concept-descendant-text-content
@@ -1844,7 +1853,7 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
         MUST(object.add("text"sv, text_node->data().utf16_view()));
     } else if (is_comment()) {
         MUST(object.add("type"sv, "comment"sv));
-        MUST(object.add("data"sv, static_cast<DOM::Comment const&>(*this).data().utf16_view()));
+        MUST(object.add("data"sv, static_cast<CharacterData const&>(*this).data().utf16_view()));
     } else if (is_shadow_root()) {
         MUST(object.add("type"sv, "shadow-root"));
         MUST(object.add("mode"sv, static_cast<DOM::ShadowRoot const&>(*this).mode() == ShadowRootMode::Open ? "open"sv : "closed"sv));

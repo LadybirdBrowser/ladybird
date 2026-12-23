@@ -126,6 +126,34 @@ pub unsafe extern "C" fn rust_dom_node_name(node: &NodeCell) -> usize {
     node_name(&main_thread, node).into_raw()
 }
 
+/// The raw word of a reference to the public ID of the doctype `node`, which passes to the caller.
+/// https://dom.spec.whatwg.org/#concept-doctype-publicid
+///
+/// # Safety
+///
+/// The node must be a live doctype, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_type_public_id(node: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let (_, node) = unsafe { main_thread_and_node(node) };
+    let core = node.document_type_core().expect("the node is a doctype");
+    core.public_id().to_utf16_string().into_raw()
+}
+
+/// The raw word of a reference to the system ID of the doctype `node`, which passes to the caller.
+/// https://dom.spec.whatwg.org/#concept-doctype-systemid
+///
+/// # Safety
+///
+/// The node must be a live doctype, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_type_system_id(node: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let (_, node) = unsafe { main_thread_and_node(node) };
+    let core = node.document_type_core().expect("the node is a doctype");
+    core.system_id().to_utf16_string().into_raw()
+}
+
 /// The data of the CharacterData node `node`, as a reference of its own to it.
 #[inline(always)]
 fn data(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
