@@ -40,10 +40,8 @@ pub(crate) fn name(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<
 /// https://dom.spec.whatwg.org/#dom-attr-ownerelement
 #[inline(always)]
 pub(crate) fn owner_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    let element = unsafe { dom_bindings::attr_owner_element(cx, this.cell()) };
-    // SAFETY: An Attr node keeps its element alive.
-    Ok(element.map(|element| unsafe { DomNode::from_cell(element) }))
+    let element = dom_bindings::attr_owner_element(cx, this.cell());
+    Ok(element.map(DomNode::from))
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-specified

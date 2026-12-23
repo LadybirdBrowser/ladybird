@@ -1217,7 +1217,7 @@ fn dispatch_pending_time_event(
         let cx = crate::bindings::world::on_main_thread(vm);
         let document =
             libweb_rust::dom::bindings::node_document(cx, element.cast::<libweb_rust::dom::node::NodeCell>().as_ref());
-        CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast())
+        CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast())
     }
     .window()
     .is_some();

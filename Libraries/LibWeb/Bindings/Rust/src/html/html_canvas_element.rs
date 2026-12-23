@@ -446,8 +446,7 @@ pub(crate) fn canvas_id_to_upload(this: &DomNode) -> Option<u64> {
 
 /// The canvas element that C++ passes to the functions below.
 fn element_from(canvas: &NodeCell) -> DomNode {
-    // SAFETY: The reference to the cell is valid for the call, so the node is live.
-    unsafe { DomNode::from_cell(canvas) }
+    DomNode::from(canvas)
 }
 
 #[unsafe(no_mangle)]

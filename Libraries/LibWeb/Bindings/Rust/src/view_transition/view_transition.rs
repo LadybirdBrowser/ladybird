@@ -1269,8 +1269,7 @@ impl ViewTransition {
 }
 
 fn tree_link(vm: &Vm, node: DomNode, link: TreeLink) -> Option<DomNode> {
-    // SAFETY: The node is held on the stack before anything calls into C++.
-    unsafe { dom_bindings::tree_link(on_main_thread(vm), node.cell(), link) }.map(node_of)
+    dom_bindings::tree_link(on_main_thread(vm), node.cell(), link).map(node_of)
 }
 
 /// https://dom.spec.whatwg.org/#document-element
@@ -1284,8 +1283,7 @@ fn for_each_element(
     document: &CppDocument,
     mut steps: impl FnMut(&CppElement) -> Result<TraversalDecision, Failure>,
 ) -> Result<(), Failure> {
-    // SAFETY: The node is held on the stack before anything calls into C++.
-    let document_element = unsafe { dom_bindings::document_element(on_main_thread(vm), document.cell()) };
+    let document_element = dom_bindings::document_element(on_main_thread(vm), document.cell());
     let Some(root) = document_element.map(node_of) else {
         return Ok(());
     };

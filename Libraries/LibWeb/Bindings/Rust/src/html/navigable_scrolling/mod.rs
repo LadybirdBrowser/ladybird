@@ -571,10 +571,9 @@ impl Document {
     }
 
     fn document_element(&self) -> Option<CppCell> {
-        // SAFETY: The document is live.
-        let element = unsafe { libweb_rust::dom::bindings::document_element(on_main_thread(), self.node()) }?;
+        let element = libweb_rust::dom::bindings::document_element(on_main_thread(), self.node())?;
         // SAFETY: The element is live.
-        Some(unsafe { CppCell::from_raw((&raw const *element).cast_mut().cast()) })
+        Some(unsafe { CppCell::from_raw(core::ptr::from_ref(element.cell()).cast_mut().cast()) })
     }
 
     /// The relevant realm of the document, which names its main world.

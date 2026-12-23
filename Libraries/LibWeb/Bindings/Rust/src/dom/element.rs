@@ -181,7 +181,7 @@ impl CppElement {
         // SAFETY: The element is live, and so is its node document, which the handle keeps alive.
         unsafe {
             let document = dom_bindings::node_document(self.on_main_thread(), self.cell());
-            CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast())
+            CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast())
         }
     }
 
@@ -544,8 +544,7 @@ pub(crate) fn get_attribute_node(
         return Ok(None);
     }
     attribute_map(this, cx);
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::get_attribute_node(cx, this.cell(), &qualified_name) }.map(node_of))
+    Ok(dom_bindings::get_attribute_node(cx, this.cell(), &qualified_name).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributenodens
@@ -560,8 +559,7 @@ pub(crate) fn get_attribute_node_ns(
         return Ok(None);
     }
     attribute_map(this, cx);
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::get_attribute_node_ns(cx, this.cell(), namespace.as_ref(), &local_name) }.map(node_of))
+    Ok(dom_bindings::get_attribute_node_ns(cx, this.cell(), namespace.as_ref(), &local_name).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-setattributenode
@@ -574,8 +572,7 @@ pub(crate) fn set_attribute_node(
     // attribute given attr and this.
     attribute_map(this, cx);
     let mut exception = HookException::new();
-    // SAFETY: The node is wrapped before anything calls into C++.
-    match unsafe { dom_bindings::set_attribute_node(cx, this.cell(), attr.cell(), &mut exception) } {
+    match dom_bindings::set_attribute_node(cx, this.cell(), attr.cell(), &mut exception) {
         Ok(old_attr) => Ok(old_attr.map(node_of)),
         Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
             "InUseAttributeError",
@@ -610,8 +607,7 @@ pub(crate) fn remove_attribute_node(
 /// https://dom.spec.whatwg.org/#dom-element-shadowroot
 #[inline(always)]
 pub(crate) fn shadow_root(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::open_shadow_root(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::open_shadow_root(cx, this.cell()).map(node_of))
 }
 
 /// The metrics of an element that web_dom_element_metric() reads, which C++ finds from the style.
@@ -871,8 +867,7 @@ pub(crate) fn closest(
     cx: &BrandedCallContext<'_>,
     selectors: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    let element = unsafe { dom_bindings::closest(cx, this.cell(), &selectors) };
+    let element = dom_bindings::closest(cx, this.cell(), &selectors);
     Ok(element.map_err(invalid_selectors)?.map(node_of))
 }
 
@@ -1389,8 +1384,7 @@ pub(crate) fn set_outer_html(
 }
 
 fn parent_of(node: &DomNode, cx: impl OnMainThread) -> Option<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    unsafe { dom_bindings::tree_link(cx, node.cell(), TreeLink::Parent) }.map(node_of)
+    dom_bindings::tree_link(cx, node.cell(), TreeLink::Parent).map(node_of)
 }
 
 fn node_is_a(node: &DomNode, cx: impl OnMainThread, class: NodeClassId) -> bool {
@@ -1534,8 +1528,7 @@ pub(crate) fn insert_adjacent_html(
     )?;
 
     // 6. Use the first matching item from this list:
-    // SAFETY: The node is wrapped before anything calls into C++.
-    let tree_link = |link| unsafe { dom_bindings::tree_link(cx, this.cell(), link) }.map(node_of);
+    let tree_link = |link| dom_bindings::tree_link(cx, this.cell(), link).map(node_of);
     match position {
         // -> If position is an ASCII case-insensitive match for the string "beforebegin"
         //    Insert fragment into this's parent before this.

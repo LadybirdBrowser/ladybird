@@ -25,12 +25,10 @@ pub(crate) fn class_name(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRe
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement
 pub(crate) fn owner_svg_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The element is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::svg_owner_svg_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::svg_owner_svg_element(cx, this.cell()).map(node_of))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__viewportElement
 pub(crate) fn viewport_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The element is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::svg_viewport_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::svg_viewport_element(cx, this.cell()).map(node_of))
 }

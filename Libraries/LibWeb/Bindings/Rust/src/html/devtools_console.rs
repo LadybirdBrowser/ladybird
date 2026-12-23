@@ -621,9 +621,8 @@ fn query_selector_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowComple
     let console = this_console(vm, *console)?;
     let selectors = vm.argument(0).to_utf16_string(vm)?;
     let node = parent_node_argument(vm, &console)?;
-    // SAFETY: The node is wrapped before anything calls into C++.
-    match unsafe { dom_bindings::query_selector(on_main_thread(vm), node.cell(), &selectors) } {
-        Ok(element) => Ok(element.map_or(Value::NULL, |element| wrap_node(&console, element))),
+    match dom_bindings::query_selector(on_main_thread(vm), node.cell(), &selectors) {
+        Ok(element) => Ok(element.map_or(Value::NULL, |element| wrap_node(&console, element.cell()))),
         Err(error) => throw_invalid_selectors(vm, &console, error),
     }
 }

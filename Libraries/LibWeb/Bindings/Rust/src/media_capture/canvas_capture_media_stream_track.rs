@@ -82,8 +82,7 @@ impl CanvasCaptureMediaStreamTrack {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_canvas_capture_media_stream_track_create(canvas: &NodeCell) -> *mut c_void {
-    // SAFETY: C++ lends a live canvas element.
-    let canvas = unsafe { DomNode::from_cell(canvas) };
+    let canvas = DomNode::from(canvas);
     cell_into_abi(CanvasCaptureMediaStreamTrack::create(
         Vm::of_this_thread(),
         canvas,

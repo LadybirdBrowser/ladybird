@@ -152,15 +152,13 @@ fn html_constructor(
         let document = unsafe {
             DomNode::from_ptr(realm_window_associated_document(realm)).expect("a Window has an associated Document")
         };
-        // SAFETY: The document is live, and the element is wrapped, which roots it, before any call into C++.
-        let element = NonNull::from(unsafe {
-            dom_bindings::create_element_for_html_constructor(
-                on_main_thread(vm),
-                document.cell(),
-                interface.element_class,
-                definition.local_name(),
-            )
-        });
+        let element = dom_bindings::create_element_for_html_constructor(
+            on_main_thread(vm),
+            document.cell(),
+            interface.element_class,
+            definition.local_name(),
+        );
+        let element = NonNull::from(element.cell());
         // SAFETY: The element is a live Bindings::Wrappable.
         let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, element.cast()) };
 

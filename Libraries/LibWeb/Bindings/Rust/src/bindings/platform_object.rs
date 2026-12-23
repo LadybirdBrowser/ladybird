@@ -304,9 +304,7 @@ fn form_or_select_item(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<NonNu
         // The supported property indices at any instant are the indices supported by the object returned by the elements
         // attribute at that instant.
         return with_call_context(vm, wrapper.shape().realm(), |cx| {
-            // SAFETY: Only the address of the element is kept, which item_value() wraps before anything calls into C++.
-            unsafe { dom_bindings::form_element_item(cx, form.cell(), index) }
-                .map(|element| NonNull::from(element).cast())
+            dom_bindings::form_element_item(cx, form.cell(), index).map(|element| NonNull::from(element.cell()).cast())
         });
     }
 
@@ -314,8 +312,7 @@ fn form_or_select_item(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<NonNu
     // instant are the indices supported by the object returned by the options attribute at that instant.
     let select = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLSelectElement)?;
     with_call_context(vm, wrapper.shape().realm(), |cx| {
-        // SAFETY: Only the address of the option is kept, which item_value() wraps before anything calls into C++.
-        unsafe { dom_bindings::select_item(cx, select.cell(), index) }.map(|option| NonNull::from(option).cast())
+        dom_bindings::select_item(cx, select.cell(), index).map(|option| NonNull::from(option.cell()).cast())
     })
 }
 

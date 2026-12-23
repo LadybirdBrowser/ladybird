@@ -459,15 +459,13 @@ pub(crate) fn get_animations<'vm>(
 /// https://dom.spec.whatwg.org/#dom-document-doctype
 #[inline(always)]
 pub(crate) fn doctype(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::doctype(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::doctype(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-documentelement
 #[inline(always)]
 pub(crate) fn document_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::document_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::document_element(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
@@ -478,9 +476,8 @@ pub(crate) fn current_script(
     // The currentScript attribute, on getting, must return the value to which it was most recently set. When the
     // Document is created, the currentScript must be initialized to null.
     // NB: The engine reads the field itself, without calling the getter, when the script has a main world wrapper.
-    // SAFETY: The node is wrapped before anything calls into C++.
     Ok(
-        unsafe { dom_bindings::document_current_script(cx, this.cell()) }.map(|(script, is_html_script)| {
+        dom_bindings::document_current_script(cx, this.cell()).map(|(script, is_html_script)| {
             if is_html_script {
                 HTMLOrSVGScriptElement::HTMLScriptElement(node_of(script))
             } else {
@@ -513,8 +510,7 @@ pub(crate) fn set_title(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf1
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
 pub(crate) fn body(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::document_body(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::document_body(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
@@ -682,10 +678,7 @@ pub(crate) fn applets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResu
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
 #[inline(always)]
 pub(crate) fn create_document_fragment(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(node_of(unsafe {
-        dom_bindings::create_document_fragment(cx, this.cell())
-    }))
+    Ok(node_of(dom_bindings::create_document_fragment(cx, this.cell())))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createtextnode
@@ -695,10 +688,7 @@ pub(crate) fn create_text_node(
     cx: &BrandedCallContext<'_>,
     data: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(node_of(unsafe {
-        dom_bindings::create_text_node(cx, this.cell(), data)
-    }))
+    Ok(node_of(dom_bindings::create_text_node(cx, this.cell(), data)))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createcdatasection
@@ -708,8 +698,7 @@ pub(crate) fn create_cdata_section(
     cx: &BrandedCallContext<'_>,
     data: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    match unsafe { dom_bindings::create_cdata_section(cx, this.cell(), data) } {
+    match dom_bindings::create_cdata_section(cx, this.cell(), data) {
         Ok(section) => Ok(node_of(section)),
         Err(CreateCDATASectionError::IsAnHTMLDocument) => Err(dom_exception(
             "NotSupportedError",
@@ -724,8 +713,7 @@ pub(crate) fn create_cdata_section(
 /// https://dom.spec.whatwg.org/#dom-document-createcomment
 #[inline(always)]
 pub(crate) fn create_comment(this: &DomNode, cx: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(node_of(unsafe { dom_bindings::create_comment(cx, this.cell(), data) }))
+    Ok(node_of(dom_bindings::create_comment(cx, this.cell(), data)))
 }
 
 /// The callback interface value of the object, with the incumbent realm as its callback context.
@@ -842,8 +830,7 @@ pub(crate) fn create_processing_instruction(
     target: Utf16String,
     data: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    match unsafe { dom_bindings::create_processing_instruction(cx, this.cell(), &target, data) } {
+    match dom_bindings::create_processing_instruction(cx, this.cell(), &target, data) {
         Ok(processing_instruction) => Ok(node_of(processing_instruction)),
         Err(CreateProcessingInstructionError::InvalidTarget) => Err(dom_exception(
             "InvalidCharacterError",
@@ -878,8 +865,7 @@ pub(crate) fn create_attribute(
     cx: &BrandedCallContext<'_>,
     local_name: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    match unsafe { dom_bindings::create_attribute(cx, this.cell(), &local_name) } {
+    match dom_bindings::create_attribute(cx, this.cell(), &local_name) {
         Some(attr) => Ok(node_of(attr)),
         None => Err(dom_exception(
             "InvalidCharacterError",
@@ -896,8 +882,7 @@ pub(crate) fn create_attribute_ns(
     namespace: Option<Utf16String>,
     qualified_name: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    match unsafe { dom_bindings::create_attribute_ns(cx, this.cell(), namespace.as_ref(), &qualified_name) } {
+    match dom_bindings::create_attribute_ns(cx, this.cell(), namespace.as_ref(), &qualified_name) {
         Ok(attr) => Ok(node_of(attr)),
         Err(error) => Err(validate_and_extract_exception(error)),
     }
@@ -1060,8 +1045,7 @@ pub(crate) fn fullscreen_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> 
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
 pub(crate) fn head(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The bindings hold the head element at once.
-    Ok(unsafe { dom_bindings::document_head(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::document_head(cx, this.cell()).map(node_of))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
@@ -1071,7 +1055,7 @@ pub(crate) fn scrolling_element(this: &DomNode, _: &BrandedCallContext<'_>) -> W
     Ok(unsafe {
         web_dom_document_scrolling_element(NonNull::from(this.cell()).cast().as_ptr())
             .as_ref()
-            .map(|element| DomNode::from_cell(element))
+            .map(DomNode::from)
     })
 }
 
@@ -1293,8 +1277,7 @@ pub(crate) fn picture_in_picture_enabled(this: &DomNode, _: &BrandedCallContext<
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
 pub(crate) fn root_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The bindings hold the root element at once.
-    Ok(unsafe { dom_bindings::document_root_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::document_root_element(cx, this.cell()).map(node_of))
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-documentorshadowroot-fonts

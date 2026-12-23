@@ -10,7 +10,6 @@ use ak::Utf16String;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, ChildCollection, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink,
 };
-use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -44,18 +43,16 @@ pub(crate) fn is_connected(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     Ok(dom_bindings::is_connected(cx, this.cell()))
 }
 
-/// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
+/// The node, as the bindings hold it.
 #[inline(always)]
-pub(crate) fn node_of(cell: &NodeCell) -> DomNode {
-    // SAFETY: The entry points of libweb_rust return live nodes.
-    unsafe { DomNode::from_cell(cell) }
+pub(crate) fn node_of(node: impl Into<DomNode>) -> DomNode {
+    node.into()
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-ownerdocument
 #[inline(always)]
 pub(crate) fn owner_document(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::owner_document(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::owner_document(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-getrootnode
@@ -65,10 +62,7 @@ pub(crate) fn get_root_node(
     cx: &BrandedCallContext<'_>,
     options: GetRootNodeOptions,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(node_of(unsafe {
-        dom_bindings::get_root_node(cx, this.cell(), options.composed)
-    }))
+    Ok(node_of(dom_bindings::get_root_node(cx, this.cell(), options.composed)))
 }
 
 /// https://dom.spec.whatwg.org/#dictdef-getrootnodeoptions
@@ -115,15 +109,13 @@ pub(crate) fn next_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
 #[inline(always)]
 pub(crate) fn tree_link(this: &DomNode, cx: &BrandedCallContext<'_>, link: TreeLink) -> Option<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    unsafe { dom_bindings::tree_link(cx, this.cell(), link) }.map(node_of)
+    dom_bindings::tree_link(cx, this.cell(), link).map(node_of)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-parentelement
 #[inline(always)]
 pub(crate) fn parent_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::parent_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::parent_element(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-haschildnodes
@@ -180,15 +172,13 @@ pub(crate) fn contains(this: &DomNode, cx: &BrandedCallContext<'_>, other: Optio
 /// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
 #[inline(always)]
 pub(crate) fn first_element_child(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::first_element_child(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::first_element_child(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-lastelementchild
 #[inline(always)]
 pub(crate) fn last_element_child(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::last_element_child(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::last_element_child(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
@@ -204,22 +194,19 @@ pub(crate) fn get_element_by_id(
     cx: &BrandedCallContext<'_>,
     element_id: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::get_element_by_id(cx, this.cell(), &element_id) }.map(node_of))
+    Ok(dom_bindings::get_element_by_id(cx, this.cell(), &element_id).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
 #[inline(always)]
 pub(crate) fn previous_element_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::previous_element_sibling(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::previous_element_sibling(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-nextelementsibling
 #[inline(always)]
 pub(crate) fn next_element_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::next_element_sibling(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::next_element_sibling(cx, this.cell()).map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodename

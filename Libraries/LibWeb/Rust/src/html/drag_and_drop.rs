@@ -7,7 +7,6 @@
 //! What the drag-and-drop processing model asks of the nodes it drags and drops onto, see
 //! Bindings/Rust/src/html/drag_and_drop.rs. https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
 
-use crate::dom::bindings::cell_of;
 use crate::dom::editability;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::node::NodeCell;
@@ -30,14 +29,9 @@ pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, n
 }
 
 /// See first_draggable_inclusive_ancestor().
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn draggable_inclusive_ancestor(cx: impl OnMainThread, node: &NodeCell) -> Option<&NodeCell> {
+pub fn draggable_inclusive_ancestor(cx: impl OnMainThread, node: &NodeCell) -> Option<NodeRef> {
     let (main_thread, this) = crate::dom::bindings::main_thread_and_node(cx, node);
-    first_draggable_inclusive_ancestor(&main_thread, this).map(|element| cell_of(node, element))
+    first_draggable_inclusive_ancestor(&main_thread, this)
 }
 
 /// Step 7.2 of the drag-and-drop processing model for one of the dragged nodes: the URLs it adds to urls.
@@ -88,14 +82,7 @@ pub fn is_text_drop_target(cx: impl OnMainThread, node: &NodeCell) -> bool {
 }
 
 /// `node` if it is an element, or else its first ancestor that is one.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn inclusive_ancestor_element(cx: impl OnMainThread, node: &NodeCell) -> Option<&NodeCell> {
+pub fn inclusive_ancestor_element(cx: impl OnMainThread, node: &NodeCell) -> Option<NodeRef> {
     let (_, this) = crate::dom::bindings::main_thread_and_node(cx, node);
-    core::iter::successors(Some(this), |node| node.parent())
-        .find(|node| node.is_element())
-        .map(|element| cell_of(node, element))
+    core::iter::successors(Some(this), |node| node.parent()).find(|node| node.is_element())
 }

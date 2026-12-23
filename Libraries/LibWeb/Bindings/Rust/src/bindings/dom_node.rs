@@ -23,6 +23,7 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClass, NodeClassId, NodeSubclass, node_classes};
+use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::qualified_name;
 
 use crate::bindings::conversions::{CppInterface, ToJs};
@@ -76,17 +77,23 @@ impl<Class: NodeSubclass> Deref for DomNode<Class> {
     }
 }
 
-impl DomNode {
-    /// The node whose cell starts at `cell`.
-    ///
-    /// # Safety
-    ///
-    /// `cell` must be the start of a live node.
+impl From<&NodeCell> for DomNode {
+    /// The node whose cell is `cell`, which is live, as every cell of a node that is borrowed is.
     #[inline(always)]
-    pub(crate) unsafe fn from_cell(cell: &NodeCell) -> Self {
+    fn from(cell: &NodeCell) -> Self {
         Self(NonNull::from(cell), PhantomData)
     }
+}
 
+impl From<NodeRef> for DomNode {
+    /// The node, which the handle keeps alive as the reference does: both live only on the stack.
+    #[inline(always)]
+    fn from(node: NodeRef) -> Self {
+        Self(NonNull::from(node.cell()), PhantomData)
+    }
+}
+
+impl DomNode {
     #[inline(always)]
     pub(crate) fn cell(&self) -> &NodeCell {
         // SAFETY: A DomNode holds a live node, see above.

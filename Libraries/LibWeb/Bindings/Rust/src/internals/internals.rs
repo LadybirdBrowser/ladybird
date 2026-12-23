@@ -3628,8 +3628,7 @@ impl Internals {
     }
 
     pub(crate) fn has_shadow_root(&self, cx: &BrandedCallContext<'_>, element: CppInterface) -> WebIdlResult<bool> {
-        // SAFETY: The node is not used.
-        Ok(unsafe { dom_bindings::shadow_root(cx, node_of(&element)) }.is_some())
+        Ok(dom_bindings::shadow_root(cx, node_of(&element)).is_some())
     }
 
     pub(crate) fn get_shadow_root(
@@ -3640,11 +3639,9 @@ impl Internals {
         let element = node_of(&element);
         dom_bindings::ensure_input_shadow_tree(cx, element);
         // SAFETY: The shadow root is wrapped before anything calls into C++, and is wrapped as a ShadowRoot.
-        Ok(
-            unsafe { dom_bindings::shadow_root(cx, element) }.map(|shadow_root| unsafe {
-                CppInterface::from_wrapper(wrap_wrappable(cx, NonNull::from(shadow_root).cast()))
-            }),
-        )
+        Ok(dom_bindings::shadow_root(cx, element).map(|shadow_root| unsafe {
+            CppInterface::from_wrapper(wrap_wrappable(cx, NonNull::from(shadow_root.cell()).cast()))
+        }))
     }
 
     pub(crate) fn pump_gamepad_events(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {

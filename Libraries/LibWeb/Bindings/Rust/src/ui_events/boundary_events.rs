@@ -80,7 +80,7 @@ impl<'vm> InclusiveAncestors<'vm> {
             nodes.push(node);
             next = dom_bindings::flat_tree_parent(on_main_thread(vm), node.cell())
                 // SAFETY: The parent of a live node is live.
-                .map(|parent| unsafe { DomNode::from_cell(parent.as_ref()) });
+                .map(|parent| DomNode::from(unsafe { parent.as_ref() }));
         }
         let crossed = nodes.len();
         Self {

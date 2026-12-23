@@ -160,14 +160,12 @@ pub(crate) fn active_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebI
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
 pub(crate) fn fullscreen_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The bindings hold the element at once.
-    Ok(unsafe { dom_bindings::fullscreen_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::fullscreen_element(cx, this.cell()).map(node_of))
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
 pub(crate) fn picture_in_picture_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The bindings hold the element at once.
-    Ok(unsafe { dom_bindings::picture_in_picture_element(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::picture_in_picture_element(cx, this.cell()).map(node_of))
 }
 
 /// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement
@@ -242,8 +240,7 @@ pub(crate) fn query_selector(
     cx: &BrandedCallContext<'_>,
     selectors: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    let element = unsafe { dom_bindings::query_selector(cx, this.cell(), &selectors) };
+    let element = dom_bindings::query_selector(cx, this.cell(), &selectors);
     Ok(element.map_err(invalid_selectors)?.map(node_of))
 }
 
@@ -304,10 +301,7 @@ pub(crate) fn element_from_point(
     y: f64,
 ) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live document or shadow root, and the element is wrapped before anything calls into C++.
-    Ok(unsafe {
-        libweb_rust::html::mouse_selection::element_from_point(cx, this.cell(), x, y)
-            .map(|element| DomNode::from_cell(element))
-    })
+    Ok(unsafe { libweb_rust::html::mouse_selection::element_from_point(cx, this.cell(), x, y).map(DomNode::from) })
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-elementsfrompoint
@@ -319,8 +313,7 @@ pub(crate) fn elements_from_point<'vm>(
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
     let elements = MarkedVec::new(cx.vm());
     libweb_rust::html::mouse_selection::elements_from_point(cx, this.cell(), x, y, |element| {
-        // SAFETY: The element is live, and the MarkedVec roots it before anything calls into C++.
-        elements.push(unsafe { DomNode::from_cell(element) });
+        elements.push(DomNode::from(element));
     });
     Ok(elements)
 }

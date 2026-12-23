@@ -34,8 +34,7 @@ pub(crate) fn option(
 
     // 3. If text is not the empty string, then append to option a new Text node whose data is text.
     if !text.is_empty() {
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let text_node = node_of(unsafe { dom_bindings::create_text_node(cx, document.cell(), text) });
+        let text_node = node_of(dom_bindings::create_text_node(cx, document.cell(), text));
         check_validity(dom_bindings::pre_insert(cx, option.cell(), text_node.cell(), None))?;
     }
 
@@ -59,8 +58,7 @@ pub(crate) fn option(
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-form
 pub(crate) fn form(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::option_form(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::option_form(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label

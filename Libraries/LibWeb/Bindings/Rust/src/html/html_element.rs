@@ -308,7 +308,7 @@ pub(crate) fn scroll_parent(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
     Ok(unsafe {
         web_html_element_scroll_parent(NonNull::from(this.cell()).cast().as_ptr())
             .as_ref()
-            .map(|element| DomNode::from_cell(element))
+            .map(DomNode::from)
     })
 }
 
@@ -316,10 +316,7 @@ pub(crate) fn scroll_parent(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
 pub(crate) fn offset_parent(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live HTML element, the bindings run on the main thread, and the offset parent is a live
     //         element.
-    Ok(unsafe {
-        libweb_rust::dom::cssom_view::html_element_offset_parent(cx, this.cell())
-            .map(|element| DomNode::from_cell(element))
-    })
+    Ok(unsafe { libweb_rust::dom::cssom_view::html_element_offset_parent(cx, this.cell()).map(DomNode::from) })
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop

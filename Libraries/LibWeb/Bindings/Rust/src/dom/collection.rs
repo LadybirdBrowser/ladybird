@@ -33,10 +33,8 @@ pub(crate) fn nodes_of<'v>(vm: &'v Vm, collection: &Collection) -> MarkedVec<'v,
     let cx = on_main_thread(vm);
     let nodes = MarkedVec::new(vm);
     for index in 0..dom_bindings::collection_length(cx, collection) {
-        // SAFETY: The node is pushed to the marked list before anything calls into C++.
-        let node = unsafe { dom_bindings::collection_item(cx, collection, index) };
-        // SAFETY: As above.
-        nodes.push(unsafe { DomNode::from_cell(node.expect("the collection has the index")) });
+        let node = dom_bindings::collection_item(cx, collection, index);
+        nodes.push(DomNode::from(node.expect("the collection has the index")));
     }
     nodes
 }

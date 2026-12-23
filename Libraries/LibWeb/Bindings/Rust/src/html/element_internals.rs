@@ -150,15 +150,14 @@ impl ElementInternals {
 
         // 2. If target is not a shadow host, then return null.
         // 3. Let shadow be target's shadow root.
-        // SAFETY: Reading the flag of the shadow root calls into no C++, and the shadow root is wrapped after it.
-        let shadow = unsafe { dom_bindings::shadow_root(cx, target.cell()) };
+        let shadow = dom_bindings::shadow_root(cx, target.cell());
         let Some(shadow) = shadow else {
             return Ok(None);
         };
 
         // 4. If shadow's available to element internals is false, then return null.
         // SAFETY: As above.
-        if !unsafe { dom_bindings::shadow_root_flag(shadow, ShadowRootFlag::AvailableToElementInternals) } {
+        if !unsafe { dom_bindings::shadow_root_flag(shadow.cell(), ShadowRootFlag::AvailableToElementInternals) } {
             return Ok(None);
         }
 
@@ -199,8 +198,7 @@ impl ElementInternals {
         // IDL attribute. On getting, it must throw a "NotSupportedError" DOMException if the target element is not a
         // form-associated custom element. Otherwise, it must return the element's form owner, or null if there isn't one.
         let element = self.form_associated_custom_target_element(cx)?;
-        // SAFETY: The node is wrapped before anything calls into C++.
-        Ok(unsafe { dom_bindings::form_associated_element_form(cx, element.cell()) }.map(node_of))
+        Ok(dom_bindings::form_associated_element_form(cx, element.cell()).map(node_of))
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity

@@ -184,8 +184,7 @@ impl XPathResult {
     }
 
     fn wrap(cx: &BrandedCallContext<'_>, cell: &CppCell) -> CppInterface {
-        // SAFETY: The cell is a live node.
-        let node = unsafe { DomNode::from_cell(node_cell(cell)) };
+        let node = DomNode::from(node_cell(cell));
         // SAFETY: The wrapper is one of a node.
         unsafe { CppInterface::from_wrapper(wrap_node(cx, node)) }
     }

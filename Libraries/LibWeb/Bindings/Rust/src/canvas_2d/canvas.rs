@@ -322,9 +322,8 @@ impl Canvas {
 
     pub(crate) fn bitmap_size(self) -> IntSize {
         match self {
-            Self::Element(cell) => {
-                html_canvas_element::bitmap_size(&unsafe { DomNode::from_cell(cell.cast().as_ref()) })
-            }
+            // SAFETY: The canvas element is live.
+            Self::Element(cell) => html_canvas_element::bitmap_size(&DomNode::from(unsafe { cell.cast().as_ref() })),
             Self::Offscreen(canvas) => canvas.bitmap_size(),
         }
     }
@@ -376,7 +375,7 @@ impl Canvas {
                 // SAFETY: The node document of a live node is live, and nothing collects before it is wrapped.
                 unsafe {
                     let document = dom_bindings::node_document(on_main_thread(Vm::of_this_thread()), element);
-                    CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast())
+                    CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast())
                 }
                 .font_computer()
             }

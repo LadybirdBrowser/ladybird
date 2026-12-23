@@ -77,8 +77,7 @@ impl HTMLFormControlsCollection {
 
         let collection = self.parent.collection();
         let mut matching_nodes = (0..dom_bindings::collection_length(cx, collection))
-            // SAFETY: The node is held as a DomNode.
-            .filter_map(|index| unsafe { dom_bindings::collection_item(cx, collection, index) }.map(node_of))
+            .filter_map(|index| dom_bindings::collection_item(cx, collection, index).map(node_of))
             .filter(|node| dom_bindings::has_id_or_name(cx, node.cell(), &name));
 
         match (matching_nodes.next(), matching_nodes.next()) {
