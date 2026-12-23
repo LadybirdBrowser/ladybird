@@ -29,6 +29,10 @@ public:
     //     given one, has its record in that realm, and reports its errors to the global object of that realm.
     static GC::Ref<ClassicScript> create(ByteString filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, size_t source_line_number = 1, MutedErrors = MutedErrors::No, ScriptRegistry::IsInlineSource = ScriptRegistry::IsInlineSource::No, GC::Ptr<GC::Cell> world_realm = {});
 
+    // As create(), for a script that an extension runs in the wrapper world of many documents. The script is compiled
+    // once, and kept in the cache of compiled scripts under the partition and the filename.
+    static GC::Ref<ClassicScript> create_cached(ByteString filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, Utf16String cache_partition, GC::Cell& world_realm);
+
     // Runs the script with rethrow errors set to false, and returns whether its evaluation status is a normal
     // completion.
     bool run();
