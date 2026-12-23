@@ -792,18 +792,21 @@ void end_unresponsive_helper(IPC::ConnectionBase& connection)
     connection.shutdown();
 }
 
-Function<void(IPC::ReplyOr<void>)> expect_helper_to_reply(IPC::ConnectionBase& connection)
+IPC::ReplyCallback<void> expect_helper_to_reply(IPC::ConnectionBase& connection, Function<void()> on_reply)
 {
+    IPC::RequestTerms terms;
     // NB: A helper that waits for a debugger does not reply until the user lets it go on.
-    if (!Application::browser_options().debug_helper_processes.is_empty())
-        return [](auto) { };
-
-    auto timer = Core::Timer::create_single_shot(helper_response_timeout, [connection = connection.make_weak_ptr<IPC::ConnectionBase>()] {
-        if (auto strong_connection = connection.strong_ref())
-            end_unresponsive_helper(*strong_connection);
-    });
-    timer->start();
-    return [timer = move(timer)](auto) { timer->stop(); };
+    if (Application::browser_options().debug_helper_processes.is_empty())
+        terms.time_limit = helper_response_timeout;
+    return { [connection = connection.make_weak_ptr<IPC::ConnectionBase>(), on_reply = move(on_reply)](IPC::ReplyOr<void> reply) {
+                if (!reply.is_error()) {
+                    if (on_reply)
+                        on_reply();
+                } else if (auto strong_connection = connection.strong_ref(); strong_connection && reply.error() == IPC::ReplyError::TimedOut) {
+                    end_unresponsive_helper(*strong_connection);
+                }
+            },
+        move(terms) };
 }
 
 u64 allocate_audio_tab_id()
@@ -865,12 +868,7 @@ static ErrorOr<void> connect_new_video_decoder_server_client(RefPtr<VideoDecoder
 {
     // A server serves one client and exits with it, so each client gets a server of its own.
     controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device.identity, gpu_device.render_node));
-    controller->async_connect_new_client(client, [did_reply = expect_helper_to_reply(*controller), reply = move(reply)](IPC::ReplyOr<void> result) {
-        auto was_taken_up = !result.is_error();
-        did_reply(move(result));
-        if (was_taken_up)
-            reply();
-    });
+    controller->async_connect_new_client(client, expect_helper_to_reply(*controller, move(reply)));
     return {};
 }
 

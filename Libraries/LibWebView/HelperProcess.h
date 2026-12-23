@@ -53,7 +53,7 @@ bool is_helper_running(RefPtr<ClientType> const& client)
 
 // The callback of a request that a helper that works replies to right away. A helper that does not reply in time is
 // ended, which is handled like a helper that crashed.
-WEBVIEW_API Function<void(IPC::ReplyOr<void>)> expect_helper_to_reply(IPC::ConnectionBase&);
+WEBVIEW_API IPC::ReplyCallback<void> expect_helper_to_reply(IPC::ConnectionBase&, Function<void()> on_reply = {});
 
 // Asks a helper for something that the browser cannot go on without, such as a connection for another process. The
 // browser's main thread waits for the response, so a helper that is running but never responds would stop the whole
