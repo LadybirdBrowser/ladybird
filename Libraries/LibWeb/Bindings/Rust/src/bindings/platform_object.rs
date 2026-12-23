@@ -26,10 +26,10 @@ use libjs_rust::api::{
     JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_OBJECT,
     JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSCompletion, JSHostClass, JSHostObjectHooks, JSObject,
     JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, NonSymbolPropertyKey, Object,
-    PrimitiveString, PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, SetResult,
-    ThrowCompletionOr, Value, Vm, append_to_sink_of_hook, completion_into_abi, host_class_of,
-    lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook,
-    property_key_lent_to_hook, set_cache_metadata_lent_to_hook, wrappable_of,
+    PrimitiveString, PropertyDescriptor, PropertyKey, PropertyLookupPhase, Realm, SetResult, ThrowCompletionOr, Value,
+    Vm, append_to_sink_of_hook, completion_into_abi, host_class_of, lookup_phase_lent_to_hook, object_from_abi,
+    property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
+    set_cache_metadata_lent_to_hook, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -54,13 +54,9 @@ use crate::webidl::dom_exception::AnyDOMException;
 /// operations of the interfaces implemented in Rust are the entry points that the generated bindings define for them.
 pub(crate) type IndexedPropertyGetter = fn(&Vm, Gc<Object>, u32) -> Option<Value>;
 pub(crate) type NamedPropertyGetter = fn(&Vm, Gc<Object>, &Utf16FlyString) -> Option<Value>;
-pub(crate) type IndexedPropertySetter =
-    unsafe extern "C" fn(wrapper: *mut c_void, index: u32, value: JSValue) -> RawNativeFunctionResult;
-pub(crate) type NamedPropertySetter =
-    unsafe extern "C" fn(wrapper: *mut c_void, name: usize, value: JSValue) -> RawNativeFunctionResult;
-/// Deletes a named property; its normal completion is false if the steps indicated that the deletion failed.
-pub(crate) type NamedPropertyDeleter =
-    unsafe extern "C" fn(wrapper: *mut c_void, name: usize) -> RawNativeFunctionResult;
+pub(crate) type IndexedPropertySetter = fn(&Vm, Gc<Object>, u32, Value) -> ThrowCompletionOr<()>;
+pub(crate) type NamedPropertySetter = fn(&Vm, Gc<Object>, &Utf16FlyString, Value) -> ThrowCompletionOr<()>;
+pub(crate) type NamedPropertyDeleter = fn(&Vm, Gc<Object>, &Utf16FlyString) -> ThrowCompletionOr<bool>;
 pub(crate) type SupportedPropertyNames = fn(&Vm, Gc<Object>, &mut Vec<Utf16FlyString>);
 pub(crate) type IsSupportedPropertyName = fn(&Vm, Gc<Object>, &Utf16FlyString) -> bool;
 
@@ -818,10 +814,7 @@ fn invoke_indexed_property_setter(
         declared_special_operation(info.set_value_of_indexed_property)
     };
 
-    // SAFETY: The wrapper and the value are live.
-    unsafe { setter(wrapper_into_abi(wrapper), index, value.to_raw()) }
-        .into_completion()
-        .map(|_| ())
+    setter(wrapper_vm(&wrapper), wrapper, index, value)
 }
 
 fn nullable_option_element_of_value(value: Value) -> ThrowCompletionOr<Option<DomNode>> {
@@ -877,10 +870,7 @@ fn invoke_named_property_setter(
         declared_special_operation(info.set_value_of_named_property)
     };
 
-    // SAFETY: The wrapper, the name and the value are live.
-    unsafe { setter(wrapper_into_abi(wrapper), property_name.raw_identity(), value.to_raw()) }
-        .into_completion()
-        .map(|_| ())
+    setter(wrapper_vm(&wrapper), wrapper, property_name, value)
 }
 
 /// OrdinaryDefineOwnProperty, after which a wrapper that gained an own property keeps its identity: the expando stays
@@ -1261,10 +1251,7 @@ fn legacy_platform_object_delete_steps(
         //    2. If operation was declared with a return type of boolean and the steps returned false, then return
         //       false.
         let delete_value = declared_special_operation(info.delete_value);
-        // SAFETY: The wrapper and the name are live.
-        let deletion_result =
-            unsafe { delete_value(wrapper_into_abi(wrapper), property_name.raw_identity()) }.into_completion()?;
-        if deletion_result.to_raw() == Value::FALSE.to_raw() {
+        if !delete_value(vm, wrapper, &property_name)? {
             return Ok(false);
         }
 

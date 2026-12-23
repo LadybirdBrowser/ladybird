@@ -1318,7 +1318,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         navigator_compatibility_mode_is, NavigatorCompatibilityMode, SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
         realm_is_window, set_dictionary_member, set_interface_prototype_object_prototype, this_cpp_object, this_object,
         this_object_of_host_class,
-        to_interface, wrapper_entry_point_arguments,
+        to_interface,
     };
     use crate::bindings::async_iterable::{
         AsyncIterable, AsyncIterationKind, DefaultAsyncIterator, DefaultAsyncIteratorClasses, async_iterator_next,
@@ -2294,29 +2294,18 @@ def write_rust_indexed_property_setter(
         calls = [with_ce_reactions(call) for call in calls]
     out.writelines(
         f"""
-    /// The steps of the indexed property setter, which the internal methods of the wrapper run.
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface.
-    pub(crate) unsafe extern "C" fn {entry_point}(
-        wrapper: *mut c_void,
+    pub(crate) fn {entry_point}(
+        vm: &Vm,
+        wrapper: Gc<Object>,
         index: u32,
-        value: u64,
-    ) -> RawNativeFunctionResult {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
-        // SAFETY: The caller passes the raw bits of a value.
-        let value = unsafe {{ Value::from_raw(value) }};
-        let steps = || -> ThrowCompletionOr<Value> {{
-            let implementation = implementation_of::<Implementation>(wrapper);
-            let cx = CallContext::new(vm, realm);
-            let value = {conversion}?;
-            {call}
-                .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-            Ok(Value::UNDEFINED)
-        }};
-        RawNativeFunctionResult::from_completion(steps())
+        value: Value,
+    ) -> ThrowCompletionOr<()> {{
+        let implementation = implementation_of::<Implementation>(wrapper);
+        let cx = CallContext::new(vm, wrapper.shape().realm());
+        let value = {conversion}?;
+        {call}
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        Ok(())
     }}
 """
         for call, entry_point in zip(calls, indexed_property_setter_entry_points(interface))
@@ -2402,31 +2391,19 @@ def write_rust_named_properties(
                 call = with_ce_reactions(call)
             out.write(
                 f"""
-    /// Sets the named property of the wrapper, https://webidl.spec.whatwg.org/#invoke-named-setter
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface, and the name a live AK::Utf16FlyString.
-    pub(crate) unsafe extern "C" fn {entry_point}(
-        wrapper: *mut c_void,
-        name: usize,
-        value: u64,
-    ) -> RawNativeFunctionResult {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
-        // SAFETY: The caller passes a live fly string.
-        let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
-        // SAFETY: The caller passes a live value.
-        let value = unsafe {{ Value::from_raw(value) }};
+    pub(crate) fn {entry_point}(
+        vm: &Vm,
+        wrapper: Gc<Object>,
+        name: &Utf16FlyString,
+        value: Value,
+    ) -> ThrowCompletionOr<()> {{
+        let name = Utf16String::from(name);
         let implementation = implementation_of::<Implementation>(wrapper);
-        let cx = CallContext::new(vm, realm);
-        let steps = || -> ThrowCompletionOr<Value> {{
-            let idl_value = {value_conversion}?;
-            {call}
-                .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-            Ok(Value::UNDEFINED)
-        }};
-        RawNativeFunctionResult::from_completion(steps())
+        let cx = CallContext::new(vm, wrapper.shape().realm());
+        let idl_value = {value_conversion}?;
+        {call}
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        Ok(())
     }}
 """
             )
@@ -2437,26 +2414,17 @@ def write_rust_named_properties(
             call = with_ce_reactions(call)
         out.write(
             f"""
-    /// Deletes the named property of the wrapper, https://webidl.spec.whatwg.org/#legacy-platform-object-delete, whose
-    /// steps never indicate that the deletion failed.
-    ///
-    /// # Safety
-    ///
-    /// The wrapper must be a live wrapper of the interface, and the name a live AK::Utf16FlyString.
-    pub(crate) unsafe extern "C" fn {delete_value_entry_point(interface)}(
-        wrapper: *mut c_void,
-        name: usize,
-    ) -> RawNativeFunctionResult {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
-        // SAFETY: The caller passes a live fly string.
-        let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
+    pub(crate) fn {delete_value_entry_point(interface)}(
+        vm: &Vm,
+        wrapper: Gc<Object>,
+        name: &Utf16FlyString,
+    ) -> ThrowCompletionOr<bool> {{
+        let name = Utf16String::from(name);
         let implementation = implementation_of::<Implementation>(wrapper);
-        let cx = CallContext::new(vm, realm);
-        let result = {call}
-            .map(|()| Value::UNDEFINED)
-            .map_err(|exception| exception.throw_in_current_realm(cx.vm()));
-        RawNativeFunctionResult::from_completion(result)
+        let cx = CallContext::new(vm, wrapper.shape().realm());
+        {call}
+            .map(|()| true)
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))
     }}
 """
         )
