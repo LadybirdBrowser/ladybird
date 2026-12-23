@@ -139,15 +139,6 @@ def should_have_interface_object(interface: Interface) -> bool:
     return True
 
 
-def interface_prototype_has_immutable_prototype(interface: Interface) -> bool:
-    # NB: This currently assumes only Workers and Window can be globals.
-    return (
-        "Global" in interface.extended_attributes
-        or interface.name == "WorkerGlobalScope"
-        or interface.name == "EventTarget"
-    )
-
-
 def lookup_legacy_constructor(interface: Interface) -> Optional[LegacyConstructor]:
     legacy_factory = legacy_factory_function(interface)
     if legacy_factory is None:

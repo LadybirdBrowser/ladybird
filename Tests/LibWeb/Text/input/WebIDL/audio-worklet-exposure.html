@@ -5,14 +5,21 @@
         const context = new AudioContext();
         const source = `
             const names = ["WorkerLocation", "Blob", "Event", "WorkletGlobalScope", "MessagePort", "AudioWorkletProcessor"];
-            globalThis.port.postMessage(names.map(name => [name, name in globalThis]));
+            const results = names.map(name => [name, name in globalThis]);
+            for (const name of ["AudioWorkletGlobalScope", "WorkletGlobalScope", "AudioWorkletProcessor"]) {
+                const prototype = globalThis[name].prototype;
+                const original = Object.getPrototypeOf(prototype);
+                results.push([name + ".prototype mutable", Reflect.setPrototypeOf(prototype, null)]);
+                Reflect.setPrototypeOf(prototype, original);
+            }
+            globalThis.port.postMessage(results);
         `;
         const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
         try {
             const reply = new Promise(resolve => context.audioWorklet.port.onmessage = event => resolve(event.data));
             await context.audioWorklet.addModule(url);
-            for (const [name, exposed] of await reply)
-                println(`${name}: ${exposed}`);
+            for (const [name, result] of await reply)
+                println(`${name}: ${result}`);
         } finally {
             URL.revokeObjectURL(url);
             await context.close();

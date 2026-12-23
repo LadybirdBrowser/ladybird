@@ -20,7 +20,6 @@ from Generators.libweb_bindings import overload_resolution
 from Generators.libweb_bindings.constants import CONSTANT_CPP_TYPES
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.intrinsics import InterfaceSets
-from Generators.libweb_bindings.intrinsics import interface_prototype_has_immutable_prototype
 from Generators.libweb_bindings.intrinsics import lookup_legacy_constructor
 from Generators.libweb_bindings.intrinsics import should_have_interface_object
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
@@ -89,6 +88,12 @@ class Writer:
         self.out = out
         self.context = context
         self.values = values
+        self.immutable_prototypes = {
+            ancestor.name
+            for interface in context.interfaces.values()
+            if "Global" in interface.extended_attributes
+            for ancestor in context.inheritance_stack(interface)
+        }
 
     def value(self, name: str) -> int:
         return self.values[name]
@@ -432,7 +437,7 @@ unsafe extern "C" fn {function}(_constructor: *mut c_void, new_target: *mut c_vo
             initialize_prototype = f"initialize_{name}_prototype"
             initialize_constructor = f"initialize_{name}_constructor"
         construct = self.construct_steps(interface)
-        immutable = "true" if interface_prototype_has_immutable_prototype(interface) else "false"
+        immutable = "true" if interface.name in self.immutable_prototypes else "false"
         named_properties = "None"
         if interface_supports_named_properties(interface):
             named_properties = f"Some(create_{name}_named_properties_object)"
