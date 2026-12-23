@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html id="html"><head>
+<style id="first">
+@import url("data:text/css,%23target%20%7B%20outline%3A%201px%20solid%20blue%20%7D%20body%20%7B%20line-height%3A%202%20%7D") layer(imported);
+@namespace svg url("http://www.w3.org/2000/svg");
+@property --registered { syntax: "<length>"; inherits: false; initial-value: 0px; }
+:root { --plain: 1; --registered: 3px; font-size: 20px; }
+/* comment { with braces } */
+#target, div.missing , [data-x="}"] { content: "a } b"; color: /* } */ blue; unknown: 1; col\6f r: green; width: bogus; --registered: 1px }
+@media (min-width: 1px) { p { font: bold 12px/2 serif; & .in, &:is(#target, .z) { color: green; } margin-left: 1px; } }
+svg|rect { fill: red }
+p::before { content: "x"; color: blue }
+@layer named { p { cursor: pointer; margin: var(--plain) } }
+@scope (#wrap) { p { left: 4px } :scope { color: teal } display: block; }
+Ñandú, p { text-indent: 1px !important; content: "ünïcödé 😀" }
+</style>
+<style id="second">p { z-index: 4 } p { order: 1 }</style>
+</head>
+<body id="body">
+<div id="wrap" style="color: rebeccapurple; padding: 1px">
+<p id="target" data-x="}" style="margin: 1px 2px !important; color: blue; --z: 1; bogus: 1; /* c */ width: calc(1px + 2px)"><span id="span" class="in">x</span></p>
+</div>
+<div id="without-inherited" style="top: 1px"><b id="bold">x</b></div>
+<svg id="svg"><rect id="rect" width="10" height="10"/></svg>
+<div id="host"></div>
+<script>
+const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+shadowRoot.innerHTML = `<style id="in-shadow">:host { color: teal; } .c { color: red; & { color: blue } }</style><p class="c" id="in-host">x</p>`;
+const constructed = new CSSStyleSheet();
+constructed.replaceSync("p { float: left; color: orange }");
+document.adoptedStyleSheets = [constructed];
+shadowRoot.adoptedStyleSheets = [constructed];
+const sheet = document.getElementById("second").sheet;
+sheet.cssRules[1].style.order = "7";
+sheet.cssRules[1].style.setProperty("--set", "x y", "important");
+sheet.cssRules[1].selectorText = "p, div > p";
+sheet.insertRule("p { opacity: 0.5 }", 1);
+document.getElementById("without-inherited").style.setProperty("bottom", "3px");
+document.getElementById("bold").style.color = "lime";
+</script>
+</body></html>
