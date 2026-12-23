@@ -159,7 +159,7 @@ def write_call(rust, cpp, operations, header, message):
 
     params = ["Service const& service"]
     params.extend(f"{ipc.make_argument_type(p.type_for_encoding)} {p.name}" for p in message.inputs)
-    callback = f"Function<void(IPC::ReplyOr<{result}>)>"
+    callback = f"IPC::ReplyCallback<{result}>"
     params.append(f"{callback} on_reply")
     signature = f"void async_{message.name}({', '.join(params)})"
     header.write(signature + ";\n")
@@ -169,18 +169,20 @@ def write_call(rust, cpp, operations, header, message):
     view_param = "u64, " if view else ""
     view_arg = "view_id, " if view else ""
     operations.write(f"""
-extern "C" void {function}(Service const*, {view_param}ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>, Callback, void (*)(void*, void*, bool));
+extern "C" u64 {function}(Service const*, {view_param}ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>, Callback, void (*)(void*, void*, bool));
 {signature}
 {{
     auto buffer = MUST(Messages::HubClient::{name}::static_encode({arguments}));
     auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
-    {function}(&service, {view_arg}buffer.data().span(), attachments, take(move(on_reply)), [](void* object, void* value, bool abandoned) {{
+    auto terms = on_reply.terms();
+    auto call_id = {function}(&service, {view_arg}buffer.data().span(), attachments, take(move(on_reply)), [](void* object, void* value, bool abandoned) {{
         auto& callback = *static_cast<{callback}*>(object);
         if (value)
-            callback({values});
+            callback.deliver({values});
         else
-            callback(abandoned ? IPC::ReplyError::Abandoned : IPC::ReplyError::PeerDisconnected);
+            callback.deliver(abandoned ? IPC::ReplyError::Abandoned : IPC::ReplyError::PeerDisconnected);
     }});
+    ConnectionFromUI::did_send_request(service, call_id, terms);
 }}
 """)
     view_param = "view_id: u64, " if view else ""
@@ -196,7 +198,7 @@ extern "C" void {function}(Service const*, {view_param}ReadonlyBytes, ReadonlySp
 unsafe extern "C" fn {function}(
     service: &crate::connection::Service, {view_param}bytes: Span<'_, u8>, attachments: Span<'_, RawAttachment>,
     callback: crate::connection::Callback, deliver: unsafe extern "C" fn(*mut c_void, *mut c_void, bool),
-) {{
+) -> u64 {{
     abort_on_panic(|| {{
         // SAFETY: The matching C++ sender transfers each attachment and borrows the decoded response during delivery.
         let attachments = unsafe {{ RawAttachment::take_all(attachments.as_slice()) }};
@@ -206,8 +208,8 @@ unsafe extern "C" fn {function}(
                 let value = response.as_mut().map_or(std::ptr::null_mut(), |response| {address});
                 unsafe {{ deliver(object, value, matches!(response, Err(libipc_rust::CallError::Abandoned))) }};
             }}
-        );
-    }});
+        )
+    }})
 }}
 """)
 
@@ -317,7 +319,7 @@ def generate(directory, output):
         calls.write("""#pragma once
 #include <Hub/HubClientEndpoint.h>
 #include <Hub/HubRustFFI.h>
-#include <LibIPC/Reply.h>
+#include <LibIPC/ReplyCallback.h>
 
 namespace Hub::FFI {
 

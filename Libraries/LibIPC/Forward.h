@@ -44,6 +44,9 @@ template<typename... Values>
 class Reply;
 
 template<typename T>
+class ReplyCallback;
+
+template<typename T>
 ErrorOr<void> encode(Encoder&, T const&);
 
 template<typename T>

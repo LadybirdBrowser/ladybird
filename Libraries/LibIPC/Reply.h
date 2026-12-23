@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/Noncopyable.h>
 #include <AK/RefPtr.h>
 #include <AK/Types.h>
@@ -36,6 +37,11 @@ public:
     ReplyBase(ReplyBase&&) = default;
     ReplyBase& operator=(ReplyBase&&);
     ~ReplyBase();
+
+    // Runs the callback if the sender stops waiting before the request is answered, or its connection ends. A handler
+    // sets it before it returns to the connection, as a request that is cancelled without one goes on. It runs once, on
+    // the thread of the connection, which has to answer the request too. The callback goes once the request is answered.
+    void on_cancelled(Function<void()>) const;
 
 protected:
     explicit ReplyBase(Message& request);

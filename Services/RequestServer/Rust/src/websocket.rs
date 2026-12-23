@@ -561,7 +561,8 @@ impl WebSocket {
                     }
                 },
             )
-            .ok()
+            .ok()?;
+        Some(())
     }
 
     /// Returns a socket for the connection, if the server accepted the opening handshake.

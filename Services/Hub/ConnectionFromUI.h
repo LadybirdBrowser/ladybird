@@ -45,6 +45,9 @@ public:
 
     FFI::Service const& service() const { return m_service; }
 
+    // Lets what made a request that the generated functions sent cancel it.
+    static void did_send_request(FFI::Service const&, u64 call_id, IPC::RequestTerms const&);
+
 private:
     void post(IPC::MessageBuffer);
 

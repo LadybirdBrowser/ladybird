@@ -755,6 +755,9 @@ pub struct MessageHeader {
 
 /// The message ID of a response, on any endpoint, that says that the peer let go of the request without answering it.
 pub const ABANDONED_REQUEST_MESSAGE_ID: i32 = 0;
+/// The message ID, on the endpoint of a request, that says that the peer waits for the response no longer:
+/// `IPC::CANCELLED_REQUEST_MESSAGE_ID`.
+pub const CANCELLED_REQUEST_MESSAGE_ID: i32 = -1;
 
 impl MessageHeader {
     pub const SIZE: usize = 16;

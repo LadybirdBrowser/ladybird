@@ -97,11 +97,11 @@ impl<Local: Endpoint, Peer: Endpoint> DispatcherSlot<Local, Peer> {
     }
 
     /// Closes the connection, as `Connection::close()` does. A dispatch that is under way hands out nothing more.
-    /// Fails unanswered calls here on the dispatch thread before returning.
+    /// Ends the unanswered requests of both sides here on the dispatch thread before returning.
     pub fn close(&self) {
         self.connection.close();
         let state = std::mem::replace(&mut *lock(&self.state), SlotState::Closed);
-        self.connection.fail_pending_calls();
+        self.connection.end_unanswered_requests();
         drop(state);
     }
 }

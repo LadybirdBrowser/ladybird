@@ -7,6 +7,8 @@
 #pragma once
 
 #include <AK/AtomicRefCounted.h>
+#include <AK/Function.h>
+#include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Span.h>
@@ -33,6 +35,12 @@ public:
     [[nodiscard]] bool try_post(MessageBuffer&);
     void detach_from_transport();
 
+    // What runs if the peer cancels the request with this number before it is answered.
+    void set_cancellation_callback(u64 request_id, Function<void()>);
+    Function<void()> take_cancellation_callback(u64 request_id);
+    // Runs the callbacks of all the requests that are left, once the connection has ended.
+    void run_cancellation_callbacks();
+
     FfiThreadSafeMessagePoster to_ffi_with_one_reference();
 
 private:
@@ -43,6 +51,7 @@ private:
 
     Mutex m_mutex;
     Transport* m_transport { nullptr };
+    OrderedHashMap<u64, Function<void()>> m_cancellation_callbacks;
 };
 
 }

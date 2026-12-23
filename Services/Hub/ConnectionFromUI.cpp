@@ -89,6 +89,16 @@ void ConnectionFromUI::post(IPC::MessageBuffer message)
     FFI::hub_post_event(&m_service, message.data().span(), attachments);
 }
 
+void ConnectionFromUI::did_send_request(FFI::Service const& service, u64 call_id, IPC::RequestTerms const& terms)
+{
+    if (!terms.cancellable_request)
+        return;
+    terms.cancellable_request->did_send([&service, call_id] {
+        if (s_the && &s_the->m_service == &service)
+            FFI::hub_cancel_call(&service, call_id);
+    });
+}
+
 static DownloadState state_of_download(WebView::FileDownloader::Download const& download)
 {
     DownloadState state;

@@ -7,13 +7,20 @@
 use std::marker::PhantomData;
 use std::sync::Weak;
 
+use libcore_rust::event_loop_handle::ThreadBound;
+
 use crate::Attachment;
 use crate::cpp_connection::ThreadSafeMessagePoster;
 use crate::wire::{ABANDONED_REQUEST_MESSAGE_ID, Encoder, EndpointMessage, MessageHeader, set_request_id};
 
+pub type CancellationCallback = Box<dyn FnOnce() + Send>;
+
 /// What the reply to a request goes through.
 pub trait ReplyPoster: Send + Sync {
     fn post_reply(&self, bytes: Vec<u8>, attachments: Vec<Attachment>);
+
+    /// Keeps what runs if the peer cancels the request, or drops that once the request is answered.
+    fn set_cancellation_callback(&self, request_id: u64, callback: Option<CancellationCallback>);
 }
 
 enum Poster {
@@ -73,6 +80,7 @@ impl ReplyTo {
             Some(Poster::Rust(poster)) => {
                 if let Some(poster) = poster.upgrade() {
                     poster.post_reply(bytes, attachments);
+                    poster.set_cancellation_callback(self.request_id, None);
                 }
             }
             Some(Poster::Cpp(poster)) => {
@@ -96,6 +104,30 @@ impl<Response: EndpointMessage> Reply<Response> {
             to: Some(to),
             response: PhantomData,
         }
+    }
+
+    /// Runs the callback if the sender stops waiting before the request is answered, or the connection ends. A handler
+    /// sets it before it returns to the dispatcher, as a request that is cancelled without one goes on. The dispatcher
+    /// calls it once, between messages, or after `peer_disconnected()`. It is dropped once the request is answered.
+    pub fn on_cancelled(&self, callback: impl FnOnce() + Send + 'static) {
+        let Some(to) = &self.to else {
+            return;
+        };
+        match &to.poster {
+            Some(Poster::Rust(poster)) => {
+                if let Some(poster) = poster.upgrade() {
+                    poster.set_cancellation_callback(to.request_id, Some(Box::new(callback)));
+                }
+            }
+            Some(Poster::Cpp(_)) => unimplemented!("a C++ connection does not tell Rust of a cancelled request"),
+            None => {}
+        }
+    }
+
+    /// As `on_cancelled()`, when the request is answered on the thread of the dispatcher, which is the calling one.
+    pub fn on_cancelled_local(&self, callback: impl FnOnce() + 'static) {
+        let callback = ThreadBound::new(callback);
+        self.on_cancelled(move || callback.into_inner()());
     }
 
     pub fn send(mut self, response: Response) {
