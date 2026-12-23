@@ -11,6 +11,7 @@ pub mod ipc;
 pub mod media;
 pub mod peer;
 pub mod service;
+#[cfg(feature = "test-tools")]
 pub mod signal;
 pub mod video;
 pub mod video_sender;

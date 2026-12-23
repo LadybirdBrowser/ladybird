@@ -21,7 +21,7 @@ log = "0.4"
 cpal = { version = "0.15", optional = true }
 audiopus = { version = "0.2", optional = true }
 bytes = "1"
-base64 = "0.22"
+base64 = { version = "0.22", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libipc_rust = { path = "../../LibIPC/Rust" }
@@ -29,8 +29,8 @@ libwebrtcclient_rust = { path = "../../LibWebRTCClient/Rust" }
 
 [features]
 default = []
-# Local playback and a sine source for webrtc-test, which the WebRTCClient helper must not link.
-test-tools = ["dep:cpal", "dep:audiopus"]
+# Local playback, a sine source and manual signaling for webrtc-test, which the WebRTCClient helper must not link.
+test-tools = ["dep:audiopus", "dep:base64", "dep:cpal"]
 
 [lints]
 workspace = true
