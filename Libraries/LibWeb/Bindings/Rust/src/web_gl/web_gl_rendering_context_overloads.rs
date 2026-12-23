@@ -97,6 +97,12 @@ impl RenderingContext<WebGL1> {
             self.set_error(GL_INVALID_VALUE);
             return Ok(());
         };
+        if r#type == GL_FLOAT
+            && !matches!(view, ArrayBufferView::TypedArray(array) if array.kind() == TypedArrayKind::Float32Array)
+        {
+            self.set_error(GL_INVALID_OPERATION);
+            return Ok(());
+        }
         let Ok(destination_bytes) = destination_bytes(&view, 0) else {
             self.set_error(GL_INVALID_OPERATION);
             return Ok(());
