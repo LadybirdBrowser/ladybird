@@ -165,13 +165,16 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
 
 /// What the Enter key does in `input`, an input element.
 pub(crate) fn handle_return_key(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // NB: Enter commits the edit before implicit submission. A change listener can change the form owner.
+    if has_uncommitted_changes(input) {
+        commit_pending_changes(main_thread, input);
+    }
+
     // NB: Without a default button, only a field that blocks implicit submission submits its form on Enter.
     if let Some(form) = form_owner(input)
         && (default_button(form).is_some() || blocks_implicit_submission(type_state(input)))
     {
         implicitly_submit_form(main_thread, form);
-    } else if has_uncommitted_changes(input) {
-        commit_pending_changes(main_thread, input);
     }
 }
 
