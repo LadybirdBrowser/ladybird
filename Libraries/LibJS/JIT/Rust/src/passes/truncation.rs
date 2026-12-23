@@ -27,8 +27,10 @@
 //! Comparisons of uint32 values (`(a >>> 0) < (b >>> 0)`, whose results
 //! may also be doubles) only read the bits of the shifted values as well:
 //! they first become unsigned comparisons of those bits, which leaves the
-//! shifts unused.
+//! shifts unused. The other operand may also be an int32 that is never
+//! negative, like an element of a Uint16Array.
 
+use super::simplify::constant_number;
 use crate::code::Repr;
 use crate::ir::AtomicsOperation;
 use crate::ir::BinaryOp;
@@ -85,7 +87,15 @@ fn reads_low_bits(graph: &Graph, user: NodeId, index: usize, wrapping: &[bool]) 
 enum Uint32Operand {
     /// The `Repr::Int32` value whose bits are the uint32 value.
     Bits(NodeId),
+    /// The same for a value that is never negative, which signed
+    /// comparisons compare just as well.
+    NonNegative(NodeId),
     Constant(u32),
+}
+
+/// The uint32 value `number` is, if it is one.
+fn uint32_constant(number: f64) -> Option<Uint32Operand> {
+    (number.fract() == 0.0 && (0.0..4294967296.0).contains(&number)).then_some(Uint32Operand::Constant(number as u32))
 }
 
 /// What `value`, an operand of an int32 comparison (or a float64 one, if
@@ -103,11 +113,7 @@ fn uint32_operand(graph: &Graph, value: NodeId, float64: bool) -> Option<Uint32O
             let integer = (*bits as u32).cast_signed();
             (integer >= 0).then_some(Uint32Operand::Constant(integer.cast_unsigned()))
         }
-        (Op::Constant(bits), true) => {
-            let number = f64::from_bits(*bits);
-            (number.fract() == 0.0 && (0.0..4294967296.0).contains(&number))
-                .then_some(Uint32Operand::Constant(number as u32))
-        }
+        (Op::Constant(bits), true) => uint32_constant(f64::from_bits(*bits)),
         (
             Op::Int32Binary {
                 op: BinaryOp::UnsignedRightShift,
@@ -118,11 +124,14 @@ fn uint32_operand(graph: &Graph, value: NodeId, float64: bool) -> Option<Uint32O
             false,
         ) => shifted_by_zero(node),
         // NB: Simplification has not removed the boxing of operands yet.
-        (Op::CheckNumber | Op::UnboxDouble, true) => {
+        //     Comparing a number needs no check that it is an int32.
+        (Op::CheckNumber | Op::UnboxDouble, true) | (Op::CheckInt32 | Op::UnboxInt32, false) => {
             let boxed = graph.node(graph.unrefined(node.inputs[0]));
-            (boxed.op == Op::BoxFloat64)
-                .then(|| uint32_operand(graph, boxed.inputs[0], true))
-                .flatten()
+            match boxed.op {
+                Op::BoxFloat64 => uint32_operand(graph, boxed.inputs[0], true),
+                Op::BoxInt32 => uint32_operand(graph, boxed.inputs[0], false),
+                _ => constant_number(graph, node.inputs[0]).and_then(uint32_constant),
+            }
         }
         (Op::Int32ToFloat64, true) => uint32_operand(graph, node.inputs[0], false),
         (Op::Uint32ToFloat64, true) => {
@@ -132,6 +141,7 @@ fn uint32_operand(graph: &Graph, value: NodeId, float64: bool) -> Option<Uint32O
                 .flatten();
             shifted.or(Some(Uint32Operand::Bits(node.inputs[0])))
         }
+        (_, false) if graph.is_non_negative_int32(value) => Some(Uint32Operand::NonNegative(value)),
         _ => None,
     }
 }
@@ -160,11 +170,13 @@ fn collect_candidates<'w>(graph: &mut Graph, work: &'w Zone) -> ZoneVec<'w, Node
             ) else {
                 continue;
             };
-            if matches!((&lhs, &rhs), (Uint32Operand::Constant(_), Uint32Operand::Constant(_))) {
+            // NB: Simplification folds comparisons of constants, and makes those of values that are never negative
+            //     signed ones, which other passes know more about.
+            if !matches!(lhs, Uint32Operand::Bits(_)) && !matches!(rhs, Uint32Operand::Bits(_)) {
                 continue;
             }
             let inputs = [lhs, rhs].map(|operand| match operand {
-                Uint32Operand::Bits(value) => value,
+                Uint32Operand::Bits(value) | Uint32Operand::NonNegative(value) => value,
                 Uint32Operand::Constant(integer) => graph.typed_constant(u64::from(integer), Repr::Int32),
             });
             let data = &mut graph.nodes[node.index()];
