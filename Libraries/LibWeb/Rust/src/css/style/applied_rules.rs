@@ -461,13 +461,15 @@ impl RuleCollector {
         }
         let rule = sheet.rules().rule_at_path(&path);
 
-        let selectors = rule
-            .absolutized_selectors()
+        let selectors = rule.absolutized_selectors();
+        // NB: A selector query knows no scope, namespaces or shadow host, but the engine matched one of the selectors.
+        let is_lone_selector = selectors.owned().count() == 1;
+        let selectors = selectors
             .owned()
             .map(|selector| AppliedSelector {
                 text: serialize_selector_ref(&selector),
                 specificity: selector.view().specificity().packed(),
-                matches: matches_selector(main_thread, element, selector),
+                matches: is_lone_selector || matches_selector(main_thread, element, selector),
             })
             .collect();
         let block = rule
