@@ -201,7 +201,7 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
         main_thread,
         select,
         inner_text,
-        "overflow-inline: clip; text-overflow: inherit;",
+        "contain: inline-size; overflow-inline: clip; text-overflow: inherit;",
     );
     set_member(&core.selected_label_element, Some(selected_label));
 
@@ -213,7 +213,7 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
         main_thread,
         select,
         inner_text,
-        "float: inline-start; block-size: 0; overflow: clip; visibility: hidden;",
+        "float: inline-start; block-size: 0; overflow: clip; visibility: hidden; text-indent: 0;",
     );
     set_member(&core.label_sizer_element, Some(label_sizer));
     // NB: Updating the text of a label sizer row allocates, which can move the options, so the list is rooted.

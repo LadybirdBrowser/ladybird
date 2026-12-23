@@ -1,0 +1,4 @@
+auto width stable after selection: true
+none width stable after selection: true
+select grew by 20px: true
+button grew by 20px: true
