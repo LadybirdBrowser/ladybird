@@ -100,7 +100,6 @@ private:
     virtual void extension_popup_close(u64 view_id) override;
     virtual void extension_install_prompt(Hub::ExtensionInstallPrompt prompt, IPC::Reply<bool> reply) override;
     virtual void extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt, IPC::Reply<bool> reply) override;
-    virtual void extension_permission_prompt_close(u64 request_id) override;
     virtual void extension_notice(String title, String text) override;
     virtual void choose_extension_to_install() override;
     virtual void notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon) override;

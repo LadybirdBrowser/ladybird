@@ -132,6 +132,7 @@ private:
     WebView::ExtensionToolbarIcons m_extension_sidebar_icons { [this] { send_extension_actions_to_ui(); } };
     // The icons that extensions set their toolbar buttons to show, by their serials.
     HashMap<u64, Gfx::ShareableBitmap> m_extension_action_icons;
+    IPC::ReplyScope m_extension_permission_prompt;
 
     struct NewTabSource {
         Optional<u64> view_id;

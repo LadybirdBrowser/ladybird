@@ -637,11 +637,6 @@ void HubConnection::extension_permission_prompt(Hub::ExtensionPermissionPrompt p
     show_extension_permission_prompt(prompt, move(reply));
 }
 
-void HubConnection::extension_permission_prompt_close(u64 request_id)
-{
-    close_extension_permission_prompt(request_id);
-}
-
 void HubConnection::extension_notice(String title, String text)
 {
     show_extension_notice(title, text);
