@@ -162,8 +162,8 @@ pub enum Instruction {
     /// Sets the register to 0.
     RepeatStart { counter_reg: u32 },
 
-    /// Check repetition: if counter < max, increment and jump to `body`.
-    /// Otherwise fall through. Used with Split for greedy/lazy.
+    /// End a repetition: count it, then jump to `body` for another one if there are fewer than min, fall through if
+    /// there are max, and try both otherwise. Fails if the repetition was empty and there were min without it.
     /// The bounds of the check are `Program::repeat_checks[check]`.
     RepeatCheck { check: u32, body: u32 },
 
@@ -223,6 +223,8 @@ const _: () = assert!(size_of::<Instruction>() == 12);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RepeatCheck {
     pub counter_reg: u32,
+    /// Holds where the repetition started, if it can be empty.
+    pub progress_reg: Option<u32>,
     pub min: u32,
     pub max: Option<u32>,
     pub greedy: bool,

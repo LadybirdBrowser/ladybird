@@ -122,6 +122,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
         ZoneInstruction::RepeatStart { counter_reg } => Instruction::RepeatStart { counter_reg },
         ZoneInstruction::RepeatCheck {
             counter_reg,
+            progress_reg,
             min,
             max,
             body,
@@ -131,6 +132,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
                 &mut program.repeat_checks,
                 RepeatCheck {
                     counter_reg,
+                    progress_reg,
                     min,
                     max,
                     greedy,
