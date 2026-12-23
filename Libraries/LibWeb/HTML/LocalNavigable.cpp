@@ -577,6 +577,8 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
     m_active_document = document;
     if (m_scrolling)
         web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
+    if (auto pointers = m_event_handler.pointers_if_created())
+        web_page_pointers_set_active_document(*pointers, document.ptr());
     DOM::Document::invalidate_full_activity();
     document->set_navigable(this);
 
@@ -1145,6 +1147,8 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
     m_active_document = document;
     if (m_scrolling)
         web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
+    if (auto pointers = m_event_handler.pointers_if_created())
+        web_page_pointers_set_active_document(*pointers, document.ptr());
     DOM::Document::invalidate_full_activity();
     if (document)
         document->set_navigable(this);

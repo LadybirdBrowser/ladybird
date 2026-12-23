@@ -1408,10 +1408,8 @@ fn topmost_auto_or_hint_popover(document: NodeRef) -> Option<NodeRef> {
     last_popover_of(document, PopoverList::Hint).or_else(|| last_popover_of(document, PopoverList::Auto))
 }
 
-/// The type of a pointer event that the light dismiss activities run for, as C++ passes it.
-#[repr(u8)]
+/// The type of a pointer event that the light dismiss activities run for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum LightDismissEventType {
     PointerDown,
     PointerUp,

@@ -30,7 +30,6 @@ use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::OnMainThread;
-use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -470,7 +469,6 @@ fn report_hovered_link(
 }
 
 /// What of a hovered node to tell a page of.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoverReport {
     /// The link it is in alone.
@@ -522,35 +520,6 @@ pub unsafe fn report_hovered_node(
     }
 
     report_hovered_link(&mut main_thread, hover_link, document, target, input_event_id);
-}
-
-/// See [`report_hovered_node`], for C++.
-///
-/// # Safety
-///
-/// `page_client` must be the live PageClient of the page, the nodes must be live, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_page_report_hovered_node(
-    hover_link: &PageHoverLink,
-    page_client: *mut c_void,
-    document: &NodeCell,
-    target: Option<&NodeCell>,
-    input_event_id: u64,
-    report: HoverReport,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        report_hovered_node(
-            OnMainThreadByContract::new(),
-            hover_link,
-            page_client,
-            document,
-            target,
-            input_event_id,
-            report,
-        );
-    }
 }
 
 /// Ends the hover of `document`, which is being replaced, for good: a hover of the render clock may have told of a link

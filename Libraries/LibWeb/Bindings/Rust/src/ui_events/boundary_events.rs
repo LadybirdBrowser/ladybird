@@ -6,14 +6,11 @@
 
 //! The pointer and mouse events that tell the nodes of a document of a pointer moving from one of them to another.
 
-use core::ffi::c_void;
-
 use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::cssom_view::{MouseEventGeometry, with_mouse_event_geometry};
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::pointer_input;
 
 use super::platform_event::{PlatformPointerInput, create_mouse_boundary_event};
@@ -22,10 +19,8 @@ use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
 use crate::dom::event::{AnyEvent, dispatch_an_event_of_the_user_agent};
 
-/// Which boundary events to dispatch, as Page/EventHandler.cpp numbers them.
-#[repr(u8)]
+/// Which boundary events to dispatch.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "C++ makes the values")]
 pub(crate) enum BoundaryEventTypes {
     Pointer,
     Mouse,
@@ -49,6 +44,7 @@ pub(crate) enum BoundaryEventInterface {
 
 /// A boundary event that is about to be created.
 pub(crate) struct BoundaryEvent {
+    pub(crate) target: DomNode,
     pub(crate) interface: BoundaryEventInterface,
     /// The raw word of the interned string of its type.
     pub(crate) event_type: usize,
@@ -157,6 +153,7 @@ impl BoundaryCrossing {
             }
             let target = targets.nodes.get(index).expect("the index is that of a target");
             let event = create_event(&BoundaryEvent {
+                target,
                 interface,
                 event_type,
                 is_over_or_out,
@@ -238,35 +235,4 @@ pub(crate) fn move_mouse_boundary(
         // SAFETY: The view is null or the live WindowProxy of the document, which is live.
         unsafe { create_mouse_boundary_event(vm, view, document, event, input) }
     });
-}
-
-/// See [`move_mouse_boundary`] and [`BoundaryCrossing`].
-///
-/// # Safety
-///
-/// The nodes must be live. Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_move_mouse_boundary(
-    document: &NodeCell,
-    old_target: *mut c_void,
-    target: *mut c_void,
-    removed_old_target_ancestor: *mut c_void,
-    input: Option<&PlatformPointerInput>,
-    types: BoundaryEventTypes,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        let crossing = BoundaryCrossing {
-            old_target: DomNode::from_ptr(old_target),
-            target: DomNode::from_ptr(target),
-            removed_old_target_ancestor: DomNode::from_ptr(removed_old_target_ancestor),
-        };
-        move_mouse_boundary(
-            Vm::of_this_thread(),
-            DomNode::from_cell(document),
-            &crossing,
-            input,
-            types,
-        );
-    }
 }

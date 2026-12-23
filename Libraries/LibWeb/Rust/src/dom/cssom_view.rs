@@ -1438,10 +1438,9 @@ pub unsafe extern "C" fn rust_dom_range_bounding_client_rect(range: &RangeCell) 
     unsafe { range_get_bounding_client_rect(crate::dom::bindings::OnMainThreadByContract::new(), range) }
 }
 
-/// What the pointer does over the resizer of a box, in the order of EventHandler::PointerEventType.
-#[repr(u8)]
+/// What the pointer does over the resizer of a box.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum FfiResizerPointerEvent {
+pub enum ResizerPointerEvent {
     Down,
     Up,
     Move,
@@ -1459,20 +1458,15 @@ pub(crate) struct ResizeAction {
 /// Hands a pointer event to the resizer of the box in `slot` of the layout of `document`, or, given the invalid slot, to
 /// the resize the document's resizer captured the pointer for. Answers whether the resizer captures the pointer.
 /// https://drafts.csswg.org/css-ui#resize
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_resizer_pointer_event(
+pub fn resizer_pointer_event(
+    cx: impl OnMainThread,
     document: &NodeCell,
     slot: NodeSlotId,
-    event: FfiResizerPointerEvent,
+    event: ResizerPointerEvent,
     is_primary_button: bool,
-    position: crate::layout::used_values::FfiCssPixelPoint,
+    position: CssPixelPoint,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     let Some(action_slot) = resize_action(&main_thread, document) else {
         return false;
     };
@@ -1481,10 +1475,10 @@ pub unsafe extern "C" fn rust_dom_resizer_pointer_event(
     } else {
         None
     };
-    if event == FfiResizerPointerEvent::Cancel {
+    if event == ResizerPointerEvent::Cancel {
         return false;
     }
-    if event == FfiResizerPointerEvent::Move {
+    if event == ResizerPointerEvent::Move {
         if action.is_none() {
             return false;
         }
@@ -1505,7 +1499,6 @@ pub unsafe extern "C" fn rust_dom_resizer_pointer_event(
     let Some(element) = element.filter(|element| element.is_connected()) else {
         return false;
     };
-    let position = CssPixelPoint::from(position);
     let action = match action {
         None => {
             let initial_border_box_size = host_of(&main_thread, element)
@@ -1528,7 +1521,7 @@ pub unsafe extern "C" fn rust_dom_resizer_pointer_event(
             action
         }
     };
-    if event == FfiResizerPointerEvent::Up {
+    if event == ResizerPointerEvent::Up {
         return false;
     }
     if let Some(action_slot) = resize_action(&main_thread, document) {
@@ -1544,13 +1537,10 @@ fn resize_action<'a>(
     host_of(main_thread, document).map(|host| &host.host_tables().resize_action)
 }
 
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_cancel_resize_if_target_removed(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+/// Ends the resize that the resizer of `document` captured the pointer for, where its element was removed, and answers
+/// whether it did.
+pub fn cancel_resize_if_target_removed(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     let Some(action_slot) = resize_action(&main_thread, document) else {
         return false;
     };
@@ -2376,17 +2366,20 @@ impl<'a> MouseEventGeometry<'a> {
 
     /// The offset of an event at `viewport_position` whose target has the box in `slot`, or none if that box is not
     /// committed.
-    pub(crate) fn offset_in_box(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
+    pub fn offset_in_box(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
         mouse_event_offset_in_box(self.host?, slot, &self.viewport_mapping, viewport_position)
     }
 
     /// The offsetX and offsetY of an event at `viewport_position` that is dispatched to `target`, a node of the
-    /// document, or none if the target has no layout node.
+    /// document, or none if the target has no layout node, or is of another document.
     /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
     pub fn offset(&self, target: &NodeCell, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
         let host = self.host?;
         // SAFETY: The target is live, as the caller holds it.
         let target = unsafe { NodeRef::from_cell(target, self.main_thread) };
+        if !document_and_host(self.main_thread, target.document()).is_some_and(|other| core::ptr::eq(other, host)) {
+            return None;
+        }
         let slot = if target.is_document() {
             host.row_identities(forced_read()).bound_viewport_row()?
         } else {
@@ -2396,6 +2389,32 @@ impl<'a> MouseEventGeometry<'a> {
             mouse_event_offset_in_box(host, slot, &self.viewport_mapping, viewport_position)
                 .unwrap_or(viewport_position),
         )
+    }
+
+    /// The position in the viewport of the content navigable that the box in `slot` shows, of `position` in the visual
+    /// viewport of the document, or none if that box shows no content navigable.
+    pub(crate) fn position_in_content_navigable(
+        &self,
+        slot: NodeSlotId,
+        position: CssPixelPoint,
+    ) -> Option<CssPixelPoint> {
+        let host = self.host?;
+        let shows_content_navigable = host.row_identities(forced_read()).shell_facts(slot)?.kind
+            == NodeKind::NavigableContainerViewport
+            && render_state_has_paintable_row(host, slot);
+        if !shows_content_navigable {
+            return None;
+        }
+        let (context, rect) = host.read_rows(forced_read(), false, |rows| {
+            let context = rows.paintable_data(slot).accumulated_visual_context;
+            (context, paintable_geometry::absolute_rect_or_default(rows, slot))
+        });
+        let local = self
+            .viewport_mapping
+            .mapping()
+            .point_to_local(context, position, ViewportSpace::VisualViewport, ClipBehavior::Ignore)
+            .map_or(position, to_css_point);
+        Some(CssPixelPoint::new(local.x - rect.x, local.y - rect.y))
     }
 }
 

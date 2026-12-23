@@ -406,7 +406,7 @@ unsafe fn visual_viewport_of(document: &NodeCell) -> DocumentVisualViewport {
     DocumentVisualViewport::of(unsafe { OnMainThreadByContract::new() }, document)
 }
 
-/// Maps `position` from the visual viewport of `document` to its layout viewport.
+/// See [`map_to_layout_viewport`], for C++.
 ///
 /// # Safety
 ///
@@ -414,7 +414,17 @@ unsafe fn visual_viewport_of(document: &NodeCell) -> DocumentVisualViewport {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_map_to_layout_viewport(document: &NodeCell, position: &mut FfiCssPixelPoint) {
     // SAFETY: Guaranteed by the caller.
-    let inverse = unsafe { visual_viewport_of(document) }
+    let cx = unsafe { OnMainThreadByContract::new() };
+    *position = map_to_layout_viewport(cx, document, CssPixelPoint::from(*position)).into();
+}
+
+/// Maps `position` from the visual viewport of `document` to its layout viewport.
+pub(crate) fn map_to_layout_viewport(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    position: CssPixelPoint,
+) -> CssPixelPoint {
+    let inverse = DocumentVisualViewport::of(cx, document)
         .transform()
         .inverse()
         .unwrap_or_default();
@@ -422,10 +432,10 @@ pub unsafe extern "C" fn rust_dom_map_to_layout_viewport(document: &NodeCell, po
         x: position.x.to_float(),
         y: position.y.to_float(),
     });
-    *position = FfiCssPixelPoint {
-        x: CssPixels::nearest_value_for_f32(mapped.x),
-        y: CssPixels::nearest_value_for_f32(mapped.y),
-    };
+    CssPixelPoint::new(
+        CssPixels::nearest_value_for_f32(mapped.x),
+        CssPixels::nearest_value_for_f32(mapped.y),
+    )
 }
 
 /// Maps `rect` from the layout viewport of `document` to its visual viewport.

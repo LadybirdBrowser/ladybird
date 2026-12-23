@@ -626,7 +626,7 @@ void EventLoop::process_input_events() const
                 },
                 [&](Web::MouseEvent const& mouse_event) {
                     if (auto* pointer = mouse_event.pointer_data.ptr(); pointer && pointer->pointer_type != PointerType::Mouse)
-                        return root->event_handler().handle_pointer_event(mouse_event, page.device_to_css_point(mouse_event.position), page.device_to_css_point(mouse_event.screen_position), &remote_target);
+                        return root->event_handler().handle_pointer_event(mouse_event, page.device_to_css_point(mouse_event.position), page.device_to_css_point(mouse_event.screen_position), remote_target);
                     // NB: The event of a lock that ended before the UI heard of it is not where the pointer is. The
                     //     release of a button is the exception: the page would otherwise keep a press that never ends.
                     //     The UI sends it from where the pointer was locked, which is where the cursor shows again.

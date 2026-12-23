@@ -1,0 +1,24 @@
+Shift is pressed between the press and the release
+pointermove: none
+mousemove: none
+pointerdown: none
+mousedown: none
+pointerup: shiftKey
+mouseup: shiftKey
+click: shiftKey
+Shift is released between the press and the release
+pointermove: none
+mousemove: none
+pointerdown: shiftKey
+mousedown: shiftKey
+pointerup: none
+mouseup: none
+click: none
+Shift is replaced by Alt between a move and the press
+pointermove: shiftKey
+mousemove: shiftKey
+pointerdown: altKey
+mousedown: altKey
+pointerup: altKey
+mouseup: altKey
+click: altKey

@@ -9,7 +9,6 @@
 
 use core::f64::consts::PI;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, fly_string, fly_string_raw};
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
@@ -29,7 +28,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{
     CppEventTarget, current_high_resolution_time_of_node_document, web_bindings_dispatch_event,
 };
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
@@ -37,12 +36,12 @@ use crate::dom::event::{AnyEvent, EventInterface, dispatch_an_event_of_the_user_
 
 /// The UIEvents::KeyModifier flags of PlatformPointerInput::modifiers.
 const KEY_MODIFIER_ALT: u32 = 1 << 0;
-const KEY_MODIFIER_CTRL: u32 = 1 << 1;
+pub(crate) const KEY_MODIFIER_CTRL: u32 = 1 << 1;
 const KEY_MODIFIER_SHIFT: u32 = 1 << 2;
 const KEY_MODIFIER_SUPER: u32 = 1 << 3;
 
 /// UIEvents::MouseButton::Primary.
-const PRIMARY_BUTTON: u32 = 1;
+pub(crate) const PRIMARY_BUTTON: u32 = 1;
 
 /// https://w3c.github.io/pointerevents/#dom-pointerevent-pressure
 /// For hardware and platforms that do not support pressure, the value MUST be 0.5 when in the active buttons state and 0
@@ -54,18 +53,18 @@ const ACTIVE_PRESSURE_DEFAULT_IN_ACTIVE_BUTTON_STATE: f32 = 0.5;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct PlatformPointerInput {
-    screen: FfiCssPixelPoint,
-    page: FfiCssPixelPoint,
-    client: FfiCssPixelPoint,
-    offset: FfiCssPixelPoint,
-    movement: FfiCssPixelPoint,
+    pub(crate) screen: FfiCssPixelPoint,
+    pub(crate) page: FfiCssPixelPoint,
+    pub(crate) client: FfiCssPixelPoint,
+    pub(crate) offset: FfiCssPixelPoint,
+    pub(crate) movement: FfiCssPixelPoint,
     /// A UIEvents::MouseButton.
-    button: u32,
+    pub(crate) button: u32,
     /// UIEvents::MouseButton flags.
-    buttons: u32,
+    pub(crate) buttons: u32,
     /// UIEvents::KeyModifier flags.
-    modifiers: u32,
-    detail: i32,
+    pub(crate) modifiers: u32,
+    pub(crate) detail: i32,
 }
 
 impl PlatformPointerInput {
@@ -173,28 +172,54 @@ fn button_code(button: u32) -> i16 {
 
 /// Laid out as Web::PointerType.
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[allow(dead_code, reason = "C++ constructs the variants")]
-enum PointerType {
+pub(crate) enum PointerType {
+    #[default]
     Mouse,
     Pen,
     Touch,
 }
 
-/// What the platform tells of a pointer other than the mouse. Laid out as Web::PointerProperties.
+/// What the platform tells of a pointer. Laid out as Web::PointerProperties.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub(crate) struct PointerProperties {
-    pointer_id: i32,
-    pointer_type: PointerType,
+    pub(crate) pointer_id: i32,
+    pub(crate) pointer_type: PointerType,
     width: f64,
     height: f64,
-    pressure: f64,
+    pub(crate) pressure: f64,
     tangential_pressure: f64,
     tilt_x: i32,
     tilt_y: i32,
     twist: i32,
     altitude_angle: f64,
     azimuth_angle: f64,
+}
+
+impl PointerProperties {
+    /// The properties of the mouse, whose events take none of them from here but the type.
+    pub(crate) const OF_MOUSE: Self = Self {
+        pointer_id: MOUSE_POINTER_ID,
+        pointer_type: PointerType::Mouse,
+        width: 1.0,
+        height: 1.0,
+        pressure: 0.0,
+        tangential_pressure: 0.0,
+        tilt_x: 0,
+        tilt_y: 0,
+        twist: 0,
+        altitude_angle: PI / 2.0,
+        azimuth_angle: 0.0,
+    };
+}
+
+/// The touch or the pen that a pointer event is of.
+#[derive(Clone, Copy)]
+pub(crate) struct ContactEventSource<'a> {
+    pub(crate) properties: &'a PointerProperties,
+    pub(crate) is_primary: bool,
 }
 
 /// The state of the events that no pointer is behind, with the default values of the attributes.
@@ -361,36 +386,18 @@ pub(super) unsafe fn create_mouse_boundary_event(
     PointerEvent::create(vm, mouse_event, pointer_event_data, fly_string!("mouse"), &[], &[]).into()
 }
 
-/// A mouse event from the platform, which bubbles, is cancelable and is composed.
-///
-/// # Safety
-///
-/// The view must be null or live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_platform_mouse_event(
-    view: *mut c_void,
-    r#type: LentUtf16FlyString<'_>,
-    input: &PlatformPointerInput,
-    time_stamp: f64,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { create_platform_mouse_event(view, r#type.raw_identity(), input, time_stamp) }
-}
-
-/// # Safety
-///
-/// The interned string of the type must be live, and the view null or live.
-unsafe fn create_platform_mouse_event(
-    view: *mut c_void,
+/// A mouse event from the platform for `document`, which bubbles, is cancelable and is composed. `r#type` is the raw word
+/// of the interned string of its type, a constant.
+pub(crate) fn create_platform_mouse_event(
+    vm: &Vm,
+    document: DomNode,
     r#type: usize,
     input: &PlatformPointerInput,
-    time_stamp: f64,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
+) -> AnyEvent {
+    let (view, time_stamp) = (window_proxy_of_document(&document), time_stamp_for(document.cell()));
+    // SAFETY: A constant interns the type, and the view is null or the live WindowProxy of the document.
     let ui_event = unsafe { input.ui_event::<MouseEvent>(EventKind::MouseEvent, view, r#type, true, time_stamp) };
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
-        MouseEvent::new(ui_event, input.mouse_event_data())
-    }))
+    allocate(vm, |_| MouseEvent::new(ui_event, input.mouse_event_data())).into()
 }
 
 /// The state of a pointer event of the mouse other than its MouseEvent.
@@ -416,27 +423,18 @@ fn pointer_event_data_of_mouse(r#type: usize, input: &PlatformPointerInput) -> P
     }
 }
 
-/// A pointer event from the platform, which bubbles, is cancelable and is composed: one of the mouse, or one of
-/// the pointer that `properties` tell of.
-///
-/// # Safety
-///
-/// The view must be null or live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_platform_pointer_event(
-    view: *mut c_void,
-    r#type: LentUtf16FlyString<'_>,
+/// A pointer event from the platform for `document`, which bubbles, is cancelable and is composed: one of `contact`, or one
+/// of the mouse where it is none. `r#type` is the raw word of the interned string of its type, a constant.
+pub(crate) fn create_platform_pointer_event(
+    vm: &Vm,
+    document: DomNode,
+    r#type: usize,
     input: &PlatformPointerInput,
-    properties: Option<&PointerProperties>,
-    is_primary: bool,
-    time_stamp: f64,
-) -> *mut c_void {
-    let (data, pointer_type) = match properties {
-        None => (
-            pointer_event_data_of_mouse(r#type.raw_identity(), input),
-            fly_string!("mouse"),
-        ),
-        Some(properties) => (
+    contact: Option<ContactEventSource<'_>>,
+) -> AnyEvent {
+    let (data, pointer_type) = match contact {
+        None => (pointer_event_data_of_mouse(r#type, input), fly_string!("mouse")),
+        Some(ContactEventSource { properties, is_primary }) => (
             PointerEventData {
                 width: properties.width,
                 height: properties.height,
@@ -457,25 +455,10 @@ pub(crate) unsafe extern "C" fn web_ui_events_create_platform_pointer_event(
             },
         ),
     };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { create_platform_pointer_event(view, r#type.raw_identity(), input, data, pointer_type, time_stamp) }
-}
-
-/// # Safety
-///
-/// The interned string of the type must be live, and the view null or live.
-unsafe fn create_platform_pointer_event(
-    view: *mut c_void,
-    r#type: usize,
-    input: &PlatformPointerInput,
-    data: PointerEventData,
-    pointer_type: Utf16FlyString,
-    time_stamp: f64,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let event = input.ui_event_data(view, r#type, true, time_stamp);
+    let view = window_proxy_of_document(&document);
+    let event = input.ui_event_data(view, r#type, true, time_stamp_for(document.cell()));
     let create = |event: &UIEventData, coalesced_events: &[Ref<PointerEvent>]| {
-        // SAFETY: Guaranteed by the caller.
+        // SAFETY: A constant interns the type, and the view is null or the live WindowProxy of the document.
         let ui_event = unsafe { UIEvent::from_data::<PointerEvent>(EventKind::PointerEvent, event) };
         let mouse_event = MouseEvent::new(ui_event, input.mouse_event_data());
         PointerEvent::create(vm, mouse_event, data, pointer_type.clone(), coalesced_events, &[])
@@ -490,7 +473,24 @@ unsafe fn create_platform_pointer_event(
         fly_string_raw!("pointermove") | fly_string_raw!("pointerrawupdate")
     )
     .then(|| create(&event.without_default_flags(), &[]));
-    cell_into_abi(create(&event, coalesced_event.as_slice()))
+    create(&event, coalesced_event.as_slice()).into()
+}
+
+/// The contextmenu event of the mouse for `document`.
+///
+/// # Safety
+///
+/// The document must be live.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_ui_events_create_platform_contextmenu_event(
+    document: &NodeCell,
+    input: &PlatformPointerInput,
+) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { DomNode::from_cell(document) };
+    let event_type = fly_string_raw!("contextmenu");
+    let event = create_platform_pointer_event(Vm::of_this_thread(), document, event_type, input, None);
+    core::ptr::from_ref(event.cell()).cast_mut().cast()
 }
 
 /// A wheel event from the platform, which bubbles and is composed. The deltas are in pixels.
@@ -533,58 +533,50 @@ pub(crate) unsafe extern "C" fn web_ui_events_create_platform_wheel_event(
 ///
 /// # Safety
 ///
-/// The node must be live, and the view null or live. Runs script.
+/// The node must be live. Runs script.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_fire_click_events(
-    node: &NodeCell,
-    view: *mut c_void,
-    input: &PlatformPointerInput,
-) -> bool {
+pub(crate) unsafe extern "C" fn web_ui_events_fire_click_events(node: &NodeCell, input: &PlatformPointerInput) -> bool {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node)) };
     let target = core::ptr::from_ref(node).cast_mut().cast();
-    let fire = |r#type: usize| {
-        let data = pointer_event_data_of_mouse(r#type, input);
-        // SAFETY: The strings of the types are static, and the caller guarantees the rest. The conservative scan finds
-        //         the node on its stack.
-        unsafe {
-            let event =
-                create_platform_pointer_event(view, r#type, input, data, fly_string!("mouse"), time_stamp_for(node));
-            web_bindings_dispatch_event(target, event)
-        }
+    let fire = |event: AnyEvent| {
+        // SAFETY: The caller guarantees that the node is live, and the conservative scan finds it on its stack.
+        unsafe { web_bindings_dispatch_event(target, core::ptr::from_ref(event.cell()).cast_mut().cast()) }
     };
+    let fire_pointer_event = |r#type| fire(create_platform_pointer_event(vm, document, r#type, input, None));
     if input.button != PRIMARY_BUTTON {
         // https://w3c.github.io/pointerevents/#auxclick
-        return fire(fly_string_raw!("auxclick"));
+        return fire_pointer_event(fly_string_raw!("auxclick"));
     }
 
     // https://w3c.github.io/pointerevents/#click
-    let run_activation_behavior = fire(fly_string_raw!("click"));
+    let run_activation_behavior = fire_pointer_event(fly_string_raw!("click"));
 
     // https://w3c.github.io/uievents/#event-type-dblclick
     // This event type MUST be dispatched after the event type click if a click and
     // double click occur simultaneously, and after the event type mouseup otherwise.
     if input.detail == 2 {
-        // SAFETY: As above.
-        unsafe {
-            let event = create_platform_mouse_event(view, fly_string_raw!("dblclick"), input, time_stamp_for(node));
-            web_bindings_dispatch_event(target, event);
-        }
+        fire(create_platform_mouse_event(
+            vm,
+            document,
+            fly_string_raw!("dblclick"),
+            input,
+        ));
     }
     run_activation_behavior
 }
 
-/// The Touch of a contact at `target`, for a touch event of the type. `previous` is the contact's latest Touch, if any.
-///
-/// # Safety
-///
-/// The target and the previous Touch must be live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_platform_touch(
-    target: &NodeCell,
-    r#type: LentUtf16FlyString<'_>,
+/// The Touch of a contact at `target`, for a touch event whose type is the interned string with the raw word `event_type`.
+/// `previous` is the contact's latest Touch, if any.
+pub(crate) fn create_platform_touch(
+    vm: &Vm,
+    target: DomNode,
+    event_type: usize,
     input: &PlatformPointerInput,
     properties: &PointerProperties,
-    previous: Option<&InterfaceCell>,
-) -> *mut c_void {
+    previous: Option<Ref<Touch>>,
+) -> Ref<Touch> {
     let mouse = input.mouse_event_data();
     let mut data = TouchData {
         identifier: properties.pointer_id,
@@ -600,95 +592,70 @@ pub(crate) unsafe extern "C" fn web_ui_events_create_platform_touch(
         force: properties.pressure as f32,
     };
     // NB: A canceled contact stays where its last event told it was.
-    if r#type.raw_identity() == fly_string_raw!("touchcancel")
+    if event_type == fly_string_raw!("touchcancel")
         && let Some(previous) = previous
     {
-        let previous = previous.implementation::<Touch>().data();
         data = TouchData {
             identifier: data.identifier,
             radius_x: data.radius_x,
             radius_y: data.radius_y,
             rotation_angle: data.rotation_angle,
             force: data.force,
-            ..previous
+            ..previous.data()
         };
     }
     // SAFETY: The target is live.
-    let target = unsafe { CppEventTarget::from_raw(core::ptr::from_ref(target).cast_mut().cast()) };
-    cell_into_abi(Touch::create(Vm::of_this_thread(), target, data))
+    let target = unsafe { CppEventTarget::from_raw(target.as_ptr()) };
+    Touch::create(vm, target, data)
 }
 
-/// Fires a touch event from the platform at `target`, for the contact whose Touch is `changed_touch`. `touches` are those
-/// of all contacts on the surface. Answers whether the event was not canceled.
+/// Fires a touch event from the platform at `target`, a node of `document`, for the contact whose Touch is
+/// `changed_touch`. `touches` are those of all contacts on the surface, and `event_type` is the raw word of the interned
+/// string of the type, a constant. Answers whether the event was not canceled. Runs script.
 /// https://w3c.github.io/touch-events/#touchevent-interface
-///
-/// # Safety
-///
-/// The target and the Touch objects must be live, and the view null or live. Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_fire_touch_event(
-    target: &NodeCell,
-    view: *mut c_void,
-    r#type: LentUtf16FlyString<'_>,
+pub(crate) fn fire_touch_event(
+    vm: &Vm,
+    document: DomNode,
+    target: DomNode,
+    event_type: usize,
     input: &PlatformPointerInput,
-    touches: ak::Span<'_, NonNull<c_void>>,
-    changed_touch: NonNull<c_void>,
+    touches: &MarkedVec<'_, Ref<Touch>>,
+    changed_touch: Ref<Touch>,
 ) -> bool {
-    let vm = Vm::of_this_thread();
-    let target_cell: *mut c_void = core::ptr::from_ref(target).cast_mut().cast();
-    // SAFETY: C++ lends live Touch objects.
-    let touch = |cell: NonNull<c_void>| unsafe { cell_from_abi::<Touch>(cell.as_ptr()) };
-    let all_touches = MarkedVec::with_capacity(vm, touches.as_slice().len());
     let target_touches = MarkedVec::new(vm);
-    for touch in touches.as_slice().iter().copied().map(touch) {
-        all_touches.push(touch);
-        if touch.target_cell().as_ptr() == target_cell {
+    for &touch in touches.values().iter() {
+        if touch.target_cell().as_ptr() == target.as_ptr() {
             target_touches.push(touch);
         }
     }
 
-    // SAFETY: Guaranteed by the caller.
-    let ui_event = unsafe {
-        let cancelable = r#type.raw_identity() != fly_string_raw!("touchcancel");
-        input.ui_event::<TouchEvent>(
-            EventKind::Other,
-            view,
-            r#type.raw_identity(),
-            cancelable,
-            time_stamp_for(target),
-        )
-    };
+    let cancelable = event_type != fly_string_raw!("touchcancel");
+    let (view, time_stamp) = (window_proxy_of_document(&document), time_stamp_for(target.cell()));
+    // SAFETY: A constant interns the type, and the view is null or the live WindowProxy of the document.
+    let ui_event = unsafe { input.ui_event::<TouchEvent>(EventKind::Other, view, event_type, cancelable, time_stamp) };
     let has_modifier = |modifier| input.modifiers & modifier != 0;
-    let event = TouchEvent::create(
+    let event = AnyEvent::from(TouchEvent::create(
         vm,
         ui_event,
-        &all_touches.values(),
+        &touches.values(),
         &target_touches.values(),
-        &[touch(changed_touch)],
+        &[changed_touch],
         TouchEventModifiers {
             alt_key: has_modifier(KEY_MODIFIER_ALT),
             meta_key: has_modifier(KEY_MODIFIER_SUPER),
             ctrl_key: has_modifier(KEY_MODIFIER_CTRL),
             shift_key: has_modifier(KEY_MODIFIER_SHIFT),
         },
-    );
+    ));
 
     // https://w3c.github.io/touch-events/#cancelability
     // In particular, a user agent should generate only uncancelable touch events when it observes that there are no
     // non-passive listeners for the event.
-    let event_cell = cell_into_abi(event);
-    if matches!(
-        r#type.raw_identity(),
-        fly_string_raw!("touchstart") | fly_string_raw!("touchmove")
-    ) {
-        let has_non_passive_listener = dom_bindings::event_path_has_non_passive_listener(
-            on_main_thread(vm),
-            // SAFETY: The event is live, and its cell is that of the DOM::Event it is.
-            unsafe { &*event_cell.cast() },
-            target,
-        );
-        event.event().core().set_cancelable(has_non_passive_listener);
+    if matches!(event_type, fly_string_raw!("touchstart") | fly_string_raw!("touchmove")) {
+        let has_non_passive_listener =
+            dom_bindings::event_path_has_non_passive_listener(on_main_thread(vm), event.cell(), target.cell());
+        event.core().set_cancelable(has_non_passive_listener);
     }
     // SAFETY: The target and the event are live.
-    unsafe { web_bindings_dispatch_event(target_cell, event_cell) }
+    unsafe { web_bindings_dispatch_event(target.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
 }

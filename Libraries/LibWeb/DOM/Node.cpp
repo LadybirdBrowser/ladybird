@@ -2339,8 +2339,10 @@ public:
         auto const* shadow_root = as_if<ShadowRoot>(parent);
         if (!(shadow_root && shadow_root->host() ? shadow_root->host()->is_connected() : parent.is_connected()))
             return;
-        if (auto navigable = parent.document().navigable())
-            navigable->event_handler().did_remove_nodes_from(parent);
+        if (auto navigable = parent.document().navigable()) {
+            if (auto pointers = navigable->event_handler().pointers_if_created())
+                web_page_pointers_did_remove_nodes_from(*pointers, parent);
+        }
     }
 
     // https://dom.spec.whatwg.org/#concept-node-remove

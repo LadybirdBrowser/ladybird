@@ -8,3 +8,4 @@
 
 mod find_in_page;
 pub(crate) mod page_client;
+pub(crate) mod pointers;

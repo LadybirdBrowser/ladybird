@@ -62,6 +62,7 @@ use crate::html::html_insertion::{
 };
 use crate::html::navigable_scrolling::scroll_into_view::scroll_element_into_view;
 use crate::html::sanitizer::SetHTMLOptions;
+use crate::page::pointers;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
 use crate::trusted_types::trusted_html::{TrustedHTML, TrustedHTMLOrDOMString};
 use crate::trusted_types::trusted_html_parser_options::{
@@ -743,15 +744,6 @@ enum ElementObject {
     ClassList = 0,
 }
 
-/// The steps with a pointer ID that web_dom_element_pointer_capture() runs.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum PointerCapture {
-    Set = 0,
-    Release = 1,
-    Has = 2,
-}
-
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
@@ -766,13 +758,6 @@ unsafe extern "C" {
         has_registry: bool,
         registry: *mut c_void,
         result: *mut *mut c_void,
-    ) -> bool;
-    fn web_dom_element_pointer_capture(
-        exception: *mut HookException,
-        element: *mut c_void,
-        which: PointerCapture,
-        pointer_id: i32,
-        result: *mut bool,
     ) -> bool;
     fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
 }
@@ -1098,28 +1083,9 @@ pub(crate) fn scroll_by_coordinates(
     Ok(())
 }
 
-fn pointer_capture(
-    this: &DomNode,
-    cx: &BrandedCallContext<'_>,
-    which: PointerCapture,
-    pointer_id: i32,
-) -> WebIdlResult<bool> {
-    let mut exception = HookException::new();
-    let mut result = false;
-    // SAFETY: The slot holds no exception, and the node is a live element.
-    let completed = unsafe {
-        web_dom_element_pointer_capture(&raw mut exception, this.as_ptr(), which, pointer_id, &raw mut result)
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(result)
-}
-
 /// https://w3c.github.io/pointerevents/#dom-element-setpointercapture
 pub(crate) fn set_pointer_capture(this: &DomNode, cx: &BrandedCallContext<'_>, pointer_id: i32) -> WebIdlResult<()> {
-    pointer_capture(this, cx, PointerCapture::Set, pointer_id)?;
-    Ok(())
+    pointers::set_pointer_capture(cx.vm(), *this, pointer_id)
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-releasepointercapture
@@ -1128,13 +1094,12 @@ pub(crate) fn release_pointer_capture(
     cx: &BrandedCallContext<'_>,
     pointer_id: i32,
 ) -> WebIdlResult<()> {
-    pointer_capture(this, cx, PointerCapture::Release, pointer_id)?;
-    Ok(())
+    pointers::release_pointer_capture(cx.vm(), *this, pointer_id)
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-haspointercapture
 pub(crate) fn has_pointer_capture(this: &DomNode, cx: &BrandedCallContext<'_>, pointer_id: i32) -> WebIdlResult<bool> {
-    pointer_capture(this, cx, PointerCapture::Has, pointer_id)
+    Ok(pointers::has_pointer_capture(cx.vm(), *this, pointer_id))
 }
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
