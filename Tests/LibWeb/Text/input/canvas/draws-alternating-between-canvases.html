@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function contextOfNewCanvas() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 200;
+        canvas.height = 100;
+        return canvas.getContext("2d");
+    }
+
+    function fillDot(context, i, color) {
+        context.fillStyle = color;
+        context.fillRect(i % 200, Math.floor(i / 200), 1, 1);
+    }
+
+    function describePixel(name, context, x, y) {
+        println(`${name} at ${x},${y}: ${context.getImageData(x, y, 1, 1).data.join(", ")}`);
+    }
+
+    test(() => {
+        const dotCount = 5000;
+        const [a, b, copy] = [contextOfNewCanvas(), contextOfNewCanvas(), contextOfNewCanvas()];
+        for (let i = 0; i < dotCount; ++i) {
+            fillDot(a, i, "red");
+            fillDot(b, i, "blue");
+            if (i === dotCount / 2) {
+                copy.drawImage(a.canvas, 0, 0);
+                copy.drawImage(b.canvas, 0, 50);
+            }
+        }
+        for (const [name, context] of Object.entries({ a, b })) {
+            describePixel(name, context, 0, 0);
+            describePixel(name, context, 199, 24);
+            describePixel(name, context, 0, 25);
+        }
+        describePixel("copy", copy, 100, 12);
+        describePixel("copy", copy, 101, 12);
+        describePixel("copy", copy, 100, 62);
+        describePixel("copy", copy, 101, 62);
+    });
+</script>
