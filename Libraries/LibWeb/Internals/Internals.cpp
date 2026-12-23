@@ -3100,22 +3100,6 @@ static void take_context_menu_request(HTML::Window& window, void* context, WebDr
     WebDriver::lend_json_nodes(object, context, steps);
 }
 
-static void translate_page(HTML::Window& window, Utf16String const& target_language)
-{
-    window.page().request_translation_for_testing(target_language.to_utf8_but_should_be_ported_to_utf16());
-}
-
-static GC::Ref<WebIDL::Promise> translation_settled(HTML::Window& window)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    window.page().when_translation_settled(GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise);
-    }));
-    return promise;
-}
-
 static void copy_context_menu_image(HTML::Window& window)
 {
     window.page().copy_context_menu_image();
@@ -3500,8 +3484,6 @@ u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
 FlatPtr web_internals_viewport_overflow_x(HTML::Window&);
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
-void web_internals_translate_page(HTML::Window&, FlatPtr target_language);
-WebIDL::Promise* web_internals_translation_settled(HTML::Window&);
 void web_internals_gc();
 void web_internals_release_memory();
 void web_internals_gc_async(bool move_cells, WebIDL::Promise&);
@@ -4324,16 +4306,6 @@ FlatPtr web_internals_viewport_overflow_x(HTML::Window& window)
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window& window, double x, double y)
 {
     return raw_nullable_string(dictionary_lookup_at(window, x, y));
-}
-
-void web_internals_translate_page(HTML::Window& window, FlatPtr target_language)
-{
-    translate_page(window, Utf16String::from_raw(target_language));
-}
-
-WebIDL::Promise* web_internals_translation_settled(HTML::Window& window)
-{
-    return translation_settled(window).ptr();
 }
 
 void web_internals_gc()

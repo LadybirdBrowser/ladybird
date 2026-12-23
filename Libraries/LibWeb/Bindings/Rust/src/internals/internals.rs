@@ -574,8 +574,6 @@ unsafe extern "C" {
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
     fn web_internals_viewport_overflow_x(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
-    fn web_internals_translate_page(window: *mut c_void, target_language: usize);
-    fn web_internals_translation_settled(window: *mut c_void) -> *mut c_void;
     safe fn web_internals_gc();
     safe fn web_internals_release_memory();
     fn web_internals_gc_async(move_cells: bool, promise: *mut c_void);
@@ -4235,16 +4233,15 @@ impl Internals {
         Ok(text_service_settled(cx, TextService::SpellChecking))
     }
 
-    pub(crate) fn translate_page(&self, _: &BrandedCallContext<'_>, target_language: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the target_language is lent for the call.
-        unsafe { web_internals_translate_page(self.window.as_ptr(), target_language.raw_identity()) };
+    pub(crate) fn translate_page(&self, cx: &BrandedCallContext<'_>, target_language: Utf16String) -> WebIdlResult<()> {
+        page(cx).request_translation_for_testing(&target_language);
         Ok(())
     }
 
     pub(crate) fn translation_settled<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_translation_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(promise_of_steps(cx, |steps| {
+            PageState::when_translation_settled(page(cx), cx.vm(), steps);
+        }))
     }
 
     pub(crate) fn request_writing_suggestion_for_testing<'w>(

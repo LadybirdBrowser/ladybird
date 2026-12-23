@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The strings that LibWeb's C++ code lends the exports of the crate for as long as they run, as the raw
+//! The strings that LibWeb's C++ code lends the exports of the crate for as long as they run, and the other way around, as the raw
 //! representation of an AK::Utf16String or an AK::Utf16FlyString. An export takes one of these where C++ passes such a
 //! string, as it takes a `&Vm` where C++ passes the VM, so a value of one is always a live string. Its lifetime is that
 //! of the call, which keeps the string from outliving it.
@@ -18,7 +18,15 @@ use ak::{Utf16FlyString, Utf16String};
 #[repr(transparent)]
 pub(crate) struct LentUtf16String<'a>(NonZeroUsize, PhantomData<&'a ()>);
 
-impl LentUtf16String<'_> {
+impl<'a> LentUtf16String<'a> {
+    /// Lends C++ a string.
+    pub(crate) fn of(string: &'a Utf16String) -> Self {
+        Self(
+            NonZeroUsize::new(string.raw_identity()).expect("the word of a string is not 0"),
+            PhantomData,
+        )
+    }
+
     /// The string, with a reference of its own.
     pub(crate) fn to_utf16_string(&self) -> Utf16String {
         // SAFETY: A LentUtf16String is a live string.

@@ -10,11 +10,16 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node::NodeCell;
 
 use super::page_client::CppPageClient;
 use super::text_services::TextServices;
+use super::translation::Translation;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::promise::OnceSteps;
+use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 
 unsafe extern "C" {
@@ -32,6 +37,7 @@ pub(crate) struct PageState {
     page: CppCell,
     pub(super) client: CppPageClient,
     pub(super) text_services: TextServices,
+    pub(super) translation: Translation,
 }
 
 pub(crate) type PageStateRef = Gc<EmbedderCell<PageState>>;
@@ -40,6 +46,22 @@ static PAGE_STATE_CLASS: EmbedderClass<PageState> = EmbedderClass::new("PageStat
 
 impl EmbedderValue for PageState {
     const CLASS: &'static EmbedderClass<Self> = &PAGE_STATE_CLASS;
+}
+
+pub(super) fn run_all(vm: &Vm, steps: &GcRefCell<Vec<OnceSteps>>) {
+    let taken = MarkedVec::new(vm);
+    taken.extend_from_slice(&core::mem::take(&mut *steps.borrow_mut(vm)));
+    for steps in (0..).map_while(|index| taken.get(index)) {
+        steps.run(vm);
+    }
+}
+
+pub(super) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
+    // SAFETY: The node keeps its document alive, and the collector scans the stack.
+    unsafe {
+        let document = dom_bindings::node_document(on_main_thread(vm), node);
+        CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast())
+    }
 }
 
 impl PageState {
@@ -72,6 +94,7 @@ pub extern "C" fn web_page_state_create(
             page: CppCell::from_lent(page),
             client: CppPageClient::from_lent(client),
             text_services: TextServices::default(),
+            translation: Translation::default(),
         })
         .as_non_null()
         .cast()

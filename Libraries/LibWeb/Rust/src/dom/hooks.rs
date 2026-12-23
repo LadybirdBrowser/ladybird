@@ -591,6 +591,8 @@ pub struct EditingHooks {
     /// See [`request_writing_suggestion`].
     pub request_writing_suggestion:
         unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
+    /// See [`schedule_translation_rescan`].
+    pub schedule_translation_rescan: extern "C" fn(document: RawNodeRef),
     /// See [`writing_suggestion_changed`].
     pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
     /// See [`can_draw_writing_suggestion_at`].
@@ -4340,6 +4342,15 @@ pub(crate) fn request_spell_check(
 ) {
     // SAFETY: The callback is called on the main thread with a live document, and copies the string during the call.
     unsafe { (hooks(main_thread).editing.request_spell_check)(document, request_id, text.raw_identity()) }
+}
+
+/// Queues a global task on the DOM manipulation task source, given the relevant global object of `document`, that calls
+/// translation::rescan() and then has the page send what is waiting to be translated.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn schedule_translation_rescan(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).editing.schedule_translation_rescan)(document);
 }
 
 /// Whether the user told the spellchecker of the page of `document` to ignore or learn `word`.

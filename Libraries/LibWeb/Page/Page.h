@@ -415,24 +415,11 @@ public:
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     bool spell_checking_available() const { return m_spell_checking_available; }
     void set_spell_checking_available(bool available) { m_spell_checking_available = available; }
-    // Translating the page's documents: The UI process decides the languages, and translates each unit of text the
-    // documents send it.
+    // NB: The bindings translate the documents of the page, see Bindings/Rust/src/page/translation.rs.
     using TranslationCallback = GC::Ref<GC::Function<void(Optional<Vector<TranslationRun>>)>>;
     TranslationLanguageSample translation_language_sample();
-    void start_translation(String source_language, String target_language);
+    void start_translation(String const& source_language, String const& target_language);
     void stop_translation();
-    bool is_translating() const { return m_translation_target_language.has_value(); }
-    void did_completely_load_document(DOM::Document&);
-    void start_document_translation(DOM::Document&);
-    u64 allocate_translation_unit_id() { return m_next_translation_unit_id++; }
-    // Sends the most urgent units of the page's documents, as many as may be in flight at once.
-    void notify_translation_progress();
-
-    // For tests: Translates the page as its translation menu would, and calls the callback once no document of the
-    // page has text waiting to be translated or in flight.
-    void request_translation_for_testing(String const& target_language);
-    void when_translation_settled(GC::Ref<GC::Function<void()>>);
-
     using WritingSuggestionRequest = GC::Ref<GC::Function<void(Optional<WritingSuggestion>)>>;
     bool writing_suggestions_available() const { return m_writing_suggestions_available; }
     void set_writing_suggestions_available(bool available) { m_writing_suggestions_available = available; }
@@ -743,13 +730,6 @@ private:
     Utf16String m_pending_date_picker_input_type;
 
     bool m_spell_checking_available { false };
-    Optional<String> m_translation_source_language;
-    Optional<String> m_translation_target_language;
-    u64 m_next_translation_unit_id { 1 };
-    size_t m_translation_units_in_flight { 0 };
-    u64 m_translation_generation { 0 };
-    Vector<GC::Ref<GC::Function<void()>>> m_translation_settled_callbacks;
-
     bool m_writing_suggestions_available { false };
     struct PendingGeolocationRequest {
         GeolocationPositionCallback callback;
