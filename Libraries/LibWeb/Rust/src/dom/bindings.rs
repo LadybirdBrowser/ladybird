@@ -202,7 +202,6 @@ use crate::html::attr_associated;
 pub use crate::html::attr_associated::{ReflectedElementAttribute, ReflectedElementsAttribute, ReflectedTarget};
 use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
-pub use crate::html::canvas::{CanvasContextMode, CanvasPresentation};
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
 pub use crate::html::close_watcher::CloseWatcherScriptOps;
@@ -238,6 +237,7 @@ pub use crate::html::form_submission::FormDataError;
 pub use crate::html::form_submission::register_entry_list_ops;
 use crate::html::fragment_fast_path;
 use crate::html::gauges;
+pub use crate::html::html_canvas_element::{CanvasContextMode, CanvasPresentation};
 use crate::html::html_element;
 pub use crate::html::html_element::HTMLElementBooleanMember;
 pub use crate::html::html_element::HTMLElementStringMember;
@@ -3729,24 +3729,24 @@ pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
 pub fn canvas_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::width(&main_thread, canvas)
+    crate::html::html_canvas_element::width(&main_thread, canvas)
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
 pub fn canvas_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::height(&main_thread, canvas)
+    crate::html::html_canvas_element::height(&main_thread, canvas)
 }
 
 /// The canvas context mode of the canvas element, and the cell of its context, if it has one.
 pub fn canvas_context(cx: impl OnMainThread, this: &NodeCell) -> (CanvasContextMode, Option<NonNull<c_void>>) {
-    crate::html::canvas::context(node(cx, this))
+    crate::html::html_canvas_element::context(node(cx, this))
 }
 
 /// What the canvas element keeps about its canvas in the Compositor.
 pub fn canvas_presentation(cx: impl OnMainThread, this: &NodeCell) -> &CanvasPresentation {
     let (mut main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::presentation(&mut main_thread, canvas)
+    crate::html::html_canvas_element::presentation(&mut main_thread, canvas)
 }
 
 /// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.
@@ -3757,7 +3757,7 @@ pub fn set_canvas_context(
     context: Option<NonNull<c_void>>,
 ) {
     let (mut main_thread, canvas) = main_thread_and_node(cx, this);
-    crate::html::canvas::set_context(&mut main_thread, canvas, mode, context);
+    crate::html::html_canvas_element::set_context(&mut main_thread, canvas, mode, context);
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width

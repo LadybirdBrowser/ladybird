@@ -922,6 +922,10 @@ pub struct ElementStepHooks {
         old_text_tracks: Option<NonNull<c_void>>,
         new_text_tracks: Option<NonNull<c_void>>,
     ),
+    /// See [`canvas_dimensions_changed`].
+    pub canvas_dimensions_changed: unsafe extern "C" fn(canvas: RawNodeRef),
+    /// See [`finalize_canvas`].
+    pub finalize_canvas: unsafe extern "C" fn(canvas: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1164,6 +1168,23 @@ pub(crate) unsafe fn track_element_parent_changed(
     unsafe {
         (hooks(main_thread).element_steps.track_element_parent_changed)(text_track, old_text_tracks, new_text_tracks);
     };
+}
+
+/// Resizes the bitmap of `canvas` to its dimensions and resets its context, see
+/// Bindings/Rust/src/html/html_canvas_element.rs. Runs no script.
+#[inline]
+pub(crate) fn canvas_dimensions_changed(main_thread: &mut MainThread<'_>, canvas: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live canvas element.
+    unsafe { (hooks(main_thread).element_steps.canvas_dimensions_changed)(canvas) };
+}
+
+/// Gives up the canvas of `canvas` in the Compositor as the collector finalizes the element, see
+/// Bindings/Rust/src/html/html_canvas_element.rs. Runs no script.
+pub(crate) fn finalize_canvas(canvas: NodeRef) {
+    // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
+    let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
+    // SAFETY: The collector finalizes the element on the main thread, and the element is intact until it is destroyed.
+    unsafe { (hooks.element_steps.finalize_canvas)(canvas) };
 }
 
 /// Registers the DOM's callbacks.

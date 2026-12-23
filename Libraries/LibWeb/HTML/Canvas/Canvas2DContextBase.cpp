@@ -27,6 +27,7 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/ImageBitmap.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -129,12 +130,12 @@ static HTMLCanvasElement& canvas_from(void* canvas)
 
 void web_canvas_2d_canvas_did_change_content(void* canvas)
 {
-    canvas_from(canvas).did_change_canvas_content();
+    canvas_content_changed(canvas_from(canvas));
 }
 
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas)
 {
-    canvas_from(canvas).did_create_canvas_backing_storage();
+    did_create_canvas_backing_storage(canvas_from(canvas));
 }
 
 static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransport* out_transport)
@@ -211,11 +212,15 @@ void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, Can
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style)
 {
     auto& canvas_element = canvas_from(canvas);
-    auto viewport_rect = canvas_element.canvas_viewport_rect();
+    CSSPixelRect viewport_rect;
+    if (auto navigable = canvas_element.navigable())
+        viewport_rect = navigable->viewport_rect();
     *out_viewport_width = viewport_rect.width().to_double();
     *out_viewport_height = viewport_rect.height().to_double();
-    if (with_color_style)
-        *out_color_style = canvas_element.canvas_color_resolution_style().to_ffi();
+    if (with_color_style) {
+        canvas_element.document().update_style_for_element(canvas_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+        *out_color_style = CSS::ColorResolutionStyle::for_element(canvas_element).to_ffi();
+    }
 }
 
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas)

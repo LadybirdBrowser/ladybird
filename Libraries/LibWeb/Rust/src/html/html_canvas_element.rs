@@ -11,15 +11,26 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use crate::dom::hooks;
+use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node::NodeCell;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+unsafe extern "C" {
+    fn web_html_canvas_element_register(canvas: RawNodeRef);
+    fn web_html_canvas_element_unregister(canvas: RawNodeRef);
+    fn web_html_canvas_element_push_paint_facts(canvas: RawNodeRef);
+    fn web_html_canvas_element_drop_capture_sources(capture_sources: NonNull<c_void>);
+}
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -43,6 +54,18 @@ pub struct CanvasPresentation {
     pub placeholder_canvas_id: Cell<Option<u64>>,
     /// Whether the last frame that a placeholder canvas element heard of is not origin-clean.
     pub placeholder_frame_is_tainted: Cell<bool>,
+    connection_serial: Cell<Option<u64>>,
+    /// A CanvasCaptureSources that C++ allocates.
+    capture_sources: Cell<Option<NonNull<c_void>>>,
+}
+
+impl Drop for CanvasPresentation {
+    fn drop(&mut self) {
+        if let Some(capture_sources) = self.capture_sources.take() {
+            // SAFETY: Only this holds the capture sources, and nothing uses them after this.
+            unsafe { web_html_canvas_element_drop_capture_sources(capture_sources) };
+        }
+    }
 }
 
 /// The canvas context mode of a canvas element, and the context that is bound to it, if the mode is that of one.
@@ -82,6 +105,85 @@ pub(crate) fn set_context(
     if let Some(context) = context {
         field.context.set(context);
     }
+}
+
+pub(crate) fn creation_steps(_: &mut MainThread<'_>, canvas: NodeRef) {
+    // SAFETY: The element is live.
+    unsafe { web_html_canvas_element_register(canvas) };
+}
+
+pub(crate) fn finalize(canvas: NodeRef) {
+    hooks::finalize_canvas(canvas);
+    // SAFETY: The element stays intact until the collector destroys it.
+    unsafe { web_html_canvas_element_unregister(canvas) };
+}
+
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    canvas: NodeRef,
+    name: &QualifiedNameImpl,
+    _old_value: Option<BorrowedString>,
+    _value_changed: bool,
+) {
+    let name = name.local_name().raw_identity();
+    if name == ak::fly_string_raw!("width") || name == ak::fly_string_raw!("height") {
+        hooks::canvas_dimensions_changed(main_thread, canvas);
+        // SAFETY: The element is live.
+        unsafe { web_html_canvas_element_push_paint_facts(canvas) };
+        set_needs_layout_update(main_thread, canvas, LayoutUpdateReason::CanvasWidthOrHeightChange);
+    }
+}
+
+/// # Safety
+///
+/// As for [`rust_html_canvas_width`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_canvas_capture_sources(canvas: &NodeCell) -> Option<NonNull<c_void>> {
+    // SAFETY: Guaranteed by the caller.
+    let (_, canvas) = unsafe { main_thread_and_node(canvas) };
+    rare_extras(canvas)?
+        .rarer()?
+        .canvas_context
+        .presentation
+        .capture_sources
+        .get()
+}
+
+/// # Safety
+///
+/// As for [`rust_html_canvas_width`]. `capture_sources` must be a CanvasCaptureSources that nothing else frees.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_canvas_set_capture_sources(canvas: &NodeCell, capture_sources: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
+    let old_sources = presentation(&mut main_thread, canvas)
+        .capture_sources
+        .replace(Some(capture_sources));
+    assert!(old_sources.is_none());
+}
+
+/// # Safety
+///
+/// As for [`rust_html_canvas_width`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_canvas_has_connection_serial(canvas: &NodeCell, serial: u64) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, canvas) = unsafe { main_thread_and_node(canvas) };
+    rare_extras(canvas)
+        .and_then(|extras| extras.rarer())
+        .is_some_and(|rarer| rarer.canvas_context.presentation.connection_serial.get() == Some(serial))
+}
+
+/// # Safety
+///
+/// As for [`rust_html_canvas_width`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_canvas_set_connection_serial(canvas: &NodeCell, serial: u64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
+    presentation(&mut main_thread, canvas)
+        .connection_serial
+        .set(Some(serial));
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
@@ -147,4 +249,15 @@ pub unsafe extern "C" fn rust_html_canvas_height(canvas: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
     let (main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
     height(&main_thread, canvas)
+}
+
+#[cfg(test)]
+mod test_stubs {
+    use core::ffi::c_void;
+    use core::ptr::NonNull;
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_html_canvas_element_drop_capture_sources(_capture_sources: NonNull<c_void>) {
+        unreachable!("the unit tests make no capture sources")
+    }
 }

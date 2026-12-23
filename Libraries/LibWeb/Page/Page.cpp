@@ -2230,12 +2230,12 @@ void Page::detach_all_media_element_video_sinks_after_compositor_lost()
     });
 }
 
-void Page::register_canvas_element(Badge<HTML::HTMLCanvasElement>, UniqueNodeID canvas_id)
+void Page::register_canvas_element(UniqueNodeID canvas_id)
 {
     m_canvas_elements.append(canvas_id);
 }
 
-void Page::unregister_canvas_element(Badge<HTML::HTMLCanvasElement>, UniqueNodeID canvas_id)
+void Page::unregister_canvas_element(UniqueNodeID canvas_id)
 {
     m_canvas_elements.remove_all_matching([&](auto candidate_id) {
         return candidate_id == canvas_id;
@@ -2259,7 +2259,7 @@ void Page::enqueue_offscreen_canvas_placeholder_commit(HTML::OffscreenCanvas& of
 void Page::prepare_canvas_contexts_for_compositing()
 {
     for_each_canvas_element([](auto& canvas_element) {
-        canvas_element.prepare_for_compositing();
+        HTML::prepare_canvas_for_compositing(canvas_element);
     });
 
     // Preparing only records commands and present markers into the shared
@@ -2283,7 +2283,7 @@ void Page::notify_all_canvas_elements_of_lost_backing_storage()
 {
     restore_lost_webgl_contexts();
     for_each_canvas_element([](auto& canvas_element) {
-        canvas_element.notify_compositor_backing_storage_lost();
+        HTML::notify_canvas_backing_storage_lost(canvas_element);
     });
 }
 

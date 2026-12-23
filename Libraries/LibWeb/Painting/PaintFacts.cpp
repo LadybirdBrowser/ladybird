@@ -48,13 +48,13 @@ void push_form_control_paint_facts(HTML::HTMLInputElement& input)
 static void queue_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
 {
     // NB: The output bitmap of an ImageBitmapRenderingContext is painted as the image of the canvas.
-    using ContextMode = HTML::HTMLCanvasElement::ContextMode;
-    auto context_mode = canvas.context_mode();
+    using ContextMode = HTML::CanvasContextMode;
+    auto context_mode = HTML::canvas_context_mode(canvas);
     if (context_mode == ContextMode::BitmapRenderer) {
         Layout::RustFFI::FfiReplacedImagePaintFacts image_facts {};
-        image_facts.natural.width = CSSPixels(canvas.width());
-        image_facts.natural.height = CSSPixels(canvas.height());
-        if (auto const* frame = canvas.bitmap_renderer_frame()) {
+        image_facts.natural.width = CSSPixels(DOM::RustFFI::rust_html_canvas_width(&canvas));
+        image_facts.natural.height = CSSPixels(DOM::RustFFI::rust_html_canvas_height(&canvas));
+        if (auto const* frame = HTML::canvas_bitmap_renderer_frame(canvas)) {
             image_facts.content.kind = Layout::RustFFI::FfiImageContentKind::Raster;
             image_facts.content.frame = frame;
         }
@@ -66,11 +66,11 @@ static void queue_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
 
     Layout::RustFFI::FfiCanvasPaintFacts facts {};
     facts.has_context = context_mode != ContextMode::None && context_mode != ContextMode::Placeholder;
-    if (auto content_size = canvas.canvas_surface_content_size(); content_size.has_value()) {
+    if (auto content_size = HTML::canvas_surface_content_size(canvas); content_size.has_value()) {
         facts.has_content = true;
         facts.content_width = content_size->width();
         facts.content_height = content_size->height();
-        facts.canvas_id = canvas.canvas_id().value().value();
+        facts.canvas_id = HTML::compositor_canvas_id(canvas).value().value();
     }
     // Where the facts changed, the canvas's paint cache goes with them.
     queue_element_paint_facts(canvas, [&](auto* host, u32 element) {

@@ -158,19 +158,19 @@ bool web_drag_data_store_generate_drag_image(DOM::Element& element, NativeDragIm
 
     if (auto* canvas = as_if<HTMLCanvasElement>(element)) {
         // NB: A 2D canvas without a box presents nothing on its own.
-        if (canvas->context_mode() == HTMLCanvasElement::ContextMode::TwoD)
-            canvas->present_context();
+        if (canvas_context_mode(*canvas) == CanvasContextMode::TwoD)
+            present_canvas_context(*canvas);
         else
-            canvas->prepare_for_compositing();
+            prepare_canvas_for_compositing(*canvas);
         compositor_host.flush_canvas_2d_stream();
-        auto size = canvas->bitmap_size_for_canvas();
+        auto size = canvas_bitmap_size(*canvas);
         if (size.is_empty())
             return false;
         // NB: The output bitmap of an ImageBitmapRenderingContext is drawn as the image of the canvas.
-        auto const* bitmap_renderer_frame = canvas->bitmap_renderer_frame();
+        auto const* bitmap_renderer_frame = canvas_bitmap_renderer_frame(*canvas);
         auto snapshot = bitmap_renderer_frame
             ? Painting::snapshot_image_frame(compositor_host, *bitmap_renderer_frame, size)
-            : Painting::snapshot_canvas(compositor_host, canvas->canvas_id(), size);
+            : Painting::snapshot_canvas(compositor_host, compositor_canvas_id(*canvas), size);
         *image = hand_over(snapshot, size.to_type<CSSPixels>());
         return true;
     }

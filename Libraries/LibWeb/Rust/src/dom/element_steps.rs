@@ -64,6 +64,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::frame;
 use crate::html::frameset;
 use crate::html::gauges;
+use crate::html::html_canvas_element;
 use crate::html::html_html_element;
 use crate::html::html_track_element;
 use crate::html::hyperlink;
@@ -543,7 +544,11 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLCanvasElement,
-        html::CANVAS.with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas)),
+        html::CANVAS
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas))
+            .with_creation_steps(html_canvas_element::creation_steps)
+            .with_finalizer(html_canvas_element::finalize)
+            .with_attribute_change_steps(html_canvas_element::attribute_change_steps),
     ),
     (
         NodeClassId::HTMLDataListElement,

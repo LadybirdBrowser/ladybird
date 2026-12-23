@@ -2107,6 +2107,17 @@ void Node::publish_dom_paint_facts()
     mark_box(marks);
 }
 
+void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason reason)
+{
+    node->set_needs_layout_update([&] {
+        switch (reason) {
+        case LayoutUpdateReason::CanvasWidthOrHeightChange:
+            return SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange;
+        }
+        VERIFY_NOT_REACHED();
+    }());
+}
+
 void RustFFI::web_dom_set_needs_layout_tree_update(Node* node)
 {
     node->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
@@ -3682,6 +3693,12 @@ void web_rust_html_track_element_inserted(void* text_track, void* parent_text_tr
 void web_rust_html_track_element_parent_changed(void* text_track, void* old_text_tracks, void* new_text_tracks);
 }
 
+// Defined in Bindings/Rust/src/html/html_canvas_element.rs.
+extern "C" {
+void web_html_canvas_element_did_change_dimensions(Node* canvas);
+void web_html_canvas_element_finalize(Node* canvas);
+}
+
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
@@ -3838,6 +3855,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .track_element_attribute_changed = web_rust_html_track_element_attribute_changed,
         .track_element_inserted = web_rust_html_track_element_inserted,
         .track_element_parent_changed = web_rust_html_track_element_parent_changed,
+        .canvas_dimensions_changed = web_html_canvas_element_did_change_dimensions,
+        .finalize_canvas = web_html_canvas_element_finalize,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

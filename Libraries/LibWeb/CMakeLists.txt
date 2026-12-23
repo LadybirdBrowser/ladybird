@@ -586,6 +586,7 @@ generate_rust_ffi_headers(
         HTML/HTMLBaseElement.h
         HTML/HTMLBodyElement.h
         HTML/HTMLButtonElement.h
+        HTML/HTMLCanvasElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
         HTML/HTMLDataListElement.h
