@@ -18,7 +18,7 @@ use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, optional_style_values_equal};
 use crate::layout::LayoutNodeArena;
-use crate::layout::node_data::NodeSlotId;
+use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_geometry::{
@@ -516,6 +516,24 @@ impl SubjectMetrics {
         // NB: The border box is laid out where the scroll container's scrolled content is at its scroll origin, with
         //     transforms ignored and relative positioning accounted for, as the view progress timeline ranges ask.
         let border_box = first_fragment_border_box_rect(arena, subject);
+        // NB: The box of an SVG element, a nested `<svg>` included, is laid out in the user space of the `<svg>` viewport
+        //     around it.
+        let is_svg_content = |slot| {
+            arena
+                .node_kind_if_live(slot)
+                .is_some_and(|kind| kind == NodeKind::SVGSVGBox || crate::painting::node_painting::is_svg(kind))
+        };
+        let is_nested_svg = arena.node_kind_if_live(subject) == Some(NodeKind::SVGSVGBox)
+            && arena.node_parent_if_live(subject).is_some_and(is_svg_content);
+        let border_box = if is_nested_svg
+            || arena
+                .node_kind_if_live(subject)
+                .is_some_and(crate::painting::node_painting::is_svg)
+        {
+            crate::painting::client_rects::map_svg_rect_to_document(arena, subject, border_box)
+        } else {
+            border_box
+        };
         let vertical = scroller.is_vertical;
         let start = along(vertical, border_box.y, border_box.x);
         let size = along(vertical, border_box.height, border_box.width);
