@@ -411,9 +411,9 @@ pub(crate) unsafe fn set_prototype_of_main_world_wrapper(
     wrapper.internal_set_prototype_of(vm, Some(prototype)).map(|_| ())
 }
 
-/// Sets up the web interfaces of a global, a wrappable that has a wrapper in the main world, in the realm of that
-/// wrapper, whose global object it is: the interfaces exposed to the global and the members of its interface, whose
-/// Web::Bindings::InterfaceName is `interface_name`.
+/// Sets up the web interfaces of a global other than a window, a wrappable that has a wrapper in the main world, in the
+/// realm of that wrapper, whose global object it is: the interfaces exposed to the global and the members of its
+/// interface, whose Web::Bindings::InterfaceName is `interface_name`.
 ///
 /// # Safety
 ///

@@ -385,7 +385,7 @@ fn iterator_prototype_definition(interface_name: u16) -> &'static IteratorProtot
     crate::bindings::generated::interface_objects::iterator_prototype_definition(interface_name)
 }
 
-/// Sets up the global object of the realm, a wrapper of the global whose interface the value of
+/// Sets up the global object of the realm, a wrapper of the global other than a window whose interface the value of
 /// Web::Bindings::InterfaceName names: the interfaces exposed on it, and the members of that interface.
 #[cfg(web_idl_bindings)]
 pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) {
@@ -393,13 +393,21 @@ pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, interface_name
     crate::bindings::generated::interface_objects::initialize_global_object(vm, realm, global, interface_name);
 }
 
-/// Sets up the global object of the realm, a wrapper of a window.
+/// Sets up the global object of the realm, a wrapper of a window, except for the interfaces exposed on it.
 #[cfg(web_idl_bindings)]
 pub(crate) fn initialize_window_global_object(vm: &Vm, realm: Gc<Realm>) {
-    initialize_global_object(
+    let global = realm.global_object();
+    crate::bindings::generated::interface_objects::initialize_window_global_object(vm, realm, global);
+}
+
+/// Defines the interfaces exposed on a window on the global object of the realm, a wrapper of a window.
+#[cfg(web_idl_bindings)]
+pub(crate) fn define_interfaces_exposed_on_window(vm: &Vm, realm: Gc<Realm>) {
+    define_exposed_interfaces(
         vm,
         realm,
-        crate::bindings::generated::interface_objects::WINDOW_INTERFACE_NAME,
+        realm.global_object(),
+        &crate::bindings::generated::interface_objects::WINDOW_EXPOSED_INTERFACES,
     );
 }
 
@@ -465,6 +473,11 @@ pub(crate) fn css_style_sheet_is_exposed(_: Gc<Realm>) -> bool {
 #[cfg(not(web_idl_bindings))]
 pub(crate) fn initialize_global_object(_: &Vm, _: Gc<Realm>, _: u16) {
     unreachable!("a global has no interfaces without its bindings")
+}
+
+#[cfg(not(web_idl_bindings))]
+pub(crate) fn define_interfaces_exposed_on_window(_: &Vm, _: Gc<Realm>) {
+    unreachable!("a window has no interfaces without its bindings")
 }
 
 #[cfg(not(web_idl_bindings))]

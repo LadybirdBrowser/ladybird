@@ -631,8 +631,10 @@ pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
             crate::bindings::interface::NavigatorCompatibilityMode::Chrome,
         )
     {
+        // Pages can see the order, and can take a chrome property at the end as a sign of a spoofed browser.
         crate::html::chrome_object::define_chrome_property(realm);
     }
+    crate::bindings::intrinsics::define_interfaces_exposed_on_window(Vm::of_this_thread(), realm);
     if let Some(internals) = internals {
         // SAFETY: Guaranteed by the caller.
         unsafe { crate::internals::internals::define_internals_property(realm, internals) };
