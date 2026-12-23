@@ -1,4 +1,5 @@
-t open as a popover while hiding x: true
+showing t while hiding x threw: InvalidStateError
+t open as a popover while hiding x: false
 fullscreen element: t
 t open as a popover: false
 other open as a popover: true

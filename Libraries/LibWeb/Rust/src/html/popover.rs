@@ -189,6 +189,10 @@ struct PopoverLists {
     /// https://html.spec.whatwg.org/multipage/popover.html#hint-stack-parent
     /// Every Document has a hint stack parent, which is an HTML element or null, initially null.
     hint_stack_parent: NodeMember,
+    /// https://html.spec.whatwg.org/multipage/popover.html#showing-popover
+    showing_popover: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/popover.html#hiding-popover-nesting-count
+    hiding_popover_nesting_count: Cell<u32>,
 }
 
 impl Drop for PopoverLists {
@@ -242,6 +246,8 @@ fn ensure_popover_lists<'a>(main_thread: &mut MainThread<'_>, document: NodeRef)
                 showing_hint_popover_list: NodeListField::new(),
                 popover_pointerdown_target: NodeMember::null(),
                 hint_stack_parent: NodeMember::null(),
+                showing_popover: Cell::new(false),
+                hiding_popover_nesting_count: Cell::new(0),
             })
         })
 }
@@ -442,9 +448,9 @@ fn check_popover_validity(
     Ok(true)
 }
 
-/// Runs `steps` unless `nested` is true, to clean up after showing or hiding `element`.
+/// Clears the popover hiding flag of `element` unless `nested` is true, to clean up after hiding it.
 fn clear_popover_showing_or_hiding(element: NodeRef, nested: bool) {
-    // If nestedShow is false, then set element's popover showing or hiding to false.
+    // If nestedHide is false, then set element's popover hiding to false.
     if !nested {
         set_popover_showing_or_hiding(element, false);
     }
@@ -458,11 +464,24 @@ pub(crate) fn show_popover(
     throw_exceptions: ThrowExceptions,
     source: Option<NodeRef>,
 ) -> Result<(), PopoverException> {
-    // NB: Steps 1 to 11 follow an earlier version of the spec, which keeps a popover showing or hiding flag on the
-    //     element in place of the document's showing popover and hiding popover nesting count.
+    // 1. Let document be element's node document.
+    let document = element.document();
 
-    // 1. If the result of running check popover validity given element, false, throwExceptions, null and false is
-    //    false, then return.
+    // 2. If document's showing popover is true, or document's hiding popover nesting count is not 0:
+    // NB: This prevents showing a popover during the show or hide of another popover.
+    if popover_lists(document)
+        .is_some_and(|lists| lists.showing_popover.get() || lists.hiding_popover_nesting_count.get() != 0)
+    {
+        // 1. If throwExceptions is true, then throw a "InvalidStateError" DOMException.
+        if throw_exceptions == ThrowExceptions::Yes {
+            return Err(PopoverException::InvalidState);
+        }
+        // 2. Return.
+        return Ok(());
+    }
+
+    // 3. Let validityResult be the result of running check popover validity given element, false, and null.
+    // 4. If validityResult is not true, then return, throwing it if throwExceptions is true.
     if !check_popover_validity(
         main_thread,
         element,
@@ -476,27 +495,19 @@ pub(crate) fn show_popover(
 
     let extras = ensure_popover_extras(main_thread, element);
 
-    // 2. Let document be element's node document.
-    let document = element.document();
-
-    // 3. Assert: element's popover trigger is null.
+    // 5. Assert: element's popover trigger is null.
     assert!(extras.trigger.get().is_none());
 
-    // 4. Assert: element is not in document's top layer.
+    // 6. Assert: element is not in document's top layer.
     assert!(!top_layer::is_in_top_layer(element));
 
-    // 5. Let nestedShow be element's popover showing or hiding.
-    let nested_show = popover_showing_or_hiding(element);
+    // 7. Set document's showing popover to true.
+    let lists = ensure_popover_lists(main_thread, document);
+    lists.showing_popover.set(true);
 
-    // 6. Let fireEvents be the boolean negation of nestedShow.
-    let fire_events = if nested_show { FireEvents::No } else { FireEvents::Yes };
-
-    // 7. Set element's popover showing or hiding to true.
-    set_popover_showing_or_hiding(element, true);
-
-    // 8. Let cleanupShowingFlag be the following steps:
-    //    1. If nestedShow is false, then set element's popover showing or hiding to false.
-    let cleanup_showing_flag = || clear_popover_showing_or_hiding(element, nested_show);
+    // 8. Let cleanupShowingSteps be the following steps:
+    //    1. Set document's showing popover to false.
+    let cleanup_showing_flag = || lists.showing_popover.set(false);
 
     // 9. If the result of firing an event named beforetoggle, using ToggleEvent, with the cancelable attribute
     //    initialized to true, the oldState attribute initialized to "closed", the newState attribute initialized to
@@ -559,15 +570,13 @@ pub(crate) fn show_popover(
         }
 
         // 3. Run hide popover stack until given document, ancestor, Hint, shouldRestoreFocus, and true.
-        // NB: A nested show fires no events, as steps 1 to 11 keep the popover showing or hiding flag of an earlier
-        //     version of the spec in place of the document's showing popover.
         hide_popover_stack_until(
             main_thread,
             document,
             ancestor,
             PopoverList::Hint,
             should_restore_focus,
-            fire_events,
+            FireEvents::Yes,
         );
 
         // AD-HOC: The events of the hint popovers hidden above can have hidden ancestor, which then is no longer in the
@@ -590,7 +599,7 @@ pub(crate) fn show_popover(
                 ancestor,
                 PopoverList::Auto,
                 should_restore_focus,
-                fire_events,
+                FireEvents::Yes,
             );
         }
 
@@ -735,11 +744,8 @@ pub(crate) fn hide_popover(
     ignore_dom_state: IgnoreDomState,
     source: Option<NodeRef>,
 ) -> Result<(), PopoverException> {
-    // NB: Steps 1 to 8 follow an earlier version of the spec, which keeps a popover showing or hiding flag on the
-    //     element in place of the document's hiding popover nesting count.
-
-    // 1. If the result of running check popover validity given element, true, throwExceptions, null and
-    //    ignoreDomState is false, then return.
+    // 1. Let validityResult be the result of running check popover validity given element, true, and null.
+    // 2. If validityResult is not true, then return, throwing it if throwExceptions is true.
     if !check_popover_validity(
         main_thread,
         element,
@@ -753,25 +759,35 @@ pub(crate) fn hide_popover(
 
     let extras = ensure_popover_extras(main_thread, element);
 
-    // 2. Let document be element's node document.
+    // 3. Let document be element's node document.
     let document = element.document();
 
-    // 3. Let nestedHide be element's popover showing or hiding.
+    // 4. Let nestedHide be element's popover hiding.
     let nested_hide = popover_showing_or_hiding(element);
 
-    // 4. Set element's popover showing or hiding to true.
+    // 5. Set element's popover hiding to true.
     set_popover_showing_or_hiding(element, true);
 
-    // 5. If nestedHide is true, then set fireEvents to false.
+    // 6. If nestedHide is true, then set fireEvents to false.
     if nested_hide {
         fire_events = FireEvents::No;
     }
 
-    // 6. Let cleanupSteps be the following steps:
+    // 7. Increment document's hiding popover nesting count.
+    let lists = ensure_popover_lists(main_thread, document);
+    lists
+        .hiding_popover_nesting_count
+        .set(lists.hiding_popover_nesting_count.get() + 1);
+
+    // 8. Let cleanupSteps be the following steps:
     let cleanup_steps = |main_thread: &mut MainThread<'_>| {
-        // 1. If nestedHide is false, then set element's popover showing or hiding to false.
+        // 1. If nestedHide is false, then set element's popover hiding to false.
         clear_popover_showing_or_hiding(element, nested_hide);
-        // 2. If element's popover close watcher is not null, then:
+        // 2. Decrement document's hiding popover nesting count.
+        lists
+            .hiding_popover_nesting_count
+            .set(lists.hiding_popover_nesting_count.get() - 1);
+        // 3. If element's popover close watcher is not null, then:
         if extras.has_close_watcher.get() {
             // 1. Destroy element's popover close watcher.
             close_watcher::destroy_for_element(main_thread, ElementCloseWatcher::Popover, element);
