@@ -6,8 +6,8 @@
 
 //! The classes of elements, whose objects Rust defines. Rust allocates every element from LibGC's heap with an
 //! allocator of its class's own, and lays it out as the object of its layout class, the nearest of DOM::Element,
-//! HTML::HTMLElement and MathML::MathMLElement it is: an ElementObject, HTMLElementObject or MathMLElementObject, which
-//! Rust makes, traces, finalizes and destroys.
+//! HTML::HTMLElement, MathML::MathMLElement and SVG::SVGElement it is: an ElementObject, HTMLElementObject,
+//! MathMLElementObject or SVGElementObject, which Rust makes, traces, finalizes and destroys.
 //!
 //! A class that adds no member to its layout class, which DOM/ElementObjects.cpp checks, has no more than that object,
 //! and C++ keeps the class as a shell over it, as for the nodes of node_objects.rs. Any other class has a payload after
@@ -20,7 +20,7 @@
 //! A class of HTML elements can instead keep its state in a payload that Rust defines, see RustPayload, for which its
 //! C++ class is a shell all the same. Rust lays such an element out as an HTMLElementObjectWithPayload, whose type info
 //! traces, finalizes and destroys the payload with the rest, so C++ has no member, no visit_edges() and no constructor
-//! for the class.
+//! for the class. So does every SVG element, whose state is an SvgElementState.
 //!
 //! The members C++ keeps in the opaque slots of an element's prefixes, its rare data among them, start out empty, and
 //! C++ only reaches into them for an element that has needed them. Rust compares the slots with what they start out as,
@@ -62,6 +62,7 @@ use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::qualified_name::QualifiedNameImpl;
 use crate::stage::MainThread;
+use crate::svg::svg_element::SvgElementState;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -228,6 +229,52 @@ element_object!(MathMLElementObject, "MathMLElement", mathml_element);
 
 // SAFETY: The object starts with its ElementPrefix, and ElementObjects.cpp asserts its size and alignment.
 unsafe impl ElementLayoutObject for MathMLElementObject {}
+
+/// A whole element of a class whose layout class is SVG::SVGElement, whose C++ class is a shell over DOM::Element.
+/// https://svgwg.org/svg2-draft/types.html#InterfaceSVGElement
+#[repr(C)]
+pub(crate) struct SVGElementObject {
+    element: ElementPrefix,
+    state: SvgElementState,
+}
+
+// SAFETY: Traces every field, and has C++ visit the members of the opaque slots where they hold cells.
+unsafe impl Trace for SVGElementObject {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.element.trace(visitor);
+        self.state.trace(visitor);
+        trace_cxx_members(self, visitor);
+    }
+}
+
+// SAFETY: The object is #[repr(C)], and starts with the header of its cell, which its WrappablePrefix lays out.
+unsafe impl RustCell for SVGElementObject {
+    const NAME: &'static str = "SVGElement";
+}
+
+impl Drop for SVGElementObject {
+    fn drop(&mut self) {
+        // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
+        unsafe { destroy(self) }
+    }
+}
+
+// SAFETY: The object starts with its ElementPrefix, and has the alignment of DOM::Element.
+unsafe impl ElementLayoutObject for SVGElementObject {}
+
+impl SVGElementObject {
+    /// The state of the element at `cell`.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be the start of a live SVG element, which lives for `'a`.
+    #[inline(always)]
+    pub(super) unsafe fn state_at<'a>(cell: *const c_void) -> &'a SvgElementState {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { &(*cell.cast::<Self>()).state }
+    }
+}
 
 /// The state that the elements of a class of HTML elements keep in Rust, after the prefix of HTML::HTMLElement, which the
 /// class lists as its payload in its steps, see element_steps.rs. Rust makes, traces and destroys it with the element.
@@ -486,18 +533,22 @@ const fn type_info_of<T: ElementLayoutObject>() -> CellTypeInfo {
 }
 
 /// The type info of the elements of the class `class_id`, whose layout class is `layout`: that of the objects of its
-/// layout class, with cells of the size C++ gives the class, or that of the objects with its payload, for a class whose
-/// payload Rust defines.
+/// layout class, with cells of the size C++ gives the class, or that of the objects with its state, for a class whose
+/// state Rust defines.
 fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> CellTypeInfo {
-    if let Some(payload) = element_steps::payload_class(class_id) {
+    let type_info_with_state = match (element_steps::payload_class(class_id), layout) {
+        (Some(payload), NodeClassId::HTMLElement) => Some(payload.type_info),
+        (Some(_), _) => panic!("only a class of HTML elements has a payload that Rust defines"),
+        (None, NodeClassId::SVGElement) => Some(type_info_of::<SVGElementObject>()),
+        (None, _) => None,
+    };
+    if let Some(type_info) = type_info_with_state {
         let facts = class_id.facts();
         assert!(
-            layout == NodeClassId::HTMLElement
-                && facts.flags & NODE_OBJECT_HAS_PAYLOAD == 0
-                && facts.cell_size as usize == size_of::<HTMLElementObject>(),
-            "the C++ class of a class whose payload Rust defines is a shell over HTML::HTMLElement"
+            facts.flags & NODE_OBJECT_HAS_PAYLOAD == 0 && facts.cell_size as usize == size_of::<ElementObject>(),
+            "the C++ class of a class whose state Rust defines is a shell"
         );
-        return with_finalizer_of_class(payload.type_info, class_id);
+        return with_finalizer_of_class(type_info, class_id);
     }
     let type_info = match layout {
         NodeClassId::HTMLElement => type_info_of::<HTMLElementObject>(),
@@ -685,6 +736,10 @@ pub(super) fn create_element(
                 mathml_element: MathMLElementPrefix::new(element(node)),
             })
         }
+        (NodeClassId::SVGElement, None) => allocate(main_thread, document, &class.allocator, |node| SVGElementObject {
+            element: element(node),
+            state: SvgElementState::default(),
+        }),
         _ => allocate(main_thread, document, &class.allocator, |node| ElementObject {
             element: element(node),
         }),

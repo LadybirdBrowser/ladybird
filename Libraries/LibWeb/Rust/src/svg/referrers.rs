@@ -32,6 +32,7 @@ pub(crate) enum LayoutTreeRebuild {
     UseElementShadowTree = 0,
     ResourceContentChange = 1,
     ConditionalProcessingAttributeChange = 2,
+    ResourceElementRemoved = 3,
 }
 
 unsafe extern "C" {

@@ -355,10 +355,24 @@ enum ShellInterface {
 }
 
 /// The classes whose prefixes lay out the elements whose objects libweb_rust defines.
-const ELEMENT_LAYOUT_CLASSES: [&str; 3] = ["Element", "HTMLElement", "MathMLElement"];
+const ELEMENT_LAYOUT_CLASSES: [&str; 4] = ["Element", "HTMLElement", "MathMLElement", "SVGElement"];
 
 /// The classes other than the layout classes that add no member to theirs, and from which shells derive.
 const MEMBERLESS_BASE_CLASSES: [&str; 2] = ["FormAssociatedTextControlElement", "NavigableContainer"];
+
+/// Whether an element of the class at `index` in `classes` is the object of its layout class: where the class is a
+/// layout class, or adds no member to one, as a shell does whose base class adds none.
+fn is_memberless_element_class(classes: &[NodeClass], index: usize) -> bool {
+    let class = &classes[index];
+    ELEMENT_LAYOUT_CLASSES
+        .iter()
+        .chain(&MEMBERLESS_BASE_CLASSES)
+        .any(|name| *name == class.name)
+        || (class.shell.is_some()
+            && class
+                .parent
+                .is_some_and(|parent| is_memberless_element_class(classes, parent)))
+}
 
 fn collect_node_classes(
     classes: &serde_json::Map<String, serde_json::Value>,
@@ -512,8 +526,8 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
     writeln!(
         rust,
         "/// The classes of elements whose objects Rust defines (see element_objects.rs), in the order of their ids, each\n\
-         /// with its layout class, the nearest of DOM::Element, HTML::HTMLElement and MathML::MathMLElement it is, and its\n\
-         /// name.\n\
+         /// with its layout class, the nearest of DOM::Element, HTML::HTMLElement, MathML::MathMLElement and\n\
+         /// SVG::SVGElement it is, and its name.\n\
          pub const RUST_OWNED_ELEMENT_CLASSES: [(NodeClassId, NodeClassId, &str); {}] = [",
         rust_owned.len()
     )?;
@@ -636,10 +650,9 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
         };
         let is_element = class.rust_owned;
         let base_has_no_payload = !is_element
-            || ELEMENT_LAYOUT_CLASSES
-                .iter()
-                .chain(&MEMBERLESS_BASE_CLASSES)
-                .any(|name| *name == base.name);
+            || class
+                .parent
+                .is_some_and(|parent| is_memberless_element_class(classes, parent));
         let constructor_argument = if base_has_no_payload {
             "DOM::VtableProbe probe"
         } else {
@@ -647,6 +660,11 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
         };
         let constructor_argument_name = constructor_argument.rsplit(' ').next().unwrap();
         let (name, base_name) = (&class.name, &base.name);
+        let base_class = if base.namespace == class.namespace {
+            base_name.clone()
+        } else {
+            format!("{}::{base_name}", base.namespace)
+        };
         let (final_specifier, constructor_access) = if is_abstract {
             ("", "protected")
         } else {
@@ -662,12 +680,12 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
              #pragma once\n\n\
              {document_include}#include <LibWeb/{base_namespace}/{base_name}.h>\n\n\
              namespace Web::{namespace} {{\n\n\
-             class {name}{final_specifier} : public {base_name} {{\n    \
-             {wrappable}({name}, {base_name});\n\
+             class {name}{final_specifier} : public {base_class} {{\n    \
+             {wrappable}({name}, {base_class});\n\
              {friend}\n\
              {constructor_access}:\n    \
              explicit {name}({constructor_argument})\n        \
-             : {base_name}({constructor_argument_name})\n    \
+             : {base_class}({constructor_argument_name})\n    \
              {{\n    \
              }}\n    \
              virtual ~{name}() override = default;\n\
@@ -759,22 +777,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ],
         out_dir,
         Path::new("RustFFI.h"),
-    );
-
-    // SVG parser header - namespace Web::SVG::RustFFI.
-    let mut svg_config = base_config.clone();
-    svg_config.namespaces = Some(vec!["Web".to_string(), "SVG".to_string(), "RustFFI".to_string()]);
-    svg_config.export.include = vec!["FfiUtf16View".to_string(), "FfiSvgTransformMatrix".to_string()];
-
-    generate_ffi_header_strict(
-        svg_config,
-        &[
-            parser_dir.join("src/css/ffi_support.rs"),
-            manifest_dir.join("src/svg/attribute_parser.rs"),
-            parser_dir.join("src/svg/path_parser.rs"),
-        ],
-        out_dir,
-        Path::new("SVG/ParserRustFFI.h"),
     );
 
     // The node, element and document state that DOM::Node, DOM::Element and DOM::Document embed, and the DOM algorithms that run on it - namespace
@@ -976,6 +978,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .insert(rust_name.to_string(), cxx_name.to_string());
     }
     expose_css_pixel_types_as_web_types(&mut dom_config);
+    declare_style_record_groups_of_computed_values_header(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
         "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
@@ -1090,6 +1093,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/focus.rs"),
             manifest_dir.join("src/html/form_controls.rs"),
             manifest_dir.join("src/svg/focus.rs"),
+            manifest_dir.join("src/svg/svg_element.rs"),
             manifest_dir.join("src/svg/svg_fe_image_element.rs"),
             manifest_dir.join("src/svg/svg_image_element.rs"),
             manifest_dir.join("src/svg/use_element.rs"),

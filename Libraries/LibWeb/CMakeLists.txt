@@ -384,7 +384,6 @@ set(SOURCES
     StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
     SVG/SVGDecodedImageData.cpp
-    SVG/SVGElement.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGResourceDocument.cpp
@@ -563,7 +562,6 @@ generate_rust_ffi_headers(
         HTML/Parser/RustFFI.h
         RustFFI.h
         WebAudio/RustFFI.h
-        SVG/ParserRustFFI.h
         StyleValueRustFFI.h
         ValueParserRustFFI.h
         ComputedValuesRustFFI.h
@@ -663,6 +661,7 @@ generate_rust_ffi_headers(
         SVG/SVGCircleElement.h
         SVG/SVGClipPathElement.h
         SVG/SVGDescElement.h
+        SVG/SVGElement.h
         SVG/SVGEllipseElement.h
         SVG/SVGFEBlendElement.h
         SVG/SVGFEColorMatrixElement.h

@@ -102,12 +102,12 @@
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"
                 },
-                "SVG::SVGElement": {
+                "SVG::SVGElement": ["shell", "insertion steps", "removing steps", "moving steps", "children changed steps", "adopting steps", {
                     "SVG::SVGAnimationElement": ["shell", {
-                        "SVG::SVGAnimateElement": ["shell", "insertion steps", "removing steps", "moving steps"],
-                        "SVG::SVGAnimateMotionElement": ["shell", "insertion steps", "removing steps", "moving steps"],
-                        "SVG::SVGAnimateTransformElement": ["shell", "insertion steps", "removing steps", "moving steps"],
-                        "SVG::SVGSetElement": ["shell", "insertion steps", "removing steps", "moving steps"]
+                        "SVG::SVGAnimateElement": "shell",
+                        "SVG::SVGAnimateMotionElement": "shell",
+                        "SVG::SVGAnimateTransformElement": "shell",
+                        "SVG::SVGSetElement": "shell"
                     }],
                     "SVG::SVGComponentTransferFunctionElement": ["shell", {
                         "SVG::SVGFEFuncAElement": "shell",
@@ -127,7 +127,7 @@
                     "SVG::SVGFEDropShadowElement": "shell",
                     "SVG::SVGFEFloodElement": "shell",
                     "SVG::SVGFEGaussianBlurElement": "shell",
-                    "SVG::SVGFEImageElement": ["shell", "adopting steps"],
+                    "SVG::SVGFEImageElement": "shell",
                     "SVG::SVGFEMergeElement": "shell",
                     "SVG::SVGFEMergeNodeElement": "shell",
                     "SVG::SVGFEMorphologyElement": "shell",
@@ -156,9 +156,9 @@
                             "SVG::SVGPolylineElement": "shell",
                             "SVG::SVGRectElement": "shell"
                         }],
-                        "SVG::SVGImageElement": ["shell", "adopting steps"],
+                        "SVG::SVGImageElement": "shell",
                         "SVG::SVGMaskElement": "shell",
-                        "SVG::SVGSVGElement": ["shell", "insertion steps", "moving steps", "adopting steps", "children changed steps"],
+                        "SVG::SVGSVGElement": "shell",
                         "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": "shell",
                         "SVG::SVGTextContentElement": ["shell", {
@@ -168,18 +168,18 @@
                                 "SVG::SVGTextElement": "shell"
                             }]
                         }],
-                        "SVG::SVGUseElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],
+                        "SVG::SVGUseElement": "shell",
                         "SVG::SVGViewElement": "shell"
                     }],
-                    "SVG::SVGMPathElement": ["shell", "insertion steps", "removing steps", "moving steps"],
+                    "SVG::SVGMPathElement": "shell",
                     "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
-                    "SVG::SVGPatternElement": ["shell", "insertion steps", "removing steps", "moving steps"],
-                    "SVG::SVGScriptElement": ["shell", "post-connection steps", "children changed steps", "adopting steps"],
+                    "SVG::SVGPatternElement": "shell",
+                    "SVG::SVGScriptElement": ["shell", "post-connection steps"],
                     "SVG::SVGStopElement": "shell",
-                    "SVG::SVGStyleElement": ["shell", "insertion steps", "removing steps", "moving steps", "children changed steps", "adopting steps"],
-                    "SVG::SVGTitleElement": ["shell", "children changed steps"]
-                }
+                    "SVG::SVGStyleElement": "shell",
+                    "SVG::SVGTitleElement": "shell"
+                }]
             }
         }
     }

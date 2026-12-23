@@ -5,7 +5,6 @@
  */
 
 use super::parser::{Input, Parser};
-use crate::css::ffi_support::FfiUtf16View;
 use libgfx_rust::{AffineTransform, multiply_affine};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -397,18 +396,6 @@ fn is_whitespace(unit: u16) -> bool {
     matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
 }
 
-/// The matrix [a b c d e f] that a transform list gives.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiSvgTransformMatrix {
-    pub a: f32,
-    pub b: f32,
-    pub c: f32,
-    pub d: f32,
-    pub e: f32,
-    pub f: f32,
-}
-
 /// The matrix that the transform functions `transforms` multiply to.
 /// https://svgwg.org/svg2-draft/coords.html#TransformProperty
 pub(super) fn transform_matrix(transforms: impl IntoIterator<Item = Transform>) -> AffineTransform {
@@ -441,25 +428,9 @@ pub(crate) fn parse_svg_transform_matrix(input: ak::Utf16StringUnits<'_>) -> Opt
     parse_transform(units_input(input)).map(transform_matrix)
 }
 
-fn with_input<T>(input: FfiUtf16View<'_>, parse: impl FnOnce(Input<'_>) -> T) -> Option<T> {
-    Some(parse(super::path_parser::svg_input(input)?))
-}
-
 /// The value of an <integer>, as SVG parses it.
 pub fn parse_svg_integer(input: &[u16]) -> Option<i32> {
     parse_integer(Input::Utf16(input))
-}
-
-/// Writes the matrix that the transform list of a ‘transform’ value gives into `matrix`, and returns whether the value
-/// is a valid transform list.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_transform_matrix(input: FfiUtf16View<'_>, matrix: &mut FfiSvgTransformMatrix) -> bool {
-    let Some(transform) = with_input(input, parse_transform).flatten().map(transform_matrix) else {
-        return false;
-    };
-    let [a, b, c, d, e, f] = transform.values;
-    *matrix = FfiSvgTransformMatrix { a, b, c, d, e, f };
-    true
 }
 
 fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {

@@ -1324,8 +1324,8 @@ void Node::set_needs_layout_tree_update(bool value, SetNeedsLayoutTreeUpdateReas
 
         // A <mask>, <clipPath>, or <pattern> is laid out as a resource box under each element that references it,
         // not at its own DOM position. So a layout tree change inside one must rebuild those referencing subtrees.
-        for (auto* node = is_svg_element() ? this : parent(); node && node->is_svg_element(); node = node->parent())
-            static_cast<SVG::SVGElement&>(*node).mark_resource_box_referencing_elements_for_content_change();
+        if (auto* node = is_svg_element() ? this : parent(); node && node->is_svg_element())
+            RustFFI::rust_svg_rebuild_resource_boxes(node);
 
         // If this is an element with display: contents, we need to propagate the layout tree update to the parent.
         if (auto* element = as_if<Element>(*this)) {
@@ -2102,6 +2102,10 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
             return SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange;
         case LayoutUpdateReason::MathMLAttributeChange:
             return SetNeedsLayoutReason::MathMLAttributeChange;
+        case LayoutUpdateReason::SVGResourceElementAttributeChange:
+            return SetNeedsLayoutReason::SVGResourceElementAttributeChange;
+        case LayoutUpdateReason::SVGViewBoxChange:
+            return SetNeedsLayoutReason::SVGViewBoxChange;
         }
         VERIFY_NOT_REACHED();
     }());
@@ -2115,6 +2119,26 @@ void RustFFI::web_dom_set_needs_layout_tree_update(Node* node)
 void RustFFI::web_dom_set_needs_repaint(Node* node)
 {
     node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+}
+
+void RustFFI::web_svg_request_layout_tree_rebuild(Node* element, LayoutTreeRebuild reason)
+{
+    switch (reason) {
+    case LayoutTreeRebuild::UseElementShadowTree:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
+    case LayoutTreeRebuild::ResourceContentChange:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
+    case LayoutTreeRebuild::ConditionalProcessingAttributeChange:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
+    case LayoutTreeRebuild::ResourceElementRemoved:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceElementRemoved);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void RustFFI::web_svg_request_layout_update(Node* element)
+{
+    element->set_needs_layout_update(SetNeedsLayoutReason::StyleChange);
 }
 
 void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
@@ -2635,21 +2659,6 @@ public:
         // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
         if (page.listen_for_dom_mutations())
             page.client().page_did_mutate_dom(type, *target, NodeList::create_static(added_nodes), NodeList::create_static(removed_nodes), previous_sibling, next_sibling, attribute_name);
-    }
-
-    static bool is_presentational_hint(Node* element, size_t name)
-    {
-        return as<Element>(*element).is_presentational_hint(Utf16FlyString::from_raw(name));
-    }
-
-    static void apply_presentational_hints(Node* element, void* list)
-    {
-        Vector<CSS::StyleProperty> properties;
-        as<Element>(*element).apply_presentational_hints(properties);
-        auto& hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
-        hints.ensure_capacity(hints.size() + properties.size());
-        for (auto const& property : properties)
-            hints.unchecked_append({ property.property_id, CSS::RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
     }
 
     static u8 box_kind(Node* element)
@@ -3723,11 +3732,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .construct_shadow_root = RustDOMHooks::construct_shadow_root,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
-    .presentational_hints = {
-        .is_presentational_hint = RustDOMHooks::is_presentational_hint,
-        .apply_presentational_hints = RustDOMHooks::apply_presentational_hints,
-        .append_presentational_hints = RustDOMHooks::append_presentational_hints,
-    },
+    .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     .box_kind = RustDOMHooks::box_kind,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,

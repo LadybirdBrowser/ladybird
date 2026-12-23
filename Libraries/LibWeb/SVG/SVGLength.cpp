@@ -12,7 +12,10 @@
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Layout/LayoutRustBridge.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
+#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGLength.h>
 
@@ -62,13 +65,39 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
     return CSS::wrap_computed_longhand_slot(value)->to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 }
 
+Gfx::Size<double> viewport_size_for_percentage_resolution(Layout::BegunRead const& read, SVGElement const& element)
+{
+    auto committed_geometry = [&](SVGElement const& svg_element) -> Optional<Layout::RustFFI::SvgGeometry> {
+        // NB: A disconnected element may have stale layout objects from before it was removed.
+        auto const* layout_node = svg_element.is_connected() ? svg_element.layout_node(read) : nullptr;
+        if (!layout_node)
+            return {};
+        return Painting::svg_geometry(*layout_node);
+    };
+
+    // NB: Layout committed the SVG viewport that a rendered element's own lengths resolve against. An outermost svg
+    //     element resolves against its own size, irrespective of its viewBox.
+    if (auto geometry = committed_geometry(element); geometry.has_value())
+        return geometry->viewport_user_rect.size().to_type<double>();
+
+    // An element without geometry resolves against the SVG viewport that its nearest svg ancestor establishes.
+    auto const* viewport_element = static_cast<SVGElement const*>(Layout::RustFFI::rust_svg_owner_svg_element(&element));
+    if (!viewport_element)
+        return {};
+    if (auto geometry = committed_geometry(*viewport_element); geometry.has_value() && geometry->establishes_viewport)
+        return geometry->established_viewport_user_rect.size().to_type<double>();
+    if (Layout::RustFFI::FfiSvgViewBox view_box; Layout::RustFFI::rust_svg_active_view_box(viewport_element, &view_box) && view_box.width > 0 && view_box.height > 0)
+        return { view_box.width, view_box.height };
+    return {};
+}
+
 void web_svg_length_viewport_size(SVGElement& element, double* out_width, double* out_height)
 {
     // NB: Make sure the SVG layout is up to date so the viewport size is up to date.
     Layout::ForcedReadScope read { element.document() };
     element.document().update_layout(DOM::UpdateLayoutReason::SVGLengthValue);
 
-    auto viewport = element.viewport_size_for_percentage_resolution(read);
+    auto viewport = viewport_size_for_percentage_resolution(read, element);
     *out_width = viewport.width();
     *out_height = viewport.height();
 }

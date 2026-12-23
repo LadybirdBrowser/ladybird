@@ -12,6 +12,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/SVG/SVGGeometryElement.h>
+#include <LibWeb/SVG/SVGLength.h>
 
 namespace Web::SVG {
 
@@ -53,7 +54,7 @@ void web_svg_geometry_element_measure(DOM::Node* node, void* context, void (*mea
     ForcedReadScope read { document };
     document.update_layout(DOM::UpdateLayoutReason::SVGPathLength);
 
-    auto viewport_size = element.viewport_size_for_percentage_resolution(read);
+    auto viewport_size = SVG::viewport_size_for_percentage_resolution(read, element);
 
     auto measure_with_style = [&](CSS::ComputedValues const& computed_values) {
         // NB: The groups are laid out as a style record's are, so the shape reads them as the element's style.

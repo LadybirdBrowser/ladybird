@@ -123,7 +123,6 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/SVGAElement.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
@@ -790,14 +789,6 @@ void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints
             append_link_color(*active_link_color);
     }
 
-    if (auto const* svg_element = as_if<SVG::SVGElement>(*this)) {
-        auto const& presentation_style = svg_element->presentation_attribute_style();
-        hints.ensure_capacity(hints.size() + presentation_style.size());
-        for (auto const& property : presentation_style)
-            hints.unchecked_append({ property.property_id, CSS::RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
-        return;
-    }
-
     RustFFI::rust_dom_element_append_presentational_hints(this, &hints);
 }
 
@@ -823,51 +814,6 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
         document().page().client().page_did_change_input_method_context();
 
     if (value_changed == AttributeValueChanged::Yes) {
-        // An SVG element's parsed attributes are layout input, published under its style node. Published here,
-        // after the change steps, rather than from SVGElement's: each SVG element runs its base class's steps before it
-        // parses the new value itself. Only attributes read by rust_svg_publish_attribute_facts() need republication.
-        if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
-            auto affects_svg_attribute_facts = [&]() {
-                switch (local_name.raw_identity()) {
-                case SVG::AttributeNames::viewBox.raw_identity():
-                case SVG::AttributeNames::preserveAspectRatio.raw_identity():
-                case SVG::AttributeNames::clipPathUnits.raw_identity():
-                case SVG::AttributeNames::maskUnits.raw_identity():
-                case SVG::AttributeNames::maskContentUnits.raw_identity():
-                case SVG::AttributeNames::patternUnits.raw_identity():
-                case SVG::AttributeNames::patternContentUnits.raw_identity():
-                case SVG::AttributeNames::markerWidth.raw_identity():
-                case SVG::AttributeNames::markerHeight.raw_identity():
-                case SVG::AttributeNames::markerUnits.raw_identity():
-                case SVG::AttributeNames::refX.raw_identity():
-                case SVG::AttributeNames::refY.raw_identity():
-                case SVG::AttributeNames::orient.raw_identity():
-                case SVG::AttributeNames::x1.raw_identity():
-                case SVG::AttributeNames::y1.raw_identity():
-                case SVG::AttributeNames::x2.raw_identity():
-                case SVG::AttributeNames::y2.raw_identity():
-                case SVG::AttributeNames::points.raw_identity():
-                case SVG::AttributeNames::pathLength.raw_identity():
-                case SVG::AttributeNames::dx.raw_identity():
-                case SVG::AttributeNames::dy.raw_identity():
-                case SVG::AttributeNames::textLength.raw_identity():
-                case SVG::AttributeNames::lengthAdjust.raw_identity():
-                case SVG::AttributeNames::href.raw_identity():
-                case SVG::AttributeNames::startOffset.raw_identity():
-                    return true;
-                case SVG::AttributeNames::x.raw_identity():
-                case SVG::AttributeNames::y.raw_identity():
-                    return is<SVG::SVGTextPositioningElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element);
-                case SVG::AttributeNames::width.raw_identity():
-                case SVG::AttributeNames::height.raw_identity():
-                    return is<SVG::SVGSVGElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element) || is<SVG::SVGPatternElement>(*svg_element);
-                default:
-                    return false;
-                }
-            };
-            if (affects_svg_attribute_facts())
-                svg_element->publish_svg_attribute_facts();
-        }
         if (local_name.is_one_of(HTML::AttributeNames::colspan, HTML::AttributeNames::rowspan, HTML::AttributeNames::span)) {
             RustFFI::rust_html_table_publish_spans(this);
             Layout::ForcedReadScope read { document() };
@@ -1391,10 +1337,10 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
     }
 
     if (has_any_flag(effects, CSS::MainEffects::SvgReferences | CSS::MainEffects::HostBoxFacts)) {
-        if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
-            svg_element->note_svg_paint_resource_description_may_have_changed();
+        if (is_svg_element()) {
+            RustFFI::rust_svg_element_style_changed(this);
             if (has_flag(effects, CSS::MainEffects::SvgReferences))
-                svg_element->update_boxes_clipped_by_enclosing_clip_path_after_style_change(read, old_style, m_installed_style);
+                RustFFI::rust_svg_update_boxes_clipped_by_enclosing_clip_path(this, &read, old_style.groups(), m_installed_style.groups());
         }
     }
 
@@ -1523,14 +1469,14 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     if (auto* layout_node = unsafe_layout_node(read))
         layout_node->pin_style_record_for_cxx_consumers();
     auto const held_before = exchange(m_installed_style, {});
-    if (!is<SVG::SVGElement>(*this) && held_before.may_name_svg_resource())
+    if (!is_svg_element() && held_before.may_name_svg_resource())
         Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, held_before.groups());
 
     // NB: SVG resources can still affect rendering when a DOM ancestor has display:none.
     //     Restore their styles in this style update, so painting never needs to materialize
     //     styles for referenced resources. The engine still holds their records and settles
     //     the reaction from them.
-    if (auto const* svg_element = as_if<SVG::SVGElement>(*this); svg_element && svg_element->is_referenceable_in_display_none_subtree())
+    if (is_svg_element() && RustFFI::rust_svg_element_is_referenceable_in_display_none_subtree(this))
         document().style_computer().style_engine().record_derived_element_style_input_change(style_node_id(), CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
 
     for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement& pseudo_element) {
@@ -2902,11 +2848,11 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     // attributes for the layout tree build to resolve, so they follow every record the element takes.
     // OPTIMIZATION: An SVG element that takes no record, as one that leaves the tree, publishes none, so the records it
     //               held are not read for that. A CSS box that named a mask or a clip path stops referring to it.
-    if ((is<SVG::SVGGraphicsElement>(*this) ? !!style_record_identity : (!is<SVG::SVGElement>(*this) && (held_before.may_name_svg_resource() || m_installed_style.may_name_svg_resource())))
+    if ((is<SVG::SVGGraphicsElement>(*this) ? !!style_record_identity : (!is_svg_element() && (held_before.may_name_svg_resource() || m_installed_style.may_name_svg_resource())))
         && Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, held_before.groups()))
         set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
-    if (auto* svg_element = as_if<SVG::SVGElement>(*this))
-        svg_element->update_boxes_clipped_by_enclosing_clip_path_after_style_change(read, held_before, m_installed_style);
+    if (is_svg_element())
+        RustFFI::rust_svg_update_boxes_clipped_by_enclosing_clip_path(this, &read, held_before.groups(), m_installed_style.groups());
     if (timeline_declarations_changed)
         document().did_change_timeline_declarations();
 }

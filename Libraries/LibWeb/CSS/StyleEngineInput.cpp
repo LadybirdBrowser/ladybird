@@ -45,6 +45,7 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/MathML/TagNames.h>
+#include <LibWeb/Namespace.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
@@ -167,7 +168,7 @@ void republish_presentational_hints(DOM::Element& element)
 // Whether the element has hints to publish that come from beside its own presentational attributes.
 static bool element_has_presentational_hints_from_context(DOM::Element const& element, bool is_link)
 {
-    if (element.publishes_presentational_hints_on_arrival())
+    if (element.is_svg_element())
         return true;
     // A table cell can take hints from its table's border and cellpadding, and an image from its
     // <picture>'s <source>, without a presentational attribute of its own.

@@ -13,7 +13,6 @@
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::DOM {
 
@@ -128,10 +127,10 @@ void CommitMessages::apply(Layout::BegunRead const& read, Message const& message
     case Kind::SvgResourceReferenced: {
         // Either element may have left the document since the build placed the resource box; the registration only
         // matters while both are still here.
-        auto* resource = as_if<SVG::SVGElement>(message.identity.resolve(m_document).ptr());
+        auto* resource = as_if<Element>(message.identity.resolve(m_document).ptr());
         auto* referencing_element = as_if<Element>(message.other_identity.resolve(m_document).ptr());
-        if (resource && referencing_element)
-            resource->register_resource_box_referencing_element({}, *referencing_element);
+        if (resource && resource->is_svg_element() && referencing_element)
+            RustFFI::rust_svg_element_register_resource_box_referencing_element(resource, referencing_element);
         return;
     }
     case Kind::UnstyledElementReached:

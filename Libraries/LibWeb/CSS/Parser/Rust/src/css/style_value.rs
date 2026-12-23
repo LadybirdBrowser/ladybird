@@ -4164,24 +4164,6 @@ pub(crate) unsafe extern "C" fn rust_style_value_create_value_list(
     }))
 }
 
-/// Takes ownership of one strong reference to each value.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn rust_style_value_create_transformation(
-    property: u16,
-    transform_function: u8,
-    values: *const *const StyleValueData,
-    length: usize,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Transformation(StyleValueBox::new(
-        TransformationPayload {
-            property,
-            transform_function,
-            values: unsafe { RetainedStyleValueDataList::from_retained_pointers(values, length) },
-            matrix_values: crate::css::style_value::RetainedStyleValueDataList::from_retained_values(Vec::new()),
-        },
-    ))))
-}
-
 /// An unresolved value of the borrowed token source, which keeps its text as it is written.
 pub(crate) fn unresolved_style_value_from_source(
     token_source: TokenizerInput<'_>,

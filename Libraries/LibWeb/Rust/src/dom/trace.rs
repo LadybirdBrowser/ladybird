@@ -72,7 +72,7 @@ macro_rules! fields_without_cells {
     };
 }
 
-pub(super) use fields_without_cells;
+pub(crate) use fields_without_cells;
 pub(super) use member_fields;
 
 /// A field that holds a GC-allocated wrappable that is no node, such as a DOMTokenList, or null, laid out as C++'s

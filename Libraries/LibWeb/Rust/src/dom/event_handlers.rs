@@ -26,10 +26,12 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use ak::Utf16String;
+use ak::Utf16StringUnits;
 use ak::fly_string_raw;
 use libgc_api::Trace;
 use smallvec::SmallVec;
 
+use super::attributes::changed_attribute_value;
 use super::dispatch;
 use super::event_listeners::EventListenerMember;
 use super::event_listeners::EventListenerRef;
@@ -40,6 +42,7 @@ use super::event_target::EventTargetRef;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
+use super::qualified_name::QualifiedNameImpl;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
 
@@ -816,6 +819,27 @@ pub fn is_event_handler_content_attribute(local_name: &Utf16FlyString) -> bool {
         EventHandlerContentAttributes::GlobalAndWindow,
     )
     .is_some()
+}
+
+/// The attribute change steps for the event handler content attributes that every element supports.
+pub(crate) fn global_event_handler_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+) {
+    if name.namespace().is_some()
+        || !matches!(name.local_name().units(), Utf16StringUnits::Ascii(units) if units.starts_with(b"on"))
+    {
+        return;
+    }
+    let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
+    element_event_handler_attribute_changed(
+        main_thread,
+        element,
+        EventHandlerContentAttributes::Global,
+        name.local_name().raw_identity(),
+        value,
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext

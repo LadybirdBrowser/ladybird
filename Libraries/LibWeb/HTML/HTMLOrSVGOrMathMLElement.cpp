@@ -156,3 +156,19 @@ void HTMLOrSVGOrMathMLElement::inserted(DOM::Element& element)
 }
 
 }
+
+// Called by Rust/src/svg/svg_element.rs.
+void Web::DOM::RustFFI::web_svg_element_nonce_attribute_changed(Node* element, size_t value)
+{
+    HTML::HTMLOrSVGOrMathMLElement::attribute_changed(as<Element>(*element), HTML::AttributeNames::nonce, value ? Utf16String::from_raw(value) : Optional<Utf16String> {}, {});
+}
+
+void Web::DOM::RustFFI::web_svg_element_html_or_svg_insertion_steps(Node* element)
+{
+    HTML::HTMLOrSVGOrMathMLElement::inserted(as<Element>(*element));
+}
+
+void Web::DOM::RustFFI::web_svg_element_html_or_svg_cloning_steps(Node* node, Node* copy)
+{
+    HTML::HTMLOrSVGOrMathMLElement::cloned(as<Element>(*node), as<Element>(*copy));
+}

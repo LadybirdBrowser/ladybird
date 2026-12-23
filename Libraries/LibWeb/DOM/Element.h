@@ -266,7 +266,6 @@ public:
     bool has_presentational_hint_attribute() const;
     // Appends the hints the element's attributes map to, as its class maps them, in order.
     void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
-    virtual bool publishes_presentational_hints_on_arrival() const { return false; }
 
     enum class AttributeValueChanged : bool {
         No,
@@ -719,10 +718,6 @@ public:
     u8 class_state() const { return m_element_core.class_state; }
 
 protected:
-    // The presentational hints of the classes whose steps are in C++, see Rust/src/dom/element_steps.rs, which
-    // attribute_is_presentational_hint() and append_presentational_hints() run.
-    virtual bool is_presentational_hint(Utf16FlyString const&) const { return false; }
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const { }
     // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
     // say, see Rust/src/dom/element_steps.rs, which Rust/src/css/style/element_facts.rs asks.
     virtual CSS::ElementBoxKind box_kind() const;

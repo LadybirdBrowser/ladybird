@@ -7,11 +7,8 @@
 use super::marker::{MarkerVertex, SegmentDirection, bisecting_direction, line_direction, orient_subpath};
 use super::parser::Input;
 use super::path_data::{self, PathInstruction};
-use crate::css::css_tokenizer::TokenizerInput;
-use crate::css::ffi_support::FfiUtf16View;
 use libgfx_rust::path::{Path, elliptical_arc_tangent_angles};
 use libgfx_rust::{FloatPoint, FloatSize};
-use std::ffi::c_void;
 use std::fmt::Write;
 
 struct SerializedNumber(f32);
@@ -1031,14 +1028,6 @@ fn parse_instructions(input: Input<'_>, allow_error_recovery: bool) -> Option<Ve
     }
 }
 
-/// The units of `view`, or none for a view that names both or neither kind of storage.
-pub fn svg_input(view: FfiUtf16View<'_>) -> Option<Input<'_>> {
-    Some(match view.units()? {
-        TokenizerInput::Latin1(units) => Input::Latin1(units),
-        TokenizerInput::Utf16(units) => Input::Utf16(units),
-    })
-}
-
 /// The path that the path data describes, as SVG parses it, with its error recovery: what parsing a string of path
 /// data gives Path2D's constructor, which is an empty path where the data describes none.
 pub fn gfx_path_from_path_data(input: ak::Utf16StringUnits<'_>) -> Path {
@@ -1048,20 +1037,6 @@ pub fn gfx_path_from_path_data(input: ak::Utf16StringUnits<'_>) -> Path {
     };
     let instructions = parse_instructions(input, true).unwrap_or_default();
     ParsedPath { instructions }.to_gfx_path()
-}
-
-/// Parse an SVG d attribute directly into the same value as CSS path(), with SVG error recovery.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_path_presentation_attribute(input: FfiUtf16View<'_>) -> *const c_void {
-    use crate::css::parser::positions_shapes_parser::path_value;
-    use crate::css::style_value_arc::StyleValueArc;
-
-    let value = svg_input(input)
-        .and_then(|input| parse_instructions(input, true))
-        .and_then(|instructions| path_value(ParsedPath { instructions }, 0));
-    value.map_or(std::ptr::null(), |value| {
-        StyleValueArc::into_raw(StyleValueArc::new(value)).cast()
-    })
 }
 
 #[cfg(test)]
