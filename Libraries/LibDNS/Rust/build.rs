@@ -5,5 +5,6 @@
  */
 
 fn main() {
+    ladybird_build_support::link_ak_for_tests();
     ladybird_build_support::generate_crate_ffi_header("RustFFI.h");
 }

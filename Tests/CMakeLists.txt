@@ -81,7 +81,7 @@ if (NOT WIN32)
         list(APPEND rust_test_env "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:AK>")
     else()
         list(APPEND rust_test_exclusions
-            --exclude libfetch_rust --exclude libwebview_rust --exclude requestserver_service)
+            --exclude libdns_rust --exclude libfetch_rust --exclude libwebview_rust --exclude requestserver_service)
     endif()
 
     # An empty build directory leaves out only the tests that call into C++ in the media and audio crates.

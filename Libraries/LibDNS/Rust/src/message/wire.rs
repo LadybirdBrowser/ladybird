@@ -183,26 +183,8 @@ pub(crate) struct Base64<'a>(pub(crate) &'a [u8]);
 
 impl fmt::Display for Base64<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let symbol = |index: u32| char::from(ALPHABET[(index & 0x3f) as usize]);
-        for chunk in self.0.chunks(3) {
-            let b0 = u32::from(chunk[0]);
-            let b1 = chunk.get(1).copied().map_or(0, u32::from);
-            let b2 = chunk.get(2).copied().map_or(0, u32::from);
-            let group = (b0 << 16) | (b1 << 8) | b2;
-            write!(f, "{}{}", symbol(group >> 18), symbol(group >> 12))?;
-            if chunk.len() > 1 {
-                write!(f, "{}", symbol(group >> 6))?;
-            } else {
-                f.write_str("=")?;
-            }
-            if chunk.len() > 2 {
-                write!(f, "{}", symbol(group))?;
-            } else {
-                f.write_str("=")?;
-            }
-        }
-        Ok(())
+        let base64 = ak::encode_base64(self.0, ak::Base64Alphabet::Base64, false);
+        f.write_str(&String::from_utf16_lossy(&base64.to_utf16()))
     }
 }
 
