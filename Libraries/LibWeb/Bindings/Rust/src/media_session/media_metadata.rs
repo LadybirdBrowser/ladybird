@@ -10,17 +10,16 @@ use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, CellRoot, Gc, GcRefCell, IntegrityLevel, MarkedVec, Must, Object, ThrowCompletionOr, Trace, Value, Vm,
+    Array, CellRoot, GcRefCell, IntegrityLevel, MarkedVec, Must, ThrowCompletionOr, Trace, Value, Vm,
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, basic_parse};
 
-use crate::bindings::conversions::UsvString;
 #[cfg(web_idl_bindings)]
-use crate::bindings::conversions::{FromJs, ToJs};
+use crate::bindings::conversions::FromJs;
+use crate::bindings::conversions::{FrozenArray, ToJs, UsvString, WorldArrays};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, wrap};
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::media_session::chapter_information::{ChapterInformation, ChapterInformationInit};
@@ -106,7 +105,7 @@ pub(crate) fn frozen_array_of_images(
     cx: &BrandedCallContext<'_>,
     images: &[MediaImage],
     freeze_images: bool,
-) -> Gc<Object> {
+) -> FrozenArray {
     let vm = cx.vm();
     let values = MarkedVec::with_capacity(vm, images.len());
     for image in images {
@@ -118,51 +117,7 @@ pub(crate) fn frozen_array_of_images(
     }
     let array = CellRoot::new(Array::create_from_list(vm, cx.realm(), &values));
     array.cell().set_integrity_level(vm, IntegrityLevel::Frozen).must();
-    array.cell().upcast()
-}
-
-#[derive(Trace)]
-struct WorldArray {
-    #[gc(untraced)]
-    world: WrapperWorld,
-    /// NB: The array is of the wrapper world, which only reads it back as it is, with StoredValue::raw().
-    array: StoredValue,
-}
-
-/// The frozen array that an attribute returns, created once for each wrapper world that gets it, so that no world gets
-/// another's. The arrays stay alive: Otherwise a script that keeps just an element of one would get a new array, with
-/// new elements, after a collection.
-#[derive(Default, Trace)]
-pub(crate) struct WorldArrays(GcRefCell<Vec<WorldArray>>);
-
-impl WorldArrays {
-    /// The array of the wrapper world of the call, which `create` makes if there is none.
-    pub(crate) fn get_or_create(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        create: impl FnOnce(&BrandedCallContext<'_>) -> Gc<Object>,
-    ) -> Gc<Object> {
-        let world = wrapper_world_of(cx.vm(), cx.realm());
-        let existing = self
-            .0
-            .borrow()
-            .iter()
-            .find(|entry| entry.world == world)
-            .map(|entry| entry.array.raw().as_object());
-        if let Some(array) = existing {
-            return array;
-        }
-        let array = create(cx);
-        self.0.borrow_mut(cx.vm()).push(WorldArray {
-            world,
-            array: Value::from_object(array).into(),
-        });
-        array
-    }
-
-    fn clear(&self, vm: &Vm) {
-        self.0.borrow_mut(vm).clear();
-    }
+    FrozenArray::from_frozen_object(array.cell().upcast())
 }
 
 // https://w3c.github.io/mediasession/#mediametadata
@@ -278,10 +233,10 @@ impl MediaMetadata {
         //    3. Perform SetIntegrityLevel(frozenArtwork, "frozen").
         //    4. Set the MediaMetadata's converted artwork images to frozenArtwork.
         // 2. Return the MediaMetadata's converted artwork images.
-        let array = self
-            .converted_artwork_images
-            .get_or_create(cx, |cx| frozen_array_of_images(cx, &self.artwork_images.borrow(), true));
-        Ok(Value::from_object(array).to_world_value(cx))
+        let array = self.converted_artwork_images.get_or_create(cx, || {
+            Ok(frozen_array_of_images(cx, &self.artwork_images.borrow(), true))
+        })?;
+        Ok(array.to_js(cx)?.to_world_value(cx))
     }
 
     pub(crate) fn set_artwork(
@@ -311,7 +266,7 @@ impl MediaMetadata {
     // https://w3c.github.io/mediasession/#dom-mediametadata-chapterinfo
     pub(crate) fn chapter_info(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         // On getting, it MUST return the MediaMetadata's chapter information.
-        let array = self.chapter_information_arrays.get_or_create(cx, |cx| {
+        let array = self.chapter_information_arrays.get_or_create(cx, || {
             let vm = cx.vm();
             let values = MarkedVec::with_capacity(vm, self.chapter_information.len());
             for chapter in &self.chapter_information {
@@ -324,9 +279,9 @@ impl MediaMetadata {
             }
             let array = CellRoot::new(Array::create_from_list(vm, cx.realm(), &values));
             array.cell().set_integrity_level(vm, IntegrityLevel::Frozen).must();
-            array.cell().upcast()
-        });
-        Ok(Value::from_object(array))
+            Ok(FrozenArray::from_frozen_object(array.cell().upcast()))
+        })?;
+        Ok(array.to_js(cx)?)
     }
 
     // https://w3c.github.io/mediasession/#the-mediametadata-interface
