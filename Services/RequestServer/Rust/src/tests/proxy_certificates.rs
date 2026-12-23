@@ -114,22 +114,7 @@ impl TlsProxy {
 
     /// Has the service use the proxy, and waits until it does.
     async fn use_in(&self, service: &mut TestService) {
-        let proxy = || {
-            Some(HTTP_Proxy {
-                kind: HTTP_ProxyType::HTTPS,
-                host: ByteString(b"127.0.0.1".to_vec()),
-                port: self.server.port(),
-                userinfo: ByteString(Vec::new()),
-            })
-        };
-        service.post(request_server_control::messages::SetProxyConfiguration {
-            proxy_configuration: HTTP_ProxyConfiguration {
-                http_proxy: proxy(),
-                https_proxy: proxy(),
-                no_proxy: Vec::new(),
-            },
-        });
-        service.wait_until_messages_are_handled().await;
+        use_https_proxy(service, self.server.port()).await;
     }
 
     fn request_lines(&self) -> Vec<String> {
@@ -137,8 +122,28 @@ impl TlsProxy {
     }
 }
 
+/// Has the service use the HTTPS proxy at the port, and waits until it does.
+pub(super) async fn use_https_proxy(service: &mut TestService, port: u16) {
+    let proxy = || {
+        Some(HTTP_Proxy {
+            kind: HTTP_ProxyType::HTTPS,
+            host: ByteString(b"127.0.0.1".to_vec()),
+            port,
+            userinfo: ByteString(Vec::new()),
+        })
+    };
+    service.post(request_server_control::messages::SetProxyConfiguration {
+        proxy_configuration: HTTP_ProxyConfiguration {
+            http_proxy: proxy(),
+            https_proxy: proxy(),
+            no_proxy: Vec::new(),
+        },
+    });
+    service.wait_until_messages_are_handled().await;
+}
+
 /// Fetches a URL, and returns the error of the request and the certificate that the UI process hears was refused.
-async fn fetch(
+pub(super) async fn fetch(
     service: &mut TestService,
     url: &str,
 ) -> (
