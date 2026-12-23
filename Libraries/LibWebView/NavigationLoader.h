@@ -150,7 +150,7 @@ private:
     void did_designate_response_body_adopter(bool designated);
     Web::HTML::NavigationResponseBodyHandle* response_body_handle();
     void release_response_body();
-    void finish_response_without_body(Requests::RequestTimingInfo const*);
+    void finish_response_without_body(Requests::RequestTimingInfo const*, Optional<StringView> error = {});
     void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
     bool navigation_response_is_current() const;
     void process_navigation_response();

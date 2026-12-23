@@ -64,7 +64,9 @@ struct NavigationResponseLoadsADocument {
 
 struct NavigationResponseHandledAsADownload { };
 
-struct NavigationResponseCreatesAnHTTPErrorPage { };
+struct NavigationResponseCreatesAnHTTPErrorPage {
+    bool response_is_empty { false };
+};
 
 using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationResponseCreatesAnHTTPErrorPage>;
 
