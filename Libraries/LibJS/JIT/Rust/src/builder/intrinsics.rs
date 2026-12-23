@@ -2690,7 +2690,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let result = if intrinsic == Intrinsic::ObjectIs {
             self.emit(Op::SameValue, &inputs[1..], Some(Repr::Bool))
         } else {
-            self.emit(Op::CallIntrinsic { intrinsic }, &inputs, Some(call.result.repr()))
+            self.emit(Op::CallIntrinsic { intrinsic }, &inputs, Some(Repr::from(call.result)))
         };
         self.release_node_list(inputs);
         let result = match call.result {

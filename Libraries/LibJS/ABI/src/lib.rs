@@ -10,6 +10,8 @@
 #![no_std]
 
 pub mod direct_getter;
+pub mod helper_call;
+pub mod locations;
 
 /// The NaN-boxed encoding of a JS::Value, from LibGC/NanBoxedValue.h and LibJS/Runtime/Value.h.
 pub mod value {
