@@ -16,7 +16,7 @@
 use super::attributes::add_to_subtree_name_filter;
 use super::child_index;
 use super::node_core::NodePointer;
-use super::node_objects::create_text;
+use super::node_objects::create_text_with_links;
 use super::node_ref::NodeRef;
 use super::tree_version;
 use crate::dom::entry_node::EntryNode;
@@ -128,11 +128,17 @@ pub(crate) fn change_associated_animation_count(node: NodeRef, delta: i32) {
 #[inline(always)]
 fn link_last_child(parent: NodeRef, node: NodeRef) {
     let last_child = parent.core().last_child();
+    update_last_child(parent, node);
+    node.core().set_previous_sibling(last_child);
+}
+
+/// Link the parent and any previous sibling to the new last child.
+#[inline(always)]
+fn update_last_child(parent: NodeRef, node: NodeRef) {
     match parent.last_child() {
         Some(last_child) => last_child.core().set_next_sibling(Some(node.pointer())),
         None => parent.core().set_first_child(Some(node.pointer())),
     }
-    node.core().set_previous_sibling(last_child);
     parent.core().set_last_child(Some(node.pointer()));
 }
 
@@ -257,8 +263,10 @@ pub(crate) fn finish_element_for_parser(element: NodeRef) -> Option<NodeRef> {
 /// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of
 /// `parent`, for the fragment parser, see append_new_child_for_parser().
 pub(crate) fn append_new_text_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, data: ak::Utf16String) {
-    let text = create_text(main_thread, parent, data);
-    append_new_child_for_parser(parent, text);
+    debug_assert!(parent.is_element() && !parent.is_connected());
+    // Initialize the Text node's own links during construction. Only the stores to existing nodes need barriers.
+    let text = create_text_with_links(main_thread, parent, data, |core| core.initialize_as_last_child(parent));
+    update_last_child(parent, text);
 }
 
 /// Adds `delta` to the count of animations associated with the shadow-including inclusive subtree of `node` and of each

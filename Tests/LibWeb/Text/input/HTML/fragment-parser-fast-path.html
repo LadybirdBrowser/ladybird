@@ -128,6 +128,14 @@ test(() => {
     host.lastChild.firstChild.replaceData(1, 2, 'y');
     println(`Shared whitespace: ${JSON.stringify(host.firstChild.textContent)}, ${JSON.stringify(host.lastChild.textContent)}`);
 
+    const mixed = range.createContextualFragment('<div>before<span>inside</span>after</div>');
+    internals.gc();
+    const [before, middle, after] = mixed.firstChild.childNodes;
+    println(`Text parents: ${before.parentNode === mixed.firstChild}, ${after.parentNode === mixed.firstChild}`);
+    println(`Text siblings: ${before.previousSibling === null}, ${before.nextSibling === middle}, ${after.previousSibling === middle}, ${after.nextSibling === null}`);
+    println(`Element siblings: ${middle.previousSibling === before}, ${middle.nextSibling === after}`);
+    println(`Text roots: ${before.getRootNode() === mixed}, ${after.getRootNode() === mixed}`);
+
     class CustomInput extends HTMLInputElement {}
     customElements.define('fragment-parser-input', CustomInput, { extends: 'input' });
     host.innerHTML = '<input is="fragment-parser-input" value="custom">';

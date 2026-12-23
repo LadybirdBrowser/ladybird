@@ -2058,6 +2058,17 @@ impl NodeCore {
         }
     }
 
+    /// Initialize the links of a node being constructed as the last child of `parent`.
+    #[inline(always)]
+    pub(super) fn initialize_as_last_child(&mut self, parent: NodeRef) {
+        self.parent = NodeMember::new(parent.pointer());
+        self.root = NodeMember::new(parent.core().root());
+        self.previous_sibling = parent
+            .core()
+            .last_child()
+            .map_or_else(NodeMember::null, NodeMember::new);
+    }
+
     /// Sets the NODE_* flags `flags` of a new node, as the constructors of the classes of nodes that start out with them
     /// set them: a closed shadow root says so, and a document is connected.
     #[inline(always)]
