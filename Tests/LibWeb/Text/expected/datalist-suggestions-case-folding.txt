@@ -1,0 +1,4 @@
+strass: STRASSENBAHN, Hauptstraße, ΟΔΟΣ (Straße)
+Straß: STRASSENBAHN, Hauptstraße, ΟΔΟΣ (Straße)
+οδος: ΟΔΟΣ (Straße)
+ÅNG: Ångström

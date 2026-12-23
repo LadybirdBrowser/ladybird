@@ -1722,19 +1722,12 @@ void Page::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_
     m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
     auto target = m_pending_non_blocking_dialog_target.ptr();
     m_pending_non_blocking_dialog_target = nullptr;
-    auto items = move(m_select_dropdown_items);
+    m_select_dropdown_items.clear();
     if (!target)
         return;
 
     if (auto* input = as_if<HTML::HTMLInputElement>(*target)) {
-        input->set_is_open(false);
-        for (auto const& item : items) {
-            auto const& suggestion = item.get<HTML::DataListSuggestion>();
-            if (suggestion.id == selected_item_id) {
-                input->did_choose_data_list_suggestion(suggestion.value);
-                break;
-            }
-        }
+        DOM::RustFFI::rust_html_input_data_list_suggestions_closed(input, selected_item_id.has_value(), selected_item_id.value_or(0));
         return;
     }
     DOM::RustFFI::rust_html_select_did_select_item(&as<HTML::HTMLSelectElement>(*target), selected_item_id.has_value(), selected_item_id.value_or(0));

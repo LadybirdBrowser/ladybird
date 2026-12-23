@@ -1116,6 +1116,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/popover.rs"),
             manifest_dir.join("src/html/html_canvas_element.rs"),
             manifest_dir.join("src/html/image.rs"),
+            manifest_dir.join("src/html/data_list_suggestions.rs"),
             manifest_dir.join("src/html/file_input.rs"),
             manifest_dir.join("src/html/image_button.rs"),
             manifest_dir.join("src/html/image_provider.rs"),

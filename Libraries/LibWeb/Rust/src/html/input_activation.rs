@@ -29,6 +29,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::html::button::popover_target_attribute_activation_behavior;
 use crate::html::button::popover_target_element;
+use crate::html::data_list_suggestions::show_data_list_suggestions;
 use crate::html::form::reset_form;
 use crate::html::form::submit_form;
 use crate::html::form::user_navigation_involvement;
@@ -206,7 +207,7 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
             reset_form(main_thread, form);
         }
         _ if event.is_trusted() => {
-            hooks::input_step(main_thread, input, InputStep::ShowDataListSuggestions, false);
+            show_data_list_suggestions(main_thread, input);
         }
         _ => {}
     }

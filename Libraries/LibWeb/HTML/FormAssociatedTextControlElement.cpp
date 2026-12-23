@@ -123,6 +123,9 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
         //     text control too.
         reveal_cursor_if_pending();
         return;
+    case DOM::RustFFI::TextControlStep::RevealCursorAfterEdit:
+        reveal_cursor_after_edit();
+        return;
     case DOM::RustFFI::TextControlStep::RevealCursorInControlIfPending:
         reveal_cursor_in_control_if_pending();
         return;
@@ -172,7 +175,7 @@ void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node*
     Editing::did_user_edit_text_control(html_element);
     as<FormAssociatedTextControlElement>(html_element).reveal_cursor_after_edit();
     if (auto* input = as_if<HTMLInputElement>(html_element))
-        input->show_data_list_suggestions();
+        DOM::RustFFI::rust_html_input_show_data_list_suggestions(input);
 }
 
 // INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
@@ -251,7 +254,7 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
     schedule_a_selectionchange_event(*this, document());
     if (auto* input_element = as_if<HTMLInputElement>(*this)) {
         if (source == SelectionSource::UI && input_element->is_open() && input_element->accepts_multiple_email_addresses())
-            input_element->show_data_list_suggestions();
+            DOM::RustFFI::rust_html_input_show_data_list_suggestions(input_element);
     }
 
     if (document().page().accessibility_interested())

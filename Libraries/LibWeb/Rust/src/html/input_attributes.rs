@@ -35,6 +35,7 @@ use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::color_well;
+use crate::html::data_list_suggestions::close_data_list_suggestions;
 use crate::html::date_time_fields;
 use crate::html::image_button;
 use crate::html::input_shadow_tree;
@@ -232,7 +233,7 @@ pub(crate) fn attribute_change_steps(
             }
         }
         b"disabled" | b"readonly" | b"hidden" => {
-            hooks::input_step(main_thread, input, InputStep::CloseDataListSuggestions, false);
+            close_data_list_suggestions(main_thread, input);
         }
         b"list" => {
             input_shadow_tree::suggestions_source_element_did_change(main_thread, input);

@@ -36,11 +36,9 @@ use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::GeometryRead;
-use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::editing::history::forget_steps_for;
 use crate::html::form::blocks_implicit_submission;
 use crate::html::form::implicitly_submit_form;
 use crate::html::form_owner::default_button;
@@ -52,14 +50,11 @@ use crate::html::input::minimum;
 use crate::html::input::step_up_or_down;
 use crate::html::input_shadow_tree;
 use crate::html::input_state;
+use crate::html::input_state::set_is_open;
 use crate::html::input_state::type_state;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
-use crate::html::text_control::SELECTION_DIRECTION_NONE;
-use crate::html::text_control::SelectionSource;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
-use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
-use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_user_validity;
 use crate::html::text_control::text_control_core;
 use crate::painting::paint_read::GeometryRead as _;
@@ -75,7 +70,7 @@ fn has_uncommitted_changes(input: NodeRef) -> bool {
     text_control_core(&input).has(INPUT_HAS_UNCOMMITTED_CHANGES)
 }
 
-fn set_has_uncommitted_changes(input: NodeRef, value: bool) {
+pub(crate) fn set_has_uncommitted_changes(input: NodeRef, value: bool) {
     text_control_core(&input).set(INPUT_HAS_UNCOMMITTED_CHANGES, value);
 }
 
@@ -377,29 +372,6 @@ pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MainThread<'_>
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_did_choose_data_list_suggestion(
-    input: EntryNode<'_>,
-    caret: u32,
-    value_changed: bool,
-) {
-    let (mut main_thread, input) = input.enter();
-    if value_changed {
-        forget_steps_for(&mut main_thread, input);
-    }
-    set_the_selection_range(
-        &mut main_thread,
-        input,
-        Some(caret),
-        Some(caret),
-        SELECTION_DIRECTION_NONE,
-        SelectionSource::Ui,
-    );
-    text_control_core(&input).set(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, true);
-    set_has_uncommitted_changes(input, true);
-    set_user_validity(&mut main_thread, input, true);
-}
-
 /// See [`commit_pending_changes`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_input_commit_pending_changes(input: EntryNode<'_>) {
@@ -488,7 +460,7 @@ fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value
     if !closed {
         return;
     }
-    hooks::input_step(main_thread, input, InputStep::ClosePicker, false);
+    set_is_open(input, false);
 
     // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
     // [...] any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input element to

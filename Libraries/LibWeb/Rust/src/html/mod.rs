@@ -33,6 +33,7 @@ pub mod custom_element_reactions;
 pub mod custom_element_registry;
 pub mod custom_states;
 pub(crate) mod data_list;
+pub(crate) mod data_list_suggestions;
 pub(crate) mod date_time_fields;
 pub(crate) mod dates;
 pub mod decoded_image;

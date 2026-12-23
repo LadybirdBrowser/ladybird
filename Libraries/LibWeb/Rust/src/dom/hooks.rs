@@ -1352,12 +1352,10 @@ pub enum InputStep {
     ShowPicker,
     /// Has layout take the default preferred size of the target again, which an attribute changed.
     DefaultPreferredSizeAttributeChanged,
-    ShowDataListSuggestions,
-    MoveDataListHighlight,
-    AcceptDataListSuggestion,
+    /// Has the page close the drop-down box with the suggestions of the target.
     CloseDataListSuggestions,
-    /// Notes that the picker of the target, which the user closed, is no longer open.
-    ClosePicker,
+    /// Whether an input method is composing text in the node document of the target.
+    IsInputMethodComposing,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
@@ -1465,6 +1463,8 @@ pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRe
 pub enum TextControlStep {
     /// Scrolls the cursor of the target into view, which ends a reveal of it that an edit left pending.
     ScrollCursorIntoView,
+    /// Scrolls the cursor of the target into view after the user edited its value.
+    RevealCursorAfterEdit,
     /// Scrolls the cursor of the target into view in the target only, where an edit left a reveal of it pending.
     RevealCursorInControlIfPending,
     /// Responds to a change of the selection of the target that the source made: queues an element task to fire a
@@ -2469,7 +2469,7 @@ pub(crate) fn select_step(
     (hooks(main_thread).element_steps.select_step)(select, step, other.into())
 }
 
-/// What an item of the drop-down box of a select element is, see [`SelectPickerItem`].
+/// What an item of the drop-down box of a select or an input element is, see [`SelectPickerItem`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectPickerItemKind {
@@ -2481,9 +2481,11 @@ pub enum SelectPickerItemKind {
     GroupEnd,
     /// A separator.
     Separator,
+    /// A suggestion of an input element, which is selected where it is highlighted.
+    DataListSuggestion,
 }
 
-/// An item of the drop-down box of a select element, which C++ shows, see [`request_select_dropdown`].
+/// An item of the drop-down box of a select or an input element, which C++ shows, see [`request_select_dropdown`].
 #[repr(C)]
 pub struct SelectPickerItem {
     pub kind: SelectPickerItemKind,
@@ -2497,19 +2499,19 @@ pub struct SelectPickerItem {
     pub value: usize,
 }
 
-/// Has the page show the drop-down box of `select`, a select element, with `items`, below the element. Answers whether
-/// the page took the request, which it refuses while another picker or dialog shows, and where the node document of
-/// `select` has no navigable.
+/// Has the page show the drop-down box of `element`, a select or an input element, with `items`, below the element.
+/// Answers whether the page took the request, which it refuses while another picker or dialog shows, and where the node
+/// document of `element` has no navigable.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn request_select_dropdown(
     main_thread: &mut MainThread<'_>,
-    select: NodeRef,
+    element: NodeRef,
     items: &[SelectPickerItem],
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and items that live for the call.
-    unsafe { (hooks(main_thread).element_steps.request_select_dropdown)(select, ak::Span::new(items)) }
+    unsafe { (hooks(main_thread).element_steps.request_select_dropdown)(element, ak::Span::new(items)) }
 }
 
 /// What the type-ahead search of a select element calls for the label of the option at an index, given the context
