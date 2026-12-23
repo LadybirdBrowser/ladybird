@@ -11,11 +11,6 @@ namespace Web::DOM {
 
 static_assert(is_shell_of_rust_object<DocumentType, RustFFI::DocumentTypeObject>);
 
-GC::Ref<DocumentType> DocumentType::create(Document& document)
-{
-    return static_cast<DocumentType&>(*RustFFI::rust_dom_create_document_type(&document));
-}
-
 DocumentType::DocumentType(VtableProbe probe)
     : Node(probe)
 {

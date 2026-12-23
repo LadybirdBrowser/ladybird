@@ -14,9 +14,6 @@ namespace Web::DOM {
 class CDATASection final : public Text {
     WEB_WRAPPABLE(CDATASection, Text);
 
-public:
-    [[nodiscard]] static GC::Ref<CDATASection> create(Document&, Utf16String data);
-
 private:
     friend struct RustNodeObjectHooks;
 

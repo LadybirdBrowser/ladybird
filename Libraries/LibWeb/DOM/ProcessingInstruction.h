@@ -15,11 +15,6 @@ namespace Web::DOM {
 class ProcessingInstruction final : public CharacterData {
     WEB_WRAPPABLE(ProcessingInstruction, CharacterData);
 
-public:
-    [[nodiscard]] static GC::Ref<ProcessingInstruction> create(Document&, Utf16String data, Utf16FlyString const& target);
-
-    Utf16FlyString const& target() const { return m_processing_instruction_core.target; }
-
 private:
     friend struct RustNodeObjectHooks;
 

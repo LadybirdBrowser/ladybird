@@ -22,10 +22,7 @@ class WEB_API DocumentType final
     WEB_WRAPPABLE(DocumentType, Node);
 
 public:
-    [[nodiscard]] static GC::Ref<DocumentType> create(Document&);
-
     Utf16FlyString const& name() const { return m_document_type_core.name; }
-    void set_name(Utf16FlyString const& name) { m_document_type_core.name = name; }
 
     Utf16String const& public_id() const { return m_document_type_core.public_id; }
 

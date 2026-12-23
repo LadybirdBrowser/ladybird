@@ -16,9 +16,4 @@ CDATASection::CDATASection(VtableProbe probe)
 {
 }
 
-GC::Ref<CDATASection> CDATASection::create(Document& document, Utf16String data)
-{
-    return static_cast<CDATASection&>(*RustFFI::rust_dom_create_cdata_section(&document, move(data).into_raw()));
-}
-
 }

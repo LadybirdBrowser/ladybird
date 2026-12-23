@@ -15,9 +15,6 @@ namespace Web::DOM {
 class Comment final : public CharacterData {
     WEB_WRAPPABLE(Comment, CharacterData);
 
-public:
-    [[nodiscard]] static GC::Ref<Comment> create(Document&, Utf16String data);
-
 private:
     friend struct RustNodeObjectHooks;
 

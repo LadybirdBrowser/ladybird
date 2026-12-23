@@ -20,9 +20,4 @@ Comment::Comment(VtableProbe probe)
 {
 }
 
-GC::Ref<Comment> Comment::create(Document& document, Utf16String data)
-{
-    return static_cast<Comment&>(*RustFFI::rust_dom_create_comment(&document, move(data).into_raw()));
-}
-
 }
