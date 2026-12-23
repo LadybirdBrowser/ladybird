@@ -4,6 +4,8 @@ removed beside the rule: PASS
 changed while withheld, old value test: PASS
 changed while withheld, new value test: PASS
 removed and written again: PASS
+inline attr() after repeated changes: PASS
+changed beside a new selector: PASS
 removed while withheld, away as the rule came: PASS
 adopted sheet: PASS
 replaced sheet: PASS

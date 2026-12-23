@@ -73,6 +73,26 @@
         sheet.insertRule(`[data-returned="a"] { color: ${GREEN}; }`);
         report("removed and written again", div, GREEN);
 
+        // A new attr() can require a name even though no selector changed.
+        div = stale("data-repeated");
+        div.setAttribute("data-repeated", "red");
+        div.style.paddingLeft = "1px";
+        learn(div);
+        div.setAttribute("data-repeated", "green");
+        div.style.paddingLeft = "2px";
+        learn(div);
+        div.style.color = "attr(data-repeated type(<color>))";
+        report("inline attr() after repeated changes", div, GREEN);
+
+        // A new selector can require an attribute before its next write is published.
+        div = stale("data-queued");
+        div.setAttribute("data-queued", "b");
+        div.style.paddingLeft = "1px";
+        learn(div);
+        sheet.insertRule(`[data-queued="c"] { color: ${GREEN}; }`);
+        div.setAttribute("data-queued", "c");
+        report("changed beside a new selector", div, GREEN);
+
         div = stale("data-moved");
         div.removeAttribute("data-moved");
         learn(div);

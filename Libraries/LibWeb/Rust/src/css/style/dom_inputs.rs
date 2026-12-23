@@ -517,6 +517,9 @@ pub unsafe extern "C" fn style_engine_stage_element_attribute_change(
     namespace: usize,
     value: Option<&StringField>,
 ) -> bool {
+    if host_atoms::attribute_remains_withheld(host, local_name, namespace) {
+        return false;
+    }
     // SAFETY: Guaranteed by the caller.
     let name = unsafe { host_atoms::intern_attribute_name(host, local_name, namespace) };
     // OPTIMIZATION: Nothing of the engine reads this name, so the element's row need not hear of the change. The name
