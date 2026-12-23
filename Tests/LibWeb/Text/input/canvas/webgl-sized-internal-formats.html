@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="webgl-helpers.js"></script>
+<canvas width="1" height="1"></canvas>
+<script>
+    test(() => {
+        const gl = document.querySelector("canvas").getContext("webgl");
+        gl.getExtension("OES_texture_float");
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+
+        for (const [name, internalFormat, type] of [["RGBA8", 0x8058, gl.UNSIGNED_BYTE], ["RGBA32F", 0x8814, gl.FLOAT]]) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 1, 1, 0, gl.RGBA, type, null);
+            printError(name, gl);
+            gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, gl.RGBA, type, new ImageData(1, 1));
+            printError(`${name} with an ImageData`, gl);
+            gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, gl.RGBA, type, new OffscreenCanvas(0, 1));
+            printError(`${name} with an empty canvas`, gl);
+        }
+    });
+</script>
