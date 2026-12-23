@@ -831,7 +831,7 @@ impl Object {
         let size_class_allocator = plain_object_size_classes(vm.heap())[size_class];
         let cell = vm
             .heap()
-            .allocate_with_size_class(size_class_allocator, |_| object, Value::UNDEFINED);
+            .allocate_with_size_class(size_class_allocator, object, Value::UNDEFINED);
         cell.named_properties.set(cell.inline_named_storage_pointer());
         if property_count > 0 {
             cell.ensure_named_storage_capacity(property_count);
@@ -858,7 +858,7 @@ impl Object {
         let size_class_allocator = plain_object_size_classes(vm.heap())[size_class];
         let cell = vm
             .heap()
-            .allocate_with_size_class(size_class_allocator, |_| object, Value::UNDEFINED);
+            .allocate_with_size_class(size_class_allocator, object, Value::UNDEFINED);
         debug_assert!(cell.named_properties.get().is_null());
         cell.named_properties.set(cell.indexed_elements.as_ptr().cast());
         let property_count = cell.shape().property_count();

@@ -238,7 +238,7 @@ pub fn allocate_environment<T: GcCell>(
     let environment = if let Some(size_class) = inline_binding_size_class(shape.size()) {
         let environment = heap.allocate_with_size_class(
             heap.size_classes(T::CLASS, cell_sizes)[size_class],
-            |_| environment,
+            environment,
             Value::EMPTY,
         );
         let record = declarative(&environment);

@@ -191,7 +191,7 @@ impl Array {
         let size_class_allocator = vm.heap().size_classes(Self::CLASS, &ARRAY_CELL_SIZES)[size_class];
         let cell = vm
             .heap()
-            .allocate_with_size_class(size_class_allocator, |_| array, Value::UNDEFINED);
+            .allocate_with_size_class(size_class_allocator, array, Value::UNDEFINED);
         cell.base.named_properties.set(cell.base.inline_named_storage_pointer());
         cell
     }
