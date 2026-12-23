@@ -152,11 +152,12 @@ impl PartialEq for SizeClassAllocator {
 
 impl Eq for SizeClassAllocator {}
 
-/// Both allocations count towards the next collection. Only an ordinary cell can trigger one,
-/// so keep collections deferred while constructing it and moving it onto the heap.
+/// All allocations count towards the next collection. Only ordinary cells can trigger one.
 #[derive(Clone, Copy)]
 enum AllocationKind<'a> {
     Cell(&'a DeferGc<'a>),
+    /// A complete cell whose tail only needs copies of a value.
+    BuiltCell,
     Storage,
 }
 
@@ -342,16 +343,15 @@ impl Heap {
         }
     }
 
-    /// allocate() into a cell of `size_class`, whose class is the class of the cell or one that it extends, filling the
-    /// rest of the larger cell with copies of `tail`. Finding and tracing the part beyond the T is up to the T.
+    /// Move a fully constructed cell into the given size class and fill the remaining space
+    /// with copies of `tail`. The cell is responsible for tracing its tail.
     pub fn allocate_with_size_class<T: GcCell, E: Copy>(
         &self,
         size_class: SizeClassAllocator,
-        build: impl FnOnce(&DeferGc<'_>) -> T,
+        cell: T,
         tail: E,
     ) -> Gc<T> {
-        let defer_gc = DeferGc::of_heap(self);
-        self.allocate_in_size_class(size_class, AllocationKind::Cell(&defer_gc), build(&defer_gc), tail)
+        self.allocate_in_size_class(size_class, AllocationKind::BuiltCell, cell, tail)
     }
 
     /// allocate_with_size_class() for storage whose header the caller already built. It never
@@ -419,7 +419,7 @@ impl Heap {
     /// # Safety
     ///
     /// The allocator must belong to this heap and hand out storage of `cell_size` bytes, at least the size of a T, with
-    /// the alignment of a T, and `initialize_tail` must write every byte beyond the T, which it gets the address of.
+    /// the alignment of a T, and `initialize_tail` must write every byte beyond the T without allocating or collecting.
     #[inline(always)]
     unsafe fn allocate_with<T: GcCell>(
         &self,
@@ -430,7 +430,21 @@ impl Heap {
         initialize_tail: impl FnOnce(*mut u8),
     ) -> Gc<T> {
         // SAFETY: The allocator belongs to this heap and hands out cells of cell_size bytes.
-        match unsafe { self.take_from_local_free_list(allocator, cell_size, kind) } {
+        let storage = unsafe { self.take_from_local_free_list(allocator, cell_size, kind) };
+        // OPTIMIZATION: Moving an already built cell and filling its tail in local storage cannot
+        //               allocate or collect. Keep the deferral when calling LibGC or when ending
+        //               it might run work left pending by a block sweep (Heap::undefer_gc()).
+        // SAFETY: As in undefer_gc(), this thread owns the live heap's deferred work flag.
+        let defer_gc;
+        let kind = if matches!(kind, AllocationKind::BuiltCell)
+            && (storage.is_none() || unsafe { self.deferred_work.read() } != 0)
+        {
+            defer_gc = DeferGc::of_heap(self);
+            AllocationKind::Cell(&defer_gc)
+        } else {
+            kind
+        };
+        match storage {
             // SAFETY: The storage is a cell of the allocator, so it has the size and the alignment the caller guarantees.
             Some(storage) => unsafe { Self::write_cell(storage.cast(), cell, initialize_tail) },
             // SAFETY: The caller's guarantees about the allocator and the tail pass on.
@@ -455,6 +469,7 @@ impl Heap {
         let storage = unsafe {
             match kind {
                 AllocationKind::Cell(_defer_gc) => capi::gc_heap_allocate_cell(self.raw.as_ptr(), raw),
+                AllocationKind::BuiltCell => unreachable!("ordinary cells defer GC before calling LibGC"),
                 AllocationKind::Storage => capi::gc_heap_allocate_storage_cell(self.raw.as_ptr(), raw),
             }
         };
@@ -508,7 +523,7 @@ impl Heap {
                 return None;
             }
             let allocated_bytes = info.allocated_bytes_since_last_gc.read() + cell_size;
-            if matches!(kind, AllocationKind::Cell(_)) && allocated_bytes > info.gc_bytes_threshold.read() {
+            if !matches!(kind, AllocationKind::Storage) && allocated_bytes > info.gc_bytes_threshold.read() {
                 return None;
             }
             info.allocated_bytes_since_last_gc.write(allocated_bytes);
