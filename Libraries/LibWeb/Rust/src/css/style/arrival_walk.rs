@@ -33,7 +33,8 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
     CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, CPP_NODE_STYLE_ARRIVAL_PENDING,
-    NodePointer, NodeType,
+    DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE, DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE,
+    DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE, NodePointer, NodeType,
 };
 use crate::dom::node_directory;
 use crate::dom::node_ref::NodeRef;
@@ -59,8 +60,8 @@ unsafe extern "C" {
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
     /// Publishes the DOM paint facts of each of `nodes`, which arrived in tree order.
     fn web_css_publish_dom_paint_facts_of_arrivals(document: &NodeCell, nodes: *const NodeRef, count: usize);
-    /// Marks each of `roots` for the layout tree build, and where `took_in`, has the highlights updated.
-    fn web_css_finish_subtree_arrivals(document: &NodeCell, roots: *const NodeRef, root_count: usize, took_in: bool);
+    /// Marks each of `roots` for the layout tree build.
+    fn web_css_finish_subtree_arrivals(roots: *const NodeRef, root_count: usize);
 }
 
 pub const SIZE_CONTAINER_IS_QUERIED: u8 = 1 << 0;
@@ -830,16 +831,18 @@ pub(super) fn record_subtree_arrivals(
                     children_wait,
                     publication.as_mut(),
                 );
-                let finished_roots = if took_in_roots { roots.as_slice() } else { &[] };
-                // SAFETY: The document is live, and the list roots the nodes.
-                unsafe {
-                    web_css_finish_subtree_arrivals(
-                        document.cell(),
-                        finished_roots.as_ptr(),
-                        finished_roots.len(),
-                        true,
-                    );
+                if took_in_roots {
+                    let roots = roots.as_slice();
+                    // SAFETY: The list roots the nodes.
+                    unsafe { web_css_finish_subtree_arrivals(roots.as_ptr(), roots.len()) };
                 }
+                // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can
+                //     take without the tree changing.
+                document.document_core().add_highlight_flags(
+                    DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE
+                        | DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE
+                        | DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE,
+                );
                 if publishes {
                     element_states::set_marks_on_focus_within_chain(document, false);
                 }
@@ -1088,10 +1091,6 @@ fn publish_pending_element_features(
                     }
                 }
                 publication.finish_block(main_thread);
-                // SAFETY: The document is live.
-                unsafe {
-                    web_css_finish_subtree_arrivals(document.cell(), core::ptr::null(), 0, false);
-                }
                 element_states::set_marks_on_focus_within_chain(document, false);
                 publication.drop_languages_read(main_thread);
             });

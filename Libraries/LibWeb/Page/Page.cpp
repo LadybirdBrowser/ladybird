@@ -2781,11 +2781,11 @@ void Page::update_find_in_page_highlighted_matches(Vector<GC::Root<DOM::Range>> 
     }
     for (auto& document : m_find_in_page_highlighted_documents) {
         if (document && !matches_by_document.contains(document.ptr().ptr()))
-            document->set_find_in_page_highlighted_matches({});
+            DOM::RustFFI::rust_dom_set_find_in_page_highlighted_matches(document.ptr().ptr(), {});
     }
     m_find_in_page_highlighted_documents.clear();
     for (auto& [document, document_matches] : matches_by_document) {
-        document->set_find_in_page_highlighted_matches(move(document_matches));
+        DOM::RustFFI::rust_dom_set_find_in_page_highlighted_matches(document, document_matches.span());
         m_find_in_page_highlighted_documents.append(*document);
     }
 }
@@ -2798,7 +2798,7 @@ void Page::clear_find_in_page_highlighted_matches()
 bool Page::has_find_in_page_highlighted_matches() const
 {
     return any_of(m_find_in_page_highlighted_documents, [](auto const& document) {
-        return document && !document->find_in_page_highlighted_matches().is_empty();
+        return document && DOM::RustFFI::rust_dom_has_find_in_page_highlighted_matches(document.ptr().ptr());
     });
 }
 
@@ -2843,7 +2843,7 @@ void Page::set_find_in_page_dimmed_document(GC::Ptr<DOM::Document> document)
 
     for (auto document_to_repaint : { previous_document, document }) {
         if (document_to_repaint) {
-            document_to_repaint->note_find_in_page_dim_changed();
+            DOM::RustFFI::rust_dom_set_is_dimmed_for_find_in_page(document_to_repaint.ptr(), document_to_repaint == document);
             repaint_find_in_page_dim(*document_to_repaint);
         }
     }
@@ -2980,18 +2980,17 @@ GC::Ptr<DOM::Range> Page::find_in_page_active_match()
         set_find_in_page_active_match(nullptr);
         return {};
     }
-    m_find_in_page_active_match_document->collapse_find_in_page_active_match_if_its_text_changed();
-    return m_find_in_page_active_match_document->find_in_page_active_match();
+    return static_cast<DOM::Range*>(DOM::RustFFI::rust_dom_find_in_page_active_match(m_find_in_page_active_match_document.ptr().ptr()));
 }
 
 void Page::set_find_in_page_active_match(GC::Ptr<DOM::Range> active_match)
 {
     GC::Ptr<DOM::Document> document = active_match ? &active_match->start_container()->document() : nullptr;
     if (auto previous_document = m_find_in_page_active_match_document.ptr(); previous_document && previous_document != document)
-        previous_document->set_find_in_page_active_match(nullptr);
+        DOM::RustFFI::rust_dom_set_find_in_page_active_match(previous_document.ptr(), nullptr);
     m_find_in_page_active_match_document = document;
     if (document)
-        document->set_find_in_page_active_match(active_match);
+        DOM::RustFFI::rust_dom_set_find_in_page_active_match(document.ptr(), active_match.ptr());
 }
 
 void Page::enqueue_fullscreen_enter(GC::Ref<DOM::Element> element, GC::Ref<DOM::Document> pending_doc, DOM::RequestFullscreenError error, GC::Ptr<WebIDL::Promise> promise, Fullscreen::RequestType request_type)

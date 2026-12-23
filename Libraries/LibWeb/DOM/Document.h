@@ -244,7 +244,6 @@ enum class InvalidateLayoutTreeReason {
     X(HTMLInputElementWidth, true)                  \
     X(HTMLLabelElementActivationBehavior, false)    \
     X(HTMLTextAreaElementHardWrap, false)           \
-    X(HighlightRegistryHighlightsFromPoint, false)  \
     X(InspectAccessibilityTree, false)              \
     X(InspectDOMTree, false)                        \
     X(InspectDevToolsLayoutData, false)             \
@@ -384,26 +383,20 @@ public:
     GC::Ptr<Selection::Selection> get_selection() const;
     // NB: The selection associated with the document, whatever its browsing context.
     GC::Ptr<Selection::Selection> selection_object() const { return m_document_core.selection; }
-    void set_needs_highlight_style_update(CSS::PseudoElement);
-    [[nodiscard]] bool needs_highlight_style_update() const;
-    void update_highlight_style_observability();
+    void request_frame_for_pending_repaint();
 
-    GC::Ptr<Range> find_in_page_active_match() const { return m_find_in_page_active_match; }
-    void set_find_in_page_active_match(GC::Ptr<Range>);
-    void collapse_find_in_page_active_match_if_its_text_changed();
-    Vector<GC::Ref<Range>> const& find_in_page_highlighted_matches() const { return m_find_in_page_highlighted_matches; }
-    void set_find_in_page_highlighted_matches(GC::RootVector<GC::Ref<Range>>);
-    void remove_find_in_page_highlighted_matches_whose_text_changed();
-    void note_find_in_page_dim_changed();
+    // NB: libweb_rust finds what the highlights affect the style of, see Rust/src/dom/highlight_styles.rs.
+    void set_needs_highlight_style_update(u16 flag) { m_document_core.highlight_flags |= flag; }
+    [[nodiscard]] bool needs_highlight_style_update() const { return highlight_styles_may_need_update() && RustFFI::rust_dom_needs_highlight_style_update(this); }
+    void update_highlight_style_observability()
+    {
+        if (highlight_styles_may_need_update())
+            RustFFI::rust_dom_update_highlight_styles(this);
+    }
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
-    void recompute_search_text_paint_states(Layout::BegunRead const&);
-    void note_spelling_markers_changed();
-    void recompute_spelling_error_paint_states(Layout::BegunRead const&);
-    void recompute_custom_highlight_paint_states(Layout::BegunRead const&);
-    void invalidate_custom_highlights();
-    bool has_custom_highlights() const;
+    bool has_custom_highlights() const { return m_document_core.highlight_flags & RustFFI::DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS; }
 
     WebIDL::ExceptionOr<Utf16String> cookie();
     WebIDL::ExceptionOr<void> set_cookie(Utf16View);
@@ -676,9 +669,6 @@ public:
     bool has_paint_state() const { return m_has_paint_state; }
     // Whether the last layout committed a box whose `content-visibility` is `auto`.
     bool has_boxes_with_auto_content_visibility() const;
-
-    GC::Ref<CSS::HighlightRegistry> highlight_registry();
-    CSS::HighlightRegistry* highlight_registry_if_exists() const { return m_highlight_registry.ptr(); }
 
     // NB: The script registry keeps the source as source code, which LibJS compresses while nothing reads it.
     Utf16String source() const { return m_script_registry.document_source(); }
@@ -1596,7 +1586,6 @@ public:
     bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
     // https://w3c.github.io/editing/docs/execCommand/#state-override
     bool has_command_overrides() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES; }
-    bool is_running_editing_command_action() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_RUNNING_COMMAND_ACTION; }
 
     GC::Ptr<DOM::Document> container_document() const;
 
@@ -1760,7 +1749,6 @@ private:
     GC::Ref<GC::ForeignCell> adopted_style_sheets() const;
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
-    void request_frame_for_pending_repaint();
 
     virtual void finalize() override final;
 
@@ -2063,9 +2051,6 @@ private:
     // https://drafts.csswg.org/css-font-loading/#font-source
     GC::Ref<GC::ForeignCell> m_font_computer;
 
-    // https://drafts.csswg.org/css-highlight-api-1/#highlight-registry
-    GC::Ptr<CSS::HighlightRegistry> m_highlight_registry;
-
     bool m_completely_loaded_deferred { false };
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
@@ -2098,37 +2083,17 @@ private:
 
     // https://w3c.github.io/selection-api/#dfn-selection
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
-    GC::Ptr<Range> m_find_in_page_active_match;
-    bool m_selection_states_are_stale { false };
-    bool m_search_text_states_are_stale { false };
-    bool m_spelling_error_states_are_stale { false };
-    bool m_custom_highlight_states_are_stale { false };
-    bool m_has_registered_custom_highlight_ranges { false };
-    bool m_custom_highlight_observers_read_static_ranges { false };
-    u64 m_custom_highlight_states_dom_tree_version { 0 };
-    u64 m_custom_highlight_states_character_data_version { 0 };
-    u64 m_custom_highlight_states_row_generation { 0 };
-    Utf16String m_find_in_page_active_match_text;
-    Vector<GC::Ref<Range>> m_find_in_page_highlighted_matches;
-    Vector<Utf16String> m_find_in_page_highlighted_match_texts;
-    u64 m_find_in_page_highlighted_matches_dom_tree_version { 0 };
-    u64 m_find_in_page_highlighted_matches_character_data_version { 0 };
-
-    struct HighlightStyleObservability {
-        bool observable { false };
-        bool needs_update { true };
-    };
-    Array<HighlightStyleObservability, 4> m_highlight_style_observability;
-    // The DOM tree version of the document when the states above last took a change to the tree into account, by all
-    // starting to need an update.
-    u64 m_highlight_style_observability_dom_tree_version { 0 };
-    HighlightStyleObservability& highlight_style_observability(CSS::PseudoElement);
-    HighlightStyleObservability const& highlight_style_observability(CSS::PseudoElement) const;
-    void mark_highlight_styles_for_dom_tree_changes();
-    void update_highlight_style_observability(CSS::PseudoElement);
-    bool custom_highlight_static_ranges_may_have_changed() const;
-    u64 m_custom_highlight_observers_character_data_version { 0 };
+    // OPTIMIZATION: Settled highlight styles, which nearly every style update finds, are known without calling into Rust.
+    bool highlight_styles_may_need_update() const
+    {
+        constexpr u16 flags = RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE
+            | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES;
+        return m_document_core.highlight_flags & flags || m_document_core.highlight_styles_dom_tree_version != dom_tree_version();
+    }
+    void did_drop_find_in_page_highlighted_matches();
 
     // NB: These make finding the first <base href> or <base target> element O(1).
     GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_href_in_tree_order;

@@ -143,7 +143,7 @@ pub(crate) fn ensure_editing(document: &NodeRef) -> &DocumentEditing {
 }
 
 /// The host of the outermost user-agent shadow tree that `node` is in, or `node` itself where it is in none.
-pub(super) fn host_outside_user_agent_shadow_trees(node: NodeRef) -> NodeRef {
+pub(crate) fn host_outside_user_agent_shadow_trees(node: NodeRef) -> NodeRef {
     let mut current = node;
     while current.root().is_user_agent_internal_shadow_root() {
         current = current.root().host().expect("a shadow root has a host");

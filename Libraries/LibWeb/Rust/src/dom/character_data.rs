@@ -14,7 +14,6 @@
 use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
 use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
-use super::hooks::CHARACTER_DATA_SPELLING_MARKERS_CHANGED;
 use super::hooks::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
 use super::insert::insert;
 use super::mutation_observers::MutationRecordFacts;
@@ -175,11 +174,10 @@ pub(crate) fn replace_data(
         steps |= CHARACTER_DATA_DATA_CHANGED;
         // A spelling marker covers the text it was flagged on: Data replaced around it moves it, and data replaced
         // inside it ends it.
-        // NB: The markers move before the children changed steps run, which C++ tells of the change after them.
         if node.has_spelling_markers()
             && crate::editing::spelling::did_replace_data(node.document(), node, offset, count, data_length)
         {
-            steps |= CHARACTER_DATA_SPELLING_MARKERS_CHANGED;
+            super::document_highlights::spelling_markers_changed(main_thread, node.document());
         }
         // NB: Only a document whose writing suggestion follows the caret has one showing.
         if node

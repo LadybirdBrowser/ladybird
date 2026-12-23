@@ -25,6 +25,7 @@ use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
 
 use crate::dom::cssom_view::{next_after_subtree, next_in_pre_order};
+use crate::dom::document_highlights::spelling_markers_changed;
 use crate::dom::editability;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
@@ -33,7 +34,7 @@ use crate::dom::hooks::{self, TextSegmenterGranularity};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{units_equal, units_slice};
@@ -677,7 +678,7 @@ pub(crate) fn run_typing_check(main_thread: &mut MainThread<'_>, document: NodeR
             .borrow_mut()
             .remove_overlapping(document, text, start, end)
     {
-        hooks::spelling_markers_changed(main_thread, document);
+        spelling_markers_changed(main_thread, document);
     }
     send_window_around(main_thread, document, text, offset, RequestKind::Typing);
     0
@@ -944,7 +945,7 @@ fn apply(main_thread: &mut MainThread<'_>, document: NodeRef, request: &Request,
         }
     }
     if changed {
-        hooks::spelling_markers_changed(main_thread, document);
+        spelling_markers_changed(main_thread, document);
     }
 }
 
@@ -1004,7 +1005,7 @@ pub(crate) fn did_focus(main_thread: &mut MainThread<'_>, document: NodeRef, nod
         }
     }
     if changed {
-        hooks::spelling_markers_changed(main_thread, document);
+        spelling_markers_changed(main_thread, document);
     }
 
     {
@@ -1071,7 +1072,7 @@ fn did_change_checking_state(main_thread: &mut MainThread<'_>, element: NodeRef)
             }
         }
         if changed {
-            hooks::spelling_markers_changed(main_thread, document);
+            spelling_markers_changed(main_thread, document);
         }
     });
 
@@ -1135,7 +1136,7 @@ pub(crate) fn did_adopt_text(main_thread: &mut MainThread<'_>, old_document: Nod
         return;
     };
     if spelling.markers.borrow_mut().remove_all(old_document, text) {
-        hooks::spelling_markers_changed(main_thread, old_document);
+        spelling_markers_changed(main_thread, old_document);
     }
 }
 
@@ -1180,30 +1181,6 @@ pub unsafe extern "C" fn rust_editing_spell_checking_is_settled(document: &NodeC
     // SAFETY: Guaranteed by the caller.
     let (_, document) = unsafe { main_thread_and_node(document) };
     is_settled(document)
-}
-
-/// Calls `callback` with `context`, each live text node of `document` that holds spelling markers and its markers.
-/// `callback` must not call into Rust.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_for_each_spelling_marked_text(
-    document: &NodeCell,
-    context: *mut core::ffi::c_void,
-    callback: unsafe extern "C" fn(
-        context: *mut core::ffi::c_void,
-        text: RawNodeRef,
-        markers: ak::Span<'_, SpellingMarker>,
-    ),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
-    for_each_spelling_marked_text(&main_thread, document, |text, markers| {
-        // SAFETY: The callback reads the markers during the call, and calls nothing that changes them.
-        unsafe { callback(context, text, ak::Span::new(markers)) };
-    });
 }
 
 /// Calls `callback` with each live text node of `document` that holds spelling markers and its markers. `callback`
@@ -1295,7 +1272,7 @@ pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document:
             markers.did_change(document, changed.get(index));
         }
         drop(markers);
-        hooks::spelling_markers_changed(main_thread, document);
+        spelling_markers_changed(main_thread, document);
     });
 }
 
@@ -1320,7 +1297,7 @@ pub fn add_marker_for_testing(cx: impl OnMainThread, node: &NodeCell, start: usi
         .markers
         .borrow_mut()
         .add(document, text, start, end);
-    hooks::spelling_markers_changed(&mut main_thread, document);
+    spelling_markers_changed(&mut main_thread, document);
     true
 }
 

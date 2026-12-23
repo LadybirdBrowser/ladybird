@@ -24,6 +24,7 @@ use smallvec::SmallVec;
 use super::bindings::OnMainThreadByContract;
 use super::character_data::substring_of_data;
 use super::direct_getters::{Field, FieldKind, member};
+use super::document_highlights::highlighted_range_changed;
 use super::hooks;
 use super::node::Node;
 use super::node::NodeCell;
@@ -264,6 +265,7 @@ pub unsafe fn register_live_range(cell: NonNull<c_void>, core: &LiveRangeCore) {
 
 /// A field that holds a live range, or null, laid out as C++'s GC::Member<DOM::Range>, which is what C++ sees it as.
 #[repr(transparent)]
+#[derive(Trace)]
 pub struct RangeMember(crate::dom::trace::WrappableMember);
 
 impl RangeMember {
@@ -296,14 +298,20 @@ impl RangeRef {
     }
 }
 
-/// A GC::Ref<DOM::AbstractRange> as C++ stores it, which C++ hands over in the traced storage it keeps it in.
-#[repr(transparent)]
+/// An AbstractRange that whoever lends the reference keeps alive.
 pub struct AbstractRangeRef(NonNull<RangeCell>);
 
 impl AbstractRangeRef {
+    /// # Safety
+    ///
+    /// The range must be live for as long as the reference is.
+    pub unsafe fn new(range: NonNull<RangeCell>) -> Self {
+        Self(range)
+    }
+
     #[inline(always)]
     pub(crate) fn cell(&self) -> &RangeCell {
-        // SAFETY: The storage C++ hands over keeps the range alive for as long as it lends the reference.
+        // SAFETY: The range is live, see new().
         unsafe { self.0.as_ref() }
     }
 }
@@ -315,6 +323,28 @@ pub(crate) fn range_boundary_points<'a>(
 ) -> ((Node<'a>, u32), (Node<'a>, u32)) {
     let core = range.core();
     (core.start(main_thread), core.end(main_thread))
+}
+
+/// Whether `range` is a live range, rather than a StaticRange.
+pub(super) fn range_is_live(range: &RangeCell) -> bool {
+    range.core().has_flag(RANGE_IS_LIVE)
+}
+
+/// Whether `range` is a StaticRange that is not valid.
+/// https://dom.spec.whatwg.org/#staticrange-valid
+pub(super) fn is_invalid_static_range(main_thread: &MainThread<'_>, range: &RangeCell) -> bool {
+    !range_is_live(range) && !static_range_is_valid(main_thread, range.core())
+}
+
+/// See [`is_invalid_static_range`], for the Rust bindings.
+pub fn range_is_invalid_static_range(cx: impl OnMainThread, range: &RangeCell) -> bool {
+    is_invalid_static_range(&MainThread::of(cx), range)
+}
+
+/// The text `range` covers.
+/// https://dom.spec.whatwg.org/#dom-range-stringifier
+pub(super) fn range_text(main_thread: &MainThread<'_>, range: &RangeCell) -> ak::Utf16String {
+    stringify(main_thread, range.core())
 }
 
 /// Calls `callback` with the core of each live range of `live_ranges`, the live ranges of a document, which it must not
@@ -379,9 +409,9 @@ pub(crate) fn boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNu
     let previous_owner_document = core.owner_document();
     update_owner_document(main_thread, core);
     update_associated_selection(main_thread, core);
-    hooks::highlighted_range_changed(main_thread, previous_owner_document, range);
+    highlighted_range_changed(main_thread, previous_owner_document, range);
     if core.owner_document() != previous_owner_document {
-        hooks::highlighted_range_changed(main_thread, core.owner_document(), range);
+        highlighted_range_changed(main_thread, core.owner_document(), range);
     }
 }
 
@@ -392,7 +422,7 @@ pub(crate) fn boundary_points_set_in_owner_document(main_thread: &mut MainThread
     // SAFETY: The caller keeps the range alive.
     let core = unsafe { range.as_ref() }.live_core();
     update_associated_selection(main_thread, core);
-    hooks::highlighted_range_changed(main_thread, core.owner_document(), range);
+    highlighted_range_changed(main_thread, core.owner_document(), range);
 }
 
 /// Handles the live ranges that are marked with RANGE_BOUNDARY_POINT_SET_BY_MUTATION.
@@ -1211,16 +1241,6 @@ fn static_range_is_valid(main_thread: &MainThread<'_>, range: &RangeCore) -> boo
         // - Its start is before or equal to its end.
         && position_of_boundary_point((start_node, start_offset), (end_node, end_offset))
             != RelativeBoundaryPointPosition::After
-}
-
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_static_range_is_valid(range: &RangeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    static_range_is_valid(&main_thread, range.core())
 }
 
 /// Whether the children of `node` are not where the flat tree has them: those of a shadow host, and those of a slot that

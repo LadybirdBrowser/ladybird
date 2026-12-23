@@ -352,8 +352,8 @@ pub struct DomHooks {
     pub slots: SlotHooks,
     /// See [`selected_range_changed`].
     pub selected_range_changed: unsafe extern "C" fn(document: RawNodeRef),
-    /// See [`highlighted_range_changed`].
-    pub highlighted_range_changed: unsafe extern "C" fn(document: RawNodeRef, range: NonNull<RangeCell>),
+    /// See [`request_frame_for_pending_repaint`].
+    pub request_frame_for_pending_repaint: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`create_range`].
     pub create_range: unsafe extern "C" fn(
         start_node: RawNodeRef,
@@ -611,8 +611,6 @@ pub struct EditingHooks {
     pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
     /// See [`is_accepted_spelling_word`].
     pub is_accepted_spelling_word: unsafe extern "C" fn(document: RawNodeRef, word: usize) -> bool,
-    /// See [`spelling_markers_changed`].
-    pub spelling_markers_changed: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`request_writing_suggestion`].
     pub request_writing_suggestion:
         unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
@@ -955,11 +953,9 @@ pub struct PresentationalHintHooks {
 pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 1;
 /// The data is not what it was, so its style, its layout and its version move.
 pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
-/// The spelling markers of the document changed with the data, see editing/spelling.rs.
-pub const CHARACTER_DATA_SPELLING_MARKERS_CHANGED: u8 = 1 << 3;
 /// The writing suggestion of the document showed in the node, so queue the check whether the caret is still at it, see
 /// editing/writing_suggestions.rs.
-pub const CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 4;
+pub const CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 3;
 
 // The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
 // the values it is given are.
@@ -3820,17 +3816,13 @@ pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document:
     unsafe { (hooks(main_thread).selected_range_changed)(document) }
 }
 
-/// Invalidates the custom highlights of `document` if `range`, whose boundary points changed, is a range of one.
+/// Asks for a frame that shows what changed in the painting of `document`.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn highlighted_range_changed(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    range: NonNull<RangeCell>,
-) {
-    // SAFETY: The callback is called on the main thread with a live node and range.
-    unsafe { (hooks(main_thread).highlighted_range_changed)(document, range) }
+pub(crate) fn request_frame_for_pending_repaint(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).request_frame_for_pending_repaint)(document) }
 }
 
 /// A new live range whose start is (`start_node`, `start_offset`) and whose end is (`end_node`, `end_offset`), which
@@ -4823,16 +4815,6 @@ pub(crate) fn is_accepted_spelling_word(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live document, and reads the string during the call.
     unsafe { (hooks(main_thread).editing.is_accepted_spelling_word)(document, word.raw_identity()) }
-}
-
-/// Tells `document` that the spelling markers of its text changed, so that it updates the style of its ::spelling-error
-/// highlights and repaints them.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn spelling_markers_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).editing.spelling_markers_changed)(document) }
 }
 
 /// Asks the user interface of the page of `document` to predict how `text` continues at `caret_offset`, and to hand the

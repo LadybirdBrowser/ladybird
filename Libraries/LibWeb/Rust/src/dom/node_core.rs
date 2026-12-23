@@ -17,6 +17,7 @@ use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
 
 use super::direct_getters::Field;
+use super::document_highlights::DocumentHighlightsField;
 use super::element_tree_positions::ElementTreePositionsField;
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
@@ -561,6 +562,44 @@ pub const DOCUMENT_STYLE_HAS_SPELLING_MARKERS: u8 = 1 << 6;
 /// selection change, which Rust keeps, see editing/document_editing.rs.
 pub const DOCUMENT_STYLE_EDITING_FOLLOWS_CARET: u8 = 1 << 7;
 
+// The flags of a document's core that say what of its highlights is stale, a bit each, see document_highlights.rs.
+
+/// The elements whose ::selection style the selection affects are to be found again, which C++ sets as well.
+pub const DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE: u16 = 1 << 0;
+/// The elements whose ::search-text style the find-in-page matches affect are to be found again.
+pub const DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE: u16 = 1 << 1;
+/// The elements whose ::spelling-error style the spelling markers affect are to be found again.
+pub const DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE: u16 = 1 << 2;
+/// The elements whose ::highlight() style the custom highlights affect are to be found again, which C++ sets as well.
+pub const DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE: u16 = 1 << 3;
+pub(super) const DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE: u16 = DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE
+    | DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE
+    | DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE
+    | DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE;
+/// The style engine keeps the ::selection styles of some elements.
+pub(super) const DOCUMENT_HIGHLIGHT_SELECTION_STYLE_IS_OBSERVED: u16 = 1 << 4;
+/// The style engine keeps the ::search-text styles of some elements.
+pub(super) const DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_IS_OBSERVED: u16 = 1 << 5;
+/// The style engine keeps the ::spelling-error styles of some elements.
+pub(super) const DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_IS_OBSERVED: u16 = 1 << 6;
+/// The style engine keeps the ::highlight() styles of some elements.
+pub(super) const DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_IS_OBSERVED: u16 = 1 << 7;
+/// The elements whose ::highlight() style the custom highlights affect were found from a StaticRange, which a change to
+/// the character data of the document can make valid or invalid.
+pub const DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES: u16 = 1 << 8;
+/// The boxes that the selection paints through are to be found again, which C++ sets.
+pub const DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE: u16 = 1 << 9;
+/// The boxes that the find-in-page matches paint through are to be found again.
+pub(super) const DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STATES_ARE_STALE: u16 = 1 << 10;
+/// The boxes that the spelling errors paint through are to be found again.
+pub(super) const DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STATES_ARE_STALE: u16 = 1 << 11;
+/// The boxes that the custom highlights paint through are to be found again.
+pub(super) const DOCUMENT_HIGHLIGHT_CUSTOM_STATES_ARE_STALE: u16 = 1 << 12;
+/// The highlight registry of the document has a custom highlight.
+pub const DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS: u16 = 1 << 13;
+/// The highlight registry of the document has a custom highlight with a range.
+pub(super) const DOCUMENT_HIGHLIGHT_HAS_CUSTOM_RANGES: u16 = 1 << 14;
+
 /// The flags of a document's core that concern its loading, a bit each in its loading flags byte.
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -720,6 +759,13 @@ pub struct DocumentCore {
     /// The selector queries made of the document, and their results, see selector_query.rs.
     #[gc(untraced = "the cached results hold their nodes weakly")]
     selector_queries: SelectorQueryCacheField,
+    /// The find-in-page matches and the custom highlights of the document, see document_highlights.rs.
+    highlights: DocumentHighlightsField,
+    /// The DOM tree version of the document when the DOCUMENT_HIGHLIGHT_*_STYLE_NEEDS_UPDATE flags last took a change to
+    /// the tree into account.
+    highlight_styles_dom_tree_version: Cell<u64>,
+    /// The DOCUMENT_HIGHLIGHT_* flags.
+    highlight_flags: Cell<u16>,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -733,7 +779,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 288);
+const _: () = assert!(size_of::<DocumentCore>() == 312);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -798,6 +844,9 @@ impl DocumentCore {
             number_of_things_delaying_the_load_event: Cell::new(0),
             potentially_named_elements: NodeListField::new(),
             selector_queries: SelectorQueryCacheField::empty(),
+            highlights: DocumentHighlightsField::null(),
+            highlight_styles_dom_tree_version: Cell::new(0),
+            highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
         }
     }
 
@@ -838,6 +887,32 @@ impl DocumentCore {
         self.parser_end_state.set(None);
         self.potentially_named_elements.free();
         self.selector_queries.release();
+        // SAFETY: Nothing reads the highlights of a document that is being destroyed.
+        unsafe { self.highlights.release() };
+    }
+
+    /// The field that owns the document's find-in-page matches and custom highlights.
+    #[inline(always)]
+    pub(super) fn highlights(&self) -> &DocumentHighlightsField {
+        &self.highlights
+    }
+
+    /// The DOM tree version of the document when the highlight styles last took a change to the tree into account.
+    #[inline(always)]
+    pub(super) fn highlight_styles_dom_tree_version(&self) -> &Cell<u64> {
+        &self.highlight_styles_dom_tree_version
+    }
+
+    /// The DOCUMENT_HIGHLIGHT_* flags.
+    #[inline(always)]
+    pub(crate) fn highlight_flags(&self) -> &Cell<u16> {
+        &self.highlight_flags
+    }
+
+    /// Sets the DOCUMENT_HIGHLIGHT_* flags `flags`.
+    #[inline(always)]
+    pub(crate) fn add_highlight_flags(&self, flags: u16) {
+        self.highlight_flags.set(self.highlight_flags.get() | flags);
     }
 
     /// The selector queries made of the document, see selector_query.rs.
@@ -1412,7 +1487,7 @@ impl CppNodeFlags {
 
     /// Whether the node is rendered, as DOM::Node::is_rendered() reads it: the second bit of the flags.
     #[inline(always)]
-    fn is_rendered(&self) -> bool {
+    pub(crate) fn is_rendered(&self) -> bool {
         self.0.get() & (1 << 1) != 0
     }
 

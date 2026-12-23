@@ -9,7 +9,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Event.h>
@@ -43,14 +42,6 @@ GC::Ref<Range> Range::create(GC::Ref<Node> start_container, WebIDL::UnsignedLong
 {
     auto* range = web_dom_range_create(start_container.ptr(), start_offset, end_container.ptr(), end_offset);
     return GC::Ref { *static_cast<Range*>(range) };
-}
-
-void RustRangeHooks::highlighted_range_changed(Node* document_node, AbstractRange* range)
-{
-    auto& document = as<Document>(*document_node);
-    auto* registry = document.highlight_registry_if_exists();
-    if (registry && registry->contains_range(*range))
-        document.invalidate_custom_highlights();
 }
 
 void Range::set_associated_with_selection(bool is_associated)

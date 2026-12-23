@@ -22,11 +22,4 @@ GC::Ref<StaticRange> StaticRange::create(GC::Ref<Node> start_container, WebIDL::
     return GC::Ref { *static_cast<StaticRange*>(range) };
 }
 
-// https://dom.spec.whatwg.org/#staticrange-valid
-bool StaticRange::is_valid() const
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return RustFFI::rust_dom_static_range_is_valid(this);
-}
-
 }
