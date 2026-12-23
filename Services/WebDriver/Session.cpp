@@ -513,7 +513,7 @@ NonnullRefPtr<Session::WebDriverPromise> Session::perform_browser_command(auto s
     if (m_browser_connection && !m_closing)
         send_command(move(on_complete));
     else
-        on_complete(IPC::ReplyError::PeerDisconnected);
+        on_complete.deliver(IPC::ReplyError::PeerDisconnected);
     return promise;
 }
 

@@ -12,7 +12,7 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/Vector.h>
-#include <LibIPC/Reply.h>
+#include <LibIPC/ReplyCallback.h>
 
 namespace IPC {
 
@@ -33,7 +33,8 @@ struct ReplyOfCallback<void (Callback::*)(ReplyOrError)> {
 
 }
 
-// Ends requests together that one thing made, such as a page, while the connection they went out on goes on.
+// Ends requests together that one thing made, such as a page, while the connection they went out on goes on. The peer
+// hears of each that is still unanswered; see Reply::on_cancelled().
 class ReplyScope {
     AK_ALLOC_WITH_KMALLOC;
     AK_MAKE_NONCOPYABLE(ReplyScope);
@@ -55,7 +56,7 @@ public:
             tracked->release();
         else
             m_callbacks.append(*tracked);
-        return Function<void(ReplyOr<T>)> { [tracked = move(tracked)](ReplyOr<T> reply) { tracked->call(move(reply)); } };
+        return ReplyCallback<T> { [tracked](ReplyOr<T> reply) { tracked->call(move(reply)); }, { tracked } };
     }
 
     bool is_empty() const { return m_callbacks.is_empty(); }
@@ -75,8 +76,8 @@ public:
     }
 
 private:
-    struct TrackedCallbackBase : public RefCounted<TrackedCallbackBase> {
-        virtual ~TrackedCallbackBase()
+    struct TrackedCallbackBase : public CancellableRequest {
+        virtual ~TrackedCallbackBase() override
         {
             if (list_node.is_in_list())
                 list_node.remove();
@@ -84,7 +85,14 @@ private:
         virtual void cancel() = 0;
         virtual void release() = 0;
 
+        void cancel_request()
+        {
+            if (auto cancel = move(cancel_sent_request))
+                cancel();
+        }
+
         IntrusiveListNode<TrackedCallbackBase> list_node;
+        Function<void()> cancel_sent_request;
     };
 
     template<typename T>
@@ -98,8 +106,16 @@ private:
         {
             if (this->list_node.is_in_list())
                 this->list_node.remove();
+            this->cancel_sent_request = nullptr;
             if (auto callback = move(on_reply))
                 callback(move(reply));
+        }
+
+        virtual void did_send(Function<void()> cancel) override
+        {
+            this->cancel_sent_request = move(cancel);
+            if (!on_reply)
+                this->cancel_request();
         }
 
         virtual void cancel() override { call(ReplyError::Cancelled); }
@@ -113,6 +129,9 @@ private:
         Vector<NonnullRefPtr<TrackedCallbackBase>> callbacks;
         while (auto* callback = m_callbacks.take_first())
             callbacks.append(*callback);
+        // The peer hears of the newest request first, as it can start on that one once an older one ends.
+        for (auto& callback : callbacks.in_reverse())
+            callback->cancel_request();
         return callbacks;
     }
 

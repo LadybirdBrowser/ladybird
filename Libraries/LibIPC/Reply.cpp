@@ -33,6 +33,12 @@ ReplyBase::~ReplyBase()
     abandon();
 }
 
+void ReplyBase::on_cancelled(Function<void()> callback) const
+{
+    if (m_request_id != 0)
+        m_poster->set_cancellation_callback(m_request_id, move(callback));
+}
+
 void ReplyBase::send(MessageBuffer response) const
 {
     // A peer may send the request without a number, and then waits for nothing.
@@ -40,6 +46,8 @@ void ReplyBase::send(MessageBuffer response) const
         return;
     auto poster = move(m_poster);
     VERIFY(poster);
+    // NB: What the callback captured goes last, as it can hold what holds this reply.
+    auto cancellation_callback = poster->take_cancellation_callback(m_request_id);
     response.set_request_id(m_request_id);
     (void)poster->try_post(response);
 }

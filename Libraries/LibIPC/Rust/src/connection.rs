@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -13,12 +13,13 @@ use ak::time::MonotonicTime;
 use libcore_rust::event_loop_handle::ThreadBound;
 
 use crate::Attachment;
-use crate::reply::{ReplyPoster, ReplyTo};
+use crate::reply::{CancellationCallback, ReplyPoster, ReplyTo};
 use crate::response_router::{ResponseCallback, ResponseKey, ResponseRouter, ResponseSlot, WaitError};
 use crate::transport::{OutgoingPayload, ReceivedMessage, Transport, lock};
 use crate::wire::{
-    ABANDONED_REQUEST_MESSAGE_ID, AsyncMessage, Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint,
-    EndpointMessage, MessageHeader, Misbehavior, SyncMessage, decode_message_header, set_request_id,
+    ABANDONED_REQUEST_MESSAGE_ID, AsyncMessage, CANCELLED_REQUEST_MESSAGE_ID, Decode, DecodeError, Decoder,
+    DispatchError, EncodeError, Encoder, Endpoint, EndpointMessage, MessageHeader, Misbehavior, SyncMessage,
+    decode_message_header, set_request_id,
 };
 
 /// Messages that arrived for a `Dispatcher` to take.
@@ -58,6 +59,10 @@ pub enum CallError {
     /// The peer let go of the request without answering it.
     Abandoned,
 }
+
+/// Names an asynchronous request that was sent, for `Connection::cancel_call()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CallId(pub u64);
 
 /// An asynchronous request that was not sent. Dropping this drops the callback without a call.
 pub struct UnsentCall {
@@ -112,6 +117,8 @@ pub struct Connection<Local: Endpoint, Peer: Endpoint> {
     transport: Transport,
     response_router: Arc<ResponseRouter>,
     messages_taken_for_dispatch: Mutex<VecDeque<ReceivedMessage>>,
+    // What runs if the peer cancels one of its requests, by the number of the request.
+    cancellation_callbacks: Mutex<BTreeMap<u64, CancellationCallback>>,
     was_closed: AtomicBool,
     peer_misbehavior: Mutex<Option<String>>,
     endpoints: PhantomData<fn() -> (Local, Peer)>,
@@ -140,6 +147,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             transport,
             response_router,
             messages_taken_for_dispatch: Mutex::new(VecDeque::new()),
+            cancellation_callbacks: Mutex::default(),
             was_closed: AtomicBool::new(false),
             peer_misbehavior: Mutex::new(None),
             endpoints: PhantomData,
@@ -194,7 +202,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         &self,
         request: Request,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
-    ) -> Result<(), UnsentCall> {
+    ) -> Result<CallId, UnsentCall> {
         self.send_call::<Request>(request.encode_message().map_err(PostError::Encode), on_response)
     }
 
@@ -204,7 +212,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         bytes: Vec<u8>,
         attachments: Vec<Attachment>,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
-    ) -> Result<(), UnsentCall> {
+    ) -> Result<CallId, UnsentCall> {
         self.send_call::<Request>(Ok((bytes, attachments)), on_response)
     }
 
@@ -212,7 +220,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         &self,
         encoded_request: Result<(Vec<u8>, Vec<Attachment>), PostError>,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
-    ) -> Result<(), UnsentCall> {
+    ) -> Result<CallId, UnsentCall> {
         let on_response: ResponseCallback = Box::new(move |response: Result<ReceivedMessage, CallError>| {
             let decoded = response.map(|response| {
                 let (bytes, attachments) = response.into_parts();
@@ -244,12 +252,32 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
                 )
             })?;
         set_request_id(&mut bytes, request_id);
-        self.transport.post_message(bytes, attachments).map_err(|error| {
-            UnsentCall::new(
+        match self.transport.post_message(bytes, attachments) {
+            Ok(()) => Ok(CallId(request_id)),
+            Err(error) => Err(UnsentCall::new(
                 PostError::Transport(error),
                 self.response_router.take_back_call(request_id),
-            )
-        })
+            )),
+        }
+    }
+
+    /// Drops the callback of an asynchronous request without calling it, and tells the peer that nothing waits for the
+    /// response any longer. Does nothing if the callback was called already. Any thread may use it.
+    pub fn cancel_call(&self, CallId(request_id): CallId) {
+        let Some(on_response) = self.response_router.cancel_call(request_id) else {
+            return;
+        };
+        let mut encoder = Encoder::new();
+        let header = MessageHeader {
+            endpoint_magic: Peer::MAGIC,
+            message_id: CANCELLED_REQUEST_MESSAGE_ID,
+            request_id,
+        };
+        if encoder.encode(&header).is_ok() {
+            let (bytes, attachments) = encoder.finish();
+            let _ = self.transport.post_message(bytes, attachments);
+        }
+        drop(on_response);
     }
 
     /// As `call()`, when the dispatcher runs on the calling thread.
@@ -257,7 +285,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         &self,
         request: Request,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + 'static,
-    ) -> Result<(), UnsentCall> {
+    ) -> Result<CallId, UnsentCall> {
         let callback = ThreadBound::new(on_response);
         self.call(request, move |response| callback.into_inner()(response))
     }
@@ -335,9 +363,17 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         drop(std::mem::take(&mut *lock(&self.messages_taken_for_dispatch)));
     }
 
-    pub(crate) fn fail_pending_calls(&self) {
-        for call in self.response_router.take_all_calls() {
-            let _ = (call.on_response)(Err(CallError::Disconnected));
+    /// Tells what waits for a response that none comes, and what handles a request that nothing waits for it.
+    pub(crate) fn end_unanswered_requests(&self) {
+        for on_response in self.response_router.take_all_calls() {
+            let _ = on_response(Err(CallError::Disconnected));
+        }
+        loop {
+            // NB: A callback can answer other requests, which drops the callbacks of those.
+            let Some((_, on_cancelled)) = lock(&self.cancellation_callbacks).pop_first() else {
+                break;
+            };
+            on_cancelled();
         }
     }
 
@@ -419,7 +455,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 break;
             };
             let request_id = MessageHeader::read(message.bytes()).map_or(0, |header| header.request_id);
-            let Some(message) = self.take_response(message) else {
+            let Some(message) = self.take_reply_or_cancellation(message) else {
                 if self.connection.was_closed.load(Ordering::Acquire) {
                     self.finish(handler);
                 }
@@ -480,7 +516,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 }
                 return Ok(None);
             };
-            if let Some(message) = self.take_response(message) {
+            if let Some(message) = self.take_reply_or_cancellation(message) {
                 let request_id = MessageHeader::read(message.bytes()).map_or(0, |header| header.request_id);
                 return Ok(Some((self.decode_or_close(message)?, self.reply_to(request_id))));
             }
@@ -531,12 +567,19 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         taken_messages.pop_front()
     }
 
-    // Takes a response to its callback, and gives any other message back. Closes the connection over a response to no
-    // request, or one that does not decode.
-    fn take_response(&self, message: ReceivedMessage) -> Option<ReceivedMessage> {
+    // Takes a response, or word that the peer cancelled a request, to its callback, and gives any other message back.
+    // Closes the connection over a response to no request, or one that does not decode.
+    fn take_reply_or_cancellation(&self, message: ReceivedMessage) -> Option<ReceivedMessage> {
         let Some(header) = MessageHeader::read(message.bytes()) else {
             return Some(message);
         };
+        if header.endpoint_magic == Local::MAGIC && header.message_id == CANCELLED_REQUEST_MESSAGE_ID {
+            let on_cancelled = lock(&self.connection.cancellation_callbacks).remove(&header.request_id);
+            if let Some(on_cancelled) = on_cancelled {
+                on_cancelled();
+            }
+            return None;
+        }
         if header.endpoint_magic != Peer::MAGIC || Peer::MAGIC == Local::MAGIC {
             return Some(message);
         }
@@ -554,7 +597,9 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         } else {
             Ok(message)
         };
-        if let Err(error) = (call.on_response)(response) {
+        if let Some(on_response) = call.on_response
+            && let Err(error) = on_response(response)
+        {
             ak::warnln!("IPC: Closing a connection that sent a malformed response: {error:?}");
             self.connection
                 .close_over_peer_misbehavior(format!("Message does not decode: {error:?}"));
@@ -592,7 +637,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         self.is_closed = true;
         lock(&self.connection.messages_taken_for_dispatch).clear();
         Local::peer_disconnected(handler);
-        self.connection.fail_pending_calls();
+        self.connection.end_unanswered_requests();
     }
 }
 
@@ -600,11 +645,23 @@ impl<Local: Endpoint, Peer: Endpoint> Drop for Dispatcher<Local, Peer> {
     fn drop(&mut self) {
         // A callback can hold what holds the connection, which would keep both.
         drop(self.connection.response_router.take_all_calls());
+        let cancellation_callbacks = std::mem::take(&mut *lock(&self.connection.cancellation_callbacks));
+        drop(cancellation_callbacks);
     }
 }
 
 impl<Local: Endpoint, Peer: Endpoint> ReplyPoster for Connection<Local, Peer> {
     fn post_reply(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) {
         let _ = self.transport.post_message(bytes, attachments);
+    }
+
+    fn set_cancellation_callback(&self, request_id: u64, callback: Option<CancellationCallback>) {
+        let mut callbacks = lock(&self.cancellation_callbacks);
+        let replaced = match callback {
+            Some(callback) => callbacks.insert(request_id, callback),
+            None => callbacks.remove(&request_id),
+        };
+        drop(callbacks);
+        drop(replaced);
     }
 }

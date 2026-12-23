@@ -15,7 +15,7 @@ use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::{LoopBoundWeak, ThreadBound};
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::{OutgoingPayload, Transport};
-use libipc_rust::{AsyncMessage, Attachment, CallError, Connection, DispatcherSlot, EndpointMessage};
+use libipc_rust::{AsyncMessage, Attachment, CallError, CallId, Connection, DispatcherSlot, EndpointMessage};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -117,6 +117,7 @@ impl Service {
         })
     }
 
+    /// Answers with the number that `hub_cancel_call()` takes, or 0 if the request was not sent.
     pub(crate) fn call_encoded<M: AsyncMessage<Endpoint = hub_client::Endpoint>>(
         &self,
         bytes: &[u8],
@@ -125,7 +126,7 @@ impl Service {
         push_state: bool,
         callback: Callback,
         deliver: impl Fn(*mut c_void, Result<M::Response, CallError>) + 'static,
-    ) {
+    ) -> u64 {
         let browser = Rc::downgrade(&self.browser);
         let complete = ThreadBound::new(move |response| {
             let Some(browser) = browser.upgrade() else { return };
@@ -146,8 +147,12 @@ impl Service {
             .call_encoded::<M>(bytes.to_vec(), attachments, move |response| {
                 complete.into_inner()(response);
             });
-        if let Err(unsent) = result {
-            CoreEventLoop::current().deferred_invoke_local(move || unsent.fail());
+        match result {
+            Ok(CallId(call_id)) => call_id,
+            Err(unsent) => {
+                CoreEventLoop::current().deferred_invoke_local(move || unsent.fail());
+                0
+            }
         }
     }
 
@@ -175,6 +180,11 @@ pub unsafe extern "C" fn hub_post_event(service: &Service, bytes: Span<'_, u8>, 
         let attachments = unsafe { RawAttachment::take_all(attachments.as_slice()) };
         service.post_encoded(bytes.as_slice(), attachments);
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_cancel_call(service: &Service, call_id: u64) {
+    abort_on_panic(|| service.connection.cancel_call(CallId(call_id)));
 }
 
 #[unsafe(no_mangle)]

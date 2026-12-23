@@ -35,6 +35,9 @@ static_assert(sizeof(MessageHeader) == MessageHeader::SIZE);
 
 // The message ID of a response, on any endpoint, that says that the peer let go of the request without answering it.
 constexpr inline i32 ABANDONED_REQUEST_MESSAGE_ID = 0;
+// The message ID, on the endpoint of a request, that says that the peer waits for the response no longer. The request is
+// still answered, or let go of, so that the peer knows that the number is out of use.
+constexpr inline i32 CANCELLED_REQUEST_MESSAGE_ID = -1;
 
 template<>
 ErrorOr<void> encode(Encoder&, MessageHeader const&);

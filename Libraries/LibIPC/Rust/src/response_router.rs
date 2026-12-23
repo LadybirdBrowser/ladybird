@@ -165,7 +165,8 @@ pub(crate) type ResponseCallback =
 /// An asynchronous request whose response has not come.
 pub(crate) struct PendingCall {
     key: ResponseKey,
-    pub(crate) on_response: ResponseCallback,
+    // None once the request was cancelled. The peer still answers it, or lets go of it.
+    pub(crate) on_response: Option<ResponseCallback>,
 }
 
 enum Waiting {
@@ -223,7 +224,10 @@ impl ResponseRouter {
         }
         slots.last_request_id += 1;
         let request_id = slots.last_request_id;
-        let call = PendingCall { key, on_response };
+        let call = PendingCall {
+            key,
+            on_response: Some(on_response),
+        };
         slots.by_request.insert(request_id, Waiting::Call(call));
         Ok(request_id)
     }
@@ -231,7 +235,15 @@ impl ResponseRouter {
     /// The callback of an asynchronous request that was never sent, unless the end of the connection has taken it.
     pub(crate) fn take_back_call(&self, request_id: u64) -> Option<ResponseCallback> {
         match lock(&self.slots).by_request.remove(&request_id)? {
-            Waiting::Call(call) => Some(call.on_response),
+            Waiting::Call(call) => call.on_response,
+            Waiting::Thread(_) => None,
+        }
+    }
+
+    /// The callback of an asynchronous request that nothing waits for any longer, unless it is answered already.
+    pub(crate) fn cancel_call(&self, request_id: u64) -> Option<ResponseCallback> {
+        match lock(&self.slots).by_request.get_mut(&request_id)? {
+            Waiting::Call(call) => call.on_response.take(),
             Waiting::Thread(_) => None,
         }
     }
@@ -253,8 +265,9 @@ impl ResponseRouter {
         }
     }
 
-    /// The asynchronous requests that get no response as the connection is over, in the order they were made.
-    pub(crate) fn take_all_calls(&self) -> Vec<PendingCall> {
+    /// The callbacks of the asynchronous requests that get no response as the connection is over, in the order the
+    /// requests were made.
+    pub(crate) fn take_all_calls(&self) -> Vec<ResponseCallback> {
         let mut slots = lock(&self.slots);
         slots.is_over = true;
         let mut calls: Vec<_> = slots
@@ -265,7 +278,7 @@ impl ResponseRouter {
         calls
             .into_iter()
             .filter_map(|(_, waiting)| match waiting {
-                Waiting::Call(call) => Some(call),
+                Waiting::Call(call) => call.on_response,
                 Waiting::Thread(_) => None,
             })
             .collect()

@@ -23,6 +23,33 @@ void ThreadSafeMessagePoster::detach_from_transport()
     m_transport = nullptr;
 }
 
+void ThreadSafeMessagePoster::set_cancellation_callback(u64 request_id, Function<void()> callback)
+{
+    MutexLocker locker(m_mutex);
+    m_cancellation_callbacks.set(request_id, move(callback));
+}
+
+Function<void()> ThreadSafeMessagePoster::take_cancellation_callback(u64 request_id)
+{
+    MutexLocker locker(m_mutex);
+    auto callback = m_cancellation_callbacks.take(request_id);
+    return callback.has_value() ? callback.release_value() : Function<void()> {};
+}
+
+void ThreadSafeMessagePoster::run_cancellation_callbacks()
+{
+    for (;;) {
+        Function<void()> callback;
+        {
+            MutexLocker locker(m_mutex);
+            if (m_cancellation_callbacks.is_empty())
+                return;
+            callback = m_cancellation_callbacks.take_first();
+        }
+        callback();
+    }
+}
+
 static bool try_post_bytes_and_raw_attachments(void* poster, ReadonlyBytes bytes, ReadonlySpan<RawAttachment> attachments)
 {
     auto buffer = adopt_encoded_message(bytes, attachments);

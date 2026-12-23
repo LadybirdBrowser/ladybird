@@ -389,7 +389,7 @@ def cpp_reply_type(endpoint: Endpoint, message: Message) -> str:
 
 
 def cpp_reply_callback(endpoint: Endpoint, message: Message) -> str:
-    return f"Function<void(IPC::ReplyOr<{cpp_reply_type(endpoint, message)}>)>"
+    return f"IPC::ReplyCallback<{cpp_reply_type(endpoint, message)}>"
 
 
 def cpp_reply_argument(message: Message) -> str:
@@ -956,12 +956,13 @@ def write_proxy_method(
             reply = f"move(static_cast<{response_name}&>(*response.value()))"
         body.write(f"""
         auto message_buffer = MUST(Messages::{endpoint.name}::{pascal_name}::static_encode({call_args}));
-        m_connection.send_request(message_buffer, {response_name}::static_message_id(), [on_reply = move(on_reply)](IPC::ReplyOr<NonnullOwnPtr<IPC::Message>> response) {{
+        auto terms = on_reply.terms();
+        m_connection.send_request(message_buffer, {response_name}::static_message_id(), {{ [on_reply = move(on_reply)](IPC::ReplyOr<NonnullOwnPtr<IPC::Message>> response) {{
             if (response.is_error())
-                on_reply(response.release_error());
+                on_reply.deliver(response.release_error());
             else
-                on_reply({reply});
-        }});""")
+                on_reply.deliver({reply});
+        }}, move(terms) }});""")
     else:
         # Async messages silently ignore send failures (e.g. peer disconnected).
         body.write(f"""
@@ -1360,7 +1361,7 @@ def write_bound_proxy_method(
         body.write(f"            {call};\n")
         body.write("        else\n")
         body.write(
-            "            Core::deferred_invoke([on_reply = move(on_reply)] { on_reply(IPC::ReplyError::PeerDisconnected); });\n"
+            "            Core::deferred_invoke([on_reply = move(on_reply)] { on_reply.deliver(IPC::ReplyError::PeerDisconnected); });\n"
         )
     elif return_type == "void":
         body.write(f"            {call};\n")

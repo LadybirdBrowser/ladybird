@@ -866,7 +866,7 @@ mod tests {
 
     #[test]
     fn a_resize_is_held_until_the_frame_of_its_size_is_shown_and_released_when_committed() {
-        use libipc_rust::{Attachment, MessageHeader, ReplyPoster, ReplyTo};
+        use libipc_rust::{Attachment, CancellationCallback, MessageHeader, ReplyPoster, ReplyTo};
         use std::sync::{Arc, mpsc};
 
         struct Replies(mpsc::Sender<MessageHeader>);
@@ -874,6 +874,8 @@ mod tests {
             fn post_reply(&self, bytes: Vec<u8>, _: Vec<Attachment>) {
                 self.0.send(MessageHeader::read(&bytes).unwrap()).unwrap();
             }
+
+            fn set_cancellation_callback(&self, _: u64, _: Option<CancellationCallback>) {}
         }
 
         let recording = Rc::new(Recording::default());
