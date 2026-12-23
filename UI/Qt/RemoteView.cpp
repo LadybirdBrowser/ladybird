@@ -101,9 +101,11 @@ void RemoteView::retry_opening_view()
         return;
     m_initial_state_to_open_view_with.clear();
     s_views.set(m_view_id, this);
-    did_open_view();
     if (m_pinned)
         HubConnection::the().async_view_set_pinned(view_id(), true);
+    if (m_current_tab_of_window)
+        HubConnection::the().async_view_set_current_tab_of_window(view_id(), true);
+    did_open_view();
     if (m_session_tab_id.has_value())
         HubConnection::the().async_view_set_reports_session_history(view_id(), true);
     if (auto discarded_tab_state_id = exchange(m_discarded_tab_state_id_once_opened, {}); discarded_tab_state_id.has_value())
@@ -323,6 +325,13 @@ void RemoteView::set_pinned(bool pinned)
     m_pinned = pinned;
     if (m_view_id != 0)
         HubConnection::the().async_view_set_pinned(view_id(), pinned);
+}
+
+void RemoteView::set_current_tab_of_window(bool current_tab_of_window)
+{
+    m_current_tab_of_window = current_tab_of_window;
+    if (m_view_id != 0)
+        HubConnection::the().async_view_set_current_tab_of_window(view_id(), current_tab_of_window);
 }
 
 void RemoteView::enqueue_input_event(Web::InputEvent event)
