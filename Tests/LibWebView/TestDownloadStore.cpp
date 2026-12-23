@@ -74,6 +74,26 @@ TEST_CASE(downloads_round_trip)
     EXPECT_EQ(download.segments[1].next_offset, 2048u);
 }
 
+TEST_CASE(unsplit_download_round_trip)
+{
+    auto database = create_database();
+    auto store = create_store(database);
+
+    auto download = example_download();
+    download.segments = { { 0, NumericLimits<u64>::max(), 1024 } };
+    store->save_download(download);
+
+    auto downloads = store->resumable_downloads();
+    EXPECT_EQ(downloads.size(), 1u);
+    if (!downloads.is_empty()) {
+        auto const& segments = downloads.first().segments;
+        EXPECT_EQ(segments.size(), 1u);
+        EXPECT_EQ(segments.first().start_offset, 0u);
+        EXPECT_EQ(segments.first().end_offset, 4095u);
+        EXPECT_EQ(segments.first().next_offset, 1024u);
+    }
+}
+
 TEST_CASE(paths_that_are_not_valid_utf8_round_trip)
 {
     auto database = create_database();

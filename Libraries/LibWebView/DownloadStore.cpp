@@ -8,6 +8,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/NumericLimits.h>
 #include <LibDatabase/Database.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/Utilities.h>
@@ -19,14 +20,20 @@ static constexpr u32 DOWNLOAD_SCHEMA_RESTARTABILITY_VERSION = 2u;
 static constexpr u32 DOWNLOAD_SCHEMA_REPLACEMENT_VERSION = 3u;
 static constexpr u32 DOWNLOAD_SCHEMA_SAME_SITE_CONTEXT_VERSION = 4u;
 
-static String serialize_segments(Vector<DownloadSegmentRecord> const& segments)
+static String serialize_segments(Vector<DownloadSegmentRecord> const& segments, u64 total_size)
 {
     JsonArray serialized;
 
     for (auto const& segment : segments) {
+        // NB: The segment of an unsplit download with a known size spans [0, total_size).
+        //     Its persisted inclusive end offset is total_size - 1, even if the active request is open-ended.
+        auto end_offset = segment.end_offset;
+        if (segments.size() == 1 && end_offset == NumericLimits<u64>::max() && total_size > 0)
+            end_offset = total_size - 1;
+
         JsonObject serialized_segment;
         serialized_segment.set("start"sv, segment.start_offset);
-        serialized_segment.set("end"sv, segment.end_offset);
+        serialized_segment.set("end"sv, end_offset);
         serialized_segment.set("next"sv, segment.next_offset);
 
         serialized.must_append(move(serialized_segment));
@@ -211,7 +218,7 @@ void DownloadStore::save_download(DownloadRecord const& download, UnixDateTime u
         download.total_size,
         download.etag.value_or(String {}),
         download.last_modified.value_or(String {}),
-        serialize_segments(download.segments),
+        serialize_segments(download.segments, download.total_size),
         download.can_restart_from_zero,
         download.may_replace_destination,
         download.same_site_context.status == HTTP::Cookie::SameSiteStatus::SameSite,
