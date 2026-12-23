@@ -133,7 +133,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Finds the cache entry for the object's shape and, for keyed accesses, the key.
-    /// Keyed loads and stores handle only own or missing properties here.
     pub(super) fn probe_cache_entry(
         &mut self,
         registers: &CacheRegisters,
@@ -189,15 +188,40 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_megamorphic_cache_lookup(shape, entry, key, found, miss);
         self.masm.bind(found);
         self.branch_unless_dictionary_generation_matches(shape, entry, miss);
-        if let MegamorphicKey::Keyed { .. } = key {
-            self.masm.branch64_memory_imm(
-                Condition::NotEqual,
-                &Address::new(entry, layout.property_lookup_cache_entry_prototype as i32),
-                0,
-                miss,
-            );
-        }
         Ok(())
+    }
+
+    /// Branches to `miss` if the cache entry in `entry` is for a property of
+    /// a prototype.
+    pub(super) fn branch_if_inherited_entry(&mut self, entry: Gpr, miss: Label) {
+        self.masm.branch64_memory_imm(
+            Condition::NotEqual,
+            &Address::new(entry, self.runtime.layout.property_lookup_cache_entry_prototype as i32),
+            0,
+            miss,
+        );
+    }
+
+    /// For a keyed get whose cache entry for the shape of the receiver is for
+    /// a property of a prototype: branches to `miss` unless the prototype
+    /// chain is unchanged (its validity is at `validity`), and puts the
+    /// prototype (at `prototype`) in `object`. The entry applies to every
+    /// object of the shape: objects that answer for some keys before their
+    /// prototype chain does, like typed arrays, share shapes only with
+    /// objects of their own class (see the NB at the root shapes of
+    /// `Intrinsics`). Clobbers `shape` and the scratch register.
+    pub(super) fn load_keyed_prototype_holder(
+        &mut self,
+        object: Gpr,
+        shape: Gpr,
+        validity: &Address,
+        prototype: &Address,
+        miss: Label,
+    ) {
+        self.masm.load64(shape, validity);
+        self.masm.branch_test64(Condition::Zero, shape, u64::MAX, miss);
+        self.branch_unless_prototype_chain_valid(shape, miss);
+        self.masm.load64(object, prototype);
     }
 
     /// Branches to `miss` unless the dictionary generation of the shape in

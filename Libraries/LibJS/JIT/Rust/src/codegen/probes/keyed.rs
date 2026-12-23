@@ -35,13 +35,14 @@ pub(in crate::codegen) enum KeyName {
 }
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
-    /// Looks up the own data property that the string `key` names on the
-    /// object in `base` in the VM's keyed property lookup cache, like the
-    /// runtime's keyed get does when the access's own cache has nothing for
-    /// it (see `RuntimeLayout::keyed_lookup_cache_entries`): puts it, or
-    /// `undefined` where the entry says the object and its prototype chain
-    /// have no such property, in `output` and jumps to `done`, or jumps to
-    /// `miss`. Clobbers the cache registers and the scratch register.
+    /// Looks up the data property that the string `key` names on the object
+    /// in `base` or its prototype chain in the VM's keyed property lookup
+    /// cache, like the runtime's keyed get does when the access's own cache
+    /// has nothing for it (see `RuntimeLayout::keyed_lookup_cache_entries`):
+    /// puts it, or `undefined` where the entry says the object and its
+    /// prototype chain have no such property, in `output` and jumps to
+    /// `done`, or jumps to `miss`. Clobbers the cache registers and the
+    /// scratch register.
     fn emit_keyed_lookup_cache_get(
         &mut self,
         base: Gpr,
@@ -53,7 +54,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     ) {
         let layout = self.runtime.layout;
         let entry_type = layout.property_lookup_cache_entry_type_get_own_property;
-        let missing = (layout.keyed_lookup_cache_prototype_chain_validity != 0).then(|| self.masm.new_label());
+        let missing = (layout.keyed_lookup_cache_prototype_chain_validity != 0
+            && layout.keyed_lookup_cache_prototype != 0)
+            .then(|| self.masm.new_label());
         let Some(property) = self.emit_vm_keyed_cache_probe(
             base,
             KeyName::Value(key),
@@ -67,14 +70,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         };
         let CacheRegisters { object, shape, entry } = registers;
         let scratch = self.pinned.scratch;
+        let load = self.masm.new_label();
         if let Some(missing) = missing {
-            let own = self.masm.new_label();
-            self.masm.jump(own);
+            self.masm.jump(load);
             // NB: The cache entry is in the object register (see `emit_vm_keyed_cache_entry()`).
             self.masm.bind(missing);
+            let inherited = self.masm.new_label();
+            let entry_type = Address::new(object, layout.keyed_lookup_cache_entry_type as i32);
+            self.masm.branch32_memory_imm(
+                Condition::Equal,
+                &entry_type,
+                layout.property_lookup_cache_entry_type_get_property_in_prototype_chain as i32,
+                inherited,
+            );
             self.masm.branch32_memory_imm(
                 Condition::NotEqual,
-                &Address::new(object, layout.keyed_lookup_cache_entry_type as i32),
+                &entry_type,
                 layout.property_lookup_cache_entry_type_get_missing_property as i32,
                 miss,
             );
@@ -84,8 +95,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.branch_unless_property_absence_applies(object, shape, &validity, miss);
             self.masm.move_imm64(output, value::UNDEFINED);
             self.masm.jump(done);
-            self.masm.bind(own);
+
+            // Properties found in a prototype need its chain to be unchanged.
+            self.masm.bind(inherited);
+            self.masm.move64(entry, object);
+            let prototype = Address::new(entry, layout.keyed_lookup_cache_prototype as i32);
+            self.load_keyed_prototype_holder(object, shape, &validity, &prototype, miss);
+            self.masm.load32(
+                scratch,
+                &Address::new(entry, layout.keyed_lookup_cache_property_offset as i32),
+            );
+            self.masm.load64(
+                shape,
+                &Address::new(object, self.runtime.offsets.object_named_properties as i32),
+            );
         }
+        // NB: Both kinds of entries leave the address of the property in the shape and scratch registers.
+        self.masm.bind(load);
         self.masm.load64(entry, &property);
         self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, scratch, miss);
         self.masm.move64(output, entry);
@@ -412,6 +438,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             layout.property_lookup_cache_entry_type_get_missing_property as i32,
             missing,
         );
+        // Properties found in a prototype need its chain to be unchanged.
+        let own = self.masm.new_label();
+        let prototype = Address::new(entry, layout.property_lookup_cache_entry_prototype as i32);
+        self.masm.branch64_memory_imm(Condition::Equal, &prototype, 0, own);
+        let validity = Address::new(
+            entry,
+            layout.property_lookup_cache_entry_prototype_chain_validity as i32,
+        );
+        self.load_keyed_prototype_holder(object, shape, &validity, &prototype, fail);
+        self.masm.bind(own);
         let property = self.keyed_cache_property_address(object, entry, shape);
         self.masm.load64(entry, &property);
         self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, scratch, fail);
@@ -463,6 +499,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             MegamorphicKey::Keyed { key },
             store_cache,
         )?;
+        self.branch_if_inherited_entry(entry, fail);
         let add = self.masm.new_label();
         self.masm.branch32_memory_imm(
             Condition::Equal,
@@ -533,6 +570,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch_test32(Condition::NonZero, registers.shape, platform_object, fail);
         let key = MegamorphicKey::Keyed { key };
         self.probe_cache_entry(&registers, executable, cache, key, fail)?;
+        self.branch_if_inherited_entry(registers.entry, fail);
         let fields = self.site_addition_entry_fields();
         self.emit_add_own_property(node, &registers, fields, source, storage, fail);
         self.masm.move_imm32(output, 1);
