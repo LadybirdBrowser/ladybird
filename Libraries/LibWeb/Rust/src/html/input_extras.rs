@@ -16,6 +16,7 @@ use libgc_api::Trace;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
+use crate::dom::trace::WrappableMember;
 use crate::html::image_button::ImageButtonState;
 use crate::stage::MainThread;
 
@@ -28,6 +29,9 @@ pub(crate) struct InputExtras {
     /// percentages of its range.
     pub(crate) slider_tick_positions: RefCell<Vec<f64>>,
     pub(crate) image_button: ImageButtonState,
+    /// The FileList of the selected files, or null while nothing has needed one.
+    /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
+    pub(crate) selected_files: WrappableMember,
 }
 
 /// The state of an input element that only inputs of some types keep, which an input that never needed any keeps none
@@ -35,13 +39,14 @@ pub(crate) struct InputExtras {
 #[derive(Default)]
 pub(crate) struct InputExtrasField(OnceCell<Box<InputExtras>>);
 
-// SAFETY: Visits the state of an image button in place, in memory that the input owns until it is destroyed. The other
-//         fields hold no cells.
+// SAFETY: Visits the state of an image button and the selected files in place, in memory that the input owns until it is
+//         destroyed. The other fields hold no cells.
 unsafe impl Trace for InputExtrasField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         if let Some(extras) = self.0.get() {
             extras.image_button.trace(visitor);
+            extras.selected_files.trace(visitor);
         }
     }
 }

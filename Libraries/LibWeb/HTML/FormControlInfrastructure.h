@@ -20,6 +20,9 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
 void web_html_register_entry_list_ops();
+
+// Defined in Bindings/Rust/src/html/file_input.rs.
+void web_html_register_file_list_ops();
 }
 
 }

@@ -8,6 +8,7 @@
 
 pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Date, Object, Value};
@@ -125,8 +126,6 @@ pub(crate) fn step_down(this: &DomNode, cx: &BrandedCallContext<'_>, n: i32) -> 
 
 unsafe extern "C" {
     fn web_html_input_element_type(element: *mut c_void) -> usize;
-    fn web_html_input_element_files(element: *mut c_void) -> *mut c_void;
-    fn web_html_input_element_set_files(element: *mut c_void, files: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
@@ -141,18 +140,16 @@ pub(crate) fn set_checked(this: &DomNode, cx: &BrandedCallContext<'_>, value: bo
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-pub(crate) fn files(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<FileList>>> {
-    // SAFETY: The node is a live input element.
-    let files = unsafe { web_html_input_element_files(this.as_ptr()) };
-    // SAFETY: LibWeb returns null or the live cell of a FileList, which the input element keeps alive.
-    Ok((!files.is_null()).then(|| unsafe { cell_from_abi::<FileList>(files) }))
+pub(crate) fn files(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<FileList>>> {
+    // SAFETY: The cell is that of a FileList, which the input element keeps alive.
+    Ok(dom_bindings::input_files(cx, this.cell()).map(|files| unsafe { cell_from_abi::<FileList>(files.as_ptr()) }))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-pub(crate) fn set_files(this: &DomNode, _: &BrandedCallContext<'_>, value: Option<Ref<FileList>>) -> WebIdlResult<()> {
-    let files = value.map_or(core::ptr::null_mut(), cell_into_abi);
-    // SAFETY: The node is a live input element, and the file list is null or live.
-    unsafe { web_html_input_element_set_files(this.as_ptr(), files) };
+pub(crate) fn set_files(this: &DomNode, cx: &BrandedCallContext<'_>, value: Option<Ref<FileList>>) -> WebIdlResult<()> {
+    let files = value.and_then(|files| NonNull::new(cell_into_abi(files)));
+    // SAFETY: The caller keeps the file list alive.
+    unsafe { dom_bindings::input_set_files(cx, this.cell(), files) };
     Ok(())
 }
 

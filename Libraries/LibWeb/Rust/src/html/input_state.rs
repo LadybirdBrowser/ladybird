@@ -27,8 +27,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
-use crate::dom::hooks::InputString;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::BorrowedString;
@@ -41,6 +39,7 @@ use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::date_time_fields;
 use crate::html::document_accessibility;
+use crate::html::file_input;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::non_negative_attribute;
 use crate::html::form_owner::form_owner;
@@ -317,7 +316,12 @@ pub(crate) fn value(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf
     if facts & INPUT_FACT_VALUE_MODE_FILENAME != 0 {
         // On getting, return the string "C:\fakepath\" followed by the name of the first file in the list of selected
         // files, if any, or the empty string if the list is empty.
-        return hooks::input_string(main_thread, input, InputString::Filename);
+        let Some(file_name) = file_input::first_selected_file_name(input) else {
+            return ak::Utf16String::default();
+        };
+        let mut value: Vec<u16> = r"C:\fakepath\".encode_utf16().collect();
+        value.extend_from_slice(&file_name.to_utf16());
+        return ak::Utf16String::from_utf16(&value);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default
@@ -500,7 +504,7 @@ fn set_value_impl(
                 "Setting value of input type file to non-empty string",
             ));
         }
-        hooks::input_step(main_thread, input, InputStep::ClearSelectedFiles, false);
+        file_input::clear_selected_files(input);
         input_shadow_tree::update_file_input_shadow_tree(main_thread, input);
         return Ok(());
     }
@@ -634,7 +638,7 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
 
     // empty the list of selected files,
     if !without_user_interface {
-        hooks::input_step(main_thread, input, InputStep::EmptySelectedFiles, false);
+        file_input::empty_selected_files(input);
     }
 
     // and then invoke the value sanitization algorithm, if the type attribute's current state defines one.
@@ -676,7 +680,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     reset_checkedness(main_thread, input);
 
     // empty the list of selected files,
-    hooks::input_step(main_thread, input, InputStep::EmptySelectedFiles, false);
+    file_input::empty_selected_files(input);
 
     // and then invoke the value sanitization algorithm iff the type attribute's current state defines one.
     let sanitized_value = sanitize_value(main_thread, input, core.value());
@@ -761,7 +765,7 @@ pub(crate) fn file_upload_suffering_from_being_missing(main_thread: &mut MainThr
     // missing.
     type_state(input) == INPUT_TYPE_STATE_FILE_UPLOAD
         && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("required"))
-        && hooks::selected_file_count(main_thread, input) == 0
+        && file_input::selected_file_count(input) == 0
 }
 
 /// What `input` is suffering from among being missing, being too long and being too short, as the VALIDITY_* bits of

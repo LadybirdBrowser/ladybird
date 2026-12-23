@@ -687,8 +687,6 @@ pub struct ElementStepHooks {
     /// See [`text_control_step`].
     pub text_control_step:
         extern "C" fn(text_control: RawNodeRef, step: TextControlStep, flag: bool, source: SelectionSource),
-    /// See [`input_string`].
-    pub input_string: extern "C" fn(input: RawNodeRef, string: InputString) -> usize,
     /// See [`before_stepping_by_user_interaction`].
     pub before_stepping_by_user_interaction: unsafe extern "C" fn(input: RawNodeRef, value: usize) -> bool,
     /// See [`form_step`].
@@ -697,14 +695,6 @@ pub struct ElementStepHooks {
     pub form_string: extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
     /// See [`fire_formdata_event`].
     pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
-    /// See [`selected_file_count`].
-    pub selected_file_count: extern "C" fn(input: RawNodeRef) -> usize,
-    /// See [`selected_files`].
-    pub selected_files: unsafe extern "C" fn(
-        input: RawNodeRef,
-        context: *mut c_void,
-        on_file: unsafe extern "C" fn(context: *mut c_void, file: NonNull<c_void>),
-    ),
     /// See [`choose_a_navigable_for_form`].
     pub choose_a_navigable_for_form: unsafe extern "C" fn(
         form: RawNodeRef,
@@ -1323,8 +1313,7 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
         .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
 }
 
-/// A step that C++ takes for an input element, whose user interface, selected files and radio button group C++ keeps,
-/// see [`input_step`].
+/// A step that C++ takes for an input element, whose user interface C++ keeps, see [`input_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputStep {
@@ -1333,11 +1322,6 @@ pub enum InputStep {
     /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style and its
     /// painting.
     IndeterminatenessChanged,
-    /// Empties the list of selected files of the target, where it has one.
-    EmptySelectedFiles,
-    /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode
-    /// does.
-    ClearSelectedFiles,
     /// Removes the shadow root of the target.
     RemoveShadowRoot,
     /// Tells the style engine what the replaced content of the target shows, which may have changed.
@@ -1509,28 +1493,6 @@ pub(crate) fn text_control_step(
     (hooks(main_thread).element_steps.text_control_step)(text_control, step, flag, source);
 }
 
-/// A string that C++ works out for an input element, see [`input_string`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputString {
-    /// The value of the target in the filename mode: "C:\fakepath\" followed by the name of the first selected file,
-    /// or the empty string where it has none.
-    /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value-filename
-    Filename,
-    /// The name of the first selected file of the target, or the empty string where it has none.
-    FirstSelectedFileName,
-}
-
-/// The string `string` of `input`.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn input_string(main_thread: &mut MainThread<'_>, input: NodeRef, string: InputString) -> ak::Utf16String {
-    // SAFETY: The callback is called on the main thread with a live element, and passes one reference to the string it
-    //         returns to the caller.
-    unsafe { ak::Utf16String::from_raw_owned((hooks(main_thread).element_steps.input_string)(input, string)) }
-}
-
 /// Fires a cancelable beforeinput event at `input`, an input element whose value the user steps to `value`, and answers
 /// whether the stepping goes ahead: whether the event was not canceled, and left the node document of `input` fully
 /// active and `input` in its type attribute state and mutable.
@@ -1612,31 +1574,6 @@ pub(crate) fn form_string(
 pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: NonNull<c_void>) {
     // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
     unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data) }
-}
-
-/// The number of files in the list of selected files of `input`, an input element in the File Upload state.
-/// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn selected_file_count(main_thread: &mut MainThread<'_>, input: NodeRef) -> usize {
-    (hooks(main_thread).element_steps.selected_file_count)(input)
-}
-
-/// The cells of the Files in the list of selected files of `input`, an input element in the File Upload state, in
-/// order, which the input element keeps alive.
-/// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn selected_files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Vec<NonNull<c_void>> {
-    unsafe extern "C" fn on_file(context: *mut c_void, file: NonNull<c_void>) {
-        // SAFETY: The context is the list below.
-        unsafe { (*context.cast::<Vec<NonNull<c_void>>>()).push(file) };
-    }
-    let mut files = Vec::new();
-    // SAFETY: The callback is called on the main thread with a live input element, and calls on_file before it
-    //         returns.
-    unsafe { (hooks(main_thread).element_steps.selected_files)(input, (&raw mut files).cast(), on_file) };
-    files
 }
 
 /// The navigable that C++ chose for a form submission.

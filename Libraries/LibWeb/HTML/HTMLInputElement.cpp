@@ -67,14 +67,6 @@ namespace Web::HTML {
 // NB: Keep the element from growing; its state moves to Rust over time.
 static_assert(sizeof(HTMLInputElement) == 248);
 
-static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
-{
-    return DOM::Event::create(
-        event_name,
-        event_init,
-        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
-}
-
 HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     : FormAssociatedTextControlElement(prefix)
 {
@@ -133,7 +125,6 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(parts.color_well_element);
         visitor.visit(parts.file_button);
         visitor.visit(parts.file_label);
-        visitor.visit(state->selected_files);
         visitor.visit(parts.search_clear_button);
         visitor.visit(parts.up_button_element);
         visitor.visit(parts.down_button_element);
@@ -170,43 +161,6 @@ bool HTMLInputElement::indeterminate() const
 {
     // The indeterminate getter steps are to return this's indeterminateness.
     return has_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE);
-}
-
-// NB: A file input elides the name of its one selected file, or the text that says no file is selected, in the middle
-//     of its line, which keeps the name's extension in view.
-bool HTMLInputElement::should_apply_middle_ellipsis() const
-{
-    if (type_state() != TypeAttributeState::FileUpload)
-        return false;
-    auto const* state = m_type_specific_state.ptr();
-    return !state || !state->selected_files || state->selected_files->length() <= 1;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-GC::Ptr<FileAPI::FileList> HTMLInputElement::files()
-{
-    // On getting, if the IDL attribute applies, it must return a FileList object that represents the current selected files.
-    //  The same object must be returned until the list of selected files changes.
-    // If the IDL attribute does not apply, then it must instead return null.
-    if (type_state() != TypeAttributeState::FileUpload)
-        return nullptr;
-
-    auto& state = ensure_type_specific_state();
-    if (!state.selected_files)
-        state.selected_files = FileAPI::FileList::create();
-    return state.selected_files;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-void HTMLInputElement::set_files(GC::Ptr<FileAPI::FileList> files)
-{
-    // 1. If the IDL attribute does not apply or the given value is null, then return.
-    if (type_state() != TypeAttributeState::FileUpload || files == nullptr)
-        return;
-
-    // 2. Replace the element's selected files with the given value.
-    ensure_type_specific_state().selected_files = files;
-    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::UpdateFileInputShadowTree, false);
 }
 
 // NB: libweb_rust runs the steps before these, see Rust/src/html/input_activation.rs.
@@ -306,19 +260,13 @@ void HTMLInputElement::did_dismiss_color_picker(Optional<Utf16String> value_befo
         DOM::RustFFI::rust_html_input_did_dismiss_color_picker(this, value_before_picker.release_value().into_raw());
 }
 
+// NB: libweb_rust updates the selection, see Rust/src/html/file_input.rs.
 void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, MultipleHandling multiple_handling)
 {
     set_is_open(false);
 
-    // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-    // 4. If the user dismissed the prompt without changing their selection, then queue an element task on the user
-    //    interaction task source given element to fire an event named cancel at element, with the bubbles attribute
-    //    initialized to true.
     if (selected_files.is_empty()) {
-        queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-            self.dispatch_event(create_event_for_element(self, HTML::EventNames::cancel, { .bubbles = true }));
-        }));
-
+        DOM::RustFFI::rust_html_input_did_dismiss_file_picker(this);
         return;
     }
 
@@ -341,28 +289,7 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
         files->add_file(file);
     }
 
-    // https://html.spec.whatwg.org/multipage/input.html#update-the-file-selection
-    // 1. Queue an element task on the user interaction task source given element and the following steps:
-    // https://github.com/whatwg/html/issues/1080
-    // INTEROP: Other engines perform these steps synchronously once the file picker closes.
-    auto multiple = has_attribute(HTML::AttributeNames::multiple);
-
-    // 1. Update element's selected files so that it represents the user's selection.
-    auto& state = ensure_type_specific_state();
-    if (state.selected_files && multiple && multiple_handling == MultipleHandling::Append) {
-        for (size_t i = 0; i < files->length(); ++i)
-            state.selected_files->add_file(*files->item(i));
-    } else {
-        state.selected_files = files;
-    }
-
-    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::UpdateFileInputShadowTree, false);
-
-    // 2. Fire an event named input at the input element, with the bubbles and composed attributes initialized to true.
-    dispatch_event(create_event_for_element(*this, HTML::EventNames::input, { .bubbles = true, .composed = true }));
-
-    // 3. Fire an event named change at the input element, with the bubbles attribute initialized to true.
-    dispatch_event(create_event_for_element(*this, HTML::EventNames::change, { .bubbles = true }));
+    DOM::RustFFI::rust_html_input_update_the_file_selection(this, files.ptr(), multiple_handling == MultipleHandling::Append);
 }
 
 // NB: libweb_rust works out the value, see Rust/src/html/input_state.rs.
@@ -444,14 +371,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
-    case DOM::RustFFI::InputStep::EmptySelectedFiles:
-        if (auto* state = m_type_specific_state.ptr(); state && state->selected_files)
-            state->selected_files = FileAPI::FileList::create();
-        return false;
-    case DOM::RustFFI::InputStep::ClearSelectedFiles:
-        if (auto* state = m_type_specific_state.ptr())
-            state->selected_files = nullptr;
-        return false;
     case DOM::RustFFI::InputStep::ShowPicker:
         show_picker_of_supported_type();
         return false;
@@ -471,21 +390,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
     case DOM::RustFFI::InputStep::ClosePicker:
         set_is_open(false);
         return false;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String HTMLInputElement::input_string(DOM::RustFFI::InputString string)
-{
-    switch (string) {
-    case DOM::RustFFI::InputString::Filename:
-        if (auto const* state = m_type_specific_state.ptr(); state && state->selected_files && state->selected_files->item(0))
-            return Utf16String::formatted("C:\\fakepath\\{}", state->selected_files->item(0)->name());
-        return {};
-    case DOM::RustFFI::InputString::FirstSelectedFileName:
-        if (auto const* state = m_type_specific_state.ptr(); state && state->selected_files && state->selected_files->item(0))
-            return state->selected_files->item(0)->name();
-        return {};
     }
     VERIFY_NOT_REACHED();
 }
@@ -1031,23 +935,11 @@ namespace Web::HTML {
 
 extern "C" {
 FlatPtr web_html_input_element_type(HTMLInputElement*);
-Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement*);
-void web_html_input_element_set_files(HTMLInputElement*, Bindings::RustInterfaceCell* files);
 }
 
 FlatPtr web_html_input_element_type(HTMLInputElement* element)
 {
     return element->type().into_raw();
-}
-
-Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement* element)
-{
-    return element->files().ptr();
-}
-
-void web_html_input_element_set_files(HTMLInputElement* element, Bindings::RustInterfaceCell* files)
-{
-    element->set_files(static_cast<FileAPI::FileList*>(files));
 }
 
 }
