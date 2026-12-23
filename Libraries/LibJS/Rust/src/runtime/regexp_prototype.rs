@@ -270,7 +270,7 @@ impl RegexCache {
 }
 
 /// get_or_compile_regex(): the compiled regex of a RegExp object, which is compiled the first time it is asked for.
-/// Returns None for a pattern the regex engine cannot compile.
+/// Returns None if there is too little stack left to compile it. Its pattern is valid, so nothing else can go wrong.
 fn get_or_compile_regex(vm: &Vm, regexp_object: &RegExpObject) -> Option<Rc<EcmaScriptRegex>> {
     // Fast path: check the inline cache on the RegExpObject.
     if let Some(cached) = regexp_object.cached_regex() {
@@ -413,6 +413,24 @@ struct BuiltinMatch {
 
 /// Matching that ran into the backtracking limit, where RegExpBuiltinExec throws an InternalError.
 pub(crate) struct BacktrackLimitExceeded;
+
+/// Why RegExpBuiltinExec throws an InternalError instead of matching to the end. The error is not made yet, and nothing
+/// has changed.
+enum MatchFailure {
+    BacktrackLimitExceeded,
+    /// There was too little stack left to compile the pattern.
+    OutOfStack,
+}
+
+impl MatchFailure {
+    #[cold]
+    fn throw<T>(self, vm: &Vm) -> ThrowCompletionOr<T> {
+        match self {
+            Self::BacktrackLimitExceeded => throw_backtrack_limit_exceeded(vm),
+            Self::OutOfStack => vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]),
+        }
+    }
+}
 
 /// Why the fast path of RegExp.prototype[@@replace] or [@@split] stops short of its result: the steps throw, or matching
 /// ran into the backtracking limit, where they throw an InternalError, which is not made yet. What the steps have
@@ -681,20 +699,19 @@ fn regexp_builtin_match(
     regexp_object: Gc<RegExpObject>,
     string: Gc<PrimitiveString>,
 ) -> ThrowCompletionOr<Option<BuiltinMatch>> {
-    regexp_builtin_match_within_backtrack_limit(vm, regexp_object, string)?
-        .or_else(|BacktrackLimitExceeded| throw_backtrack_limit_exceeded(vm))
+    regexp_builtin_match_or_failure(vm, regexp_object, string)?.or_else(|failure| failure.throw(vm))
 }
 
-/// regexp_builtin_match(), which gives BacktrackLimitExceeded where matching runs into the backtracking limit, before
-/// it has changed anything: the steps throw an InternalError there.
+/// regexp_builtin_match(), which gives a MatchFailure where the steps throw an InternalError, before it has changed
+/// anything.
 // 22.2.7.2 RegExpBuiltinExec ( regexp, string ), https://tc39.es/ecma262/#sec-regexpbuiltinexec
 // NB: Inlined into regexp_builtin_match(), which is the common caller.
 #[inline(always)]
-fn regexp_builtin_match_within_backtrack_limit(
+fn regexp_builtin_match_or_failure(
     vm: &Vm,
     regexp_object: Gc<RegExpObject>,
     string: Gc<PrimitiveString>,
-) -> ThrowCompletionOr<Result<Option<BuiltinMatch>, BacktrackLimitExceeded>> {
+) -> ThrowCompletionOr<Result<Option<BuiltinMatch>, MatchFailure>> {
     let realm = vm.current_realm().expect("RegExpBuiltinExec runs in a realm");
     let regexp_as_object: Gc<Object> = regexp_object.upcast();
 
@@ -769,14 +786,14 @@ fn regexp_builtin_match_within_backtrack_limit(
     let last_index = last_index as usize;
 
     let Some(compiled_regex) = get_or_compile_regex(vm, &regexp_object) else {
-        return Ok(Ok(None));
+        return Ok(Err(MatchFailure::OutOfStack));
     };
 
     // 13.c. Let result be matcher(input, inputIndex).
     let utf16_view = string.utf16_string_view();
     let exec_result = exec_with_unicode_last_index(&compiled_regex, utf16_view, last_index, full_unicode);
     if exec_result.result == MatchResult::LimitExceeded {
-        return Ok(Err(BacktrackLimitExceeded));
+        return Ok(Err(MatchFailure::BacktrackLimitExceeded));
     }
     let mut matched = exec_result.result == MatchResult::Match;
 
@@ -944,9 +961,13 @@ pub(crate) enum HandOver {
     BacktrackLimitExceeded,
 }
 
-impl From<BacktrackLimitExceeded> for HandOver {
-    fn from(_: BacktrackLimitExceeded) -> Self {
-        Self::BacktrackLimitExceeded
+impl From<MatchFailure> for HandOver {
+    fn from(failure: MatchFailure) -> Self {
+        match failure {
+            MatchFailure::BacktrackLimitExceeded => Self::BacktrackLimitExceeded,
+            // NB: The steps try to compile the pattern again, and throw if that fails there too.
+            MatchFailure::OutOfStack => Self::Steps,
+        }
     }
 }
 
@@ -1330,7 +1351,7 @@ impl RegExpPrototype {
             if !Self::reading_last_index_is_unobservable(&typed_regexp_object) {
                 return Err(HandOver::BuiltinExec(typed_regexp));
             }
-            let builtin_match = regexp_builtin_match_within_backtrack_limit(vm, typed_regexp, string).must()?;
+            let builtin_match = regexp_builtin_match_or_failure(vm, typed_regexp, string).must()?;
             return Ok(regexp_builtin_exec_result(vm, typed_regexp, string, builtin_match));
         }
         if flag_bits.has(RegExpFlags::STICKY)
@@ -1510,9 +1531,7 @@ impl RegExpPrototype {
         if !Self::reading_last_index_is_unobservable(&regexp_object) {
             return None;
         }
-        let builtin_match = regexp_builtin_match_within_backtrack_limit(vm, typed_regexp, string)
-            .must()
-            .ok()?;
+        let builtin_match = regexp_builtin_match_or_failure(vm, typed_regexp, string).must().ok()?;
         Some(regexp_builtin_exec_result(vm, typed_regexp, string, builtin_match))
     }
 
@@ -2466,13 +2485,16 @@ impl RegExpPrototype {
             regexp_object.replace_direct(vm, NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, Value::from_i32(0));
         }
         // NB: lastIndex is 0 now, which RegExpBuiltinExec reads without running code.
-        let Ok(builtin_match) = regexp_builtin_match_within_backtrack_limit(vm, typed_regexp, string).must() else {
-            // NB: The steps set lastIndex to 0 before they throw, which they do again from the previous value.
-            if !same_value(previous_last_index, Value::from_i32(0)) {
-                regexp_object.replace_direct(vm, NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, previous_last_index);
-                return Err(HandOver::Steps);
+        let builtin_match = match regexp_builtin_match_or_failure(vm, typed_regexp, string).must() {
+            Ok(builtin_match) => builtin_match,
+            Err(failure) => {
+                // NB: The steps set lastIndex to 0 before they throw, which they do again from the previous value.
+                if !same_value(previous_last_index, Value::from_i32(0)) {
+                    regexp_object.replace_direct(vm, NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, previous_last_index);
+                    return Err(HandOver::Steps);
+                }
+                return Err(failure.into());
             }
-            return Err(HandOver::BacktrackLimitExceeded);
         };
         let current_last_index = regexp_object.get_direct(NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET);
         if !same_value(current_last_index, previous_last_index) {
