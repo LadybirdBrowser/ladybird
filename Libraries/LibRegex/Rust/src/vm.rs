@@ -1698,9 +1698,6 @@ enum SavedState {
         pc: u32,
         pos: usize,
         trail_len: usize,
-        /// A register to set after the registers are restored, or u32::MAX for none.
-        set_register: u32,
-        set_register_value: i32,
         modifiers: ActiveModifiers,
         /// The length of the modifier trail when the state was saved.
         modifier_trail_len: usize,
@@ -2174,8 +2171,7 @@ impl<'a, I: Input> Vm<'a, I> {
                 }
 
                 Instruction::RepeatCheck { check, body } => {
-                    self.handle_repeat_check(program.repeat_check(*check), *body);
-                    true
+                    self.handle_repeat_check(program.repeat_check(*check), *body)
                 }
 
                 Instruction::LookStart { positive, forward, end } => {
@@ -2393,33 +2389,36 @@ impl<'a, I: Input> Vm<'a, I> {
     }
 
     #[inline(always)]
-    fn handle_repeat_check(&mut self, check: &RepeatCheck, body: u32) {
+    fn handle_repeat_check(&mut self, check: &RepeatCheck, body: u32) -> bool {
         let RepeatCheck {
             counter_reg,
+            progress_reg,
             min,
             max,
             greedy,
         } = *check;
-        let reg = counter_reg as usize;
-        let count = self.registers[reg] as u32;
+        let count = self.registers[counter_reg as usize] as u32 + 1;
 
-        if count < min {
-            self.set_register(reg, self.registers[reg] + 1);
-            self.pc = body;
-        } else if max.is_some_and(|m| count >= m) {
-            self.pc += 1;
-        } else if greedy {
-            let pos = self.pos;
-            let exit_pc = self.pc + 1;
-            self.push_backtrack(exit_pc, pos);
-            self.set_register(reg, self.registers[reg] + 1);
-            self.pc = body;
-        } else {
-            let pos = self.pos;
-            let new_count = self.registers[reg] + 1;
-            self.push_backtrack_modified(body, pos, reg, new_count);
-            self.pc += 1;
+        if let Some(progress_reg) = progress_reg {
+            // Per ECMA-262 RepeatMatcher step 2.b, only a repetition that is not required has to match something.
+            if count > min && self.registers[progress_reg as usize] == self.pos as i32 {
+                return false;
+            }
+            self.set_register(progress_reg as usize, self.pos as i32);
         }
+        self.set_register(counter_reg as usize, count as i32);
+
+        let after = self.pc + 1;
+        if count < min {
+            self.pc = body;
+        } else if max.is_some_and(|max| count >= max) {
+            self.pc = after;
+        } else {
+            let (prefer, other) = if greedy { (body, after) } else { (after, body) };
+            self.push_backtrack(other, self.pos);
+            self.pc = prefer;
+        }
+        true
     }
 
     fn handle_look_start(&mut self, positive: bool, forward: bool, end: u32) -> Result<bool, VmResult> {
@@ -2738,23 +2737,6 @@ impl<'a, I: Input> Vm<'a, I> {
             pc,
             pos,
             trail_len: self.register_trail.len(),
-            set_register: u32::MAX,
-            set_register_value: 0,
-            modifiers: self.modifiers,
-            modifier_trail_len: self.modifier_trail.len(),
-        });
-    }
-
-    /// Push a backtrack state that restores the current registers, except that register `mod_index` is set to
-    /// `mod_value`.
-    #[inline(always)]
-    fn push_backtrack_modified(&mut self, pc: u32, pos: usize, mod_index: usize, mod_value: i32) {
-        self.backtrack_stack.push(SavedState::Normal {
-            pc,
-            pos,
-            trail_len: self.register_trail.len(),
-            set_register: mod_index as u32,
-            set_register_value: mod_value,
             modifiers: self.modifiers,
             modifier_trail_len: self.modifier_trail.len(),
         });
@@ -2926,17 +2908,12 @@ impl<'a, I: Input> Vm<'a, I> {
                     pc,
                     pos,
                     trail_len,
-                    set_register,
-                    set_register_value,
                     modifiers,
                     modifier_trail_len,
                 } => {
                     self.pc = pc;
                     self.pos = pos;
                     self.undo_register_writes(trail_len);
-                    if set_register != u32::MAX {
-                        self.set_register(set_register as usize, set_register_value);
-                    }
                     self.modifiers = modifiers;
                     self.undo_modifier_changes(modifier_trail_len);
                 }

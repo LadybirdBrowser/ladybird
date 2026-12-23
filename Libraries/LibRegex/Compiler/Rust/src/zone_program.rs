@@ -111,9 +111,11 @@ pub enum ZoneInstruction<'z> {
     /// Begin a repetition counter at register `counter_reg`.
     RepeatStart { counter_reg: u32 },
 
-    /// Check repetition: if counter < max, increment and jump to `body`.
+    /// End a repetition: count it, then jump to `body` for another one or fall through.
     RepeatCheck {
         counter_reg: u32,
+        /// Holds where the repetition started, if it can be empty.
+        progress_reg: Option<u32>,
         min: u32,
         max: Option<u32>,
         body: u32,

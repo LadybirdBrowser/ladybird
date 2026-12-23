@@ -824,43 +824,14 @@ impl<'z> Compiler<'z> {
             }
         }
 
-        // For large repetition counts, use a counted loop (RepeatStart/RepeatCheck)
-        // instead of unrolling, to avoid generating millions of instructions.
-        let max_for_limit = q.max.unwrap_or(q.min);
-        if max_for_limit > 100_000 {
-            let counter_reg = self.alloc_register();
-            let progress_reg = if self.atom_can_be_zero_width(atom) {
-                Some(self.alloc_register())
-            } else {
-                None
-            };
-
-            self.emit(ZoneInstruction::RepeatStart { counter_reg });
-            let body_start = self.current_offset();
-            if let Some(reg) = progress_reg {
-                self.emit(ZoneInstruction::Save(reg));
-            }
-            self.emit_clear_captures(atom);
-            self.compile_atom(atom);
-            if let Some(reg) = progress_reg {
-                self.emit(ZoneInstruction::ProgressCheck {
-                    reg,
-                    clear_captures: self.capture_registers(atom),
-                });
-            }
-            self.emit(ZoneInstruction::RepeatCheck {
-                counter_reg,
-                min: q.min,
-                max: q.max,
-                body: body_start,
-                greedy: q.greedy,
-            });
+        // For large repetition counts, use a loop instead of unrolling, to avoid generating millions of instructions.
+        if q.max.unwrap_or(q.min) > 100_000 {
+            self.compile_counted_loop(atom, q);
             return;
         }
 
         // Emit `min` required copies.
         // Per ECMA-262, captures inside must be cleared at the start of each iteration.
-        let can_be_zero_width = self.atom_can_be_zero_width(atom);
         for i in 0..q.min {
             if i > 0 {
                 self.emit_clear_captures(atom);
@@ -872,65 +843,15 @@ impl<'z> Compiler<'z> {
             Some(max) if max == q.min => {
                 // Exact count {n} — already emitted above.
             }
+            // Bounded: {min, max} — the other (max - min) repetitions are optional.
+            Some(max) if max - q.min == 1 => self.compile_optional(atom, q.greedy),
             Some(max) => {
-                // Bounded: {min, max} — emit (max - min) optional copies.
-                // Per ECMA-262 22.2.2.5.1 RepeatMatcher step 2.b: if the body matches
-                // zero-width and min is 0, the quantifier should act as if it matched 0
-                // times. The check must happen AFTER the body so it can explore non-empty
-                // alternatives through backtracking before being rejected.
-                let optional_count = max - q.min;
-                if !can_be_zero_width {
-                    self.compile_counted_optional_repetitions(atom, optional_count, q.greedy);
-                    return;
-                }
-                for _ in 0..optional_count {
-                    let progress_reg = Some(self.alloc_register());
-                    if q.greedy {
-                        // Split: prefer body, other skip.
-                        let split = self.emit(ZoneInstruction::Split {
-                            prefer: self.current_offset() + 1,
-                            other: u32::MAX,
-                        });
-                        if let Some(reg) = progress_reg {
-                            self.emit(ZoneInstruction::Save(reg));
-                        }
-                        self.emit_clear_captures(atom);
-                        self.compile_atom(atom);
-                        if let Some(reg) = progress_reg {
-                            self.emit(ZoneInstruction::ProgressCheck {
-                                reg,
-                                clear_captures: self.capture_registers(atom),
-                            });
-                        }
-                        let after = self.current_offset();
-                        self.instructions[split as usize] = ZoneInstruction::Split {
-                            prefer: split + 1,
-                            other: after,
-                        };
-                    } else {
-                        // Lazy: prefer skip, other body.
-                        let split = self.emit(ZoneInstruction::Split {
-                            prefer: u32::MAX,
-                            other: self.current_offset() + 1,
-                        });
-                        if let Some(reg) = progress_reg {
-                            self.emit(ZoneInstruction::Save(reg));
-                        }
-                        self.emit_clear_captures(atom);
-                        self.compile_atom(atom);
-                        if let Some(reg) = progress_reg {
-                            self.emit(ZoneInstruction::ProgressCheck {
-                                reg,
-                                clear_captures: self.capture_registers(atom),
-                            });
-                        }
-                        let after = self.current_offset();
-                        self.instructions[split as usize] = ZoneInstruction::Split {
-                            prefer: after,
-                            other: split + 1,
-                        };
-                    }
-                }
+                let optional_repetitions = Quantifier {
+                    min: 0,
+                    max: Some(max - q.min),
+                    greedy: q.greedy,
+                };
+                self.compile_counted_loop(atom, &optional_repetitions);
             }
             None => {
                 // Unbounded: {min,} — emit a loop.
@@ -991,34 +912,63 @@ impl<'z> Compiler<'z> {
         }
     }
 
-    fn compile_counted_optional_repetitions(&mut self, atom: &Atom<'z>, optional_count: u32, greedy: bool) {
-        let counter_reg = self.alloc_register();
-        self.emit(ZoneInstruction::RepeatStart { counter_reg });
-
-        // min is always 0 here: this function only emits the optional tail of a {min,max}
-        // quantifier; the required `min` repetitions have already been emitted by the caller.
-        let check = self.emit(ZoneInstruction::RepeatCheck {
-            counter_reg,
-            min: 0,
-            max: Some(optional_count),
-            body: u32::MAX,
-            greedy,
-        });
-
-        let skip_body = self.emit(ZoneInstruction::Jump(u32::MAX));
-        let body_start = self.current_offset();
+    /// Emit a branch for `atom?`.
+    fn compile_optional(&mut self, atom: &Atom<'z>, greedy: bool) {
+        let split = self.emit_open_split();
+        let progress_reg = self.atom_can_be_zero_width(atom).then(|| self.alloc_register());
+        if let Some(reg) = progress_reg {
+            self.emit(ZoneInstruction::Save(reg));
+        }
         self.emit_clear_captures(atom);
         self.compile_atom(atom);
-        self.emit(ZoneInstruction::Jump(check));
+        if let Some(reg) = progress_reg {
+            self.emit(ZoneInstruction::ProgressCheck {
+                reg,
+                clear_captures: &[],
+            });
+        }
+        self.close_split(split, greedy);
+    }
 
-        self.instructions[check as usize] = ZoneInstruction::RepeatCheck {
+    /// Emit a `Split` around the optional code that follows, which `close_split()` ends.
+    fn emit_open_split(&mut self) -> u32 {
+        self.emit(ZoneInstruction::Split {
+            prefer: u32::MAX,
+            other: u32::MAX,
+        })
+    }
+
+    fn close_split(&mut self, split: u32, greedy: bool) {
+        let (enter, skip) = (split + 1, self.current_offset());
+        let (prefer, other) = if greedy { (enter, skip) } else { (skip, enter) };
+        self.instructions[split as usize] = ZoneInstruction::Split { prefer, other };
+    }
+
+    /// Emit a loop that counts its repetitions, with one copy of `atom`.
+    fn compile_counted_loop(&mut self, atom: &Atom<'z>, q: &Quantifier) {
+        let split = (q.min == 0).then(|| self.emit_open_split());
+
+        let counter_reg = self.alloc_register();
+        let progress_reg = self.atom_can_be_zero_width(atom).then(|| self.alloc_register());
+        self.emit(ZoneInstruction::RepeatStart { counter_reg });
+        if let Some(reg) = progress_reg {
+            self.emit(ZoneInstruction::Save(reg));
+        }
+        let body = self.current_offset();
+        self.emit_clear_captures(atom);
+        self.compile_atom(atom);
+        self.emit(ZoneInstruction::RepeatCheck {
             counter_reg,
-            min: 0,
-            max: Some(optional_count),
-            body: body_start,
-            greedy,
-        };
-        self.instructions[skip_body as usize] = ZoneInstruction::Jump(self.current_offset());
+            progress_reg,
+            min: q.min,
+            max: q.max,
+            body,
+            greedy: q.greedy,
+        });
+
+        if let Some(split) = split {
+            self.close_split(split, q.greedy);
+        }
     }
 
     /// Lower an `Atom` or assertion-like atom to bytecode.
