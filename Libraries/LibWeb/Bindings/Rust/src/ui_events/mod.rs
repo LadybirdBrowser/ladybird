@@ -12,6 +12,7 @@ pub(crate) mod focus_event;
 pub(crate) mod input_event;
 pub(crate) mod keyboard_event;
 pub(crate) mod mouse_event;
+pub(crate) mod platform_event;
 pub(crate) mod pointer_event;
 pub(crate) mod text_event;
 pub(crate) mod touch;

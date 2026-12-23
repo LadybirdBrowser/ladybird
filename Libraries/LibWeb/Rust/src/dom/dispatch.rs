@@ -1465,6 +1465,28 @@ fn has_listener_on_event_path(
     false
 }
 
+/// Whether a target on the path `event`, which is not being dispatched, would take from `target` has a listener of its
+/// type that is not passive.
+pub(super) fn event_path_has_non_passive_listener(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: EventTargetRef,
+) -> bool {
+    let type_raw = event.type_raw();
+    let facts = PathFacts {
+        composed: event.core().composed(),
+        type_is_load: type_raw == ak::fly_string_raw!("load"),
+    };
+    let mut ancestor = Some(target);
+    while let Some(current) = ancestor {
+        if event_listeners::has_non_passive_listener(&current, type_raw) {
+            return true;
+        }
+        ancestor = get_the_parent(main_thread, event, facts, current, target).map(EventParent::target);
+    }
+    false
+}
+
 /// https://dom.spec.whatwg.org/#concept-event-listener-invoke
 #[allow(clippy::too_many_arguments)]
 fn invoke(

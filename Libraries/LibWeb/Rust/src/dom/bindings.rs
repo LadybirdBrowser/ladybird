@@ -341,6 +341,15 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
     unsafe { &*core::ptr::from_ref(node).cast() }
 }
 
+/// Whether a target on the path `event`, which is not being dispatched, would take from the node `target` has a listener
+/// of its type that is not passive.
+pub fn event_path_has_non_passive_listener(cx: impl OnMainThread, event: &EventCell, target: &NodeCell) -> bool {
+    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    super::dispatch::event_path_has_non_passive_listener(&mut main_thread, event, target.into())
+}
+
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
     let mut main_thread = main_thread(cx);

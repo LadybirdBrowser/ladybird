@@ -14,12 +14,12 @@ use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
 use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
 use libweb_rust::dom::event::EventKind;
 
 use super::event_modifier::EventModifierInit;
-use super::ui_event::{UIEvent, UIEventData};
+use super::ui_event::UIEvent;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
@@ -30,10 +30,10 @@ use crate::dom::event::{AnyEvent, EventInterface};
 
 /// The modifier keys of a MouseEvent, https://w3c.github.io/uievents/#dictdef-eventmodifierinit, as flags of
 /// MouseEventData::modifiers, which UIEvents/MouseEvent.h defines as well.
-pub(crate) const MODIFIER_CTRL: u16 = 1 << 0;
-pub(crate) const MODIFIER_SHIFT: u16 = 1 << 1;
-pub(crate) const MODIFIER_ALT: u16 = 1 << 2;
-pub(crate) const MODIFIER_META: u16 = 1 << 3;
+pub(super) const MODIFIER_CTRL: u16 = 1 << 0;
+pub(super) const MODIFIER_SHIFT: u16 = 1 << 1;
+pub(super) const MODIFIER_ALT: u16 = 1 << 2;
+pub(super) const MODIFIER_META: u16 = 1 << 3;
 const MODIFIER_ALT_GRAPH: u16 = 1 << 4;
 const MODIFIER_CAPS_LOCK: u16 = 1 << 5;
 const MODIFIER_FN: u16 = 1 << 6;
@@ -45,55 +45,26 @@ const MODIFIER_SUPER: u16 = 1 << 11;
 const MODIFIER_SYMBOL: u16 = 1 << 12;
 const MODIFIER_SYMBOL_LOCK: u16 = 1 << 13;
 
-/// The state of a MouseEvent, which C++ passes as UIEvents::MouseEventData when it creates one, and receives with the
-/// values of the attributes when it reads one.
+/// The state of a MouseEvent, which C++ receives as UIEvents::MouseEventData with the values of the attributes when it
+/// reads one.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct MouseEventData {
-    screen_x: f64,
-    screen_y: f64,
-    page_x: f64,
-    page_y: f64,
-    client_x: f64,
-    client_y: f64,
-    offset_x: f64,
-    offset_y: f64,
-    movement_x: f64,
-    movement_y: f64,
-    button: i16,
-    buttons: u16,
-    modifiers: u16,
+    pub(super) screen_x: f64,
+    pub(super) screen_y: f64,
+    pub(super) page_x: f64,
+    pub(super) page_y: f64,
+    pub(super) client_x: f64,
+    pub(super) client_y: f64,
+    pub(super) offset_x: f64,
+    pub(super) offset_y: f64,
+    pub(super) movement_x: f64,
+    pub(super) movement_y: f64,
+    pub(super) button: i16,
+    pub(super) buttons: u16,
+    pub(super) modifiers: u16,
     /// Whether script of a world other than the main one created the event.
-    created_in_isolated_world: bool,
-}
-
-impl MouseEventData {
-    /// The state of a MouseEvent that the user agent creates for user interaction, with the movement left at zero.
-    #[allow(clippy::too_many_arguments, reason = "the members of the state")]
-    pub(crate) fn of_user_interaction(
-        screen: (f64, f64),
-        page: (f64, f64),
-        client: (f64, f64),
-        offset: (f64, f64),
-        button: i16,
-        buttons: u16,
-        modifiers: u16,
-    ) -> Self {
-        Self {
-            screen_x: screen.0,
-            screen_y: screen.1,
-            page_x: page.0,
-            page_y: page.1,
-            client_x: client.0,
-            client_y: client.1,
-            offset_x: offset.0,
-            offset_y: offset.1,
-            button,
-            buttons,
-            modifiers,
-            ..Self::default()
-        }
-    }
+    pub(super) created_in_isolated_world: bool,
 }
 
 /// The dictionary MouseEventInit of UIEvents/MouseEvent.idl.
@@ -512,22 +483,6 @@ impl MouseEvent {
         self.event().set_related_target_to_wrapped(related_target_arg);
         Ok(())
     }
-}
-
-/// # Safety
-///
-/// The type and the view of `event` must be live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_mouse_event(
-    event: &UIEventData,
-    related_target: Option<&EventTargetCell>,
-    data: &MouseEventData,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let ui_event = unsafe { UIEvent::from_data::<MouseEvent>(EventKind::MouseEvent, event) };
-    let object = allocate(Vm::of_this_thread(), |_| MouseEvent::new(ui_event, *data));
-    object.event().set_related_target(related_target);
-    cell_into_abi(object)
 }
 
 /// Returns false if the event is not a MouseEvent.

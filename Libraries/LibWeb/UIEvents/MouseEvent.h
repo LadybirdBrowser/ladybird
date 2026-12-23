@@ -7,13 +7,15 @@
 
 #pragma once
 
-#include <AK/Math.h>
 #include <AK/Optional.h>
+#include <AK/Span.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
+#include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -53,23 +55,28 @@ constexpr float active_pressure_default_in_active_button_state = 0.5f;
 
 struct PointerEventOptions : public MouseEventOptions {
     WebIDL::Long pointer_id { mouse_pointer_id };
-    double width { 1 };
-    double height { 1 };
     float pressure { 0 };
-    float tangential_pressure { 0 };
-    WebIDL::Long tilt_x { 0 };
-    WebIDL::Long tilt_y { 0 };
-    WebIDL::Long twist { 0 };
-    double altitude_angle { AK::Pi<double> / 2 };
-    double azimuth_angle { 0 };
     Utf16FlyString pointer_type {};
     bool is_primary { false };
 };
 
-// The state of a MouseEvent, which Rust receives when C++ creates one, and which C++ receives with the values of the
-// attributes when it reads one.
+// What the platform tells of a pointing device as an event of it is created, with the coordinates of the event.
+struct PlatformPointerInput {
+    CSSPixelPoint screen;
+    CSSPixelPoint page;
+    CSSPixelPoint client;
+    CSSPixelPoint offset;
+    CSSPixelPoint movement {};
+    // A MouseButton, MouseButton flags and KeyModifier flags.
+    u32 button { 0 };
+    u32 buttons { 0 };
+    u32 modifiers { 0 };
+    i32 detail { 0 };
+};
+
+// The state of a MouseEvent, which C++ receives with the values of the attributes when it reads one.
 struct MouseEventData {
-    // The modifier keys, https://w3c.github.io/uievents/#dictdef-eventmodifierinit, of which C++ sets only these.
+    // The modifier keys, https://w3c.github.io/uievents/#dictdef-eventmodifierinit, of which C++ reads only these.
     enum Modifier : u16 {
         Ctrl = 1 << 0,
         Shift = 1 << 1,
@@ -106,15 +113,7 @@ struct MouseEventData {
     }
 };
 
-enum class WheelEventIsCancelable : u8 {
-    No,
-    Yes,
-};
-
 WEB_API GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, MouseEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
-
-// A mouse event from the platform, which bubbles, is cancelable and is composed.
-GC::Ref<DOM::Event> create_mouse_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, GC::Ptr<HTML::WindowProxy>, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail = 0);
 
 // A MouseEvent with the type, view, detail, related target and state of the event, which is a mouse event.
 GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const&, HighResolutionTime::DOMHighResTimeStamp);
@@ -129,17 +128,21 @@ void set_mouse_event_offset(DOM::Event&, double offset_x, double offset_y);
 
 GC::Ref<DOM::Event> create_pointer_event(Utf16FlyString const& type, PointerEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
 
-// https://w3c.github.io/pointerevents/#coalesced-events
-// A pointer event from the platform, which is a pointermove or pointerrawupdate event with a coalesced event of its own.
-GC::Ref<DOM::Event> create_pointer_event_with_coalesced_events(Utf16FlyString const& type, PointerEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
-
-// A pointer event of the mouse from the platform, which bubbles, is cancelable and is composed.
-GC::Ref<DOM::Event> create_pointer_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, GC::Ptr<HTML::WindowProxy>, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail = 0);
-
 // The pointerType of the event, if it is a pointer event.
 Optional<Utf16FlyString> pointer_event_pointer_type(DOM::Event const&);
 
-// A wheel event from the platform, which bubbles and is composed.
-GC::Ref<DOM::Event> create_wheel_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, GC::Ptr<HTML::WindowProxy>, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, unsigned button, unsigned buttons, unsigned modifiers, WheelEventIsCancelable = WheelEventIsCancelable::Yes);
+extern "C" {
+
+// Defined in Bindings/Rust/src/ui_events/platform_event.rs. Each makes an event with the raw identity of its
+// type. All of them bubble, are cancelable unless said otherwise, and are composed.
+DOM::Event* web_ui_events_create_platform_mouse_event(HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, HighResolutionTime::DOMHighResTimeStamp);
+// The properties are those of a pointer other than the mouse.
+DOM::Event* web_ui_events_create_platform_pointer_event(HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, PointerProperties const*, bool is_primary, HighResolutionTime::DOMHighResTimeStamp);
+DOM::Event* web_ui_events_create_platform_wheel_event(HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, bool cancelable, HighResolutionTime::DOMHighResTimeStamp);
+bool web_ui_events_fire_click_events(DOM::Node&, HTML::WindowProxy*, PlatformPointerInput const&);
+Bindings::RustInterfaceCell* web_ui_events_create_platform_touch(DOM::Node& target, FlatPtr type, PlatformPointerInput const&, PointerProperties const&, Bindings::RustInterfaceCell const* previous);
+DOM::EventTarget* web_ui_events_touch_target(Bindings::RustInterfaceCell const*);
+bool web_ui_events_fire_touch_event(DOM::Node& target, HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, ReadonlySpan<GC::Ref<Bindings::RustInterfaceCell>> touches, Bindings::RustInterfaceCell& changed_touch);
+}
 
 }

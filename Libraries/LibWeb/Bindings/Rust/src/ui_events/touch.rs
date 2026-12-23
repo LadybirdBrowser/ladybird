@@ -5,9 +5,6 @@
  */
 
 //! Touch, https://w3c.github.io/touch-events/#touch-interface
-//!
-//! C++ creates the Touch objects of the platform's touch points with UIEvents::Touch::create() of UIEvents/Touch.h,
-//! which calls into this module, and reads them back through it.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -18,7 +15,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 /// The dictionary TouchInit of UIEvents/Touch.idl.
@@ -37,21 +34,20 @@ pub(crate) struct TouchInit {
     pub(crate) target: CppInterface,
 }
 
-/// The state of a Touch other than its target, which C++ passes when it creates one and receives when it reads one.
-#[repr(C)]
+/// The state of a Touch other than its target.
 #[derive(Clone, Copy)]
 pub(crate) struct TouchData {
-    identifier: i32,
-    screen_x: f64,
-    screen_y: f64,
-    client_x: f64,
-    client_y: f64,
-    page_x: f64,
-    page_y: f64,
-    radius_x: f32,
-    radius_y: f32,
-    rotation_angle: f32,
-    force: f32,
+    pub(super) identifier: i32,
+    pub(super) screen_x: f64,
+    pub(super) screen_y: f64,
+    pub(super) client_x: f64,
+    pub(super) client_y: f64,
+    pub(super) page_x: f64,
+    pub(super) page_y: f64,
+    pub(super) radius_x: f32,
+    pub(super) radius_y: f32,
+    pub(super) rotation_angle: f32,
+    pub(super) force: f32,
 }
 
 // https://w3c.github.io/touch-events/#touch-interface
@@ -66,7 +62,7 @@ pub(crate) struct Touch {
 impl Wrappable for Touch {}
 
 impl Touch {
-    fn create(vm: &Vm, target: CppEventTarget, data: TouchData) -> Ref<Self> {
+    pub(super) fn create(vm: &Vm, target: CppEventTarget, data: TouchData) -> Ref<Self> {
         allocate(vm, |_| Self { target, data })
     }
 
@@ -92,6 +88,10 @@ impl Touch {
     /// A Touch with the state of this one and another target.
     pub(crate) fn clone_with_target(&self, vm: &Vm, target: CppEventTarget) -> Ref<Self> {
         Self::create(vm, target, self.data)
+    }
+
+    pub(super) fn data(&self) -> TouchData {
+        self.data
     }
 
     pub(crate) fn target_cell(&self) -> &CppEventTarget {
@@ -149,23 +149,8 @@ impl Touch {
     }
 }
 
-/// A new Touch with the target, a live EventTarget, and the state.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_create_touch(target: NonNull<c_void>, data: &TouchData) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ passes a live EventTarget.
-    let target = unsafe { CppEventTarget::from_raw(target.as_ptr()) };
-    cell_into_abi(Touch::create(vm, target, *data))
-}
-
 /// The target of the Touch, which it keeps alive.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_touch_target(touch: &InterfaceCell) -> *mut c_void {
     touch.implementation::<Touch>().target.as_ptr()
-}
-
-/// The state of the Touch other than its target.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_touch_data(touch: &InterfaceCell, data: &mut TouchData) {
-    *data = touch.implementation::<Touch>().data;
 }

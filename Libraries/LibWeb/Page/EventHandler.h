@@ -28,6 +28,7 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/Forward.h>
+#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 #include <LibWebCommon/Page/EventResult.h>
@@ -36,6 +37,7 @@
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
+#include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web::DOM::RustFFI {
 
@@ -217,6 +219,11 @@ private:
         CSSPixelPoint visual_viewport_position;
         CSSPixelPoint viewport_position;
         CSSPixelPoint offset;
+
+        UIEvents::PlatformPointerInput platform_input(CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, i32 detail = 0, CSSPixelPoint movement = {}) const
+        {
+            return { screen_position, page_offset, viewport_position, offset, movement, button, buttons, modifiers, detail };
+        }
     };
     struct PointerEventPosition {
         MouseEventCoordinates coordinates;
@@ -264,12 +271,12 @@ private:
         // NB: Once the element is removed, lostpointercapture targets its document.
         GC::Weak<DOM::Node> capture_target;
         // NB: The contact's latest Touch, which the touch lists of later touch events include.
-        GC::Ptr<UIEvents::Touch> touch;
+        GC::Ptr<Bindings::RustInterfaceCell> touch;
     };
     struct AdditionalPointerState : public RefCounted<AdditionalPointerState> {
         PointerState state;
     };
-    GC::Ref<DOM::Event> create_pointer_event(PointerState&, DOM::Node&, Utf16FlyString const&, MouseEventCoordinates const&, CSSPixelPoint screen_position, i16 button, CSSPixelPoint movement = {}) const;
+    GC::Ref<DOM::Event> create_pointer_event(PointerState&, DOM::Node&, Utf16FlyString const&, MouseEventCoordinates const&, CSSPixelPoint screen_position, UIEvents::MouseButton, CSSPixelPoint movement = {}) const;
     void update_pointer_hover(Layout::BegunRead const&, PointerState&, GC::Ptr<DOM::Node>, MouseEventCoordinates const&, CSSPixelPoint screen_position);
     bool dispatch_touch_event(PointerState&, DOM::Node&, Utf16FlyString const&, MouseEventCoordinates const&, CSSPixelPoint screen_position);
     bool has_pointer_capture_in_subtree(i32 pointer_id) const;
