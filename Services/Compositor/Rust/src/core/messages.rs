@@ -259,12 +259,10 @@ impl MessagesFromWebContent<'_> {
             PreparedWebContentMessage::Canvas2dStream(segments) => {
                 let segments =
                     segments.map_err(|_| Misbehavior("WebContent sent a canvas 2D stream that does not validate"))?;
-                let canvases_that_presented = self.core.canvas_2d_contexts().play_stream(
-                    self.client_id,
-                    self.core.raster(),
-                    &segments,
-                    &|canvas_id| self.core.some_context_draws_canvas(self.client_id, canvas_id),
-                );
+                let canvases_that_presented =
+                    self.core
+                        .canvas_2d_contexts()
+                        .play_stream(self.client_id, self.core.raster(), &segments);
                 self.core
                     .canvases_changed(self.client_id, &canvases_that_presented, self.now);
             }
@@ -350,7 +348,7 @@ impl MessagesFromWebContent<'_> {
             Some(frame)
         };
         let current_canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
-            let surface = raster.canvas_surfaces().shown(self.client_id, canvas_id)?;
+            let surface = raster.surface_shown_by_canvas(self.client_id, canvas_id)?;
             Some(surface)
         };
         let success = raster.rasterize_staged(client, token, snapshot, |painter| {
@@ -630,7 +628,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     fn destroy_canvas_2d_context(&mut self, message: DestroyCanvas2dContext) -> Result<(), Misbehavior> {
         self.core
             .canvas_2d_contexts()
-            .destroy(self.client_id, self.core.raster(), message.canvas_id);
+            .destroy(self.client_id, message.canvas_id);
         self.core.canvas_was_destroyed(self.client_id, message.canvas_id);
         Ok(())
     }
@@ -868,7 +866,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     ) -> Result<ReadBackCanvas2dPixelsResponse, Misbehavior> {
         let pixels = self.map_shared_memory(message.pixels)?;
         let raster = self.core.raster();
-        let surface = raster.canvas_surfaces().drawn_into(self.client_id, message.canvas_id);
+        let surface = raster.surface_drawn_by_canvas_2d(self.client_id, message.canvas_id);
         let size = surface.zip(pixels).and_then(|(surface, pixels)| {
             raster.read_back_surface(&surface, message.rect, message.alpha_type, message.color_space, &pixels)
         });
@@ -896,8 +894,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
                 let Some(surface) = self
                     .core
                     .raster()
-                    .canvas_surfaces()
-                    .shown(self.client_id, source_canvas_id)
+                    .surface_shown_by_canvas(self.client_id, source_canvas_id)
                 else {
                     return Ok(());
                 };

@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Tells contexts which of the canvases they draw are still, and has 2D canvases at rest give up the surfaces they
-//! present from.
+//! Tells contexts which of the canvases they draw are still, and has 2D canvases at rest give up surfaces that they do
+//! not need until they change again.
 
 use super::CompositorCore;
 use super::messages::display_list_timing_enabled;
@@ -52,11 +52,6 @@ impl CompositorCore {
             if stopped_being_still && display_list_timing_enabled() {
                 let _ = writeln!(std::io::stderr(), "CANVAS_ANIMATED canvas={}", canvas.0);
             }
-            // An animated canvas presents from surfaces of its own, which the window server can show as they are.
-            if !self.canvas_activity.borrow().is_still(client, canvas) {
-                self.canvas_2d_contexts()
-                    .double_buffer_again_if_presented(client, &self.raster, canvas);
-            }
         }
         if some_canvas_stopped_being_still {
             self.still_canvases_of_client_changed(client, now);
@@ -83,7 +78,7 @@ impl CompositorCore {
         let mut clients_whose_still_canvases_changed: Vec<WebContentClientId> = Vec::new();
         for canvas in &canvases_that_came_to_rest {
             self.canvas_2d_contexts()
-                .stop_double_buffering(canvas.client, &self.raster, canvas.canvas, || {
+                .canvas_came_to_rest(canvas.client, &self.raster, canvas.canvas, || {
                     self.some_context_draws_canvas(canvas.client, canvas.canvas)
                 });
             if canvas.became_still && !clients_whose_still_canvases_changed.contains(&canvas.client) {

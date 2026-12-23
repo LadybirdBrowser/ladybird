@@ -117,6 +117,15 @@ impl std::fmt::Display for WhyWindowServerCannotShowMedia {
     }
 }
 
+impl WindowServerPlacement {
+    /// The part of the viewport that the content reaches within the rects it is clipped to.
+    pub fn visible_content(&self) -> FloatRect {
+        self.content_to_viewport
+            .map_rect(self.content_rect.to_float())
+            .intersected(self.clip_rect)
+    }
+}
+
 impl std::fmt::Display for WindowServerPlacement {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if !self.content_to_viewport.is_identity() {
@@ -775,26 +784,24 @@ pub fn window_server_placement(
     {
         clip_rect = clip_rect.intersected(*rect);
     }
-    let visible_content = content_to_viewport
-        .map_rect(content_rect.to_float())
-        .intersected(clip_rect);
-    let mut rounded_clip = None;
+    let mut placement = WindowServerPlacement {
+        content_rect,
+        content_to_viewport,
+        clip_rect,
+        rounded_clip: None,
+        path_clip: clips.path_clip,
+        scaling_mode,
+    };
+    let visible_content = placement.visible_content();
     for rounded_clip_in_viewport in &clips.rounded_clips {
         if !rounded_clip_in_viewport.rounded_corner_reaches_into(visible_content) {
             continue;
         }
-        if rounded_clip.is_some() {
+        if placement.rounded_clip.is_some() {
             return Err(WhyWindowServerCannotShowMedia::MoreThanOneRoundedClip);
         }
-        rounded_clip = Some(rounded_clip_in_viewport.with_single_radius()?);
+        placement.rounded_clip = Some(rounded_clip_in_viewport.with_single_radius()?);
     }
 
-    Ok(WindowServerPlacement {
-        content_rect,
-        content_to_viewport,
-        clip_rect,
-        rounded_clip,
-        path_clip: clips.path_clip,
-        scaling_mode,
-    })
+    Ok(placement)
 }

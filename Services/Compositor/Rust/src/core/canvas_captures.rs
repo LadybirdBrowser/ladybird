@@ -73,7 +73,7 @@ impl CompositorCore {
                 return;
             }
         };
-        if let Some(surface) = raster.canvas_surfaces().drawn_into(client, canvas_id) {
+        if let Some(surface) = raster.surface_drawn_by_canvas_2d(client, canvas_id) {
             let size = surface.size();
             capture(size, &|pixels| {
                 raster.read_back_surface(

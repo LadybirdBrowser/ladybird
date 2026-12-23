@@ -106,8 +106,7 @@ impl PresentingEnvironment<'_> {
     fn current_canvas_surface(&self, canvas_id: CanvasId) -> Option<OpaqueSurface> {
         let surface = self
             .raster
-            .canvas_surfaces()
-            .shown(self.web_content_client_id, canvas_id)?;
+            .surface_shown_by_canvas(self.web_content_client_id, canvas_id)?;
         Some(surface)
     }
 
@@ -1420,7 +1419,10 @@ impl ContextPresenting {
         if draws_live_stack_while_pending {
             self.pending_stack.frames_meanwhile += 1;
         }
-        let sublayers_for_frame = sublayers_for_frame(&sublayers, &live_content);
+        let sublayers_for_frame = sublayers_for_frame(&sublayers, &live_content, |canvas_id| {
+            env.raster
+                .presentable_surface_shown_by_canvas(env.web_content_client_id, canvas_id)
+        });
         self.sublayers_of_latest_frame = sublayers;
         Some(PreparedFrame {
             rendered_surface,
