@@ -35,7 +35,7 @@
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
+#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>

@@ -22,20 +22,15 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLTextAreaElement) == 256);
+static_assert(sizeof(HTMLTextAreaElement) == 248);
 
 HTMLTextAreaElement::HTMLTextAreaElement(DOM::RustMadePrefix prefix)
-    : HTMLElement(prefix)
+    : FormAssociatedTextControlElement(prefix)
 {
-    // NB: libweb_rust finds the TextControlCore of the element right after its HTMLElement base and the pointer to the
-    //     table of virtual functions of its FormAssociatedTextControlElement base, see Rust/src/html/text_control.rs.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winvalid-offsetof"
-    static_assert(offsetof(HTMLTextAreaElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
-    static_assert(offsetof(HTMLTextAreaElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
-    static_assert(sizeof(FormAssociatedTextControlElement) == DOM::RustFFI::FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE);
-    static_assert(offsetof(HTMLTextAreaElement, m_text_area_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + DOM::RustFFI::FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE);
-#pragma GCC diagnostic pop
+    // NB: libweb_rust finds the TextControlCore of the element right after the prefix of its HTMLElement, see
+    //     Rust/src/html/text_control.rs, and its TextAreaCore right after that, see Rust/src/html/text_area.rs.
+    static_assert(offsetof(HTMLTextAreaElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
+    static_assert(offsetof(HTMLTextAreaElement, m_text_area_core) == offsetof(HTMLTextAreaElement, m_text_control_core) + sizeof(DOM::RustFFI::TextControlCore));
 }
 
 HTMLTextAreaElement::~HTMLTextAreaElement() = default;
@@ -46,7 +41,7 @@ void HTMLTextAreaElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_text_area_core.inner_text_element);
     visitor.visit(m_text_area_core.placeholder_element);
     visitor.visit(m_text_area_core.placeholder_text_node);
-    FormAssociatedTextControlElement::visit_edges(visitor);
+    visitor.visit(m_text_control_core.text_node);
 }
 
 void HTMLTextAreaElement::did_receive_focus()
@@ -54,9 +49,9 @@ void HTMLTextAreaElement::did_receive_focus()
     auto focus_trigger = document().last_focus_trigger();
     DOM::RustFFI::rust_html_web_authentication_field_received_focus(this, focus_trigger == FocusTrigger::Click || focus_trigger == FocusTrigger::Key);
 
-    if (!m_text_node)
+    if (!form_associated_element_to_text_node())
         return;
-    m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    form_associated_element_to_text_node()->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (auto placeholder_text_node = m_text_area_core.placeholder_text_node)
         placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -68,8 +63,8 @@ void HTMLTextAreaElement::did_lose_focus()
 {
     reveal_cursor_in_control_if_pending();
 
-    if (m_text_node)
-        m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (form_associated_element_to_text_node())
+        form_associated_element_to_text_node()->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (auto placeholder_text_node = m_text_area_core.placeholder_text_node)
         placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -106,7 +101,7 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
         return;
     }
     case DOM::RustFFI::TextAreaStep::UpdateLayoutForHardWrap:
-        document().update_layout_if_needed_for_node(*m_text_node, DOM::UpdateLayoutReason::HTMLTextAreaElementHardWrap);
+        document().update_layout_if_needed_for_node(*form_associated_element_to_text_node(), DOM::UpdateLayoutReason::HTMLTextAreaElementHardWrap);
         return;
     }
     VERIFY_NOT_REACHED();
@@ -156,7 +151,7 @@ bool HTMLTextAreaElement::is_mutable() const
 // https://html.spec.whatwg.org/multipage/form-elements.html#attr-textarea-placeholder
 bool HTMLTextAreaElement::shows_placeholder() const
 {
-    if (!m_text_node || !m_text_node->data().is_empty())
+    if (!form_associated_element_to_text_node() || !form_associated_element_to_text_node()->data().is_empty())
         return false;
     return has_attribute(HTML::AttributeNames::placeholder);
 }

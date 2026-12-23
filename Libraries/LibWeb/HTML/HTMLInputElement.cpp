@@ -68,7 +68,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) == 256);
+static_assert(sizeof(HTMLInputElement) == 248);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -79,7 +79,7 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
 }
 
 HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
-    : HTMLElement(prefix)
+    : FormAssociatedTextControlElement(prefix)
 {
     // NB: libweb_rust reads the image an image button shows at the start of its type specific state, see
     //     Rust/src/html/image_provider.rs.
@@ -113,16 +113,8 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     static_assert(to_underlying(TypeAttributeState::Button) == DOM::RustFFI::INPUT_TYPE_STATE_BUTTON);
     set_class_state(to_underlying(TypeAttributeState::Text));
 
-    // NB: libweb_rust finds the TextControlCore of the element right after its HTMLElement base and the pointer to the
-    //     table of virtual functions of its FormAssociatedTextControlElement base, see Rust/src/html/text_control.rs.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winvalid-offsetof"
-    static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
-    static_assert(offsetof(HTMLInputElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
-    // NB: libweb_rust finds the RadioButtonGroupMembership of the element right after the pointer to the text node, see
-    //     Rust/src/html/radio_button_group.rs.
-    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_node) + sizeof(void*));
-#pragma GCC diagnostic pop
+    static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
+    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_control_core) + sizeof(DOM::RustFFI::TextControlCore));
 }
 
 HTMLInputElement::~HTMLInputElement() = default;
@@ -135,7 +127,7 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(text_input_parts->parts.placeholder_element);
         visitor.visit(text_input_parts->parts.placeholder_text_node);
     }
-    FormAssociatedTextControlElement::visit_edges(visitor);
+    visitor.visit(m_text_control_core.text_node);
     if (auto const* state = m_type_specific_state.ptr()) {
         auto const& parts = state->shadow_parts;
         visitor.visit(parts.slider_runnable_track);
@@ -786,7 +778,7 @@ void HTMLInputElement::did_receive_focus()
     // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
     if (!DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::EnsureTextNode, false))
         return;
-    m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    form_associated_element_to_text_node()->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->parts.placeholder_text_node)
         text_input_parts->parts.placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -807,8 +799,8 @@ void HTMLInputElement::did_lose_focus()
     if (has_date_picker())
         DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, false, false);
 
-    if (m_text_node)
-        m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto text_node = form_associated_element_to_text_node())
+        text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->parts.placeholder_text_node)
         text_input_parts->parts.placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -879,7 +871,7 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
     set_shadow_root(nullptr);
     // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
-    m_text_node = nullptr;
+    m_text_control_core.text_node = nullptr;
     m_text_input_parts = nullptr;
     return should_materialize_shadow_tree;
 }

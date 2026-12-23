@@ -14,20 +14,12 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/TextAffinity.h>
 #include <LibWebCommon/Bindings/HTMLFormElement.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction
-enum class SelectionDirection : u8 {
-    Forward,
-    Backward,
-    None,
-};
 
 // OPTIMIZATION: HTMLElement is the only subclass, which declares the virtual functions of form-associated elements that
 //               its subclasses override, and which this reaches with a static cast. So this has no virtual functions,
@@ -64,117 +56,8 @@ protected:
     void submit_button_state_changed();
 };
 
-// NB: libweb_rust has these in the same order, see Rust/src/html/text_control.rs.
-enum class SelectionSource : u8 {
-    UI,
-    DOM,
-    // The selection moved because the value changed, as when an edit or the value setter moves the cursor.
-    ValueChange,
-};
-
-// NB: libweb_rust keeps the selection of a text control and runs the APIs of the selection, see
-//     Rust/src/html/text_control.rs. C++ keeps the user interface of the selection: its cursor movement, its rendering
-//     and its events.
-class WEB_API FormAssociatedTextControlElement {
-public:
-    virtual ~FormAssociatedTextControlElement() = default;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-    Utf16String relevant_value() const;
-
-    // NB: Whether the selectionStart and selectionEnd IDL attributes apply to the element.
-    bool selection_applies() const;
-    bool supports_accessible_text_ranges() const;
-    bool can_select_accessible_text(Page const&) const;
-    bool can_edit_accessible_text(Page const&) const;
-
-    WebIDL::UnsignedLong selection_start() const { return min(m_text_control_core.selection_start, m_text_control_core.selection_end); }
-    WebIDL::UnsignedLong selection_end() const { return max(m_text_control_core.selection_start, m_text_control_core.selection_end); }
-    WebIDL::UnsignedLong selection_focus_offset() const { return m_text_control_core.selection_end; }
-    SelectionDirection selection_direction_state() const { return static_cast<SelectionDirection>(m_text_control_core.selection_direction); }
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
-    void set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction = SelectionDirection::None, SelectionSource source = SelectionSource::DOM);
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
-    WebIDL::ExceptionOr<void> set_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, Optional<Utf16String> const& direction);
-
-    // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-    bool has_scheduled_selectionchange_event() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT); }
-    void set_scheduled_selectionchange_event(bool value) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT, value); }
-
-    virtual HTMLElement& text_control_to_html_element() = 0;
-    HTMLElement const& text_control_to_html_element() const { return const_cast<FormAssociatedTextControlElement&>(*this).text_control_to_html_element(); }
-
-    GC::Ptr<DOM::Text> form_associated_element_to_text_node() { return m_text_node; }
-    GC::Ptr<DOM::Text const> form_associated_element_to_text_node() const { return m_text_node; }
-
-    virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const = 0;
-
-    GC::Ptr<DOM::Position> cursor_position() const;
-
-    // NB: Edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right
-    //     away, so that a run of them lays out the text control once instead of after each edit. A pending reveal is
-    //     made right away if the control loses focus or script moves its selection before that rendering update.
-    void reveal_cursor_if_pending();
-    void reveal_cursor_in_control_if_pending();
-
-    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
-    void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
-    static void will_fire_user_edit_input_event(DOM::Node* control, bool data_changed);
-    static void did_fire_user_edit_input_event(DOM::Node* control);
-
-protected:
-    void reveal_cursor_after_edit();
-
-    // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
-    //     Rust/src/html/text_control.rs.
-    bool has_text_control_flag(u16 flag) const { return m_text_control_core.flags & flag; }
-    void set_text_control_flag(u16 flag, bool value)
-    {
-        if (value)
-            m_text_control_core.flags |= flag;
-        else
-            m_text_control_core.flags &= ~flag;
-    }
-
-    // NB: This is the first member, so that it starts right after the pointer to the table of virtual functions, where
-    //     libweb_rust finds it.
-    DOM::RustFFI::TextControlCore m_text_control_core {
-        .value = {},
-        .flags = 0,
-        .selection_direction = DOM::RustFFI::SELECTION_DIRECTION_NONE,
-        .selection_end_affinity = DOM::RustFFI::TEXT_AFFINITY_DOWNSTREAM,
-        .selection_start = 0,
-        .selection_end = 0,
-        .line_move_inline_coordinate = 0,
-    };
-
-    void visit_edges(GC::Cell::Visitor&);
-
-    // NB: libweb_rust finds this right after the core, see Rust/src/html/text_control.rs.
-    GC::Ptr<DOM::Text> m_text_node;
-
-private:
-    TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
-    void scroll_cursor_into_view();
-    void selection_was_changed(SelectionSource);
-};
-
 // NB: libweb_rust makes the elements of the internal shadow trees of form controls the elements of these pseudo-elements
 //     of their hosts with this, see Rust/src/dom/hooks.rs.
 void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI::ShadowHostPseudoElement);
-
-}
-
-namespace Web::DOM {
-
-template<>
-inline bool Node::fast_is<HTML::FormAssociatedTextControlElement>() const { return is_html_input_element() || is_html_textarea_element(); }
-
-template<>
-WEB_API HTML::FormAssociatedTextControlElement* Node::fast_as<HTML::FormAssociatedTextControlElement>();
-template<>
-WEB_API HTML::FormAssociatedTextControlElement const* Node::fast_as<HTML::FormAssociatedTextControlElement>() const;
 
 }

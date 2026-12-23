@@ -24,7 +24,6 @@ use crate::dom::cssom_view;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
-use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::TextAreaStep;
@@ -56,9 +55,11 @@ use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
 use crate::html::text_control::TEXT_AREA_API_VALUE_DIFFERS;
 use crate::html::text_control::TEXT_AREA_HAS_UNCOMMITTED_USER_EDIT;
+use crate::html::text_control::TEXT_CONTROL_CORE_OFFSET;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::TextControlCore;
 use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::set_text_node;
 use crate::html::text_control::set_text_node_data;
@@ -73,7 +74,7 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The state of a textarea element that libweb_rust keeps besides its TextControlCore, which C++ embeds in
-/// HTMLTextAreaElement right after its bases.
+/// HTMLTextAreaElement right after that.
 #[repr(C)]
 pub struct TextAreaCore {
     /// The API value of the element where it differs from its raw value, which TEXT_AREA_API_VALUE_DIFFERS tells, and
@@ -90,13 +91,8 @@ pub struct TextAreaCore {
     pub placeholder_text_node: NodeMember,
 }
 
-/// The size of the FormAssociatedTextControlElement base of HTMLTextAreaElement, which comes right after its HTMLElement
-/// base.
-pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 40;
-
-/// Where the TextAreaCore of a textarea element starts: right after its HTMLElement and FormAssociatedTextControlElement
-/// bases.
-const TEXT_AREA_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE;
+/// Where the TextAreaCore of a textarea element starts: right after its TextControlCore.
+const TEXT_AREA_CORE_OFFSET: usize = TEXT_CONTROL_CORE_OFFSET + size_of::<TextControlCore>();
 
 /// The TextAreaCore of `text_area`, a textarea element.
 #[inline(always)]

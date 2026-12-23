@@ -8,11 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-controls
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection
 //!
-//! Both elements keep a TextControlCore, which C++ embeds in FormAssociatedTextControlElement, their second base after
-//! HTMLElement, right after its table of virtual functions, followed by the text node of their shadow tree that shows
-//! their value. It sits at the same offset in both, which lets the steps here reach it without asking which of the two
-//! an element is. C++ keeps the user interface of the selection: its cursor movement, its rendering and its events,
-//! which the steps here reach through hooks::text_control_step().
+//! Both elements keep a TextControlCore right after the prefix of their HTMLElement.
 
 use core::cell::Cell;
 use core::ptr::NonNull;
@@ -25,6 +21,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
@@ -42,7 +39,6 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The state of a text control that libweb_rust keeps, which C++ embeds in FormAssociatedTextControlElement.
 #[repr(C)]
 pub struct TextControlCore {
     /// The value of an input element, or the raw value of a textarea element.
@@ -65,6 +61,7 @@ pub struct TextControlCore {
     /// The raw CSSPixels of the inline coordinate that consecutive moves of the selection end to other lines keep, until
     /// the selection changes another way, where TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE says there is one.
     pub line_move_inline_coordinate: Cell<i32>,
+    pub text_node: NodeMember,
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-dirty
@@ -123,12 +120,7 @@ pub const SELECTION_DIRECTION_NONE: u8 = 2;
 /// The affinity of a selection end that renders on the edge of the text that follows it, as C++'s TextAffinity has it.
 pub const TEXT_AFFINITY_DOWNSTREAM: u8 = 0;
 
-/// Where the TextControlCore of an input or textarea element starts: after its HTMLElement base, and the pointer to the
-/// table of virtual functions of its FormAssociatedTextControlElement base.
-pub const TEXT_CONTROL_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + size_of::<usize>();
-/// Where the GC::Ptr to the text node that shows the value of an input or textarea element starts: right after its
-/// TextControlCore.
-pub const TEXT_CONTROL_TEXT_NODE_OFFSET: usize = TEXT_CONTROL_CORE_OFFSET + size_of::<TextControlCore>();
+pub(crate) const TEXT_CONTROL_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
 /// What made the selection of a text control change, as C++'s HTML::SelectionSource has it.
 #[repr(u8)]
@@ -169,12 +161,19 @@ pub(crate) fn text_control_core(element: &NodeRef) -> &TextControlCore {
     }
 }
 
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_control_core(element: &NodeCell) -> NonNull<TextControlCore> {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    NonNull::from(text_control_core(&element))
+}
+
 #[inline(always)]
 pub(crate) fn is_text_control(element: &NodeRef) -> bool {
-    matches!(
-        element.class_id(),
-        NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement
-    )
+    element.class_id().is_a(NodeClassId::FormAssociatedTextControlElement)
 }
 
 /// Whether `text_control`, an input or textarea element, has a selection, which only some types of input elements do.
@@ -185,33 +184,15 @@ pub(crate) fn has_selection(text_control: NodeRef) -> bool {
 /// The text node in the shadow tree of `text_control` that shows its value, where it has one.
 #[inline(always)]
 pub(crate) fn text_node(text_control: &NodeRef) -> Option<NodeRef> {
-    assert!(is_text_control(text_control));
-    // SAFETY: HTMLInputElement and HTMLTextAreaElement hold a GC::Ptr to a Text node at TEXT_CONTROL_TEXT_NODE_OFFSET,
-    //         which HTML/HTMLInputElement.cpp and HTML/HTMLTextAreaElement.cpp assert, and visit it, which keeps the
-    //         node it points at alive.
-    unsafe {
-        NonNull::from(text_control.cell())
-            .cast::<u8>()
-            .add(TEXT_CONTROL_TEXT_NODE_OFFSET)
-            .cast::<Option<NonNull<NodeCell>>>()
-            .read()
-            .map(|cell| NodeRef::from_cell_unchecked(cell))
-    }
+    // SAFETY: The element visits its text node, which keeps it alive.
+    unsafe { NodeRef::from_member(&text_control_core(text_control).text_node) }
 }
 
 /// Points the text node of `text_control`, an input or textarea element, at `text_node`.
 pub(crate) fn set_text_node(text_control: NodeRef, text_node: Option<NodeRef>) {
-    assert!(is_text_control(&text_control));
-    // SAFETY: As for text_node() above. The field is a GC::Ptr, which takes no write barrier, and the element keeps the
-    //         node alive from here on, as it visits the field.
-    unsafe {
-        NonNull::from(text_control.cell())
-            .cast::<u8>()
-            .add(TEXT_CONTROL_TEXT_NODE_OFFSET)
-            .cast::<Cell<Option<NonNull<NodeCell>>>>()
-            .as_ref()
-            .set(text_node.map(|node| NonNull::from(node.cell())));
-    }
+    text_control_core(&text_control)
+        .text_node
+        .set(text_node.map(NodeRef::pointer));
 }
 
 impl TextControlCore {

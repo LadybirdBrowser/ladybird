@@ -119,7 +119,7 @@ pub struct InputShadowParts {
 }
 
 /// Where HTMLInputElement holds the pointer to its TextInputParts, as HTML/HTMLInputElement.cpp asserts.
-pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 240;
+pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 232;
 /// Where the type specific state of HTMLInputElement holds its InputShadowParts, right after its ImageProviderCore, as
 /// HTML/HTMLInputElement.cpp asserts.
 pub const INPUT_SHADOW_PARTS_OFFSET: usize = 16;

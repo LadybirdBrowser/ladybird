@@ -42,7 +42,6 @@
                     "HTML::HTMLHeadingElement": "shell",
                     "HTML::HTMLHtmlElement": ["shell", "children changed steps"],
                     "HTML::HTMLImageElement": {},
-                    "HTML::HTMLInputElement": {},
                     "HTML::HTMLLIElement": "shell",
                     "HTML::HTMLLabelElement": ["shell", "activation behavior"],
                     "HTML::HTMLLegendElement": ["shell", "insertion steps", "moving steps"],
@@ -82,12 +81,15 @@
                     "HTML::HTMLTableRowElement": "shell",
                     "HTML::HTMLTableSectionElement": "shell",
                     "HTML::HTMLTemplateElement": ["shell", "adopting steps"],
-                    "HTML::HTMLTextAreaElement": {},
                     "HTML::HTMLTimeElement": "shell",
                     "HTML::HTMLTitleElement": ["shell", "insertion steps", "removing steps", "children changed steps"],
                     "HTML::HTMLTrackElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
+                    "HTML::FormAssociatedTextControlElement": {
+                        "HTML::HTMLInputElement": {},
+                        "HTML::HTMLTextAreaElement": {}
+                    },
                     "HTML::NavigableContainer": {
                         "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "removing steps", "adopting steps"],
                         "HTML::HTMLFrameElement": ["shell", "post-connection steps", "removing steps"],
