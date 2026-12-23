@@ -10,6 +10,7 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use libcompositing_rust::display_list::canvas_2d_recorder::PendingBatch;
 use libcompositing_rust::display_list::commands::{CanvasId, FontResourceId, ImageFrameResourceId};
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::UpdateCanvas2dStream;
 use libgfx_rust::font::FontHandle;
@@ -30,6 +31,7 @@ pub(crate) struct Canvas2DStream {
 struct Batch {
     segments: PendingSegments,
     command_count: usize,
+    tape_size: usize,
     fonts: HashMap<u64, FontHandle>,
     image_frames: HashMap<u64, ImageFrameHandle>,
     video_frame_holds: Vec<VideoFrameHold>,
@@ -40,6 +42,7 @@ impl Batch {
         let later = std::mem::take(self);
         earlier.segments.append(later.segments);
         earlier.command_count += later.command_count;
+        earlier.tape_size += later.tape_size;
         earlier.fonts.extend(later.fonts);
         earlier.image_frames.extend(later.image_frames);
         earlier.video_frame_holds.extend(later.video_frame_holds);
@@ -63,6 +66,7 @@ impl Canvas2DStream {
             .segments
             .append_command(canvas, record, canvas_read, self.tape_capacity_hint);
         batch.command_count += 1;
+        batch.tape_size += record.len();
     }
 
     /// Marks the canvas as presentable once the commands that the stream holds for it are played.
@@ -90,9 +94,12 @@ impl Canvas2DStream {
         holds.push(hold.clone());
     }
 
-    /// The number of records that the stream holds for every canvas.
-    pub(crate) fn pending_command_count(&self) -> usize {
-        self.pending.command_count
+    pub(crate) fn pending_batch(&self) -> PendingBatch {
+        PendingBatch {
+            command_count: self.pending.command_count,
+            tape_size: self.pending.tape_size,
+            image_frame_count: self.pending.image_frames.len(),
+        }
     }
 }
 
@@ -126,10 +133,10 @@ pub(crate) fn flush(stream: &RefCell<Canvas2DStream>, connection: CompositorConn
         stream.borrow_mut().pending.put_back_ahead(batch);
         return;
     }
-    let segments = std::mem::take(&mut batch.segments).into_segments();
-    let batch_size = segments.iter().map(|segment| segment.tape.len()).sum();
-    stream.borrow_mut().tape_capacity_hint = batch_size;
-    let message = UpdateCanvas2dStream { segments };
+    stream.borrow_mut().tape_capacity_hint = batch.tape_size;
+    let message = UpdateCanvas2dStream {
+        segments: std::mem::take(&mut batch.segments).into_segments(),
+    };
     if !connection.post_or_lose_compositor(&poster, message) {
         return;
     }

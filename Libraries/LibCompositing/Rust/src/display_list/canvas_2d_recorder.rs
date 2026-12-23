@@ -16,9 +16,26 @@ use libgfx_rust::{
 };
 use libipc_rust::wire::{Decode, Encode};
 
-/// The number of commands that the shared stream carries to the Compositor at most in one batch. A batch holds the
-/// image frames of its commands, each a bitmap that an IPC attachment carries, so it has to stay small.
-pub const MAX_PENDING_COMMANDS: usize = 64;
+/// What the shared stream holds for every canvas and has not sent to the Compositor yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PendingBatch {
+    pub command_count: usize,
+    pub tape_size: usize,
+    pub image_frame_count: usize,
+}
+
+impl PendingBatch {
+    pub const MAX_COMMAND_COUNT: usize = 1024;
+    pub const MAX_TAPE_SIZE: usize = 512 * 1024;
+    /// An IPC attachment carries the bitmap of each image frame, so there can only be few of them.
+    pub const MAX_IMAGE_FRAME_COUNT: usize = 64;
+
+    fn is_full(self) -> bool {
+        self.command_count >= Self::MAX_COMMAND_COUNT
+            || self.tape_size >= Self::MAX_TAPE_SIZE
+            || self.image_frame_count >= Self::MAX_IMAGE_FRAME_COUNT
+    }
+}
 
 // The values of Gfx::AlphaType.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
@@ -73,8 +90,7 @@ pub trait Transport {
     /// Keeps the held video frame until the Compositor has drawn the records that name it.
     fn retain_video_frame_hold(&self, hold: &Self::VideoFrameHold);
     fn record_present(&self);
-    /// The number of records that the shared stream holds for every canvas.
-    fn pending_command_count(&self) -> usize;
+    fn pending_batch(&self) -> PendingBatch;
     fn flush(&self);
 
     /// Unpremultiplied pixels come back as RGBA8888, premultiplied pixels as BGRA8888, in the color space.
@@ -139,7 +155,7 @@ impl<T: Transport> Recorder<T> {
     /// Sends the shared stream once it holds a batch. A caller does this before it adds the resources of what it
     /// records, so that they travel in the batch of the records that name them.
     pub fn prepare_to_record(&self) {
-        if self.transport.pending_command_count() >= MAX_PENDING_COMMANDS {
+        if self.transport.pending_batch().is_full() {
             self.transport.flush();
         }
     }
@@ -321,7 +337,7 @@ mod tests {
     struct FakeTransport {
         events: RefCell<Vec<Event>>,
         records: RefCell<Vec<Vec<u8>>>,
-        pending_command_count: Cell<usize>,
+        pending_batch: Cell<PendingBatch>,
     }
 
     impl Transport for FakeTransport {
@@ -352,7 +368,10 @@ mod tests {
             assert_eq!(command_types.len(), 1, "a record is one command");
             self.events.borrow_mut().push(Event::Record(command_types[0]));
             self.records.borrow_mut().push(record.to_vec());
-            self.pending_command_count.set(self.pending_command_count.get() + 1);
+            let mut pending_batch = self.pending_batch.get();
+            pending_batch.command_count += 1;
+            pending_batch.tape_size += record.len();
+            self.pending_batch.set(pending_batch);
         }
 
         fn add_font(&self, font: &u64) -> FontResourceId {
@@ -362,6 +381,9 @@ mod tests {
 
         fn add_image_frame(&self, frame: &u64) -> ImageFrameResourceId {
             self.events.borrow_mut().push(Event::AddImageFrame(*frame));
+            let mut pending_batch = self.pending_batch.get();
+            pending_batch.image_frame_count += 1;
+            self.pending_batch.set(pending_batch);
             ImageFrameResourceId(*frame)
         }
 
@@ -373,13 +395,13 @@ mod tests {
             self.events.borrow_mut().push(Event::Present);
         }
 
-        fn pending_command_count(&self) -> usize {
-            self.pending_command_count.get()
+        fn pending_batch(&self) -> PendingBatch {
+            self.pending_batch.get()
         }
 
         fn flush(&self) {
             self.events.borrow_mut().push(Event::Flush);
-            self.pending_command_count.set(0);
+            self.pending_batch.take();
         }
 
         fn read_back_pixels(&self, rect: IntRect, _alpha_type: AlphaType, _color_space: ColorSpace) -> Option<u64> {
@@ -460,19 +482,39 @@ mod tests {
         assert_eq!((video.video_sink_handle, video.generation), (11, 12));
     }
 
+    /// The number of commands that `record` records before the stream is sent.
+    fn commands_in_batch(mut record: impl FnMut(&mut Recorder<FakeTransport>)) -> usize {
+        let mut recorder = Recorder::new(FakeTransport::default());
+        loop {
+            recorder.prepare_to_record();
+            if recorder.transport.events.borrow().last() == Some(&Event::Flush) {
+                assert_eq!(recorder.transport.pending_batch(), PendingBatch::default());
+                return recorder.transport.records.borrow().len();
+            }
+            record(&mut recorder);
+        }
+    }
+
     #[test]
     fn the_stream_is_sent_once_it_holds_a_batch() {
-        let mut recorder = Recorder::new(FakeTransport::default());
-        for _ in 0..MAX_PENDING_COMMANDS - 1 {
-            recorder.prepare_to_record();
-            recorder.save();
-        }
-        recorder.prepare_to_record();
-        assert!(!recorder.transport.events.borrow().contains(&Event::Flush));
-        recorder.restore();
-        recorder.prepare_to_record();
-        assert_eq!(recorder.transport.events.borrow().last(), Some(&Event::Flush));
-        assert_eq!(recorder.transport.pending_command_count(), 0);
+        assert_eq!(commands_in_batch(Recorder::save), PendingBatch::MAX_COMMAND_COUNT);
+        let draw_image_frame = |recorder: &mut Recorder<FakeTransport>| {
+            recorder.draw_image_frame(
+                &9,
+                FloatRect::default(),
+                FloatRect::default(),
+                ScalingMode::BilinearMipmap,
+                &Compositing::default(),
+            );
+        };
+        assert_eq!(commands_in_batch(draw_image_frame), PendingBatch::MAX_IMAGE_FRAME_COUNT);
+        let put_pixels = |recorder: &mut Recorder<FakeTransport>| {
+            let size = IntSize { width: 64, height: 64 };
+            let copy_rows = |pixels: &mut Vec<u8>| pixels.resize(LARGEST_INLINE_PUT_PIXELS_SIZE, 0);
+            assert!(recorder.put_pixels(IntPoint::default(), size, ColorSpace::Srgb, copy_rows, || None));
+        };
+        let largest_count = PendingBatch::MAX_TAPE_SIZE / LARGEST_INLINE_PUT_PIXELS_SIZE;
+        assert_eq!(commands_in_batch(put_pixels), largest_count);
     }
 
     #[test]
