@@ -39,8 +39,12 @@ struct Ellipse {
 
 impl Ellipse {
     fn point(&self, unit_x: f64, unit_y: f64) -> FloatPoint {
-        let x = self.radius_x * snap_to_axis(unit_x);
-        let y = self.radius_y * snap_to_axis(unit_y);
+        self.map_point(snap_to_axis(unit_x), snap_to_axis(unit_y))
+    }
+
+    fn map_point(&self, unit_x: f64, unit_y: f64) -> FloatPoint {
+        let x = self.radius_x * unit_x;
+        let y = self.radius_y * unit_y;
         FloatPoint {
             x: (self.center_x + self.cos_rotation * x - self.sin_rotation * y) as f32,
             y: (self.center_y + self.sin_rotation * x + self.cos_rotation * y) as f32,
@@ -243,6 +247,35 @@ fn append_conics(
     sweep_angle: f64,
     end: FloatPoint,
 ) {
+    // OPTIMIZATION: A half turn starting on an axis of the ellipse is two quarter turns. On the unit
+    //               circle their controls are the two corners of the square next to the midpoint. These
+    //               are exactly the coordinates left by snap_to_axis() after turning in eighths of a turn.
+    if sweep_angle.abs() == PI {
+        let (x, y) = start_on_circle;
+        let direction = sweep_angle.signum();
+        let (mid_x, mid_y) = if x.abs() == 1.0 && y == 0.0 {
+            (0.0, x * direction)
+        } else if x == 0.0 && y.abs() == 1.0 {
+            (-y * direction, 0.0)
+        } else {
+            return append_conics_by_rotation(geometry, ellipse, start_on_circle, sweep_angle, end);
+        };
+        let weight = COSINE_OF_FRAC_PI_4 as f32;
+        let midpoint = ellipse.map_point(mid_x, mid_y);
+        geometry.contour_conic_to(ellipse.map_point(mid_x + x, mid_y + y), midpoint, weight);
+        geometry.contour_conic_to(ellipse.map_point(mid_x - x, mid_y - y), end, weight);
+        return;
+    }
+    append_conics_by_rotation(geometry, ellipse, start_on_circle, sweep_angle, end);
+}
+
+fn append_conics_by_rotation(
+    geometry: &mut PathGeometry,
+    ellipse: &Ellipse,
+    start_on_circle: (f64, f64),
+    sweep_angle: f64,
+    end: FloatPoint,
+) {
     let conic_count = ((sweep_angle.abs() / LARGEST_ANGLE_OF_ONE_CONIC) - 1e-9)
         .ceil()
         .max(1.0) as usize;
@@ -345,5 +378,34 @@ mod tests {
     fn the_known_sine_and_cosine_of_an_eighth_turn_are_those_of_sincos() {
         assert_eq!(math::sincos(FRAC_PI_4), (SINE_OF_FRAC_PI_4, COSINE_OF_FRAC_PI_4));
         assert_eq!(math::sincos(-FRAC_PI_4), (-SINE_OF_FRAC_PI_4, COSINE_OF_FRAC_PI_4));
+    }
+
+    #[test]
+    fn half_turns_on_an_axis_match_rotating_the_points() {
+        use super::{Ellipse, FloatPoint, PI, PathGeometry, append_conics, append_conics_by_rotation};
+
+        for rotation in [0.0, 0.75] {
+            let (sin_rotation, cos_rotation) = math::sincos(rotation);
+            let ellipse = Ellipse {
+                center_x: -0.0,
+                center_y: 0.0,
+                radius_x: 3.0,
+                radius_y: 5.0,
+                sin_rotation,
+                cos_rotation,
+            };
+            for start in [(1.0, 0.0), (-1.0, -0.0), (0.0, 1.0), (-0.0, -1.0)] {
+                for sweep in [-PI, PI] {
+                    let end = FloatPoint { x: 1.5, y: -2.0 };
+                    let mut actual = PathGeometry::new();
+                    let mut expected = PathGeometry::new();
+                    actual.move_to(ellipse.point(start.0, start.1));
+                    expected.move_to(ellipse.point(start.0, start.1));
+                    append_conics(&mut actual, &ellipse, start, sweep, end);
+                    append_conics_by_rotation(&mut expected, &ellipse, start, sweep, end);
+                    assert!(actual.has_same_contours(&expected));
+                }
+            }
+        }
     }
 }
