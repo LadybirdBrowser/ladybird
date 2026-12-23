@@ -300,7 +300,7 @@ fn authored_text_of_rule(rules: &NativeRuleList, rule: &NativeRule) -> Option<Ut
     }
     let source = rules.source_text()?;
     let source = source.to_utf16();
-    let start = source_offset_for_line_and_column(&source, rule.source_position()?)?;
+    let start = source_offset_for_line_and_column(&source, rules.position_in_source_text(rule)?)?;
     declaration_block_text(&source, start).map(Utf16String::from_utf16)
 }
 

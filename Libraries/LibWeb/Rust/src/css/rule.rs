@@ -125,7 +125,8 @@ pub struct NativeRule {
     /// The rule's child rules: set as it is made for a group rule, and made empty when first asked
     /// for, for a style rule without nested rules, as most are.
     children: OnceCell<Rc<NativeRuleList>>,
-    /// The line and column the rule starts at, when it was parsed from text.
+    /// The line and column the rule starts at in the text it was parsed from, if it was. For an inserted rule, that is a
+    /// text of its own, see NativeRuleList::position_in_source_text().
     source_position: Option<(u32, u32)>,
     parent: Cell<Weak<NativeRule>>,
 }
@@ -388,6 +389,7 @@ impl NativeRule {
     }
 
     /// The line and column the rule starts at, when it was parsed from text.
+    #[cfg(test)]
     pub(crate) fn source_position(&self) -> Option<(u32, u32)> {
         self.source_position
     }
@@ -508,6 +510,14 @@ impl NativeRuleList {
     pub(crate) fn source_text(&self) -> Option<ak::Utf16String> {
         let parsed = self.parsed_source.borrow();
         Some(parsed.as_ref()?.root_sheet()?.source_text().to_utf16_string())
+    }
+
+    /// The line and column in source_text() that `rule`, a rule of the sheet whose rules this list holds, starts at, if
+    /// it was parsed from that text rather than inserted later.
+    pub(crate) fn position_in_source_text(&self, rule: &NativeRule) -> Option<(u32, u32)> {
+        let identity_count = self.parsed_source.borrow().as_ref()?.root_sheet()?.identity_count();
+        let local_identity = rule.identity.checked_sub(self.identity_base.get())?;
+        rule.source_position.filter(|_| local_identity < identity_count)
     }
 
     pub(crate) fn replace(&self, source: &Self) {
