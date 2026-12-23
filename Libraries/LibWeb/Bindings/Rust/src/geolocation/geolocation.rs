@@ -20,9 +20,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
-};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::{CppDocument, WeakCppDocument};
@@ -31,25 +29,13 @@ use crate::geolocation::geolocation_position::GeolocationPosition;
 use crate::geolocation::geolocation_position_error::GeolocationPositionError;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::html::visibility_state::VisibilityState;
+use crate::page::geolocation::EmulatedPositionData;
+use crate::page::state::{PageState, PageStateRef};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::{DeviceIsNamed, permission_state, request_permission_to_use};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::platform::timer::CppTimer;
-
-unsafe extern "C" {
-    fn web_geolocation_request_position(window: *mut c_void, request: *mut c_void, is_watch: bool) -> u64;
-    fn web_geolocation_cancel_position_request(window: *mut c_void, request_id: u64);
-    fn web_geolocation_emulated_position_data(window: *mut c_void, data: &mut EmulatedPositionDataAbi);
-    fn web_geolocation_register_emulated_position_data_observer(
-        window: *mut c_void,
-        geolocation: *mut c_void,
-        watch_id: u32,
-    ) -> u64;
-    fn web_geolocation_unregister_emulated_position_data_observer(window: *mut c_void, observer_id: u64);
-    fn web_geolocation_observe_document_visibility(document: *mut c_void, wait: *mut c_void) -> *mut c_void;
-    fn web_geolocation_stop_observing_document_visibility(observer: *mut c_void);
-}
 
 thread_local! {
     static NEXT_WATCH_ID: Cell<u32> = const { Cell::new(0) };
@@ -76,31 +62,23 @@ struct WatchPositionData {
     success_callback: CallbackFunction,
     error_callback: Option<CallbackFunction>,
     options: PositionOptions,
-    emulated_position_data_observer_id: Option<u64>,
+    observes_emulated_position_data: bool,
     observed_document: Option<WeakCppDocument>,
 }
 
-/// Web::Geolocation::EmulatedPositionData.
+/// Laid out as Geolocation::GeolocationPositionResult.
 #[repr(C)]
-struct EmulatedPositionDataAbi {
-    kind: u8,
-    coordinates: *mut c_void,
-    error_code: u16,
-}
-
-/// https://w3c.github.io/geolocation/#dfn-emulated-position-data
-enum EmulatedPositionData {
-    None,
-    Coordinates(Ref<GeolocationCoordinates>),
-    Error(GeolocationPositionErrorCode),
-}
-
-/// Page::GeolocationPositionResult.
-#[repr(C)]
-pub(crate) struct GeolocationPositionResultAbi {
+pub(crate) struct GeolocationPositionResult {
     is_error: bool,
     error_code: u16,
-    coordinates: CoordinatesData,
+    pub(crate) coordinates: CoordinatesData,
+}
+
+impl GeolocationPositionResult {
+    pub(crate) fn error_code(&self) -> Option<GeolocationPositionErrorCode> {
+        self.is_error
+            .then(|| GeolocationPositionErrorCode::from_u16(self.error_code))
+    }
 }
 
 // https://w3c.github.io/geolocation/#geolocation_interface
@@ -128,7 +106,7 @@ pub(crate) struct Geolocation {
 impl Wrappable for Geolocation {}
 
 #[derive(Trace)]
-struct PositionRequest {
+pub(crate) struct PositionRequest {
     geolocation: Ref<Geolocation>,
     arguments: PositionRequestArguments,
     weak_document: WeakCppDocument,
@@ -146,7 +124,7 @@ impl EmbedderValue for PositionRequest {
     const CLASS: &'static EmbedderClass<Self> = &POSITION_REQUEST_CLASS;
 }
 
-type PositionRequestRef = Gc<EmbedderCell<PositionRequest>>;
+pub(crate) type PositionRequestRef = Gc<EmbedderCell<PositionRequest>>;
 
 #[derive(Trace)]
 struct VisibilityWait {
@@ -182,6 +160,10 @@ fn invoke_position_error_callback(vm: &Vm, callback: &CallbackFunction, error: R
 }
 
 impl Geolocation {
+    fn page(&self) -> PageStateRef {
+        PageState::of_document(&self.window.associated_document())
+    }
+
     fn window_settings_object(&self) -> CppEnvironmentSettingsObject {
         relevant_settings_object(self.window.realm().global_object())
     }
@@ -288,7 +270,7 @@ impl Geolocation {
                 success_callback: success_callback.clone(),
                 error_callback: error_callback.clone(),
                 options,
-                emulated_position_data_observer_id: None,
+                observes_emulated_position_data: false,
                 observed_document: None,
             },
         );
@@ -324,8 +306,8 @@ impl Geolocation {
         let request = self.pending_watch_position_requests.borrow_mut(vm).remove(&watch_id);
         if let Some(request) = request {
             request.stop_timeout_timer(vm);
-            // SAFETY: The window is live.
-            unsafe { web_geolocation_cancel_position_request(self.window.as_ptr(), request.request_id.get()) };
+            self.page()
+                .cancel_geolocation_position_request(vm, request.request_id.get());
         }
     }
 
@@ -335,20 +317,7 @@ impl Geolocation {
         // 2. If navigable is null, return null.
         // 3. Return navigable's top-level traversable's emulated position data.
         // NB: The page holds the top-level traversable's, which another process may host.
-        let mut data = EmulatedPositionDataAbi {
-            kind: 0,
-            coordinates: core::ptr::null_mut(),
-            error_code: 0,
-        };
-        // SAFETY: The window is live, and the data outlives the call.
-        unsafe { web_geolocation_emulated_position_data(self.window.as_ptr(), &mut data) };
-        match data.kind {
-            0 => EmulatedPositionData::None,
-            // SAFETY: LibWeb lends the live cell of a GeolocationCoordinates, which the page keeps alive.
-            1 => EmulatedPositionData::Coordinates(unsafe { cell_from_abi(data.coordinates) }),
-            2 => EmulatedPositionData::Error(GeolocationPositionErrorCode::from_u16(data.error_code)),
-            _ => unreachable!("LibWeb lends emulated position data"),
-        }
+        self.page().emulated_position_data()
     }
 
     fn remove_watch_id(&self, vm: &Vm, watch_id: u32) {
@@ -368,19 +337,11 @@ impl Geolocation {
     }
 
     fn unregister_watch_position_observer(&self, vm: &Vm, watch_id: u32) {
-        let observer_id = {
-            let mut watch_position_data = self.watch_position_data.borrow_mut(vm);
-            let Some(watch_position_data) = watch_position_data.get_mut(&watch_id) else {
-                return;
-            };
-            let Some(observer_id) = watch_position_data.emulated_position_data_observer_id.take() else {
-                return;
-            };
-            observer_id
-        };
-
-        // SAFETY: The window is live.
-        unsafe { web_geolocation_unregister_emulated_position_data_observer(self.window.as_ptr(), observer_id) };
+        if let Some(data) = self.watch_position_data.borrow_mut(vm).get_mut(&watch_id)
+            && core::mem::take(&mut data.observes_emulated_position_data)
+        {
+            self.page().stop_observing_emulated_position_data(vm, watch_id);
+        }
     }
 
     // https://w3c.github.io/geolocation/#dfn-request-a-position
@@ -487,22 +448,15 @@ impl Geolocation {
                     {
                         let watch_position_data = this.watch_position_data.borrow();
                         match watch_position_data.get(&watch_id) {
-                            Some(data) if data.emulated_position_data_observer_id.is_none() => {}
+                            Some(data) if !data.observes_emulated_position_data => {}
                             _ => return,
                         }
                     }
 
                     let weak_document = this.window.associated_document().downgrade(vm);
-                    // SAFETY: The window and the cell are live.
-                    let observer_id = unsafe {
-                        web_geolocation_register_emulated_position_data_observer(
-                            this.window.as_ptr(),
-                            cell_into_abi(this),
-                            watch_id,
-                        )
-                    };
+                    this.page().observe_emulated_position_data(vm, this, watch_id);
                     if let Some(data) = this.watch_position_data.borrow_mut(vm).get_mut(&watch_id) {
-                        data.emulated_position_data_observer_id = Some(observer_id);
+                        data.observes_emulated_position_data = true;
                         data.observed_document = Some(weak_document);
                     }
                 },
@@ -516,7 +470,7 @@ impl Geolocation {
     //         geographic position is left to the implementation. User agents MAY impose a rate limit on how frequently
     //         position changes are reported. User agents MUST consider invoking set emulated position data as a
     //         significant change.
-    fn emulated_position_data_changed(this: Ref<Self>, vm: &Vm, watch_id: u32) {
+    pub(crate) fn emulated_position_data_changed(this: Ref<Self>, vm: &Vm, watch_id: u32) {
         if !this.watch_ids.borrow().contains(&watch_id) {
             return;
         }
@@ -559,7 +513,7 @@ impl Geolocation {
         this: Ref<Self>,
         vm: &Vm,
         arguments: PositionRequestArguments,
-        acquired: Option<&GeolocationPositionResultAbi>,
+        acquired: Option<&GeolocationPositionResult>,
     ) {
         // 1. If watchId was passed and this's [[watchIDs]] does not contain watchId, terminate this algorithm.
         if let Some(watch_id) = arguments.watch_id
@@ -730,7 +684,7 @@ impl Geolocation {
         vm: &Vm,
         arguments: PositionRequestArguments,
         acquisition_time: u64,
-        acquired: Option<&GeolocationPositionResultAbi>,
+        acquired: Option<&GeolocationPositionResult>,
     ) {
         let watch_id = arguments.watch_id;
         let existing_request =
@@ -755,10 +709,9 @@ impl Geolocation {
             timeout_timer: Cell::new(None),
         });
 
-        // SAFETY: The window and the cell are live.
-        let request_id = unsafe {
-            web_geolocation_request_position(this.window.as_ptr(), request.as_ptr().cast(), watch_id.is_some())
-        };
+        let request_id = this
+            .page()
+            .request_geolocation_position(vm, document, request, watch_id.is_some());
         request.request_id.set(request_id);
         if let Some(watch_id) = watch_id {
             this.pending_watch_position_requests
@@ -808,13 +761,7 @@ impl Geolocation {
             arguments,
             observer: GcRefCell::new(None),
         });
-        // SAFETY: The Document and the cell are live, and LibWeb returns a live DocumentObserver.
-        let observer = unsafe {
-            CppCell::from_raw(web_geolocation_observe_document_visibility(
-                document.as_ptr(),
-                wait.as_ptr().cast(),
-            ))
-        };
+        let observer = document.observe_visibility_state(wait.as_ptr().cast(), document_visibility_changed);
         *wait.observer.borrow_mut(vm) = Some(observer);
         this.visibility_waits.borrow_mut(vm).push(wait);
     }
@@ -847,7 +794,7 @@ impl PositionRequest {
         }
     }
 
-    fn receive_position(request: PositionRequestRef, vm: &Vm, result: &GeolocationPositionResultAbi) {
+    pub(crate) fn receive_position(request: PositionRequestRef, vm: &Vm, result: &GeolocationPositionResult) {
         let this = request.geolocation;
         let arguments = &request.arguments;
 
@@ -873,9 +820,7 @@ impl PositionRequest {
 
         // NB: The page drops a watch's request when the permission is denied.
         // AD-HOC: A watch ends once its permission is denied, as in acquire a position.
-        let is_denial = result.is_error
-            && GeolocationPositionErrorCode::from_u16(result.error_code)
-                == GeolocationPositionErrorCode::PermissionDenied;
+        let is_denial = result.error_code() == Some(GeolocationPositionErrorCode::PermissionDenied);
         if is_denial && let Some(watch_id) = arguments.watch_id {
             request.completed.set(true);
             this.pending_watch_position_requests.borrow_mut(vm).remove(&watch_id);
@@ -904,9 +849,7 @@ impl PositionRequest {
         }
 
         // 5. If the timeout elapses during acquisition, or acquiring the device's position results in failure:
-        if result.is_error {
-            let error_code = GeolocationPositionErrorCode::from_u16(result.error_code);
-
+        if let Some(error_code) = result.error_code() {
             // 1. Stop the timeout.
             request.stop_timeout_timer(vm);
 
@@ -979,8 +922,8 @@ impl PositionRequest {
             }
             None => {
                 request.completed.set(true);
-                // SAFETY: The window is live.
-                unsafe { web_geolocation_cancel_position_request(this.window.as_ptr(), request.request_id.get()) };
+                this.page()
+                    .cancel_geolocation_position_request(vm, request.request_id.get());
             }
         }
         if !request
@@ -1000,10 +943,7 @@ impl PositionRequest {
 
 impl VisibilityWait {
     fn stop_observing(wait: VisibilityWaitRef, vm: &Vm) {
-        if let Some(observer) = wait.observer.borrow_mut(vm).take() {
-            // SAFETY: The DocumentObserver is live.
-            unsafe { web_geolocation_stop_observing_document_visibility(observer.as_ptr()) };
-        }
+        *wait.observer.borrow_mut(vm) = None;
         wait.geolocation
             .visibility_waits
             .borrow_mut(vm)
@@ -1011,7 +951,8 @@ impl VisibilityWait {
     }
 
     fn document_visibility_changed(wait: VisibilityWaitRef, vm: &Vm, is_visible: bool) {
-        if !is_visible {
+        // NB: The observer lives on until it is collected.
+        if !is_visible || wait.observer.borrow().is_none() {
             return;
         }
         Self::stop_observing(wait, vm);
@@ -1039,47 +980,13 @@ impl Geolocation {
     }
 }
 
-/// The page's answer to a request for a position.
-///
-/// # Safety
-///
-/// `request` must be the live cell that the request was made with, and `result` lent for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_geolocation_receive_position(
-    request: *mut c_void,
-    result: &GeolocationPositionResultAbi,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes the live cell of a request.
-    let request = unsafe {
-        POSITION_REQUEST_CLASS
-            .downcast(NonNull::new(request).expect("LibWeb passes the request"))
-            .expect("LibWeb passes a GeolocationPositionRequest")
-    };
-    PositionRequest::receive_position(request, vm, result);
-}
-
-/// The page's emulated position data changed, which a watch observes.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_geolocation_emulated_position_data_changed(geolocation: &InterfaceCell, watch_id: u32) {
-    let vm = geolocation.vm();
-    let geolocation = geolocation.object::<Geolocation>();
-    Geolocation::emulated_position_data_changed(geolocation, vm, watch_id);
-}
-
 /// The visibility state of the document that a request a position waits for changed.
 ///
 /// # Safety
 ///
-/// and `wait` the live cell that the observer was made with.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_geolocation_document_visibility_changed(wait: *mut c_void, is_visible: bool) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes the live cell of a wait.
-    let wait = unsafe {
-        VISIBILITY_WAIT_CLASS
-            .downcast(NonNull::new(wait).expect("LibWeb passes the wait"))
-            .expect("LibWeb passes a GeolocationVisibilityWait")
-    };
-    VisibilityWait::document_visibility_changed(wait, vm, is_visible);
+/// `wait` must be the live cell that the observer was made with.
+unsafe extern "C" fn document_visibility_changed(wait: *mut c_void, is_visible: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let wait: VisibilityWaitRef = unsafe { Gc::from_non_null(NonNull::new_unchecked(wait).cast()) };
+    VisibilityWait::document_visibility_changed(wait, Vm::of_this_thread(), is_visible);
 }

@@ -15,6 +15,7 @@ use super::fullscreen::CrossProcessId;
 use super::text_services::{self, LentRequest, LentSuggestion};
 use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::dom::document::CppDocument;
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -65,6 +66,12 @@ unsafe extern "C" {
         navigable_id: &CrossProcessId,
         request_type: FullscreenRequestType,
     );
+    fn web_page_client_request_geolocation(
+        page_client: *mut c_void,
+        request: GeolocationClientRequest,
+        id: u64,
+        document: *mut c_void,
+    );
     fn web_page_client_request_spell_check(
         page_client: *mut c_void,
         text: usize,
@@ -104,6 +111,15 @@ pub(super) enum FullscreenClientRequest {
     ExitContainer(CrossProcessId),
     /// Tells the process of the navigable that the documents above it have left fullscreen.
     DidExitContainer(CrossProcessId),
+}
+
+/// What the page asks its client to do for a request for the position of the device.
+#[repr(u8)]
+pub(super) enum GeolocationClientRequest {
+    Position,
+    CancelPosition,
+    StartWatch,
+    StopWatch,
 }
 
 type OnSuggestion = unsafe extern "C" fn(&LentRequest, Option<&LentSuggestion<'_>>);
@@ -200,6 +216,11 @@ impl CppPageClient {
         };
         // SAFETY: The page client is live.
         unsafe { web_page_client_request_fullscreen(self.0.as_ptr(), request, &navigable_id, request_type) };
+    }
+
+    pub(super) fn request_geolocation(&self, request: GeolocationClientRequest, id: u64, document: &CppDocument) {
+        // SAFETY: The page client and the document are live.
+        unsafe { web_page_client_request_geolocation(self.0.as_ptr(), request, id, document.as_ptr()) };
     }
 
     // SAFETY (of each request): The page client is live, the strings are lent for the call, and the function that C++

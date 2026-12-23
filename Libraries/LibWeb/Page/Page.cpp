@@ -188,11 +188,8 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_find_in_page_session);
     m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_on_pending_dialog_closed);
-    visitor.visit(m_emulated_position_data);
-    visitor.visit(m_emulated_position_data_observers);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
-    for (auto const& request : m_pending_geolocation_requests)
-        visitor.visit(request.value.callback);
+
     visitor.visit(m_notifications_list);
     visitor.visit(m_unloading_canceled_checks);
 }
@@ -1686,35 +1683,6 @@ void Page::did_complete_spelling_menu_action_for_testing(String const& menu)
     web_page_did_complete_spelling_menu_action_for_testing(m_state, Utf16String::from_utf8(menu).raw_identity());
 }
 
-// https://w3c.github.io/geolocation/#dfn-emulated-position-data
-void Page::set_emulated_position_data(Geolocation::EmulatedPositionData data)
-{
-    m_emulated_position_data = data;
-
-    GC::RootVector<GC::Ref<GC::Function<void()>>> observers;
-    for (auto& observer : m_emulated_position_data_observers)
-        observers.append(observer.value);
-    for (auto& observer : observers)
-        observer->function()();
-}
-
-void Page::set_emulated_position_data(Geolocation::CoordinatesData coordinates_data)
-{
-    set_emulated_position_data(Geolocation::GeolocationCoordinates::create(coordinates_data));
-}
-
-u64 Page::register_emulated_position_data_observer(GC::Ref<GC::Function<void()>> observer)
-{
-    auto observer_id = m_next_emulated_position_data_observer_id++;
-    m_emulated_position_data_observers.set(observer_id, observer);
-    return observer_id;
-}
-
-void Page::unregister_emulated_position_data_observer(u64 observer_id)
-{
-    m_emulated_position_data_observers.remove(observer_id);
-}
-
 void Page::request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, DisplayCaptureCallback callback)
 {
     VERIFY(options.offer_monitors || options.offer_windows);
@@ -1774,101 +1742,15 @@ void Page::notifications_document_destroyed(DOM::Document const& document)
         notification->abandon();
 }
 
-u64 Page::request_geolocation_position(HTML::CrossProcessId requesting_document_id, GeolocationPositionCallback callback, GeolocationRequestType type)
+void Page::receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const& result)
 {
-    // This is the browser-process bridge for the Geolocation spec's "try to acquire position data from the underlying system" step.
-    auto request_id = m_next_geolocation_request_id++;
-    m_pending_geolocation_requests.set(request_id, { callback, type, requesting_document_id });
-
-    if (type == GeolocationRequestType::Watch) {
-        client().page_did_start_geolocation_position_watch(request_id, requesting_document_id);
-        return request_id;
-    }
-
-    if (!m_active_geolocation_request_id.has_value())
-        start_next_geolocation_position_request();
-
-    return request_id;
+    web_page_receive_geolocation_position(m_state, request_id, &result);
 }
 
-void Page::cancel_geolocation_position_request(u64 request_id)
+// https://w3c.github.io/geolocation/#dfn-emulated-position-data
+void Page::set_emulated_position_data(Geolocation::GeolocationPositionResult const* data)
 {
-    auto request = m_pending_geolocation_requests.take(request_id);
-    if (!request.has_value())
-        return;
-
-    if (request->type == GeolocationRequestType::Watch) {
-        client().page_did_stop_geolocation_position_watch(request_id);
-        return;
-    }
-
-    if (m_active_geolocation_request_id != request_id)
-        return;
-
-    client().page_did_cancel_geolocation_position_request();
-    m_active_geolocation_request_id = {};
-    start_next_geolocation_position_request();
-}
-
-void Page::start_next_geolocation_position_request()
-{
-    for (auto const& entry : m_pending_geolocation_requests) {
-        if (entry.value.type == GeolocationRequestType::OneShot) {
-            m_active_geolocation_request_id = entry.key;
-            client().page_did_request_geolocation_position(entry.key, entry.value.requesting_document_id,
-                GC::create_function(heap(), GC::captures(*this, entry.key), [](Page& page, u64 id, GeolocationPositionResult result) {
-                    page.receive_geolocation_position(id, move(result));
-                }));
-            return;
-        }
-    }
-}
-
-void Page::receive_geolocation_position(u64 request_id, GeolocationPositionResult result)
-{
-    auto request = m_pending_geolocation_requests.get(request_id);
-    if (!request.has_value())
-        return;
-
-    if (request->type == GeolocationRequestType::Watch) {
-        auto callback = request->callback;
-        if (result.has<Geolocation::GeolocationPositionErrorCode>()
-            && result.get<Geolocation::GeolocationPositionErrorCode>() == Geolocation::GeolocationPositionErrorCode::PermissionDenied)
-            m_pending_geolocation_requests.remove(request_id);
-        callback->function()(result);
-        return;
-    }
-
-    if (m_active_geolocation_request_id != request_id)
-        return;
-
-    m_active_geolocation_request_id = {};
-
-    // A position, or a failure to get one, is the same answer for every document on the page, so the queued requests
-    // complete with it too. A denial is the answer for the requesting document alone, so the others stay queued, and
-    // the next of them is sent.
-    auto denied = result.has<Geolocation::GeolocationPositionErrorCode>()
-        && result.get<Geolocation::GeolocationPositionErrorCode>() == Geolocation::GeolocationPositionErrorCode::PermissionDenied;
-
-    GC::RootVector<GeolocationPositionCallback> callbacks;
-    Vector<u64> completed_request_ids;
-    for (auto const& entry : m_pending_geolocation_requests) {
-        if (entry.value.type != GeolocationRequestType::OneShot)
-            continue;
-        if (denied && entry.value.requesting_document_id != request->requesting_document_id)
-            continue;
-        callbacks.append(entry.value.callback);
-        completed_request_ids.append(entry.key);
-    }
-
-    for (auto completed_request_id : completed_request_ids)
-        m_pending_geolocation_requests.remove(completed_request_id);
-
-    if (denied)
-        start_next_geolocation_position_request();
-
-    for (auto const& callback : callbacks)
-        callback->function()(result);
+    web_page_set_emulated_position_data(m_state, data);
 }
 
 // https://w3c.github.io/mediasession/#handle-media-session-action
@@ -2344,6 +2226,14 @@ enum class FullscreenClientRequest : u8 {
     DidExitContainer,
 };
 
+// Mirrors GeolocationClientRequest in Bindings/Rust/src/page/page_client.rs.
+enum class GeolocationClientRequest : u8 {
+    Position,
+    CancelPosition,
+    StartWatch,
+    StopWatch,
+};
+
 // Mirrors LentSuggestion in Bindings/Rust/src/page/text_services.rs.
 struct SuggestionABI {
     u32 start;
@@ -2539,6 +2429,7 @@ void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHan
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
 void web_page_client_request_fullscreen(PageClient&, FullscreenClientRequest, HTML::CrossProcessId const*, Fullscreen::RequestType);
+void web_page_client_request_geolocation(PageClient&, GeolocationClientRequest, u64 id, DOM::Document&);
 void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
 void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
 void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
@@ -2643,6 +2534,21 @@ void web_page_client_request_fullscreen(PageClient& page_client, FullscreenClien
         return page_client.page_did_request_container_unfullscreen(*navigable_id);
     case FullscreenClientRequest::DidExitContainer:
         return page_client.page_did_complete_container_unfullscreen(*navigable_id);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void web_page_client_request_geolocation(PageClient& page_client, GeolocationClientRequest request, u64 id, DOM::Document& document)
+{
+    switch (request) {
+    case GeolocationClientRequest::Position:
+        return page_client.page_did_request_geolocation_position(id, document.id());
+    case GeolocationClientRequest::CancelPosition:
+        return page_client.page_did_cancel_geolocation_position_request();
+    case GeolocationClientRequest::StartWatch:
+        return page_client.page_did_start_geolocation_position_watch(id, document.id());
+    case GeolocationClientRequest::StopWatch:
+        return page_client.page_did_stop_geolocation_position_watch(id);
     }
     VERIFY_NOT_REACHED();
 }

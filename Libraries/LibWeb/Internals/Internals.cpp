@@ -56,7 +56,6 @@
 #include <LibWeb/Dump.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Geolocation/Geolocation.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -2213,25 +2212,6 @@ static void set_environments_top_level_url(HTML::Window& window, Utf16String con
     window.associated_document().relevant_settings_object().top_level_creation_url = URL::Parser::basic_parse(url.utf16_view());
 }
 
-static void set_geolocation_emulated_position(HTML::Window& window, double latitude, double longitude, double accuracy, Optional<double> altitude, Optional<double> altitude_accuracy, Optional<double> heading, Optional<double> speed)
-{
-    window.page().set_emulated_position_data(Geolocation::CoordinatesData {
-        .accuracy = accuracy,
-        .latitude = latitude,
-        .longitude = longitude,
-        .altitude = altitude,
-        .altitude_accuracy = altitude_accuracy,
-        .heading = heading,
-        .speed = speed,
-    });
-}
-
-// Every position request then fails with POSITION_UNAVAILABLE, as it does when no position can be found.
-static void set_geolocation_emulated_position_unavailable(HTML::Window& window)
-{
-    window.page().set_emulated_position_data(Geolocation::GeolocationPositionErrorCode::PositionUnavailable);
-}
-
 static Utf16String permission_state_to_string(PermissionsAPI::PermissionState state)
 {
     switch (state) {
@@ -3502,8 +3482,6 @@ void web_internals_set_navigator_compatibility_mode(Bindings::InternalsNavigator
 void web_internals_load_url(HTML::Window&, FlatPtr url);
 bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie);
 void web_internals_set_environments_top_level_url(HTML::Window&, FlatPtr url);
-void web_internals_set_geolocation_emulated_position(HTML::Window&, double latitude, double longitude, double accuracy, double const* altitude, double const* altitude_accuracy, double const* heading, double const* speed);
-void web_internals_set_geolocation_emulated_position_unavailable(HTML::Window&);
 WebIDL::Promise* web_internals_request_permission(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr name);
 WebIDL::Promise* web_internals_set_permission(HTML::Window&, FlatPtr name, FlatPtr state);
 WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException*, HTML::Window&, bool monitors, bool windows);
@@ -4411,16 +4389,6 @@ static Optional<double> optional_double(double const* value)
     if (!value)
         return {};
     return *value;
-}
-
-void web_internals_set_geolocation_emulated_position(HTML::Window& window, double latitude, double longitude, double accuracy, double const* altitude, double const* altitude_accuracy, double const* heading, double const* speed)
-{
-    set_geolocation_emulated_position(window, latitude, longitude, accuracy, optional_double(altitude), optional_double(altitude_accuracy), optional_double(heading), optional_double(speed));
-}
-
-void web_internals_set_geolocation_emulated_position_unavailable(HTML::Window& window)
-{
-    set_geolocation_emulated_position_unavailable(window);
 }
 
 WebIDL::Promise* web_internals_request_permission(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr name)

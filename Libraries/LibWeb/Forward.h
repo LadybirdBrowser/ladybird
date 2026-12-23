@@ -443,8 +443,7 @@ class FileList;
 
 namespace Web::Geolocation {
 
-class Geolocation;
-class GeolocationCoordinates;
+struct GeolocationPositionResult;
 
 }
 

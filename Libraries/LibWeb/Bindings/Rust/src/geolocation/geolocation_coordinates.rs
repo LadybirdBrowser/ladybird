@@ -7,15 +7,13 @@
 
 //! GeolocationCoordinates, https://w3c.github.io/geolocation/#coordinates_interface
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
-/// Web::Geolocation::CoordinatesData.
+/// Laid out as Geolocation::CoordinatesData.
 #[repr(C)]
 pub(crate) struct CoordinatesData {
     accuracy: f64,
@@ -35,19 +33,19 @@ pub(crate) struct CoordinatesData {
 #[derive(Trace)]
 pub(crate) struct GeolocationCoordinates {
     #[gc(untraced)]
-    accuracy: f64,
+    pub(crate) accuracy: f64,
     #[gc(untraced)]
-    latitude: f64,
+    pub(crate) latitude: f64,
     #[gc(untraced)]
-    longitude: f64,
+    pub(crate) longitude: f64,
     #[gc(untraced)]
-    altitude: Option<f64>,
+    pub(crate) altitude: Option<f64>,
     #[gc(untraced)]
-    altitude_accuracy: Option<f64>,
+    pub(crate) altitude_accuracy: Option<f64>,
     #[gc(untraced)]
-    heading: Option<f64>,
+    pub(crate) heading: Option<f64>,
     #[gc(untraced)]
-    speed: Option<f64>,
+    pub(crate) speed: Option<f64>,
 }
 
 impl Wrappable for GeolocationCoordinates {}
@@ -93,11 +91,4 @@ impl GeolocationCoordinates {
     pub(crate) fn speed(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.speed)
     }
-}
-
-/// A new GeolocationCoordinates with the data.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_geolocation_create_geolocation_coordinates(data: &CoordinatesData) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(GeolocationCoordinates::create(vm, data))
 }
