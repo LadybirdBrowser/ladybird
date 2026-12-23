@@ -740,6 +740,19 @@ impl ElementDeclarationStore {
         }
     }
 
+    /// A short hash for the style sharing cache to rule out elements that
+    /// cannot share. Two matching elements must hold the same declaration
+    /// row. A hit still compares the rows and the inline declarations.
+    pub(super) fn row_hash(&self, node: StyleNodeID) -> u8 {
+        use std::hash::{Hash, Hasher};
+        let Some(row) = self.row(node) else {
+            return 0;
+        };
+        let mut hasher = crate::fast_hash::fast_hasher();
+        row.0.hash(&mut hasher);
+        hasher.finish() as u8
+    }
+
     /// The row of presentation hints and custom declarations is shared
     /// by content. The inline blocks of two elements can be distinct even
     /// when the same properties were set through the CSSOM. Compare the
