@@ -221,7 +221,7 @@ fn along(vertical: bool, vertical_length: CssPixels, horizontal_length: CssPixel
 
 impl ScrollerMetrics {
     /// The scroll container whose box `arena` lays out in `scroller`, along the vertical axis where `vertical`, and
-    /// along the horizontal one otherwise, reversed where `reversed`, where its box has scrollable overflow. Its scroll padding is measured only
+    /// along the horizontal one otherwise, reversed where `reversed`. Its scroll padding is measured only
     /// where `with_scroll_padding`. `scroll_node` and `scroller_style_node` name it as `FollowedScroller` does.
     pub(crate) fn measure(
         arena: &LayoutNodeArena,
@@ -232,11 +232,25 @@ impl ScrollerMetrics {
         reversed: bool,
         with_scroll_padding: bool,
     ) -> Option<Self> {
-        if !has_scrollable_overflow(arena, scroller) {
+        // https://drafts.csswg.org/scroll-animations-1/#scroll-timelines
+        // If the 0% position and 100% position coincide (i.e. the denominator in the current time formula is zero),
+        // the timeline is inactive.
+        // NB: A scroll container without scrollable overflow still gives a view progress timeline the distinct ends of
+        //     its cover range, so it is measured too. A scroll progress timeline over it has a maximum scroll offset of
+        //     zero, which its users find inactive.
+        let has_scrollable_overflow = has_scrollable_overflow(arena, scroller);
+        if !has_scrollable_overflow && !crate::painting::style_queries::is_scroll_container(arena, scroller) {
             return None;
         }
-        let scrollable_overflow_rect = scrollable_overflow_rect(arena, scroller)?;
         let content_size = unbroken_content_size(arena, scroller);
+        let max_scroll_offset = match scrollable_overflow_rect(arena, scroller) {
+            Some(rect) if has_scrollable_overflow => along(
+                vertical,
+                rect.height - content_size.height,
+                rect.width - content_size.width,
+            ),
+            _ => 0.0,
+        };
         let scrollport = first_fragment_padding_box_rect(arena, scroller);
         // NB: Only a view progress timeline measures its subject against the scroll padding, so a scroll progress
         //     timeline does not resolve it on every update.
@@ -269,11 +283,7 @@ impl ScrollerMetrics {
             is_vertical: vertical,
             is_reversed: reversed,
             scroll_offset: along(vertical, scroll_offset.y, scroll_offset.x).abs(),
-            max_scroll_offset: if vertical {
-                scrollable_overflow_rect.height.to_double() - content_size.height.to_double()
-            } else {
-                scrollable_overflow_rect.width.to_double() - content_size.width.to_double()
-            },
+            max_scroll_offset,
             scrollport_start: along(vertical, scrollport.y, scrollport.x),
             scrollport_size: along(vertical, scrollport.height, scrollport.width),
             scroll_padding_start,
@@ -896,7 +906,9 @@ impl ScrollTimelineSnapshot {
         ) else {
             return;
         };
-        if scroll_progress_at(0.0, scroller.max_scroll_offset).is_none() {
+        // NB: A view timeline stays active over a scroller without scrollable overflow, and checks its own activity
+        //     below.
+        if self.view.is_none() && scroll_progress_at(0.0, scroller.max_scroll_offset).is_none() {
             return;
         }
         self.scroller.max_scroll_offset = scroller.max_scroll_offset;
