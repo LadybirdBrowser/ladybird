@@ -615,7 +615,6 @@ endpoint HubClient
     // picker. The tab may embed the document whose origin the Hub supplies.
     view_request_display_capture_choice(u64 view_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document) => async (Optional<WebView::DisplayCaptureChoice> choice)
     view_request_paste_confirmation(u64 view_id) => async (bool answer)
-    view_cancel_paste_confirmation(u64 view_id) =|
     view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) =|
     view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) => async (Vector<Web::HTML::SelectedFile> selected_files)
     view_show_validation_message(u64 view_id, Gfx::IntPoint position, Utf16String message) =|

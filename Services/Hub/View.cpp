@@ -531,15 +531,13 @@ void View::forward_callbacks_to_ui(bool is_tab)
             return;
         }
         push_state_to_ui();
-        FFI::async_view_request_paste_confirmation(ui->service(), view_id(), m_replies.track([on_answer = move(on_answer)](IPC::ReplyOr<bool> reply) {
-            on_answer(reply.value_or(false));
+        FFI::async_view_request_paste_confirmation(ui->service(), view_id(), m_paste_confirmation.track([on_answer = move(on_answer)](IPC::ReplyOr<bool> reply) {
+            if (!was_superseded(reply))
+                on_answer(reply.value_or(false));
         }));
     };
 
-    on_cancel_paste_confirmation = [this] {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewCancelPasteConfirmation>(view_id());
-    };
+    on_cancel_paste_confirmation = [this] { m_paste_confirmation.cancel_all(); };
 
     on_tab_indicator_change = forward_event<Messages::HubClient::ViewTabIndicatorChange>(*this);
     on_request_file_picker = [this](auto const& accepted_file_types, auto const& allow_multiple_files) {

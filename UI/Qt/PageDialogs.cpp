@@ -281,12 +281,13 @@ void PageDialogs::connect_javascript_dialogs()
 
 void PageDialogs::connect_questions()
 {
-    m_view.on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
+    m_view.on_request_paste_confirmation = [this](IPC::Reply<bool> reply) {
         if (!m_paste_popover)
             m_paste_popover = new PastePopover(&m_view);
         m_paste_popover->close();
+        reply.on_cancelled([this] { m_paste_popover->close(); });
         m_paste_popover->update_chrome_style(m_view.window()->palette());
-        m_paste_popover->ask(AK::move(on_answer));
+        m_paste_popover->ask(AK::move(reply));
         m_paste_popover->adjustSize();
 
         auto anchor = m_view.mapFromGlobal(QCursor::pos());
@@ -295,11 +296,6 @@ void PageDialogs::connect_questions()
         move_popover_below(*m_paste_popover, m_view, PopoverAlignment::Leading, QRect(anchor, QSize(1, 1)));
         m_paste_popover->show();
         m_paste_popover->raise();
-    };
-
-    m_view.on_cancel_paste_confirmation = [this] {
-        if (m_paste_popover)
-            m_paste_popover->close();
     };
 
     m_view.on_request_external_url_confirmation = [this](auto const& url, auto const& initiator_origin, String const& handler_name, auto on_complete) {
