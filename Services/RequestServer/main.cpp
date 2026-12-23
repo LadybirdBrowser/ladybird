@@ -20,6 +20,7 @@
 #include <LibMain/Main.h>
 #include <RequestServer/CertificateBundle.h>
 #include <RequestServer/Sandbox.h>
+#include <RequestServer/ThirdPartyAllocator.h>
 
 #include <curl/curl.h>
 
@@ -126,6 +127,9 @@ static bool apply_sandbox(void* context, RequestServerBytes const* substituted_f
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
+    // NB: OpenSSL only accepts an allocator before its first allocation, so nothing may use it before this.
+    TRY(RequestServer::use_ladybird_allocator_in_third_party_libraries());
+
 #if !defined(AK_OS_WINDOWS)
     MUST(Core::System::signal(SIGPIPE, SIG_IGN));
 #endif
