@@ -179,6 +179,18 @@ pub unsafe extern "C" fn js_function_create_closure(
     ))
 }
 
+/// Compiles an ECMAScript function right away from the feedback it has, unless it has code, as `jit.compile()` of
+/// test-js does. Returns whether it has code afterwards, or true where the JIT compiles nothing, so that a test can
+/// check that compiled code runs a site with the same expectation either way. Main thread only.
+pub fn compile_function_now(vm: &Vm, function: Gc<FunctionObject>) -> bool {
+    if !crate::jit::tier_up::compiles(vm) {
+        return true;
+    }
+    function
+        .downcast::<EcmascriptFunctionObject>()
+        .is_some_and(|function| crate::jit::tier_up::compile_now(vm, function))
+}
+
 /// Whether two ECMAScript functions run the same compiled code, which compiles them if they did not run yet. Main
 /// thread only.
 pub fn functions_share_code(vm: &Vm, a: Gc<FunctionObject>, b: Gc<FunctionObject>) -> bool {

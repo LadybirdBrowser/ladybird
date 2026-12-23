@@ -148,6 +148,17 @@ pub mod tier_up {
     pub fn install_finished_compiles(_vm: &Vm) {}
 
     pub fn wait_for_compile_jobs(_vm: &Vm) {}
+
+    pub fn compiles(_vm: &Vm) -> bool {
+        false
+    }
+
+    pub fn compile_now(
+        _vm: &Vm,
+        _function: crate::layout::cell::Gc<crate::layout::function_object::EcmascriptFunctionObject>,
+    ) -> bool {
+        false
+    }
 }
 
 pub mod entry_exit {

@@ -251,6 +251,10 @@ interface Internals {
     boolean setHttpMemoryCacheEnabled(boolean enabled);
     // Whether two functions run the same compiled code, which compiles them if they did not run yet.
     boolean functionsShareCode(any a, any b);
+    // Compiles the function right away from the feedback it has, unless it has code or the JIT is off. Returns whether
+    // compiled code runs the new calls of the function, or true where the JIT is off, so that a test can check that
+    // compiled code runs a site with the same expectation in either mode.
+    boolean compileFunction(any function);
     // Adds a style sheet to this window's document with the given cascade origin, which no script of the document can
     // see, and returns the handle that removes it.
     unsigned long long insertCSS(DOMString css, InternalsCSSOrigin origin);
