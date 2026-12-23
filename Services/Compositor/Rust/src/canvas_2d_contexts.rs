@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::canvas_2d_recordings::{Goal, Recordings, Segment, StreamPosition};
 use crate::host::WebContentClientId;
 use crate::prepared_web_content::PreparedCanvas2DSegment;
-use crate::raster_host::{Canvas2DPainter, RasterHost};
+use crate::raster_host::{Canvas2DPainter, Canvas2DResources, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::WebGLHost;
+use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
 use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_size;
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
 use libcompositing_rust::display_list::commands::CanvasId;
@@ -17,7 +19,7 @@ use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame}
 use libcompositing_rust::ipc_types::Web_Bindings_PredefinedColorSpace;
 use libgfx_rust::{Color, IntSize};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -53,10 +55,146 @@ impl CanvasSwitches {
     }
 }
 
+/// The most that the tapes hold which a canvas that something shows has not drawn yet. It bounds how long a frame waits
+/// for the canvas to draw, and lets the GPU start on a canvas with much to draw before a frame needs it.
+const LARGEST_TAPES_OF_SHOWN_CANVAS: usize = 1024 * 1024;
+
+/// The most that the canvases of a client which nothing shows have not drawn yet, together with those that are shown.
+const LARGEST_TAPES_OF_CLIENT: usize = 8 * 1024 * 1024;
+const MOST_IMAGE_FRAMES_OF_CLIENT: usize = 1024;
+const LARGEST_IMAGE_FRAMES_OF_CLIENT: usize = 64 * 1024 * 1024;
+
+struct RecordedCommands {
+    tape: Vec<u8>,
+    summary: Canvas2DTapeSummary,
+    resources: Option<Canvas2DResources>,
+}
+
 #[derive(Default)]
 struct ClientContexts {
     reserved_ids: Range<u64>,
     contexts: HashMap<CanvasId, Context>,
+    recordings: Recordings<RecordedCommands>,
+}
+
+/// Whom canvases draw for, and with what.
+struct Drawing<'a> {
+    client: WebContentClientId,
+    raster: &'a RasterHost,
+    canvas_switches: &'a mut CanvasSwitches,
+}
+
+impl ClientContexts {
+    fn record(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+        tape: Vec<u8>,
+        summary: Canvas2DTapeSummary,
+    ) {
+        let (resources, image_frame_sizes) = raster.keep_canvas_2d_resources(client, &summary);
+        let canvases_read = summary
+            .canvas_ids
+            .iter()
+            .map(|&id| CanvasId(id))
+            .filter(|id| *id != canvas_id && self.contexts.contains_key(id))
+            .collect();
+        let segment = Segment {
+            canvases_read,
+            image_frames: summary.image_frame_ids.iter().copied().zip(image_frame_sizes).collect(),
+            size: tape.len(),
+            commands: RecordedCommands {
+                tape,
+                summary,
+                resources,
+            },
+        };
+        self.recordings.record(canvas_id, segment);
+    }
+
+    /// Has canvases draw what they recorded until each goal is reached.
+    fn draw_up_to(&mut self, mut goals: Vec<Goal>, drawing: &mut Drawing<'_>) {
+        let mut canvases_that_read_gpu_pixels_that_change_outside_skia = BTreeSet::new();
+        while let Some(segment) = self.recordings.take_next_segment_to_draw(&mut goals) {
+            let commands = &segment.commands;
+            let draw_surfaces_of_canvases_read: HashMap<CanvasId, Rc<PaintingSurface>> = commands
+                .summary
+                .canvas_ids
+                .iter()
+                .filter_map(|&id| Some((CanvasId(id), self.contexts.get(&CanvasId(id))?.draw_surface.clone())))
+                .collect();
+            let context = self
+                .contexts
+                .get_mut(&segment.canvas_id)
+                .expect("a canvas with a recording has a context");
+            if commands.summary.draws && segment.position > context.presented.position {
+                context.will_draw_past_presented_content(drawing.raster);
+            }
+            drawing
+                .canvas_switches
+                .will_draw_into(drawing.raster, segment.canvas_id, &context.draw_surface);
+            if context.play(
+                drawing,
+                &commands.tape,
+                commands.resources.as_ref(),
+                &draw_surfaces_of_canvases_read,
+            ) {
+                canvases_that_read_gpu_pixels_that_change_outside_skia.insert(segment.canvas_id);
+            }
+        }
+        // The GPU has to have finished reading by the time that the pixels change.
+        for canvas_id in canvases_that_read_gpu_pixels_that_change_outside_skia {
+            drawing.raster.flush(&self.contexts[&canvas_id].draw_surface);
+        }
+    }
+
+    /// Has the canvas draw what it shows, for something that asks for the pixels.
+    fn draw_presented_content(&mut self, canvas_id: CanvasId, drawing: &mut Drawing<'_>) -> Option<&mut Context> {
+        let position = self.contexts.get(&canvas_id)?.presented.position;
+        self.draw_up_to(vec![Goal { canvas_id, position }], drawing);
+        let context = self.contexts.get_mut(&canvas_id)?;
+        context.presented.presents_since_pixels_were_asked_for = Some(0);
+        Some(context)
+    }
+
+    fn recordings_exceed_limits(&self) -> bool {
+        self.recordings.size() > LARGEST_TAPES_OF_CLIENT
+            || self.recordings.size_of_image_frames() > LARGEST_IMAGE_FRAMES_OF_CLIENT
+            || self.recordings.image_frame_count() > MOST_IMAGE_FRAMES_OF_CLIENT
+    }
+
+    /// Has the canvas draw all that it shows, or all that it recorded where it has drawn that already.
+    fn draw_what_canvas_shows_or_recorded(&mut self, canvas_id: CanvasId, drawing: &mut Drawing<'_>) {
+        let mut position = self.contexts[&canvas_id].presented.position;
+        if !self.recordings.has_segment_up_to(canvas_id, position) {
+            position = self.recordings.latest_position();
+        }
+        self.draw_up_to(vec![Goal { canvas_id, position }], drawing);
+    }
+
+    // NB: A canvas draws far more than the excess at once. It would otherwise be over the limit again with the next
+    //     stream, and each of them would then move between canvases and submit GPU work for little drawing.
+    fn draw_what_exceeds_limits(&mut self, canvases_that_recorded: &[CanvasId], drawing: &mut Drawing<'_>) {
+        let mut drew = false;
+        for &canvas_id in canvases_that_recorded {
+            while self.contexts[&canvas_id].presented.something_may_show_it()
+                && self.recordings.size_of_canvas(canvas_id) > LARGEST_TAPES_OF_SHOWN_CANVAS
+            {
+                self.draw_what_canvas_shows_or_recorded(canvas_id, drawing);
+                drew = true;
+            }
+        }
+        while self.recordings_exceed_limits()
+            && let Some(canvas_id) = self.recordings.canvas_that_waited_longest()
+        {
+            self.draw_what_canvas_shows_or_recorded(canvas_id, drawing);
+            drew = true;
+        }
+        if drew {
+            drawing.raster.submit_gpu_work_without_waiting();
+        }
+    }
 }
 
 struct Context {
@@ -75,6 +213,10 @@ const PRESENTS_UNTIL_NOTHING_SHOWS_CANVAS: u32 = 8;
 #[derive(Default)]
 struct PresentedContent {
     generation: u64,
+    /// The canvas shows what it recorded up to here.
+    position: StreamPosition,
+    /// Whether the draw surface holds nothing that the canvas recorded after the position. It can still miss some of
+    /// what the canvas recorded before.
     is_on_draw_surface: bool,
     /// Made where something needs the content on a surface of its own.
     copy: Option<Rc<PresentableSurface>>,
@@ -84,7 +226,8 @@ struct PresentedContent {
 }
 
 impl PresentedContent {
-    fn replace_with_content_of_draw_surface(&mut self, raster: &RasterHost) {
+    fn replace_with_content_of_draw_surface(&mut self, raster: &RasterHost, position: StreamPosition) {
+        self.position = position;
         self.generation = raster.canvas_surfaces().next_content_generation();
         self.is_on_draw_surface = true;
         self.copy = None;
@@ -125,7 +268,7 @@ impl Context {
             raster.clear(&draw_surface, Color::from_rgb(0, 0, 0));
         }
         let mut presented = PresentedContent::default();
-        presented.replace_with_content_of_draw_surface(raster);
+        presented.replace_with_content_of_draw_surface(raster, StreamPosition::default());
         Some(Self {
             painter: raster.begin_canvas_2d_painting(client, &draw_surface),
             draw_surface,
@@ -140,12 +283,12 @@ impl Context {
         self.draw_surface.gpu_backend_context() != raster.gpu_backend_context()
     }
 
-    /// Answers whether the segment read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
+    /// Answers whether the commands read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
     fn play(
         &mut self,
-        client: WebContentClientId,
-        raster: &RasterHost,
-        segment: &PreparedCanvas2DSegment,
+        &Drawing { client, raster, .. }: &Drawing<'_>,
+        tape: &[u8],
+        resources: Option<&Canvas2DResources>,
         draw_surfaces_of_canvases_read: &HashMap<CanvasId, Rc<PaintingSurface>>,
     ) -> bool {
         let Self {
@@ -161,8 +304,8 @@ impl Context {
             Some(frame)
         };
         let canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
-            // A 2D source resolves to the surface its context draws into: the shared command stream replays in
-            // recording order, so at this point the surface holds exactly the commands recorded before the draw.
+            // A 2D source resolves to the surface its context draws into, which holds exactly the commands recorded
+            // before the draw by now.
             if let Some(surface) = draw_surfaces_of_canvases_read.get(&canvas_id) {
                 return Some(surface.clone());
             }
@@ -185,30 +328,28 @@ impl Context {
                 color_space,
             } => raster.write_pixels(draw_surface, pixels, position, size, color_space.into()),
         };
-        let resources = raster.keep_canvas_2d_resources(client, &segment.summary);
-        raster.with_canvas_2d_resources(client, resources.as_ref(), || {
+        raster.with_canvas_2d_resources(client, resources, || {
             state.play_tape(
-                &segment.tape,
+                tape,
                 painter.raster_painter(),
                 held_video_frame,
                 canvas_surface,
                 write_pixels,
             );
         });
-        self.drawing_count += u64::from(segment.summary.draws);
-        self.drew_since_presenting |= segment.summary.draws;
         raster.canvas_2d_took_up_video_frame_on_gpu(client) || read_webgl_canvas_on_gpu.get()
     }
 
-    fn will_draw(&mut self, raster: &RasterHost) {
-        if self.presented.something_may_show_it() {
+    fn will_draw_past_presented_content(&mut self, raster: &RasterHost) {
+        let has_presented = self.presented.presents_since_pixels_were_asked_for.is_some();
+        if has_presented {
             self.presented.copy(raster, &self.draw_surface);
         }
         self.presented.is_on_draw_surface = false;
     }
 
-    fn present(&mut self, raster: &RasterHost) {
-        self.presented.replace_with_content_of_draw_surface(raster);
+    fn present(&mut self, raster: &RasterHost, position: StreamPosition) {
+        self.presented.replace_with_content_of_draw_surface(raster, position);
         let presents = self.presented.presents_since_pixels_were_asked_for;
         self.presented.presents_since_pixels_were_asked_for =
             Some(presents.map_or(0, |presents| presents.saturating_add(1)));
@@ -216,7 +357,6 @@ impl Context {
     }
 
     fn shown_surface(&mut self, raster: &RasterHost) -> Rc<PaintingSurface> {
-        self.presented.presents_since_pixels_were_asked_for = Some(0);
         // NB: The copy of what a canvas draws in memory is on the GPU, if there is one. The canvas is then uploaded
         //     once for each present, instead of by every frame that draws it.
         if (!self.presented.is_on_draw_surface || self.draws_in_memory_beside_gpu(raster))
@@ -271,10 +411,15 @@ impl Canvas2DContexts {
         Some(self.context(client, canvas_id)?.drawing_count)
     }
 
-    pub fn destroy(&mut self, client: WebContentClientId, canvas_id: CanvasId) {
-        if let Some(contexts) = self.clients.get_mut(&client) {
-            contexts.contexts.remove(&canvas_id);
-        }
+    /// The canvases that still have to read the canvas do so first.
+    pub fn destroy(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) {
+        let Some((contexts, mut drawing)) = self.contexts_to_draw_with(client, raster) else {
+            return;
+        };
+        let goals = contexts.recordings.goals_of_readers(canvas_id);
+        contexts.draw_up_to(goals, &mut drawing);
+        contexts.recordings.forget_canvas(canvas_id);
+        contexts.contexts.remove(&canvas_id);
     }
 
     /// The canvas shows the same content for as long as this answers the same.
@@ -289,7 +434,9 @@ impl Canvas2DContexts {
         raster: &RasterHost,
         canvas_id: CanvasId,
     ) -> Option<Rc<PaintingSurface>> {
-        Some(self.context_mut(client, canvas_id)?.shown_surface(raster))
+        let (contexts, mut drawing) = self.contexts_to_draw_with(client, raster)?;
+        let context = contexts.draw_presented_content(canvas_id, &mut drawing)?;
+        Some(context.shown_surface(raster))
     }
 
     /// The surface that holds what the canvas shows now, for the window server to show.
@@ -299,14 +446,22 @@ impl Canvas2DContexts {
         raster: &RasterHost,
         canvas_id: CanvasId,
     ) -> Option<Rc<PresentableSurface>> {
-        let context = self.context_mut(client, canvas_id)?;
-        context.presented.presents_since_pixels_were_asked_for = Some(0);
+        let (contexts, mut drawing) = self.contexts_to_draw_with(client, raster)?;
+        let context = contexts.draw_presented_content(canvas_id, &mut drawing)?;
         context.presented.copy(raster, &context.draw_surface).cloned()
     }
 
     /// The surface that holds everything that the context of the canvas drew.
-    pub fn draw_surface(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<Rc<PaintingSurface>> {
-        Some(self.context(client, canvas_id)?.draw_surface.clone())
+    pub fn draw_surface(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+    ) -> Option<Rc<PaintingSurface>> {
+        let (contexts, mut drawing) = self.contexts_to_draw_with(client, raster)?;
+        let position = contexts.recordings.latest_position();
+        contexts.draw_up_to(vec![Goal { canvas_id, position }], &mut drawing);
+        Some(contexts.contexts.get(&canvas_id)?.draw_surface.clone())
     }
 
     /// Lets go of the surfaces that a canvas which stopped changing does not need.
@@ -329,6 +484,19 @@ impl Canvas2DContexts {
         context.presented.surfaces_for_copies = PresentableSurfacePool::default();
     }
 
+    fn contexts_to_draw_with<'a>(
+        &'a mut self,
+        client: WebContentClientId,
+        raster: &'a RasterHost,
+    ) -> Option<(&'a mut ClientContexts, Drawing<'a>)> {
+        let drawing = Drawing {
+            client,
+            raster,
+            canvas_switches: &mut self.canvas_switches,
+        };
+        Some((self.clients.get_mut(&client)?, drawing))
+    }
+
     fn context(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<&Context> {
         self.clients.get(&client)?.contexts.get(&canvas_id)
     }
@@ -337,54 +505,66 @@ impl Canvas2DContexts {
         self.clients.get_mut(&client)?.contexts.get_mut(&canvas_id)
     }
 
-    /// Answers the canvases that presented new content.
-    pub fn play_stream(
+    /// Records the segments, which canvases draw once something needs their pixels. Answers the canvases that presented
+    /// new content.
+    pub fn record_stream(
         &mut self,
         client: WebContentClientId,
         raster: &RasterHost,
-        segments: &[PreparedCanvas2DSegment],
+        segments: Vec<PreparedCanvas2DSegment>,
     ) -> Vec<CanvasId> {
-        let Some(contexts) = self.clients.get_mut(&client) else {
+        let Some((contexts, mut drawing)) = self.contexts_to_draw_with(client, raster) else {
             return Vec::new();
         };
+        let mut canvases_that_recorded = Vec::new();
         let mut canvases_that_presented = Vec::new();
-        let mut canvases_that_read_gpu_pixels_that_change_outside_skia = Vec::new();
+        let mut goals_that_cannot_wait = Vec::new();
         for segment in segments {
-            let draw_surfaces_of_canvases_read: HashMap<CanvasId, Rc<PaintingSurface>> = segment
-                .summary
-                .canvas_ids
-                .iter()
-                .filter_map(|&id| Some((CanvasId(id), contexts.contexts.get(&CanvasId(id))?.draw_surface.clone())))
-                .collect();
+            let PreparedCanvas2DSegment {
+                canvas_id,
+                tape,
+                summary,
+                present,
+            } = segment;
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
-            let Some(context) = contexts.contexts.get_mut(&segment.canvas_id) else {
+            if !contexts.contexts.contains_key(&canvas_id) {
                 continue;
-            };
-            if segment.summary.draws {
-                context.will_draw(raster);
             }
-            if !segment.tape.is_empty() {
-                self.canvas_switches
-                    .will_draw_into(raster, segment.canvas_id, &context.draw_surface);
-                if context.play(client, raster, segment, &draw_surfaces_of_canvases_read)
-                    && !canvases_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
-                {
-                    canvases_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
+            let draws = summary.draws;
+            if !tape.is_empty() {
+                // Video frames stay held only until WebContent releases them, and WebGL draws its next frame outside
+                // Skia, both after this stream.
+                let cannot_wait = summary.draws_video_frames
+                    || summary
+                        .canvas_ids
+                        .iter()
+                        .any(|&id| !contexts.contexts.contains_key(&CanvasId(id)));
+                contexts.record(client, raster, canvas_id, tape, summary);
+                canvases_that_recorded.push(canvas_id);
+                if cannot_wait {
+                    goals_that_cannot_wait.push(Goal {
+                        canvas_id,
+                        position: contexts.recordings.latest_position(),
+                    });
                 }
             }
-            if segment.present && context.drew_since_presenting {
-                context.present(raster);
-                canvases_that_presented.push(segment.canvas_id);
+            let position = contexts.recordings.latest_position();
+            let context = contexts.contexts.get_mut(&canvas_id).expect("the canvas has a context");
+            context.drawing_count += u64::from(draws);
+            context.drew_since_presenting |= draws;
+            if present && context.drew_since_presenting {
+                context.present(raster, position);
+                canvases_that_presented.push(canvas_id);
             }
         }
-        canvases_that_presented.sort_unstable();
-        canvases_that_presented.dedup();
-        // Video frames stay held only until WebContent releases them, and WebGL draws its next frame outside Skia, both
-        // after this stream, so the GPU has to have finished reading them by then.
-        for canvas_id in canvases_that_read_gpu_pixels_that_change_outside_skia {
-            raster.flush(&contexts.contexts[&canvas_id].draw_surface);
+        for canvases in [&mut canvases_that_recorded, &mut canvases_that_presented] {
+            canvases.sort_unstable();
+            canvases.dedup();
         }
+
+        contexts.draw_up_to(goals_that_cannot_wait, &mut drawing);
+        contexts.draw_what_exceeds_limits(&canvases_that_recorded, &mut drawing);
         canvases_that_presented
     }
 

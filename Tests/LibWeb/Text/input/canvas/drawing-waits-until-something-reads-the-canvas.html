@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function contextOfNewCanvas(size = 100) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        return canvas.getContext("2d");
+    }
+
+    function fill(context, color, x = 0, y = 0, width = context.canvas.width, height = context.canvas.height) {
+        context.fillStyle = color;
+        context.fillRect(x, y, width, height);
+    }
+
+    function describePixel(name, context, x, y) {
+        println(`${name}: ${context.getImageData(x, y, 1, 1).data.join(", ")}`);
+    }
+
+    async function someFramesPass() {
+        for (let i = 0; i < 3; ++i)
+            await animationFrame();
+    }
+
+    promiseTest(async () => {
+        const reader = contextOfNewCanvas();
+        const source = contextOfNewCanvas();
+        const colors = ["red", "lime", "blue", "yellow"];
+        for (const [i, color] of colors.entries()) {
+            fill(source, color);
+            reader.drawImage(source.canvas, i * 25, 0);
+            await animationFrame();
+        }
+        for (const [i, color] of colors.entries())
+            describePixel(`source while it was ${color}`, reader, i * 25 + 12, 50);
+
+        fill(source, "red");
+        reader.drawImage(source.canvas, 0, 0);
+        source.canvas.width = 100;
+        await someFramesPass();
+        describePixel("source before it was resized", reader, 50, 50);
+
+        const chain = Array.from({ length: 20 }, () => contextOfNewCanvas());
+        fill(chain[0], "blue");
+        for (let i = 1; i < chain.length; ++i) {
+            chain[i].drawImage(chain[i - 1].canvas, 0, 0);
+            fill(chain[i - 1], "red");
+        }
+        await someFramesPass();
+        describePixel("end of the chain", chain.at(-1), 50, 50);
+        describePixel("start of the chain", chain[0], 50, 50);
+
+        const itself = contextOfNewCanvas();
+        fill(itself, "lime", 0, 0, 50, 100);
+        await animationFrame();
+        itself.drawImage(itself.canvas, 50, 0);
+        fill(itself, "red", 0, 0, 50, 100);
+        await someFramesPass();
+        describePixel("canvas drawn into itself", itself, 75, 50);
+
+        const withImages = contextOfNewCanvas();
+        const bitmap = await createImageBitmap(source.canvas);
+        fill(source, "yellow");
+        const bitmapOfYellow = await createImageBitmap(source.canvas);
+        fill(withImages, "red");
+        withImages.drawImage(bitmap, 0, 0);
+        withImages.drawImage(bitmapOfYellow, 0, 50);
+        bitmap.close();
+        bitmapOfYellow.close();
+        const pixels = new ImageData(100, 50);
+        pixels.data.fill(255);
+        withImages.putImageData(pixels, 0, 75);
+        pixels.data.fill(0);
+        await someFramesPass();
+        describePixel("transparent image over red", withImages, 50, 25);
+        describePixel("closed image", withImages, 50, 60);
+        describePixel("pixels that changed since", withImages, 50, 90);
+
+        const withText = contextOfNewCanvas();
+        withText.font = "100px SerenitySans";
+        withText.fillText("█", 0, 90);
+        await animationFrame();
+        contextOfNewCanvas().fillText("Another font", 0, 50);
+        await someFramesPass();
+        const { data } = withText.getImageData(0, 0, 100, 100);
+        println(`text was drawn: ${data.some((value, i) => i % 4 === 3 && value === 255)}`);
+
+        const drawnPastTheLimit = contextOfNewCanvas(300);
+        for (let i = 0; i < 90000; ++i)
+            fill(drawnPastTheLimit, i % 2 ? "blue" : "lime", i % 300, Math.floor(i / 300), 1, 1);
+        await someFramesPass();
+        describePixel("first of many draws", drawnPastTheLimit, 0, 0);
+        describePixel("last of many draws", drawnPastTheLimit, 299, 299);
+    });
+</script>
