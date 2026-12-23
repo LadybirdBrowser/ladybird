@@ -8,13 +8,12 @@ use crate::audio::audio_converter::AudioConverter;
 use crate::connection_from_client::ConnectionFromClient;
 use crate::decoders::ffi::FFmpegAudioConverter;
 use crate::ipc_types::encoded_audio_reader::{self, messages::PacketEncoded};
-use crate::ipc_types::encoded_audio_writer::{self, messages::PacketTaken};
+use crate::ipc_types::encoded_audio_writer;
 use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::Misbehavior;
 use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::codec_id::CodecID;
@@ -49,41 +48,28 @@ pub(crate) struct AudioEncoder {
 struct PacketWriter {
     connection: Arc<PacketConnection>,
     dispatcher: PacketDispatcher,
-    packets_in_flight: PacketsInFlight,
 }
 
-#[derive(Default)]
-struct PacketsInFlight(usize);
+struct NoMessages;
 
-impl encoded_audio_writer::Handler for PacketsInFlight {
-    fn packet_taken(&mut self, _: PacketTaken) -> Result<(), Misbehavior> {
-        self.0 = self.0.saturating_sub(1);
-        Ok(())
-    }
-}
+impl encoded_audio_writer::Handler for NoMessages {}
 
 impl PacketWriter {
     fn connect(transport: Transport) -> Self {
         let (connection, dispatcher) = PacketDispatcher::connect(transport, || {});
-        Self {
-            connection,
-            dispatcher,
-            packets_in_flight: PacketsInFlight::default(),
-        }
+        Self { connection, dispatcher }
     }
 
-    fn post(&mut self, first_sample_index: u64, data: Vec<u8>) {
-        self.dispatcher.dispatch_arrived(&mut self.packets_in_flight);
-        if self.packets_in_flight.0 >= MAXIMUM_PACKETS_IN_FLIGHT {
+    fn post(&self, first_sample_index: u64, data: Vec<u8>) {
+        self.dispatcher.dispatch_arrived(&mut NoMessages);
+        if self.connection.unanswered_request_count() >= MAXIMUM_PACKETS_IN_FLIGHT {
             return;
         }
         let message = PacketEncoded {
             first_sample_index,
             data,
         };
-        if self.connection.post(message).is_ok() {
-            self.packets_in_flight.0 = self.packets_in_flight.0.saturating_add(1);
-        }
+        let _ = self.connection.call(message, |_| {});
     }
 }
 
@@ -162,7 +148,7 @@ impl Queue {
         Some(block)
     }
 
-    fn run(&self, mut packet_writer: PacketWriter) -> DecoderErrorOr<()> {
+    fn run(&self, packet_writer: PacketWriter) -> DecoderErrorOr<()> {
         const RATE: u32 = 48_000;
         const FRAME_SIZE: usize = 960;
         let format = SampleSpecification::new(RATE, ChannelMap::stereo());

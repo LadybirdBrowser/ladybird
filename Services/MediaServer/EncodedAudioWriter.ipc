@@ -1,5 +1,3 @@
 endpoint EncodedAudioWriter
 {
-    // Answers each packet_encoded.
-    packet_taken() =|
 }
