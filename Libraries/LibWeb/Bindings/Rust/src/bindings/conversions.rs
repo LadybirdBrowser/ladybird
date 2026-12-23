@@ -158,19 +158,26 @@ impl From<UsvString> for Utf16String {
 
 /// https://webidl.spec.whatwg.org/#idl-ByteString
 #[derive(Clone, Eq, Hash, PartialEq, Trace)]
-pub(crate) struct ByteString(Vec<u8>);
+pub(crate) struct ByteString {
+    string: Utf16String,
+}
 
 impl ByteString {
-    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
-        Self(bytes)
+    pub(crate) fn from_bytes(bytes: impl AsRef<[u8]>) -> Self {
+        Self {
+            string: Utf16String::from_latin1(bytes.as_ref()),
+        }
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.0
+        match self.string.as_units() {
+            Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => bytes,
+            Utf16StringUnits::Utf16(_) => unreachable!("a ByteString has one byte per code unit"),
+        }
     }
 
     pub(crate) fn into_bytes(self) -> Vec<u8> {
-        self.0
+        self.as_bytes().to_vec()
     }
 }
 
@@ -198,18 +205,16 @@ pub(crate) fn to_usv_string(vm: &Vm, value: Value) -> ThrowCompletionOr<UsvStrin
     Ok(UsvString(to_well_formed(&string)))
 }
 
-/// https://webidl.spec.whatwg.org/#es-ByteString
+// https://webidl.spec.whatwg.org/#js-to-ByteString
 pub(crate) fn to_byte_string(vm: &Vm, value: Value) -> ThrowCompletionOr<ByteString> {
     // 1. Let x be ? ToString(V).
     let x = value.to_utf16_string(vm)?;
 
-    let code_units = match x.as_units() {
-        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => return Ok(ByteString(bytes.to_vec())),
-        Utf16StringUnits::Utf16(code_units) => code_units,
-    };
-
     // 2. If the value of any element of x is greater than 255, then throw a TypeError.
-    if let Some((index, code_unit)) = code_units.iter().enumerate().find(|(_, code_unit)| **code_unit > 0xFF) {
+    let units = x.as_units();
+    if let Utf16StringUnits::Utf16(code_units) = units
+        && let Some((index, code_unit)) = code_units.iter().enumerate().find(|(_, code_unit)| **code_unit > 0xFF)
+    {
         let message = format!(
             "Invalid byte 0x{code_unit:X} at index {index}, must be an integer no less than 0 and no greater than 0xFF"
         );
@@ -218,9 +223,11 @@ pub(crate) fn to_byte_string(vm: &Vm, value: Value) -> ThrowCompletionOr<ByteStr
 
     // 3. Return an IDL ByteString value whose length is the length of x, and where the value of each element is the
     //    value of the corresponding element of x.
-    Ok(ByteString(
-        code_units.iter().map(|code_unit| *code_unit as u8).collect(),
-    ))
+    let string = match units {
+        Utf16StringUnits::Ascii(_) | Utf16StringUnits::Latin1(_) => x,
+        Utf16StringUnits::Utf16(code_units) => Utf16String::from_utf16(code_units),
+    };
+    Ok(ByteString { string })
 }
 
 pub(crate) trait Enumeration: Sized {
@@ -1450,18 +1457,13 @@ impl ToJs for UsvString {
     }
 }
 
-/// https://webidl.spec.whatwg.org/#js-ByteString
+// https://webidl.spec.whatwg.org/#ByteString-to-js
 impl ToJs for ByteString {
     fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         // The result of converting an IDL ByteString value to a JavaScript value is a String value whose length is the
         // length of the ByteString, and the value of each element of which is the value of the corresponding element
         // of the ByteString.
-        let string = if self.0.is_ascii() {
-            Utf16String::from_ascii(&self.0)
-        } else {
-            Utf16String::from_utf16(&self.0.iter().map(|byte| u16::from(*byte)).collect::<Vec<_>>())
-        };
-        string.to_js(cx)
+        self.string.to_js(cx)
     }
 }
 
