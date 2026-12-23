@@ -502,11 +502,6 @@ public:
 
     struct MaskValues : ComputedValuesFFI::MaskValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::MaskValues);
-
-        Optional<URL> mask_source_url() const;
-        // https://drafts.fxtf.org/css-masking/#the-clip-path
-        // TODO: Support basic shapes and geometry boxes.
-        Optional<URL> clip_path_value() const;
     };
 
     struct TextResetValues : ComputedValuesFFI::TextResetValues {

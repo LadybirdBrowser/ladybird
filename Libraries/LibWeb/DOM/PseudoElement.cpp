@@ -80,13 +80,12 @@ void SyntheticPseudoElement::update_animated_properties(Badge<Web::Animations::E
 
 static void republish_clip_path_references_if_needed(GC::Ptr<Element> originating_element, CSS::PseudoElement type, CSS::InstalledStyle const& old_style, CSS::InstalledStyle const& new_style)
 {
-    if (type != CSS::PseudoElement::Before && type != CSS::PseudoElement::After)
+    if (!originating_element || (type != CSS::PseudoElement::Before && type != CSS::PseudoElement::After))
         return;
-    if (!originating_element || is<SVG::SVGElement>(*originating_element) || originating_element->style_node_id() == 0)
+    if (!old_style.may_name_svg_resource() && !new_style.may_name_svg_resource())
         return;
-    if (!Layout::clip_path_is_url(old_style) && !Layout::clip_path_is_url(new_style))
-        return;
-    Layout::publish_pseudo_element_clip_path_references(*originating_element);
+    Layout::RustFFI::rust_svg_publish_pseudo_element_clip_paths(originating_element->document().layout_node_arena().host(), originating_element.ptr(), old_style.groups(),
+        originating_element->style_record_groups(CSS::PseudoElement::Before), originating_element->style_record_groups(CSS::PseudoElement::After));
 }
 
 void SyntheticPseudoElement::replace_installed_style(Layout::BegunRead const& read, CSS::InstalledStyle style)

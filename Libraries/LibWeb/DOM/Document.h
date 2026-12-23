@@ -1384,7 +1384,6 @@ public:
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
-    void register_css_box_svg_resource_referrer(Utf16FlyString const& id, Element&);
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
     void schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element&, AccumulatedVisualContextUpdateScope);
     void schedule_accumulated_visual_context_update(Layout::Node const&, AccumulatedVisualContextUpdateScope);
@@ -1734,7 +1733,6 @@ private:
     friend struct CompositorAnimationUpdatePass;
 
     void svg_resource_id_changed(Utf16FlyString const&);
-    void rebuild_css_box_svg_resource_referrers(Utf16FlyString const& id);
 
     void finish_animated_style_update();
     void service_compositor_animation_wakeup(double timestamp);
@@ -2153,10 +2151,6 @@ private:
     };
     ParserStartHold m_parser_start_hold { ParserStartHold::None };
     GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
-
-    // The elements whose CSS box's `clip-path` named each id when their style was last published.
-    HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_css_box_svg_resource_referrers;
-    size_t m_css_box_svg_resource_referrers_sweep_size { 64 };
 
     AnchorNameMap m_anchor_name_map;
 

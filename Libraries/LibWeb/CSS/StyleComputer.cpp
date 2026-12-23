@@ -191,7 +191,7 @@ void StyleEngineFFI::web_css_publish_attribute_facts_of_registered_element(DOM::
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
     if (auto* svg_element = as_if<SVG::SVGElement>(element))
-        Layout::publish_svg_attribute_facts(*svg_element);
+        Layout::RustFFI::rust_svg_publish_attribute_facts(svg_element->document().layout_node_arena().host(), svg_element);
     else if (auto* mathml_element = as_if<MathML::MathMLElement>(element))
         DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
 }

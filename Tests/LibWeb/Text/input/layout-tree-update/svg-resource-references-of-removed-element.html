@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<style>
+    .named, .pseudo::before { clip-path: url(#clip); }
+    .pseudo::before { content: "x"; display: block; }
+    .bare::before { content: "x"; display: block; }
+</style>
+<svg width="0" height="0"><clipPath id="clip"><rect width="10" height="10"/></clipPath></svg>
+<div id="parent"><div id="element">a</div><div id="host">b</div></div>
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<script>
+    test(() => {
+        const parent = document.getElementById("parent");
+        const clip = document.querySelector("clipPath");
+        const rename = () => {
+            clip.id = clip.id === "clip" ? "other" : "clip";
+        };
+        const report = (label, element) =>
+            println(`${label}: ${layoutTreeBuildWork(rename, { tracked: [element] }).transitions()}`);
+
+        for (const [id, referring, bare] of [["element", "named", ""], ["host", "pseudo", "bare"]]) {
+            const element = document.getElementById(id);
+            element.className = referring;
+            report(`${id} refers to the clip path`, element);
+
+            // The element leaves the tree with its reference, and comes back without one.
+            element.remove();
+            internals.updateLayoutForTesting();
+            element.className = bare;
+            parent.append(element);
+            internals.updateLayoutForTesting();
+            report(`${id} came back without the reference`, element);
+
+            element.remove();
+            element.className = referring;
+            parent.append(element);
+            report(`${id} came back with the reference`, element);
+            element.className = bare;
+            internals.updateLayoutForTesting();
+        }
+    });
+</script>

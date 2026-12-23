@@ -539,7 +539,7 @@ void SVGElement::publish_svg_attribute_facts()
     // An element that has not been named by the style tree yet publishes when it is: its style node is what the
     // publication is keyed by.
     if (style_node_id() != 0)
-        Layout::publish_svg_attribute_facts(*this);
+        Layout::RustFFI::rust_svg_publish_attribute_facts(document().layout_node_arena().host(), this);
 }
 
 Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::BegunRead const& read)
