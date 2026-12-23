@@ -23,6 +23,7 @@ enum class DocumentLoadingAlgorithm : u8 {
 };
 
 WEBCOMMON_API Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(HTTP::HeaderList const&, Optional<ReadonlyBytes> resource_header);
+WEBCOMMON_API bool is_xml_type_rendered_in_a_navigable(MimeSniff::MimeType const&);
 WEBCOMMON_API Optional<DocumentLoadingAlgorithm> document_loading_algorithm_for_type(MimeSniff::MimeType const&);
 
 }

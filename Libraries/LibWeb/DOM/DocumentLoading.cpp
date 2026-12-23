@@ -290,7 +290,7 @@ bool can_load_document_with_type(MimeSniff::MimeType const& type)
     if (type.is_html())
         return true;
     if (type.is_xml())
-        return true;
+        return HTML::is_xml_type_rendered_in_a_navigable(type);
     if (type.is_javascript()
         || type.is_json()
         || type.essence() == "text/css"_string

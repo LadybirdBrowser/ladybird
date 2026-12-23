@@ -464,7 +464,11 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
     }
 
     // NB: A type that names neither an image nor a type of document that can be loaded is null, as above.
-    if !can_load_document_with_type(&type_) {
+    //     The navigation below goes by the type of the response, whatever type the element declares, and an XML document
+    //     that is not displayed would be downloaded.
+    let response_is_undisplayed_xml = navigable_container::parse_lent_mime_type(response.content_type)
+        .is_some_and(|type_| type_.essence().is_xml() && !can_load_document_with_type(&type_));
+    if response_is_undisplayed_xml || !can_load_document_with_type(&type_) {
         stop_loading(main_thread, embed);
         return;
     }
