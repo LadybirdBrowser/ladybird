@@ -17,9 +17,4 @@ ProcessingInstruction::ProcessingInstruction(VtableProbe probe)
     static_assert(offsetof(ProcessingInstruction, m_processing_instruction_core) == offsetof(RustFFI::ProcessingInstructionObject, core));
 }
 
-GC::Ref<ProcessingInstruction> ProcessingInstruction::create(Document& document, Utf16String data, Utf16FlyString const& target)
-{
-    return static_cast<ProcessingInstruction&>(*RustFFI::rust_dom_create_processing_instruction(&document, move(data).into_raw(), target.to_raw_leaked()));
-}
-
 }

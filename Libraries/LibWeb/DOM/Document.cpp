@@ -3563,11 +3563,6 @@ void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* 
         navigable->report_state_to_remote_container();
 }
 
-DocumentType const* Document::doctype() const
-{
-    return first_child_of_type<DocumentType>();
-}
-
 void Document::update_active_element()
 {
     set_active_element(calculate_active_element(*this));
