@@ -73,6 +73,8 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_has_sidebar_action = info.has_sidebar_action;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
+    if (info.dark_theme_action_icon_url_path.length != 0)
+        m_dark_theme_action_icon_url_path = string_of(info.dark_theme_action_icon_url_path);
     if (info.sidebar_icon_url_path.length != 0)
         m_sidebar_icon_url_path = string_of(info.sidebar_icon_url_path);
     if (info.options_url_path.length != 0)
@@ -308,6 +310,11 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
             on_complete(resource_with_contents(move(response_headers), contents.release_value()));
         });
     });
+}
+
+Optional<String> const& Extension::action_icon_url_path() const
+{
+    return Application::the().interface_color_scheme() == Web::CSS::PreferredColorScheme::Dark ? m_dark_theme_action_icon_url_path : m_action_icon_url_path;
 }
 
 Optional<URL::URL> Extension::options_url() const

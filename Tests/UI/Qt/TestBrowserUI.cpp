@@ -36,6 +36,7 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WindowControlButton.h>
@@ -1109,10 +1110,20 @@ TEST_CASE(extension_toolbar_button_shows_its_svg_icon)
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto* button = button_of_slow_popup(window);
     VERIFY(button);
-    EXPECT(QTest::qWaitFor([&] {
-        auto image = button->icon().pixmap(16, 16).toImage();
-        return !image.isNull() && image.pixelColor(image.rect().center()) == QColor(0x16, 0xb4, 0x7a);
-    }));
+    auto shows = [&](QColor color) {
+        return QTest::qWaitFor([&] {
+            auto image = button->icon().pixmap(16, 16).toImage();
+            return !image.isNull() && image.pixelColor(image.rect().center()) == color;
+        });
+    };
+    auto& appearance = SystemAppearance::the();
+    appearance.apply_interface_theme(WebView::ThemePreference::Light);
+    EXPECT(shows(QColor(0x11, 0x22, 0x44)));
+    appearance.apply_interface_theme(WebView::ThemePreference::Dark);
+    EXPECT(shows(QColor(0xff, 0xaa, 0xbb)));
+    appearance.apply_interface_theme(WebView::ThemePreference::Light);
+    EXPECT(shows(QColor(0x11, 0x22, 0x44)));
+    appearance.apply_interface_theme(WebView::ThemePreference::System);
 }
 
 static ExtensionPopover* extension_popover(BrowserWindow& window)

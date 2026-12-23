@@ -67,12 +67,15 @@ bool Application::ui_has_translator() const
 
 void Application::set_ui_info(Hub::UIInfo info)
 {
+    auto color_scheme_changed = interface_color_scheme() != info.interface_color_scheme;
     auto scrollbar_track_press_jumps_changed = !m_ui_info.has_value() || m_ui_info->scrollbar_track_press_jumps != info.scrollbar_track_press_jumps;
     auto scrollbars_always_shown_changed = !m_ui_info.has_value() || m_ui_info->scrollbars_always_shown != info.scrollbars_always_shown;
     auto prefers_reduced_motion_changed = !m_ui_info.has_value() || m_ui_info->prefers_reduced_motion != info.prefers_reduced_motion;
     auto prefers_more_contrast_changed = !m_ui_info.has_value() || m_ui_info->prefers_more_contrast != info.prefers_more_contrast;
     auto system_font_family_changed = !m_ui_info.has_value() || m_ui_info->system_font_family != info.system_font_family;
     m_ui_info = move(info);
+    if (color_scheme_changed)
+        send_extension_actions_to_ui();
     if (scrollbar_track_press_jumps_changed)
         platform_scrollbar_track_press_behavior_changed();
     if (scrollbars_always_shown_changed)

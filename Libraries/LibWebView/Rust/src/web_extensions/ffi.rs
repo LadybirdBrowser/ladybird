@@ -62,6 +62,7 @@ pub struct FfiExtension {
     base_url: String,
     background_page_url_path: Option<String>,
     action_icon_url_path: Option<String>,
+    dark_theme_action_icon_url_path: Option<String>,
     sidebar_icon_url_path: Option<String>,
     options_url_path: Option<String>,
     storage: Option<ExtensionStorage>,
@@ -272,8 +273,12 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     let base_url = extension.base_url();
     let sidebar_icon_url_path =
         toolbar::sidebar_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
-    let action_icon_url_path =
-        toolbar::action_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
+    let action_path = |dark_theme| {
+        toolbar::action_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE, dark_theme)
+            .and_then(registry::url_path_of)
+    };
+    let action_icon_url_path = action_path(false);
+    let dark_theme_action_icon_url_path = action_path(true);
     let options_url_path = extension
         .manifest
         .options_ui
@@ -288,6 +293,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         base_url,
         background_page_url_path,
         action_icon_url_path,
+        dark_theme_action_icon_url_path,
         sidebar_icon_url_path,
         options_url_path,
         storage: None,
@@ -1213,6 +1219,7 @@ pub struct FfiExtensionInfo {
     pub has_side_panel_permission: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
+    pub dark_theme_action_icon_url_path: FfiBytes,
     pub sidebar_icon_url_path: FfiBytes,
     /// The path of the extension URL of the options page, or empty if it has none.
     pub options_url_path: FfiBytes,
@@ -1246,6 +1253,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             has_sidebar_action: inner.manifest.sidebar_action.is_some(),
             has_side_panel_permission: inner.manifest.permissions.has("sidePanel"),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
+            dark_theme_action_icon_url_path: bytes(extension.dark_theme_action_icon_url_path.as_deref().unwrap_or("")),
             sidebar_icon_url_path: bytes(extension.sidebar_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),

@@ -421,7 +421,7 @@ public:
     void update_side_panel_registration(FFI::FfiPlacementEvent const&);
     bool has_side_panel_registration(u64 window_id, Optional<u64> tab_id) const;
     bool has_sidebar() const { return has_sidebar_action() || has_side_panel_permission(); }
-    Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
+    Optional<String> const& action_icon_url_path() const;
     Optional<String> const& sidebar_icon_url_path() const { return m_sidebar_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
     // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
@@ -668,6 +668,7 @@ private:
     HashTable<u64> m_side_panel_windows;
     HashTable<u64> m_side_panel_tabs;
     Optional<String> m_action_icon_url_path;
+    Optional<String> m_dark_theme_action_icon_url_path;
     Optional<String> m_sidebar_icon_url_path;
     Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
