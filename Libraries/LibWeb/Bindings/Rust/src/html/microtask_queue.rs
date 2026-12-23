@@ -662,6 +662,8 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     install_diagnostic_hooks(vm);
     #[cfg(web_idl_bindings)]
     crate::bindings::interface::install_direct_indexed_getter(vm);
+    #[cfg(web_idl_bindings)]
+    crate::bindings::host_member::install_host_members(vm);
     if let Some(async_wait_event_loop) = async_wait_event_loop {
         // SAFETY: Guaranteed by the caller.
         unsafe { install_async_wait_hooks(vm, async_wait_event_loop) };

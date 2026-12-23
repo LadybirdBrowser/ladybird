@@ -78,7 +78,6 @@ pub use crate::layout::member::Member;
 pub use crate::layout::value::Value;
 pub use crate::layout_forward::{RawNativeFunctionPointer, RawNativeFunctionResult};
 pub use crate::parser_error::ParserError;
-pub use crate::raw_native;
 pub use crate::runtime::abstract_operations::{
     CanonicalIndexMode, call, can_be_held_weakly, canonical_numeric_index_string, construct,
     create_list_from_array_like, get_function_realm, length_of_array_like, max_js_string_length,
@@ -176,6 +175,7 @@ pub use crate::utf16::{
     utf16_string_external_memory_size,
 };
 pub use crate::utilities::js::{error_code_to_string, system_error_string};
+pub use crate::{raw_native, raw_native_returning_result};
 pub use libgc_api::{Trace, Visitor};
 pub use libjs_abi::direct_getter::{
     DirectGetter, DirectGetterClass, DirectIndexedGetter, FixedIndexedStorage, WrapperOffsets,
