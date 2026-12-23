@@ -454,6 +454,22 @@ impl Item {
         }
     }
 
+    /// The unaltered glyphs of a horizontal item that continues a left-to-right run.
+    pub(super) fn horizontal_ltr_glyphs<'a>(
+        &self,
+        prepared: &'a PreparedInlineContent,
+    ) -> Option<&'a libgfx_rust::text_layout::GlyphBuffer> {
+        debug_assert_eq!(self.type_, ItemType::Text);
+        let item = self.prepared_item(prepared);
+        if self.owned_glyph_run.is_some()
+            || item.has(PreparedItem::UPRIGHT)
+            || item.text_type() == line_box_fragment::GLYPH_TEXT_TYPE_RTL
+        {
+            return None;
+        }
+        Some(item.shape().glyphs())
+    }
+
     /// The glyphs of a text item, read against the content the item was resolved from.
     pub(crate) fn glyph_run<'run>(
         &'run self,

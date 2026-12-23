@@ -1143,6 +1143,44 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             {
                 let additional = items.iter().map(|item| item.glyph_count(prepared)).sum();
                 glyphs.glyphs.reserve(additional);
+
+                // A single font and language cover the whole batch. Append its glyphs
+                // directly until a gap or a glyph needs individual positioning.
+                if last.record.direction == direction::LTR
+                    && last.current_insert_direction == direction::LTR
+                    && !glyphs.is_upright
+                    && glyphs.font == prepared.fonts[0]
+                    && prepared.other_languages.is_none()
+                    && glyphs.language == prepared.language
+                {
+                    let start = last.record.start();
+                    let mut length = last.record.length_in_code_units();
+                    while let Some((item, rest)) = items.split_first() {
+                        debug_assert_eq!(item.node, first.node);
+                        if item.offset_in_node != start + length || item.bidi_inline_box_edges.is_some() {
+                            break;
+                        }
+                        let Some(run) = item.horizontal_ltr_glyphs(prepared) else {
+                            break;
+                        };
+                        if !glyphs.glyphs.append_keeping_placements_derived(
+                            &mut glyphs.derived_placements_end,
+                            run,
+                            last.record.inline_length.to_double() as f32,
+                            line_box_fragment::code_units_u32(length),
+                        ) {
+                            break;
+                        }
+                        length += item.length_in_node;
+                        last.trailing_whitespace
+                            .append_text(item.length_in_node, item.trailing_whitespace);
+                        last.record.inline_length += item.inline_size;
+                        last.bidi_edges_on_left += item.bidi_start_edges_on_left + item.bidi_end_edges_on_left;
+                        line_data.record.inline_length += item.inline_size;
+                        items = rest;
+                    }
+                    last.record.set_length_in_code_units(length);
+                }
             }
 
             while let Some((item, rest)) = items.split_first() {
