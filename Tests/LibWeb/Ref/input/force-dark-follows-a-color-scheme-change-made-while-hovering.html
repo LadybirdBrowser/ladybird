@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-photos-blended-with-multiply-ref.html" />
+<style>
+    body { margin: 0; }
+    .tile { background: #ffff80; width: 300px; height: 200px; }
+    img { display: block; width: 300px; height: 200px; mix-blend-mode: multiply; }
+    #targets div { position: absolute; top: 0; left: 0; width: 100px; height: 100px; }
+    html { color-scheme: only light; }
+</style>
+<div class="tile"><img src="../data/force-dark-photo-with-a-red-square.png"></div>
+<div id="targets"><div id="first"></div></div>
+<script>
+    const frames = async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    };
+    window.onload = async () => {
+        internals.setForceDarkEnabled(true);
+        await frames();
+        internals.mouseMove(20, 20);
+        await frames();
+        // Removing the hovered element makes the pointer and mouse events of the next move two separate batches.
+        first.remove();
+        targets.innerHTML = "<div id='second'></div>";
+        second.addEventListener("pointerover", () => {
+            document.body.append(document.createElement("section"));
+            document.documentElement.style.colorScheme = "normal";
+        });
+        internals.mouseMove(30, 30);
+        await frames();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>
