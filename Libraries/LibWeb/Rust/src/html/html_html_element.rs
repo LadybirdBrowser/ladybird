@@ -29,14 +29,18 @@ pub(crate) fn children_changed_steps(
 
 pub(super) fn publish_body_construction_facts(main_thread: &mut MainThread<'_>, html: NodeRef) {
     for child in html.children().filter(|&child| is_body_or_frameset(child)) {
-        record_element_facts(main_thread, child, ELEMENT_FACTS_CONSTRUCTION);
+        publish_whether_element_is_body(main_thread, child);
+    }
+}
 
-        // The box of an element that starts or stops being the body element is built again.
-        if box_is_of_body_element(main_thread, child)
-            .is_some_and(|box_is_of_body| box_is_of_body != (body_element(child.document()) == Some(child)))
-        {
-            set_needs_layout_tree_update(main_thread, child);
-        }
+pub(super) fn publish_whether_element_is_body(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    record_element_facts(main_thread, element, ELEMENT_FACTS_CONSTRUCTION);
+
+    // The box of an element that starts or stops being the body element is built again.
+    if box_is_of_body_element(main_thread, element)
+        .is_some_and(|box_is_of_body| box_is_of_body != (body_element(element.document()) == Some(element)))
+    {
+        set_needs_layout_tree_update(main_thread, element);
     }
 }
 

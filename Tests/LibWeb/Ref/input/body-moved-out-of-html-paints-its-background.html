@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/body-moved-out-of-html-paints-its-background-ref.html">
+<style>
+    html,
+    body {
+        margin: 0;
+    }
+</style>
+<body>
+<script>
+    const oldBody = document.body;
+    oldBody.style.cssText = "background: green; width: 200px; height: 100px";
+    const newBody = document.createElement("body");
+    document.documentElement.append(newBody);
+    oldBody.offsetWidth;
+    newBody.moveBefore(oldBody, null);
+</script>
+</body>
