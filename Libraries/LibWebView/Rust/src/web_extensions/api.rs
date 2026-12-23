@@ -23,7 +23,7 @@ use super::manifest::Permissions;
 use super::menus::{self, ExtensionMenus};
 use super::native_messaging;
 use super::permissions;
-use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
+use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts, UserScripts};
 use super::registry::Extension;
 use super::storage::{self, AccessLevel, AreaName, ExtensionStorage, Outcome};
 use super::tabs;
@@ -192,6 +192,7 @@ pub struct Context<'a> {
     pub web_navigation: Option<&'a mut WebNavigationListeners>,
     /// The content scripts that the extension registered, and its files, if it may register any.
     pub registered_content_scripts: Option<(&'a mut RegisteredContentScripts, &'a dyn ExtensionFileSource)>,
+    pub user_scripts: Option<(&'a mut UserScripts, &'a dyn ExtensionFileSource)>,
     pub manifest_version: u64,
     /// Whether the manifest has the user_scripts key, which only Manifest V2 has.
     pub has_user_scripts_key: bool,
@@ -314,6 +315,18 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             |pattern| permissions::grant_hosts_of(permissions, pattern),
         ) {
             Ok(result) => Answer::Result(result),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    if namespace == "userScripts" && context.manifest_version == 3 {
+        let Some((scripts, files)) = context
+            .user_scripts
+            .filter(|_| !context.is_content_script && context.permissions.has("userScripts"))
+        else {
+            return Answer::Error("userScripts is not available".into());
+        };
+        return match scripts.handle(function, &arguments, files) {
+            Ok(value) => Answer::Result(value),
             Err(error) => Answer::Error(error),
         };
     }
@@ -496,7 +509,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("contentScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
         ("contentScripts", "unregister") => Some(SMALL_ARGUMENTS_LENGTH),
         ("userScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
-        ("userScripts", "unregister") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("userScripts", "configureWorld") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("userScripts", "unregister" | "getScripts") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         // NB: Registered content scripts may have many match patterns.
         (
             "scripting",
@@ -772,6 +786,7 @@ mod tests {
             menus: None,
             web_navigation: None,
             registered_content_scripts: None,
+            user_scripts: None,
             manifest_version: 2,
             has_user_scripts_key: false,
             permissions: &NO_PERMISSIONS,
@@ -1222,5 +1237,10 @@ mod tests {
         // NB: remove() takes every ID that create() takes, whose JSON may be six times as long.
         let id = "\u{1}".repeat(menus::MAX_ID_LENGTH);
         assert!(read_arguments("menus", "remove", &json!([id]).to_string()).is_ok());
+        // NB: The ID of a user script may be as long as what register() takes.
+        let ids = json!([{ "ids": ["a".repeat(SMALL_ARGUMENTS_LENGTH)] }]).to_string();
+        for function in ["getScripts", "unregister"] {
+            assert!(read_arguments("userScripts", function, &ids).is_ok());
+        }
     }
 }

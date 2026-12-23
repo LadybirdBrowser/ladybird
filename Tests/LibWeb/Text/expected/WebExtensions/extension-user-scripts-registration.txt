@@ -1,0 +1,17 @@
+undefined undefined
+two USER_SCRIPT document_idle false page.js void 1
+empty filter 0
+rejected world
+rejected duplicate
+rejected empty
+rejected reserved
+rejected badPattern
+rejected emptyJS
+rejected ambiguous
+rejected missing
+rejected named
+rejected unknown
+scripts one,two
+scripts two
+remaining 0
+rejected retained method

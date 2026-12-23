@@ -72,6 +72,7 @@ pub struct FfiExtension {
     tabs: TabAccess,
     content_scripts: ContentScripts,
     registered_content_scripts: Option<RegisteredContentScripts>,
+    user_scripts: Option<registered_content_scripts::UserScripts>,
     action: Option<ActionState>,
     sidebar: Option<super::sidebar::Sidebar>,
     /// The items of the context menus, with the menus or contextMenus permission.
@@ -268,7 +269,30 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     tabs.private_browsing_allowed = extension.private_browsing_allowed;
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
     let action = ActionState::new(&extension);
+    let user_scripts = (extension.manifest.manifest_version == 3
+        && extension.manifest.optional_permissions.has("userScripts"))
+    .then(|| {
+        registered_content_scripts::UserScripts::load(
+            registry.storage_directory(&extension.uuid),
+            &extension.manifest.version,
+            registry.ownership(),
+            &FilesOfExtension {
+                extension: &extension,
+                tabs: &tabs,
+            },
+        )
+    });
+    if user_scripts.is_none()
+        && let Some(directory) = registry.storage_directory(&extension.uuid)
+    {
+        registered_content_scripts::UserScripts::forget_other_versions(
+            &directory,
+            &extension.manifest.version,
+            registry.ownership(),
+        );
+    }
     let mut extension = FfiExtension {
+        user_scripts,
         extension,
         base_url,
         background_page_url_path,
@@ -2272,6 +2296,10 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             alarms: extension.alarms.as_mut(),
             menus: extension.menus.as_mut(),
             web_navigation: extension.web_navigation.as_mut(),
+            user_scripts: extension
+                .user_scripts
+                .as_mut()
+                .map(|scripts| (scripts, &files as &dyn ExtensionFileSource)),
             registered_content_scripts: extension
                 .registered_content_scripts
                 .as_mut()

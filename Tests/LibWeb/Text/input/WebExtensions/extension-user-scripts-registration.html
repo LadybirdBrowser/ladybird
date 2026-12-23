@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("optional-user-scripts"));
+        const frame = document.createElement("iframe");
+        const click = async answer => {
+            await internals.answerNextExtensionPermissionPrompt(id, answer);
+            frame.scrollIntoView();
+            const rect = frame.getBoundingClientRect();
+            const x = rect.left + frame.clientLeft + 5;
+            const y = rect.top + frame.clientTop + 5;
+            await internals.mouseEventThroughUIProcess("mousedown", x, y);
+            await internals.mouseEventThroughUIProcess("mouseup", x, y);
+        };
+        try {
+            frame.src = `moz-extension://${uuid}/register.html`;
+            document.body.appendChild(frame);
+            await nextMessage(value => value === "ready");
+            await click("allow");
+            for (;;) {
+                const message = await nextMessage(() => true);
+                if (message === "done") break;
+                println(message);
+            }
+        } finally {
+            frame.remove();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
