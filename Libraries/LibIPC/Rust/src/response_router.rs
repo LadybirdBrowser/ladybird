@@ -248,6 +248,10 @@ impl ResponseRouter {
         }
     }
 
+    pub(crate) fn unanswered_request_count(&self) -> usize {
+        lock(&self.slots).by_request.len()
+    }
+
     /// Removes what waits for the response to a request that was never sent.
     pub(crate) fn forget(&self, request_id: u64) {
         let forgotten = lock(&self.slots).by_request.remove(&request_id);

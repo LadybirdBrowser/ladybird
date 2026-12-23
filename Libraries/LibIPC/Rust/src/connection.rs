@@ -165,6 +165,12 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         self.transport.pending_message_count()
     }
 
+    /// How many requests the peer has yet to answer, so that a producer can wait for it. A response counts as given once
+    /// the dispatcher takes it, and a cancelled request counts until the peer lets go of it.
+    pub fn unanswered_request_count(&self) -> usize {
+        self.response_router.unanswered_request_count()
+    }
+
     pub fn post<Message: EndpointMessage<Endpoint = Peer>>(&self, message: Message) -> Result<(), PostError> {
         let (bytes, attachments) = message.encode_message().map_err(PostError::Encode)?;
         self.post_encoded(OutgoingPayload::Owned(bytes), attachments)
