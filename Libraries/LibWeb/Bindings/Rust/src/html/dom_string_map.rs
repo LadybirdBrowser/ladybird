@@ -22,7 +22,19 @@ pub(crate) struct DOMStringMap {
     associated_element: CppElement,
 }
 
-impl Wrappable for DOMStringMap {}
+impl Wrappable for DOMStringMap {
+    fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
+        let mut found = false;
+        self.associated_element.for_each_attribute(|attribute, _| {
+            found = found
+                || data_attribute_name_matches_property_name(
+                    Utf16View::of_fly_string(attribute),
+                    Utf16View::of_string(name),
+                );
+        });
+        Some(found)
+    }
+}
 
 impl DOMStringMap {
     pub(crate) fn create(vm: &Vm, associated_element: CppElement) -> Ref<Self> {

@@ -89,6 +89,10 @@ impl StorageBottle {
         self.mirror.keys(&self.requester())
     }
 
+    pub(crate) fn contains_key(&self, key: &Utf16String) -> bool {
+        self.mirror.contains_key(&self.requester(), key)
+    }
+
     pub(crate) fn get(&self, key: &Utf16String) -> Option<Utf16String> {
         self.mirror.get(&self.requester(), key)
     }

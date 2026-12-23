@@ -585,6 +585,10 @@ impl StorageAreaMirror {
             .collect()
     }
 
+    pub(crate) fn contains_key(self: &Rc<Self>, requester: &Requester<'_>, key: &Utf16String) -> bool {
+        self.ensure_primed(requester) && self.state.borrow().map.entries.contains_key(key)
+    }
+
     pub(crate) fn get(self: &Rc<Self>, requester: &Requester<'_>, key: &Utf16String) -> Option<Utf16String> {
         if !self.ensure_primed(requester) {
             return None;
