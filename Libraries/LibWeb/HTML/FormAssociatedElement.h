@@ -52,8 +52,6 @@ public:
 protected:
     FormAssociatedElement() = default;
     ~FormAssociatedElement() = default;
-
-    void submit_button_state_changed();
 };
 
 // NB: libweb_rust makes the elements of the internal shadow trees of form controls the elements of these pseudo-elements

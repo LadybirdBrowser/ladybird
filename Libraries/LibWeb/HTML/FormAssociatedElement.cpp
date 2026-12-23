@@ -50,11 +50,6 @@ void FormAssociatedElement::reposition_associated_elements_after_move(Badge<DOM:
     DOM::RustFFI::rust_html_reposition_associated_elements_after_move(&moved_subtree_root);
 }
 
-void FormAssociatedElement::submit_button_state_changed()
-{
-    DOM::RustFFI::rust_html_submit_button_state_changed(&form_associated_element_to_html_element());
-}
-
 HTMLElement& FormAssociatedElement::form_associated_element_to_html_element()
 {
     return static_cast<HTMLElement&>(*this);

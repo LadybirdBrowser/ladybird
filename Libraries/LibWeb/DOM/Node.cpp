@@ -2894,19 +2894,9 @@ public:
         return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag, other);
     }
 
-    static bool input_type_changed(Node* input, u8 new_state)
-    {
-        return as<HTML::HTMLInputElement>(*input).input_type_changed(static_cast<HTML::HTMLInputElement::TypeAttributeState>(new_state));
-    }
-
     static void text_control_step(Node* text_control, RustFFI::TextControlStep step, bool flag, RustFFI::SelectionSource source)
     {
         as<HTML::FormAssociatedTextControlElement>(*text_control).run_text_control_step(step, flag, static_cast<HTML::SelectionSource>(source));
-    }
-
-    static bool before_stepping_by_user_interaction(Node* input, size_t value)
-    {
-        return as<HTML::HTMLInputElement>(*input).before_stepping_by_user_interaction(Utf16String::adopt_raw(value));
     }
 
     static bool form_step(Node* target, RustFFI::FormStep step, Node* other)
@@ -3766,10 +3756,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .is_fully_active = RustDOMHooks::is_fully_active,
         .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,
-        .input_type_changed = RustDOMHooks::input_type_changed,
         .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
-        .before_stepping_by_user_interaction = RustDOMHooks::before_stepping_by_user_interaction,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,

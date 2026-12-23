@@ -93,7 +93,6 @@ enum class SetNeedsLayoutReason {
     X(ElementSetShadowRoot)                               \
     X(DetailsElementOpenedOrClosed)                       \
     X(HTMLImageElementUpdateTheImageData)                 \
-    X(HTMLInputElementTypeAttribute)                      \
     X(HTMLEmbedElementRepresentationChanged)              \
     X(HTMLObjectElementUpdateLayoutAndChildObjects)       \
     X(KeyframeEffect)                                     \

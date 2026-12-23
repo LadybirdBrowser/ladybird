@@ -7,11 +7,19 @@
 //! The attribute change steps of the input element, and its type change steps.
 //! https://html.spec.whatwg.org/multipage/input.html
 //!
-//! The style and the image of the element stay in C++, which the steps here reach through hooks::input_step() and
-//! hooks::input_type_changed(), and the steps that change what it shows are in html/input_shadow_tree.rs.
+//! The style of the element stays in C++, which the steps here reach through hooks::input_step(), and the steps that
+//! change what it shows are in html/input_shadow_tree.rs.
 
 use ak::Utf16StringUnits;
 
+use crate::css::element_states::element_matches_state;
+use crate::css::element_states::indicates_focus;
+use crate::css::state_invalidation::invalidate_after_default_state_change;
+use crate::css::state_invalidation::invalidate_after_read_write_state_change;
+use crate::css::state_invalidation::record_current_state;
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ElementCore;
@@ -27,6 +35,9 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
+use crate::dom::layout_invalidation::LayoutUpdateReason;
+use crate::dom::layout_invalidation::set_needs_layout_tree_update;
+use crate::dom::layout_invalidation::set_needs_layout_update;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -37,9 +48,15 @@ use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::color_well;
 use crate::html::data_list_suggestions::close_data_list_suggestions;
 use crate::html::date_time_fields;
+use crate::html::focus::focused_area;
+use crate::html::form::default_button_state_maybe_changed;
+use crate::html::form_owner::form_owner;
+use crate::html::form_owner::submit_button_state_changed;
 use crate::html::image_button;
 use crate::html::input_shadow_tree;
+use crate::html::input_state::INPUT_FACT_CHECKED_APPLIES;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
+use crate::html::input_state::INPUT_FACT_IS_SUBMIT_BUTTON;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_VALUE_MODE_DEFAULT;
 use crate::html::input_state::INPUT_FACT_VALUE_MODE_DEFAULT_ON;
@@ -285,11 +302,10 @@ pub(crate) fn attribute_change_steps(
         b"min" | b"max" | b"step" => {
             may_change_validity = true;
             if type_state(input) == INPUT_TYPE_STATE_NUMBER && value_changed {
-                hooks::input_step(
+                set_needs_layout_update(
                     main_thread,
                     input,
-                    InputStep::DefaultPreferredSizeAttributeChanged,
-                    false,
+                    LayoutUpdateReason::DefaultPreferredSizeAttributeChange,
                 );
             }
             if type_state(input) == INPUT_TYPE_STATE_RANGE {
@@ -306,11 +322,10 @@ pub(crate) fn attribute_change_steps(
             // size feeds the element's default preferred width, which reaches layout only
             // through the replaced-content facts; nothing else schedules a relayout.
             if value_changed {
-                hooks::input_step(
+                set_needs_layout_update(
                     main_thread,
                     input,
-                    InputStep::DefaultPreferredSizeAttributeChanged,
-                    false,
+                    LayoutUpdateReason::DefaultPreferredSizeAttributeChange,
                 );
             }
         }
@@ -403,6 +418,80 @@ fn run_attribute_change_steps_left_to_reset(main_thread: &mut MainThread<'_>, in
     }
 }
 
+/// Sets the type attribute state of `input` to `new_state`, and has its style, its box, its radio button group and its
+/// form owner follow.
+fn update_rendering_and_behavior_to_type_state(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    old_state: u8,
+    new_state: u8,
+) {
+    close_data_list_suggestions(main_thread, input);
+
+    // NB: A focused input changing type can change whether it is sensitive, such as a password field.
+    let focused_area = focused_area(input.document());
+    if focused_area == Some(input) {
+        hooks::input_step(main_thread, input, InputStep::InputMethodContextChanged, false);
+    }
+
+    // OPTIMIZATION: An element that cannot record a state change, such as one that is not connected, has no use for
+    //               the states it matched before the change, nor for the ones it matches after it. Only a form owner,
+    //               which restyles its default button as well, takes the :default state the element had.
+    let form = form_owner(input);
+    let can_record_state_changes = hooks::input_step(main_thread, input, InputStep::CanRecordStateChanges, false);
+    let was_default =
+        (can_record_state_changes || form.is_some()) && element_matches_state(main_thread, input, StateFact::Default);
+    let was_read_write = can_record_state_changes && element_matches_state(main_thread, input, StateFact::ReadWrite);
+
+    let changed_facts = facts(old_state) ^ facts(new_state);
+    if can_record_state_changes && changed_facts & INPUT_FACT_CHECKED_APPLIES != 0 {
+        record_current_state(main_thread, input, FfiStateFact::Checked);
+        record_current_state(main_thread, input, FfiStateFact::Unchecked);
+    }
+
+    input
+        .element_core()
+        .expect("an input element is an element")
+        .set_class_state(new_state);
+    // NB: Which box the element gets depends on its state.
+    set_needs_layout_tree_update(main_thread, input);
+    // NB: Only the Image Button state maps align, border, width, height, hspace and vspace to hints, so entering or
+    //     leaving it changes the element's hints without any attribute changing.
+    let presentational_hints_changed =
+        (old_state == INPUT_TYPE_STATE_IMAGE_BUTTON) != (new_state == INPUT_TYPE_STATE_IMAGE_BUTTON);
+    hooks::input_step(
+        main_thread,
+        input,
+        InputStep::TypeStateChanged,
+        presentational_hints_changed,
+    );
+
+    radio_button_group::update_radio_button_group_registration_if_needed(main_thread, input);
+
+    if let Some(form) = form
+        && (facts(old_state) | facts(new_state)) & INPUT_FACT_IS_SUBMIT_BUTTON != 0
+    {
+        submit_button_state_changed(main_thread, input);
+        default_button_state_maybe_changed(main_thread, form, Some(input), was_default);
+    } else if can_record_state_changes {
+        invalidate_after_default_state_change(main_thread, input, was_default);
+    }
+    if can_record_state_changes {
+        invalidate_after_read_write_state_change(main_thread, input, was_read_write);
+    }
+    // NB: Only the element and the elements in its shadow tree can stop or start supporting keyboard input here, and
+    //     none of them can record a state change while the element is not connected.
+    if input.is_connected()
+        && let Some(focused_element) = focused_area.filter(|area| area.is_element())
+    {
+        record_element_state_changed(
+            focused_element,
+            FfiStateFact::FocusVisible,
+            indicates_focus(focused_element),
+        );
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#input-type-change
 fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_state: u8, new_state: u8) {
     // NB: The steps below apply when the type attribute changes state. Re-setting the attribute to a value that
@@ -466,8 +555,9 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
         return;
     }
 
-    // NB: C++ sets the state, as it reads what the element matched in the old state first.
-    let should_materialize_shadow_tree = hooks::input_type_changed(main_thread, input, new_state);
+    update_rendering_and_behavior_to_type_state(main_thread, input, old_state, new_state);
+    let should_materialize_shadow_tree = input.shadow_root().is_some()
+        || hooks::input_step(main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false);
     image_button::update_image_client(input);
     input_shadow_tree::type_changed(main_thread, input, old_state, should_materialize_shadow_tree);
 

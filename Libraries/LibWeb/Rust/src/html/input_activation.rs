@@ -30,6 +30,9 @@ use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::html::button::popover_target_attribute_activation_behavior;
 use crate::html::button::popover_target_element;
 use crate::html::data_list_suggestions::show_data_list_suggestions;
+use crate::html::focus::RequestedFocusVisibility;
+use crate::html::focus::ScrollIntoViewOnFocus;
+use crate::html::focus::focus;
 use crate::html::form::reset_form;
 use crate::html::form::submit_form;
 use crate::html::form::user_navigation_involvement;
@@ -38,8 +41,10 @@ use crate::html::form_owner::form_owner;
 use crate::html::input_extras::ensure_input_extras;
 use crate::html::input_shadow_tree::suggestions_source_element;
 use crate::html::input_state::INPUT_FACT_DATA_LIST_SUGGESTIONS;
+use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::facts;
 use crate::html::input_state::is_mutable;
+use crate::html::input_state::set_is_open;
 use crate::html::input_state::supports_a_picker;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
@@ -239,8 +244,49 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
         return;
     }
 
-    // NB: C++ asks the page to show the picker, which steps 5 and 6 do.
-    hooks::input_step(main_thread, input, InputStep::ShowPicker, false);
+    // 5. If element is an input element and element's type attribute is in the File Upload state, then run these steps in parallel:
+    if type_state(input) == INPUT_TYPE_STATE_FILE_UPLOAD {
+        // 1. Optionally, wait until any prior execution of this algorithm has terminated.
+        // FIXME: 2. Let dismissed be the result of WebDriver BiDi file dialog opened with element.
+
+        // 3. If dismissed is false:
+        //    1. Display a prompt to the user requesting that the user specify some files.
+        //       If the multiple attribute is not set on element, there must be no more than one file selected;
+        //       otherwise, any number may be selected.
+        //       Files can be from the filesystem or created on the fly, e.g., a picture taken from a camera connected
+        //       to the user's device.
+        //    2. Wait for the user to have made their selection.
+        // 4. If dismissed is true or if the user dismissed the prompt without changing their selection,
+        //    then queue an element task on the user interaction task source given element to fire an event named cancel at element,
+        //    with the bubbles attribute initialized to true.
+        // 5. Otherwise, update the file selection for element.
+        // NB: The page runs the steps after the prompt once it closes, see HTML::did_select_files().
+        set_is_open(input, true);
+        hooks::input_step(main_thread, input, InputStep::ShowFilePicker, false);
+    }
+    // 6. Otherwise, the user agent should show the relevant user interface for selecting a value for element, in the
+    //    way it normally would when the user interacts with the control.
+    //    When showing such a user interface, it must respect the requirements stated in the relevant parts of the
+    //    specification for how element behaves given its type attribute state. (For example, various sections describe
+    //    restrictions on the resulting value string.)
+    //    This step can have side effects, such as closing other pickers that were previously shown by this algorithm.
+    //    (If this closes a file selection picker, then per the above that will lead to firing either input and change
+    //    events, or a cancel event.)
+    else if type_state(input) == INPUT_TYPE_STATE_COLOR {
+        let shows = hooks::input_step(main_thread, input, InputStep::ShowColorPicker, false);
+        set_is_open(input, shows);
+    } else if facts & INPUT_FACT_HAS_DATE_PICKER != 0 {
+        let shows = hooks::input_step(main_thread, input, InputStep::ShowDatePicker, false);
+        set_is_open(input, shows);
+    } else {
+        focus(
+            main_thread,
+            input,
+            ScrollIntoViewOnFocus::Yes,
+            RequestedFocusVisibility::Unspecified,
+        );
+        show_data_list_suggestions(main_thread, input);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-showpicker

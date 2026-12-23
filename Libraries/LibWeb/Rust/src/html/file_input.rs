@@ -29,6 +29,7 @@ use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
+use crate::html::input_state::set_is_open;
 use crate::stage::MainThread;
 
 /// What the Rust bindings do with the FileList and File objects, whose cells the pointers are.
@@ -148,6 +149,13 @@ pub(crate) fn set_files(main_thread: &mut MainThread<'_>, input: NodeRef, files:
     // 2. Replace the element's selected files with the given value.
     ensure_input_extras(main_thread, input).selected_files.set(files);
     update_file_input_shadow_tree(main_thread, input);
+}
+
+/// Notes that the file picker of `input` closed.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_input_file_picker_closed(input: EntryNode<'_>) {
+    let (_, input) = input.enter();
+    set_is_open(input, false);
 }
 
 /// Runs the steps for the user dismissing the file picker of `input` without changing their selection.

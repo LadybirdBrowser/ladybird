@@ -443,8 +443,12 @@ pub fn end_slider_drag(cx: impl OnMainThread, input: &NodeCell, value_before_edi
 }
 
 /// What the user picking `picked_value`, the serialization of a color without its alpha, in the color picker of
-/// `input`, a color input element, does, where `closed` says that the user closed the picker with it.
+/// `input` does, where `closed` says that the user closed the picker with it.
 fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value: ak::Utf16String, closed: bool) {
+    if type_state(input) != INPUT_TYPE_STATE_COLOR {
+        return;
+    }
+
     // then when the user changes the element's value
     // NB: The value sanitization algorithm reads the dirty value flag, so the flag is set first.
     text_control_core(&input).set(TEXT_CONTROL_DIRTY_VALUE, true);
@@ -477,9 +481,14 @@ fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value
     fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);
 }
 
-/// What the user dismissing the color picker of `input`, a color input element whose value was `value_before_picker`
-/// as the picker opened, does.
+/// What the user dismissing the color picker of `input`, whose value was `value_before_picker` as the picker opened,
+/// does.
 fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, value_before_picker: ak::Utf16String) {
+    set_is_open(input, false);
+    if type_state(input) != INPUT_TYPE_STATE_COLOR {
+        return;
+    }
+
     // NB: The alpha or colorspace attribute can have changed since the picker opened.
     let restored_value = input_state::sanitize_value(main_thread, input, value_before_picker);
     let core = text_control_core(&input);
@@ -496,7 +505,7 @@ fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, va
 ///
 /// # Safety
 ///
-/// The element must be a live color input element, the word that of a live string, and the call must be made on the
+/// The element must be a live input element, the word that of a live string, and the call must be made on the
 /// main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_did_pick_color(input: EntryNode<'_>, picked_value: usize, closed: bool) {
@@ -511,7 +520,7 @@ pub unsafe extern "C" fn rust_html_input_did_pick_color(input: EntryNode<'_>, pi
 ///
 /// # Safety
 ///
-/// The element must be a live color input element, the word that of a live string, and the call must be made on the
+/// The element must be a live input element, the word that of a live string, and the call must be made on the
 /// main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_did_dismiss_color_picker(input: EntryNode<'_>, value_before_picker: usize) {

@@ -677,13 +677,6 @@ pub extern "C" fn rust_html_reposition_associated_elements_after_move(root: Entr
     }
 }
 
-/// Tells the form owner of `element` that whether `element` is a submit button may have changed, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_submit_button_state_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    submit_button_state_changed(&mut main_thread, element);
-}
-
 /// Runs the insertion steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
 /// `subtree_insertion_parent` is the parent of the subtree whose insertion steps are running, if C++ knows of one, and
 /// `nearest_inclusive_form_ancestor_of_parent` the nearest inclusive ancestor of that parent that is a form element.

@@ -95,11 +95,7 @@ public:
 
     bool accepts_multiple_email_addresses() const { return type_state() == TypeAttributeState::Email && has_attribute(AttributeNames::multiple); }
 
-    void did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state);
-    void did_dismiss_color_picker(Optional<Utf16String> value_before_picker);
-    void did_pick_date(Optional<Utf16String> picked_value);
     bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
-    void show_the_picker_if_applicable() { DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(this); }
     Optional<double> min() const;
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
@@ -124,7 +120,6 @@ public:
         Yes,
     };
     void set_slider_value_from_user(double, CommitChange);
-    bool before_stepping_by_user_interaction(Utf16String const& value_as_string);
 
     // ^EventTarget
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-input-element
@@ -132,19 +127,11 @@ public:
     // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
     virtual bool is_focusable() const override;
 
-    // https://html.spec.whatwg.org/multipage/forms.html#concept-button
-    // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-    static bool is_submit_button(TypeAttributeState type_state) { return has_type_fact(type_state, DOM::RustFFI::INPUT_FACT_IS_SUBMIT_BUTTON); }
-
     bool is_single_line() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_IS_SINGLE_LINE); }
 
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
-
-    // NB: libweb_rust runs this as step 4 of the type change steps, see Rust/src/html/input_attributes.rs. Answers
-    //     whether the element needs its shadow tree made again, which libweb_rust does.
-    bool input_type_changed(TypeAttributeState new_state);
 
     virtual bool has_activation_behavior() const override;
 
@@ -160,9 +147,7 @@ public:
     // NB: Out of line, since WebContent asks it too, and the LibWeb DLL on Windows does not export the type facts.
     bool has_selectable_text() const;
 
-    bool supports_a_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SUPPORTS_A_PICKER) || supports_data_list_suggestions(); }
     bool is_open() const { return has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN); }
-    void set_is_open(bool);
 
     virtual bool is_mutable() const override;
 
@@ -173,7 +158,6 @@ private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
     void update_radio_button_group_registration();
-    void show_picker_of_supported_type();
     virtual void computed_properties_changed() override;
     bool installed_style_needs_shadow_tree() const;
 
@@ -224,8 +208,6 @@ private:
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
-
-    bool supports_data_list_suggestions() const;
 };
 
 }

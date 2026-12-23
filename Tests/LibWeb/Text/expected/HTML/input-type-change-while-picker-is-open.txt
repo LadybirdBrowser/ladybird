@@ -1,0 +1,7 @@
+color: open
+color: open after the type change=false
+date: open
+date: open after the type change=false
+color: value=typed
+color: open
+date: value=typed

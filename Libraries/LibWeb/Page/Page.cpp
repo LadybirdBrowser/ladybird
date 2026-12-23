@@ -1567,18 +1567,18 @@ void Page::run_steps_after_dialog_closed()
         on_closed->function()();
 }
 
-void Page::did_request_color_picker(GC::Weak<HTML::HTMLInputElement> target, Color current_color)
+bool Page::did_request_color_picker(HTML::HTMLInputElement& target, Color current_color)
 {
     if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::ColorPicker;
-        m_value_before_color_picker = target ? Optional<Utf16String> { target->value() } : OptionalNone {};
-        m_pending_non_blocking_dialog_target = move(target);
+        m_value_before_color_picker = target.value();
+        m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
 
         m_client->page_did_request_color_picker(current_color);
-    } else if (target && target.ptr() != m_pending_non_blocking_dialog_target.ptr()) {
-        // NB: Another dialog is showing, so no picker opens for this input.
-        target->set_is_open(false);
+        return true;
     }
+    // NB: Where another dialog is showing, no picker opens for this input.
+    return m_pending_non_blocking_dialog_target.ptr().ptr() == &target;
 }
 
 void Page::color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUpdateState state)
@@ -1590,29 +1590,29 @@ void Page::color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUp
         if (m_pending_non_blocking_dialog_target) {
             auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
             if (picked_color.has_value())
-                input_element.did_pick_color(move(picked_color), state);
+                DOM::RustFFI::rust_html_input_did_pick_color(&input_element, picked_color->to_utf16_string_without_alpha().into_raw(), state == HTML::ColorPickerUpdateState::Closed);
             else if (state == HTML::ColorPickerUpdateState::Closed)
-                input_element.did_dismiss_color_picker(exchange(m_value_before_color_picker, {}));
+                DOM::RustFFI::rust_html_input_did_dismiss_color_picker(&input_element, m_value_before_color_picker.release_value().into_raw());
             if (state == HTML::ColorPickerUpdateState::Closed)
                 m_pending_non_blocking_dialog_target = nullptr;
         }
     }
 }
 
-void Page::did_request_date_picker(GC::Weak<HTML::HTMLInputElement> target, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
+bool Page::did_request_date_picker(HTML::HTMLInputElement& target, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
 {
     if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::DatePicker;
-        m_pending_non_blocking_dialog_target = move(target);
+        m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
         m_pending_date_picker_input_type = input_type;
 
         m_client->page_did_request_date_picker(move(input_type), move(value), move(minimum), move(maximum), GC::create_function(heap(), GC::captures(*this), [](Page& page, Optional<Utf16String> value) {
             page.date_picker_closed(move(value));
         }));
-    } else if (target && target.ptr() != m_pending_non_blocking_dialog_target.ptr()) {
-        // NB: Another dialog is showing, so no picker opens for this input.
-        target->set_is_open(false);
+        return true;
     }
+    // NB: Where another dialog is showing, no picker opens for this input.
+    return m_pending_non_blocking_dialog_target.ptr().ptr() == &target;
 }
 
 void Page::date_picker_closed(Optional<Utf16String> picked_value)
@@ -1628,15 +1628,15 @@ void Page::date_picker_closed(Optional<Utf16String> picked_value)
         // NB: A picker opened for another type of input gives a value that does not apply to this one.
         if (input_element.type() != requested_input_type)
             picked_value = {};
-        input_element.did_pick_date(move(picked_value));
+        DOM::RustFFI::rust_html_input_date_picker_closed(&input_element, picked_value.has_value(), picked_value.value_or({}).into_raw());
     }
 }
 
-void Page::did_request_file_picker(GC::Weak<HTML::HTMLInputElement> target, HTML::FileFilter const& accepted_file_types, HTML::AllowMultipleFiles allow_multiple_files)
+void Page::did_request_file_picker(HTML::HTMLInputElement& target, HTML::FileFilter const& accepted_file_types, HTML::AllowMultipleFiles allow_multiple_files)
 {
     if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::FilePicker;
-        m_pending_non_blocking_dialog_target = move(target);
+        m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
 
         m_client->page_did_request_file_picker(accepted_file_types, allow_multiple_files, GC::create_function(heap(), GC::captures(*this), [](Page& page, Vector<Web::HTML::SelectedFile> value) {
             page.file_picker_closed(value);

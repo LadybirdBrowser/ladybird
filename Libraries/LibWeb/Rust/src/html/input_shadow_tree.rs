@@ -381,11 +381,15 @@ pub(crate) fn type_changed(
     old_state: u8,
     should_materialize_shadow_tree: bool,
 ) {
+    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
+    hooks::input_step(main_thread, input, InputStep::RemoveShadowRoot, false);
+    set_text_node(input, None);
+    hooks::input_step(main_thread, input, InputStep::DropTextInputParts, false);
     if facts(old_state) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::forget(input);
     }
-    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
     if let Some(parts) = shadow_parts(input) {
+        set_part(&parts.search_clear_button, None);
         set_part(&parts.image_button_alt_text_node, None);
         set_part(&parts.file_button, None);
         set_part(&parts.file_label, None);

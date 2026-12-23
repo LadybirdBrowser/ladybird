@@ -1296,27 +1296,6 @@ unsafe fn form_ref(form: &NodeCell, main_thread: &MainThread<'_>) -> NodeRef {
     form
 }
 
-/// Restyles the old and the new default button of `form` and `element`, an input element whose :default state was
-/// `was_default` and whose type changed, for C++.
-///
-/// # Safety
-///
-/// The form and the element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_default_button_state_maybe_changed(
-    form: &NodeCell,
-    element: &NodeCell,
-    was_default: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    default_button_state_maybe_changed(&mut main_thread, form, Some(element), was_default);
-}
-
 /// Sets the planned navigation of `form` to the task whose id is `task_id`, or to null where it is 0, for C++.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
 ///

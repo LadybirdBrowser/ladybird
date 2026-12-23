@@ -16,6 +16,8 @@
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::entry_node::EntryNode;
+use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
+use crate::html::input_state::set_is_open;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
@@ -1076,18 +1078,25 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: Entry
     }
 }
 
-/// Sets the value of `input`, a date and time input, to the string whose raw word is `value`, a reference that passes
-/// to the callee, which the user picked in the date picker, sanitized, as a change the user commits, for C++.
+/// Runs the steps for the user closing the date picker of `input`, having picked the string whose raw word is `value`,
+/// whose reference passes to Rust, if `has_value` is true.
 ///
 /// # Safety
 ///
 /// The input must be live, the word must be that of a live string, and the call must be made on the main thread. Runs
 /// script.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_commit_date_time_value(input: EntryNode<'_>, value: usize) {
+pub unsafe extern "C" fn rust_html_input_date_picker_closed(input: EntryNode<'_>, has_value: bool, value: usize) {
     let (mut main_thread, input) = input.enter();
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    set_is_open(input, false);
+    if !has_value
+        || input_state::facts(input_state::type_state(input)) & INPUT_FACT_HAS_DATE_PICKER == 0
+        || !is_mutable(&main_thread, input)
+    {
+        return;
+    }
     let value = input_state::sanitize_value(&mut main_thread, input, value);
     commit_value(&mut main_thread, input, value);
 }
