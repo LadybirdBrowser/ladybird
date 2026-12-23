@@ -175,6 +175,7 @@ pub struct JSHostArrayHooks {
         ) -> JSCompletion,
     >,
     pub delete_property: Option<unsafe extern "C" fn(object: *mut JSObject, key: JSPropertyKey) -> JSCompletion>,
+    pub prevent_extensions: Option<unsafe extern "C" fn(object: *mut JSObject) -> JSCompletion>,
 }
 
 pub const JS_RESOLVED_BINDING_BINDING_NAME: u8 = 0;

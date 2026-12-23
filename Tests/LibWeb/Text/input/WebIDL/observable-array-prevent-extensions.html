@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    test(() => {
+        for (const root of [document, document.getElementById("host").attachShadow({ mode: "open" })]) {
+            const sheets = root.adoptedStyleSheets;
+            println(Reflect.preventExtensions(sheets));
+            println(Object.isExtensible(sheets));
+            try {
+                Object.freeze(sheets);
+            } catch (error) {
+                println(error.name);
+            }
+            sheets.push(new CSSStyleSheet());
+            println(sheets.length);
+        }
+    });
+</script>

@@ -1,0 +1,8 @@
+false
+true
+TypeError
+1
+false
+true
+TypeError
+1
