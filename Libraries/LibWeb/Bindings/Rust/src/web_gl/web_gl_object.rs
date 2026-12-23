@@ -29,6 +29,12 @@ pub(crate) struct WebGLObject {
     #[gc(untraced)]
     invalidated: Cell<bool>,
     #[gc(untraced)]
+    marked_for_deletion: Cell<bool>,
+    /// How many programs have this shader attached, or whether this program is the current one. A deleted shader or
+    /// program stays valid until that is zero, and only then is deleted in GL.
+    #[gc(untraced)]
+    attachment_count: Cell<u32>,
+    #[gc(untraced)]
     label: RefCell<UsvString>,
 }
 
@@ -45,6 +51,8 @@ impl WebGLObject {
             handle,
             context_generation: context.context_generation(),
             invalidated: Cell::new(false),
+            marked_for_deletion: Cell::new(false),
+            attachment_count: Cell::new(0),
             label: RefCell::new(UsvString::from_ascii(b"")),
         }
     }
@@ -87,10 +95,34 @@ impl WebGLObject {
 
     pub(crate) fn handle_for_deletion(&self, context: &ContextState) -> Result<Option<u32>, InvalidOperation> {
         let handle = self.handle_for_query(context)?;
-        if handle.is_some() {
-            self.invalidate();
+        if handle.is_none() || self.marked_for_deletion.replace(true) {
+            return Ok(None);
         }
+        if self.attachment_count.get() != 0 {
+            return Ok(None);
+        }
+        self.invalidate();
         Ok(handle)
+    }
+
+    pub(crate) fn is_marked_for_deletion(&self) -> bool {
+        self.marked_for_deletion.get()
+    }
+
+    pub(crate) fn did_attach(&self) {
+        self.attachment_count.set(self.attachment_count.get() + 1);
+    }
+
+    /// The handle to delete in GL, if this was the last attachment of a deleted object.
+    #[must_use]
+    pub(crate) fn did_detach(&self) -> Option<u32> {
+        let attachment_count = self.attachment_count.get() - 1;
+        self.attachment_count.set(attachment_count);
+        if attachment_count != 0 || !self.marked_for_deletion.get() {
+            return None;
+        }
+        self.invalidate();
+        Some(self.handle)
     }
 
     /// `None` for a deleted or lost object, which a question about it has an answer for without asking GL.
