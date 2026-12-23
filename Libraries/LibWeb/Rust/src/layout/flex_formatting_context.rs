@@ -3489,7 +3489,9 @@ impl<'pass> FlexFormattingContext<'pass> {
         item.alignment_facts.alignment.position == SelfPosition::Baseline
             && !item.margins.cross_before_is_auto
             && !item.margins.cross_after_is_auto
-            && (!self.item_baseline_is_synthesized(index) || !self.run.pass.frame.is_transposed())
+            && (!self.item_baseline_is_synthesized(index)
+                || !self.run.pass.frame.is_transposed()
+                || self.cross_axis_is_horizontal())
     }
 
     /// Whether the item is placed flush against the right edge of the line, aligned with the other items there by the
@@ -3546,6 +3548,16 @@ impl<'pass> FlexFormattingContext<'pass> {
                 // https://drafts.csswg.org/css-align-3/#synthesize-baseline
                 // The alphabetic baseline is synthesized from the line-under edge of the border box: its left edge
                 // across the physical horizontal axis, and its bottom edge across the physical vertical one.
+                // NB: Where the dominant baseline is central, it is synthesized halfway between the border box edges.
+                None if self.run.pass.frame.is_transposed()
+                    && formatting_context::dominant_baseline_is_central(self.style(self.run.box_)) =>
+                {
+                    metrics.margin_left()
+                        + (metrics.border_box_left(collapsed)
+                            + metrics.content_inline_size()
+                            + metrics.border_box_right(collapsed))
+                            / 2
+                }
                 None if self.run.pass.frame.is_transposed() => {
                     margin_box_left + metrics.content_inline_size() + metrics.border_box_right(collapsed)
                 }
