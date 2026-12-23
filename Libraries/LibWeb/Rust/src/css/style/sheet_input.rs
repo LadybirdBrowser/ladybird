@@ -725,6 +725,7 @@ pub(super) fn add_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
     //     walk the owners before it.
     let had_document_owner = owner.is_document() && sheet.has_document_owner();
     sheet.add_owner(owner);
+    super::scope_sheets::note_possible_layers(owner, sheet);
     let document = owner.document();
     document.document_core().note_style_sheet_set_change();
 

@@ -196,6 +196,8 @@ pub const STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT: u16 = 1 << 8;
 pub const STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE: u16 = 1 << 9;
 /// StyleScopeFlags: whether a length in a counter style that the scope registers resolved against the viewport.
 pub const STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT: u16 = 1 << 10;
+/// Whether the scope has ever owned a sheet that could name a layer, even while disabled.
+const STYLE_SCOPE_SHEETS_MAY_NAME_LAYERS: u16 = 1 << 11;
 
 /// The STYLE_SCOPE_* flags a document or shadow root starts with, which it keeps beside its StyleScopeField.
 pub(crate) const STYLE_SCOPE_INITIAL_FLAGS: u16 =
@@ -444,13 +446,22 @@ fn scope_sheet_changed(scope: NodeRef, has_counter_style_rules: bool) {
     }
 }
 
+/// Note imports and layers on attachment and when CSSOM changes a sheet.
+pub(super) fn note_possible_layers(scope: NodeRef, sheet: &NativeStyleSheet) {
+    if sheet.rule_sheet().may_name_layers() {
+        set_flag(scope, STYLE_SCOPE_SHEETS_MAY_NAME_LAYERS, true);
+    }
+}
+
 pub(super) fn invalidate_rule_caches_of_owners(sheet: &NativeStyleSheet) {
     if sheet.engine.owners.is_empty() {
         return;
     }
     let has_counter_style_rules = has_counter_style_rules(sheet);
     for index in 0..sheet.engine.owners.len() {
-        scope_sheet_changed(sheet.engine.owners.get(index), has_counter_style_rules);
+        let owner = sheet.engine.owners.get(index);
+        note_possible_layers(owner, sheet);
+        scope_sheet_changed(owner, has_counter_style_rules);
     }
 }
 
@@ -500,6 +511,14 @@ fn first_injected_author_sheet(data: &StyleScopeData) -> Option<Rc<NativeStyleSh
 /// Publishes the cascade layer order of `scope`, counting `pending_attachment` as attached: an adopted sheet is
 /// announced before the array stores it, and its layer order crosses the same transaction boundary as its rules.
 pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment: Option<&NativeStyleSheet>) {
+    // Check an adopted sheet separately since the scope may not own it yet.
+    if !has_flag(
+        scope,
+        STYLE_SCOPE_SHEETS_MAY_NAME_LAYERS | STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER,
+    ) && pending_attachment.is_some_and(|sheet| !sheet.rule_sheet().may_name_layers())
+    {
+        return;
+    }
     let mut sheets = Vec::new();
     for_each_sheet(scope, FfiScopeSheets::Active, &mut |sheet| {
         if pending_attachment.is_some_and(|pending| std::ptr::eq(pending, sheet)) {
