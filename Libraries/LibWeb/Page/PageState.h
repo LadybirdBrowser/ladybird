@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibWeb/Forward.h>
+#include <LibWeb/Page/Page.h>
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 
@@ -55,6 +56,10 @@ void web_page_container_unfullscreen_complete(GC::ForeignCell&, HTML::CrossProce
 // Defined in Bindings/Rust/src/page/geolocation.rs.
 void web_page_receive_geolocation_position(GC::ForeignCell&, u64 id, Geolocation::GeolocationPositionResult const*);
 void web_page_set_emulated_position_data(GC::ForeignCell&, Geolocation::GeolocationPositionResult const*);
+
+// Defined in Bindings/Rust/src/page/notifications.rs.
+void web_page_receive_notification_report(GC::ForeignCell&, u64 id, Page::NotificationReport);
+void web_page_abandon_notifications_of(DOM::Document&);
 
 // Defined in Bindings/Rust/src/page/translation.rs.
 void web_page_did_completely_load_document(DOM::Document&);

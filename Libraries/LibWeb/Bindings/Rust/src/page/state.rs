@@ -17,6 +17,7 @@ use libweb_rust::dom::node_ref::NodeRef;
 
 use super::fullscreen::Fullscreen;
 use super::geolocation::GeolocationRequests;
+use super::notifications::Notifications;
 use super::page_client::CppPageClient;
 use super::text_services::TextServices;
 use super::translation::Translation;
@@ -41,6 +42,7 @@ pub(crate) struct PageState {
     pub(super) client: CppPageClient,
     pub(super) fullscreen: Fullscreen,
     pub(super) geolocation: GeolocationRequests,
+    pub(super) notifications: Notifications,
     pub(super) text_services: TextServices,
     pub(super) translation: Translation,
 }
@@ -107,6 +109,7 @@ pub extern "C" fn web_page_state_create(
             client: CppPageClient::from_lent(client),
             fullscreen: Fullscreen::default(),
             geolocation: GeolocationRequests::default(),
+            notifications: Notifications::default(),
             text_services: TextServices::default(),
             translation: Translation::default(),
         })

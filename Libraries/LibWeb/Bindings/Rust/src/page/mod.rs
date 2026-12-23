@@ -9,6 +9,7 @@
 mod find_in_page;
 pub(crate) mod fullscreen;
 pub(crate) mod geolocation;
+mod notifications;
 pub(crate) mod page_client;
 pub(crate) mod pointers;
 pub(crate) mod state;

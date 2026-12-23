@@ -4948,7 +4948,7 @@ void Document::destroy()
     // 2. Abort document.
     abort();
 
-    m_page->notifications_document_destroyed(*this);
+    web_page_abandon_notifications_of(*this);
     if (auto find_in_page_session = m_page->find_in_page_session())
         web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
     stop_compositor_animation_timers();

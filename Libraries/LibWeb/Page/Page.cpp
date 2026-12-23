@@ -55,7 +55,6 @@
 #include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
-#include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -191,7 +190,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_on_pending_dialog_closed);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
 
-    visitor.visit(m_notifications_list);
     visitor.visit(m_unloading_canceled_checks);
 }
 
@@ -1700,47 +1698,9 @@ void Page::remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledSta
     m_unloading_canceled_checks.remove(check);
 }
 
-void Page::register_showing_notification(u64 notification_id, GC::Ref<NotificationsAPI::Notification> notification)
+void Page::receive_notification_report(u64 notification_id, NotificationReport report)
 {
-    m_notifications_list.set(notification_id, notification);
-}
-
-void Page::unregister_notification(u64 notification_id)
-{
-    m_notifications_list.remove(notification_id);
-}
-
-void Page::notification_shown(u64 notification_id, bool shown)
-{
-    if (auto notification = m_notifications_list.get(notification_id); notification.has_value()) {
-        if (shown)
-            (*notification)->did_show();
-        else
-            (*notification)->did_fail_to_show();
-    }
-}
-
-void Page::notification_clicked(u64 notification_id)
-{
-    if (auto notification = m_notifications_list.get(notification_id); notification.has_value())
-        (*notification)->did_click();
-}
-
-void Page::notification_closed(u64 notification_id, bool by_user)
-{
-    if (auto notification = m_notifications_list.get(notification_id); notification.has_value())
-        (*notification)->did_close(by_user);
-}
-
-void Page::notifications_document_destroyed(DOM::Document const& document)
-{
-    GC::RootVector<GC::Ref<NotificationsAPI::Notification>> abandoned;
-    for (auto const& [id, notification] : m_notifications_list) {
-        if (notification->document() == &document)
-            abandoned.append(notification);
-    }
-    for (auto const& notification : abandoned)
-        notification->abandon();
+    web_page_receive_notification_report(m_state, notification_id, report);
 }
 
 void Page::receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const& result)
