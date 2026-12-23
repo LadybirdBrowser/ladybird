@@ -12,7 +12,7 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::{NativeRule, RuleInsertionResult, RuleRemovalResult, cssom};
 
-use super::css_rule::{CSSRule, css_style_sheet, native_rules_of_sheet};
+use super::css_rule::CSSRule;
 use super::css_rule_list::CSSRuleList;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
@@ -125,7 +125,7 @@ impl CSSGroupingRule {
             ancestors.push(rule.native_rule().cssom_type());
             parent = rule.parent_rule_object();
         }
-        let sheet_rules = self.rule.parent_sheet().as_ref().map(native_rules_of_sheet);
+        let sheet_rules = self.rule.rules_of_parent_sheet();
         // 5. If new rule is a syntax error, throw a SyntaxError exception.
         let new_rule = cssom::parse_a_nested_rule_to_insert(&rule, &ancestors, sheet_rules.as_deref())
             .map_err(|message| Exception::syntax_error(Utf16String::from_utf8(message)))?;
@@ -162,13 +162,7 @@ impl CSSGroupingRule {
     ) {
         if let Some(sheet) = self.rule.parent_sheet() {
             let native = self.rule.native_rule();
-            libweb_rust::sheet_input::nested_rules_changed(
-                cx,
-                css_style_sheet(&sheet).native(),
-                native,
-                inserted,
-                removed,
-            );
+            libweb_rust::sheet_input::nested_rules_changed(cx, sheet.native(), native, inserted, removed);
         }
     }
 }

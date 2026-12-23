@@ -10,32 +10,34 @@ use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libweb_rust::fonts::ScopeSheet;
 use libweb_rust::{NativeRuleList, NativeStyleSheet, NativeStyleSheetFlag};
 
+use super::css_import_rule::CSSImportRule;
 use super::css_rule::wrap_cpp_cell;
 use super::css_style_sheet::CSSStyleSheet;
 use super::media_list::MediaList;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
-    fn web_css_sheet_state_external_memory_size(state: *mut c_void) -> usize;
-    fn web_css_sheet_state_location(state: *mut c_void, location: *mut usize) -> bool;
-    fn web_css_sheet_state_parent_style_sheet(state: *mut c_void) -> *mut c_void;
-    fn web_css_sheet_state_media(state: *mut c_void) -> *mut c_void;
+    fn web_css_sheet_state_location(companion: *const c_void, location: *mut usize) -> bool;
 }
 
 #[derive(Trace)]
 pub(crate) struct StyleSheet {
-    /// The cell that holds the Web::CSS::StyleSheetState, which attaches the sheet to its documents and loads it.
-    state: CppCell,
-    /// The sheet's native rules, media and flags, which the state holds too.
-    #[gc(untraced = "the CSS::StyleSheetState of the sheet traces the nodes it holds")]
-    native: Rc<NativeStyleSheet>,
+    /// The sheet's native rules, media and flags, whose Web::CSS::StyleSheetState attaches the sheet to its documents
+    /// and loads it.
+    sheet: ScopeSheet,
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-parent-css-style-sheet
+    parent_style_sheet: GcRefCell<Option<Ref<CSSStyleSheet>>>,
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-owner-css-rule
+    owner_rule: GcRefCell<Option<Ref<CSSImportRule>>>,
+    media: GcRefCell<Option<Ref<MediaList>>>,
 }
 
 impl Wrappable for StyleSheet {}
@@ -45,36 +47,42 @@ impl StyleSheet {
         ladybird_gc_lints,
         expect(
             gc_container_on_stack,
-            reason = "the CSS::StyleSheetState of the sheet traces the nodes it holds"
+            reason = "the sheet moves right into the new object, which traces it"
         )
     )]
-    pub(crate) fn new(state: CppCell, native: Rc<NativeStyleSheet>) -> Self {
-        Self { state, native }
+    pub(crate) fn new(sheet: ScopeSheet) -> Self {
+        Self {
+            sheet,
+            parent_style_sheet: GcRefCell::new(None),
+            owner_rule: GcRefCell::new(None),
+            media: GcRefCell::new(None),
+        }
     }
 
-    pub(crate) fn state(&self) -> *mut c_void {
-        self.state.as_ptr()
+    pub(crate) fn set_owners(
+        &self,
+        vm: &Vm,
+        parent_style_sheet: Option<Ref<CSSStyleSheet>>,
+        owner_rule: Option<Ref<CSSImportRule>>,
+    ) {
+        *self.parent_style_sheet.borrow_mut(vm) = parent_style_sheet;
+        *self.owner_rule.borrow_mut(vm) = owner_rule;
     }
 
-    pub(crate) fn state_cell(&self) -> &CppCell {
-        &self.state
-    }
-
-    pub(crate) fn state_external_memory_size(&self) -> usize {
-        // SAFETY: The cell is live.
-        unsafe { web_css_sheet_state_external_memory_size(self.state()) }
+    pub(crate) fn owner_css_rule(&self) -> Option<Ref<CSSImportRule>> {
+        *self.owner_rule.borrow()
     }
 
     pub(crate) fn flag(&self, flag: NativeStyleSheetFlag) -> bool {
-        self.native.flag(flag)
+        self.sheet.flag(flag)
     }
 
     pub(crate) fn native(&self) -> &NativeStyleSheet {
-        &self.native
+        &self.sheet
     }
 
     pub(crate) fn native_rules(&self) -> Rc<NativeRuleList> {
-        self.native.native_rules()
+        self.sheet.native_rules()
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-type
@@ -87,8 +95,8 @@ impl StyleSheet {
     pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<UsvString>> {
         // The href attribute must return the location.
         let mut location = 0;
-        // SAFETY: The cell is live, and the out pointer is valid.
-        if !unsafe { web_css_sheet_state_location(self.state(), &raw mut location) } {
+        // SAFETY: The state is live, and the out pointer is valid.
+        if !unsafe { web_css_sheet_state_location(self.sheet.companion(), &raw mut location) } {
             return Ok(None);
         }
         // SAFETY: LibWeb hands over the string.
@@ -102,7 +110,7 @@ impl StyleSheet {
     pub(crate) fn owner_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // The ownerNode attribute must return the owner node.
         // SAFETY: The node is wrapped before anything calls into C++.
-        let Some(node) = (unsafe { self.native.owner_node_cell(cx) }) else {
+        let Some(node) = (unsafe { self.sheet.owner_node_cell(cx) }) else {
             return Ok(None);
         };
         // SAFETY: The sheet traces its owner node, which is live.
@@ -113,24 +121,29 @@ impl StyleSheet {
     // https://drafts.csswg.org/cssom/#dom-stylesheet-parentstylesheet
     pub(crate) fn parent_style_sheet(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         // The parentStyleSheet attribute must return the parent CSS style sheet.
-        // SAFETY: The cell is live.
-        let sheet = unsafe { web_css_sheet_state_parent_style_sheet(self.state()) };
-        // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.
-        Ok((!sheet.is_null()).then(|| unsafe { cell_from_abi(sheet) }))
+        Ok(*self.parent_style_sheet.borrow())
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-title
     pub(crate) fn title(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         // The title attribute must return the title or null if title is the empty string.
-        let title = self.native.title();
+        let title = self.sheet.title();
         Ok((!title.is_empty()).then_some(title))
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-media
-    pub(crate) fn media(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
+    pub(crate) fn media(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
         // The media attribute must return the media.
-        // SAFETY: The cell is live, and LibWeb returns the live cell of a MediaList.
-        Ok(unsafe { cell_from_abi(web_css_sheet_state_media(self.state())) })
+        let vm = cx.vm();
+        if let Some(owner_rule) = self.owner_css_rule() {
+            return Ok(owner_rule.media_list(vm));
+        }
+        if let Some(media) = *self.media.borrow() {
+            return Ok(media);
+        }
+        let media = MediaList::create_for_sheet(vm, self.native());
+        *self.media.borrow_mut(vm) = Some(media);
+        Ok(media)
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-disabled

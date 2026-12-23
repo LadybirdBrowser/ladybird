@@ -195,6 +195,13 @@ impl MediaList {
         self.owner.borrow_mut().matches.copy_from_slice(matches);
     }
 
+    /// https://drafts.csswg.org/cssom/#create-a-medialist-object
+    pub fn from_text(text: Utf16StringUnits<'_>) -> Self {
+        let list = Self::new(StaticArc::default());
+        list.set_media_text(text);
+        list
+    }
+
     pub(crate) fn new(data: StaticArc<MediaListData>) -> Self {
         Self {
             owner: Rc::new(RefCell::new(MediaListState {

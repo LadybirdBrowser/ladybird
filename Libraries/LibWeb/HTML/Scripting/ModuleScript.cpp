@@ -5,8 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/CSSStyleSheet.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
@@ -22,7 +20,6 @@ bool web_html_module_script_for_running(ModuleScript&, bool bypass_disabled_scri
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
 ModuleScript* web_html_allocate_a_module_script(EnvironmentSettingsObject&, URL::FFI::RustUrl const* base_url, FlatPtr filename);
-CSS::CSSStyleSheet* web_html_create_css_module_script_style_sheet(EnvironmentSettingsObject&, FlatPtr source);
 }
 
 GC_DEFINE_ALLOCATOR(ModuleScript);
@@ -42,23 +39,6 @@ ModuleScript* web_html_allocate_a_module_script(EnvironmentSettingsObject& setti
         base_url->set_from_rust(*rust_base_url);
     }
     return GC::Heap::the().allocate<ModuleScript>(move(base_url), Utf16String::from_raw(filename), settings).ptr();
-}
-
-// Steps 5 and 6 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-css-module-script, given
-// settings and source, which the caller lends.
-CSS::CSSStyleSheet* web_html_create_css_module_script_style_sheet(EnvironmentSettingsObject& settings, FlatPtr source)
-{
-    // 5. Let sheet be the result of running the steps to create a constructed CSSStyleSheet with an empty dictionary as
-    //    the argument.
-    auto sheet = CSS::StyleSheetState::create_constructed(*settings.responsible_document()).release_value_but_fixme_should_propagate_errors();
-
-    // 6. Run the steps to synchronously replace the rules of a CSSStyleSheet on sheet given source.
-    //    If this throws an exception, catch it, and set script's parse error to that exception, and return script.
-    // NB: A new constructed sheet has the constructed flag and not the disallow modification flag, so this cannot throw.
-    auto source_text = Utf16String::from_raw(source);
-    sheet->replace_rules(source_text.utf16_view());
-
-    return &sheet->cssom_sheet();
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-module-script

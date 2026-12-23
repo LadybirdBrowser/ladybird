@@ -7,66 +7,72 @@
 //! MediaList, https://drafts.csswg.org/cssom/#the-medialist-interface
 
 use ak::Utf16String;
-use libjs_rust::api::{DeferGc, GcRefCell, Trace, Vm};
-use libweb_rust::{MediaListDeleteResult, NativeMediaList};
+use libjs_rust::api::{Trace, Vm};
+use libweb_rust::fonts::ScopeSheet;
+use libweb_rust::{MediaListDeleteResult, NativeMediaList, NativeStyleSheet};
 
-use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{InterfaceCell, Wrappable};
+use super::css_rule::{AnyCSSRule, CSSRule};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
-/// A media list belongs to a sheet, to an `@media` or `@import` rule inside one, or to both, when the sheet of an
-/// `@import` rule arrives after its list was asked for. Both are gates on whether rules apply, so both have to say when
-/// the gate moves.
+/// What a media list belongs to. Both are gates on whether rules apply, so both have to say when the gate moves.
+#[derive(Trace)]
+enum MediaListOwner {
+    StyleSheet(ScopeSheet),
+    /// A `@media` or `@import` rule.
+    Rule(AnyCSSRule),
+}
+
 #[derive(Trace)]
 pub(crate) struct MediaList {
     /// The collection of media queries, which the sheet or the rule reads as well.
     #[gc(untraced)]
     media: NativeMediaList,
-    /// The cell of the CSSStyleSheet.
-    associated_style_sheet: GcRefCell<Option<CppCell>>,
-    /// The cell of the CSSRule.
-    associated_rule: GcRefCell<Option<CppCell>>,
+    owner: MediaListOwner,
 }
 
-impl Wrappable for MediaList {}
+impl Wrappable for MediaList {
+    // NB: A sheet is not traced from another thread, as its state is not synchronized.
+    const TRACED_ON_OWNER_THREAD_ONLY: bool = true;
+}
 
 impl MediaList {
-    pub(crate) fn new(_: &DeferGc<'_>, media: NativeMediaList) -> Self {
-        Self {
-            media,
-            associated_style_sheet: GcRefCell::new(None),
-            associated_rule: GcRefCell::new(None),
-        }
+    pub(crate) fn create_for_sheet(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            media: sheet.media_list(),
+            owner: MediaListOwner::StyleSheet(ScopeSheet::new(sheet)),
+        })
+    }
+
+    pub(crate) fn create_for_rule(vm: &Vm, rule: &CSSRule) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            media: rule.native_rule().media_list(),
+            owner: MediaListOwner::Rule(rule.object()),
+        })
     }
 
     pub(crate) fn share_media(&self) -> NativeMediaList {
         self.media.share()
     }
 
-    pub(crate) fn set_associated_style_sheet(&self, vm: &Vm, sheet: CppCell) {
-        *self.associated_style_sheet.borrow_mut(vm) = Some(sheet);
-    }
-
-    pub(crate) fn set_associated_rule(&self, vm: &Vm, rule: CppCell) {
-        *self.associated_rule.borrow_mut(vm) = Some(rule);
-    }
-
     fn media_changed(&self) {
-        let rule = self.associated_rule.borrow().clone();
-        let rule_sheet = || {
-            // SAFETY: The cell is that of a CSSRule, which the list keeps alive.
-            let rule = super::exports::rule_from_abi(unsafe { InterfaceCell::from_raw(rule.as_ref()?.as_ptr()) });
-            rule.parent_sheet()
+        let cx = super::css_rule::on_main_thread();
+        let rule = match &self.owner {
+            MediaListOwner::StyleSheet(sheet) => {
+                libweb_rust::sheet_input::media_changed(cx, sheet, false);
+                return;
+            }
+            MediaListOwner::Rule(rule) => rule,
         };
-        let Some(sheet) = self.associated_style_sheet.borrow().clone().or_else(rule_sheet) else {
-            return;
-        };
-        libweb_rust::sheet_input::media_changed(
-            super::css_rule::on_main_thread(),
-            super::css_rule::css_style_sheet(&sheet).native(),
-            rule.is_some(),
-        );
+        // NB: The list of an @import rule is that of the sheet it loaded, once it has.
+        if let AnyCSSRule::CSSImportRule(import) = rule
+            && let Some(sheet) = import.loaded_style_sheet()
+        {
+            libweb_rust::sheet_input::media_changed(cx, sheet.native(), false);
+        } else if let Some(sheet) = rule.parent_sheet() {
+            libweb_rust::sheet_input::media_changed(cx, sheet.native(), true);
+        }
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-mediatext

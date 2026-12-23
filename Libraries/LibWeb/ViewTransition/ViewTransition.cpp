@@ -26,7 +26,6 @@ struct ViewTransitionSize {
 GC::ForeignCell* web_dom_document_view_transitions(DOM::Document*);
 void web_dom_document_set_view_transitions(DOM::Document*, GC::ForeignCell*);
 void web_dom_document_ensure_dynamic_view_transition_style_sheet(DOM::Document*);
-void web_dom_document_set_dynamic_view_transition_style_sheet_rules(DOM::Document*, FlatPtr rules);
 void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document*, bool);
 void web_view_transition_document_set_captured_classes(DOM::Document*, FlatPtr const* names, FlatPtr const* classes, size_t count);
 void web_view_transition_update_layout_for_capture(DOM::Document*);
@@ -55,12 +54,6 @@ void web_dom_document_set_view_transitions(DOM::Document* document, GC::ForeignC
 void web_dom_document_ensure_dynamic_view_transition_style_sheet(DOM::Document* document)
 {
     document->ensure_dynamic_view_transition_style_sheet();
-}
-
-// Takes over the text of the rules.
-void web_dom_document_set_dynamic_view_transition_style_sheet_rules(DOM::Document* document, FlatPtr rules)
-{
-    document->dynamic_view_transition_style_sheet()->replace_rules(Utf16String::adopt_raw(rules));
 }
 
 void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document* document, bool value)

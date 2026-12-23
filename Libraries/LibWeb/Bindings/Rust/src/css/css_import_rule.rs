@@ -7,14 +7,13 @@
 //! CSSImportRule, https://drafts.csswg.org/cssom/#the-cssimportrule-interface
 
 use core::ffi::c_void;
-use core::ptr::null_mut;
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::NativeRule;
 
-use super::css_rule::{AnyCSSRule, CSSRule, RuleText, impl_rule_wrappable, selector_list_text};
+use super::css_rule::{AnyCSSRule, CSSRule, RuleText, impl_rule_wrappable};
 use super::css_style_sheet::CSSStyleSheet;
 use super::media_list::MediaList;
 use crate::bindings::WebIdlResult;
@@ -23,12 +22,6 @@ use crate::bindings::interface::{Inherits, Ref, allocate, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
-    fn web_css_import_create(rule: *const c_void, document: *mut c_void) -> *mut c_void;
-    fn web_css_import_set_rule(import: *mut c_void, rule: *mut c_void);
-    fn web_css_import_set_parent_style_sheet(import: *mut c_void, sheet: *mut c_void);
-    fn web_css_import_href(import: *mut c_void) -> usize;
-    fn web_css_import_url_text(import: *mut c_void) -> usize;
-    fn web_css_import_media(import: *mut c_void) -> *mut c_void;
     fn web_css_import_style_sheet(import: *mut c_void) -> *mut c_void;
 }
 
@@ -37,6 +30,7 @@ pub(crate) struct CSSImportRule {
     rule: CSSRule,
     /// The cell that holds the Web::CSS::StyleSheetImport, which loads the sheet.
     import: CppCell,
+    media: GcRefCell<Option<Ref<MediaList>>>,
 }
 
 impl_rule_wrappable!(CSSImportRule);
@@ -48,31 +42,21 @@ impl Inherits<CSSRule> for CSSImportRule {
 }
 
 impl CSSImportRule {
-    /// The object of a rule that C++ does not load yet.
-    pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>, document: Option<&CppCell>) -> Ref<Self> {
-        let document = document.map_or(null_mut(), CppCell::as_ptr);
-        // SAFETY: The rule is live, and the cell is that of a live Document, or null.
-        let import = unsafe { web_css_import_create(Rc::as_ptr(&native_rule).cast(), document) };
-        // SAFETY: LibWeb returns a live cell.
-        let import = unsafe { CppCell::from_raw(import) };
-        Self::create_for_import(vm, native_rule, import)
-    }
-
-    /// The object of a rule that the import loads.
-    pub(crate) fn create_for_import(vm: &Vm, native_rule: Rc<NativeRule>, import: CppCell) -> Ref<Self> {
-        allocate(vm, |_| Self {
+    /// The object of the rule that `import` loads the sheet of, in the sheet `sheet`.
+    pub(crate) fn create(
+        vm: &Vm,
+        native_rule: Rc<NativeRule>,
+        import: CppCell,
+        sheet: Option<Ref<CSSStyleSheet>>,
+    ) -> Ref<Self> {
+        let object = allocate(vm, |_| Self {
             rule: CSSRule::new(native_rule),
             import,
-        })
-    }
-
-    /// Tells the import of the object that the object is its rule.
-    pub(crate) fn finish(object: Ref<Self>, vm: &Vm) -> AnyCSSRule {
-        let any = AnyCSSRule::CSSImportRule(object);
-        any.set_object(vm, any);
-        // SAFETY: Both cells are live.
-        unsafe { web_css_import_set_rule(object.import.as_ptr(), any.cell()) };
-        any
+            media: GcRefCell::new(None),
+        });
+        object.rule.set_object(vm, AnyCSSRule::CSSImportRule(object));
+        object.rule.store_parent_style_sheet(vm, sheet);
+        object
     }
 
     pub(crate) fn rule(&self) -> &CSSRule {
@@ -83,34 +67,40 @@ impl CSSImportRule {
         self.import.as_ptr()
     }
 
-    pub(crate) fn parent_style_sheet_changed(&self, sheet: Option<&CppCell>) {
-        let sheet = sheet.map_or(null_mut(), CppCell::as_ptr);
-        // SAFETY: The cells are live, or the sheet is null.
-        unsafe { web_css_import_set_parent_style_sheet(self.import.as_ptr(), sheet) };
+    /// The sheet that the rule imports, once it has loaded.
+    pub(crate) fn loaded_style_sheet(&self) -> Option<Ref<CSSStyleSheet>> {
+        // SAFETY: The cell is live.
+        let sheet = unsafe { web_css_import_style_sheet(self.import.as_ptr()) };
+        // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.
+        (!sheet.is_null()).then(|| unsafe { cell_from_abi(sheet) })
+    }
+
+    /// The MediaList of the rule and of the sheet it imports, which the first call creates.
+    pub(crate) fn media_list(&self, vm: &Vm) -> Ref<MediaList> {
+        if let Some(media) = *self.media.borrow() {
+            return media;
+        }
+        let media = MediaList::create_for_rule(vm, &self.rule);
+        *self.media.borrow_mut(vm) = Some(media);
+        media
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-href
     pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The cell is live.
-        let href = unsafe { web_css_import_href(self.import.as_ptr()) };
-        // SAFETY: LibWeb hands over the string.
-        Ok(unsafe { Utf16String::from_raw_owned(href) })
+        Ok(self.rule.native_rule().import_href())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-media
-    pub(crate) fn media(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
-        // SAFETY: The cell is live.
-        let media = unsafe { web_css_import_media(self.import.as_ptr()) };
-        // SAFETY: LibWeb returns the live cell of a MediaList.
-        Ok(unsafe { cell_from_abi(media) })
+    pub(crate) fn media(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
+        // The media attribute must return the value of the media attribute of the associated CSS style sheet.
+        // AD-HOC: Return our own MediaList.
+        //         https://github.com/w3c/csswg-drafts/issues/12063
+        Ok(self.media_list(cx.vm()))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-stylesheet
     pub(crate) fn style_sheet(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
-        // SAFETY: The cell is live.
-        let sheet = unsafe { web_css_import_style_sheet(self.import.as_ptr()) };
-        // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.
-        Ok((!sheet.is_null()).then(|| unsafe { cell_from_abi(sheet) }))
+        Ok(self.loaded_style_sheet())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-layername
@@ -137,10 +127,7 @@ impl CSSImportRule {
         let mut text = RuleText::new("@import ");
 
         // 2. The result of performing serialize a URL on the rule’s location.
-        // SAFETY: The cell is live.
-        let url = unsafe { web_css_import_url_text(self.import.as_ptr()) };
-        // SAFETY: LibWeb hands over the string.
-        text.push(&unsafe { Utf16String::from_raw_owned(url) });
+        text.push(&native_rule.import_url_text());
 
         // AD-HOC: Serialize the rule's layer if it exists.
         if let Some(layer) = native_rule.import_layer() {
@@ -154,26 +141,25 @@ impl CSSImportRule {
         }
 
         // AD-HOC: Serialize the rule's import scope if it exists.
-        if let Some((start, end)) = native_rule.scope_selector_lists() {
+        if let Some((start, end)) = native_rule.scope_selector_texts() {
             text.push_str(" scope");
-            if !start.is_null() || !end.is_null() {
+            if start.is_some() || end.is_some() {
                 text.push_str("(");
-                if !start.is_null() {
-                    let start_text = selector_list_text(start, None);
-                    if end.is_null() {
-                        text.push(&start_text);
+                if let Some(start) = &start {
+                    if end.is_none() {
+                        text.push(start);
                     } else {
                         text.push_str("(");
-                        text.push(&start_text);
+                        text.push(start);
                         text.push_str(")");
                     }
                 }
-                if !end.is_null() {
-                    if !start.is_null() {
+                if let Some(end) = &end {
+                    if start.is_some() {
                         text.push_str(" ");
                     }
                     text.push_str("to (");
-                    text.push(&selector_list_text(end, None));
+                    text.push(end);
                     text.push_str(")");
                 }
                 text.push_str(")");

@@ -8,7 +8,7 @@
 
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, RuleText, selector_list_text, serialize_block_of_rules};
+use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -45,48 +45,34 @@ impl CSSScopeRule {
         &self.grouping_rule
     }
 
-    fn scope_text(&self, selectors: *const core::ffi::c_void) -> Option<Utf16String> {
-        (!selectors.is_null()).then(|| selector_list_text(selectors, None))
-    }
-
-    fn start_text(&self) -> Option<Utf16String> {
-        let (start, _) = self
-            .rule()
+    fn scope_texts(&self) -> (Option<Utf16String>, Option<Utf16String>) {
+        self.rule()
             .native_rule()
-            .scope_selector_lists()
-            .expect("a @scope rule has a scope");
-        self.scope_text(start)
-    }
-
-    fn end_text(&self) -> Option<Utf16String> {
-        let (_, end) = self
-            .rule()
-            .native_rule()
-            .scope_selector_lists()
-            .expect("a @scope rule has a scope");
-        self.scope_text(end)
+            .scope_selector_texts()
+            .expect("a @scope rule has a scope")
     }
 
     // https://drafts.csswg.org/css-cascade-6/#dom-cssscoperule-start
     pub(crate) fn start(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-        Ok(self.start_text())
+        Ok(self.scope_texts().0)
     }
 
     // https://drafts.csswg.org/css-cascade-6/#dom-cssscoperule-end
     pub(crate) fn end(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-        Ok(self.end_text())
+        Ok(self.scope_texts().1)
     }
 
     // https://drafts.csswg.org/cssom/#serialize-a-css-rule
     pub(crate) fn serialized(&self, vm: &Vm) -> Utf16String {
         // AD-HOC: There is no spec for this yet.
         let mut text = RuleText::new("@scope");
-        if let Some(start) = self.start_text() {
+        let (start, end) = self.scope_texts();
+        if let Some(start) = start {
             text.push_str(" (");
             text.push(&start);
             text.push_str(")");
         }
-        if let Some(end) = self.end_text() {
+        if let Some(end) = end {
             text.push_str(" to (");
             text.push(&end);
             text.push_str(")");

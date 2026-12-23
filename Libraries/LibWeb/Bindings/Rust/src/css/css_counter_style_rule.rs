@@ -8,7 +8,7 @@
 
 use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, css_style_sheet, on_main_thread};
+use super::css_rule::{CSSRule, on_main_thread};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -46,7 +46,7 @@ impl CSSCounterStyleRule {
         if let Some(sheet) = self.rule.parent_sheet() {
             libweb_rust::sheet_input::counter_style_rule_changed(
                 on_main_thread(),
-                css_style_sheet(&sheet).native(),
+                sheet.native(),
                 self.rule.native_rule(),
             );
         }

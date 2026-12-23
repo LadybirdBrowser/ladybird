@@ -9,7 +9,8 @@ use crate::css::ffi_support::{FfiUtf16View, OwnedRc};
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
 use crate::css::rule::read::{NativeRuleView, RuleRef};
-use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleList, NativeRuleType};
+use crate::css::rule::{FfiRuleTraversalOrder, NativeRule, NativeRuleList, NativeRuleType};
+use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::shared_sheets::SharedCompiledSheet;
 use crate::css::style::sheet_owners::SheetEngineState;
 use crate::fast_hash::FastMap;
@@ -126,7 +127,7 @@ impl NativeStyleSheet {
         self.flags.get() & flag as u8 != 0
     }
 
-    pub(crate) fn set_flag(&self, flag: NativeStyleSheetFlag, value: bool) {
+    pub fn set_flag(&self, flag: NativeStyleSheetFlag, value: bool) {
         let mask = flag as u8;
         self.flags.set(if value {
             self.flags.get() | mask
@@ -218,6 +219,17 @@ impl NativeStyleSheet {
 
     pub(super) fn imported_sheet(&self, identity: u64) -> Option<Rc<Self>> {
         self.imports.borrow().get(&identity).cloned()
+    }
+
+    /// The sheet that `rule`, an @import rule of this sheet, loaded.
+    pub fn loaded_import(&self, rule: &NativeRule) -> Option<ScopeSheet> {
+        self.imported_sheet(rule.cssom_identity())
+            .map(|sheet| ScopeSheet::new(&sheet))
+    }
+
+    /// The media queries of the sheet, which a MediaList shares.
+    pub fn media_list(&self) -> MediaList {
+        self.media.clone()
     }
 
     /// Visit loaded sheets in the order of their active @import rules.

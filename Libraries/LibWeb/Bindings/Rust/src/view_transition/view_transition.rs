@@ -13,6 +13,7 @@ use indexmap::IndexMap;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm, utf16_formatted};
 use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
 use libweb_rust::dom::node_class::node_classes;
+use libweb_rust::scope_sheets::replace_view_transition_sheet_rules;
 use libweb_rust::typed_om::serialize_an_identifier;
 
 use super::services::Size;
@@ -1153,7 +1154,7 @@ impl ViewTransition {
         }
 
         if !self.dynamic_style_sheet_is_current.replace(true) {
-            self.write_the_dynamic_style_sheet();
+            self.write_the_dynamic_style_sheet(vm);
         }
         Ok(())
     }
@@ -1185,7 +1186,7 @@ impl ViewTransition {
             has_style_definitions |= captured_element.group_styles_size.is_some();
         }
         if has_style_definitions {
-            document.set_dynamic_view_transition_style_sheet_rules(Utf16String::default());
+            replace_view_transition_sheet_rules(on_main_thread(vm), document.cell(), &Utf16String::default());
         }
 
         // NB: With no captured element, the classes of a named view transition pseudo-element selector match nothing.
@@ -1219,7 +1220,7 @@ impl ViewTransition {
     }
 
     /// Replaces the rules of the dynamic view transition style sheet with the style definitions of all captured elements.
-    fn write_the_dynamic_style_sheet(&self) {
+    fn write_the_dynamic_style_sheet(&self, vm: &Vm) {
         let mut rules = RuleText::default();
         rules.push(&self.setup_rules.borrow());
 
@@ -1263,8 +1264,7 @@ impl ViewTransition {
             ));
         }
 
-        self.document
-            .set_dynamic_view_transition_style_sheet_rules(rules.finish());
+        replace_view_transition_sheet_rules(on_main_thread(vm), self.document.cell(), &rules.finish());
     }
 }
 

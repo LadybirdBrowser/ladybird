@@ -9,7 +9,7 @@
 use super::css_keyframe_rule::CSSKeyframeRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{AnyCSSRule, RuleText};
-use super::css_rule::{CSSRule, css_style_sheet, on_main_thread};
+use super::css_rule::{CSSRule, on_main_thread};
 use super::css_rule_list::CSSRuleList;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
@@ -87,11 +87,7 @@ impl CSSKeyframesRule {
 
     fn keyframes_changed(&self) {
         if let Some(sheet) = self.rule.parent_sheet() {
-            libweb_rust::sheet_input::keyframes_rule_changed(
-                on_main_thread(),
-                css_style_sheet(&sheet).native(),
-                self.rule.native_rule(),
-            );
+            libweb_rust::sheet_input::keyframes_rule_changed(on_main_thread(), sheet.native(), self.rule.native_rule());
         }
     }
 
@@ -107,7 +103,6 @@ impl CSSKeyframesRule {
             return Ok(());
         }
         let sheet = self.rule.parent_sheet();
-        let sheet = sheet.as_ref().map(css_style_sheet);
         if let Some(sheet) = &sheet {
             libweb_rust::sheet_input::keyframes_rule_will_rename(cx, sheet.native(), native_rule);
         }

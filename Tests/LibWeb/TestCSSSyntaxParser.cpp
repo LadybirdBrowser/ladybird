@@ -33,12 +33,16 @@ TEST_CASE(native_import_resource_owner_retains_rules_without_cssom)
     RustRuleList roots { ValueParserFFI::rust_css_syntax_native_rules(parse) };
     ValueParserFFI::rust_css_syntax_parse_free(parse);
     auto identity = roots.at(0).identity();
-    auto import = StyleSheetImport::create(roots.at(0), nullptr);
+    RefPtr<StyleSheetImport> import;
+    roots.for_each_rule([&](RustRuleView const& rule) {
+        import = StyleSheetImport::create(rule, nullptr);
+        return true;
+    });
     roots.clear();
 
     EXPECT_EQ(import->native_rule().identity(), identity);
     EXPECT_EQ(import->href(), "sheet.css"sv);
-    EXPECT_EQ(import->native_media_list().media_text(), u"screen"sv);
+    EXPECT_EQ(RustMediaList { ValueParserFFI::rust_media_list_retain(import->native_rule().payload().media) }.media_text(), u"screen"sv);
     EXPECT_EQ(import->native_rule().internal_layer_name().value(), u"外"sv);
     EXPECT(!import->loaded_style_sheet());
     EXPECT(!import->parent_style_sheet());

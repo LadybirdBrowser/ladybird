@@ -44,7 +44,6 @@ set(SOURCES
     CSS/CSSRuleList.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CSSStyleRule.cpp
-    CSS/CSSStyleSheet.cpp
     CSS/CustomPropertyData.cpp
     CSS/Display.cpp
     CSS/EasingFunction.cpp

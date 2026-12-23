@@ -25,6 +25,7 @@
 //! The source code of a script's record is registered with the script registry of its responsible document
 //! (script_registry.rs), which DevTools reads it from.
 
+use crate::bindings::global_object::realm_window_associated_document;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -40,9 +41,10 @@ use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, cell_from_abi, with_temporary_execution_context};
+use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::world::with_call_context;
-use crate::css::css_style_sheet::CSSStyleSheet;
+use crate::css::css_rule::on_main_thread;
+use crate::css::css_style_sheet::{CSSStyleSheet, CSSStyleSheetInit, MediaListOrDOMString};
 use crate::html::environments::is_scripting_disabled;
 use crate::html::script_compilation::ScriptCompilation;
 use crate::html::script_fetch_options::ScriptFetchOptions;
@@ -86,9 +88,6 @@ unsafe extern "C" {
         source_length: usize,
     );
 
-    /// Steps 5 and 6 of creating a CSS module script: a new constructed CSSStyleSheet for the responsible document of
-    /// the settings object, whose rules are replaced with the source, which the caller lends.
-    fn web_html_create_css_module_script_style_sheet(settings_object: *mut c_void, source: usize) -> *mut c_void;
 }
 
 /// What an HTML::Script holds of JavaScript.
@@ -659,16 +658,20 @@ pub(crate) fn create_a_css_module_script(
 
     // 5. Let sheet be the result of running the steps to create a constructed CSSStyleSheet with an empty dictionary
     //    as the argument.
+    let cx = on_main_thread();
+    let options = CSSStyleSheetInit {
+        base_url: None,
+        media: MediaListOrDOMString::DOMString(Utf16String::from_ascii(b"")),
+        disabled: false,
+    };
+    let sheet = CSSStyleSheet::create_constructed(cx, realm_window_associated_document(settings.realm()), options)
+        .unwrap_or_else(|_| unreachable!("a sheet without a base URL constructs"));
+
     // 6. Run the steps to synchronously replace the rules of a CSSStyleSheet on sheet given source.
     //    If this throws an exception, catch it, and set script's parse error to that exception, and return script.
-    // SAFETY: The settings object is live, and C++ returns a live CSSStyleSheet, which nothing collects before it is
-    //         wrapped below.
-    let sheet: Ref<CSSStyleSheet> = unsafe {
-        cell_from_abi(web_html_create_css_module_script_style_sheet(
-            settings.as_ptr(),
-            source.raw_identity(),
-        ))
-    };
+    sheet
+        .synchronously_replace_the_rules(vm, cx, source.clone())
+        .unwrap_or_else(|_| unreachable!("a new constructed sheet may be modified"));
 
     // 7. Set script's record to the result of CreateDefaultExportSyntheticModule(sheet).
     let sheet = with_call_context(vm, realm, |cx| sheet.to_js(cx)).expect("wrapping a CSSStyleSheet does not throw");

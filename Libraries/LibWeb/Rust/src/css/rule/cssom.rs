@@ -28,6 +28,7 @@ use crate::css::parser::syntax_parser::{
 use crate::css::parser::value_parser::ParseContext;
 use crate::css::parser::value_parser::RandomFunctionIndex;
 use crate::css::property_metadata::is_custom_property_name;
+use crate::css::selector_serialization::serialize_a_group_of_selectors;
 use crate::css::serialize::{
     SerializationMode, StringUnits, TextSink, serialize_a_string, serialize_an_identifier, serialize_style_value,
 };
@@ -726,6 +727,30 @@ impl NativeRule {
             .map(|supports| serialized_query_condition(supports))
     }
 
+    fn import_url(&self) -> &StyleValueData {
+        let RulePayload::Import { data, .. } = &self.payload else {
+            unreachable!("expected an @import rule")
+        };
+        &data.url
+    }
+
+    pub fn import_href(&self) -> Utf16String {
+        let StyleValueData::Url(url) = self.import_url() else {
+            unreachable!("an @import rule imports a URL")
+        };
+        match url.url.units() {
+            TokenizerInput::Latin1(units) => Utf16String::from_latin1(units),
+            TokenizerInput::Utf16(units) => Utf16String::from_utf16(units),
+        }
+    }
+
+    /// https://drafts.csswg.org/cssom/#serialize-a-url
+    pub fn import_url_text(&self) -> Utf16String {
+        let mut sink = TextSink::new();
+        serialize_style_value(&mut sink, self.import_url(), SerializationMode::Normal);
+        sink.into_utf16_string()
+    }
+
     pub fn import_layer(&self) -> Option<Utf16String> {
         let RulePayload::Import { data, .. } = &self.payload else {
             unreachable!("expected an @import rule")
@@ -761,24 +786,22 @@ impl NativeRule {
         }
     }
 
-    /// The selector list of a style rule, as a pointer that C++ turns into text.
-    pub fn style_selector_list(&self) -> *const core::ffi::c_void {
-        self.style_rule().selectors_pointer().cast()
+    /// The group of selectors of a style rule, serialized in a sheet with the rules `sheet_rules`.
+    pub fn style_selector_text(&self, sheet_rules: Option<&NativeRuleList>) -> Utf16String {
+        serialize_a_group_of_selectors(&self.style_rule().selectors(), sheet_rules)
     }
 
-    /// The selector lists that a @scope or a scoped @import rule starts and ends with, as pointers that C++ turns into
-    /// text. A list that the rule omits is null.
-    pub fn scope_selector_lists(&self) -> Option<(*const core::ffi::c_void, *const core::ffi::c_void)> {
+    /// The serialized selector lists that a @scope or a scoped @import rule starts and ends with, where it has them.
+    pub fn scope_selector_texts(&self) -> Option<(Option<Utf16String>, Option<Utf16String>)> {
         let scope = match &self.payload {
             RulePayload::Scope(scope) => Arc::clone(&scope.borrow()),
             RulePayload::Import { scope: Some(scope), .. } => Arc::clone(scope),
             _ => return None,
         };
-        let pointer = |list: &Option<crate::css::selector_parser::RustParsedSelectorList>| {
-            list.as_ref()
-                .map_or(core::ptr::null(), |list| std::ptr::from_ref(list).cast())
+        let text = |list: &Option<crate::css::selector_parser::RustParsedSelectorList>| {
+            list.as_ref().map(|list| serialize_a_group_of_selectors(list, None))
         };
-        Some((pointer(&scope.start), pointer(&scope.end)))
+        Some((text(&scope.start), text(&scope.end)))
     }
 
     fn counter_style(&self) -> &crate::css::counter_style::FfiCounterStyle {
@@ -929,7 +952,37 @@ impl NativeRuleList {
         self.replace(source);
     }
 
+    pub fn cssom_remove_imports(&self) {
+        self.remove_imports();
+    }
+
     pub fn cssom_external_memory_size(&self) -> usize {
-        super::rust_rule_list_external_memory_size(self)
+        let rules = self
+            .rules
+            .borrow()
+            .as_ref()
+            .map_or(0, |rules| rules.capacity().saturating_mul(size_of::<Rc<NativeRule>>()));
+        let exposed = self
+            .exposed_rules
+            .borrow()
+            .capacity()
+            .saturating_mul(size_of::<(usize, Rc<NativeRule>)>());
+        let results = self.media_results.borrow();
+        let media = results.values().fold(
+            results
+                .capacity()
+                .saturating_mul(size_of::<(u64, super::RuleMediaResults)>()),
+            |size, result| size.saturating_add(result.matches.capacity()),
+        );
+        let imports = self
+            .import_media
+            .borrow()
+            .capacity()
+            .saturating_mul(size_of::<(u64, super::MediaList)>());
+        size_of::<NativeRuleList>()
+            .saturating_add(rules)
+            .saturating_add(exposed)
+            .saturating_add(media)
+            .saturating_add(imports)
     }
 }
