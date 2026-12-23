@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const cue = new VTTCue(0, 1, "");
+        cue.line = 4;
+        try {
+            cue.line = "10";
+        } catch (error) {
+            println(`Numeric string: ${error.name}`);
+        }
+        println(`Line after the assignment: ${cue.line}`);
+
+        cue.line = {
+            [Symbol.toPrimitive](hint) {
+                println(`Hint: ${hint}`);
+                return "auto";
+            },
+        };
+        println(`Line after conversion: ${cue.line}`);
+
+        const sentinel = new Error();
+        try {
+            cue.line = {
+                toString() {
+                    throw sentinel;
+                },
+            };
+        } catch (error) {
+            println(`Rethrew the original exception: ${error === sentinel}`);
+        }
+    });
+</script>

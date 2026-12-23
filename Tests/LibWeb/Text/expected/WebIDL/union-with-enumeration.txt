@@ -1,0 +1,5 @@
+Numeric string: TypeError
+Line after the assignment: 4
+Hint: string
+Line after conversion: auto
+Rethrew the original exception: true

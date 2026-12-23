@@ -329,7 +329,7 @@ class UnionMembers:
     shared_array_buffer_type: Optional[IDLType] = None
     array_buffer_view_type: Optional[IDLType] = None
     typed_array_types: List[IDLType] = field(default_factory=list)
-    enumeration_types: List[IDLType] = field(default_factory=list)
+    enumeration_type: Optional[IDLType] = None
     # The interfaces, implemented in either language, in the order of the union.
     interface_types: List[IDLType] = field(default_factory=list)
     callback_function_type: Optional[IDLType] = None
@@ -337,7 +337,7 @@ class UnionMembers:
     @property
     def names_numeric_argument(self) -> bool:
         return (
-            bool(self.enumeration_types)
+            self.enumeration_type is not None
             and self.numeric_type is not None
             and self.numeric_type.name
             in (
@@ -370,8 +370,8 @@ def union_members_by_kind(union_type: IDLUnionType, context: GenerationContext, 
             members.numeric_type = member_type
         elif member_type.name == "boolean" and members.boolean_type is None:
             members.boolean_type = member_type
-        elif context.enumeration(member_type) is not None:
-            members.enumeration_types.append(member_type)
+        elif context.enumeration(member_type) is not None and members.enumeration_type is None:
+            members.enumeration_type = member_type
         elif member_type.name in TYPED_ARRAY_NAMES:
             members.typed_array_types.append(member_type)
         elif (
@@ -399,6 +399,8 @@ def union_members_by_kind(union_type: IDLUnionType, context: GenerationContext, 
                 f"{what} has the union type {union_type}, and the Rust bindings do not convert a JS value to a "
                 f"union with the member {member_type} yet"
             )
+    if members.string_type is not None and members.enumeration_type is not None:
+        raise UnsupportedByRustBindings(f"{what} has indistinguishable string members in {union_type}")
     return members
 
 
@@ -484,7 +486,7 @@ def rust_default_value(
         string_literal = None if string_type is None else rust_string_literal(default_value, string_type.name, what)
         if string_type is not None and string_literal is not None:
             return f"{union_path}::{rust_union_variant(string_type)}({string_literal})"
-        for enumeration_type in union_members.enumeration_types:
+        if (enumeration_type := union_members.enumeration_type) is not None:
             enumeration = context.enumeration(enumeration_type)
             assert enumeration is not None
             if default_value is not None and default_value[1:-1] in enumeration.values:
@@ -708,7 +710,7 @@ def write_union_from_js(out: TextIO, context: GenerationContext, union_type: IDL
     members = union_members_by_kind(union_type, context, what)
     holds_sequence_of_cells = union_holds_sequence_of_cells(union_type, context)
     dictionary_type = members.dictionary_type
-    string_type = members.string_type
+    string_type = members.string_type or members.enumeration_type
     array_buffer_type = members.array_buffer_type
     shared_array_buffer_type = members.shared_array_buffer_type
     array_buffer_view_type = members.array_buffer_view_type
@@ -994,23 +996,6 @@ def write_union_from_js(out: TextIO, context: GenerationContext, union_type: IDL
             }}
 """
         )
-    if members.enumeration_types:
-        steps.append(
-            "            if value.is_string() {\n                let enumeration_string = to_dom_string(vm, value)?;\n"
-        )
-        for enumeration_type in members.enumeration_types:
-            enumeration = context.enumeration(enumeration_type)
-            assert enumeration is not None
-            path_to_enumeration = rust_enumeration_path(enumeration, context)
-            for enumeration_value in enumeration.values:
-                variant = rust_enumeration_variant(enumeration_value, enumeration)
-                steps.append(
-                    f'''                if enumeration_string == Utf16String::from_ascii(b"{enumeration_value}") {{
-                    return Ok(Self::{rust_union_variant(enumeration_type)}({path_to_enumeration}::{variant}));
-                }}
-'''
-                )
-        steps.append("            }\n")
     if string_type is not None:
         conversion = rust_to_idl_value(string_type, {}, "value", "value", context, what)
         steps.append(

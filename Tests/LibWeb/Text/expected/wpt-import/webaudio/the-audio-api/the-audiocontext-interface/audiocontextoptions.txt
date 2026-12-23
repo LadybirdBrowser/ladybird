@@ -28,7 +28,7 @@ Pass	  double-constructor baseLatency inrange 2 is less than or equal to 0.
 Pass	  creating two high latency contexts did not throw an exception.
 Pass	  high latency context baseLatency is equal to 0.
 Pass	  high latency context baseLatency is greater than or equal to 0.
-Pass	  context = new AudioContext({'latencyHint': 'foo'}) threw TypeError: "Expected latencyHint to be a finite floating-point number".
+Pass	  context = new AudioContext({'latencyHint': 'foo'}) threw TypeError: "Invalid value 'foo' for enumeration type 'AudioContextLatencyCategory'".
 Pass	  context = new AudioContext('latencyHint') threw TypeError: "Not an object of type AudioContextOptions".
 Pass	< [test-audiocontextoptions-latencyHint-double] All assertions passed. (total 10 assertions)
 Pass	> [test-audiocontextoptions-sampleRate] Test creating contexts with non-default sampleRate values.
