@@ -1,0 +1,13 @@
+webRequest in Ladybird shows a frame’s navigation only to an
+extension with host permission for the page that embeds the frame,
+and this test now gives its extension that permission. Firefox 162.0.1
+does the same: Run with an MV2 extension whose host permission covered
+only the frame’s host, it reported neither the cross-site frame’s
+sub_frame request nor the embedding page’s script request to that
+host, since ChannelWrapper::Matches() checks the loading principal
+for subframes too. Chrome for Testing 154.0.8037.57, run with the same
+permissions in an MV3 extension, reported the sub_frame request
+without an initiator, as its CanExtensionAccessURLInternal() exempts
+frame types from the initiator check. WebKit’s method
+hasPermissionToSendWebRequestEvent() requires tab access for a
+subframe, from source.
