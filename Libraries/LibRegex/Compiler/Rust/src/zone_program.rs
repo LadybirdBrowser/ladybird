@@ -81,8 +81,8 @@ pub enum ZoneInstruction<'z> {
     /// Save current input position to register `reg`.
     Save(u32),
 
-    /// Clear register `reg` to -1 (no match).
-    ClearRegister(u32),
+    /// Clear `count` registers from register `first` on to -1 (no match).
+    ClearRegisters { first: u32, count: u32 },
 
     /// Assert start of input (or line if multiline).
     AssertStart { multiline: bool },
@@ -148,7 +148,7 @@ pub enum ZoneInstruction<'z> {
     },
 
     /// Progress check: save position at `reg`, fail if no progress since last visit.
-    ProgressCheck { reg: u32, clear_captures: &'z [u32] },
+    ProgressCheck(u32),
 
     /// Greedy loop for simple character matchers.
     GreedyLoop {

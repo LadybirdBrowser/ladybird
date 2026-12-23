@@ -49,6 +49,29 @@ test("long exact counts use up the backtrack limit", () => {
     expect(() => /(?:a{5000}?|a{5000}?)*d/y.exec(input)).toThrow(InternalError);
 });
 
+test("deeply nested capturing groups", () => {
+    const depth = 1000;
+    const match = new RegExp(`^${nested(depth, "a", "+", "(")}$`).exec("a");
+    expect(match).toHaveLength(depth + 1);
+    expect(match[1]).toBe("a");
+    expect(match[depth]).toBe("a");
+});
+
+test("a repetition clears the captures of all groups inside it", () => {
+    const string = "abcab";
+    expect(/(?:(a)|(b)|((c)))+/.exec(string)).toEqual(["abcab", undefined, "b", undefined, undefined]);
+    expect(/(x)?(?:(a)|(b)|((c)))+/.exec("x" + string)).toEqual(["xabcab", "x", undefined, "b", undefined, undefined]);
+    expect(/(?:(a)|(b)|((c))){2,4}?a/.exec(string)).toEqual(["abca", undefined, undefined, "c", "c"]);
+});
+
+test("clearing many captures uses up the backtrack limit", () => {
+    const groups = "()".repeat(5000);
+    const input = "a".repeat(40) + "!";
+    for (const flags of ["", "u"]) {
+        expect(() => new RegExp(`^(?:a|a|b${groups})*$`, flags).exec(input)).toThrow(InternalError);
+    }
+});
+
 test("large repetitions are found in the middle of a string", () => {
     const body = "[ab]".repeat(600);
     const string = "ab".repeat(600);

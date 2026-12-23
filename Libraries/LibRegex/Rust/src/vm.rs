@@ -28,6 +28,9 @@ const MATCH_LIMIT: u64 = 100_000_000;
 /// How many steps a match runs between looks at the interrupt flag of its thread.
 const INTERRUPT_POLL_INTERVAL: u64 = 1 << 20;
 
+/// How many registers an instruction can write for one step.
+const REGISTER_WRITES_PER_STEP: u64 = 16;
+
 thread_local! {
     static INTERRUPT_FLAG: Cell<*const AtomicBool> = const { Cell::new(core::ptr::null()) };
 }
@@ -334,7 +337,10 @@ fn extract_trailing_literal(program: &Program, assert_end_pc: usize) -> Option<V
                 pc = prev_pc;
             }
             // Skip zero-width bookkeeping so suffixes after capture boundaries still count.
-            Instruction::Save(_) | Instruction::ClearRegister(_) | Instruction::PopModifiers | Instruction::Nop => {
+            Instruction::Save(_)
+            | Instruction::ClearRegisters { .. }
+            | Instruction::PopModifiers
+            | Instruction::Nop => {
                 suffix_start = prev_pc;
                 pc = prev_pc;
             }
@@ -554,7 +560,7 @@ fn leading_start_anchor_at(instructions: &[Instruction], pc: usize) -> Option<bo
         Instruction::AssertStart { multiline } => Some(*multiline),
         Instruction::Save(_)
         | Instruction::Nop
-        | Instruction::ClearRegister(_)
+        | Instruction::ClearRegisters { .. }
         | Instruction::RepeatStart { .. }
         | Instruction::PushModifiers { .. } => leading_start_anchor_at(instructions, pc + 1),
         Instruction::LookStart {
@@ -1325,7 +1331,7 @@ impl StartCharacters {
             }
             ascii |= match &program.instructions[pc] {
                 Instruction::Save(_)
-                | Instruction::ClearRegister(_)
+                | Instruction::ClearRegisters { .. }
                 | Instruction::RepeatStart { .. }
                 | Instruction::Nop => {
                     pending.push(pc + 1);
@@ -1548,7 +1554,7 @@ pub(crate) fn analyze_pattern(
     // A counted loop starts with bookkeeping, and its body comes right after.
     while matches!(
         program.instructions.get(skip),
-        Some(Instruction::RepeatStart { .. } | Instruction::ClearRegister(_))
+        Some(Instruction::RepeatStart { .. } | Instruction::ClearRegisters { .. })
     ) {
         skip += 1;
     }
@@ -2133,29 +2139,39 @@ impl<'a, I: Input> Vm<'a, I> {
                     true
                 }
 
-                Instruction::Save(_) | Instruction::ClearRegister(_) => {
-                    // With `FAST`, consecutive Save/ClearRegister instructions take one step.
+                Instruction::Save(_) | Instruction::ClearRegisters { .. } => {
+                    // With `FAST`, consecutive Save/ClearRegisters instructions take one step.
+                    // NB: Writing many registers costs more steps, so that the limit and the interrupt flag still bound
+                    //     the time that a match takes.
+                    let mut written = 0;
                     loop {
-                        let (register, value) = match instructions.get(self.pc as usize) {
+                        match instructions.get(self.pc as usize) {
                             Some(Instruction::Save(register)) => {
                                 let mut register = *register as usize;
                                 // Backward matching swaps the start and end of each capture.
                                 if !FAST && self.backward && register < (program.capture_count as usize + 1) * 2 {
                                     register ^= 1;
                                 }
-                                (register, self.pos as i32)
+                                if register < self.registers.len() {
+                                    self.set_register(register, self.pos as i32);
+                                }
+                                written += 1;
                             }
-                            Some(Instruction::ClearRegister(register)) => (*register as usize, -1),
+                            Some(Instruction::ClearRegisters { first, count }) => {
+                                let first = *first as usize;
+                                for register in first..(first + *count as usize).min(self.registers.len()) {
+                                    self.set_register(register, -1);
+                                }
+                                written += u64::from(*count);
+                            }
                             _ => break,
-                        };
-                        if register < self.registers.len() {
-                            self.set_register(register, value);
                         }
                         self.pc += 1;
                         if !FAST {
                             break;
                         }
                     }
+                    self.steps += written / REGISTER_WRITES_PER_STEP;
                     true
                 }
 
@@ -2221,18 +2237,10 @@ impl<'a, I: Input> Vm<'a, I> {
                     self.handle_string_property_match(&string_property.strings, &string_property.property)
                 }
 
-                Instruction::ProgressCheck { reg, clear_captures } => {
+                Instruction::ProgressCheck(reg) => {
                     let reg = *reg as usize;
                     let last_pos = self.registers[reg];
                     if last_pos == self.pos as i32 {
-                        // Zero-width match detected. Per ECMA-262, captures from the
-                        // body should be cleared to undefined before exiting.
-                        for &cap_reg in program.register_list(*clear_captures) {
-                            let r = cap_reg as usize;
-                            if r < self.registers.len() {
-                                self.set_register(r, -1);
-                            }
-                        }
                         false
                     } else {
                         self.set_register(reg, self.pos as i32);
@@ -2726,7 +2734,7 @@ impl<'a, I: Input> Vm<'a, I> {
                     let ranges = program.class(*class);
                     code_unit.is_some_and(|code_unit| ranges.contains(code_unit) != *negated)
                 }
-                Some(Instruction::Save(_) | Instruction::ClearRegister(_)) => {
+                Some(Instruction::Save(_) | Instruction::ClearRegisters { .. }) => {
                     pc += 1;
                     continue;
                 }
