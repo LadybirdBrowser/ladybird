@@ -11,13 +11,19 @@ use std::sync::Arc;
 use anyhow::Result;
 use webrtc::api::API;
 use webrtc::api::APIBuilder;
+use webrtc::api::interceptor_registry::{configure_rtcp_reports, configure_twcc_receiver_only};
 use webrtc::api::media_engine::MediaEngine;
 use webrtc::api::setting_engine::SettingEngine;
 use webrtc::ice::mdns::MulticastDnsMode;
 use webrtc::ice::network_type::NetworkType;
+use webrtc::interceptor::nack::generator::Generator;
+use webrtc::interceptor::nack::responder::Responder;
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::peer_connection::configuration::RTCConfiguration;
 use webrtc::rtp_transceiver::rtp_codec::{RTCRtpHeaderExtensionCapability, RTPCodecType};
+
+use crate::retransmissions::RetransmissionReceiverBuilder;
+use crate::video::MAX_LATE_PACKETS;
 
 /// What a peer connection's ICE agent may reveal about, and do on, the local network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +149,9 @@ fn register_codecs(media_engine: &mut MediaEngine) -> Result<()> {
     Ok(())
 }
 
+const LOG2_OF_MAX_LATE_PACKETS: u8 = MAX_LATE_PACKETS.ilog2() as u8;
+const _: () = assert!(MAX_LATE_PACKETS.is_power_of_two());
+
 pub fn build_api(local_network: LocalNetwork) -> Result<API> {
     let mut media_engine = MediaEngine::default();
     register_codecs(&mut media_engine)?;
@@ -174,10 +183,16 @@ pub fn build_api(local_network: LocalNetwork) -> Result<API> {
             Some(webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection::Recvonly),
         )?;
     }
-    let registry = webrtc::api::interceptor_registry::register_default_interceptors(
-        webrtc::interceptor::registry::Registry::new(),
-        &mut media_engine,
-    )?;
+    let mut registry = webrtc::interceptor::registry::Registry::new();
+    // Each interceptor sees what the ones added before it let through. Retransmitted packets are put back among the ones
+    // they repeat after the reports on what arrived, and before the generator asks for what is still missing.
+    registry.add(Box::new(Responder::builder()));
+    let registry = configure_rtcp_reports(registry);
+    let mut registry = configure_twcc_receiver_only(registry, &mut media_engine)?;
+    registry.add(Box::new(RetransmissionReceiverBuilder));
+    registry.add(Box::new(
+        Generator::builder().with_log2_size_minus_6(LOG2_OF_MAX_LATE_PACKETS - 6),
+    ));
     let mut setting_engine = SettingEngine::default();
     // Restrict ICE to IPv4. Link-local IPv6 binds need a scope id that webrtc-rs
     // doesn't pass through, so any v6 host candidate fails to bind and we end up
