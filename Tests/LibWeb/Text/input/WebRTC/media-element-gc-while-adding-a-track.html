@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// A media element that nothing references must stay alive while a track of its MediaStream is being added, so that it
+// can still fire loadeddata, and no longer than that. A video track is only added once its first picture arrives, which
+// it never does for a receiver that nothing is sent to.
+
+// This is not done in the async test function, whose suspended frame could keep the element alive.
+function attachStream(localName, stream, onLoadedData) {
+    const element = document.createElement(localName);
+    element.srcObject = stream;
+    element.addEventListener("loadeddata", onLoadedData, { once: true });
+    element.gcSentinel = true;
+    return new WeakRef(element);
+}
+
+async function check(name, localName, otherTracks, letGoOfPendingTrack) {
+    const connection = new RTCPeerConnection();
+    const pendingTrack = connection.addTransceiver("video").receiver.track;
+    const stream = new MediaStream([...otherTracks, pendingTrack]);
+    let loadedData = false;
+    const element = attachStream(localName, stream, () => { loadedData = true; });
+
+    for (let i = 0; i < 10; ++i) {
+        await timeout(10);
+        await internals.gcAsync();
+    }
+    println(`${name}: alive while adding a track: ${element.deref() !== undefined}, loadeddata fired: ${loadedData}`);
+
+    letGoOfPendingTrack({ stream, pendingTrack });
+    // The element stays alive until the media process has answered it, however long that takes, so this counts no rounds.
+    await collectGarbageUntilCleared([element], Infinity);
+    println(`${name}: collected afterwards: ${element.deref() === undefined}`);
+    if (otherTracks.length > 0)
+        println(`${name}: loadeddata fired: ${loadedData}`);
+    connection.close();
+}
+
+asyncTest(async done => {
+    const context = new AudioContext();
+    const audioTracks = context.createMediaStreamDestination().stream.getTracks();
+    const removeTrack = ({ stream, pendingTrack }) => stream.removeTrack(pendingTrack);
+    await check("video with audio, track removed", "video", audioTracks, removeTrack);
+    await check("audio with audio, track removed", "audio", audioTracks, removeTrack);
+    await check("video, only track removed", "video", [], removeTrack);
+    await check("video, only track stopped", "video", [], ({ pendingTrack }) => pendingTrack.stop());
+    // To an audio element, a stream without audio tracks was never active in the first place.
+    await check("audio, only track removed", "audio", [], removeTrack);
+    await check("audio, only track stopped", "audio", [], ({ pendingTrack }) => pendingTrack.stop());
+    await context.close();
+    done();
+});
+</script>
