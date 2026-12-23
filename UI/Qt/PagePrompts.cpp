@@ -72,27 +72,25 @@ PagePrompts::PagePrompts(QWidget& host, WebContentView& view, Function<void(Popo
             m_passkey_popover->dismiss();
     };
 
-    m_view.on_request_display_capture_choice = [this](u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin const& origin_of_asking_document, Function<void(Optional<WebView::DisplayCaptureChoice>)> on_answer) {
-        show_display_source_picker(choice_id, options, origin_of_asking_document, AK::move(on_answer));
-    };
-
-    m_view.on_withdraw_display_capture_choice = [this](u64 choice_id) {
-        if (!m_display_source_picker || m_display_source_picker_choice_id != choice_id)
-            return;
-        auto* picker = m_display_source_picker.data();
-        m_display_source_picker = nullptr;
-        picker->withdraw();
-        picker->deleteLater();
+    m_view.on_request_display_capture_choice = [this](ScreenCapture::SelectionOptions options, URL::Origin const& origin_of_asking_document, auto reply) {
+        show_display_source_picker(options, origin_of_asking_document, AK::move(reply));
     };
 }
 
-void PagePrompts::show_display_source_picker(u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin const& origin_of_asking_document, Function<void(Optional<WebView::DisplayCaptureChoice>)> on_answer)
+void PagePrompts::withdraw_display_source_picker()
 {
-    // NB: Hub asks for one choice at a time in the whole browser, so a picker that is still up was given up on.
-    if (m_display_source_picker) {
-        m_display_source_picker->withdraw();
-        m_display_source_picker->deleteLater();
-    }
+    if (!m_display_source_picker)
+        return;
+    auto* picker = m_display_source_picker.data();
+    m_display_source_picker = nullptr;
+    picker->withdraw();
+    picker->deleteLater();
+}
+
+void PagePrompts::show_display_source_picker(ScreenCapture::SelectionOptions options, URL::Origin const& origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply)
+{
+    // NB: The Hub asks for one choice at a time in the whole browser, so a picker that is still up was given up on.
+    withdraw_display_source_picker();
 
     // The sources are listed before the picker has a window, which is thus not among them.
     auto requester = DisplaySourcePicker::requester_name(origin_of_asking_document, m_view.permission_origin(), m_view.url().scheme() == "file"sv);
@@ -103,14 +101,17 @@ void PagePrompts::show_display_source_picker(u64 choice_id, ScreenCapture::Selec
     picker->on_shown = [this, picker] {
         m_place_popover(*picker);
     };
-    picker->on_answer = [this, picker, on_answer = AK::move(on_answer)](Optional<WebView::DisplayCaptureChoice> choice) {
+    reply.on_cancelled([this, picker] {
+        if (m_display_source_picker == picker)
+            withdraw_display_source_picker();
+    });
+    picker->on_answer = [this, picker, reply = AK::move(reply)](Optional<WebView::DisplayCaptureChoice> choice) {
         if (m_display_source_picker == picker)
             m_display_source_picker = nullptr;
         picker->deleteLater();
-        on_answer(AK::move(choice));
+        reply(choice);
     };
     m_display_source_picker = picker;
-    m_display_source_picker_choice_id = choice_id;
 
     if (is_host_shown_to_user())
         picker->show();

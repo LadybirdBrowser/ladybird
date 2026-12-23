@@ -613,8 +613,7 @@ endpoint HubClient
     view_request_color_picker(u64 view_id, Color current_color) =|
     // Asks the user of the tab to choose a monitor or a window of a kind that the options offer, in the browser's own
     // picker. The tab may embed the document whose origin the Hub supplies.
-    view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document) => async (Optional<WebView::DisplayCaptureChoice> choice)
-    view_withdraw_display_capture_choice(u64 view_id, u64 choice_id) =|
+    view_request_display_capture_choice(u64 view_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document) => async (Optional<WebView::DisplayCaptureChoice> choice)
     view_request_paste_confirmation(u64 view_id) => async (bool answer)
     view_cancel_paste_confirmation(u64 view_id) =|
     view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) =|
