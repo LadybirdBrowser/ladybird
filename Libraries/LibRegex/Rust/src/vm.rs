@@ -552,9 +552,11 @@ impl RequiredLiteralHint {
 fn leading_start_anchor_at(instructions: &[Instruction], pc: usize) -> Option<bool> {
     match instructions.get(pc)? {
         Instruction::AssertStart { multiline } => Some(*multiline),
-        Instruction::Save(_) | Instruction::Nop | Instruction::ClearRegister(_) | Instruction::PushModifiers { .. } => {
-            leading_start_anchor_at(instructions, pc + 1)
-        }
+        Instruction::Save(_)
+        | Instruction::Nop
+        | Instruction::ClearRegister(_)
+        | Instruction::RepeatStart { .. }
+        | Instruction::PushModifiers { .. } => leading_start_anchor_at(instructions, pc + 1),
         Instruction::LookStart {
             positive: true,
             forward: true,
@@ -1322,7 +1324,10 @@ impl StartCharacters {
                 continue;
             }
             ascii |= match &program.instructions[pc] {
-                Instruction::Save(_) | Instruction::ClearRegister(_) | Instruction::Nop => {
+                Instruction::Save(_)
+                | Instruction::ClearRegister(_)
+                | Instruction::RepeatStart { .. }
+                | Instruction::Nop => {
                     pending.push(pc + 1);
                     0
                 }
@@ -1535,11 +1540,18 @@ pub(crate) fn analyze_pattern(
     vm_pattern: Option<&Pattern<'_>>,
 ) -> PatternHints {
     // Pattern typically starts with Save(0), then the first real instruction.
-    let skip = if matches!(program.instructions.first(), Some(Instruction::Save(0))) {
+    let mut skip = if matches!(program.instructions.first(), Some(Instruction::Save(0))) {
         1
     } else {
         0
     };
+    // A counted loop starts with bookkeeping, and its body comes right after.
+    while matches!(
+        program.instructions.get(skip),
+        Some(Instruction::RepeatStart { .. } | Instruction::ClearRegister(_))
+    ) {
+        skip += 1;
+    }
     let first_inst = program.instructions.get(skip);
 
     // Determine the first "character-matching" instruction for start-position filtering.
