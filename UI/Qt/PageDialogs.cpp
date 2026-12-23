@@ -186,6 +186,10 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->show_alert(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
+    m_view.on_withdraw_dialog = [this] { withdraw_javascript_dialog(); };
+    m_view.on_withdraw_date_picker = [this] { withdraw_date_picker(); };
+    m_view.on_withdraw_file_picker = [this] { withdraw_file_picker(); };
+
     m_view.on_request_before_unload = [this, is_asking_to_sign_in](auto const& source, auto on_complete) {
         // The user decides whether to leave the page before signing in to another one.
         if (is_asking_to_sign_in())
@@ -571,17 +575,41 @@ void PageDialogs::did_commit_navigation()
     m_javascript_dialogs_blocked_for_document = false;
 }
 
-void PageDialogs::did_crash()
+void PageDialogs::withdraw_javascript_dialog()
 {
-    m_suppress_javascript_dialogs_until_navigation = false;
     m_dialog_completion = nullptr;
     // The dialog that asks the user to sign in is not the page's to end.
     if (m_javascript_dialog->type() != JavaScriptDialog::Type::Authentication)
         m_javascript_dialog->reset();
     show_the_waiting_authentication_request();
+}
 
-    // Close pickers owned by the crashed renderer with their completion signals disconnected; they
-    // must not reply to its replacement.
+void PageDialogs::withdraw_date_picker()
+{
+    if (!m_date_picker_dialog)
+        return;
+    auto* dialog = m_date_picker_dialog.data();
+    m_date_picker_dialog = nullptr;
+    QObject::disconnect(dialog, nullptr, this, nullptr);
+    dialog->close();
+    dialog->deleteLater();
+}
+
+void PageDialogs::withdraw_file_picker()
+{
+    if (!m_file_picker_dialog)
+        return;
+    auto* dialog = m_file_picker_dialog.data();
+    m_file_picker_dialog = nullptr;
+    QObject::disconnect(dialog, nullptr, this, nullptr);
+    dialog->close();
+}
+
+void PageDialogs::did_crash()
+{
+    m_suppress_javascript_dialogs_until_navigation = false;
+    withdraw_javascript_dialog();
+
     if (m_color_picker_dialog) {
         auto* dialog = m_color_picker_dialog.data();
         m_color_picker_dialog = nullptr;
@@ -589,19 +617,8 @@ void PageDialogs::did_crash()
         dialog->close();
         dialog->deleteLater();
     }
-    if (m_date_picker_dialog) {
-        auto* dialog = m_date_picker_dialog.data();
-        m_date_picker_dialog = nullptr;
-        QObject::disconnect(dialog, nullptr, this, nullptr);
-        dialog->close();
-        dialog->deleteLater();
-    }
-    if (m_file_picker_dialog) {
-        auto* dialog = m_file_picker_dialog.data();
-        m_file_picker_dialog = nullptr;
-        QObject::disconnect(dialog, nullptr, this, nullptr);
-        dialog->close();
-    }
+    withdraw_date_picker();
+    withdraw_file_picker();
     if (m_external_url_confirmation_dialog)
         m_external_url_confirmation_dialog->close();
     if (m_paste_popover)

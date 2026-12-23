@@ -227,6 +227,9 @@ ViewImplementation::~ViewImplementation()
     on_cancel_paste_confirmation = nullptr;
     on_withdraw_display_capture_choice = nullptr;
     on_close_select_dropdown = nullptr;
+    on_withdraw_dialog = nullptr;
+    on_withdraw_date_picker = nullptr;
+    on_withdraw_file_picker = nullptr;
     TabPerformanceMonitor::forget_view(view_id());
     // Leave the views before the permission manager hears: a one-time grant that ends with this view has it revoke
     // location in every view that shows the site, and this one is on its way out.
@@ -5061,10 +5064,16 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
 
 void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPage& page, WebContentProcessLost process_lost)
 {
-    if (m_file_picker_page.ptr() == &page)
+    if (m_file_picker_page.ptr() == &page) {
         file_picker_closed({});
-    if (m_date_picker_page.ptr() == &page)
+        if (on_withdraw_file_picker)
+            on_withdraw_file_picker();
+    }
+    if (m_date_picker_page.ptr() == &page) {
         date_picker_closed({});
+        if (on_withdraw_date_picker)
+            on_withdraw_date_picker();
+    }
     if (m_select_dropdown_page.ptr() == &page)
         close_select_dropdown();
 
