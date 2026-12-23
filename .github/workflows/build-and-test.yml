@@ -199,6 +199,7 @@ jobs:
             -f Text/input/css/style-invalidation/
 
       - name: Check new tests for flakiness
+        id: flakiness
         if: ${{ github.event_name == 'pull_request' && inputs.build_preset == 'Sanitizer' && (inputs.os_name == 'Linux' || inputs.os_name == 'macOS') }}
         timeout-minutes: 30
         working-directory: ${{ github.workspace }}
@@ -214,6 +215,19 @@ jobs:
         env:
           ASAN_OPTIONS: 'strict_string_checks=1:check_initialization_order=1:strict_init_order=1:detect_stack_use_after_return=1:allocator_may_return_null=1'
           UBSAN_OPTIONS: 'print_stacktrace=1:print_summary=1:halt_on_error=1'
+
+      # The out-of-memory killer can kill the shell of the flakiness check, so this has to be a step of its own.
+      - name: Report memory use after a failed flakiness check
+        if: ${{ failure() && steps.flakiness.outcome == 'failure' && inputs.os_name == 'Linux' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set +eo pipefail
+          free -m
+          grep -H . /sys/fs/cgroup/memory.{events,current,peak,max,swap.current,swap.peak,swap.max}
+          grep -H oom_kill /proc/vmstat
+          ps -eo pid,ppid,rss,etimes,args --sort=-rss | head -n 20 | cut -c -200
 
       # Exercise LibAllocator on 4 KiB and 16 KiB hosts independently of the browser build.
       - name: Test LibAllocator
