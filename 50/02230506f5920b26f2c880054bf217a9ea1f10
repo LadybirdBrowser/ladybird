@@ -1,0 +1,42 @@
+Ladybird checks the first 1445 bytes of a local file only when the
+filename table gives no MIME type. Text opens inline, even if it
+looks like HTML. Binary data downloads. The table maps .bin to
+application/octet-stream, so Ladybird skips sniffing for .bin files.
+Chrome and Firefox downloaded the text, markup and binary .bin
+samples on both macOS and Linux.
+
+Ladybird leaves File.type empty for a picked .bin file. On macOS,
+all three engines returned application/macbinary. On Ubuntu 24.04,
+Chromium and Firefox returned application/octet-stream and WebKit
+returned an empty string. The macOS mapping is platform-specific.
+
+Fetch leaves file URLs unspecified. HTML uses the computed type
+to decide how to handle a navigation. MIME Sniffing takes the file
+system type when available. It specifies no mapping for .log, and
+doesn’t require treating a failed filename lookup as an explicit
+application/octet-stream. Ladybird uses the text and binary rules
+in section 7.2 to supply the type for these files.
+
+In top-level file loads on macOS, Chrome 159.0.8154.108 and Firefox
+151.0 displayed text in .log and .xyz files and downloaded the same
+extensions with NULs and control bytes. WebKit 26.5 displayed both
+samples inline without changing the type based on the contents.
+It reported application/octet-stream for .log and chemical/x-xyz
+for .xyz. It also interpreted markup in .log files as HTML.
+
+On Ubuntu 24.04, Chromium 149.0.7827.0 and WebKit 26.5 displayed
+both .log samples as text/x-log. Firefox 151.0 downloaded binary
+.log files and both .xyz files. All three displayed plain text and
+downloaded binary data with the unrecognized .unknownext suffix.
+Ladybird follows that distinction for both .log and .xyz.
+
+Chromium calls net::SniffMimeType() in FileURLLoader after a miss
+in GetMimeTypeFromFile(). It skips HTML detection by default for
+file URLs. Gecko’s nsUnknownDecoder::DetermineContentType() tries
+SniffForHTML() before SniffBinary(). Ladybird follows Chromium for
+markup to keep log entries from becoming active content.
+
+WebKit’s adjustMIMETypeIfNecessary() on macOS maps .xyz explicitly
+and falls back to application/octet-stream. On Linux, WebKit calls
+NetworkDataTaskSoup::didGetFileInfo(), which considers both the
+extension and the type GIO reports for the file.
