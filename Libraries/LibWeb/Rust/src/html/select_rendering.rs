@@ -377,7 +377,7 @@ pub(crate) fn size_or_multiple_attribute_changed(
         for index in 0..options.len() {
             let option = options.get(index);
             if option.shadow_root().is_some() {
-                hooks::select_step(main_thread, select, SelectStep::RemoveShadowRootOfOption, Some(option));
+                hooks::remove_shadow_root(main_thread, option);
             }
             option::option_core(&option).label_sizer_text.set(None);
         }
@@ -408,8 +408,7 @@ pub(crate) fn option_select_changed(main_thread: &mut MainThread<'_>, option: No
     if option.shadow_root().is_some()
         && !new_select.is_some_and(|select| select::renders_as_list_box(main_thread, select))
     {
-        let select = new_select.unwrap_or(option);
-        hooks::select_step(main_thread, select, SelectStep::RemoveShadowRootOfOption, Some(option));
+        hooks::remove_shadow_root(main_thread, option);
     }
     update_option_label_sizer_text(main_thread, option);
 }

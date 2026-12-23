@@ -614,6 +614,8 @@ pub struct ElementStepHooks {
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
     /// See [`create_user_agent_shadow_root`].
     pub create_user_agent_shadow_root: extern "C" fn(host: RawNodeRef, manual_slot_assignment: bool) -> RawNodeRef,
+    /// See [`remove_shadow_root`].
+    pub remove_shadow_root: extern "C" fn(host: RawNodeRef),
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -1300,8 +1302,6 @@ pub enum InputStep {
     /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style and its
     /// painting.
     IndeterminatenessChanged,
-    /// Removes the shadow root of the target.
-    RemoveShadowRoot,
     /// Tells the style engine what the replaced content of the target shows, which may have changed.
     RecordReplacedContentInput,
     /// Whether the style that the target installed needs its shadow tree.
@@ -2382,9 +2382,6 @@ pub enum SelectStep {
     ForgetTypeAhead,
     /// Answers whether a type-ahead search of the element is under way, which the next key typed continues.
     TypeAheadIsSearching,
-    /// Removes the shadow root of the other node, an option, which may be the element itself where the option has no
-    /// select element.
-    RemoveShadowRootOfOption,
     /// Answers whether the relevant global object of the element, which may be an input element, has transient
     /// activation.
     /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
@@ -2506,6 +2503,14 @@ pub(crate) fn create_user_agent_shadow_root(
     manual_slot_assignment: bool,
 ) -> NodeRef {
     (hooks(main_thread).element_steps.create_user_agent_shadow_root)(host, manual_slot_assignment)
+}
+
+/// Removes the shadow root of `host`, an element, if it has one.
+///
+/// Allocates. Runs no script, as the shadow tree is internal to the user agent.
+#[inline]
+pub(crate) fn remove_shadow_root(main_thread: &mut MainThread<'_>, host: NodeRef) {
+    (hooks(main_thread).element_steps.remove_shadow_root)(host);
 }
 
 /// A step that C++ takes for a datalist element, whose options the input elements that use it as their suggestions
