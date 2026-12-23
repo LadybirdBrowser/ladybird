@@ -433,14 +433,9 @@ static void stop_awaiting_documents(Function<bool(Web::HTML::CrossProcessId, Ref
 
 static void cancel_injections_of(Extension const& extension)
 {
-    HashTable<WebContentPage*> cancelled_pages;
     pending_injections().remove_all_matching([&](auto& injection) {
         if (injection->extension_load_serial != extension.load_serial())
             return false;
-        for (auto const& [document_id, page] : injection->awaited_documents) {
-            if (cancelled_pages.set(page.ptr()) == HashSetResult::InsertedNewEntry && page->is_open())
-                page->async_cancel_extension_content_injections(extension.uuid(), extension.load_serial());
-        }
         injection->reply("The extension unloaded"_string, {});
         return true;
     });

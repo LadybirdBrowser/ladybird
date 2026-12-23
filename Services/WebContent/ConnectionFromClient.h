@@ -316,7 +316,6 @@ private:
     virtual void check_responsiveness(Web::PageId page_id, IPC::Reply<> reply) override;
     virtual void retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token) override;
     virtual void inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Web::WebExtensions::ContentInjection injection, IPC::Reply<Web::WebExtensions::ContentInjectionOutcome, Optional<String>> reply) override;
-    virtual void cancel_extension_content_injections(Web::PageId page_id, String extension_uuid, u64 extension_load_serial) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState) override;
     virtual void set_browsing_context_group(Web::PageId page_id, u64 browsing_context_group_id) override;
@@ -436,6 +435,7 @@ private:
     u64 m_next_keyboard_dispatch_id { 1 };
     u64 m_last_key_before_compositor_connection { 0 };
     u64 m_last_keyboard_scroll_result_id { 0 };
+    u64 m_next_extension_content_injection_id { 0 };
 
     void finish_keyboard_scroll(u64 dispatch_id, KeyboardScrollResult);
     void dispatch_ready_input();
