@@ -428,7 +428,11 @@ pub(crate) fn fire_user_input_event(
 ///
 /// Can run script, allocate and change the tree.
 #[inline(always)]
-fn dispatch_event_at(main_thread: &mut MainThread<'_>, event: EventRef, target: EventTargetRef) -> DispatchOutcome {
+pub(super) fn dispatch_event_at(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: EventTargetRef,
+) -> DispatchOutcome {
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
         main_thread,

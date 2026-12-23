@@ -1250,10 +1250,15 @@ pub(crate) fn ready_state(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
 pub(crate) fn default_view(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
     // NB: The conversion to a JS value finds the object that scripts of the realm of the call see for the WindowProxy.
-    // SAFETY: The node is a live document.
-    let window_proxy = unsafe { web_dom_document_default_view(document_ptr(this)) };
+    let window_proxy = window_proxy_of_document(this);
     // SAFETY: LibWeb returns null or a live WindowProxy.
     Ok(unsafe { window_proxy_object(window_proxy) })
+}
+
+/// The WindowProxy of the browsing context of `document`, or null where it has none.
+pub(crate) fn window_proxy_of_document(document: &DomNode) -> *mut c_void {
+    // SAFETY: The node is a live document.
+    unsafe { web_dom_document_default_view(document_ptr(document)) }
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode

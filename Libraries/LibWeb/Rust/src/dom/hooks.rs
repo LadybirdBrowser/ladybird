@@ -542,8 +542,6 @@ pub struct KeyInputHooks {
         step: KeyboardActivationStep,
         element: RawNullableNodeRef,
     ) -> RawNullableNodeRef,
-    /// See [`fire_a_trusted_synthetic_click_event`].
-    pub fire_a_trusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef, modifiers: u32),
     /// See [`scroll_for_key`].
     pub scroll_for_key:
         unsafe extern "C" fn(handler: EventHandlerRef, document: RawNodeRef, key: u32, scroll: KeyScroll),
@@ -747,8 +745,10 @@ pub struct ElementStepHooks {
     pub update_layout_if_needed_for_node: unsafe extern "C" fn(node: RawNodeRef, read: LayoutRead),
     /// See [`inline_style_declarations`].
     pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
-    /// See [`fire_an_untrusted_synthetic_click_event`].
-    pub fire_an_untrusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`fire_a_synthetic_click_event`]. C++ registers the function of the bindings itself, so that the call goes from
+    /// Rust to Rust.
+    pub fire_a_synthetic_pointer_event:
+        unsafe extern "C" fn(element: RawNodeRef, event_type: usize, not_trusted: bool, modifiers: u32) -> bool,
     /// See [`focus_step`].
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     /// See [`focus_action`].
@@ -1963,14 +1963,26 @@ pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRe
     }
 }
 
-/// Fires a synthetic pointer event named click at `element`, with the not trusted flag set.
+/// Fires a synthetic pointer event named click at `element`, with the not trusted flag set as `not_trusted` says, while
+/// the UIEvents::KeyModifier keys `modifiers` are held.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
 ///
 /// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn fire_an_untrusted_synthetic_click_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.fire_an_untrusted_synthetic_click_event)(element) }
+pub(crate) fn fire_a_synthetic_click_event(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    not_trusted: bool,
+    modifiers: u32,
+) {
+    // SAFETY: The callback is called on the main thread with a live element and the raw word of a static string.
+    unsafe {
+        (hooks(main_thread).element_steps.fire_a_synthetic_pointer_event)(
+            element,
+            ak::fly_string_raw!("click"),
+            not_trusted,
+            modifiers,
+        );
+    }
 }
 
 /// A step that C++ takes for the focus algorithms in Rust, see [`focus_step`].
@@ -4970,14 +4982,6 @@ pub(crate) fn keyboard_activation_target(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live event handler and element.
     unsafe { (hooks(main_thread).key_input.keyboard_activation_target)(handler, step, element.into()) }.into()
-}
-
-/// Fires a synthetic pointer event named click at `element`, without the not trusted flag, with the modifiers of the
-/// key that activates it. Runs script.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
-pub(crate) fn fire_a_trusted_synthetic_click_event(main_thread: &mut MainThread<'_>, element: NodeRef, modifiers: u32) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).key_input.fire_a_trusted_synthetic_click_event)(element, modifiers) }
 }
 
 /// Scrolls `document`, the active document of the navigable of the event handler `handler`, as the key does, which

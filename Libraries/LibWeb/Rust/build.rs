@@ -1066,6 +1066,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/lazy_loading_element.rs"),
             manifest_dir.join("src/html/aria_role.rs"),
             manifest_dir.join("src/html/directionality.rs"),
+            manifest_dir.join("src/html/pointer_input.rs"),
             manifest_dir.join("src/html/tokenized_features.rs"),
             manifest_dir.join("src/html/button.rs"),
             manifest_dir.join("src/html/close_watcher.rs"),

@@ -120,8 +120,7 @@ pub extern "C" fn layout_row_is_atomic_inline(host: &DocumentHost, id: NodeSlotI
     rows(host, node_read()).is_atomic_inline(id)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_is_fragmented_inline(host: &DocumentHost, id: NodeSlotId) -> bool {
+pub(crate) fn row_is_fragmented_inline(host: &DocumentHost, id: NodeSlotId) -> bool {
     rows(host, node_read()).is_fragmented_inline(id)
 }
 

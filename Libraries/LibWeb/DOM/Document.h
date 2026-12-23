@@ -41,7 +41,6 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleUpdateInputs.h>
 #include <LibWeb/DOM/AnchorNameMap.h>
-#include <LibWeb/DOM/HoverEventData.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -450,15 +449,8 @@ public:
 
     Optional<Utf16String> get_style_sheet_source(CSS::StyleSheetIdentifier const&) const;
 
-    enum class BoundaryEventTypes {
-        Pointer,
-        Mouse,
-        All,
-    };
-    void set_hovered_node(GC::Ptr<Node>, Optional<HoverEventData> = {});
-    // NB: A removed old target leaves its nearest connected ancestor, whose inclusive ancestors the pointer has not
-    //     left, as removed_old_target_ancestor.
-    void dispatch_boundary_events(GC::Ptr<Node> old_target, GC::Ptr<Node> target, Optional<HoverEventData>, BoundaryEventTypes, GC::Ptr<Node> removed_old_target_ancestor = {});
+    // NB: The Rust bindings move it, see Bindings/Rust/src/ui_events/boundary_events.rs.
+    void set_hovered_node(Node* node) { m_hovered_node = node; }
     Node* hovered_node() { return m_hovered_node.ptr(); }
     Node const* hovered_node() const { return m_hovered_node.ptr(); }
 

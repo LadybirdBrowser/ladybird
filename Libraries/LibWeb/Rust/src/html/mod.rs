@@ -93,6 +93,7 @@ pub(crate) mod option;
 pub(crate) mod options_collection;
 pub(crate) mod output;
 pub(crate) mod parser;
+pub mod pointer_input;
 pub(crate) mod popover;
 pub(crate) mod presentational_hints;
 pub(crate) mod press_targets;

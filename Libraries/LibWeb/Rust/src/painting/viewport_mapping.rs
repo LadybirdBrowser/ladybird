@@ -573,6 +573,26 @@ pub extern "C" fn viewport_mapping_rect_in_space_to_viewport(
         .into();
 }
 
+/// The offsetX and offsetY of a mouse event at `viewport_position` whose target has the committed box in `slot`, for
+/// C++. https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_mouse_event_offset(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    viewport_mapping: FfiViewportMapping<'_>,
+    viewport_position: FfiCssPixelPoint,
+    offset: &mut FfiCssPixelPoint,
+) {
+    *offset = crate::dom::cssom_view::mouse_event_offset_in_box(
+        host,
+        slot,
+        &viewport_mapping.resolve(),
+        viewport_position.into(),
+    )
+    .unwrap_or_default()
+    .into();
+}
+
 /// Gives false where [`ViewportMapping::point_to_local`] gives none. Clips are ignored: C++ maps points over a box it hit
 /// or captured, and the corners of a rect it clipped already.
 #[unsafe(no_mangle)]

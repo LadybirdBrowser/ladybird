@@ -768,17 +768,6 @@ void defer_validity_states(DOM::Element& element)
         style_engine->defer_element_validity_states(element);
 }
 
-void move_style_hover(DOM::Document& document, GC::Ptr<DOM::Node> node)
-{
-    if (!document.layout_node_arena_if_created())
-        return;
-    auto const* element = hovered_element_of(node.ptr());
-    Optional<StyleNodeID> target;
-    if (element && element->style_node_id() != no_style_node)
-        target = element->style_node_id();
-    document.style_computer().style_engine().record_hover(target);
-}
-
 void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> const& new_value)
 {
     auto* style_engine = style_engine_for_identified(element);

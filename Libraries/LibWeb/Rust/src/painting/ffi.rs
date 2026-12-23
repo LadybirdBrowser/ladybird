@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge, OppositeRun};
@@ -435,51 +435,36 @@ pub extern "C" fn document_host_has_boxes_with_auto_content_visibility(host: &Do
         .is_empty()
 }
 
-#[repr(C)]
-pub struct FfiOptionalCssPixelPoint {
-    pub has_value: bool,
-    pub x: CssPixels,
-    pub y: CssPixels,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_inline_paintable_first_piece_position(
+/// Where the first piece of the inline box `inline_paintable` has its padding edge, if the box is one that is in pieces.
+pub(crate) fn inline_paintable_first_piece_position(
     host: &DocumentHost,
     inline_paintable: NodeSlotId,
-    out: &mut FfiOptionalCssPixelPoint,
-) {
-    *out = {
-        read_arena(host, node_read(), inline_paintable, |arena, inline_paintable| {
-            let mut result = FfiOptionalCssPixelPoint {
-                has_value: false,
-                x: CssPixels::from_raw(0),
-                y: CssPixels::from_raw(0),
+) -> Option<CssPixelPoint> {
+    if !crate::layout::shell_reads::row_is_fragmented_inline(host, inline_paintable) {
+        return None;
+    }
+    read_arena(host, node_read(), inline_paintable, |arena, inline_paintable| {
+        let paintable_rows = arena.paintable_rows();
+        let root = paintable_rows.inline_pieces_root(inline_paintable)?;
+        let border_widths = crate::painting::paintable_geometry::committed_border(arena, inline_paintable);
+        let mut position = None;
+        with_inline_pieces(&paintable_rows, inline_paintable, |piece| {
+            let border_rect = CssPixelRect::from(piece.border_box_rect);
+            let rect = if piece.is_geometry_only_placeholder {
+                border_rect
+            } else {
+                piece.shrunken_by_present_edges(border_rect, border_widths)
             };
-            let paintable_rows = arena.paintable_rows();
-            let Some(root) = paintable_rows.inline_pieces_root(inline_paintable) else {
-                return result;
-            };
-            let border_widths = crate::painting::paintable_geometry::committed_border(arena, inline_paintable);
-            with_inline_pieces(&paintable_rows, inline_paintable, |piece| {
-                let border_rect = CssPixelRect::from(piece.border_box_rect);
-                let rect = if piece.is_geometry_only_placeholder {
-                    border_rect
-                } else {
-                    piece.shrunken_by_present_edges(border_rect, border_widths)
-                };
-                let root_position = crate::painting::paintable_geometry::absolute_line_root_position(
-                    &paintable_rows,
-                    root,
-                    piece.line_index as usize,
-                );
-                result.has_value = true;
-                result.x = rect.x + root_position.x;
-                result.y = rect.y + root_position.y;
-                false
-            });
-            result
-        })
-    };
+            let root_position = crate::painting::paintable_geometry::absolute_line_root_position(
+                &paintable_rows,
+                root,
+                piece.line_index as usize,
+            );
+            position = Some(CssPixelPoint::new(rect.x + root_position.x, rect.y + root_position.y));
+            false
+        });
+        position
+    })
 }
 
 /// Whether a line holds rendered text of the DOM text whose layout node is `primary`.

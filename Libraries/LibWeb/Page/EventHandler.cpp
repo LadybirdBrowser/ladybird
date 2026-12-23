@@ -97,7 +97,17 @@ enum class DragAndDropResult : u8 {
     Ended,
 };
 
+// Which boundary events of the mouse to dispatch (Bindings/Rust/src/ui_events/boundary_events.rs).
+enum class BoundaryEventTypes : u8 {
+    Pointer,
+    Mouse,
+    All,
+};
+
 extern "C" {
+
+// Defined in Bindings/Rust/src/ui_events/boundary_events.rs.
+void web_ui_events_move_mouse_boundary(DOM::Document&, DOM::Node* old_target, DOM::Node* target, DOM::Node* removed_old_target_ancestor, UIEvents::PlatformPointerInput const*, BoundaryEventTypes);
 
 // Defined in Bindings/Rust/src/html/drag_and_drop.rs.
 GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count);
@@ -1772,15 +1782,7 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
     update_cursor(read, target_layout_node, *node, layout_node, resize_handle, hit_text_fragment);
 
     auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
-    track_the_effective_position_of_the_legacy_mouse_pointer(node, DOM::HoverEventData {
-                                                                       .screen_position = screen_position,
-                                                                       .page_offset = coordinates.page_offset,
-                                                                       .viewport_position = coordinates.viewport_position,
-                                                                       .offset = coordinates.offset,
-                                                                       .button = button,
-                                                                       .buttons = buttons,
-                                                                       .modifiers = modifiers,
-                                                                   });
+    track_the_effective_position_of_the_legacy_mouse_pointer(node, coordinates.platform_input(screen_position, button, buttons, modifiers));
     clear_hover.disarm();
 }
 
@@ -2362,11 +2364,6 @@ DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::
     VERIFY_NOT_REACHED();
 }
 
-void EventHandler::fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers)
-{
-    HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, as<DOM::Element>(*element), HTML::HTMLElement::NotTrusted::No, modifiers);
-}
-
 void EventHandler::show_the_picker_if_applicable(DOM::Node* input)
 {
     as<HTML::HTMLInputElement>(*input).show_the_picker_if_applicable();
@@ -2930,7 +2927,7 @@ void EventHandler::show_keyboard_context_menu(DOM::Document& document, unsigned 
         return;
 
     // https://w3c.github.io/pointerevents/#maybe-show-context-menu
-    if (!HTML::HTMLElement::fire_a_synthetic_pointer_event(UIEvents::EventNames::contextmenu, *element, HTML::HTMLElement::NotTrusted::No, modifiers))
+    if (!UIEvents::web_ui_events_fire_a_synthetic_pointer_event(element, UIEvents::EventNames::contextmenu.raw_identity(), false, modifiers))
         return;
     if (!element->is_connected() || &element->document() != &document || m_navigable->active_document().ptr() != &document || !document.is_fully_active())
         return;
@@ -3353,14 +3350,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     }
     if (!target || input.type == Web::MouseEvent::Type::MouseLeave) {
         if (!target && pointer.is_primary && pointer.properties.pointer_type == PointerType::Pen) {
-            DOM::HoverEventData hover_data {
-                .screen_position = screen_position,
-                .page_offset = coordinates.page_offset,
-                .viewport_position = coordinates.viewport_position,
-                .offset = coordinates.offset,
-                .buttons = pointer.buttons,
-                .modifiers = pointer.modifiers,
-            };
+            auto hover_data = coordinates.platform_input(screen_position, UIEvents::MouseButton::None, pointer.buttons, pointer.modifiers);
             m_effective_legacy_mouse_pointer_type = pointer.properties.pointer_type;
             move_effective_legacy_mouse_pointer_position(*document, nullptr, hover_data);
             if (m_navigable->active_document() != document)
@@ -3421,14 +3411,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
         }
     }
     if (pointer.is_primary && !cancelled && pointer.properties.pointer_type != PointerType::Touch) {
-        DOM::HoverEventData hover_data {
-            .screen_position = screen_position,
-            .page_offset = coordinates.page_offset,
-            .viewport_position = coordinates.viewport_position,
-            .offset = coordinates.offset,
-            .buttons = pointer.buttons,
-            .modifiers = pointer.modifiers,
-        };
+        auto hover_data = coordinates.platform_input(screen_position, UIEvents::MouseButton::None, pointer.buttons, pointer.modifiers);
         m_effective_legacy_mouse_pointer_type = pointer.properties.pointer_type;
         // NB: A listener of the boundary events may have removed the target, which leaves the pointer over the ancestor
         //     it was removed from, see did_remove_nodes_from().
@@ -3527,14 +3510,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 update_mouse_coordinates_for_new_target();
                 if (m_effective_legacy_mouse_pointer_position.ptr() == mouse_target)
                     continue;
-                move_effective_legacy_mouse_pointer_position(*document, mouse_target, DOM::HoverEventData {
-                                                                                          .screen_position = screen_position,
-                                                                                          .page_offset = mouse_coordinates.page_offset,
-                                                                                          .viewport_position = mouse_coordinates.viewport_position,
-                                                                                          .offset = mouse_coordinates.offset,
-                                                                                          .buttons = buttons,
-                                                                                          .modifiers = pointer.modifiers,
-                                                                                      });
+                move_effective_legacy_mouse_pointer_position(*document, mouse_target, mouse_coordinates.platform_input(screen_position, UIEvents::MouseButton::None, buttons, pointer.modifiers));
                 if (m_navigable->active_document() != document)
                     return false;
             }
@@ -3549,14 +3525,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
         // INTEROP: Defer a touch's compatibility mouse events until touchend, as Blink and Gecko do, so that canceling
         //          touchstart, touchmove or touchend can suppress the whole fallback sequence.
         if (is_touch && name == UIEvents::EventNames::pointerup && !pointer.suppress_click && mouse_target) {
-            DOM::HoverEventData hover_data {
-                .screen_position = screen_position,
-                .page_offset = mouse_coordinates.page_offset,
-                .viewport_position = mouse_coordinates.viewport_position,
-                .offset = mouse_coordinates.offset,
-                .buttons = 0,
-                .modifiers = pointer.modifiers,
-            };
+            auto hover_data = mouse_coordinates.platform_input(screen_position, UIEvents::MouseButton::None, 0, pointer.modifiers);
             m_effective_legacy_mouse_pointer_type = pointer.properties.pointer_type;
             move_effective_legacy_mouse_pointer_position(*document, mouse_target, hover_data);
             if (m_navigable->active_document() != document)
@@ -3616,7 +3585,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                     for (auto ancestor : touch_hover_ancestors) {
                         if (!ancestor->is_connected())
                             continue;
-                        document->dispatch_boundary_events(ancestor, ancestor, {}, DOM::Document::BoundaryEventTypes::Mouse);
+                        web_ui_events_move_mouse_boundary(*document, ancestor.ptr(), ancestor.ptr(), nullptr, nullptr, BoundaryEventTypes::Mouse);
                         m_effective_legacy_mouse_pointer_position = ancestor;
                         m_removed_legacy_mouse_target_ancestor = nullptr;
                         break;
@@ -3874,15 +3843,7 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
         auto capture_coordinates = coordinates;
         if (auto* pending_capture_target_layout_node = pending_capture_target->layout_node(read))
             capture_coordinates = compute_mouse_event_coordinates(coordinates.visual_viewport_position, coordinates.viewport_position, *pending_capture_target_layout_node);
-        track_the_effective_position_of_the_legacy_mouse_pointer(pending_capture_target, DOM::HoverEventData {
-                                                                                             .screen_position = screen_position,
-                                                                                             .page_offset = capture_coordinates.page_offset,
-                                                                                             .viewport_position = capture_coordinates.viewport_position,
-                                                                                             .offset = capture_coordinates.offset,
-                                                                                             .button = UIEvents::MouseButton::None,
-                                                                                             .buttons = buttons,
-                                                                                             .modifiers = modifiers,
-                                                                                         });
+        track_the_effective_position_of_the_legacy_mouse_pointer(pending_capture_target, capture_coordinates.platform_input(screen_position, UIEvents::MouseButton::None, buttons, modifiers));
         // NB: Dispatching an event may have disturbed the world.
         if (m_navigable->active_document().ptr() != &document)
             return { PointerEventDispatchResult::CancelledByPage, {} };
@@ -3957,15 +3918,7 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
     //    pointerleave event at the window, dispatch compatibility mouse transition events as described in
     //    "Tracking the effective position of the legacy mouse pointer".
     if (type == PointerEventType::PointerDown || type == PointerEventType::PointerUp || type == PointerEventType::PointerMove)
-        track_the_effective_position_of_the_legacy_mouse_pointer(node, DOM::HoverEventData {
-                                                                           .screen_position = screen_position,
-                                                                           .page_offset = coordinates.page_offset,
-                                                                           .viewport_position = coordinates.viewport_position,
-                                                                           .offset = coordinates.offset,
-                                                                           .button = button,
-                                                                           .buttons = buttons,
-                                                                           .modifiers = modifiers,
-                                                                       });
+        track_the_effective_position_of_the_legacy_mouse_pointer(node, coordinates.platform_input(screen_position, button, buttons, modifiers));
 
     // AD-HOC: Update the activated state for the pointed-to element.
     if (button == UIEvents::MouseButton::Primary && type != PointerEventType::PointerMove) {
@@ -4009,15 +3962,7 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
         if (pointer_type == PointerEventType::PointerUp && pointer_capture_target && m_navigable->active_document().ptr() == &document) {
             // NB: The listeners of the events above may have invalidated layout.
             document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseUp);
-            track_the_effective_position_of_the_legacy_mouse_pointer(hit_test_target, DOM::HoverEventData {
-                                                                                          .screen_position = screen_position,
-                                                                                          .page_offset = hit_test_coordinates.page_offset,
-                                                                                          .viewport_position = hit_test_coordinates.viewport_position,
-                                                                                          .offset = hit_test_coordinates.offset,
-                                                                                          .button = button,
-                                                                                          .buttons = buttons,
-                                                                                          .modifiers = modifiers,
-                                                                                      });
+            track_the_effective_position_of_the_legacy_mouse_pointer(hit_test_target, hit_test_coordinates.platform_input(screen_position, button, buttons, modifiers));
         }
     }
 
@@ -4069,7 +4014,7 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
     return { result, pointer_capture_target };
 }
 
-void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::Ptr<DOM::Node> target, Optional<DOM::HoverEventData> hover_event_data)
+void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::Ptr<DOM::Node> target, Optional<UIEvents::PlatformPointerInput> const& hover_event_data)
 {
     auto& document = *m_navigable->active_document();
 
@@ -4121,22 +4066,23 @@ void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::
     // 3. Dispatch mouseover, mouseout, mouseenter and mouseleave events as per [UIEVENTS] for a mouse moving from the
     //    current effective legacy mouse pointer position to T. Consider an unset value of either current effective
     //    legacy mouse pointer position or T as an out-of-window mouse position.
+    auto const* input = hover_event_data.has_value() ? &*hover_event_data : nullptr;
     if (previous_mouse_target == previous_pointer_target && !m_legacy_mouse_boundary_ancestor_in_dispatch && !removed_pointer_target_ancestor) {
-        document.set_hovered_node(target, hover_event_data);
+        web_ui_events_move_mouse_boundary(document, previous_mouse_target.ptr(), target.ptr(), nullptr, input, BoundaryEventTypes::All);
     } else {
-        document.dispatch_boundary_events(previous_pointer_target, target, hover_event_data, DOM::Document::BoundaryEventTypes::Pointer, removed_pointer_target_ancestor);
-        document.dispatch_boundary_events(previous_mouse_target, target, hover_event_data, DOM::Document::BoundaryEventTypes::Mouse, exchange(m_legacy_mouse_boundary_ancestor_in_dispatch, nullptr));
+        web_ui_events_move_mouse_boundary(document, previous_pointer_target.ptr(), target.ptr(), removed_pointer_target_ancestor.ptr(), input, BoundaryEventTypes::Pointer);
+        web_ui_events_move_mouse_boundary(document, previous_mouse_target.ptr(), target.ptr(), exchange(m_legacy_mouse_boundary_ancestor_in_dispatch, nullptr).ptr(), input, BoundaryEventTypes::Mouse);
     }
 
     report_hovered_node_to_client(target);
 }
 
-void EventHandler::move_effective_legacy_mouse_pointer_position(DOM::Document& document, GC::Ptr<DOM::Node> target, DOM::HoverEventData const& hover_event_data)
+void EventHandler::move_effective_legacy_mouse_pointer_position(DOM::Document& document, GC::Ptr<DOM::Node> target, UIEvents::PlatformPointerInput const& hover_event_data)
 {
     GC::Ptr<DOM::Node> previous_target = m_effective_legacy_mouse_pointer_position.ptr();
     auto removed_target_ancestor = exchange(m_removed_legacy_mouse_target_ancestor, nullptr);
     m_effective_legacy_mouse_pointer_position = target;
-    document.dispatch_boundary_events(previous_target, target, hover_event_data, DOM::Document::BoundaryEventTypes::Mouse, removed_target_ancestor);
+    web_ui_events_move_mouse_boundary(document, previous_target.ptr(), target.ptr(), removed_target_ancestor.ptr(), &hover_event_data, BoundaryEventTypes::Mouse);
 }
 
 // https://w3c.github.io/pointerevents/#firing-events-using-the-pointerevent-interface
@@ -4471,7 +4417,7 @@ void EventHandler::clear_hover_for_next_test()
     // A test's screenshot can still show its hover after the test is done, so only the reset before the next test
     // clears it. That reset isn't pointer motion, so it dispatches no boundary events.
     if (auto document = m_navigable->active_document())
-        document->dispatch_boundary_events(nullptr, nullptr, {}, DOM::Document::BoundaryEventTypes::All);
+        web_ui_events_move_mouse_boundary(*document, nullptr, nullptr, nullptr, nullptr, BoundaryEventTypes::All);
     report_hovered_node_to_client(nullptr);
 }
 

@@ -651,8 +651,8 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
     }
 }
 
-pub(super) fn record_hover(host: &DocumentHost, document: NodeRef, target: Option<StyleNodeID>) {
-    if !super::hover_lane::style_engine_request_hover(host, target.map_or(0, StyleNodeID::raw)) {
+pub(crate) fn record_hover(host: &DocumentHost, document: NodeRef, target: Option<StyleNodeID>) {
+    if !super::hover_lane::request_hover(host, target) {
         return;
     }
     host.engine_memo()

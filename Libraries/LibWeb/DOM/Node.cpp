@@ -3062,11 +3062,6 @@ public:
         return as<Element>(*element).inline_style_declarations();
     }
 
-    static void fire_an_untrusted_synthetic_click_event(Node* element)
-    {
-        HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, as<Element>(*element), HTML::HTMLElement::NotTrusted::Yes);
-    }
-
     // The top-level traversable whose currently focused area the focus algorithms compare against.
     static GC::Ptr<HTML::Navigable> focus_root(Document& document)
     {
@@ -3806,7 +3801,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .window_step = RustDOMHooks::window_step,
         .update_layout_if_needed_for_node = RustDOMHooks::update_layout_if_needed_for_node,
         .inline_style_declarations = RustDOMHooks::inline_style_declarations,
-        .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
+        .fire_a_synthetic_pointer_event = UIEvents::web_ui_events_fire_a_synthetic_pointer_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
@@ -3886,7 +3881,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .content_navigable_event_handler = Web::EventHandler::content_navigable_event_handler,
         .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,
         .keyboard_activation_target = Web::EventHandler::keyboard_activation_target,
-        .fire_a_trusted_synthetic_click_event = Web::EventHandler::fire_a_trusted_synthetic_click_event,
         .scroll_for_key = Web::EventHandler::scroll_for_key,
         .script_may_access_clipboard = web_clipboard_script_may_access_clipboard,
         .fire_clipboard_event = web_clipboard_fire_copy_or_cut_event,

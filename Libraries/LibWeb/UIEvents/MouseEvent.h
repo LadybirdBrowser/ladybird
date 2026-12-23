@@ -24,41 +24,9 @@ namespace Web::UIEvents {
 // https://w3c.github.io/uievents/#interface-mouseevent
 // PointerEvent, WheelEvent and DragEvent inherit from it. Implemented in Bindings/Rust/src/ui_events/mouse_event.rs.
 
-struct MouseEventOptions {
-    bool bubbles { false };
-    bool cancelable { false };
-    bool composed { false };
-    GC::Ptr<HTML::WindowProxy> view {};
-    int detail { 0 };
-    bool ctrl_key { false };
-    bool shift_key { false };
-    bool alt_key { false };
-    bool meta_key { false };
-    double screen_x { 0 };
-    double screen_y { 0 };
-    double client_x { 0 };
-    double client_y { 0 };
-    double movement_x { 0 };
-    double movement_y { 0 };
-    i16 button { 0 };
-    u16 buttons { 0 };
-    GC::Ptr<DOM::EventTarget> related_target {};
-};
-
 // https://w3c.github.io/pointerevents/#dom-pointerevent-pointerid
 // The mouse is the one pointer there is, and this is its id in every pointer event of it.
 constexpr WebIDL::Long mouse_pointer_id = 0;
-
-// https://w3c.github.io/pointerevents/#dom-pointerevent-pressure
-// For hardware and platforms that do not support pressure, the value MUST be 0.5 when in the active buttons state and 0 otherwise.
-constexpr float active_pressure_default_in_active_button_state = 0.5f;
-
-struct PointerEventOptions : public MouseEventOptions {
-    WebIDL::Long pointer_id { mouse_pointer_id };
-    float pressure { 0 };
-    Utf16FlyString pointer_type {};
-    bool is_primary { false };
-};
 
 // What the platform tells of a pointing device as an event of it is created, with the coordinates of the event.
 struct PlatformPointerInput {
@@ -113,7 +81,8 @@ struct MouseEventData {
     }
 };
 
-WEB_API GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, MouseEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
+// A MouseEvent whose attributes but the type have their default values.
+WEB_API GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
 
 // A MouseEvent with the type, view, detail, related target and state of the event, which is a mouse event.
 GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const&, HighResolutionTime::DOMHighResTimeStamp);
@@ -126,8 +95,6 @@ i32 mouse_event_detail(DOM::Event const&);
 // Sets the offsetX and offsetY of the event, which is a mouse event.
 void set_mouse_event_offset(DOM::Event&, double offset_x, double offset_y);
 
-GC::Ref<DOM::Event> create_pointer_event(Utf16FlyString const& type, PointerEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
-
 // The pointerType of the event, if it is a pointer event.
 Optional<Utf16FlyString> pointer_event_pointer_type(DOM::Event const&);
 
@@ -139,6 +106,8 @@ DOM::Event* web_ui_events_create_platform_mouse_event(HTML::WindowProxy*, FlatPt
 // The properties are those of a pointer other than the mouse.
 DOM::Event* web_ui_events_create_platform_pointer_event(HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, PointerProperties const*, bool is_primary, HighResolutionTime::DOMHighResTimeStamp);
 DOM::Event* web_ui_events_create_platform_wheel_event(HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, bool cancelable, HighResolutionTime::DOMHighResTimeStamp);
+// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
+bool web_ui_events_fire_a_synthetic_pointer_event(DOM::Node* target, size_t type, bool not_trusted, u32 modifiers);
 bool web_ui_events_fire_click_events(DOM::Node&, HTML::WindowProxy*, PlatformPointerInput const&);
 Bindings::RustInterfaceCell* web_ui_events_create_platform_touch(DOM::Node& target, FlatPtr type, PlatformPointerInput const&, PointerProperties const&, Bindings::RustInterfaceCell const* previous);
 DOM::EventTarget* web_ui_events_touch_target(Bindings::RustInterfaceCell const*);
