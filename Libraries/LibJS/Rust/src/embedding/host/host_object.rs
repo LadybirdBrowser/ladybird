@@ -89,6 +89,19 @@ fn host_objects_answer_for_names(table: &'static JSHostClass) -> bool {
     hooks.get_own_property.is_some() || hooks.get.is_some()
 }
 
+/// Whether the lookups of an array index on the objects of a host class table may find what their indexed storage does
+/// not say: the table has a hook for their own properties, [[HasProperty]], [[Get]], their indexed values or their
+/// prototype. Like the objects of the engine's exotic classes that do, they are created with the flag that tells the
+/// fast paths of indexed property access to use their internal methods.
+fn host_objects_answer_for_indices(table: &'static JSHostClass) -> bool {
+    let hooks = table.host_object_hooks();
+    hooks.get_own_property.is_some()
+        || hooks.has_property.is_some()
+        || hooks.get.is_some()
+        || hooks.get_indexed_value.is_some()
+        || hooks.get_prototype_of.is_some()
+}
+
 /// The internal methods of the objects of a host class table: those of an ordinary object, with each method that the
 /// table has a hook for calling the hook, as modified by the table's flags.
 fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
@@ -614,9 +627,14 @@ impl HostObject {
         //               was asserted once, when the allocator of the table was created (see
         //               runtime_class_and_allocator_of_host_class()), so neither the object nor its allocation walks the
         //               chain of the class's parents again.
+        let may_interfere_with_indexed_property_access = if host_objects_answer_for_indices(table) {
+            MayInterfereWithIndexedPropertyAccess::Yes
+        } else {
+            MayInterfereWithIndexedPropertyAccess::No
+        };
         // SAFETY: The class extends HostObject, which extends Object.
         let base =
-            unsafe { Object::new_with_shape_of_object_class(class, shape, MayInterfereWithIndexedPropertyAccess::No) };
+            unsafe { Object::new_with_shape_of_object_class(class, shape, may_interfere_with_indexed_property_access) };
         copy_host_class_flags_into_object(vm, table, &base);
         let host_object = HostObject {
             base,

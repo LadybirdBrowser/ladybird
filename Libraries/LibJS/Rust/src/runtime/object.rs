@@ -935,7 +935,11 @@ impl Object {
     pub(super) fn get_if_present(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Option<Value>> {
         // A proxy, a string object or a typed array needs its own internal methods for indices.
         // Go straight to those methods without looking for an ordinary property in storage first.
-        if property_key.is_number() && self.may_interfere_with_indexed_property_access() {
+        // NB: The walk of the storage asks a host object that can combine them for its own index.
+        if property_key.is_number()
+            && self.may_interfere_with_indexed_property_access()
+            && self.methods().get_own_index.is_none()
+        {
             return self.get_with_presence_check(vm, property_key, self);
         }
         self.get_if_present_in_storage(vm, property_key)
