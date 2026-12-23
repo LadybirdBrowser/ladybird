@@ -28,6 +28,7 @@ enum class HeapPartition {
     RustUnaligned = 10,
     Callable = 11,
     Bytecode = 12,
+    ThirdParty = 13,
     Count,
 };
 

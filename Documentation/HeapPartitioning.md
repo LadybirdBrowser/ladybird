@@ -31,6 +31,7 @@ new partitions without renumbering existing ones.
 | 10 | RustUnaligned | Unclassified Rust storage with less than pointer alignment |
 | 11 | Callable | Function pointers and callable storage |
 | 12 | Bytecode | Interpreter instructions |
+| 13 | ThirdParty | Allocations of third-party libraries that accept an allocator |
 
 ## Allocating arrays
 

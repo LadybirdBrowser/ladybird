@@ -22,9 +22,10 @@ pub enum Domain {
     OpaqueLowAlignment = 10,
     Callable = 11,
     Bytecode = 12,
+    ThirdParty = 13,
 }
 
-pub const PARTITIONS: usize = Domain::Bytecode as usize + 1;
+pub const PARTITIONS: usize = Domain::ThirdParty as usize + 1;
 
 impl Domain {
     pub const ALL: [Self; PARTITIONS] = [
@@ -41,6 +42,7 @@ impl Domain {
         Self::OpaqueLowAlignment,
         Self::Callable,
         Self::Bytecode,
+        Self::ThirdParty,
     ];
 
     /// A Layout cannot prove that storage is free of pointers. Keep both
