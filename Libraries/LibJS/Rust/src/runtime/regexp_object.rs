@@ -331,7 +331,7 @@ impl RegExpObject {
         };
 
         // 5-21.
-        if let Err(error) = self.take_pattern_and_flags(pattern, flags) {
+        if let Err(error) = self.take_pattern_and_flags(vm, pattern, flags) {
             return error.throw(vm);
         }
 
@@ -348,7 +348,12 @@ impl RegExpObject {
 
     /// Steps 5 to 21 of RegExpInitialize(obj, pattern, flags), which take the string P of the pattern and the string F of
     /// the flags, and run no code. The SyntaxError they throw is not made yet.
-    fn take_pattern_and_flags(&self, pattern: Utf16String, flags: Utf16String) -> Result<(), RegExpSyntaxError> {
+    fn take_pattern_and_flags(
+        &self,
+        vm: &Vm,
+        pattern: Utf16String,
+        flags: Utf16String,
+    ) -> Result<(), RegExpSyntaxError> {
         // 5. If F contains any code unit other than "d", "g", "i", "m", "s", "u", "v", or "y", or if F contains any code unit more than once, throw a SyntaxError exception.
         // 6. If F contains "i", let i be true; else let i be false.
         // 7. If F contains "m", let m be true; else let m be false.
@@ -359,41 +364,22 @@ impl RegExpObject {
             Ok(flag_bits) => flag_bits,
             Err(message) => return Err(RegExpSyntaxError::Flags(message)),
         };
-        let unicode = flag_bits.has(RegExpFlags::UNICODE);
-        let unicode_sets = flag_bits.has(RegExpFlags::UNICODE_SETS);
-
-        let mut parsed_pattern = Vec::new();
-
-        // Normalize non-ASCII code units to ASCII escapes before compiling the pattern.
-        if !Utf16View::of_string(&pattern).is_empty() {
-            let mut pattern_code_units = Vector::new();
-            Utf16View::of_string(&pattern).append_to(&mut pattern_code_units);
-            match parse_regex_pattern(&pattern_code_units, unicode, unicode_sets) {
-                Ok(result) => parsed_pattern = result,
-                Err(error) => return Err(RegExpSyntaxError::Pattern(error.error)),
-            }
-        }
 
         // 11. If u is true and v is true, throw a SyntaxError exception.
         // NB: Already handled by validate_flags above.
 
-        // Validate by trial-compiling the pattern.
-        let mut compile_flags = compile_flags_for(flag_bits);
-        compile_flags.has_indices = false;
-
-        let compiled = match EcmaScriptRegex::compile(Utf16View::Utf16(&parsed_pattern), compile_flags) {
-            Ok(compiled) => compiled,
-            Err(error) => return Err(RegExpSyntaxError::Pattern(error)),
+        // OPTIMIZATION: A pattern that the VM has compiled with these flags is valid, and shares its compiled regex.
+        // NB: Pattern and flag coercion can reenter and populate the cache of this object, which this replaces.
+        let compiled = match vm.regex_cache().get(&pattern, flag_bits) {
+            Some(compiled) => compiled,
+            None => {
+                let compiled = Rc::new(Self::compile_pattern(&pattern, flag_bits)?);
+                vm.regex_cache()
+                    .insert(pattern.clone(), flag_bits, Rc::clone(&compiled));
+                compiled
+            }
         };
-
-        // Pattern and flag coercion can reenter and populate this cache.
-        // NB: The trial compile is what exec would compile when the pattern does not have indices, so it is kept for
-        //     exec instead of being compiled again.
-        self.set_cached_regex(if flag_bits.has(RegExpFlags::HAS_INDICES) {
-            None
-        } else {
-            Some(Rc::new(compiled))
-        });
+        self.set_cached_regex(Some(compiled));
 
         // 16. Set obj.[[OriginalSource]] to P.
         drop(self.pattern.replace(Some(pattern)));
@@ -409,6 +395,20 @@ impl RegExpObject {
         Ok(())
     }
 
+    /// Compiles `pattern`, which throws a SyntaxError if it is not valid.
+    fn compile_pattern(pattern: &Utf16String, flag_bits: RegExpFlags) -> Result<EcmaScriptRegex, RegExpSyntaxError> {
+        let unicode = flag_bits.has(RegExpFlags::UNICODE);
+        let unicode_sets = flag_bits.has(RegExpFlags::UNICODE_SETS);
+
+        // Normalize non-ASCII code units to ASCII escapes before compiling the pattern.
+        let mut pattern_code_units = Vector::new();
+        Utf16View::of_string(pattern).append_to(&mut pattern_code_units);
+        let parsed_pattern = parse_regex_pattern(&pattern_code_units, unicode, unicode_sets)
+            .map_err(|error| RegExpSyntaxError::Pattern(error.error))?;
+        EcmaScriptRegex::compile(Utf16View::Utf16(&parsed_pattern), compile_flags_for(flag_bits))
+            .map_err(RegExpSyntaxError::Pattern)
+    }
+
     /// RegExpInitialize(obj, P, F) of an object that RegExpAlloc has just made, and the strings P and F, which runs no
     /// code: obj, or None where it throws a SyntaxError, which is not made then.
     pub(crate) fn initialize_new_object(
@@ -418,7 +418,7 @@ impl RegExpObject {
         flags: Utf16String,
     ) -> Option<Gc<RegExpObject>> {
         // 5-21.
-        self.take_pattern_and_flags(pattern, flags).ok()?;
+        self.take_pattern_and_flags(vm, pattern, flags).ok()?;
 
         // 22. Perform ? Set(obj, "lastIndex", +0𝔽, true).
         // NB: RegExpAlloc has made lastIndex a writable data property.
