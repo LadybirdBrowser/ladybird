@@ -26,6 +26,13 @@ fn check(result: c_int) -> Result<(), CryptoError> {
     if result > 0 { Ok(()) } else { failed() }
 }
 
+/// Whether the slices are equal, in a time that depends on their lengths but not on their contents.
+pub(crate) fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
+    // SAFETY: Both slices are readable for the length, which they share.
+    left.len() == right.len()
+        && unsafe { sys::CRYPTO_memcmp(left.as_ptr().cast(), right.as_ptr().cast(), left.len()) == 0 }
+}
+
 /// An OpenSSL result that is 1 for true and 0 for false, such as a verification's.
 fn check_bool(result: c_int) -> Result<bool, CryptoError> {
     match result {
