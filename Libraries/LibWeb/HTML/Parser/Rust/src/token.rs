@@ -312,21 +312,9 @@ impl HtmlName {
         }
     }
 
-    /// Borrow an existing C++ `Utf16FlyString` identity.
-    ///
-    /// # Safety
-    /// `raw` must identify a live `Utf16FlyString` for the duration of this call.
-    pub unsafe fn from_borrowed_raw(raw: usize) -> Self {
-        #[cfg(not(test))]
-        {
-            unsafe { ak::reference_utf16_string(raw) };
-            Self(unsafe { ak::Utf16FlyString::from_raw_owned(raw) })
-        }
-        #[cfg(test)]
-        {
-            let _ = raw;
-            unreachable!("C++ string identities are unavailable in standalone Rust tests")
-        }
+    #[cfg(not(test))]
+    pub fn as_fly_string(&self) -> &ak::Utf16FlyString {
+        &self.0
     }
 
     pub fn raw_identity(&self) -> usize {
@@ -409,6 +397,13 @@ impl HtmlName {
                 }
             }
         }
+    }
+}
+
+#[cfg(not(test))]
+impl From<ak::Utf16FlyString> for HtmlName {
+    fn from(name: ak::Utf16FlyString) -> Self {
+        Self(name)
     }
 }
 
