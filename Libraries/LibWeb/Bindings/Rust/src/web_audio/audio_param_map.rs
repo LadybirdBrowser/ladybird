@@ -46,6 +46,10 @@ impl AudioParamMap {
 }
 
 impl Maplike for AudioParamMap {
+    fn map_size(&self) -> usize {
+        self.entries.borrow().len()
+    }
+
     fn map_contains(&self, _: &BrandedCallContext<'_>, key: &Utf16String) -> bool {
         self.entries.borrow().iter().any(|entry| &entry.0 == key)
     }

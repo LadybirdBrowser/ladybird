@@ -56,6 +56,10 @@ impl EventCounts {
 }
 
 impl Maplike for EventCounts {
+    fn map_size(&self) -> usize {
+        self.entries.borrow().len()
+    }
+
     fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         let map_entries = Map::create(cx.vm(), cx.realm());
         for (key, value) in &*self.entries.borrow() {

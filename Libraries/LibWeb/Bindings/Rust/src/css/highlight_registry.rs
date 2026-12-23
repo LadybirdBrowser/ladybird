@@ -282,6 +282,14 @@ impl HighlightRegistry {
 }
 
 impl Maplike for HighlightRegistry {
+    fn map_size(&self) -> usize {
+        self.highlights.borrow().len()
+    }
+
+    fn map_contains(&self, _: &BrandedCallContext<'_>, key: &Utf16String) -> bool {
+        self.highlights.borrow().iter().any(|entry| &entry.name == key)
+    }
+
     fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         self.map_entries.get_or_create(cx, || {
             let map = Map::create(cx.vm(), cx.realm());

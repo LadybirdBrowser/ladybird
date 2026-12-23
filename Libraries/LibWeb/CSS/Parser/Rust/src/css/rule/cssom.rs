@@ -899,7 +899,7 @@ impl NativeRule {
         self.font_feature_values().set_families_text(families);
     }
 
-    fn font_feature_values(&self) -> &crate::css::font_feature_values::FontFeatureValuesRule {
+    pub fn font_feature_values(&self) -> &crate::css::font_feature_values::FontFeatureValuesRule {
         let RulePayload::FontFeatureValues(values) = &self.payload else {
             unreachable!("expected a @font-feature-values rule")
         };

@@ -22,5 +22,15 @@
         } catch (error) {
             println(error.name);
         }
+
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("@font-feature-values Family { @styleset { fancy: 1 2; } }");
+        const features = sheet.cssRules[0].styleset;
+        println(`${features.size} ${features.has("fancy")} ${features.get("fancy")}`);
+        features.set("fancy", 3);
+        features.set("plain", 4);
+        println(`${features.size} ${features.has("plain")} ${features.get("fancy")}`);
+        features.clear();
+        println(`${features.size} ${features.has("fancy")}`);
     });
 </script>
