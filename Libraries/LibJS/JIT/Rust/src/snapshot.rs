@@ -1624,18 +1624,18 @@ impl Intrinsic {
 
     /// How JIT code calls the builtin through its runtime helper, if it
     /// does.
-    pub fn helper_call(self) -> Option<HelperCall> {
+    pub const fn helper_call(self) -> Option<HelperCall> {
         use HelperOperand::Int32;
         use HelperOperand::String;
-        let call = |arguments, result| {
-            Some(HelperCall {
+        const fn call(arguments: &'static [HelperOperand], result: HelperResult) -> HelperCall {
+            HelperCall {
                 receiver: String,
                 arguments,
                 result,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
-            })
-        };
+            }
+        }
         // NB: Positions and ends past the end of the string clamp to its
         //     length, like the ones absent arguments stand for.
         const START: HelperOperand = Int32 { absent: Some(0) };
@@ -1655,7 +1655,7 @@ impl Intrinsic {
             Intrinsic::ObjectKeys | Intrinsic::ObjectKeysLength => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
-                result: if self == Intrinsic::ObjectKeysLength {
+                result: if matches!(self, Intrinsic::ObjectKeysLength) {
                     HelperResult::Int32
                 } else {
                     HelperResult::Value
@@ -1922,22 +1922,22 @@ impl Intrinsic {
                 reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
-            Intrinsic::StringPrototypeIndexOf => call(&[String, START], HelperResult::Int32),
-            Intrinsic::StringPrototypeLastIndexOf => call(&[String, END], HelperResult::Int32),
+            Intrinsic::StringPrototypeIndexOf => Some(call(&[String, START], HelperResult::Int32)),
+            Intrinsic::StringPrototypeLastIndexOf => Some(call(&[String, END], HelperResult::Int32)),
             Intrinsic::StringPrototypeIncludes | Intrinsic::StringPrototypeStartsWith => {
-                call(&[String, START], HelperResult::Bool)
+                Some(call(&[String, START], HelperResult::Bool))
             }
-            Intrinsic::StringPrototypeEndsWith => call(&[String, END], HelperResult::Bool),
+            Intrinsic::StringPrototypeEndsWith => Some(call(&[String, END], HelperResult::Bool)),
             // NB: A length past the end of the string clamps to the rest of
             //     it, like the undefined length that an absent one is.
             Intrinsic::StringPrototypeSlice
             | Intrinsic::StringPrototypeSubstring
-            | Intrinsic::StringPrototypeSubstr => call(&[START, END], HelperResult::String),
+            | Intrinsic::StringPrototypeSubstr => Some(call(&[START, END], HelperResult::String)),
             Intrinsic::StringPrototypeToLowerCase
             | Intrinsic::StringPrototypeToUpperCase
             | Intrinsic::StringPrototypeTrim
             | Intrinsic::StringPrototypeTrimStart
-            | Intrinsic::StringPrototypeTrimEnd => call(&[], HelperResult::String),
+            | Intrinsic::StringPrototypeTrimEnd => Some(call(&[], HelperResult::String)),
             // NB: The helpers decline for fill strings that are objects,
             //     whose conversion may run code, and for symbols and results
             //     too long for a string, which the builtins throw for.
@@ -1971,11 +1971,11 @@ impl Intrinsic {
             //     default collator of the realm. The helper declines where
             //     the realm has not made it yet: making it runs the
             //     Intl.Collator constructor, which changes shapes.
-            Intrinsic::StringPrototypeLocaleCompare => call(&[String], HelperResult::Value),
+            Intrinsic::StringPrototypeLocaleCompare => Some(call(&[String], HelperResult::Value)),
             // NB: Without locales, the builtins map the case for the default
             //     locale.
             Intrinsic::StringPrototypeToLocaleLowerCase | Intrinsic::StringPrototypeToLocaleUpperCase => {
-                call(&[], HelperResult::String)
+                Some(call(&[], HelperResult::String))
             }
             // NB: The helpers take the steps of the builtins where they run
             //     no code (see the running_no_code() functions of
