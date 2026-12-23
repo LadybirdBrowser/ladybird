@@ -17,9 +17,11 @@
 # The bindings of the attributes and operations of an interface implemented in C++ are Rust code as well. Each calls a
 # function of the Rust module of the interface's IDL file, which receives the wrapper of the object it runs on.
 
+import re
 import textwrap
 
 from contextlib import nullcontext
+from dataclasses import dataclass
 from io import StringIO
 from typing import Callable
 from typing import Dict
@@ -295,7 +297,11 @@ def rust_attribute_definition(interface: Interface, attribute: RustAttribute, co
     name = attribute.attribute.name
     extended_attributes = attribute.attribute.extended_attributes
     getter = f"web_native!({attribute.getter_function})"
+    if getter_has_host_entry(interface, attribute, context):
+        getter = host_entry_native(attribute.getter_function)
     setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
+    if setter_host_argument(interface, attribute, context) is not None:
+        setter = host_entry_native(attribute.setter_function)
     fields = None
     if "DirectGetter" in extended_attributes:
         fields = direct_getter_fields(interface, attribute.attribute, context)
@@ -320,6 +326,8 @@ def rust_operation_definition(interface: Interface, operation_set: RustOperation
     """Define an operation on the interface prototype or an unforgeable operation on a wrapper."""
     name = operation_set.name
     function = native_function_of_operation_set(operation_set)
+    if operation_host_arguments(interface, operation_set, context) is not None:
+        function = host_entry_native(operation_set.function)
     if any("DirectGetter" in overload.operation.extended_attributes for overload in operation_set.overloads):
         operation = operation_set.overloads[0].operation
         if len(operation_set.overloads) != 1 or operation.parameters or operation_set.is_unforgeable:
@@ -1278,9 +1286,12 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use libjs_rust::api::{
         ArrayBuffer, DataView, EmbedderClass, ErrorKind, ErrorType, FunctionObject, Gc, JSHostClass, MarkedVec,
         Object, PropertyKey, RawNativeFunctionPointer, RawNativeFunctionResult, Realm, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
-        is_host_instance_of, raw_native,
+        is_host_instance_of, raw_native, raw_native_returning_result, HostAddress, HostMember, HostMemberKind, HostOperand,
+        HostReceiver, HostResult,
     };
     use crate::bindings::world_boundary::web_native;
+    use crate::bindings::host_member::{TypedHostMember, native_address};
+    use libweb_rust::dom::direct_getters::node_class_id_range;
 
     use crate::bindings::conversions::{
         ArrayBufferView, BufferSource, BufferSourceRules, ByteString, CppInterface, EmptyDictionary, FromJs, ToJs, UsvString,
@@ -1333,7 +1344,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
     use crate::bindings::reflection::define_reflected_attribute;
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
-    use libweb_rust::dom::node_class::{NodeClassId, node_classes};
+    use libweb_rust::dom::node_class::{NodeClass, NodeClassId, node_classes};
 """
 
 
@@ -1348,6 +1359,17 @@ def write_rust_operation_set(
     overloads of an overloaded operation."""
     name = operation_set.name
     if len(operation_set.overloads) == 1:
+        if write_steps is write_rust_operation:
+            write_rust_operation(
+                out,
+                context,
+                interface,
+                name,
+                operation_set.function,
+                operation_set.overloads[0],
+                operation_host_arguments(interface, operation_set, context),
+            )
+            return
         write_steps(out, context, interface, name, operation_set.function, operation_set.overloads[0])
         return
     for overload in operation_set.overloads:
@@ -1378,6 +1400,341 @@ def write_rust_operation_set(
     }}
 """
         )
+
+
+# The IDL types of the arguments that typed entries take, with the HostOperand of each, the Rust type the entry takes
+# it as, and the conversion of the value `{value}` to it, whose errors may name the argument `{name}`, see
+# Libraries/LibJS/ABI/src/host_member.rs.
+HOST_OPERANDS = {
+    "octet": ("Uint8", "u8", "to_octet(vm, {value})"),
+    "short": ("Int16", "i16", "to_short(vm, {value})"),
+    "unsigned short": ("Uint16", "u16", "to_unsigned_short(vm, {value})"),
+    "long": ("Int32", "i32", "to_long(vm, {value})"),
+    "unsigned long": ("Uint32", "u32", "to_unsigned_long(vm, {value})"),
+    "float": ("Float32", "f32", "to_float(vm, {value}, {name})"),
+    "unrestricted float": ("UnrestrictedFloat32", "f32", "to_unrestricted_float(vm, {value})"),
+    "double": ("Float64", "f64", "to_double(vm, {value}, {name})"),
+    "unrestricted double": ("UnrestrictedFloat64", "f64", "to_unrestricted_double(vm, {value})"),
+    "boolean": ("Bool", "bool", "to_boolean({value})"),
+    "CSSOMString": ("String", "Utf16String", "to_dom_string(vm, {value})"),
+    "DOMString": ("String", "Utf16String", "to_dom_string(vm, {value})"),
+}
+HOST_OPERAND_STRING_WITH_NULL_AS_EMPTY = (
+    "StringWithNullAsEmpty",
+    "Utf16String",
+    "to_dom_string_treating_null_as_empty(vm, {value})",
+)
+
+# The extended attributes of a member that keep it from having a typed entry: its steps look at the realm of the
+# caller, it is defined on each object, its this value is checked in another way, or its steps work on promises or on
+# values of other worlds.
+NO_HOST_ENTRY_ATTRIBUTES = {
+    "CreatesPromise",
+    "Default",
+    "LegacyLenientThis",
+    "LegacyUnforgeable",
+    "NeedsCallerRealm",
+    "ReturnsValuesOfOtherWorlds",
+}
+
+HostOperand = Tuple[str, str, str]
+
+
+@dataclass
+class HostArgument:
+    """An argument of a typed entry: its local in the entry, its HostOperand, Rust type and conversion, and the
+    identifier that the errors of the conversion name."""
+
+    local: str
+    operand: HostOperand
+    identifier: str
+
+
+# The records of the members with typed entries of the bindings being written, by the modules that define them, and
+# the arguments of the entries of each adapter, by the names of their HostOperands.
+host_member_records: List[Tuple[str, str]] = []
+host_adapter_arguments: Dict[Tuple[str, ...], List[HostOperand]] = {}
+
+
+def host_operand(
+    idl_type: IDLType, parameter_attributes: Dict[str, str], context: GenerationContext, what: str
+) -> Optional[HostOperand]:
+    """The HostOperand, the Rust type and the conversion of the values of the type, if a typed entry takes them: the
+    conversion is the one that the bindings of a member without an entry run."""
+    if idl_type.nullable or isinstance(idl_type, (IDLParameterizedType, IDLUnionType)):
+        return None
+    operand = HOST_OPERANDS.get(idl_type.name)
+    if operand is None:
+        return None
+    if "LegacyNullToEmptyString" in {**idl_type.extended_attributes, **parameter_attributes}:
+        operand = HOST_OPERAND_STRING_WITH_NULL_AS_EMPTY
+    # NB: An extended attribute that changes the conversion, as [Clamp] does, keeps the member from having an entry.
+    conversion = rust_to_idl_value(idl_type, parameter_attributes, "value", "identifier", context, what)
+    if operand[2].format(value="value", name='"identifier"') != conversion:
+        return None
+    return operand
+
+
+def host_receiver(interface: Interface, context: GenerationContext) -> Optional[Tuple[str, str]]:
+    """The HostReceiver of the members of the interface, as the record of a member has it, and the statement that
+    finds what a member runs on in a wrapper that passed the receiver check, `implementation`, if the members may have
+    typed entries: those of an interface whose bindings check the this value against the host class of its wrappers
+    or against the class of its nodes."""
+    # NB: The bindings of an interface implemented in C++ write its members from a copy that has only those
+    #     implemented in Rust, see rust_implemented_members().
+    interface = context.interfaces.get(interface.name, interface)
+    unsafe_receiver = """        // SAFETY: The caller passes a wrapper that passed the receiver check of the member, see TypedHostMember.
+        let implementation = unsafe {{ {} }};
+"""
+    if is_implemented_in_rust(interface):
+        if interface.is_namespace or interface.name == "Location":
+            return None
+        host_class = (
+            f"HostReceiver::HostClass(HostAddress::new(core::ptr::from_ref(&{wrapper_class_path(interface)}).cast()))"
+        )
+        if not inheriting_interfaces(interface, context):
+            return host_class, "        let implementation = implementation_of(object);\n"
+        if is_event_interface(interface, context):
+            return host_class, unsafe_receiver.format("crate::dom::event::event_of_wrapper(object)")
+        return host_class, "        let implementation = receiver_of(object);\n"
+    node_class = node_class_name(interface, context)
+    if node_class is not None:
+        return (
+            f"HostReceiver::Node(node_class_id_range(node_classes::{node_class}::ID))",
+            unsafe_receiver.format(
+                f"DomNode::<node_classes::{node_class}>::of_wrapper_of_class(&object).unwrap_unchecked()"
+            ),
+        )
+    if wrapper_host_class_checks_this(interface, context):
+        return (
+            f"HostReceiver::HostClass(HostAddress::new(core::ptr::from_ref(&{wrapper_class_path(interface)}).cast()))",
+            unsafe_receiver.format("CppInterface::from_wrapper(object)"),
+        )
+    return None
+
+
+def member_may_have_host_entry(interface: Interface, extended_attributes, context: GenerationContext) -> bool:
+    """Whether a member of the interface with the extended attributes may have a typed entry."""
+    if NO_HOST_ENTRY_ATTRIBUTES & set(extended_attributes):
+        return False
+    return host_receiver(interface, context) is not None
+
+
+def operation_host_arguments(
+    interface: Interface, operation_set: RustOperationSet, context: GenerationContext
+) -> Optional[List[HostArgument]]:
+    """The arguments of the typed entry of a regular operation, if it has an entry: if it is not overloaded, takes only
+    required arguments that an entry takes, and returns no promise."""
+    if len(operation_set.overloads) != 1 or operation_set.is_static:
+        return None
+    overload = operation_set.overloads[0]
+    operation = overload.operation
+    if overload.implementation_parameters is not None or overload.is_default_to_json:
+        return None
+    if not member_may_have_host_entry(interface, operation.extended_attributes, context):
+        return None
+    what = f"{interface.name}.{operation_set.name}()"
+    if is_promise_type(operation.return_type) or brands_member(interface, operation_value_types(operation), what, context):
+        return None
+    arguments = []
+    for parameter in operation.parameters:
+        if parameter.optional or parameter.variadic:
+            return None
+        operand = host_operand(parameter.type, parameter.extended_attributes, context, what)
+        if operand is None:
+            return None
+        arguments.append(HostArgument(rust_local_name(parameter.name), operand, parameter.name))
+    return arguments
+
+
+def getter_has_host_entry(interface: Interface, attribute: RustAttribute, context: GenerationContext) -> bool:
+    """Whether the getter of an attribute, which is no event handler IDL attribute, has a typed entry."""
+    if attribute.event_type is not None or is_promise_type(attribute.attribute.type):
+        return False
+    if not member_may_have_host_entry(interface, attribute.attribute.extended_attributes, context):
+        return False
+    what = f"{interface.name}.{attribute.attribute.name}"
+    return attribute.attribute.inherit or not brands_member(interface, [attribute.attribute.type], what, context)
+
+
+def setter_host_argument(
+    interface: Interface, attribute: RustAttribute, context: GenerationContext
+) -> Optional[HostArgument]:
+    """The value that the typed entry of the setter of an attribute takes, if the setter calls a method of the
+    implementation and has an entry."""
+    if attribute.event_type is not None or attribute.setter_method is None:
+        return None
+    if not member_may_have_host_entry(interface, attribute.attribute.extended_attributes, context):
+        return None
+    what = f"{interface.name}.{attribute.attribute.name}"
+    if brands_member(interface, [attribute.attribute.type], what, context):
+        return None
+    operand = host_operand(attribute.attribute.type, attribute.attribute.extended_attributes, context, what)
+    if operand is None:
+        return None
+    return HostArgument("idl_value", operand, attribute.attribute.name)
+
+
+def host_entry_native(function: str) -> str:
+    """The static of the native function of a member with a typed entry, see write_host_entry()."""
+    return f"{function.upper()}_NATIVE"
+
+
+def host_adapter_names(operands: Tuple[str, ...]) -> Tuple[str, str]:
+    """The adapter of the entries that take arguments of the HostOperands, and the type of the entries."""
+    snake = "".join("_" + re.sub(r"(?<!^)(?=[A-Z])", "_", operand).lower() for operand in operands)
+    return f"host_adapter{snake}", f"HostEntry{''.join(operands)}"
+
+
+def write_host_entry(
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    what: str,
+    kind: str,
+    identifier: str,
+    function: str,
+    arguments: List[HostArgument],
+    steps: str,
+    result: str,
+) -> None:
+    """The typed entry of a member, its record and its native function, see bindings/host_member.rs. The native
+    function calls the adapter of the member's arguments with the record. The entry finds what the member runs on in
+    the wrapper and runs `steps`, the rest of the steps of the member, with its exceptions in the realm of the native
+    function."""
+    host_receiver_steps = host_receiver(interface, context)
+    assert host_receiver_steps is not None
+    receiver_record, receiver = host_receiver_steps
+    operands = tuple(argument.operand[0] for argument in arguments)
+    host_adapter_arguments.setdefault(operands, [argument.operand for argument in arguments])
+    adapter, entry_type = host_adapter_names(operands)
+    stem = function.removesuffix("_function")
+    entry = f"{stem}_entry"
+    record = f"{stem.upper()}_MEMBER"
+    native = host_entry_native(function)
+    steps = steps.replace(
+        "exception.throw_in_current_realm(cx.vm())", "exception.throw_in_realm(cx.vm(), function_realm)"
+    )
+    if "current_realm" in steps:
+        raise RuntimeError(f"The typed entry of {what} would look at the realm of the running execution context")
+    parameters = "".join(f", {argument.local}: {argument.operand[1]}" for argument in arguments)
+    interface_name = "Implementation::NAME" if is_implemented_in_rust(interface) else f'"{interface.namespaced_name}"'
+    host_operands = ", ".join(f"HostOperand::{operand}" for operand in operands)
+    argument_names = ", ".join(f'"{argument.identifier}"' for argument in arguments)
+    out.write(
+        f"""
+    /// The typed entry of {what}.
+    #[inline(never)]
+    pub(super) unsafe extern "C" fn {entry}(
+        vm: &Vm,
+        function_realm: Gc<Realm>,
+        object: Gc<Object>{parameters},
+    ) -> RawNativeFunctionResult {{
+{receiver}        let cx = CallContext::new(vm, object.shape().realm());
+        let steps = || -> ThrowCompletionOr<Value> {{
+{textwrap.indent(steps, "    ")}        }};
+        RawNativeFunctionResult::from_completion(steps())
+    }}
+
+    pub(super) static {record}: TypedHostMember<super::host_adapters::{entry_type}> = TypedHostMember {{
+        member: HostMember {{
+            native: native_address({native}),
+            entry: HostAddress::new({entry} as *const ()),
+            receiver: {receiver_record},
+            kind: HostMemberKind::{kind},
+            interface_name: {interface_name},
+            identifier: "{identifier}",
+            arguments: &[{host_operands}],
+            argument_names: &[{argument_names}],
+            result: HostResult::{result},
+        }},
+        entry: {entry},
+    }};
+
+    pub(super) static {native}: RawNativeFunctionPointer =
+        raw_native_returning_result!(|vm: &Vm| super::host_adapters::{adapter}(vm, &{record}));
+"""
+    )
+    host_member_records.append((rust_module_name(interface), record))
+
+
+def write_host_adapters(out: TextIO) -> None:
+    """The adapters of the members with typed entries, one for each list of arguments that entries take, and
+    HOST_MEMBERS, the members, which the bindings register with each VM."""
+    out.write(
+        """
+/// The adapters of the members with typed entries, see bindings/host_member.rs.
+pub(crate) mod host_adapters {
+    #![allow(unused_imports)]
+
+    use ak::Utf16String;
+    use libjs_rust::api::{Gc, Object, RawNativeFunctionResult, Realm, ThrowCompletionOr, Vm};
+
+    use crate::bindings::conversions::{
+        to_boolean, to_dom_string, to_dom_string_treating_null_as_empty, to_double, to_float, to_long, to_octet,
+        to_short, to_unrestricted_double, to_unrestricted_float, to_unsigned_long, to_unsigned_short,
+    };
+    use crate::bindings::host_member::{
+        TypedHostMember, check_host_argument_count, host_adapter_threw, this_host_wrapper, verify_host_result,
+    };
+"""
+    )
+    for operands, host_operands in sorted(host_adapter_arguments.items()):
+        adapter, entry_type = host_adapter_names(operands)
+        types = "".join(f", {rust_type}" for _, rust_type, _ in host_operands)
+        locals_ = [f"argument{index}" for index in range(len(host_operands))]
+        local_types = ", ".join(["Gc<Object>"] + [rust_type for _, rust_type, _ in host_operands])
+        local_list = ", ".join(["object"] + locals_)
+        conversions = "".join(
+            f"            let argument{index} = "
+            + conversion.format(value=f"vm.argument({index})", name=f"member.argument_names[{index}]")
+            + "?;\n"
+            for index, (_, _, conversion) in enumerate(host_operands)
+        )
+        count_check = (
+            f"            check_host_argument_count(vm, member, {len(host_operands)})?;\n" if host_operands else ""
+        )
+        call_arguments = "".join(f", {local}" for local in locals_)
+        out.write(
+            f"""
+    pub(crate) type {entry_type} = unsafe extern "C" fn(&Vm, Gc<Realm>, Gc<Object>{types}) -> RawNativeFunctionResult;
+
+    #[inline(never)]
+    pub(crate) extern "C" fn {adapter}(
+        vm: &Vm,
+        record: &'static TypedHostMember<{entry_type}>,
+    ) -> RawNativeFunctionResult {{
+        let member = &record.member;
+        let arguments = || -> ThrowCompletionOr<({local_types},)> {{
+            let object = this_host_wrapper(vm, member)?;
+{count_check}{conversions}            Ok(({local_list},))
+        }};
+        let ({local_list},) = match arguments() {{
+            Ok(arguments) => arguments,
+            Err(throw) => return host_adapter_threw(vm, member, throw),
+        }};
+        let function_realm = vm.current_realm().expect("a native function runs in a realm");
+        // SAFETY: The wrapper passed the receiver check of the member, the realm is that of its native function, and
+        //         this runs in the execution context of that function, see TypedHostMember.
+        let result = unsafe {{ (record.entry)(vm, function_realm, object{call_arguments}) }};
+        verify_host_result(vm, function_realm, &result, member);
+        result
+    }}
+"""
+        )
+    out.write("}\n")
+    rows = "".join(f"        &super::{module}::{record}.member,\n" for module, record in host_member_records)
+    out.write(
+        f"""
+/// The members with typed entries, see Libraries/LibJS/ABI/src/host_member.rs.
+pub(crate) mod host_members {{
+    use libjs_rust::api::HostMember;
+
+    pub(crate) static HOST_MEMBERS: [&HostMember; {len(host_member_records)}] = [
+{rows}    ];
+}}
+"""
+    )
 
 
 def this_function(interface: Interface, identifier: str, type_: SecurityCheckType) -> str:
@@ -1460,13 +1817,27 @@ def write_rust_attributes(
 """,
                 [],
             )
-        out.write(
-            f"""
+        if getter_has_host_entry(interface, attribute, context):
+            write_host_entry(
+                out,
+                context,
+                interface,
+                f"the getter of {interface.name}.{name}",
+                "Getter",
+                name,
+                attribute.getter_function,
+                [],
+                steps,
+                "Value",
+            )
+        else:
+            out.write(
+                f"""
     pub(super) fn {attribute.getter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let {receiver} = {this_check};
 {caller_realm_context}{steps}    }}
 """
-        )
+            )
         if attribute.setter_method is not None:
             write_rust_attribute_setter(out, context, interface, attribute)
         elif attribute.put_forwards is not None:
@@ -1975,8 +2346,13 @@ def write_default_to_json(out: TextIO, context: GenerationContext, interface: In
             if not idl_type_is_json_type(attribute.attribute.type, context):
                 continue
             # NB: Only the attributes that are exposed in the realm are collected.
+            getter = f"{module}{attribute.getter_function}(vm)"
+            if getter_has_host_entry(interface_in_chain, attribute, context):
+                adapter, _ = host_adapter_names(())
+                record = f"{module}{attribute.getter_function.upper()}_MEMBER"
+                getter = f"super::host_adapters::{adapter}(vm, &{record}).into_completion()"
             definition = (
-                f"let value = {module}{attribute.getter_function}(vm)?; "
+                f"let value = {getter}?; "
                 f"set_dictionary_member(cx, result, {rust_property_key(attribute.attribute.name)}, value)?;"
             )
             values.write(
@@ -2759,6 +3135,21 @@ def write_rust_attribute_setter(
 """,
             branded_arguments([(attribute.attribute.type, "idl_value", False)], what),
         )
+    argument = setter_host_argument(interface, attribute, context)
+    if argument is not None:
+        write_host_entry(
+            out,
+            context,
+            interface,
+            f"the setter of {what}",
+            "Setter",
+            name,
+            attribute.setter_function,
+            [argument],
+            steps,
+            "Undefined",
+        )
+        return
     out.write(
         f"""
     fn {attribute.setter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
@@ -2857,10 +3248,18 @@ def write_rust_legacy_lenient_setter(
 
 
 def write_rust_operation(
-    out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    name: str,
+    function: str,
+    overload: RustOperation,
+    host_arguments: Optional[List[HostArgument]] = None,
 ) -> None:
     """The native function of the steps of an operation, in the order of the C++ bindings: the this value is checked,
-    then the arguments are counted and converted, with the type errors of the conversions in the realm of the object."""
+    then the arguments are counted and converted, with the type errors of the conversions in the realm of the object.
+    An operation with a typed entry, which takes `host_arguments`, runs the steps after the conversions in the entry
+    instead, see write_host_entry()."""
     operation = overload.operation
     what = f"{interface.name}.{name}()"
     branded = brands_member(interface, operation_value_types(operation), what, context)
@@ -2935,6 +3334,21 @@ def write_rust_operation(
         if not parameter.variadic
     ]
     arguments_to_brand = branded_arguments(parameters, what) if branded else []
+    if host_arguments is not None:
+        returns_undefined = operation.return_type.name == "undefined" and not operation.return_type.nullable
+        write_host_entry(
+            out,
+            context,
+            interface,
+            what,
+            "Operation",
+            operation.name,
+            function,
+            host_arguments,
+            with_branded_call_context(steps.getvalue(), []),
+            "Undefined" if returns_undefined else "Value",
+        )
+        return
     call_steps.write(with_branded_call_context(steps.getvalue(), arguments_to_brand))
     steps = call_steps
 
@@ -3252,6 +3666,8 @@ def write_rust_bindings(
 """
     )
     values = interface_name_values(intrinsics)
+    host_member_records.clear()
+    host_adapter_arguments.clear()
     write_cpp_interface_names(out, usage, values)
     write_rust_definitions(out, context, usage)
     for module in context.modules:
@@ -3267,6 +3683,7 @@ def write_rust_bindings(
         else:
             with dom_node_handles() if holds_dom_node_handles(interface, context) else nullcontext():
                 write_rust_interface(out, context, module, interface, values[interface.name])
+    write_host_adapters(out)
     write_rust_serializable_dispatch(out, intrinsics, values)
     write_rust_wrap_for_cpp(out, context, usage)
     write_rust_wrapper_in_realm(out, context)
