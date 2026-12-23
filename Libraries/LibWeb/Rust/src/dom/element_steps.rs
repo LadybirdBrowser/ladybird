@@ -29,6 +29,7 @@ use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+use super::node_class::NODE_CLASS_HAS_FOCUSABILITY;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
@@ -191,6 +192,9 @@ pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
 pub(crate) type FormValueStep = fn(&mut MainThread<'_>, NodeRef) -> Option<ak::Utf16String>;
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) type IsFocusableStep = fn(&mut MainThread<'_>, NodeRef) -> bool;
+
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
 pub(crate) enum BoxKindStep {
@@ -260,6 +264,7 @@ pub(crate) struct ElementSteps {
     /// else it reads the value or the optional value of a form control. Those of a class that Rust has none for are those
     /// of its C++ class.
     pub(crate) form_value: Option<FormValueStep>,
+    pub(crate) is_focusable: Option<IsFocusableStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -290,6 +295,7 @@ impl ElementSteps {
         reset_algorithm: None,
         clear_algorithm: None,
         form_value: None,
+        is_focusable: None,
         payload: None,
     };
 
@@ -467,6 +473,13 @@ impl ElementSteps {
     const fn as_navigable_container(self) -> Self {
         self.with_creation_steps(navigable_container::creation_steps)
             .with_finalizer(navigable_container::finalize)
+    }
+
+    const fn with_focusability(self, is_focusable: IsFocusableStep) -> Self {
+        Self {
+            is_focusable: Some(is_focusable),
+            ..self
+        }
     }
 
     /// These steps, for the elements of a class whose state is `payload`.
@@ -884,6 +897,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::MathMLAnchorElement,
         mathml::MATHML_ELEMENT
+            .with_attribute_change_steps(crate::mathml::math_ml_anchor_element::attribute_change_steps)
+            .with_focusability(crate::mathml::math_ml_anchor_element::is_focusable)
             .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (NodeClassId::MathMLMiElement, mathml::MI),
@@ -1119,6 +1134,9 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.adopting_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
+        if steps.is_focusable.is_some() {
+            bits[index] |= NODE_CLASS_HAS_FOCUSABILITY;
+        }
         index += 1;
     }
     bits
@@ -1134,9 +1152,8 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 pub(super) fn verify_class_steps() {
     for index in 0..NODE_CLASS_ID_COUNT {
         let class = NodeClassId::from_index(index);
-        // NB: Every SVG element has the attribute change steps of SVG::SVGElement in C++, which run before those that
-        //     Rust has for its class.
-        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) {
+        // NB: SVG and MathML elements also have the attribute change steps of their C++ base class.
+        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) || class.is_a(NodeClassId::MathMLElement) {
             NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
         } else {
             0
@@ -1278,6 +1295,21 @@ pub(super) fn run_attribute_change_steps(
     if name.namespace().is_none() && is_form_associated_element(element) {
         form_controls::attribute_change_steps(main_thread, element, name.local_name().units(), old_value.is_some());
     }
+}
+
+/// The override of DOM::EventTarget::is_focusable() in the C++ class of `element`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_class_focusable(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let is_focusable = element_steps(element.class_id())
+        .is_focusable
+        .expect("only the C++ class of a class whose focusability Rust decides forwards to it");
+    is_focusable(&mut main_thread, element)
 }
 
 /// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its

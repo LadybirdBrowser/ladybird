@@ -2113,6 +2113,8 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
         switch (reason) {
         case LayoutUpdateReason::CanvasWidthOrHeightChange:
             return SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange;
+        case LayoutUpdateReason::MathMLAttributeChange:
+            return SetNeedsLayoutReason::MathMLAttributeChange;
         }
         VERIFY_NOT_REACHED();
     }());
