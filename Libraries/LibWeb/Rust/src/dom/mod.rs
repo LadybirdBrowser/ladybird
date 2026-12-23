@@ -73,6 +73,7 @@ pub mod remove;
 pub mod render_state_testing;
 pub mod replace;
 pub mod rooted_nodes;
+pub mod selectionchange_event_dispatching;
 pub(crate) mod selector_query;
 pub mod shadow_root;
 pub mod slots;

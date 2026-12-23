@@ -7,9 +7,7 @@
 //! The edits that the user makes to the value of a text control, an input or textarea element: inserting text and
 //! deleting it, as typing, pasting, cutting and the input method do, and as execCommand() does in a focused text
 //! control. Each edit is recorded on the editing history of the document, see editing/history.rs, so the user can undo
-//! it. C++ runs what the edit does to the page beyond the element and its input event: the style, the spellchecker and
-//! the writing suggestions, and the cursor, see hooks::text_control_will_fire_user_edit_input_event() and
-//! hooks::text_control_did_fire_user_edit_input_event().
+//! it.
 //!
 //! The moves of the selection end of a text control that the user makes with the keyboard and the mouse live here too.
 
@@ -28,10 +26,14 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::editing::command_table::EditingCommand;
 use crate::editing::deletion::backspace_start;
+use crate::editing::document_editing::{
+    EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS, did_user_edit,
+};
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
 use crate::html::autocomplete::credential_type_is_webauthn;
+use crate::html::data_list_suggestions::show_data_list_suggestions;
 use crate::html::html_text_area_element;
 use crate::html::input_shadow_tree;
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetMovement};
@@ -46,6 +48,8 @@ use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE;
 use crate::html::text_control::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS;
 use crate::html::text_control::relevant_value;
+use crate::html::text_control::reveal_cursor_after_edit;
+use crate::html::text_control::selection_was_changed;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
@@ -89,13 +93,7 @@ pub(crate) fn user_interacted_with_web_authentication_field(main_thread: &mut Ma
     if !credential_type_is_webauthn(main_thread, control) {
         return;
     }
-    hooks::text_control_step(
-        main_thread,
-        control,
-        TextControlStep::DidFocusWebAuthenticationField,
-        false,
-        SelectionSource::Ui,
-    );
+    hooks::text_control_step(main_thread, control, TextControlStep::DidFocusWebAuthenticationField);
 }
 
 /// Notes that `control` got the focus, and whether the user gave it with the pointer or the keyboard.
@@ -392,9 +390,6 @@ fn did_edit_text_node(
             set_value_was_last_changed_by_user_edit(main_thread, control, true);
         }
 
-        // AD-HOC: Editing the value may change which validity pseudo-classes match.
-        // NB: The hook restyles the element.
-
         // Any time the user causes the element's raw value to change, the user agent must queue an element task on the
         // user interaction task source given the textarea element to fire an event named input at the textarea
         // element, with the bubbles and composed attributes initialized to true.
@@ -407,7 +402,7 @@ fn did_edit_text_node(
         core.set(INPUT_HAS_UNCOMMITTED_CHANGES, true);
         // NB: The input event fires below.
     }
-    hooks::text_control_will_fire_user_edit_input_event(main_thread, control, data_changed);
+    will_fire_user_edit_input_event(main_thread, control, data_changed);
     // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
     // INTEROP: HTML queues this event, but other browsers dispatch it synchronously. Controlled form controls rely on
     //          observing each edit before rendering can restore an older value.
@@ -415,7 +410,33 @@ fn did_edit_text_node(
     if control.class_id() == NodeClassId::HTMLTextAreaElement {
         html_text_area_element::update_placeholder_visibility(main_thread, control);
     }
-    hooks::text_control_did_fire_user_edit_input_event(main_thread, control);
+    did_fire_user_edit_input_event(main_thread, control);
+}
+
+/// Runs the steps of a user edit of the text control `control`, which changed the data of its text node where
+/// `data_changed` says so, that come before its input event fires.
+pub(crate) fn will_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: NodeRef, data_changed: bool) {
+    if data_changed {
+        hooks::did_make_user_edit(main_thread, control.document());
+    }
+
+    // AD-HOC: Editing the value may change which validity pseudo-classes match.
+    hooks::invalidate_style_after_validity_change(main_thread, control);
+}
+
+/// Finishes a user edit of the text control `control` after its input event fired.
+fn did_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: NodeRef) {
+    let document = control.document();
+    let services = hooks::editing_services(main_thread, document);
+    // OPTIMIZATION: Neither service does anything while the page can neither check spelling nor suggest text.
+    if services & (EDITING_SERVICE_SPELL_CHECKING | EDITING_SERVICE_WRITING_SUGGESTIONS) != 0 {
+        let tasks = did_user_edit(main_thread, document, control, services);
+        hooks::queue_user_edit_tasks(main_thread, document, tasks);
+    }
+    reveal_cursor_after_edit(main_thread, control);
+    if control.class_id() == NodeClassId::HTMLInputElement {
+        show_data_list_suggestions(main_thread, control);
+    }
 }
 
 /// Applies `command`, one that makes sense for plain text, with `value`, to the text control `control`, as
@@ -426,7 +447,7 @@ pub(crate) fn edit_text_control(
     command: EditingCommand,
     value: &ak::Utf16String,
 ) {
-    // NB: See the note at reveal_cursor_if_pending() in HTML/FormAssociatedElement.h.
+    // NB: See the note at reveal_cursor_if_pending() in html/text_control.rs.
     text_control_core(&control).set(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, true);
 
     match command {
@@ -587,13 +608,7 @@ fn move_cursor(
 
 /// Responds to a change of the selection of `control` that the user made.
 pub(crate) fn selection_was_changed_by_user(main_thread: &mut MainThread<'_>, control: NodeRef) {
-    hooks::text_control_step(
-        main_thread,
-        control,
-        TextControlStep::SelectionWasChangedBySource,
-        false,
-        SelectionSource::Ui,
-    );
+    selection_was_changed(main_thread, control, SelectionSource::Ui);
 }
 
 /// Moves the selection end of `control` as `movement` says, along the lines of its text as the layout has them, to at

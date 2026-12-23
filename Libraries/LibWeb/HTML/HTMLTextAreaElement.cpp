@@ -32,7 +32,7 @@ void RustFFI::web_html_text_area_step(Node* text_area, TextAreaStep step)
         return;
     }
     case TextAreaStep::UpdateLayoutForHardWrap:
-        element.document().update_layout_if_needed_for_node(*element.form_associated_element_to_text_node(), UpdateLayoutReason::HTMLTextAreaElementHardWrap);
+        element.document().update_layout_if_needed_for_node(*text_control_text_node(element), UpdateLayoutReason::HTMLTextAreaElementHardWrap);
         return;
     }
     VERIFY_NOT_REACHED();

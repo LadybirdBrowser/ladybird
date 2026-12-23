@@ -7317,7 +7317,7 @@ GC::Ptr<DOM::Position> Document::cursor_position() const
     }
 
     if (target.has_value())
-        return target->cursor_position();
+        return HTML::text_control_cursor_position(*target);
 
     if (focused_area->is_editable_or_editing_host())
         return selection_object()->cursor_position();

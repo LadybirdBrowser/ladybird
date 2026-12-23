@@ -42,9 +42,6 @@ u8 editing_services(DOM::Node* document);
 // flags.
 void queue_editing_tasks(DOM::Document&, u8 tasks);
 
-// Tells the spellchecker and the writing suggestions in Rust that a user edit changed the value of a text control.
-void did_user_edit_text_control(DOM::Node& control);
-
 // Drops the writing suggestion that shows in the document, for code outside LibWeb.
 WEB_API void dismiss_writing_suggestion(DOM::Document&);
 

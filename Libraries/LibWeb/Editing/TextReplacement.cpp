@@ -57,10 +57,11 @@ struct Caret {
 static Optional<Caret> caret_in(DOM::Document& document, DOM::Node& target)
 {
     if (auto* control = as_if<HTML::FormAssociatedTextControlElement>(target)) {
-        auto text = control->form_associated_element_to_text_node();
-        if (!text || control->selection_start() != control->selection_end())
+        auto text = HTML::text_control_text_node(*control);
+        auto selection = HTML::text_control_selection(*control);
+        if (!text || selection.start != selection.end)
             return {};
-        return Caret { *text, control->selection_end() };
+        return Caret { *text, selection.end };
     }
     auto selection = document.get_selection();
     if (!selection || !selection->is_collapsed())

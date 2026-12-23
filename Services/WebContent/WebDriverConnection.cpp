@@ -1987,11 +1987,12 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
             // 1. If element does not currently have focus, let current text length be the length of element's API value.
             Optional<Web::WebIDL::UnsignedLong> current_text_length;
             if (!element->is_focused())
-                current_text_length = target->relevant_value().length_in_code_units();
+                current_text_length = Web::HTML::text_control_relevant_value(*target).length_in_code_units();
 
             // 2. Set the text insertion caret using set selection range using current text length for both the start
             //    and end parameters.
-            (void)target->set_selection_range(current_text_length, current_text_length, {});
+            if (Web::HTML::text_control_selection_applies(*target))
+                Web::HTML::text_control_set_the_selection_range(*target, current_text_length, current_text_length);
         }
     }
 

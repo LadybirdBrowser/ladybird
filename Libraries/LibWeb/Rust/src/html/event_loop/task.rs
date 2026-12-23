@@ -16,9 +16,11 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Takes ownership of `steps` and `discard_steps`, a `Box<ElementTaskSteps>` each, where the latter may be null.
-    fn web_html_queue_an_element_task(
-        element: RawNodeRef,
+    /// Queues a global task on the relevant global object of `node`.
+    ///
+    /// Takes ownership of `steps` and `discard_steps`, a `Box<NodeTaskSteps>` each, where the latter may be null.
+    fn web_html_queue_a_global_task(
+        node: RawNodeRef,
         task_source: TaskSource,
         steps: *mut c_void,
         discard_steps: *mut c_void,
@@ -37,22 +39,35 @@ pub enum TaskSource {
 }
 
 // NB: The garbage collector does not trace these, so they must not capture a cell.
-type ElementTaskSteps = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
+type NodeTaskSteps = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
 
-fn into_raw(steps: ElementTaskSteps) -> *mut c_void {
+fn into_raw(steps: NodeTaskSteps) -> *mut c_void {
     Box::into_raw(Box::new(steps)).cast()
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#queue-an-element-task
 pub(crate) fn queue_an_element_task(
-    _: &mut MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     task_source: TaskSource,
     steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
 ) {
-    // SAFETY: The element is live, and C++ takes the steps.
+    // 1. Let global be element's relevant global object.
+    // 2. Queue a global task given source, global, and steps.
+    queue_a_global_task(main_thread, element, task_source, steps);
+}
+
+/// Queues a global task on the relevant global object of `node`, which the task passes to `steps`.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-global-task
+pub(crate) fn queue_a_global_task(
+    _: &mut MainThread<'_>,
+    node: NodeRef,
+    task_source: TaskSource,
+    steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
+) {
+    // SAFETY: The node is live, and C++ takes the steps.
     unsafe {
-        web_html_queue_an_element_task(element, task_source, into_raw(Box::new(steps)), core::ptr::null_mut());
+        web_html_queue_a_global_task(node, task_source, into_raw(Box::new(steps)), core::ptr::null_mut());
     }
 }
 
@@ -66,7 +81,7 @@ pub(crate) fn queue_an_element_task_with_discard_steps(
 ) {
     // SAFETY: The element is live, and C++ takes the steps.
     unsafe {
-        web_html_queue_an_element_task(
+        web_html_queue_a_global_task(
             element,
             task_source,
             into_raw(Box::new(steps)),
@@ -77,21 +92,21 @@ pub(crate) fn queue_an_element_task_with_discard_steps(
 
 /// # Safety
 ///
-/// `element` must be a live element, `steps` must be steps that web_html_queue_an_element_task() was given, which this
+/// `node` must be a live node, `steps` must be steps that web_html_queue_a_global_task() was given, which this
 /// takes ownership of, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_element_task_steps(element: EntryNode<'_>, steps: *mut c_void) {
-    let (mut main_thread, element) = element.enter();
+pub unsafe extern "C" fn rust_html_run_node_task_steps(node: EntryNode<'_>, steps: *mut c_void) {
+    let (mut main_thread, node) = node.enter();
     // SAFETY: Guaranteed by the caller.
-    let steps = unsafe { Box::from_raw(steps.cast::<ElementTaskSteps>()) };
-    steps(&mut main_thread, element);
+    let steps = unsafe { Box::from_raw(steps.cast::<NodeTaskSteps>()) };
+    steps(&mut main_thread, node);
 }
 
 /// # Safety
 ///
-/// `steps` must be steps that web_html_queue_an_element_task() was given, which this takes ownership of.
+/// `steps` must be steps that web_html_queue_a_global_task() was given, which this takes ownership of.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_drop_element_task_steps(steps: *mut c_void) {
+pub unsafe extern "C" fn rust_html_drop_node_task_steps(steps: *mut c_void) {
     // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Box::from_raw(steps.cast::<ElementTaskSteps>()) });
+    drop(unsafe { Box::from_raw(steps.cast::<NodeTaskSteps>()) });
 }

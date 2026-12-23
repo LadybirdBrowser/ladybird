@@ -26,7 +26,6 @@ use crate::dom::hooks;
 use crate::dom::hooks::FocusStep;
 use crate::dom::hooks::InputStep;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::hooks::TextControlStep;
 use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -46,6 +45,7 @@ use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
 use crate::html::text_control::TEXT_CONTROL_CORE_OFFSET;
 use crate::html::text_control::TextControlCore;
+use crate::html::text_control::reveal_cursor_in_control_if_pending;
 use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::text_node;
 use crate::html::text_control_editing::web_authentication_field_received_focus;
@@ -197,13 +197,7 @@ fn did_receive_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
 fn did_lose_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
     close_data_list_suggestions(main_thread, input);
-    hooks::text_control_step(
-        main_thread,
-        input,
-        TextControlStep::RevealCursorInControlIfPending,
-        false,
-        SelectionSource::Ui,
-    );
+    reveal_cursor_in_control_if_pending(main_thread, input);
     if facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::focus_changed(main_thread, input, false, false);
     }

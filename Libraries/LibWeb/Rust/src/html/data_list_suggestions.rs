@@ -29,10 +29,12 @@ use crate::dom::dispatch::{PlatformInputEvent, create_beforeinput_event, fire_in
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, InputStep, SelectPickerItem, SelectPickerItemKind, TextControlStep};
+use crate::dom::hooks::{self, InputStep, SelectPickerItem, SelectPickerItemKind};
 use crate::dom::node_ref::NodeRef;
 use crate::editing::history::forget_steps_for;
 use crate::html::focus::focused_area;
+use crate::html::text_control::reveal_cursor_after_edit;
+use crate::html::text_control_editing::will_fire_user_edit_input_event;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
@@ -69,7 +71,7 @@ impl ShownSuggestions {
     }
 }
 
-fn accepts_multiple_email_addresses(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+pub(crate) fn accepts_multiple_email_addresses(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     type_state(input) == INPUT_TYPE_STATE_EMAIL
         && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("multiple"))
 }
@@ -366,23 +368,10 @@ fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf
     text_control_core(&input).set(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, true);
     set_has_uncommitted_changes(input, true);
     set_user_validity(main_thread, input, true);
-    hooks::text_control_will_fire_user_edit_input_event(main_thread, input, value_changed);
+    will_fire_user_edit_input_event(main_thread, input, value_changed);
     fire_input_event(main_thread, input, beforeinput_event.input_type_name, Some(choice));
-    hooks::text_control_step(
-        main_thread,
-        input,
-        TextControlStep::RevealCursorAfterEdit,
-        false,
-        SelectionSource::Ui,
-    );
+    reveal_cursor_after_edit(main_thread, input);
     commit_pending_changes(main_thread, input);
-}
-
-/// See [`show_data_list_suggestions`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_show_data_list_suggestions(input: EntryNode<'_>) {
-    let (mut main_thread, input) = input.enter();
-    show_data_list_suggestions(&mut main_thread, input);
 }
 
 /// Runs the steps for the user closing the drop-down box of `input`, having chosen the suggestion `chosen_id` if

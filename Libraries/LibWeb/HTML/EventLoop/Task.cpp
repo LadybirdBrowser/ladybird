@@ -9,8 +9,10 @@
 #include <AK/IDAllocator.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/Node.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 
@@ -148,29 +150,29 @@ static_assert(to_underlying(TaskSource::Embed) == to_underlying(HTML::Task::Sour
 
 namespace {
 
-class OwnedElementTaskSteps {
-    AK_MAKE_NONCOPYABLE(OwnedElementTaskSteps);
+class OwnedNodeTaskSteps {
+    AK_MAKE_NONCOPYABLE(OwnedNodeTaskSteps);
 
 public:
     GC_HOLDS_NO_CELL_EDGES;
 
-    explicit OwnedElementTaskSteps(void* steps)
+    explicit OwnedNodeTaskSteps(void* steps)
         : m_steps(steps)
     {
     }
 
-    OwnedElementTaskSteps(OwnedElementTaskSteps&& other)
+    OwnedNodeTaskSteps(OwnedNodeTaskSteps&& other)
         : m_steps(exchange(other.m_steps, nullptr))
     {
     }
 
-    ~OwnedElementTaskSteps()
+    ~OwnedNodeTaskSteps()
     {
         if (m_steps)
-            rust_html_drop_element_task_steps(m_steps);
+            rust_html_drop_node_task_steps(m_steps);
     }
 
-    void run(Element& element) { rust_html_run_element_task_steps(&element, exchange(m_steps, nullptr)); }
+    void run(Node& node) { rust_html_run_node_task_steps(&node, exchange(m_steps, nullptr)); }
 
 private:
     void* m_steps { nullptr };
@@ -178,15 +180,14 @@ private:
 
 }
 
-void web_html_queue_an_element_task(Node* node, TaskSource task_source, void* steps, void* discard_steps)
+void web_html_queue_a_global_task(Node* node, TaskSource task_source, void* steps, void* discard_steps)
 {
-    auto& element = as<Element>(*node);
     auto create_steps = [&](void* steps) {
-        return GC::create_function(GC::Heap::the(), GC::captures(element, OwnedElementTaskSteps { steps }), [](Element& element, OwnedElementTaskSteps& steps) {
-            steps.run(element);
+        return GC::create_function(GC::Heap::the(), GC::captures(*node, OwnedNodeTaskSteps { steps }), [](Node& node, OwnedNodeTaskSteps& steps) {
+            steps.run(node);
         });
     };
-    element.queue_an_element_task(static_cast<HTML::Task::Source>(task_source), create_steps(steps), discard_steps ? create_steps(discard_steps).ptr() : nullptr);
+    HTML::queue_global_task(static_cast<HTML::Task::Source>(task_source), HTML::relevant_settings_object(*node), create_steps(steps), HTML::Task::Priority::Normal, discard_steps ? create_steps(discard_steps).ptr() : nullptr);
 }
 
 }

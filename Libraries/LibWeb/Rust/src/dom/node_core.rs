@@ -747,6 +747,8 @@ pub struct DocumentCore {
     visibility_state: Cell<u8>,
     /// The DocumentLifecycleFlag bits.
     lifecycle_flags: Cell<u8>,
+    /// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
+    pub(super) has_scheduled_selectionchange_event: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
     pragma_set_default_language: OptionalStringField,
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
@@ -805,7 +807,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 392);
+const _: () = assert!(size_of::<DocumentCore>() == 400);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -861,6 +863,7 @@ impl DocumentCore {
             open_flags: Cell::new(0),
             visibility_state: Cell::new(DOCUMENT_VISIBILITY_STATE_HIDDEN),
             lifecycle_flags: Cell::new(0),
+            has_scheduled_selectionchange_event: Cell::new(false),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
             style_sheet_set_generation: Cell::new(0),

@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
-#include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
@@ -57,7 +56,7 @@ void Range::set_associated_with_selection(bool is_associated)
         // https://w3c.github.io/selection-api/#selectionchange-event
         // When the selection is dissociated with its range, the user agent must schedule a selectionchange event on
         // document. Association with a new range schedules it through that range's update.
-        schedule_a_selectionchange_event(document, document);
+        RustFFI::rust_dom_schedule_a_selectionchange_event(&document);
     }
 }
 
@@ -74,7 +73,7 @@ void RustRangeHooks::selected_range_changed(Node* document_node)
     // When the selection is dissociated with its range, associated with a new range, or the associated range's boundary
     // point is mutated either by the user or the content script, the user agent must schedule a selectionchange event
     // on document.
-    schedule_a_selectionchange_event(document, document);
+    RustFFI::rust_dom_schedule_a_selectionchange_event(&document);
 
     // NB: A selection change ends typing coalescence in the editing history, like Blink closing its open typing
     //     command whenever the frame selection is set.

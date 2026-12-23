@@ -1144,10 +1144,6 @@ public:
     }
     void did_make_user_edit();
 
-    // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-    bool has_scheduled_selectionchange_event() const { return m_has_scheduled_selectionchange_event; }
-    void set_scheduled_selectionchange_event(bool value) { m_has_scheduled_selectionchange_event = value; }
-
     bool is_allowed_to_use_feature(PolicyControlledFeature) const;
 
     void did_stop_being_active_document_in_navigable();
@@ -2110,9 +2106,6 @@ private:
     Optional<CSSPixelPoint> m_viewport_scroll_offset_after_element_fragment_scroll;
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
-
-    // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-    bool m_has_scheduled_selectionchange_event { false };
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;
 

@@ -58,7 +58,6 @@ use crate::html::key_input::{
 };
 use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
-use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
 
 /// Whether a node a removing step runs for is the root of the subtree that is removed, laid out as C++'s
@@ -341,6 +340,8 @@ pub struct DomHooks {
     pub slots: SlotHooks,
     /// See [`selected_range_changed`].
     pub selected_range_changed: extern "C" fn(document: RawNodeRef),
+    /// See [`update_primary_selection`].
+    pub update_primary_selection: extern "C" fn(document: RawNodeRef),
     /// See [`request_frame_for_pending_repaint`].
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
     /// See [`create_range`].
@@ -579,10 +580,6 @@ pub struct EditingHooks {
     pub perform_clipboard_action: extern "C" fn(document: RawNodeRef, cut: bool) -> bool,
     /// See [`text_content_of_html_fragment`].
     pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
-    /// See [`text_control_will_fire_user_edit_input_event`].
-    pub text_control_will_fire_user_edit_input_event: extern "C" fn(control: RawNodeRef, data_changed: bool),
-    /// See [`text_control_did_fire_user_edit_input_event`].
-    pub text_control_did_fire_user_edit_input_event: extern "C" fn(control: RawNodeRef),
     /// See [`queue_user_edit_tasks`].
     pub queue_user_edit_tasks: extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`finish_editing_command`].
@@ -683,8 +680,7 @@ pub struct ElementStepHooks {
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
     /// See [`text_control_step`].
-    pub text_control_step:
-        extern "C" fn(text_control: RawNodeRef, step: TextControlStep, flag: bool, source: SelectionSource),
+    pub text_control_step: extern "C" fn(text_control: RawNodeRef, step: TextControlStep) -> bool,
     /// See [`form_step`].
     pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
     /// See [`form_string`].
@@ -1448,36 +1444,28 @@ pub(crate) fn input_step_with(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextControlStep {
-    /// Scrolls the cursor of the target into view, which ends a reveal of it that an edit left pending.
+    /// Lays out the document of the target, and scrolls the cursor of the target into view in the target only.
     ScrollCursorIntoView,
-    /// Scrolls the cursor of the target into view after the user edited its value.
-    RevealCursorAfterEdit,
-    /// Scrolls the cursor of the target into view in the target only, where an edit left a reveal of it pending.
-    RevealCursorInControlIfPending,
-    /// Responds to a change of the selection of the target that the source made: queues an element task to fire a
-    /// select event at the target where the flag says so, ends typing coalescence in the editing history, schedules a
-    /// selectionchange event, and repaints the target.
-    SelectionWasChanged,
+    /// Scrolls the cursor of the target into view in the scrolling boxes around the target, which has a text node.
+    ScrollCursorIntoViewInScrollingBoxes,
+    /// Answers whether the cursor of the target scrolls into view as the user changes its selection, which it doesn't
+    /// while the user selects with the mouse.
+    UserSelectionScrollsCursorIntoView,
     /// Tells the page that the user interacted with the target, a field with the "webauthn" autofill token, which
     /// offers the credentials of a request with conditional mediation.
     DidFocusWebAuthenticationField,
-    /// Responds to a change of the selection of the target that the source made: schedules a selectionchange event,
-    /// and repaints the target.
-    SelectionWasChangedBySource,
 }
 
-/// Runs `step` for `text_control`, with `flag` and `source` as `step` says.
+/// Runs `step` for `text_control`, and answers what `step` says.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Allocates. Can run layout. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn text_control_step(
     main_thread: &mut MainThread<'_>,
     text_control: NodeRef,
     step: TextControlStep,
-    flag: bool,
-    source: SelectionSource,
-) {
-    (hooks(main_thread).element_steps.text_control_step)(text_control, step, flag, source);
+) -> bool {
+    (hooks(main_thread).element_steps.text_control_step)(text_control, step)
 }
 
 /// A step that C++ takes for a form element or one of its controls, whose events, constraints and rendering C++ keeps,
@@ -3604,6 +3592,14 @@ pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document:
     (hooks(main_thread).selected_range_changed)(document);
 }
 
+/// Has the page of `document` update the primary selection to the text selected in its focused navigable.
+///
+/// Can run layout. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn update_primary_selection(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).update_primary_selection)(document);
+}
+
 /// Asks for a frame that shows what changed in the painting of `document`.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -4384,29 +4380,6 @@ pub(crate) fn text_content_of_html_fragment(
             html.raw_identity(),
         ))
     }
-}
-
-/// Runs the steps of a user edit of the text control `control`, which changed the data of its text node where
-/// `data_changed` says so, that come before its input event fires: has the page note the user edit where the data
-/// changed, and restyles the control, whose validity may have changed.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn text_control_will_fire_user_edit_input_event(
-    main_thread: &mut MainThread<'_>,
-    control: NodeRef,
-    data_changed: bool,
-) {
-    (hooks(main_thread).editing.text_control_will_fire_user_edit_input_event)(control, data_changed);
-}
-
-/// Finishes a user edit of the text control `control` after its input event fired: has the spellchecker and the
-/// writing suggestions look at the edit, and reveals the cursor.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn text_control_did_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: NodeRef) {
-    (hooks(main_thread).editing.text_control_did_fire_user_edit_input_event)(control);
 }
 
 /// Queues the global tasks `tasks` (see EDITING_TASK_*) that the spellchecker and the writing suggestions of
