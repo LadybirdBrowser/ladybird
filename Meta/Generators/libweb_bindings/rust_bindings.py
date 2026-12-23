@@ -3151,22 +3151,27 @@ def write_rust_operation(
 def write_rust_constructor(
     out: TextIO, context: GenerationContext, interface: Interface, constructor: RustConstructor
 ) -> None:
-    """The steps of a constructor in the order of the C++ bindings: the prototype of the new object is read from the
-    new target before the arguments are counted and converted, and the conversions throw in the current realm."""
     parameters = constructor.constructor.parameters
     out.write(
         f"""
-    /// The constructor steps of the interface, which internally create a new object implementing the interface,
-    /// https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
+    // https://webidl.spec.whatwg.org/#create-an-interface-object
     fn {constructor.steps_function}(vm: &Vm, new_target: Gc<Object>) -> ThrowCompletionOr<Value> {{
         let realm = vm.current_realm().expect("a construction runs in a realm");
-        let prototype = prototype_from_new_target(vm, new_target, INTERFACE_NAME)?;
+
+        // 7. Let <constructor, values> be the result of passing S and args to the overload resolution algorithm.
 """
     )
     what = constructor_description(interface)
     write_argument_count_check(out, interface.name, constructor.length)
     branded = brands_member(interface, [parameter.type for parameter in parameters], what, context)
     write_parameter_conversions(out, what, parameters, context, branded)
+    out.write(
+        """        // 8. Let object be the result of internally creating a new object implementing I, with realm and NewTarget.
+        let prototype = prototype_from_new_target(vm, new_target, INTERFACE_NAME)?;
+
+        // 9. Perform the constructor steps of constructor with object as this and values as the argument values.
+"""
+    )
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
     call = f"Implementation::{constructor.method}(cx{arguments})"
     if not branded:
