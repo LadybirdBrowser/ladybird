@@ -7,3 +7,6 @@ true
 true
 0
 TypeError
+1 true 1,2
+2 true 3
+0 false

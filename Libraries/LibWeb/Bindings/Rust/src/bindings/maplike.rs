@@ -23,6 +23,8 @@ use crate::bindings::world::StoredValue;
 
 /// What the implementation of an interface with a maplike declaration, whose keys are strings, implements.
 pub(crate) trait Maplike: Interface {
+    fn map_size(&self) -> usize;
+
     /// https://webidl.spec.whatwg.org/#dfn-map-entries
     ///
     /// NB: The map is one of the realm of the call, whose values are of the wrapper world of that realm, as the map
@@ -97,12 +99,12 @@ pub(crate) fn with_context_of_map<R>(
 // https://webidl.spec.whatwg.org/#js-map-size
 pub(crate) fn map_size<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     // 1. Let O be the this value, implementation-checked against A with identifier "size" and type "getter".
-    let (_, implementation, cx) = this_implementation::<T>(vm, "size", SecurityCheckType::Getter)?;
+    let (_, implementation, _) = this_implementation::<T>(vm, "size", SecurityCheckType::Getter)?;
 
     // 2. Let map be the map entries of the IDL value that represents a reference to O.
-    let map = cx.with_brand(|cx| implementation.map_entries(cx));
+    let map = &implementation;
 
-    // 3. Return map's size, converted to a JavaScript value.
+    // 3. Return map’s size, converted to a JavaScript value.
     Ok(Value::from_f64(map.map_size() as f64))
 }
 

@@ -117,6 +117,10 @@ impl FontFeatureValuesRule {
         }
     }
 
+    pub fn entry_count(&self, kind: FontFeatureValuesRuleKind) -> usize {
+        self.data.borrow().maps[kind as usize].entries.len()
+    }
+
     pub fn entries_of(&self, kind: FontFeatureValuesRuleKind) -> Vec<(ak::Utf16String, Vec<u32>)> {
         let data = self.data.borrow();
         data.maps[kind as usize]

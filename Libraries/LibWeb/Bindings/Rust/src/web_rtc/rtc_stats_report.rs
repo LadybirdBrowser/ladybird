@@ -40,6 +40,10 @@ pub(crate) struct RTCStatsReport {
 impl Wrappable for RTCStatsReport {}
 
 impl Maplike for RTCStatsReport {
+    fn map_size(&self) -> usize {
+        self.entries.len()
+    }
+
     fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         let map_entries = Map::create(cx.vm(), cx.realm());
         for (key, value) in &self.entries {

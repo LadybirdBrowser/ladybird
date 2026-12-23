@@ -127,6 +127,19 @@ impl CSSFontFeatureValuesMap {
 }
 
 impl Maplike for CSSFontFeatureValuesMap {
+    fn map_size(&self) -> usize {
+        self.parent_rule
+            .rule()
+            .native_rule()
+            .font_feature_values()
+            .entry_count(self.kind)
+    }
+
+    fn map_contains(&self, _: &BrandedCallContext<'_>, key: &Utf16String) -> bool {
+        let data = self.parent_rule.rule().native_rule().font_feature_values().snapshot();
+        data.get(self.kind, &key.to_utf16()).is_some()
+    }
+
     fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         self.map_entries.get_or_create(cx, || {
             let map = Map::create(cx.vm(), cx.realm());
@@ -139,10 +152,9 @@ impl Maplike for CSSFontFeatureValuesMap {
 
     /// NB: Each get() converts the sequence of the entry to a new JS array.
     fn map_value(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> Option<Value> {
-        self.entries()
-            .into_iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, values)| create_map_value(cx, &values))
+        let data = self.parent_rule.rule().native_rule().font_feature_values().snapshot();
+        data.get(self.kind, &key.to_utf16())
+            .map(|values| create_map_value(cx, values))
     }
 }
 
