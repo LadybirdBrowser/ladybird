@@ -259,12 +259,9 @@ impl From<NodeRef> for EventTargetRef {
 
 impl EventTargetRef {
     /// The event target `cell` is, as an FFI entry point that holds a main thread token is handed it.
-    ///
-    /// # Safety
-    ///
-    /// `cell` must be a live event target, which the caller keeps alive for as long as the reference is held.
+    /// The reference to the cell shows that it is live, and the stack that holds the result keeps it alive from there.
     #[inline(always)]
-    pub(crate) unsafe fn from_cell(cell: &EventTargetCell, _main_thread: &MainThread<'_>) -> Self {
+    pub(crate) fn from_cell(cell: &EventTargetCell, _main_thread: &MainThread<'_>) -> Self {
         Self {
             cell: NonNull::from(cell),
         }

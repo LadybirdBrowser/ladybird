@@ -298,8 +298,7 @@ pub unsafe extern "C" fn rust_dom_move_before(
 ) -> MoveValidity {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
     let (this, node) = (reference(this), reference(node));
 
     // 1. Let referenceChild be child.

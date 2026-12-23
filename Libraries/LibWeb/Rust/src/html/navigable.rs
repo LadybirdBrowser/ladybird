@@ -486,8 +486,7 @@ pub unsafe extern "C" fn rust_html_navigate(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: A document that C++ passes is live.
-    let source_document = source_document.map(|document| unsafe { NodeRef::from_cell(document, &main_thread) });
+    let source_document = source_document.map(|document| NodeRef::from_cell(document, &main_thread));
     // SAFETY: Guaranteed by the caller.
     let url = unsafe { (*url.cast::<RustUrl>()).to_url() };
     navigate(&mut main_thread, navigable, &url, source_document, params).is_ok()

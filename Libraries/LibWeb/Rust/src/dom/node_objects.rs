@@ -1142,13 +1142,10 @@ pub unsafe extern "C" fn rust_dom_create_shadow_root(
 ) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let (document, host) = unsafe {
-        (
-            NodeRef::from_cell(document, &main_thread),
-            NodeRef::from_cell(host, &main_thread),
-        )
-    };
+    let (document, host) = (
+        NodeRef::from_cell(document, &main_thread),
+        NodeRef::from_cell(host, &main_thread),
+    );
     let node = create_shadow_root(&mut main_thread, document, host, closed);
     NonNull::from(node.cell())
 }

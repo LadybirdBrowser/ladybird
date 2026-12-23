@@ -111,12 +111,9 @@ impl<'a> From<Node<'a>> for NodeRef {
 
 impl NodeRef {
     /// The node `cell` is, as an FFI entry point that holds a main thread token is handed it.
-    ///
-    /// # Safety
-    ///
-    /// `cell` must be a live node.
+    /// The reference to the cell shows that it is live, and the stack that holds the result keeps it alive from there.
     #[inline(always)]
-    pub(crate) unsafe fn from_cell(cell: &NodeCell, _main_thread: &MainThread<'_>) -> Self {
+    pub(crate) fn from_cell(cell: &NodeCell, _main_thread: &MainThread<'_>) -> Self {
         Self {
             cell: NonNull::from(cell),
         }

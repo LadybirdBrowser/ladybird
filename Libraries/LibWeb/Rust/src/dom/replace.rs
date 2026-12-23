@@ -214,8 +214,7 @@ pub(crate) fn replace_all_with_nodes(
 pub unsafe extern "C" fn rust_dom_replace(parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
     let (parent, node, child) = (reference(parent), reference(node), reference(child));
     // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
     // NB: Collected before step 1, see replace().

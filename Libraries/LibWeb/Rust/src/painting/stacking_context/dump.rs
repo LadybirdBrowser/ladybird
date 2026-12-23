@@ -50,8 +50,7 @@ pub unsafe extern "C" fn render_state_dump_stacking_context_tree(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     crate::painting::paint_passes::prepare_paint_properties(&mut main_thread, host, read);
     let lines = {
         crate::painting::ffi::read_arena(host, read, viewport, |arena, viewport| {

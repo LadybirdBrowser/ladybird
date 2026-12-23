@@ -179,7 +179,7 @@ fn record_subtree_disconnecting(
     if let Some(host) = host {
         // SAFETY: The document is live, and the hovered element is live while nothing runs.
         let hovered = unsafe { web_css_hovered_element(document.cell()).as_ref() }
-            .map(|hovered| unsafe { NodeRef::from_cell(hovered, main_thread) });
+            .map(|hovered| NodeRef::from_cell(hovered, main_thread));
         if let Some(hovered) = hovered
             && is_shadow_including_inclusive_descendant_of(hovered, root)
         {
@@ -452,8 +452,7 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
         return;
     };
     identify_style_tree_parent_of(host, element);
-    // SAFETY: Guaranteed by the caller.
-    let node = |cell: Option<&NodeCell>| cell.map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let node = |cell: Option<&NodeCell>| cell.map(|cell| NodeRef::from_cell(cell, &main_thread));
     let old_place = OldPlace {
         parent: node(old_parent).map(|node| node.read(&main_thread)),
         previous_sibling: node(old_previous_sibling).map(|node| node.read(&main_thread)),

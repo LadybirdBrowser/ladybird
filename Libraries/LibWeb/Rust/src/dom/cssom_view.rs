@@ -1727,8 +1727,7 @@ pub fn append_pending_scroll_event(
     event_type: PendingScrollEventType,
 ) -> bool {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    // SAFETY: The caller keeps the target alive for the call.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     append_pending_scroll_event_at(&mut main_thread, document, target, event_type)
 }
 
@@ -2165,8 +2164,8 @@ impl<'a> ScrollBox<'a> {
     ) -> (CssPixelPoint, bool) {
         let (mut main_thread, document, host) = self.main_thread_document_and_host();
         // SAFETY: The nodes are live, as the caller holds them.
-        let [focused_node, targeted_element] = [focused_node, targeted_element]
-            .map(|node| node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) }));
+        let [focused_node, targeted_element] =
+            [focused_node, targeted_element].map(|node| node.map(|node| NodeRef::from_cell(node, &main_thread)));
         let selection = crate::css::scroll_state::snapped_areas_of_scroll_container(document, id);
         let destination = render_state_has_paintable_row(host, self.slot)
             .then(|| {
@@ -2200,8 +2199,7 @@ impl<'a> ScrollBox<'a> {
     pub fn of_node(cx: OnMainThreadByContract, document: &'a NodeCell, node: &NodeCell) -> Option<Self> {
         let (main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
         let host = document_and_host(&main_thread, document_ref)?;
-        // SAFETY: The node is live, as the caller holds it.
-        let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+        let node = NodeRef::from_cell(node, &main_thread);
         let slot = if node == document_ref {
             host.row_identities(forced_read()).bound_viewport_row()?
         } else {
@@ -2361,8 +2359,7 @@ impl<'a> MouseEventGeometry<'a> {
     /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
     pub fn offset(&self, target: &NodeCell, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
         let host = self.host?;
-        // SAFETY: The target is live, as the caller holds it.
-        let target = unsafe { NodeRef::from_cell(target, self.main_thread) };
+        let target = NodeRef::from_cell(target, self.main_thread);
         if !document_and_host(self.main_thread, target.document()).is_some_and(|other| core::ptr::eq(other, host)) {
             return None;
         }

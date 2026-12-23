@@ -558,8 +558,7 @@ impl EffectRecordRef {
 /// with the elements of the subtree of the document or shadow root `node`.
 pub fn associated_animations(cx: impl OnMainThread, node: &NodeCell, subtree: bool) -> Vec<AnimationRecordRef> {
     let main_thread = MainThread::of(cx);
-    // SAFETY: The bindings hand over a live node.
-    let root = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let root = NodeRef::from_cell(node, &main_thread);
     let mut animations = Vec::new();
     let mut current = Some(root);
     while let Some(node) = current {

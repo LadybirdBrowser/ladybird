@@ -803,8 +803,7 @@ pub fn scroll_a_target_into_view(
     steps: &mut dyn ScrollIntoViewSteps,
 ) {
     let main_thread = MainThread::of(cx);
-    // SAFETY: The caller holds the nodes.
-    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let node = |cell: &NodeCell| NodeRef::from_cell(cell, &main_thread);
     let target = match target {
         ScrollIntoViewTarget::Element(element) => Target::Element(node(element)),
         ScrollIntoViewTarget::Range(range) => Target::Range(range),

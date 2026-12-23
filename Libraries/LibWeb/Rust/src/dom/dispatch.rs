@@ -1944,14 +1944,11 @@ pub unsafe extern "C" fn rust_dom_dispatch(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The event and the targets are live.
-    let (event, target, target_override) = unsafe {
-        (
-            EventRef::from_cell(event, &main_thread),
-            EventTargetRef::from_cell(target, &main_thread),
-            EventTargetRef::from_cell(target_override, &main_thread),
-        )
-    };
+    let (event, target, target_override) = (
+        EventRef::from_cell(event, &main_thread),
+        EventTargetRef::from_cell(target, &main_thread),
+        EventTargetRef::from_cell(target_override, &main_thread),
+    );
     dispatch_event(
         &mut main_thread,
         event,
@@ -2125,14 +2122,11 @@ pub unsafe extern "C" fn rust_dom_get_the_parent(
 ) -> *const EventTargetCell {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The event and the targets are live.
-    let (event, target, origin) = unsafe {
-        (
-            EventRef::from_cell(event, &main_thread),
-            EventTargetRef::from_cell(target, &main_thread),
-            EventTargetRef::from_cell(origin, &main_thread),
-        )
-    };
+    let (event, target, origin) = (
+        EventRef::from_cell(event, &main_thread),
+        EventTargetRef::from_cell(target, &main_thread),
+        EventTargetRef::from_cell(origin, &main_thread),
+    );
     let facts = PathFacts {
         composed: event.core().composed(),
         type_is_load,
@@ -2154,8 +2148,7 @@ pub unsafe extern "C" fn rust_dom_retarget(
 ) -> *const EventTargetCell {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The targets are live.
-    let [a, b] = [a, b].map(|cell| cell.map(|cell| unsafe { EventTargetRef::from_cell(cell, &main_thread) }));
+    let [a, b] = [a, b].map(|cell| cell.map(|cell| EventTargetRef::from_cell(cell, &main_thread)));
     retarget(a, b).map_or(core::ptr::null(), EventTargetRef::as_ptr)
 }
 

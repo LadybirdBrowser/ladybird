@@ -982,8 +982,7 @@ impl TreeWalkerCore {
     pub unsafe fn set_current_node(&self, node: &NodeCell) {
         // SAFETY: Guaranteed by the caller.
         let main_thread = unsafe { main_thread() };
-        // SAFETY: The node is live.
-        self.set_current(unsafe { NodeRef::from_cell(node, &main_thread) });
+        self.set_current(NodeRef::from_cell(node, &main_thread));
     }
 }
 

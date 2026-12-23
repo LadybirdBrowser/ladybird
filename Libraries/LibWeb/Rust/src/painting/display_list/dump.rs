@@ -241,8 +241,7 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
 ) -> u64 {
     // SAFETY: Guaranteed by the entry point's contract.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     // SAFETY: As above.
     let Some(visual_context_tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
         return 0;
@@ -311,8 +310,7 @@ pub unsafe extern "C" fn painting_dump(
     };
     // SAFETY: Guaranteed by the entry point's contract.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     // SAFETY: As above.
     let published_visual_context_tree = unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }
         .expect("a document with a committed viewport box has a visual context tree");

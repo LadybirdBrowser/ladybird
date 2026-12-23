@@ -1004,8 +1004,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: Entry
     let Some(target) = target else {
         return;
     };
-    // SAFETY: The target is live.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let target = NodeRef::from_cell(target, &main_thread);
     let Some(container) = container(input) else {
         return;
     };

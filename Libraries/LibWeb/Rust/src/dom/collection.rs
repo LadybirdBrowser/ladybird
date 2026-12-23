@@ -443,8 +443,7 @@ impl Collection {
         );
         core.set_list(
             nodes
-                // SAFETY: Guaranteed by the caller.
-                .map(|node| NodeMember::new(unsafe { NodeRef::from_cell(node, &main_thread) }.pointer()))
+                .map(|node| NodeMember::new(NodeRef::from_cell(node, &main_thread).pointer()))
                 .collect(),
         );
         Self {

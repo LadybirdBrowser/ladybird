@@ -656,8 +656,7 @@ pub unsafe extern "C" fn rust_dom_insert(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
     let (parent, node) = (reference(parent), reference(node));
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
         insert(main_thread, node, nodes, parent, child.into(), suppress_observers);
@@ -675,8 +674,7 @@ pub unsafe extern "C" fn rust_dom_insert(
 pub unsafe extern "C" fn rust_dom_parser_insert(parent: &NodeCell, node: &NodeCell, child: RawNullableNodeRef) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
     let (parent, node) = (reference(parent), reference(node));
     parser_insert(&mut main_thread, node, parent, child.into());
 }

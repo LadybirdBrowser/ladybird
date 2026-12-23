@@ -407,8 +407,7 @@ pub extern "C" fn rust_dom_remove_all_children(parent: EntryNode<'_>, suppress_o
 pub unsafe extern "C" fn rust_dom_pre_remove(parent: &NodeCell, child: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
     let (parent, child) = (reference(parent), reference(child));
     pre_remove(&mut main_thread, child, parent)
 }

@@ -272,8 +272,7 @@ pub unsafe extern "C" fn rust_dom_pre_insert(
 ) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
     let (parent, node) = (reference(parent), reference(node));
     // NB: The validity checks run no script, so the nodes are the same before and after them.
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {

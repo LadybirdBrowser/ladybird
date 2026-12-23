@@ -670,12 +670,9 @@ pub struct EventRef {
 
 impl EventRef {
     /// The event `cell` is, as an FFI entry point that holds a main thread token is handed it.
-    ///
-    /// # Safety
-    ///
-    /// `cell` must be a live event, which the caller keeps alive for as long as the reference is held.
+    /// The reference to the cell shows that it is live, and the stack that holds the result keeps it alive from there.
     #[inline(always)]
-    pub(crate) unsafe fn from_cell(cell: &EventCell, _main_thread: &MainThread<'_>) -> Self {
+    pub(crate) fn from_cell(cell: &EventCell, _main_thread: &MainThread<'_>) -> Self {
         Self {
             cell: NonNull::from(cell),
         }

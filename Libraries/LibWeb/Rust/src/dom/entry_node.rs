@@ -41,8 +41,7 @@ impl EntryNode<'_> {
     #[inline(always)]
     pub(crate) fn enter(self) -> (MainThread<'static>, NodeRef) {
         let main_thread = MainThread::of(Entered(PhantomData));
-        // SAFETY: C++ enters Rust with a live node.
-        let node = unsafe { NodeRef::from_cell(self.cell, &main_thread) };
+        let node = NodeRef::from_cell(self.cell, &main_thread);
         (main_thread, node)
     }
 }
@@ -57,7 +56,6 @@ impl LentNode {
     /// The node as code that changes the DOM holds it.
     #[inline(always)]
     pub(crate) fn hold(&self, main_thread: &MainThread<'_>) -> NodeRef {
-        // SAFETY: C++ lends a live node.
-        unsafe { NodeRef::from_cell(&self.cell, main_thread) }
+        NodeRef::from_cell(&self.cell, main_thread)
     }
 }
