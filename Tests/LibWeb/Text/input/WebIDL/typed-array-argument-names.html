@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let controller;
+        new ReadableStream({ type: "bytes", start(c) { controller = c; } });
+        const decoder = new TextDecoder();
+        const buffer = new ArrayBuffer(8, { maxByteLength: 16 });
+        class MyArray extends Int16Array {}
+        for (const view of [new MyArray(buffer), new BigUint64Array(buffer)]) {
+            Object.defineProperty(view, Symbol.toStringTag, { get() { throw new Error("observable name lookup"); } });
+            try {
+                decoder.decode(view);
+            } catch (error) {
+                println(error.name);
+            }
+            try {
+                controller.enqueue(view);
+            } catch (error) {
+                println(error.name);
+            }
+        }
+        println(decoder.decode(new Uint8Array([79, 75])));
+    });
+</script>
