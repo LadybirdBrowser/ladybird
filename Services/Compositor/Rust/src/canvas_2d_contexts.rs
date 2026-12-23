@@ -5,6 +5,7 @@
  */
 
 use crate::host::WebContentClientId;
+use crate::prepared_web_content::PreparedCanvas2DSegment;
 use crate::raster_host::{Canvas2DPainter, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::PresentableSurfacePool;
@@ -13,7 +14,7 @@ use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_si
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
-use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
+use libcompositing_rust::ipc_types::Web_Bindings_PredefinedColorSpace;
 use libgfx_rust::{Color, IntSize};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -103,8 +104,8 @@ impl Context {
         })
     }
 
-    /// Answers whether the tape read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
-    fn play_tape(&mut self, client: WebContentClientId, raster: &RasterHost, tape: &[u8]) -> bool {
+    /// Answers whether the segment read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
+    fn play(&mut self, client: WebContentClientId, raster: &RasterHost, segment: &PreparedCanvas2DSegment) -> bool {
         let Self {
             draw_surface,
             painter,
@@ -140,14 +141,17 @@ impl Context {
                 color_space,
             } => raster.write_pixels(draw_surface, pixels, position, size, color_space.into()),
         };
-        let drew = state.play_tape(
-            tape,
-            painter.raster_painter(),
-            held_video_frame,
-            canvas_surface,
-            write_pixels,
-        );
-        self.drawing_count += u64::from(drew);
+        let resources = raster.keep_canvas_2d_resources(client, &segment.summary);
+        raster.with_canvas_2d_resources(client, resources.as_ref(), || {
+            state.play_tape(
+                &segment.tape,
+                painter.raster_painter(),
+                held_video_frame,
+                canvas_surface,
+                write_pixels,
+            );
+        });
+        self.drawing_count += u64::from(segment.summary.draws);
         self.drew_since_presenting = true;
         raster.canvas_2d_took_up_video_frame_on_gpu(client) || read_webgl_canvas_on_gpu.get()
     }
@@ -282,12 +286,12 @@ impl Canvas2DContexts {
         self.clients.get_mut(&client)?.contexts.get_mut(&canvas_id)
     }
 
-    /// Plays segments whose tapes passed `validate_canvas_2d_tape`, and answers the canvases that presented new content.
+    /// Answers the canvases that presented new content.
     pub fn play_stream(
         &mut self,
         client: WebContentClientId,
         raster: &RasterHost,
-        segments: &[Compositing_Canvas2DCommandStreamSegment],
+        segments: &[PreparedCanvas2DSegment],
         some_context_draws: &dyn Fn(CanvasId) -> bool,
     ) -> Vec<CanvasId> {
         let Some(contexts) = self.clients.get_mut(&client) else {
@@ -328,7 +332,7 @@ impl Canvas2DContexts {
             if !segment.tape.is_empty() {
                 self.canvas_switches
                     .will_draw_into(raster, segment.canvas_id, &context.draw_surface);
-                if context.play_tape(client, raster, &segment.tape)
+                if context.play(client, raster, segment)
                     && !canvases_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
                 {
                     canvases_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
