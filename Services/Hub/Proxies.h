@@ -102,7 +102,8 @@ private:
     virtual void stop_watching_position(WatchId) override;
     virtual Core::GeolocationAuthorization authorization() const override { return m_authorization; }
 
-    IPC::ReplyScope m_positions;
+    HashMap<RequestId, NonnullOwnPtr<IPC::ReplyScope>> m_position_requests;
+    RequestId m_next_position_request_id { 1 };
     Core::GeolocationAuthorization m_authorization { Core::GeolocationAuthorization::Unknown };
 };
 

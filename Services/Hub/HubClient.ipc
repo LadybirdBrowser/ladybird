@@ -465,8 +465,7 @@ endpoint HubClient
     notification_close(u64 id) =|
     media_session_update(Optional<Web::MediaSession::MediaSessionState> state) =|
     geolocation_start() =|
-    geolocation_request_position(u64 id) => async (Hub::GeolocationResult result)
-    geolocation_cancel_position_request(u64 id) =|
+    geolocation_request_position() => async (Hub::GeolocationResult result)
     geolocation_start_watching(u64 id) =|
     geolocation_stop_watching(u64 id) =|
     translator_detect_language(Web::TranslationLanguageSample sample) => async (Optional<String> language)

@@ -150,7 +150,7 @@ GeolocationProviderInUI::~GeolocationProviderInUI()
 {
     s_geolocation_provider = nullptr;
     if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_clear_position_requests(&ui->service());
+        FFI::hub_clear_position_watches(&ui->service());
 }
 
 GeolocationProviderInUI* GeolocationProviderInUI::the()
@@ -168,24 +168,23 @@ ErrorOr<Core::GeolocationProvider::RequestId, Core::GeolocationError> Geolocatio
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return position_unavailable();
-    auto id = FFI::hub_start_position_request(&ui->service());
-    FFI::async_geolocation_request_position(ui->service(), id, m_positions.track([id, on_success = move(on_success), on_error = move(on_error)](IPC::ReplyOr<GeolocationResult> result) {
-        auto* ui = ConnectionFromUI::the();
-        if (!ui || !FFI::hub_take_position_request(&ui->service(), id))
-            return;
+    auto id = m_next_position_request_id++;
+    auto scope = make<IPC::ReplyScope>();
+    FFI::async_geolocation_request_position(ui->service(), scope->track([this, id, on_success = move(on_success), on_error = move(on_error)](IPC::ReplyOr<GeolocationResult> result) {
+        m_position_requests.remove(id);
         if (result.is_error())
             return on_error(position_unavailable());
         result.value().visit(
             [&](Core::GeolocationCoordinates& coordinates) { on_success(move(coordinates)); },
             [&](Core::GeolocationError& error) { on_error(move(error)); });
     }));
+    m_position_requests.set(id, move(scope));
     return id;
 }
 
 void GeolocationProviderInUI::cancel_current_position_request(RequestId id)
 {
-    if (auto* ui = ConnectionFromUI::the(); ui && FFI::hub_take_position_request(&ui->service(), id))
-        ui->send<Messages::HubClient::GeolocationCancelPositionRequest>(id);
+    m_position_requests.remove(id);
 }
 
 ErrorOr<Core::GeolocationProvider::WatchId, Core::GeolocationError> GeolocationProviderInUI::start_watching_position(SuccessCallback on_success, ErrorCallback on_error)

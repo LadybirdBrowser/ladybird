@@ -704,12 +704,17 @@ void HubConnection::geolocation_start()
     (void)ensure_geolocation_provider();
 }
 
-void HubConnection::geolocation_request_position(u64 id, IPC::Reply<Hub::GeolocationResult> reply)
+void HubConnection::geolocation_request_position(IPC::Reply<Hub::GeolocationResult> reply)
 {
     auto* provider = ensure_geolocation_provider();
     if (!provider)
         return reply(geolocation_provider_unavailable_error());
 
+    auto id = m_next_geolocation_request_id++;
+    reply.on_cancelled([this, id] {
+        if (auto request = m_geolocation_requests.take(id); request.has_value())
+            m_geolocation_provider->cancel_current_position_request(request->provider_id);
+    });
     m_geolocation_requests.set(id, { 0, move(reply) });
     auto finish = [this, id](Hub::GeolocationResult result) {
         if (auto request = m_geolocation_requests.take(id); request.has_value())
@@ -722,12 +727,6 @@ void HubConnection::geolocation_request_position(u64 id, IPC::Reply<Hub::Geoloca
         return finish(request.release_error());
     if (auto it = m_geolocation_requests.find(id); it != m_geolocation_requests.end())
         it->value.provider_id = request.value();
-}
-
-void HubConnection::geolocation_cancel_position_request(u64 id)
-{
-    if (auto request = m_geolocation_requests.take(id); request.has_value())
-        m_geolocation_provider->cancel_current_position_request(request->provider_id);
 }
 
 void HubConnection::geolocation_start_watching(u64 id)

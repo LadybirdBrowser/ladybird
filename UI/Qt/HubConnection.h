@@ -59,6 +59,7 @@ private:
         IPC::Reply<Hub::GeolocationResult> reply;
     };
     HashMap<u64, PositionRequest> m_geolocation_requests;
+    u64 m_next_geolocation_request_id { 0 };
     HashMap<u64, Core::GeolocationProvider::WatchId> m_geolocation_watches;
     HashMap<u64, WebView::Translator::SessionId> m_translator_sessions;
 
@@ -106,8 +107,7 @@ private:
     virtual void notification_close(u64 id) override;
     virtual void media_session_update(Optional<Web::MediaSession::MediaSessionState>) override;
     virtual void geolocation_start() override;
-    virtual void geolocation_request_position(u64 id, IPC::Reply<Hub::GeolocationResult> reply) override;
-    virtual void geolocation_cancel_position_request(u64 id) override;
+    virtual void geolocation_request_position(IPC::Reply<Hub::GeolocationResult> reply) override;
     virtual void geolocation_start_watching(u64 id) override;
     virtual void geolocation_stop_watching(u64 id) override;
     virtual void translator_detect_language(Web::TranslationLanguageSample sample, IPC::Reply<Optional<String>> reply) override;
