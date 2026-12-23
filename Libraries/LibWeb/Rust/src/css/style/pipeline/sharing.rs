@@ -88,6 +88,8 @@ pub(super) struct SharingKey {
     tag: StyleAtomID,
     states: StateSet,
     heading_level: u8,
+    /// SVG siblings often differ only in presentation hints such as their coordinates.
+    declaration_row_hash: u8,
     adjustment_facts: u32,
     assigned_slot: Option<StyleNodeID>,
     /// The records of the highlight pseudo-elements of the inheritance parent, which those of the
@@ -202,6 +204,11 @@ pub(super) fn key_of(
         .rposition(|&class| tested.contains(index, Trigger::Class(class)))
         .map_or((StyleAtomID::NONE, 0), |i| (classes[i], i));
     Some(SharingKey {
+        declaration_row_hash: if adjustment_facts & bridge::element_adjustment_fact::IS_SVG_ELEMENT != 0 {
+            state.element_declarations.row_hash(node)
+        } else {
+            0
+        },
         parents,
         // A host can also match its shadow tree's rules. Check the same
         // sheets and layers here, then revalidate their :host selectors.
@@ -300,6 +307,13 @@ impl SharingKey {
         };
         (parent ^ self.tag.0 ^ self.last_class.0) as usize % BUCKETS
     }
+
+    /// The local ring can fill with siblings that differ in their presentation hints.
+    /// Filter those before walking the candidates. Keep the parallel buckets as they
+    /// are so one such family doesn't occupy the slots available to other workers.
+    fn local_bucket(&self) -> usize {
+        self.bucket() ^ (usize::from(self.declaration_row_hash) % BUCKETS)
+    }
 }
 
 /// Compare attributes a selector could test once instead of matching all the rules
@@ -332,7 +346,7 @@ impl SharingCache {
         // Match at most once. Each candidate reads the entries it needs from the same buffer.
         let revalidation = std::cell::LazyCell::new(revalidate);
         let bucket = key.bucket();
-        let mut local = self.buckets[bucket];
+        let mut local = self.buckets[key.local_bucket()];
         let recent = std::iter::from_fn(|| {
             if local == 0 {
                 return None;
@@ -413,11 +427,11 @@ impl SharingCache {
         self.next = (slot + 1) % CAPACITY;
         let bit = 1 << slot;
         if self.candidates.len() == CAPACITY {
-            self.buckets[self.candidates[slot].key.bucket()] &= !bit;
+            self.buckets[self.candidates[slot].key.local_bucket()] &= !bit;
             self.candidates[slot] = candidate;
         } else {
             self.candidates.push(candidate);
         }
-        self.buckets[self.candidates[slot].key.bucket()] |= bit;
+        self.buckets[self.candidates[slot].key.local_bucket()] |= bit;
     }
 }
