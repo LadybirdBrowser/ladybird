@@ -477,6 +477,9 @@ void View::forward_callbacks_to_ui(bool is_tab)
             }));
         }
     };
+    on_withdraw_dialog = [this] { m_dialog_replies.cancel_all(); };
+    on_withdraw_date_picker = [this] { m_date_picker_replies.cancel_all(); };
+    on_withdraw_file_picker = [this] { m_file_picker_replies.cancel_all(); };
     on_request_set_prompt_text = forward_event<Messages::HubClient::ViewRequestSetPromptText>(*this);
     on_before_browser_initiated_navigation = forward_event<Messages::HubClient::ViewBeforeBrowserInitiatedNavigation>(*this);
     on_request_accept_dialog = forward_event<Messages::HubClient::ViewRequestAcceptDialog>(*this);

@@ -215,8 +215,18 @@ void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitm
         view->on_favicon_change({});
 }
 
+// Has the view take back what it asks the user once the Hub no longer waits for the answer.
+static void withdraw_when_cancelled(IPC::ReplyBase const& reply, u64 view_id, Function<void()> RemoteView::* withdraw)
+{
+    reply.on_cancelled([view_id, withdraw] {
+        if (auto* view = RemoteView::find(view_id); view && view->*withdraw)
+            (view->*withdraw)();
+    });
+}
+
 void HubConnection::view_request_before_unload(u64 view_id, String source, IPC::Reply<bool> reply)
 {
+    withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_before_unload)
         view->on_request_before_unload(source, move(reply));
     else
@@ -287,6 +297,7 @@ void HubConnection::view_show_passkey_message(u64 view_id, WebView::PasskeyMessa
 
 void HubConnection::view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
 {
+    withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_date_picker);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_date_picker)
         view->on_request_date_picker(input_type, value, minimum, maximum, move(reply));
     else
@@ -1185,6 +1196,7 @@ void HubConnection::view_content_blocking_change(u64 view_id, WebView::ContentBl
 
 void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Reply<> reply)
 {
+    withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_alert)
         view->on_request_alert(move(message), move(reply));
     else
@@ -1193,6 +1205,7 @@ void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Re
 
 void HubConnection::view_request_confirm(u64 view_id, Utf16String message, IPC::Reply<bool> reply)
 {
+    withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_confirm)
         view->on_request_confirm(move(message), move(reply));
     else
@@ -1201,6 +1214,7 @@ void HubConnection::view_request_confirm(u64 view_id, Utf16String message, IPC::
 
 void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply)
 {
+    withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_prompt)
         view->on_request_prompt(move(message), move(default_value), move(reply));
     else
@@ -1353,6 +1367,7 @@ void HubConnection::view_tab_indicator_change(u64 view_id, WebView::TabIndicator
 
 void HubConnection::view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply)
 {
+    withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_file_picker);
     if (auto* view = RemoteView::find(view_id); view && view->on_request_file_picker)
         view->on_request_file_picker(move(accepted_file_types), move(allow_multiple_files), move(reply));
     else

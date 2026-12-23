@@ -1329,6 +1329,8 @@ void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcess
     if (m_dialog.has_value() && m_dialog->origin == &page) {
         m_dialog->check_id.clear();
         close_dialog(m_dialog->kind, m_dialog->kind == Web::PendingDialog::BeforeUnload);
+        if (auto view = this->view(); view.has_value() && view->on_withdraw_dialog)
+            view->on_withdraw_dialog();
     }
     m_paused_traversals.remove_all_matching([&](auto const&, auto const& paused_traversal) { return paused_traversal.page == &page; });
     if (auto view = this->view(); view.has_value())

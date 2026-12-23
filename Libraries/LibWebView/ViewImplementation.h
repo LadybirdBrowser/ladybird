@@ -809,6 +809,10 @@ public:
     Function<void()> on_leave_tooltip_area;
     Function<void(ContentBlockingSnapshot const&)> on_content_blocking_change;
     Function<void(Utf16String const& message)> on_request_alert;
+    // The page whose dialog or picker is open is gone, so nothing waits for an answer.
+    Function<void()> on_withdraw_dialog;
+    Function<void()> on_withdraw_date_picker;
+    Function<void()> on_withdraw_file_picker;
     Function<void(String const& source, Function<void(bool)> on_complete)> on_request_before_unload;
     Function<void(Utf16String const& message)> on_request_confirm;
     Function<void(Utf16String const& message, Utf16String const& default_)> on_request_prompt;

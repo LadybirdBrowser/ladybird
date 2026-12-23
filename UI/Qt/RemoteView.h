@@ -406,6 +406,9 @@ public:
     decltype(Hub::View::on_leave_tooltip_area) on_leave_tooltip_area;
     decltype(Hub::View::on_content_blocking_change) on_content_blocking_change;
     Function<void(Utf16String, IPC::Reply<>)> on_request_alert;
+    decltype(Hub::View::on_withdraw_dialog) on_withdraw_dialog;
+    decltype(Hub::View::on_withdraw_date_picker) on_withdraw_date_picker;
+    decltype(Hub::View::on_withdraw_file_picker) on_withdraw_file_picker;
     decltype(Hub::View::on_request_before_unload) on_request_before_unload;
     Function<void(Utf16String, IPC::Reply<bool>)> on_request_confirm;
     Function<void(Utf16String, Utf16String, IPC::Reply<Optional<Utf16String>>)> on_request_prompt;
