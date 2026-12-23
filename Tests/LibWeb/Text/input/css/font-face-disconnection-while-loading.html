@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // Disconnecting the only font face that is loading resolves document.fonts.ready. When no script is running at the
-    // time, the promise's reactions run at once, and they can read and change the sheet that the face came from.
+    // Disconnecting the only font face that is loading resolves document.fonts.ready, and the promise's reactions can read
+    // and change the sheet that the face came from.
     const names = rules => [...rules].map(rule => rule.constructor.name).join(", ");
     const blobURL = text => URL.createObjectURL(new Blob([text], { type: "text/css" }));
     const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));

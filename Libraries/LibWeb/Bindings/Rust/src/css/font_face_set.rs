@@ -253,7 +253,7 @@ impl FontFaceSet {
         self.loading_fonts.borrow_mut(vm).retain(|entry| !entry.is(&font));
         self.did_change_loading_fonts();
         if self.loading_fonts.borrow().is_empty() {
-            self.switch_to_loaded(vm);
+            self.switch_to_loaded(vm, ReadyPromiseFulfillment::AtOnce);
         }
     }
 
@@ -384,7 +384,13 @@ impl FontFaceSet {
         self.loading_fonts.borrow_mut(vm).retain(|entry| !entry.is(font));
         self.did_change_loading_fonts();
         if was_in_loading_fonts && self.loading_fonts.borrow().is_empty() {
-            self.switch_to_loaded(vm);
+            self.switch_to_loaded(
+                vm,
+                match allow_css_connected {
+                    AllowCSSConnected::No => ReadyPromiseFulfillment::AtOnce,
+                    AllowCSSConnected::Yes => ReadyPromiseFulfillment::FromTask,
+                },
+            );
         }
 
         true
@@ -430,7 +436,7 @@ impl FontFaceSet {
         if !self.loading_fonts.borrow().is_empty() {
             self.loading_fonts.borrow_mut(vm).clear();
             self.did_change_loading_fonts();
-            self.switch_to_loaded(vm);
+            self.switch_to_loaded(vm, ReadyPromiseFulfillment::AtOnce);
         }
         Ok(())
     }
@@ -646,7 +652,7 @@ impl FontFaceSet {
             //         entries all have deferred unicode-ranges that no rendered codepoint matched. Without this the
             //         ready promise stays pending forever.
             if self.loading_fonts.borrow().is_empty() {
-                self.switch_to_loaded(vm);
+                self.switch_to_loaded(vm, ReadyPromiseFulfillment::AtOnce);
             }
 
             // 2. If the FontFaceSet is stuck on the environment, unmark it as such.
@@ -680,7 +686,7 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#switch-the-fontfaceset-to-loaded
-    fn switch_to_loaded(&self, vm: &Vm) {
+    fn switch_to_loaded(&self, vm: &Vm, fulfillment: ReadyPromiseFulfillment) {
         // 1. Let font face set be the given FontFaceSet.
         // 2. If font face set is pending on the environment, mark it as stuck on the environment, and exit this
         //    algorithm.
@@ -700,9 +706,19 @@ impl FontFaceSet {
         self.status.set(FontFaceSetLoadStatus::Loaded);
 
         // 4. Fulfill font face set’s [[ReadyPromise]] attribute’s value with font face set.
-        let realm = self.realm;
-        self.ready_promise_is_resolved.set(true);
-        with_temporary_execution_context_and_callbacks(realm, || self.ready_promise().resolve(vm, self.this()));
+        match fulfillment {
+            ReadyPromiseFulfillment::AtOnce => self.fulfill_ready_promise(vm),
+            // AD-HOC: The spec fulfills the promise at once here too. But without a script running, its reactions would
+            //         then run right here, with the style sheet of the font still in the middle of its removal.
+            ReadyPromiseFulfillment::FromTask => queue_a_task(vm, TaskSource::FontLoading, self.this(), |vm, this| {
+                // NB: Pending style or layout changes can start another font load, which this then has to wait for.
+                // SAFETY: The set is live.
+                unsafe { web_css_font_face_set_update_layout(this.as_abi(), true) };
+                if this.status.get() == FontFaceSetLoadStatus::Loaded && !this.ready_promise_is_resolved.get() {
+                    this.fulfill_ready_promise(vm);
+                }
+            }),
+        }
 
         // AD-HOC: A set that never switched to loading only fulfills its ready promise. Firing loadingdone for it would
         //         report a load that never happened.
@@ -730,6 +746,17 @@ impl FontFaceSet {
             });
         });
     }
+
+    fn fulfill_ready_promise(&self, vm: &Vm) {
+        self.ready_promise_is_resolved.set(true);
+        with_temporary_execution_context_and_callbacks(self.realm, || self.ready_promise().resolve(vm, self.this()));
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ReadyPromiseFulfillment {
+    AtOnce,
+    FromTask,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]

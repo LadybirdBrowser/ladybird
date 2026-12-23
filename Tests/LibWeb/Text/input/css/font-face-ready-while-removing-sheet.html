@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Each case takes away the sheet of the only font face that is loading, which settles document.fonts.ready. Its
+    // reaction then removes whatever still holds the sheet.
+    const blobURL = text => URL.createObjectURL(new Blob([text], { type: "text/css" }));
+    const nextFrame = window => new Promise(resolve => window.requestAnimationFrame(() => setTimeout(resolve)));
+
+    const style = rules => `<style>${rules}</style>`;
+    const link = rules => `<link rel="stylesheet" href="${blobURL(rules)}">`;
+    const owner = document => document.querySelector("style, link");
+    const removeOwner = document => owner(document).remove();
+
+    async function changeHref(document) {
+        const link = owner(document);
+        const loaded = new Promise(resolve => link.addEventListener("load", resolve, { once: true }));
+        link.href = blobURL("p { color: blue; }");
+        await Promise.race([loaded, document.fonts.ready]);
+    }
+
+    function adopt(document, rules) {
+        const sheet = new document.defaultView.CSSStyleSheet();
+        sheet.replaceSync(rules);
+        document.adoptedStyleSheets = [sheet];
+    }
+
+    const cases = {
+        "link, change href": { markup: link, takeAway: changeHref },
+        "link, remove": { markup: link, takeAway: removeOwner, react: () => {} },
+        "link, disable": { markup: link, takeAway: document => (owner(document).disabled = true) },
+        "link, change media": { markup: link, takeAway: document => (owner(document).media = "print") },
+        "style, change text": { markup: style, takeAway: document => (owner(document).textContent = "p { color: blue; }") },
+        "style, remove": { markup: style, takeAway: removeOwner, react: () => {} },
+        "style, disable": { markup: style, takeAway: document => (owner(document).sheet.disabled = true) },
+        "style, change media": { markup: style, takeAway: document => (owner(document).media = "print") },
+        "adopted, remove": {
+            prepare: adopt,
+            takeAway: document => (document.adoptedStyleSheets = []),
+            react: () => {},
+        },
+        "adopted, disable": {
+            prepare: adopt,
+            takeAway: document => (document.adoptedStyleSheets[0].disabled = true),
+            react: document => (document.adoptedStyleSheets = []),
+        },
+        "link, move into a shadow root": {
+            markup: link,
+            takeAway: document => {
+                const host = document.body.appendChild(document.createElement("div"));
+                host.attachShadow({ mode: "open" }).append(owner(document));
+            },
+            react: document => document.querySelector("div").shadowRoot.replaceChildren(),
+        },
+    };
+
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const fontURL = await server.createEcho("GET", `/font-face-ready-while-removing-sheet-${token}.woff`, {
+            status: 404,
+            headers: { "Content-Type": "font/woff" },
+            wait_for_unblock: token,
+        });
+        const rules = `@font-face { font-family: Pending; src: url("${fontURL}"); } p { color: green; }`;
+
+        for (const [name, { markup, prepare, takeAway, react = removeOwner }] of Object.entries(cases)) {
+            const iframe = document.createElement("iframe");
+            iframe.srcdoc = `<!DOCTYPE html>${markup?.(rules) ?? ""}<p>Text</p>`;
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            document.body.append(iframe);
+            await loaded;
+
+            const inner = iframe.contentDocument;
+            prepare?.(inner, rules);
+            await nextFrame(iframe.contentWindow);
+            await inner.fonts.ready;
+            await nextFrame(iframe.contentWindow);
+            // A rendering update while the sheet of a link loads would put off the promise until the next one.
+            internals.setManualRenderingOpportunities(true);
+            [...inner.fonts][0].load().catch(() => {});
+            const ready = inner.fonts.ready.then(() => react(inner));
+            await takeAway(inner);
+            internals.setManualRenderingOpportunities(false);
+            await ready;
+
+            const color = iframe.contentWindow.getComputedStyle(inner.querySelector("p")).color;
+            const sheets = inner.styleSheets.length + inner.adoptedStyleSheets.length;
+            println(`${name}: sheets: ${sheets}, fonts: ${inner.fonts.size}, ${inner.fonts.status}, ${color}`);
+            iframe.remove();
+        }
+        await fetch(`${server.baseURL}/unblock/${token}`);
+    });
+</script>
