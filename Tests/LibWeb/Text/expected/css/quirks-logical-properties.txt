@@ -1,0 +1,6 @@
+width: 10 -> 10px
+inline-size: 10 -> invalid
+padding-left: 10 -> 10px
+padding-inline-start: 10 -> invalid
+border-left-color: ff0000 -> rgb(255, 0, 0)
+border-inline-start-color: ff0000 -> invalid
