@@ -26,6 +26,7 @@ use crate::utf16::Utf16View;
 use libjs_parser::columns::NONE;
 use libjs_parser::columns::function_flag;
 use libjs_parser::columns::tag;
+use libjs_parser::intern::NameTables;
 use libjs_parser::token::N_PROTO;
 use libjs_parser::token::T;
 pub(crate) use libjs_parser::tree::CapturedName;
@@ -286,8 +287,31 @@ pub(crate) struct NameTable {
 }
 
 impl NameTable {
+    /// The table of the names of a parse, whose interner has these `tables`.
+    pub(crate) fn from_interner_tables(tables: &NameTables<'_>) -> Self {
+        // OPTIMIZATION: Text that is all ASCII is the same here as in the interner.
+        if tables.text.is_ascii() {
+            let spans = tables.spans.iter().map(|&(start, length)| NameSpan {
+                start,
+                length,
+                is_ascii: true,
+            });
+            return Self {
+                spans: spans.collect(),
+                ascii_text: tables.text.into(),
+                ..Self::default()
+            };
+        }
+        Self::from_parser_names(
+            tables
+                .spans
+                .iter()
+                .map(|&(start, length)| &tables.text[start as usize..(start + length) as usize]),
+        )
+    }
+
     /// The table of `names`, in the order of their ids, which works out the size of each list first.
-    pub(crate) fn from_parser_names<'a>(names: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Self {
+    fn from_parser_names<'a>(names: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Self {
         let (mut ascii_bytes, mut utf16_units, mut utf8_bytes, mut utf8_names) = (0, 0, 0, 0);
         for name in names.clone() {
             if name.is_ascii() {
