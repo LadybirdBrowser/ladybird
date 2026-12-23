@@ -20,6 +20,7 @@ use crate::dom::svg_graphics_element::ctm;
 use crate::layout::StyleValues;
 use crate::layout::svg_formatting_context::{FfiSvgGeometryElementShape, SvgAttributeFacts};
 use crate::stage::{MainThread, OnMainThread};
+use crate::svg::referrers::web_svg_request_layout_update;
 use crate::svg::stroke_style::{percentage_basis, svg_stroke_style_for_percentage_basis};
 
 unsafe extern "C" {
@@ -28,7 +29,6 @@ unsafe extern "C" {
         context: *mut c_void,
         measure: unsafe extern "C" fn(*mut c_void, &FfiSvgGeometryElementShape),
     );
-    fn web_svg_geometry_element_set_needs_layout_update(element: RawNodeRef);
 }
 
 fn measure_geometry<R, M>(_: &mut MainThread<'_>, element: NodeRef, measure: M) -> Option<R>
@@ -179,6 +179,6 @@ pub(crate) fn attribute_change_steps(
     .contains(&local_name)
     {
         // SAFETY: The element is live.
-        unsafe { web_svg_geometry_element_set_needs_layout_update(element) };
+        unsafe { web_svg_request_layout_update(element) };
     }
 }

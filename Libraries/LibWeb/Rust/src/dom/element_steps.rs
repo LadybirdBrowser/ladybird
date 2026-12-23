@@ -922,15 +922,23 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::SVGTextPathElement,
-        ElementSteps::box_kind(ElementBoxKind::SvgTextPath),
+        ElementSteps::box_kind(ElementBoxKind::SvgTextPath)
+            .with_attribute_change_steps(svg::text::attribute_change_steps)
+            .ignoring_id_and_class(),
     ),
     (
         NodeClassId::SVGTSpanElement,
-        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(svg::box_kinds::tspan)),
+        ElementSteps::NONE
+            .with_box_kind(BoxKindStep::Of(svg::box_kinds::tspan))
+            .with_attribute_change_steps(svg::text::attribute_change_steps)
+            .ignoring_id_and_class(),
     ),
     (
         NodeClassId::SVGTextElement,
-        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(svg::box_kinds::text)),
+        ElementSteps::NONE
+            .with_box_kind(BoxKindStep::Of(svg::box_kinds::text))
+            .with_attribute_change_steps(svg::text::attribute_change_steps)
+            .ignoring_id_and_class(),
     ),
     (
         NodeClassId::SVGUseElement,
@@ -1240,6 +1248,9 @@ pub(super) fn run_attribute_change_steps(
     }
     if value_changed && name.namespace().is_none() && element.class_id().is_a(NodeClassId::SVGElement) {
         svg::animation::transform_attribute_changed(main_thread, element, name.local_name().units());
+        if element.class_id().is_a(NodeClassId::SVGGraphicsElement) {
+            svg::conditional_processing::graphics_element_attribute_changed(main_thread, element, name);
+        }
     }
     if name.namespace().is_none() && is_form_associated_element(element) {
         form_controls::attribute_change_steps(main_thread, element, name.local_name().units(), old_value.is_some());

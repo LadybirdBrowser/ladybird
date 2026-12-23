@@ -577,6 +577,13 @@ void Web::DOM::RustFFI::web_svg_request_layout_tree_rebuild(Node* element, Layou
         return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
     case LayoutTreeRebuild::ResourceContentChange:
         return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
+    case LayoutTreeRebuild::ConditionalProcessingAttributeChange:
+        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
     }
     VERIFY_NOT_REACHED();
+}
+
+void Web::DOM::RustFFI::web_svg_request_layout_update(Node* element)
+{
+    element->set_needs_layout_update(SetNeedsLayoutReason::StyleChange);
 }
