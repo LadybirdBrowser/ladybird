@@ -18,33 +18,40 @@ use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use ak::Utf16View;
 #[cfg(not(test))]
 use encoding_rs::Encoding;
+use libgc_api::CellPointer;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::capi::CellTypeInfo;
-use libgc_api::capi::GCVisitor;
 use libgc_api::cell::RustCell;
 use libgc_api::cell::type_info_of;
 use libweb_html_tokenizer::RustFfiTokenizerHandle;
 use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::parser::APPEND_CHILD_OFFSET;
+use libweb_html_tokenizer::parser::AdjustedInsertionLocation;
+use libweb_html_tokenizer::parser::DeclarativeShadowRootInit;
+use libweb_html_tokenizer::parser::ElementForToken;
+use libweb_html_tokenizer::parser::FragmentToParse;
+use libweb_html_tokenizer::parser::HostParser;
 use libweb_html_tokenizer::parser::RunResult;
 use libweb_html_tokenizer::parser::RustFfiHtmlAttributeNamespace;
 use libweb_html_tokenizer::parser::RustFfiHtmlNamespace;
-use libweb_html_tokenizer::parser::RustFfiHtmlParserAttribute;
-use libweb_html_tokenizer::parser::RustFfiHtmlParserContextAttribute;
 use libweb_html_tokenizer::parser::RustFfiHtmlQuirksMode;
 use libweb_html_tokenizer::parser::RustFfiHtmlShadowRootMode;
 use libweb_html_tokenizer::parser::RustFfiHtmlSlotAssignmentMode;
+use libweb_html_tokenizer::parser::SanitizerAction as TreeSanitizerAction;
+use libweb_html_tokenizer::parser::TreeAttribute;
 use libweb_html_tokenizer::parser::TreeConstruction;
 use libweb_html_tokenizer::parser::TreeHost;
+use libweb_html_tokenizer::parser::TreeNode;
+use libweb_html_tokenizer::parser::TreeText;
+use libweb_html_tokenizer::token::HtmlName;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 use libweb_html_tokenizer::tokenizer::State;
 use smallvec::SmallVec;
@@ -170,18 +177,18 @@ unsafe extern "C" {
     // The DOM operations of tree construction, see DOCUMENT_TREE_HOST.
     fn ladybird_html_parser_set_document_quirks_mode(document: &NodeCell, mode: RustFfiHtmlQuirksMode);
     fn ladybird_html_parser_document_is_iframe_srcdoc_document(document: &NodeCell) -> bool;
-    fn ladybird_html_parser_log_parse_error(parser: *mut c_void, message_ptr: *const u8, message_len: usize);
+    fn ladybird_html_parser_log_parse_error(message_ptr: *const u8, message_len: usize);
     fn ladybird_html_parser_parse_errors_enabled() -> bool;
-    fn ladybird_html_parser_handle_element_popped(element: usize);
+    fn ladybird_html_parser_handle_element_popped(element: &NodeCell);
     fn ladybird_html_parser_attach_declarative_shadow_root(
-        host: usize,
+        host: &NodeCell,
         mode: RustFfiHtmlShadowRootMode,
         slot_assignment: RustFfiHtmlSlotAssignmentMode,
         clonable: bool,
         serializable: bool,
         delegates_focus: bool,
         keep_custom_element_registry_null: bool,
-    ) -> usize;
+    ) -> Option<NonNull<NodeCell>>;
 
     // The steps of "create an element for the token" and of the "in body" insertion mode that need the C++ state
     // of elements.
@@ -191,26 +198,59 @@ unsafe extern "C" {
     fn web_html_parser_set_had_duplicate_attribute(element: &NodeCell);
 }
 
-/// The node whose handle tree construction has, `handle`.
+/// What the functions of DOCUMENT_TREE_HOST know of the run of tree construction that calls them.
 ///
-/// # Safety
-///
-/// `handle` must be a live node.
-unsafe fn node_from_handle(handle: usize, main_thread: &MainThread<'_>) -> NodeRef {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { NodeRef::from_cell(&*(handle as *const NodeCell), main_thread) }
+/// Its main thread token is the only one of the run, so that a function that takes the [`HostParser`] by `&` can only
+/// read the DOM, and one that takes it by `&mut` holds no read handle from before the call.
+struct ParserRun<'a> {
+    parser: &'a HtmlParser,
+    main_thread: MainThread<'static>,
+}
+
+impl ParserRun<'_> {
+    /// The run, as tree construction passes it to the functions of DOCUMENT_TREE_HOST.
+    fn host_parser(&mut self) -> HostParser<'_> {
+        // SAFETY: Those functions get the run back with of() and of_mut(). It stays borrowed while the result lives.
+        unsafe { HostParser::new(NonNull::from(self).cast()) }
+    }
+
+    #[inline(always)]
+    fn of<'b>(host: &'b HostParser<'_>) -> &'b ParserRun<'b> {
+        // SAFETY: Only host_parser() makes what tree construction passes to the functions of this module, which
+        //         borrows the run for as long, and `host` is borrowed for the result.
+        unsafe { host.context().cast::<ParserRun<'b>>().as_ref() }
+    }
+
+    #[inline(always)]
+    fn of_mut<'b>(host: &'b mut HostParser<'_>) -> (&'b HtmlParser, &'b mut MainThread<'static>) {
+        // SAFETY: As for of(), and `host` is borrowed exclusively for the result. Nothing can store a parser that lives
+        //         shorter in the run, as the result has no reference to where the run keeps it.
+        let run = unsafe { host.context().cast::<ParserRun<'b>>().as_mut() };
+        (run.parser, &mut run.main_thread)
+    }
+}
+
+/// The node that tree construction holds as `node`.
+#[inline(always)]
+fn node_of(node: TreeNode) -> NodeRef {
+    // SAFETY: Only tree_node() makes the nodes of tree construction, which keeps them alive as a NodeRef has to be.
+    unsafe { NodeRef::from_cell_unchecked(node.address().cast()) }
+}
+
+/// `node`, as tree construction holds it.
+#[inline(always)]
+fn tree_node(node: NodeRef) -> TreeNode {
+    // SAFETY: The functions of DOCUMENT_TREE_HOST take a node to be the address of its cell. Tree construction holds it
+    //         on the stack, or in the state whose nodes the parser visits.
+    unsafe { TreeNode::from_address(node.cell_address()) }
 }
 
 /// The value of the attribute of the token named `name`, if it has one.
-fn token_attribute_value<'a>(
-    attributes: &'a [RustFfiHtmlParserAttribute],
-    name: &str,
-) -> Option<&'a RustFfiHtmlUtf16View> {
+fn token_attribute_value<'a>(attributes: &'a [TreeAttribute<'_>], name: &str) -> Option<Utf16View<'a>> {
     attributes
         .iter()
-        // SAFETY: Tree construction passes attributes whose local names are live strings.
-        .find(|attribute| units_equal_ascii(unsafe { ak::utf16_string_units(&attribute.local_name) }, name))
-        .map(|attribute| &attribute.value)
+        .find(|attribute| units_equal_ascii(attribute.local_name.as_fly_string().as_units(), name))
+        .map(|attribute| attribute.value)
 }
 
 /// The namespace that tree construction gives as `namespace_`, with the code units `namespace_uri` for any other.
@@ -240,14 +280,8 @@ fn attribute_namespace_from_tree_construction(namespace_: RustFfiHtmlAttributeNa
     }
 }
 
-/// The interned string with the code units of `view`, which tree construction lends for the call.
-///
-/// # Safety
-///
-/// The view must name as many live code units as its length says.
-unsafe fn fly_string_from_ffi(view: RustFfiHtmlUtf16View) -> ak::Utf16FlyString {
-    // SAFETY: Guaranteed by the caller.
-    ak::Utf16FlyString::from_utf16_string(&unsafe { string_from_ffi(view) })
+fn fly_string_from_view(view: Utf16View<'_>) -> ak::Utf16FlyString {
+    ak::Utf16FlyString::from_utf16_string(&view.into())
 }
 
 fn raw_of(string: Option<&ak::Utf16FlyString>) -> usize {
@@ -255,39 +289,20 @@ fn raw_of(string: Option<&ak::Utf16FlyString>) -> usize {
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
-///
-/// # Safety
-///
-/// Tree construction calls this on the main thread with the parser that run() gave it, live nodes and as many live
-/// attributes as it says.
-unsafe extern "C" fn create_an_element_for_the_token(
-    parser: *mut c_void,
-    intended_parent: usize,
-    namespace_: RustFfiHtmlNamespace,
-    namespace_uri_ptr: *const u16,
-    namespace_uri_len: usize,
-    local_name_raw: usize,
-    attributes: *const RustFfiHtmlParserAttribute,
-    attribute_count: usize,
-    had_duplicate_attribute: bool,
-    form_element: usize,
-    parsing_template_contents: bool,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let parser = unsafe { parser_from_tree_construction(parser) };
-    // SAFETY: Guaranteed by the caller.
-    let (token_attributes, namespace_uri) = unsafe {
-        (
-            ak::slice_from_raw_parts(attributes, attribute_count),
-            ak::slice_from_raw_parts(namespace_uri_ptr, namespace_uri_len),
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The caller passes live nodes.
-    let intended_parent = unsafe { node_from_handle(intended_parent, &main_thread) };
-    // SAFETY: Tree construction passes a live interned string.
-    let local_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(local_name_raw) };
+fn create_an_element_for_the_token(host: &mut HostParser<'_>, token: ElementForToken<'_>) -> TreeNode {
+    let (parser, main_thread) = ParserRun::of_mut(host);
+    let ElementForToken {
+        intended_parent,
+        namespace_,
+        namespace_uri,
+        local_name,
+        attributes: token_attributes,
+        had_duplicate_attribute,
+        form_element,
+        parsing_template_contents,
+    } = token;
+    let intended_parent = node_of(intended_parent);
+    let local_name = local_name.as_fly_string();
 
     // 1. If the active speculative HTML parser is not null, then return the result of creating a speculative mock
     //    element given namespace, token's tag name, and token's attributes.
@@ -306,18 +321,17 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
     // 5. Let sanitizerConfig be the parser's parser sanitizer configuration.
     let sanitizer_config = parser.sanitizer_configuration.get();
-    let namespace = namespace_from_tree_construction(namespace_, namespace_uri);
+    let namespace = namespace_from_tree_construction(namespace_, namespace_uri.unwrap_or_default());
 
     // 6. Let sanitizerAction be "Keep".
     // 7. If sanitizerConfig is not null, then set sanitizerAction to the result of getting the sanitizer action for an
     //    element name given localName, namespace, and sanitizerConfig.
     let sanitizer_action = sanitizer_config.map_or(SanitizerAction::Keep, |sanitizer_config| {
-        sanitizer_action_for_element_name(&local_name, namespace.as_ref(), sanitizer_config)
+        sanitizer_action_for_element_name(local_name, namespace.as_ref(), sanitizer_config)
     });
 
     // 8. Let is be the value of the "is" attribute in token, if such an attribute exists; otherwise null.
-    // SAFETY: Tree construction lends the attributes for the call.
-    let mut is = token_attribute_value(token_attributes, "is").map(|is| unsafe { fly_string_from_ffi(*is) });
+    let mut is = token_attribute_value(token_attributes, "is").map(fly_string_from_view);
 
     // 9. If is is non-null, sanitizerConfig is non-null, and the result of checking if a sanitizer config allows an
     //    attribute given "is", null, is, localName, namespace, and sanitizerConfig is false, then set is to null.
@@ -327,7 +341,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
             &ak::fly_string!("is"),
             None,
             &ak::Utf16String::from(is_value),
-            &local_name,
+            local_name,
             namespace.as_ref(),
             sanitizer_config,
         )
@@ -345,9 +359,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
                 sanitizer_config_allows_attribute(
                     &ak::fly_string!("customelementregistry"),
                     None,
-                    // SAFETY: Tree construction lends the attributes for the call.
-                    &unsafe { string_from_ffi(*value) },
-                    &local_name,
+                    &value.into(),
+                    local_name,
                     namespace.as_ref(),
                     sanitizer_config,
                 )
@@ -376,7 +389,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 12. Let definition be null if sanitizerAction is not "Keep"; otherwise the result of looking up a custom element
     //     definition given registry, namespace, localName, and is.
     // SAFETY: The strings are live for the call.
-    let name = unsafe { qualified_name::ensure(&mut main_thread, local_name_raw, 0, raw_of(namespace.as_ref())) };
+    let name = unsafe { qualified_name::ensure(main_thread, local_name.raw_identity(), 0, raw_of(namespace.as_ref())) };
     // OPTIMIZATION: Only an element in the HTML namespace with an is value or a local name that is a valid custom
     //               element name, which contains a hyphen, can have a definition.
     let may_have_definition =
@@ -421,27 +434,27 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
         // 4. Push a new element queue onto document's relevant agent's custom element reactions stack.
         // NB: The relevant agent of every node is the agent of the main thread.
-        push_element_queue(&mut main_thread)
+        push_element_queue(main_thread)
     });
 
     // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
     //     willExecuteScript, and creationRegistry.
     // SAFETY: The name is held.
     let element = create_an_element(
-        &mut main_thread,
+        main_thread,
         document,
         unsafe { name.as_ref() },
         is.as_ref(),
         will_execute_script,
         creation_registry,
     );
-    release_qualified_name(&mut main_thread, name);
+    release_qualified_name(main_thread, name);
 
     // AD-HOC: Let style elements know which document they were originally parsed for.
     //         This is used for the render-blocking logic.
     let class_id = element.class_id();
     if style_element::is_style_element_class(class_id) {
-        style_element::set_parser_document(&mut main_thread, element, document);
+        style_element::set_parser_document(main_thread, element, document);
     }
 
     // AD-HOC: Let link elements know which document they were originally parsed for.
@@ -470,12 +483,12 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
     if sanitizer_action == SanitizerAction::ReplaceWithChildren {
-        set_custom_element_registry(&mut main_thread, element, registry.registry(document));
+        set_custom_element_registry(main_thread, element, registry.registry(document));
     }
 
     // 24. If keepRegistryNull is true, then set element's keep custom element registry null to true.
     if keep_registry_null {
-        set_keep_custom_element_registry_null(&mut main_thread, element, true);
+        set_keep_custom_element_registry_null(main_thread, element, true);
     }
 
     // 18. For each attribute of token's attributes:
@@ -488,13 +501,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
         reserve_attributes(element, token_attributes.len());
     }
     for attribute in token_attributes {
-        // SAFETY: Tree construction passes attributes with live strings.
-        let (attribute_local_name, value) = unsafe {
-            (
-                ak::Utf16FlyString::from_raw_borrowed(attribute.local_name),
-                string_from_ffi(attribute.value),
-            )
-        };
+        let attribute_local_name = attribute.local_name.as_fly_string();
+        let value = ak::Utf16String::from(attribute.value);
         let attribute_namespace = attribute_namespace_from_tree_construction(attribute.namespace_);
 
         // 1. If sanitizerConfig is not null:
@@ -505,10 +513,10 @@ unsafe extern "C" fn create_an_element_for_the_token(
         //       attrNamespace, attribute's value, localName, namespace, and sanitizerConfig is false, then continue.
         if let Some(sanitizer_config) = sanitizer_config
             && !sanitizer_config_allows_attribute(
-                &attribute_local_name,
+                attribute_local_name,
                 attribute_namespace.as_ref(),
                 &value,
-                &local_name,
+                local_name,
                 namespace.as_ref(),
                 sanitizer_config,
             )
@@ -517,13 +525,12 @@ unsafe extern "C" fn create_an_element_for_the_token(
         }
 
         // 2. Append attribute to element.
-        // SAFETY: Tree construction lends the prefix for the call.
-        let prefix = (attribute.prefix.length != 0).then(|| unsafe { fly_string_from_ffi(attribute.prefix) });
+        let prefix = attribute.prefix.map(fly_string_from_view);
         if batch {
             // SAFETY: The names are interned and live for the call.
             let name = unsafe {
                 qualified_name::ensure(
-                    &mut main_thread,
+                    main_thread,
                     attribute_local_name.raw_identity(),
                     raw_of(prefix.as_ref()),
                     raw_of(attribute_namespace.as_ref()),
@@ -532,9 +539,9 @@ unsafe extern "C" fn create_an_element_for_the_token(
             attributes.push(ParserAttribute { name, value });
         } else {
             append_an_attribute_with_interned_name(
-                &mut main_thread,
+                main_thread,
                 element,
-                &attribute_local_name,
+                attribute_local_name,
                 prefix.as_ref(),
                 attribute_namespace.as_ref(),
                 value,
@@ -547,10 +554,10 @@ unsafe extern "C" fn create_an_element_for_the_token(
         // script here. We hold the names across them. Only this call borrows the cache.
         unsafe {
             let shared_lists = crate::dom::document::shared_element_data_cache(document);
-            append_initial_attributes(&mut main_thread, element, &attributes, shared_lists, None);
+            append_initial_attributes(main_thread, element, &attributes, shared_lists, None);
         }
         for attribute in attributes {
-            release_qualified_name(&mut main_thread, attribute.name);
+            release_qualified_name(main_thread, attribute.name);
         }
     }
 
@@ -560,7 +567,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
         //    (This will be the same element queue as was pushed above.)
         // 2. Invoke custom element reactions in queue.
         // NB: This can run script.
-        pop_element_queue_and_invoke_reactions(&mut main_thread, queue);
+        pop_element_queue_and_invoke_reactions(main_thread, queue);
 
         // 3. If parserDocument is not document, then decrement parserDocument's throw-on-dynamic-markup-insertion
         //    counter.
@@ -580,13 +587,13 @@ unsafe extern "C" fn create_an_element_for_the_token(
     if script::is_script_element_class(element.class_id()) {
         if !parser.parsing_fragment && parser.scripting_mode != ParserScriptingMode::Fragment {
             let from_source = !parser.with_tokenizer(|tokenizer| tokenizer.is_reading_inserted_input());
-            script::set_parser_document(&mut main_thread, element, parser_document, from_source);
+            script::set_parser_document(main_thread, element, parser_document, from_source);
         }
         if parser.scripting_mode != ParserScriptingMode::Fragment {
-            script::set_force_async(&mut main_thread, element, false);
+            script::set_force_async(main_thread, element, false);
         }
         if parser.parsing_fragment && parser.scripting_mode != ParserScriptingMode::Fragment {
-            script::set_already_started(&mut main_thread, element, true);
+            script::set_already_started(main_thread, element, true);
         }
     }
 
@@ -605,7 +612,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 21. If element is a resettable element and not a form-associated custom element, then invoke its reset
     //     algorithm. (This initializes the element's value and checkedness based on the element's attributes.)
     if is_form_associated_element_but_not_custom && is_resettable(element) {
-        reset_algorithm(&mut main_thread, element);
+        reset_algorithm(main_thread, element);
     }
 
     // 22. If element is a form-associated element and not a form-associated custom element, the form element pointer
@@ -616,25 +623,21 @@ unsafe extern "C" fn create_an_element_for_the_token(
     //     element pointed to by the form element pointer and set element's parser inserted flag.
     // NB: Tree construction passes a null form element if the parser's fragment context element is non-null or the
     //     insertion target redirection map has an entry for the element pointed to by the form element pointer.
-    if form_element != 0 && !parsing_template_contents && is_form_associated_element_but_not_custom {
-        // SAFETY: The caller passes live nodes.
-        let form = unsafe { node_from_handle(form_element, &main_thread) };
+    if let Some(form) = form_element.map(node_of)
+        && !parsing_template_contents
+        && is_form_associated_element_but_not_custom
+    {
         let has_form_attribute = element
-            .read(&main_thread)
+            .read(main_thread)
             .as_element()
             .is_some_and(|element| has_attribute(element, ak::fly_string_raw!("form")));
         if (!is_listed(element) || !has_form_attribute) && intended_parent.root() == form.root() {
-            associate_with_parser_form(&mut main_thread, element, form);
+            associate_with_parser_form(main_thread, element, form);
         }
     }
 
     // 23. Return element.
-    handle_of(Some(element))
-}
-
-/// The handle of `node`, for tree construction, or 0 for none.
-fn handle_of(node: Option<NodeRef>) -> usize {
-    node.map_or(0, |node| core::ptr::from_ref(node.cell()).expose_provenance())
+    tree_node(element)
 }
 
 /// Inserts `node`, which the parser has just created or moves, into `parent` before `child`.
@@ -683,25 +686,23 @@ fn child_before_offset(parent: NodeRef, offset: usize) -> Option<NodeRef> {
     }
 }
 
-/// The string of the data of a Text node with the code units of `text`, which are all ASCII if `is_ascii` says so.
-fn text_node_data(text: Utf16View<'_>, is_ascii: bool) -> ak::Utf16String {
-    if let Some(length) = newline_then_spaces_length(text) {
+/// The string of the data of a Text node with the code units of `text`.
+fn text_node_data(text: TreeText<'_>) -> ak::Utf16String {
+    if let Some(length) = newline_then_spaces_length(text.text()) {
         return newline_then_spaces_string(length);
     }
-    match text {
-        // SAFETY: Tree construction marks text ASCII only when each of its code units is.
-        Utf16View::Latin1(units) if is_ascii => unsafe { ak::Utf16String::from_ascii_unchecked(units) },
-        _ => text.into(),
+    match text.text() {
+        // SAFETY: The text says that each of its code units is ASCII.
+        Utf16View::Latin1(units) if text.is_ascii() => unsafe { ak::Utf16String::from_ascii_unchecked(units) },
+        text => text.into(),
     }
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#insert-a-character
 // NB: Steps 3 to 5, given the adjusted insertion location and the characters of the token and those buffered with it.
-unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool) {
-    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let parent = unsafe { node_from_handle(parent, &main_thread) };
+fn insert_text(host: &mut HostParser<'_>, location: AdjustedInsertionLocation, text: TreeText<'_>) {
+    let (_, main_thread) = ParserRun::of_mut(host);
+    let (parent, offset) = (node_of(location.parent), location.offset);
 
     // 3. If the adjusted insertion location is in a Document node, then return.
     // NOTE: The DOM will not let Document nodes have Text node children, so they are dropped on the floor.
@@ -709,15 +710,14 @@ unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtml
         return;
     }
 
-    // SAFETY: Tree construction lends the text for the call.
-    let data = text_node_data(unsafe { utf16_view_from_ffi(text) }, is_ascii);
+    let data = text_node_data(text);
 
     // 4. If there is a Text node immediately before the adjusted insertion location, then append data to that Text
     //    node's data.
     if let Some(previous_text) =
         child_before_offset(parent, offset).filter(|child| child.class_id().is_a(NodeClassId::Text))
     {
-        with_parser_changing_children(&mut main_thread, parent, |main_thread| {
+        with_parser_changing_children(main_thread, parent, |main_thread| {
             let length = previous_text.read(main_thread).data().units().len();
             replace_data(main_thread, previous_text, length, 0, data.as_units(), None);
         });
@@ -727,103 +727,73 @@ unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtml
     // 5. Otherwise, create a new Text node whose data is data and whose node document is the same as that of the
     //    element in which the adjusted insertion location finds itself, and insert the newly created node at the
     //    adjusted insertion location.
-    let text = create_text(&mut main_thread, parent, data);
+    let text = create_text(main_thread, parent, data);
     let child = child_at_offset(parent, offset);
-    insert_node_for_parser(&mut main_thread, parent, text, child);
+    insert_node_for_parser(main_thread, parent, text, child);
 }
 
-unsafe extern "C" fn create_document_type(
-    parser: *mut c_void,
-    name: RustFfiHtmlUtf16View,
-    public_id: RustFfiHtmlUtf16View,
-    system_id: RustFfiHtmlUtf16View,
-) -> usize {
-    // SAFETY: Tree construction calls this on the main thread with the parser that run() gave it.
-    let (parser, mut main_thread) = unsafe { (parser_from_tree_construction(parser), main_thread()) };
-    // SAFETY: Tree construction lends the strings for the call.
-    let (name, public_id, system_id) = unsafe {
-        (
-            string_from_ffi(name),
-            string_from_ffi(public_id),
-            string_from_ffi(system_id),
-        )
-    };
-    let name = ak::Utf16FlyString::from_utf16_string(&name);
-    handle_of(Some(node_objects::create_document_type(
-        &mut main_thread,
+fn create_document_type(
+    host: &mut HostParser<'_>,
+    name: Utf16View<'_>,
+    public_id: Utf16View<'_>,
+    system_id: Utf16View<'_>,
+) -> TreeNode {
+    let (parser, main_thread) = ParserRun::of_mut(host);
+    tree_node(node_objects::create_document_type(
+        main_thread,
         parser.document(),
-        name,
-        public_id,
-        system_id,
-    )))
+        fly_string_from_view(name),
+        public_id.into(),
+        system_id.into(),
+    ))
 }
 
-unsafe extern "C" fn create_comment(parser: *mut c_void, data: RustFfiHtmlUtf16View) -> usize {
-    // SAFETY: Tree construction calls this on the main thread with the parser that run() gave it.
-    let (parser, mut main_thread) = unsafe { (parser_from_tree_construction(parser), main_thread()) };
-    // SAFETY: Tree construction lends the data for the call.
-    let data = unsafe { string_from_ffi(data) };
-    handle_of(Some(node_objects::create_comment(
-        &mut main_thread,
+fn create_comment(host: &mut HostParser<'_>, data: Utf16View<'_>) -> TreeNode {
+    let (parser, main_thread) = ParserRun::of_mut(host);
+    tree_node(node_objects::create_comment(
+        main_thread,
         parser.document(),
-        data,
-    )))
+        data.into(),
+    ))
 }
 
-unsafe extern "C" fn append_child(parent: usize, child: usize) {
-    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let (parent, child) = unsafe {
-        (
-            node_from_handle(parent, &main_thread),
-            node_from_handle(child, &main_thread),
-        )
-    };
-    insert_node_for_parser(&mut main_thread, parent, child, None);
+fn append_child(host: &mut HostParser<'_>, parent: TreeNode, child: TreeNode) {
+    let (_, main_thread) = ParserRun::of_mut(host);
+    insert_node_for_parser(main_thread, node_of(parent), node_of(child), None);
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#insert-an-element-at-the-adjusted-insertion-location
 // NB: Steps 5 to 7, which push and pop an element queue where `queue_custom_element_reactions` says the parser's
 //     fragment context element is null, and step 6, which inserts the node at the adjusted insertion location.
-unsafe extern "C" fn insert_node(parent: usize, offset: usize, child: usize, queue_custom_element_reactions: bool) {
-    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let (parent, child) = unsafe {
-        (
-            node_from_handle(parent, &main_thread),
-            node_from_handle(child, &main_thread),
-        )
-    };
+fn insert_node(
+    host: &mut HostParser<'_>,
+    location: AdjustedInsertionLocation,
+    child: TreeNode,
+    queue_custom_element_reactions: bool,
+) {
+    let (_, main_thread) = ParserRun::of_mut(host);
+    let (parent, child) = (node_of(location.parent), node_of(child));
     // NB: The relevant agent of every node is the agent of the main thread.
-    let queue = (queue_custom_element_reactions && child.is_element()).then(|| push_element_queue(&mut main_thread));
-    let reference_child = child_at_offset(parent, offset);
-    insert_node_for_parser(&mut main_thread, parent, child, reference_child);
+    let queue = (queue_custom_element_reactions && child.is_element()).then(|| push_element_queue(main_thread));
+    let reference_child = child_at_offset(parent, location.offset);
+    insert_node_for_parser(main_thread, parent, child, reference_child);
     if let Some(queue) = queue {
         // NB: This can run script, which tree construction is ready for.
-        pop_element_queue_and_invoke_reactions(&mut main_thread, queue);
+        pop_element_queue_and_invoke_reactions(main_thread, queue);
     }
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#adoptionAgency
 // NB: Steps 20 and 21 of the outer loop, given the (target, refNode) pair computed by step 18, in the unsanitized case,
 //     in which lastNode is non-null.
-unsafe extern "C" fn reinsert_last_node(parent: usize, offset: usize, last_node: usize) {
-    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let (target, last_node) = unsafe {
-        (
-            node_from_handle(parent, &main_thread),
-            node_from_handle(last_node, &main_thread),
-        )
-    };
-    let ref_node = child_at_offset(target, offset);
+fn reinsert_last_node(host: &mut HostParser<'_>, location: AdjustedInsertionLocation, last_node: TreeNode) {
+    let (_, main_thread) = ParserRun::of_mut(host);
+    let (target, last_node) = (node_of(location.parent), node_of(last_node));
+    let ref_node = child_at_offset(target, location.offset);
 
     // 20. If lastNode is non-null and lastNode's parent is non-null, then remove lastNode.
     if last_node.parent().is_some() {
-        remove(&mut main_thread, last_node, false);
+        remove(main_thread, last_node, false);
     }
 
     // 21. If all of the following are true:
@@ -833,7 +803,7 @@ unsafe extern "C" fn reinsert_last_node(parent: usize, offset: usize, last_node:
     //     - target is not a Document node, or it does not have an element child; and
     //     - refNode is null or its parent is target,
     let can_insert = {
-        let (target_node, last_node_node) = (target.read(&main_thread), last_node.read(&main_thread));
+        let (target_node, last_node_node) = (target.read(main_thread), last_node.read(main_thread));
         last_node.parent().is_none()
             && !last_node_node.is_host_including_inclusive_ancestor_of(target_node)
             && (target.node_type() != NodeType::DOCUMENT_NODE || !target_node.children().any(Node::is_element))
@@ -843,90 +813,56 @@ unsafe extern "C" fn reinsert_last_node(parent: usize, offset: usize, last_node:
         // then:
         // 1. Assert: ensure pre-insert validity given lastNode, target, refNode, and « » does not throw.
         assert!(
-            ensure_pre_insert_validity_of(&main_thread, last_node, target, ref_node, ChildrenToExclude::Nothing)
+            ensure_pre_insert_validity_of(main_thread, last_node, target, ref_node, ChildrenToExclude::Nothing)
                 == PreInsertValidity::Valid
         );
 
         // 2. Insert lastNode into target before refNode.
-        insert_node_for_parser(&mut main_thread, target, last_node, ref_node);
+        insert_node_for_parser(main_thread, target, last_node, ref_node);
     }
 }
 
 // NB: Appends each child of `from` to `to`, as tree construction does for the children of the furthest block in the
 //     adoption agency algorithm.
-unsafe extern "C" fn move_all_children(from: usize, to: usize) {
-    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let (from, to) = unsafe { (node_from_handle(from, &main_thread), node_from_handle(to, &main_thread)) };
+fn move_all_children(host: &mut HostParser<'_>, from: TreeNode, to: TreeNode) {
+    let (_, main_thread) = ParserRun::of_mut(host);
+    let (from, to) = (node_of(from), node_of(to));
     // NB: The children of `from` as the call starts, each of which is its first child as its turn comes.
     let child_count = from.children().count();
     for _ in 0..child_count {
         let child = from.first_child().expect("the children of from stay until they move");
-        remove(&mut main_thread, child, false);
-        let validity = pre_insert(&mut main_thread, child, to, None, &[child]);
+        remove(main_thread, child, false);
+        let validity = pre_insert(main_thread, child, to, None, &[child]);
         assert!(validity == PreInsertValidity::Valid, "a moved child is a valid child");
     }
 }
 
-unsafe extern "C" fn visit_node(visitor: *mut c_void, node: usize) {
-    if let Some(node) = NonNull::new(core::ptr::with_exposed_provenance_mut::<c_void>(node)) {
-        // SAFETY: Tree construction passes the GC::Cell::Visitor it was handed, and live nodes.
-        unsafe { Visitor::from_raw(visitor.cast::<GCVisitor>()).visit_foreign_cell(node) };
-    }
+fn remove_node(host: &mut HostParser<'_>, node: TreeNode) {
+    remove(ParserRun::of_mut(host).1, node_of(node), true);
 }
 
-unsafe extern "C" fn remove_node(node: usize) {
-    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let node = unsafe { node_from_handle(node, &main_thread) };
-    remove(&mut main_thread, node, true);
+fn parent_node(_: &HostParser<'_>, node: TreeNode) -> Option<TreeNode> {
+    node_of(node).parent().map(tree_node)
 }
 
-unsafe extern "C" fn parent_node(node: usize) -> usize {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    handle_of(unsafe { node_from_handle(node, &main_thread) }.parent())
+fn child_at_index(_: &HostParser<'_>, parent: TreeNode, index: usize) -> Option<TreeNode> {
+    node_of(parent).children().nth(index).map(tree_node)
 }
 
-unsafe extern "C" fn child_at_index(parent: usize, index: usize) -> usize {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let parent = unsafe { node_from_handle(parent, &main_thread) };
-    handle_of(parent.children().nth(index))
+fn node_index(host: &HostParser<'_>, node: TreeNode) -> usize {
+    node_of(node).read(&ParserRun::of(host).main_thread).index()
 }
 
-unsafe extern "C" fn node_index(node: usize) -> usize {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    unsafe { node_from_handle(node, &main_thread) }
-        .read(&main_thread)
-        .index()
-}
-
-unsafe extern "C" fn is_shadow_host(node: usize) -> bool {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    unsafe { node_from_handle(node, &main_thread) }.shadow_root().is_some()
+fn is_shadow_host(_: &HostParser<'_>, node: TreeNode) -> bool {
+    node_of(node).shadow_root().is_some()
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#insert-an-element-at-the-adjusted-insertion-location
 // NB: The conditions of step 2.
-unsafe extern "C" fn element_cannot_be_inserted(target_parent: usize, element: usize) -> bool {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let (target_parent, element) = unsafe {
-        (
-            node_from_handle(target_parent, &main_thread).read(&main_thread),
-            node_from_handle(element, &main_thread).read(&main_thread),
-        )
-    };
+fn element_cannot_be_inserted(host: &HostParser<'_>, target_parent: TreeNode, element: TreeNode) -> bool {
+    let main_thread = &ParserRun::of(host).main_thread;
+    let target_parent = node_of(target_parent).read(main_thread);
+    let element = node_of(element).read(main_thread);
 
     // - element's parent is non-null;
     element.parent().is_some()
@@ -936,39 +872,40 @@ unsafe extern "C" fn element_cannot_be_inserted(target_parent: usize, element: u
         || (target_parent.node_type() == NodeType::DOCUMENT_NODE && target_parent.children().any(Node::is_element))
 }
 
-unsafe extern "C" fn template_content(element: usize) -> usize {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    handle_of(Some(template_contents(unsafe {
-        node_from_handle(element, &main_thread)
-    })))
+fn template_content(_: &mut HostParser<'_>, element: TreeNode) -> TreeNode {
+    tree_node(template_contents(node_of(element)))
 }
 
-unsafe extern "C" fn set_template_content(element: usize, content: usize) {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let (element, content) = unsafe {
-        (
-            node_from_handle(element, &main_thread),
-            node_from_handle(content, &main_thread),
-        )
-    };
+fn set_template_content(_: &mut HostParser<'_>, element: TreeNode, content: TreeNode) {
+    let content = node_of(content);
     assert!(
         content.document_fragment_core().is_some(),
         "template contents are a DocumentFragment"
     );
-    set_template_contents(element, content);
+    set_template_contents(node_of(element), content);
+}
+
+fn attach_declarative_shadow_root(_: &mut HostParser<'_>, init: DeclarativeShadowRootInit) -> Option<TreeNode> {
+    // SAFETY: The host is a live element, and C++ gives its new shadow root.
+    let shadow_root = unsafe {
+        ladybird_html_parser_attach_declarative_shadow_root(
+            node_of(init.host).cell(),
+            init.mode,
+            init.slot_assignment,
+            init.clonable,
+            init.serializable,
+            init.delegates_focus,
+            init.keep_custom_element_registry_null,
+        )
+        .map(|shadow_root| NodeRef::from_cell_unchecked(shadow_root))
+    };
+    shadow_root.map(tree_node)
 }
 
 // NB: The shadowroot* attribute states of a template element, as the bit flags that tree construction takes.
-unsafe extern "C" fn declarative_shadow_root_attributes(element: usize) -> u32 {
-    // SAFETY: Tree construction calls this on the main thread.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Tree construction passes live nodes.
-    let template = unsafe { node_from_handle(element, &main_thread) }
-        .read(&main_thread)
+fn declarative_shadow_root_attributes(host: &HostParser<'_>, element: TreeNode) -> u32 {
+    let template = node_of(element)
+        .read(&ParserRun::of(host).main_thread)
         .as_element()
         .expect("a template is an element");
     let mut result = 0;
@@ -999,72 +936,48 @@ unsafe extern "C" fn declarative_shadow_root_attributes(element: usize) -> u32 {
     result
 }
 
-/// The parser that run() gave tree construction, which passes it to the functions of DOCUMENT_TREE_HOST.
-///
-/// # Safety
-///
-/// `parser` must be what tree construction passes to those functions.
-unsafe fn parser_from_tree_construction<'a>(parser: *mut c_void) -> &'a HtmlParser {
-    // SAFETY: Guaranteed by the caller. The parser outlives its runs.
-    unsafe { &*parser.cast::<HtmlParser>() }
+fn document_node(host: &HostParser<'_>) -> TreeNode {
+    tree_node(ParserRun::of(host).parser.document())
 }
 
-unsafe extern "C" fn document_node(parser: *mut c_void) -> usize {
-    // SAFETY: Guaranteed by tree construction.
-    handle_of(Some(unsafe { parser_from_tree_construction(parser) }.document()))
+/// The document element of the parser's Document, if it is an html element.
+fn document_html_element(host: &HostParser<'_>) -> Option<TreeNode> {
+    the_html_element(ParserRun::of(host).parser.document()).map(tree_node)
 }
 
-/// The document element of the parser's Document, if it is an html element, or 0.
-unsafe extern "C" fn document_html_element(parser: *mut c_void) -> usize {
-    // SAFETY: Guaranteed by tree construction.
-    handle_of(the_html_element(
-        unsafe { parser_from_tree_construction(parser) }.document(),
-    ))
-}
-
-unsafe extern "C" fn set_document_quirks_mode(parser: *mut c_void, mode: RustFfiHtmlQuirksMode) {
-    // SAFETY: Guaranteed by tree construction.
-    let document = unsafe { parser_from_tree_construction(parser) }.document();
+fn set_document_quirks_mode(host: &mut HostParser<'_>, mode: RustFfiHtmlQuirksMode) {
+    let document = ParserRun::of(host).parser.document();
     // SAFETY: The document is live.
     unsafe { ladybird_html_parser_set_document_quirks_mode(document.cell(), mode) };
 }
 
-unsafe extern "C" fn document_is_iframe_srcdoc_document(parser: *mut c_void) -> bool {
-    // SAFETY: Guaranteed by tree construction.
-    let document = unsafe { parser_from_tree_construction(parser) }.document();
+fn document_is_iframe_srcdoc_document(host: &HostParser<'_>) -> bool {
+    let document = ParserRun::of(host).parser.document();
     // SAFETY: The document is live.
     unsafe { ladybird_html_parser_document_is_iframe_srcdoc_document(document.cell()) }
 }
 
+fn log_parse_error(message: &str) {
+    // SAFETY: The message is live for the call.
+    unsafe { ladybird_html_parser_log_parse_error(message.as_ptr(), message.len()) };
+}
+
+fn parse_errors_enabled() -> bool {
+    // SAFETY: This only gives a constant.
+    unsafe { ladybird_html_parser_parse_errors_enabled() }
+}
+
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
 // NB: The steps for each attribute of an "html" or "body" start tag token in the "in body" insertion mode.
-unsafe extern "C" fn add_missing_attribute(
-    parser: *mut c_void,
-    element: usize,
-    local_name: usize,
-    value: RustFfiHtmlUtf16View,
-) {
-    // SAFETY: Tree construction calls this on the main thread with the parser that run() gave it, a live element and
-    //         live strings.
-    let (parser, mut main_thread, local_name, value) = unsafe {
-        (
-            parser_from_tree_construction(parser),
-            main_thread(),
-            ak::Utf16FlyString::from_raw_borrowed(local_name),
-            string_from_ffi(value),
-        )
-    };
-    // SAFETY: As above.
-    let element = unsafe { node_from_handle(element, &main_thread) };
+fn add_missing_attribute(host: &mut HostParser<'_>, element: TreeNode, local_name: &HtmlName, value: Utf16View<'_>) {
+    let (parser, main_thread) = ParserRun::of_mut(host);
+    let (element, local_name, value) = (node_of(element), local_name.as_fly_string(), value.into());
     // NB: The style attribute is written out first where script changed its declarations, as reading it does.
-    synchronize_attribute(&mut main_thread, element, || {
+    synchronize_attribute(main_thread, element, || {
         local_name.raw_identity() == ak::fly_string_raw!("style")
     });
     let (element_local_name, element_namespace, has_attribute_already) = {
-        let element = element
-            .read(&main_thread)
-            .as_element()
-            .expect("an html or body element");
+        let element = element.read(main_thread).as_element().expect("an html or body element");
         (
             element.local_name().to_fly_string(),
             element.namespace().map(FlyStringField::to_fly_string),
@@ -1081,7 +994,7 @@ unsafe extern "C" fn add_missing_attribute(
     //    namespace, and the parser's parser sanitizer configuration is false, then continue.
     if let Some(sanitizer_config) = parser.sanitizer_configuration.get()
         && !sanitizer_config_allows_attribute(
-            &local_name,
+            local_name,
             None,
             &value,
             &element_local_name,
@@ -1095,20 +1008,18 @@ unsafe extern "C" fn add_missing_attribute(
     // 2. If element does not have an attribute whose name is attribute's name, then add attribute's name and its
     //    corresponding value to element.
     if !has_attribute_already {
-        append_an_attribute_with_interned_name(&mut main_thread, element, &local_name, None, None, value);
+        append_an_attribute_with_interned_name(main_thread, element, local_name, None, None, value);
     }
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
 // NB: Gives the sanitizer action for element's local name and namespace, given the parser's parser sanitizer
 //     configuration, which must not be null.
-unsafe extern "C" fn sanitizer_action(parser: *mut c_void, element: usize) -> u8 {
-    // SAFETY: Tree construction calls this on the main thread with the parser that run() gave it and a live element.
-    let (parser, main_thread) = unsafe { (parser_from_tree_construction(parser), main_thread()) };
-    // SAFETY: As above.
-    let element = unsafe { node_from_handle(element, &main_thread) };
+fn sanitizer_action(host: &HostParser<'_>, element: TreeNode) -> TreeSanitizerAction {
+    let ParserRun { parser, main_thread } = ParserRun::of(host);
+    let element = node_of(element);
     let (local_name, namespace) = {
-        let element = element.read(&main_thread).as_element().expect("an element");
+        let element = element.read(main_thread).as_element().expect("an element");
         (
             element.local_name().to_fly_string(),
             element.namespace().map(FlyStringField::to_fly_string),
@@ -1118,39 +1029,35 @@ unsafe extern "C" fn sanitizer_action(parser: *mut c_void, element: usize) -> u8
         .sanitizer_configuration
         .get()
         .expect("a parser sanitizer configuration");
-    sanitizer_action_for_element_name(&local_name, namespace.as_ref(), sanitizer_config) as u8
+    match sanitizer_action_for_element_name(&local_name, namespace.as_ref(), sanitizer_config) {
+        SanitizerAction::Keep => TreeSanitizerAction::Keep,
+        SanitizerAction::Remove => TreeSanitizerAction::Remove,
+        SanitizerAction::ReplaceWithChildren => TreeSanitizerAction::ReplaceWithChildren,
+    }
 }
 
-unsafe extern "C" fn set_script_source_line(_parser: *mut c_void, element: usize, source_line_number: usize) {
-    // SAFETY: Tree construction calls this on the main thread with a live element.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: As above.
-    let element = unsafe { node_from_handle(element, &main_thread) };
+fn set_script_source_line(host: &mut HostParser<'_>, element: TreeNode, source_line_number: usize) {
+    let element = node_of(element);
     if script::is_script_element_class(element.class_id()) {
-        script::set_source_line_number(&mut main_thread, element, source_line_number);
+        script::set_source_line_number(ParserRun::of_mut(host).1, element, source_line_number);
     }
 }
 
-unsafe extern "C" fn mark_script_already_started(_parser: *mut c_void, element: usize) {
-    // SAFETY: Tree construction calls this on the main thread with a live element.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: As above.
-    let element = unsafe { node_from_handle(element, &main_thread) };
+fn mark_script_already_started(host: &mut HostParser<'_>, element: TreeNode) {
+    let element = node_of(element);
     if element.class_id() == NodeClassId::HTMLScriptElement {
-        script::set_already_started(&mut main_thread, element, true);
+        script::set_already_started(ParserRun::of_mut(host).1, element, true);
     }
 }
 
-unsafe extern "C" fn handle_element_popped(element: usize) {
-    // SAFETY: Tree construction calls this on the main thread with a live element.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: As above.
-    let node = unsafe { node_from_handle(element, &main_thread) };
+fn handle_element_popped(host: &mut HostParser<'_>, element: TreeNode) {
+    let (_, main_thread) = ParserRun::of_mut(host);
+    let node = node_of(element);
     // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
     // When a style element is popped off the stack of open elements of an HTML parser or XML parser,
     // the user agent must run the update a style block algorithm.
     if style_element::is_style_element_class(node.class_id()) {
-        style_element::did_pop_off_parser_stack_of_open_elements(&mut main_thread, node);
+        style_element::did_pop_off_parser_stack_of_open_elements(main_thread, node);
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#finish-parsing-the-children
@@ -1161,19 +1068,15 @@ unsafe extern "C" fn handle_element_popped(element: usize) {
         && core.has_state_flag(ELEMENT_STATE_OPEN_IN_PARSER)
     {
         core.set_state_flag(ELEMENT_STATE_OPEN_IN_PARSER, false);
-        crate::html::link::process_internal_resource_links_for_element(&mut main_thread, node.document(), node);
+        crate::html::link::process_internal_resource_links_for_element(main_thread, node.document(), node);
     }
 
-    // SAFETY: As above.
-    unsafe { ladybird_html_parser_handle_element_popped(element) };
+    // SAFETY: The element is live.
+    unsafe { ladybird_html_parser_handle_element_popped(node.cell()) };
 }
 
-unsafe extern "C" fn set_script_text_from_parser(element: usize) {
-    // SAFETY: Tree construction calls this on the main thread with a live script element.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: As above.
-    let element = unsafe { node_from_handle(element, &main_thread) };
-    script::set_script_text_from_parser(&mut main_thread, element);
+fn set_script_text_from_parser(host: &mut HostParser<'_>, element: TreeNode) {
+    script::set_script_text_from_parser(ParserRun::of_mut(host).1, node_of(element));
 }
 
 /// The DOM operations of tree construction.
@@ -1182,9 +1085,8 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     document_html_element,
     set_document_quirks_mode,
     document_is_iframe_srcdoc_document,
-    log_parse_error: ladybird_html_parser_log_parse_error,
-    parse_errors_enabled: ladybird_html_parser_parse_errors_enabled,
-    visit_node,
+    log_parse_error,
+    parse_errors_enabled,
     create_document_type,
     create_comment,
     insert_text,
@@ -1202,7 +1104,7 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     reinsert_last_node,
     move_all_children,
     template_content,
-    attach_declarative_shadow_root: ladybird_html_parser_attach_declarative_shadow_root,
+    attach_declarative_shadow_root,
     set_template_content,
     is_shadow_host,
     sanitizer_action,
@@ -1320,12 +1222,9 @@ unsafe impl Trace for HtmlParser {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         visitor.visit_slot(&self.document);
 
-        let Some(raw) = visitor.as_raw() else {
-            return;
-        };
         // NB: The collector runs no script, so nothing borrows the state meanwhile.
         self.with_tree_construction(|tree_construction| {
-            tree_construction.visit_edges(&DOCUMENT_TREE_HOST, raw.as_ptr().cast());
+            tree_construction.visit_nodes(|node| visitor.visit(node_of(node)));
         });
 
         #[cfg(not(test))]
@@ -1356,16 +1255,6 @@ pub(crate) unsafe fn utf16_view_from_ffi<'a>(view: RustFfiHtmlUtf16View) -> Utf1
         // SAFETY: Guaranteed by the caller.
         Utf16View::Utf16(unsafe { ak::slice_from_raw_parts(view.utf16, view.length) })
     }
-}
-
-/// A string with the code units of `view`, which C++ lends for the duration of the call it is passed to.
-///
-/// # Safety
-///
-/// The view must name as many live code units as its length says.
-unsafe fn string_from_ffi(view: RustFfiHtmlUtf16View) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { utf16_view_from_ffi(view) }.into()
 }
 
 fn code_units(units: Utf16StringUnits<'_>) -> impl Iterator<Item = u16> + '_ {
@@ -1656,13 +1545,30 @@ impl HtmlParser {
         false
     }
 
+    /// # Safety
+    ///
+    /// The call must be made on the main thread, while no code holds a read handle to the DOM.
+    unsafe fn new_run(&self) -> ParserRun<'_> {
+        ParserRun {
+            parser: self,
+            // SAFETY: Guaranteed by the caller.
+            main_thread: unsafe { main_thread() },
+        }
+    }
+
     pub(crate) fn pop_all_open_elements(&self) {
-        // SAFETY: The state is live, and pop_all_open_elements() holds no reference to it across a call into C++.
-        unsafe { TreeConstruction::pop_all_open_elements(self.tree_construction(), &DOCUMENT_TREE_HOST) };
+        // SAFETY: The parser runs on the main thread.
+        let mut run = unsafe { self.new_run() };
+        // SAFETY: The state is live, and its nodes are for the tree host.
+        unsafe {
+            TreeConstruction::pop_all_open_elements(self.tree_construction(), &DOCUMENT_TREE_HOST, run.host_parser());
+        }
     }
 
     pub(crate) fn run(&self, mut stop_at_insertion_point: bool) {
         self.stop_parsing.set(false);
+        // SAFETY: The parser runs on the main thread.
+        let mut run = unsafe { self.new_run() };
 
         // NB: document.close() leaves the explicit "EOF" character to us when a script that we are executing has
         //     paused the parser. Once such a script is done, the outermost invocation tokenizes up to that character
@@ -1684,13 +1590,13 @@ impl HtmlParser {
                 finish_script_created_parser = true;
             }
 
-            // SAFETY: The state and the tokenizer are live, and the parser is the one the tree host takes.
+            // SAFETY: The state and the tokenizer are live, and the run and the nodes are for the tree host.
             let result = unsafe {
                 TreeConstruction::run(
                     self.tree_construction(),
                     &DOCUMENT_TREE_HOST,
                     self.tokenizer(),
-                    core::ptr::from_ref(self).cast_mut().cast(),
+                    run.host_parser(),
                     self.scripting_mode != ParserScriptingMode::Disabled,
                     self.allow_declarative_shadow_roots.get(),
                     stop_at_insertion_point,
@@ -1705,13 +1611,13 @@ impl HtmlParser {
                     let script = self
                         .with_tree_construction(TreeConstruction::take_pending_script)
                         .expect("a pending script");
-                    self.process_script_end_tag(script);
+                    self.process_script_end_tag(&mut run.main_thread, node_of(script));
                 }
                 RunResult::ExecuteSvgScript => {
                     let script = self
                         .with_tree_construction(TreeConstruction::take_pending_svg_script)
                         .expect("a pending SVG script");
-                    if self.process_svg_script_end_tag(script) {
+                    if self.process_svg_script_end_tag(&mut run.main_thread, node_of(script)) {
                         break;
                     }
                 }
@@ -1719,7 +1625,7 @@ impl HtmlParser {
                     let element = self
                         .with_tree_construction(TreeConstruction::take_pending_meta_element)
                         .expect("a pending meta element");
-                    self.process_meta_element(element);
+                    self.process_meta_element(&run.main_thread, node_of(element));
                 }
             }
         }
@@ -1791,7 +1697,7 @@ impl HtmlParser {
     // -> An end tag whose tag name is "script"
     // NB: The steps after the tree builder popped the script element off the stack of open elements and switched the
     //     insertion mode back. Returns whether the parser is paused.
-    fn process_script_end_tag(&self, script: usize) -> bool {
+    fn process_script_end_tag(&self, main_thread: &mut MainThread<'_>, script: NodeRef) -> bool {
         // If the active speculative HTML parser is null and the JavaScript execution context stack is empty, then
         // perform a microtask checkpoint.
         // NB: The active speculative HTML parser is null here; start/stop are paired around the pause below.
@@ -1809,17 +1715,13 @@ impl HtmlParser {
 
         // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
         // Set script's script text value to its child text content.
-        // SAFETY: The parser runs on the main thread.
-        let mut main_thread = unsafe { main_thread() };
-        // SAFETY: The script element is live, as the tree construction stage kept it.
-        let script = unsafe { node_from_handle(script, &main_thread) };
-        script::set_script_text_from_parser(&mut main_thread, script);
+        script::set_script_text_from_parser(main_thread, script);
 
         // If the active speculative HTML parser is null, then prepare the script element script. This might cause
         // some script to execute, which might cause new characters to be inserted into the tokenizer, and might cause
         // the tokenizer to output more tokens, resulting in a reentrant invocation of the parser.
         // NB: The active speculative HTML parser is null here (see above).
-        script::prepare_script(&mut main_thread, script);
+        script::prepare_script(main_thread, script);
 
         // Decrement the parser's script nesting level by one.
         self.decrement_script_nesting_level();
@@ -1863,7 +1765,7 @@ impl HtmlParser {
     // -> An end tag whose tag name is "script", if the current node is an SVG script element
     // NB: The steps after the tree builder popped the script element off the stack of open elements. Returns whether
     //     the parser is paused.
-    fn process_svg_script_end_tag(&self, script: usize) -> bool {
+    fn process_svg_script_end_tag(&self, main_thread: &mut MainThread<'_>, script: NodeRef) -> bool {
         // Let the old insertion point have the same value as the current insertion point.
         self.with_tokenizer(HtmlTokenizer::store_insertion_point);
 
@@ -1878,17 +1780,13 @@ impl HtmlParser {
 
         // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
         // Set script's script text value to its child text content.
-        // SAFETY: The parser runs on the main thread.
-        let mut main_thread = unsafe { main_thread() };
-        // SAFETY: The script element is live, as the tree construction stage kept it.
-        let script = unsafe { node_from_handle(script, &main_thread) };
-        script::set_script_text_from_parser(&mut main_thread, script);
+        script::set_script_text_from_parser(main_thread, script);
 
         // If the active speculative HTML parser is null and the user agent supports SVG, then Process the SVG script
         // element according to the SVG rules. [SVG]
         // NB: The active speculative HTML parser is null here. SVG defines the SVG script element as equivalent to the
         //     HTML script element, so it is prepared as one.
-        script::prepare_script(&mut main_thread, script);
+        script::prepare_script(main_thread, script);
 
         // Decrement the parser's script nesting level by one.
         self.decrement_script_nesting_level();
@@ -2066,7 +1964,7 @@ impl HtmlParser {
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead
     // -> A start tag whose tag name is "meta"
-    fn process_meta_element(&self, element: usize) {
+    fn process_meta_element(&self, main_thread: &MainThread<'_>, element: NodeRef) {
         // If the active speculative HTML parser is null:
         if self.has_active_speculative_html_parser() {
             return;
@@ -2078,11 +1976,8 @@ impl HtmlParser {
         }
 
         let new_encoding = {
-            // SAFETY: This is called on the main thread, from an entry point of this module.
-            let main_thread = unsafe { main_thread() };
-            // SAFETY: The element is live, as the tree construction stage kept it.
-            let element = unsafe { NodeRef::from_cell(&*(element as *const NodeCell), &main_thread) }
-                .read(&main_thread)
+            let element = element
+                .read(main_thread)
                 .as_element()
                 .expect("a meta element is an element");
 
@@ -2401,28 +2296,14 @@ fn attribute_namespace_for_tree_construction(namespace: Option<&FlyStringField>)
 /// open elements holding just `root`, whose insertions go to `root_insertion_target`, and the fragment context element
 /// `context`, of a document in the quirks mode `document_quirks_mode`.
 /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-///
-/// # Safety
-///
-/// The nodes must be live, and the call made on the main thread.
-unsafe fn begin_fragment(
+fn begin_fragment(
+    main_thread: &MainThread<'_>,
     parser: &HtmlParser,
-    root: &NodeCell,
-    root_insertion_target: &NodeCell,
-    context: &NodeCell,
+    root: NodeRef,
+    root_insertion_target: NodeRef,
+    context: NodeRef,
     document_quirks_mode: RustFfiHtmlQuirksMode,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let (root, root_insertion_target, context) = unsafe {
-        (
-            NodeRef::from_cell(root, &main_thread),
-            NodeRef::from_cell(root_insertion_target, &main_thread),
-            NodeRef::from_cell(context, &main_thread),
-        )
-    };
-
     // 19. Set the HTML parser's form element pointer to the nearest node to context that is a form element (going
     //     straight up the ancestor chain, and including the element itself, if it is a form element), if any. (If
     //     there is no such form element, the form element pointer keeps its initial value, null.)
@@ -2432,64 +2313,44 @@ unsafe fn begin_fragment(
     // 17. Create a start tag token whose name is the local name of context and whose attributes are the attributes of
     //     context.
     let element = context
-        .read(&main_thread)
+        .read(main_thread)
         .as_element()
         .expect("the fragment context is an element");
     let context_namespace = namespace_for_tree_construction(element.namespace());
-    let context_namespace_uri: Vec<u16> = match (context_namespace, element.namespace()) {
-        (RustFfiHtmlNamespace::Other, Some(namespace)) => code_units(namespace.units()).collect(),
-        _ => Vec::new(),
+    let context_namespace_uri = match (context_namespace, element.namespace()) {
+        (RustFfiHtmlNamespace::Other, Some(namespace)) => Some(code_units(namespace.units()).collect()),
+        _ => None,
     };
-    // NB: The code units of the prefixes and values, which the attributes point at until tree construction has copied
-    //     them.
-    let attribute_strings: Vec<(Vec<u16>, Vec<u16>)> = element
+    let context_attributes = element
         .attributes()
         .iter()
-        .map(|attribute| {
-            let prefix = attribute
-                .name()
-                .parts()
-                .prefix()
-                .map_or_else(Vec::new, |prefix| code_units(prefix.units()).collect());
-            (prefix, code_units(attribute.value().units()).collect())
-        })
-        .collect();
-    let context_attributes: Vec<RustFfiHtmlParserContextAttribute> = element
-        .attributes()
-        .iter()
-        .zip(&attribute_strings)
-        .map(|(attribute, (prefix, value))| RustFfiHtmlParserContextAttribute {
-            local_name: attribute.name().local_name().raw_identity(),
-            prefix_ptr: prefix.as_ptr(),
-            prefix_len: prefix.len(),
+        .map(|attribute| TreeAttribute {
+            local_name: attribute.name().local_name().to_fly_string().into(),
+            prefix: attribute.name().parts().prefix().map(|prefix| prefix.units().into()),
             namespace_: attribute_namespace_for_tree_construction(attribute.name().namespace()),
-            value_ptr: value.as_ptr(),
-            value_len: value.len(),
+            value: attribute.value().units().into(),
         })
         .collect();
 
-    let tokenizer = parser.tokenizer();
     parser.with_tree_construction(|tree_construction| {
-        // SAFETY: The nodes are live, the strings live until the call returns, and the tokenizer is not borrowed
-        //         elsewhere, as nothing here calls into C++.
-        unsafe {
+        parser.with_tokenizer(|tokenizer| {
             tree_construction.begin_fragment(
-                &mut *tokenizer,
+                tokenizer,
                 parser.scripting_mode == ParserScriptingMode::Disabled,
-                handle_of(Some(root)),
-                handle_of(Some(root_insertion_target)),
-                handle_of(Some(context)),
-                context_namespace,
-                context_namespace_uri.as_ptr(),
-                context_namespace_uri.len(),
-                element.local_name().raw_identity(),
-                context_attributes.as_ptr(),
-                context_attributes.len(),
-                document_quirks_mode,
-                parser.allow_declarative_shadow_roots.get(),
-                handle_of(form_element),
+                FragmentToParse {
+                    root: tree_node(root),
+                    root_insertion_target: tree_node(root_insertion_target),
+                    context_element: tree_node(context),
+                    context_namespace,
+                    context_namespace_uri,
+                    context_local_name: element.local_name().to_fly_string().into(),
+                    context_attributes,
+                    document_quirks_mode,
+                    allow_declarative_shadow_roots: parser.allow_declarative_shadow_roots.get(),
+                    form_element: form_element.map(tree_node),
+                },
             );
-        }
+        });
     });
 }
 
@@ -2640,16 +2501,7 @@ pub(crate) fn parse_html_fragment(
     //     straight up the ancestor chain, and including the element itself, if it is a form element), if any. (If there
     //     is no such form element, the form element pointer keeps its initial value, null.)
     // NB: The parser does steps 13 and 15 to 19 as it begins the fragment.
-    // SAFETY: The nodes are live, on the main thread.
-    unsafe {
-        begin_fragment(
-            parser,
-            root.cell(),
-            fragment.cell(),
-            context.cell(),
-            context_document_mode,
-        );
-    }
+    begin_fragment(main_thread, parser, root, fragment, context, context_document_mode);
 
     // NB: The parser takes its parser sanitizer configuration once its state has been initialized for the fragment.
     if let Some(configuration) = configuration {

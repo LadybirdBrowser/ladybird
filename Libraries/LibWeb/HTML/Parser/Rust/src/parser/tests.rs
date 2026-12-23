@@ -75,7 +75,9 @@ impl ScriptCreatedParser {
     fn close(&mut self) {
         self.tokenizer().insert_eof();
         self.run(false);
-        unsafe { TreeConstruction::pop_all_open_elements(&raw mut self.parser, &TEST_HOST) };
+        unsafe {
+            TreeConstruction::pop_all_open_elements(&raw mut self.parser, &TEST_HOST, test_host::fake_parser_host())
+        };
     }
 }
 

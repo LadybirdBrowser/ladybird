@@ -56,21 +56,6 @@ impl From<Utf16View<'_>> for RustFfiHtmlUtf16View {
     }
 }
 
-#[cfg(test)]
-impl RustFfiHtmlUtf16View {
-    /// What a test's stand-in for the host was handed, as text.
-    pub(crate) fn to_test_string(self) -> String {
-        let code_units = if self.length == 0 {
-            Vec::new()
-        } else if !self.latin1.is_null() {
-            Utf16View::Latin1(unsafe { ak::slice_from_raw_parts(self.latin1, self.length) }).to_utf16()
-        } else {
-            unsafe { ak::slice_from_raw_parts(self.utf16, self.length) }.to_vec()
-        };
-        String::from_utf16(&code_units).unwrap()
-    }
-}
-
 /// Whether any code unit is something other than the ASCII whitespace the tree builder ignores for "frameset-ok".
 pub fn contains_non_whitespace(view: Utf16View<'_>) -> bool {
     match view {

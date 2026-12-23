@@ -6,7 +6,6 @@
 
 use crate::code_units::CodeUnits;
 use crate::code_units::InputRun;
-use crate::code_units::RustFfiHtmlUtf16View;
 use crate::code_units::contains_non_whitespace;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_id;
@@ -26,6 +25,7 @@ use crate::tokenizer::State;
 use ak::Utf16View;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::marker::PhantomData;
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::ptr::NonNull;
@@ -62,14 +62,14 @@ pub enum RustFfiHtmlSlotAssignmentMode {
     Manual = 1,
 }
 
-struct DeclarativeShadowRootInit {
-    host: usize,
-    mode: RustFfiHtmlShadowRootMode,
-    slot_assignment: RustFfiHtmlSlotAssignmentMode,
-    clonable: bool,
-    serializable: bool,
-    delegates_focus: bool,
-    keep_custom_element_registry_null: bool,
+pub struct DeclarativeShadowRootInit {
+    pub host: TreeNode,
+    pub mode: RustFfiHtmlShadowRootMode,
+    pub slot_assignment: RustFfiHtmlSlotAssignmentMode,
+    pub clonable: bool,
+    pub serializable: bool,
+    pub delegates_focus: bool,
+    pub keep_custom_element_registry_null: bool,
 }
 
 #[repr(C)]
@@ -82,97 +82,147 @@ pub enum RustFfiHtmlAttributeNamespace {
     Other = 4,
 }
 
-#[repr(C)]
-pub struct RustFfiHtmlParserAttribute {
-    pub local_name: usize,
-    pub prefix: RustFfiHtmlUtf16View,
-    pub namespace_: RustFfiHtmlAttributeNamespace,
-    pub value: RustFfiHtmlUtf16View,
-}
-
-#[repr(C)]
-pub struct RustFfiHtmlParserContextAttribute {
-    pub local_name: usize,
-    pub prefix_ptr: *const u16,
-    pub prefix_len: usize,
-    pub namespace_: RustFfiHtmlAttributeNamespace,
-    pub value_ptr: *const u16,
-    pub value_len: usize,
-}
-
-/// What the tree builder needs of the DOM it builds into, and of the HTML parser it runs for, which `parser` names.
-/// Nodes are named by handles, the addresses of live nodes, and 0 names no node.
+/// A node of the tree under construction, which the functions of a [`TreeHost`] take and give.
 ///
-/// Every function may only be called with the parser the tree builder runs for and handles of live nodes. Any of them
-/// that creates or inserts nodes can run script, which can run the parser again, so the tree builder holds no
-/// reference into its state across a call.
+/// This is opaque to the tree builder, which only holds it on the stack, where it keeps the node alive, or in the state
+/// whose nodes TreeConstruction::visit_nodes() visits.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[repr(transparent)]
+pub struct TreeNode {
+    // NB: NonNull makes the node neither Send nor Sync.
+    address: NonNull<c_void>,
+}
+
+impl TreeNode {
+    /// # Safety
+    ///
+    /// `address` must be what the functions of the [`TreeHost`] that the node is for take a node to be, for as long as
+    /// the node is held as its documentation says.
+    #[inline(always)]
+    pub unsafe fn from_address(address: NonNull<c_void>) -> Self {
+        Self { address }
+    }
+
+    #[inline(always)]
+    pub fn address(self) -> NonNull<c_void> {
+        self.address
+    }
+}
+
+/// The parser that a tree builder runs for, as the functions of its [`TreeHost`] know it.
+///
+/// There is one for each run, which can be neither copied nor cloned. So a function that takes it by `&mut` is the only
+/// one that uses the parser's run, and one that takes it by `&` only reads.
+pub struct HostParser<'run> {
+    context: NonNull<c_void>,
+    marker: PhantomData<&'run mut ()>,
+}
+
+impl HostParser<'_> {
+    /// # Safety
+    ///
+    /// `context` must be what the functions of the [`TreeHost`] that this is passed to take it to be, which nothing else
+    /// uses for as long as this lives.
+    pub unsafe fn new(context: NonNull<c_void>) -> Self {
+        Self {
+            context,
+            marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    pub fn context(&self) -> NonNull<c_void> {
+        self.context
+    }
+}
+
+/// Text to insert into the tree. Only the tree builder makes it, so what it says of its code units holds.
+#[derive(Clone, Copy)]
+pub struct TreeText<'a> {
+    text: Utf16View<'a>,
+    is_ascii: bool,
+}
+
+impl<'a> TreeText<'a> {
+    pub fn text(self) -> Utf16View<'a> {
+        self.text
+    }
+
+    /// Whether every code unit of the text is known to be ASCII.
+    pub fn is_ascii(self) -> bool {
+        self.is_ascii
+    }
+}
+
+/// An attribute of a token, as an element is made of it.
+pub struct TreeAttribute<'a> {
+    pub local_name: HtmlName,
+    pub prefix: Option<Utf16View<'a>>,
+    pub namespace_: RustFfiHtmlAttributeNamespace,
+    pub value: Utf16View<'a>,
+}
+
+/// What "create an element for the token" takes of the token and of the parser.
+pub struct ElementForToken<'a> {
+    pub intended_parent: TreeNode,
+    pub namespace_: RustFfiHtmlNamespace,
+    /// The namespace, if `namespace_` is Other and there is one.
+    pub namespace_uri: Option<&'a [u16]>,
+    pub local_name: &'a HtmlName,
+    pub attributes: &'a [TreeAttribute<'a>],
+    pub had_duplicate_attribute: bool,
+    pub form_element: Option<TreeNode>,
+    pub parsing_template_contents: bool,
+}
+
+/// What the tree builder needs of the DOM it builds into, and of the HTML parser it runs for.
+///
+/// Any function that creates or inserts nodes can run script, which can run the parser again, so the tree builder holds
+/// no reference into its state across a call.
 /// NB: These are function pointers rather than a trait that the tree builder is generic over, so that the tree builder
-///     is compiled here, where the tokenizer and the state it calls into can be inlined into it, and so that they can be
-///     the C++ functions themselves.
+///     is compiled here, where the tokenizer and the state it calls into can be inlined into it.
 pub struct TreeHost {
-    pub document_node: unsafe extern "C" fn(parser: *mut c_void) -> usize,
-    pub document_html_element: unsafe extern "C" fn(parser: *mut c_void) -> usize,
-    pub set_document_quirks_mode: unsafe extern "C" fn(parser: *mut c_void, mode: RustFfiHtmlQuirksMode),
-    pub document_is_iframe_srcdoc_document: unsafe extern "C" fn(parser: *mut c_void) -> bool,
-    pub log_parse_error: unsafe extern "C" fn(parser: *mut c_void, message_ptr: *const u8, message_len: usize),
-    pub parse_errors_enabled: unsafe extern "C" fn() -> bool,
-    pub visit_node: unsafe extern "C" fn(visitor: *mut c_void, node: usize),
-    pub create_document_type: unsafe extern "C" fn(
-        parser: *mut c_void,
-        name: RustFfiHtmlUtf16View,
-        public_id: RustFfiHtmlUtf16View,
-        system_id: RustFfiHtmlUtf16View,
-    ) -> usize,
-    pub create_comment: unsafe extern "C" fn(parser: *mut c_void, data: RustFfiHtmlUtf16View) -> usize,
-    pub insert_text: unsafe extern "C" fn(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool),
-    pub add_missing_attribute:
-        unsafe extern "C" fn(parser: *mut c_void, element: usize, local_name: usize, value: RustFfiHtmlUtf16View),
-    pub remove_node: unsafe extern "C" fn(node: usize),
-    pub handle_element_popped: unsafe extern "C" fn(element: usize),
-    pub set_script_source_line: unsafe extern "C" fn(parser: *mut c_void, element: usize, source_line_number: usize),
-    pub mark_script_already_started: unsafe extern "C" fn(parser: *mut c_void, element: usize),
-    pub parent_node: unsafe extern "C" fn(node: usize) -> usize,
-    pub element_cannot_be_inserted: unsafe extern "C" fn(target_parent: usize, element: usize) -> bool,
-    pub node_index: unsafe extern "C" fn(node: usize) -> usize,
-    pub create_element: unsafe extern "C" fn(
-        parser: *mut c_void,
-        intended_parent: usize,
-        namespace_: RustFfiHtmlNamespace,
-        namespace_uri_ptr: *const u16,
-        namespace_uri_len: usize,
-        local_name: usize,
-        attributes: *const RustFfiHtmlParserAttribute,
-        attribute_count: usize,
-        had_duplicate_attribute: bool,
-        form_element: usize,
-        parsing_template_contents: bool,
-    ) -> usize,
-    pub append_child: unsafe extern "C" fn(parent: usize, child: usize),
-    pub insert_node:
-        unsafe extern "C" fn(parent: usize, offset: usize, child: usize, queue_custom_element_reactions: bool),
-    pub reinsert_last_node: unsafe extern "C" fn(parent: usize, offset: usize, last_node: usize),
-    pub move_all_children: unsafe extern "C" fn(from: usize, to: usize),
-    pub template_content: unsafe extern "C" fn(element: usize) -> usize,
-    pub attach_declarative_shadow_root: unsafe extern "C" fn(
-        host: usize,
-        mode: RustFfiHtmlShadowRootMode,
-        slot_assignment: RustFfiHtmlSlotAssignmentMode,
-        clonable: bool,
-        serializable: bool,
-        delegates_focus: bool,
-        keep_custom_element_registry_null: bool,
-    ) -> usize,
-    pub set_template_content: unsafe extern "C" fn(element: usize, content: usize),
-    pub is_shadow_host: unsafe extern "C" fn(node: usize) -> bool,
-    pub sanitizer_action: unsafe extern "C" fn(parser: *mut c_void, element: usize) -> u8,
-    pub child_at_index: unsafe extern "C" fn(parent: usize, index: usize) -> usize,
-    pub declarative_shadow_root_attributes: unsafe extern "C" fn(element: usize) -> u32,
-    pub set_script_text_from_parser: unsafe extern "C" fn(element: usize),
+    pub document_node: fn(&HostParser<'_>) -> TreeNode,
+    pub document_html_element: fn(&HostParser<'_>) -> Option<TreeNode>,
+    pub set_document_quirks_mode: fn(&mut HostParser<'_>, mode: RustFfiHtmlQuirksMode),
+    pub document_is_iframe_srcdoc_document: fn(&HostParser<'_>) -> bool,
+    pub log_parse_error: fn(message: &str),
+    pub parse_errors_enabled: fn() -> bool,
+    pub create_document_type:
+        fn(&mut HostParser<'_>, name: Utf16View<'_>, public_id: Utf16View<'_>, system_id: Utf16View<'_>) -> TreeNode,
+    pub create_comment: fn(&mut HostParser<'_>, data: Utf16View<'_>) -> TreeNode,
+    pub insert_text: fn(&mut HostParser<'_>, location: AdjustedInsertionLocation, text: TreeText<'_>),
+    pub add_missing_attribute: fn(&mut HostParser<'_>, element: TreeNode, local_name: &HtmlName, value: Utf16View<'_>),
+    pub remove_node: fn(&mut HostParser<'_>, node: TreeNode),
+    pub handle_element_popped: fn(&mut HostParser<'_>, element: TreeNode),
+    pub set_script_source_line: fn(&mut HostParser<'_>, element: TreeNode, source_line_number: usize),
+    pub mark_script_already_started: fn(&mut HostParser<'_>, element: TreeNode),
+    pub parent_node: fn(&HostParser<'_>, node: TreeNode) -> Option<TreeNode>,
+    pub element_cannot_be_inserted: fn(&HostParser<'_>, target_parent: TreeNode, element: TreeNode) -> bool,
+    pub node_index: fn(&HostParser<'_>, node: TreeNode) -> usize,
+    pub create_element: fn(&mut HostParser<'_>, ElementForToken<'_>) -> TreeNode,
+    pub append_child: fn(&mut HostParser<'_>, parent: TreeNode, child: TreeNode),
+    pub insert_node: fn(
+        &mut HostParser<'_>,
+        location: AdjustedInsertionLocation,
+        child: TreeNode,
+        queue_custom_element_reactions: bool,
+    ),
+    pub reinsert_last_node: fn(&mut HostParser<'_>, location: AdjustedInsertionLocation, last_node: TreeNode),
+    pub move_all_children: fn(&mut HostParser<'_>, from: TreeNode, to: TreeNode),
+    pub template_content: fn(&mut HostParser<'_>, element: TreeNode) -> TreeNode,
+    pub attach_declarative_shadow_root: fn(&mut HostParser<'_>, DeclarativeShadowRootInit) -> Option<TreeNode>,
+    pub set_template_content: fn(&mut HostParser<'_>, element: TreeNode, content: TreeNode),
+    pub is_shadow_host: fn(&HostParser<'_>, node: TreeNode) -> bool,
+    pub sanitizer_action: fn(&HostParser<'_>, element: TreeNode) -> SanitizerAction,
+    pub child_at_index: fn(&HostParser<'_>, parent: TreeNode, index: usize) -> Option<TreeNode>,
+    pub declarative_shadow_root_attributes: fn(&HostParser<'_>, element: TreeNode) -> u32,
+    pub set_script_text_from_parser: fn(&mut HostParser<'_>, element: TreeNode),
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-action
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SanitizerAction {
+pub enum SanitizerAction {
     Keep,
     Remove,
     ReplaceWithChildren,
@@ -188,11 +238,11 @@ const SHADOW_ROOT_CLONABLE: u32 = 1 << 5;
 const SHADOW_ROOT_CUSTOM_ELEMENT_REGISTRY: u32 = 1 << 6;
 
 // NB: An insertion location whose reference child is stored as a node, so that it stays valid while nodes are inserted
-//     before it. A null reference child is represented by 0.
+//     before it.
 #[derive(Clone, Copy, Debug)]
 struct RedirectedInsertionLocation {
-    parent: usize,
-    reference_child: usize,
+    parent: TreeNode,
+    reference_child: Option<TreeNode>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -249,12 +299,12 @@ impl std::ops::Deref for OwnedAttributes {
 
 #[derive(Clone, Debug)]
 struct StackNode {
-    handle: usize,
+    handle: TreeNode,
     local_name: HtmlName,
     namespace_: RustFfiHtmlNamespace,
     namespace_uri: Option<Vec<u16>>,
     attributes: OwnedAttributes,
-    template_content: Option<usize>,
+    template_content: Option<TreeNode>,
     /// Whether the element may be what a URL's fragment indicates, see may_be_an_indicated_element().
     may_be_indicated: bool,
 }
@@ -322,10 +372,12 @@ impl HtmlNameMatcher for KnownName {
     }
 }
 
+/// Where a node is inserted: before the child of `parent` at `offset`, or after its last child if that is
+/// APPEND_CHILD_OFFSET.
 #[derive(Clone, Copy, Debug)]
-struct AdjustedInsertionLocation {
-    parent: usize,
-    offset: usize,
+pub struct AdjustedInsertionLocation {
+    pub parent: TreeNode,
+    pub offset: usize,
 }
 
 /// The offset of an insertion location that appends to the children of its parent.
@@ -334,20 +386,27 @@ pub const APPEND_CHILD_OFFSET: usize = usize::MAX;
 const MAX_NESTING_DEPTH: usize = 512;
 
 struct FragmentParsingContext {
-    root: usize,
-    root_insertion_target: usize,
+    root: TreeNode,
+    root_insertion_target: TreeNode,
     context_element: StackNode,
     document_quirks_mode: RustFfiHtmlQuirksMode,
     allow_declarative_shadow_roots: bool,
-    form_element: usize,
+    form_element: Option<TreeNode>,
 }
 
 #[derive(Clone, Debug)]
 struct ActiveFormattingElement {
-    handle: usize,
+    /// NB: Only a marker has none.
+    handle: Option<TreeNode>,
     local_name: HtmlName,
     attributes: OwnedAttributes,
     is_marker: bool,
+}
+
+impl ActiveFormattingElement {
+    fn node(&self) -> TreeNode {
+        self.handle.expect("the entry is not a marker")
+    }
 }
 
 const QUIRKS_PUBLIC_IDS: &[&str] = &[
@@ -415,21 +474,22 @@ struct ParserState {
     insertion_mode: InsertionMode,
     original_insertion_mode: InsertionMode,
     document_quirks_mode: RustFfiHtmlQuirksMode,
-    head_element: Option<usize>,
-    form_element: Option<usize>,
+    head_element: Option<TreeNode>,
+    form_element: Option<TreeNode>,
     parsing_fragment: bool,
-    root_insertion_target: usize,
+    root_insertion_target: Option<TreeNode>,
     context_element: Option<StackNode>,
     allow_declarative_shadow_roots: bool,
     scripting_enabled: bool,
     next_line_feed_can_be_ignored: bool,
     pending_text: PendingText,
-    attribute_buffers: AttributeBuffers,
+    /// NB: Empty. This keeps the allocation for the attributes of the next element.
+    attribute_buffer: Vec<TreeAttribute<'static>>,
     pending_table_text: Vec<u32>,
     pending_table_text_contains_non_whitespace: bool,
-    pending_script: Option<usize>,
-    pending_svg_script: Option<usize>,
-    pending_meta_element: Option<usize>,
+    pending_script: Option<TreeNode>,
+    pending_svg_script: Option<TreeNode>,
+    pending_meta_element: Option<TreeNode>,
     // https://html.spec.whatwg.org/multipage/parsing.html#stop-parsing
     // NB: The parser stops parsing once this run returns, see TreeConstruction::take_stop_parsing_request().
     stop_parsing_requested: bool,
@@ -443,7 +503,7 @@ struct ParserState {
     sanitizer_allows_comments: bool,
     // https://html.spec.whatwg.org/multipage/parsing.html#insertion-target-redirection-map
     // NB: The entry for the root element of the HTML fragment parsing algorithm is represented by root_insertion_target.
-    insertion_target_redirection_map: HashMap<usize, RedirectedInsertionLocation>,
+    insertion_target_redirection_map: HashMap<TreeNode, RedirectedInsertionLocation>,
 }
 
 impl ParserState {
@@ -458,13 +518,13 @@ impl ParserState {
             head_element: None,
             form_element: None,
             parsing_fragment: false,
-            root_insertion_target: 0,
+            root_insertion_target: None,
             context_element: None,
             allow_declarative_shadow_roots: false,
             scripting_enabled: true,
             next_line_feed_can_be_ignored: false,
             pending_text: PendingText::default(),
-            attribute_buffers: AttributeBuffers::default(),
+            attribute_buffer: Vec::new(),
             pending_table_text: Vec::new(),
             pending_table_text_contains_non_whitespace: false,
             pending_script: None,
@@ -486,7 +546,7 @@ impl ParserState {
         let context_local_name = fragment_context.context_element.local_name.clone();
         *self = Self::new();
         self.parsing_fragment = true;
-        self.root_insertion_target = fragment_context.root_insertion_target;
+        self.root_insertion_target = Some(fragment_context.root_insertion_target);
         self.document_quirks_mode = fragment_context.document_quirks_mode;
         self.allow_declarative_shadow_roots = fragment_context.allow_declarative_shadow_roots;
         self.context_element = Some(fragment_context.context_element);
@@ -501,9 +561,7 @@ impl ParserState {
             template_content: None,
             may_be_indicated: false,
         });
-        if fragment_context.form_element != 0 {
-            self.form_element = Some(fragment_context.form_element);
-        }
+        self.form_element = fragment_context.form_element;
         // 16. If context is a template element, then push "in template" onto the stack of template insertion modes
         //     so that it is the new current template insertion mode.
         if context_namespace == RustFfiHtmlNamespace::Html && context_local_name == tag_name!("template") {
@@ -520,31 +578,33 @@ impl ParserState {
         self.original_insertion_mode = self.insertion_mode;
     }
 
-    fn visit_edges(&self, dom: &TreeHost, visitor: *mut c_void) {
-        for node in &self.stack_of_open_elements {
-            visit_node(dom, visitor, node.handle);
+    fn visit_nodes(&self, visit: &mut dyn FnMut(TreeNode)) {
+        for node in self.stack_of_open_elements.iter().chain(&self.context_element) {
+            visit(node.handle);
             if let Some(template_content) = node.template_content {
-                visit_node(dom, visitor, template_content);
+                visit(template_content);
             }
         }
 
-        for element in &self.list_of_active_formatting_elements {
-            visit_node(dom, visitor, element.handle);
+        for (element, location) in &self.insertion_target_redirection_map {
+            visit(*element);
+            visit(location.parent);
+            if let Some(reference_child) = location.reference_child {
+                visit(reference_child);
+            }
         }
 
-        visit_node(dom, visitor, self.head_element.unwrap_or(0));
-        visit_node(dom, visitor, self.form_element.unwrap_or(0));
-        visit_node(dom, visitor, self.root_insertion_target);
-        if let Some(context_element) = &self.context_element {
-            visit_node(dom, visitor, context_element.handle);
-        }
-        visit_node(dom, visitor, self.pending_script.unwrap_or(0));
-        visit_node(dom, visitor, self.pending_svg_script.unwrap_or(0));
-        visit_node(dom, visitor, self.pending_meta_element.unwrap_or(0));
-        for (element, location) in &self.insertion_target_redirection_map {
-            visit_node(dom, visitor, *element);
-            visit_node(dom, visitor, location.parent);
-            visit_node(dom, visitor, location.reference_child);
+        let formatting_elements = self.list_of_active_formatting_elements.iter().map(|entry| entry.handle);
+        let other_nodes = [
+            self.head_element,
+            self.form_element,
+            self.root_insertion_target,
+            self.pending_script,
+            self.pending_svg_script,
+            self.pending_meta_element,
+        ];
+        for node in formatting_elements.chain(other_nodes).flatten() {
+            visit(node);
         }
     }
 
@@ -638,21 +698,15 @@ impl ParserState {
     }
 }
 
-fn visit_node(dom: &TreeHost, visitor: *mut c_void, node: usize) {
-    if node != 0 {
-        unsafe { (dom.visit_node)(visitor, node) };
-    }
-}
-
-struct TreeBuilder {
+struct TreeBuilder<'run> {
     dom: &'static TreeHost,
     tokenizer: NonNull<HtmlTokenizer>,
-    host: *mut c_void,
+    host: HostParser<'run>,
     state: NonNull<ParserState>,
     log_parse_errors: bool,
 }
 
-impl Deref for TreeBuilder {
+impl Deref for TreeBuilder<'_> {
     type Target = ParserState;
 
     fn deref(&self) -> &Self::Target {
@@ -662,7 +716,7 @@ impl Deref for TreeBuilder {
     }
 }
 
-impl DerefMut for TreeBuilder {
+impl DerefMut for TreeBuilder<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         // SAFETY: TreeBuilder is only constructed with a ParserState pointer owned by the
         // C++ HTMLParser handle, and the handle outlives each parser run.
@@ -670,14 +724,14 @@ impl DerefMut for TreeBuilder {
     }
 }
 
-impl TreeBuilder {
+impl<'run> TreeBuilder<'run> {
     fn new(
         dom: &'static TreeHost,
         tokenizer: NonNull<HtmlTokenizer>,
-        host: *mut c_void,
+        host: HostParser<'run>,
         state: NonNull<ParserState>,
     ) -> Self {
-        let log_parse_errors = unsafe { (dom.parse_errors_enabled)() };
+        let log_parse_errors = (dom.parse_errors_enabled)();
         Self {
             dom,
             tokenizer,
@@ -1425,10 +1479,8 @@ impl TreeBuilder {
             // 1. Remove the second element on the stack of open elements from its parent node, if it has one.
             // NB: The body element can have been removed from its parent, for example by script.
             let body = self.stack_of_open_elements[1].handle;
-            if self.parent_node(body) != 0 {
-                unsafe {
-                    (self.dom.remove_node)(body);
-                }
+            if self.parent_node(body).is_some() {
+                self.remove_node(body);
             }
             while self.stack_of_open_elements.len() > 1 && !self.current_node_named(tag_name!("html")) {
                 self.pop_stack_node();
@@ -1574,7 +1626,7 @@ impl TreeBuilder {
                 if let Some(node) = node {
                     if self.has_in_scope_by_handle(node) {
                         self.generate_implied_end_tags();
-                        if self.current_node_handle() != node {
+                        if self.current_node_handle() != Some(node) {
                             self.parse_error("current node is not form element pointer");
                         }
                         self.remove_from_stack_of_open_elements(node);
@@ -1965,7 +2017,7 @@ impl TreeBuilder {
             {
                 // Parse error.
                 self.parse_error("a start tag with active a formatting element");
-                let active_element = self.list_of_active_formatting_elements[active_index].handle;
+                let active_element = self.list_of_active_formatting_elements[active_index].node();
                 self.run_the_adoption_agency_algorithm(tag_name!("a"));
                 self.remove_active_formatting_element(active_element);
                 self.remove_from_stack_of_open_elements(active_element);
@@ -2762,7 +2814,7 @@ impl TreeBuilder {
             // Parse error.
             self.parse_error("end of file in text insertion mode");
             if self.current_node_named(tag_name!("script")) {
-                self.mark_script_already_started(self.current_node_handle());
+                self.mark_script_already_started(self.expect_current_node());
             }
             self.pop_current_node();
             self.insertion_mode = self.original_insertion_mode;
@@ -2772,7 +2824,7 @@ impl TreeBuilder {
 
         if token.is_end_tag_named(tag_id!("script")) && self.current_node_named(tag_name!("script")) {
             self.flush_character_insertions();
-            let script = self.current_node_handle();
+            let script = self.expect_current_node();
             self.pop_current_node();
             self.insertion_mode = self.original_insertion_mode;
             // https://html.spec.whatwg.org/multipage/parsing.html#scripting-mode
@@ -2782,7 +2834,7 @@ impl TreeBuilder {
                 // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
                 // NB: The parser does not prepare scripts in the fragment case, but their script text value still
                 //     has to be set to their child text content, so that they can run once inserted into a document.
-                unsafe { (self.dom.set_script_text_from_parser)(script) };
+                (self.dom.set_script_text_from_parser)(&mut self.host, script);
                 return;
             }
             self.pending_script = Some(script);
@@ -3173,7 +3225,7 @@ impl TreeBuilder {
             })
         {
             self.flush_character_insertions();
-            let script = self.current_node_handle();
+            let script = self.expect_current_node();
 
             // Pop the current node off the stack of open elements.
             self.pop_current_node();
@@ -3292,24 +3344,27 @@ impl TreeBuilder {
         RustFfiHtmlQuirksMode::No
     }
 
-    fn document_node(&mut self) -> usize {
-        unsafe { (self.dom.document_node)(self.host) }
+    fn document_node(&self) -> TreeNode {
+        (self.dom.document_node)(&self.host)
     }
 
-    fn document_html_element(&mut self) -> Option<usize> {
-        let element = unsafe { (self.dom.document_html_element)(self.host) };
-        (element != 0).then_some(element)
+    fn document_html_element(&self) -> Option<TreeNode> {
+        (self.dom.document_html_element)(&self.host)
     }
 
-    fn current_node_handle(&self) -> usize {
-        self.stack_of_open_elements.last().map(|node| node.handle).unwrap_or(0)
+    fn current_node_handle(&self) -> Option<TreeNode> {
+        self.stack_of_open_elements.last().map(|node| node.handle)
     }
 
-    fn current_insertion_parent_handle(&self) -> usize {
+    fn expect_current_node(&self) -> TreeNode {
+        self.current_node_handle()
+            .expect("the stack of open elements has a current node")
+    }
+
+    fn current_insertion_parent_handle(&self) -> Option<TreeNode> {
         self.stack_of_open_elements
             .last()
-            .and_then(|node| node.template_content.or(Some(node.handle)))
-            .unwrap_or(0)
+            .map(|node| node.template_content.unwrap_or(node.handle))
     }
 
     fn current_node_named(&self, tag_name: impl HtmlNameMatcher) -> bool {
@@ -3336,29 +3391,28 @@ impl TreeBuilder {
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#insert-an-html-element
-    fn insert_html_element_named(&mut self, name: &str) -> usize {
+    fn insert_html_element_named(&mut self, name: &str) -> TreeNode {
         // To insert an HTML element given a token token: insert a foreign element given token and the HTML namespace.
         self.insert_foreign_element_for(&Token::synthetic_start_tag(name), RustFfiHtmlNamespace::Html, false)
     }
 
-    fn insert_html_element_for_document(&mut self, token: &Token, document: usize) -> usize {
+    fn insert_html_element_for_document(&mut self, token: &Token, document: TreeNode) -> TreeNode {
         self.flush_character_insertions();
-        let mut attributes = std::mem::take(&mut self.attribute_buffers);
-        attributes.fill_from_token(token, RustFfiHtmlNamespace::Html);
+        let attributes = attributes_of_token(self.take_attribute_buffer(), token, RustFfiHtmlNamespace::Html);
         let local_name = token.tag_name();
         let element = self.create_element(
             document,
             RustFfiHtmlNamespace::Html,
             None,
             local_name,
-            &attributes.attributes,
+            &attributes,
             token.had_duplicate_attribute(),
         );
-        self.recycle_attribute_buffers(attributes);
+        self.recycle_attribute_buffer(attributes);
         // NB: Creating element can run a custom element constructor, which can insert element or another element into
         //     the Document. Skip the insertion in that case, as step 2 of "insert an element at the adjusted insertion
         //     location" does.
-        let cannot_be_inserted = unsafe { (self.dom.element_cannot_be_inserted)(document, element) };
+        let cannot_be_inserted = (self.dom.element_cannot_be_inserted)(&self.host, document, element);
         // NB: When the parser's parser sanitizer configuration is not null, the element is inserted as described in
         //     "insert an element at the adjusted insertion location" with (the Document, null), so that a removed html
         //     element is not inserted.
@@ -3378,7 +3432,7 @@ impl TreeBuilder {
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#insert-an-html-element
-    fn insert_html_element_for(&mut self, token: &Token) -> usize {
+    fn insert_html_element_for(&mut self, token: &Token) -> TreeNode {
         // To insert an HTML element given a token token: insert a foreign element given token and the HTML namespace.
         self.insert_foreign_element_for(token, RustFfiHtmlNamespace::Html, false)
     }
@@ -3391,14 +3445,13 @@ impl TreeBuilder {
         token: &Token,
         namespace_: RustFfiHtmlNamespace,
         only_add_to_element_stack: bool,
-    ) -> usize {
+    ) -> TreeNode {
         self.flush_character_insertions();
         // 1. Let element be the result of creating an element for the token given token, namespace, and the target
         //    parent of the appropriate place for inserting a node.
         let adjusted_insertion_location = self.appropriate_place_for_inserting_node(None);
         let local_name = adjusted_foreign_tag_name(token.tag_name(), namespace_);
-        let mut attributes = std::mem::take(&mut self.attribute_buffers);
-        attributes.fill_from_token(token, namespace_);
+        let attributes = attributes_of_token(self.take_attribute_buffer(), token, namespace_);
         let owned_attributes =
             if namespace_ == RustFfiHtmlNamespace::MathMl && local_name == tag_name!("annotation-xml") {
                 owned_attributes_from_token(token, namespace_)
@@ -3417,7 +3470,7 @@ impl TreeBuilder {
             namespace_,
             namespace_uri.as_deref(),
             &local_name,
-            &attributes.attributes,
+            &attributes,
             token.had_duplicate_attribute(),
         );
         if local_name == tag_name!("script")
@@ -3426,7 +3479,7 @@ impl TreeBuilder {
             let source_line = self.source_line_number_for_script_token(token);
             self.set_script_source_line(element, source_line);
         }
-        self.recycle_attribute_buffers(attributes);
+        self.recycle_attribute_buffer(attributes);
         // 2. Insert an element at the adjusted insertion location with element.
         // NOTE: The location is computed anew in that algorithm, since creating element can run script that changes
         //       the DOM.
@@ -3456,8 +3509,8 @@ impl TreeBuilder {
     fn insert_html_element_for_active_formatting_element(
         &mut self,
         entry: &ActiveFormattingElement,
-        parent: usize,
-    ) -> usize {
+        parent: TreeNode,
+    ) -> TreeNode {
         let adjusted_insertion_location = self.appropriate_place_for_inserting_node(Some(parent));
         let element = self.create_html_element_for_active_formatting_element(entry, adjusted_insertion_location.parent);
         self.insert_element_at_adjusted_insertion_location(element, None, false);
@@ -3476,82 +3529,88 @@ impl TreeBuilder {
     fn create_html_element_for_active_formatting_element(
         &mut self,
         entry: &ActiveFormattingElement,
-        parent: usize,
-    ) -> usize {
+        parent: TreeNode,
+    ) -> TreeNode {
         self.flush_character_insertions();
-        let mut attributes = std::mem::take(&mut self.attribute_buffers);
-        attributes.fill_from_owned_attributes(&entry.attributes);
+        let mut attributes: Vec<TreeAttribute<'_>> = self.take_attribute_buffer();
+        attributes.extend(entry.attributes.iter().map(|attribute| TreeAttribute {
+            local_name: attribute.local_name.clone(),
+            prefix: attribute.prefix.as_ref().map(CodeUnits::as_slice),
+            namespace_: attribute.namespace_,
+            value: attribute.value.as_slice(),
+        }));
         let element = self.create_element(
             parent,
             RustFfiHtmlNamespace::Html,
             None,
             &entry.local_name,
-            &attributes.attributes,
+            &attributes,
             false,
         );
-        self.recycle_attribute_buffers(attributes);
+        self.recycle_attribute_buffer(attributes);
         element
     }
 
-    fn recycle_attribute_buffers(&mut self, mut buffers: AttributeBuffers) {
-        buffers.attributes.clear();
-        buffers.local_names.clear();
-        if buffers.attributes.capacity() <= 64 && buffers.local_names.capacity() <= 64 {
-            self.attribute_buffers = buffers;
+    fn take_attribute_buffer(&mut self) -> Vec<TreeAttribute<'static>> {
+        std::mem::take(&mut self.attribute_buffer)
+    }
+
+    fn recycle_attribute_buffer(&mut self, mut attributes: Vec<TreeAttribute<'_>>) {
+        attributes.clear();
+        if attributes.capacity() <= 64 {
+            // OPTIMIZATION: Collecting the items of a vector into one of the same layout keeps its allocation.
+            self.attribute_buffer = attributes
+                .into_iter()
+                .map(|_| unreachable!("the buffer is empty"))
+                .collect();
         }
     }
 
     fn create_element(
         &mut self,
-        intended_parent: usize,
+        intended_parent: TreeNode,
         namespace_: RustFfiHtmlNamespace,
         namespace_uri: Option<&[u16]>,
         local_name: &HtmlName,
-        attributes: &[RustFfiHtmlParserAttribute],
+        attributes: &[TreeAttribute<'_>],
         had_duplicate_attribute: bool,
-    ) -> usize {
+    ) -> TreeNode {
         // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
-        // AD-HOC: DOM node construction stays on the C++ side of LibWeb, so this step crosses the FFI boundary.
         // NB: An element is not associated with a form element that was replaced with its children as part of
         //     sanitization, nor while the parser's fragment context element is non-null, see step 22 of "create an
         //     element for the token", so the form element is null then.
-        let form_element = self
-            .form_element
-            .filter(|form_element| {
-                !self.parsing_fragment && !self.insertion_target_redirection_map.contains_key(form_element)
-            })
-            .unwrap_or(0);
+        let form_element = self.form_element.filter(|form_element| {
+            !self.parsing_fragment && !self.insertion_target_redirection_map.contains_key(form_element)
+        });
         let parsing_template_contents = self.parsing_template_contents();
-        unsafe {
-            (self.dom.create_element)(
-                self.host,
+        (self.dom.create_element)(
+            &mut self.host,
+            ElementForToken {
                 intended_parent,
                 namespace_,
-                namespace_uri.map_or(std::ptr::null(), |namespace_uri| namespace_uri.as_ptr()),
-                namespace_uri.map_or(0, |namespace_uri| namespace_uri.len()),
-                local_name.raw_identity(),
-                attributes.as_ptr(),
-                attributes.len(),
+                namespace_uri,
+                local_name,
+                attributes,
                 had_duplicate_attribute,
                 form_element,
                 parsing_template_contents,
-            )
-        }
+            },
+        )
     }
 
     fn parse_error(&self, message: &str) {
         if !self.log_parse_errors {
             return;
         }
-        unsafe { (self.dom.log_parse_error)(self.host, message.as_ptr(), message.len()) }
+        (self.dom.log_parse_error)(message);
     }
 
     fn stop_parsing(&mut self) {
         self.stop_parsing_requested = true;
     }
 
-    fn mark_script_already_started(&self, element: usize) {
-        unsafe { (self.dom.mark_script_already_started)(self.host, element) };
+    fn mark_script_already_started(&mut self, element: TreeNode) {
+        (self.dom.mark_script_already_started)(&mut self.host, element);
     }
 
     fn parse_error_if_stack_contains_unexpected_node_at_end_of_body(&self) {
@@ -3590,49 +3649,48 @@ impl TreeBuilder {
         name: Utf16View<'_>,
         public_id: Utf16View<'_>,
         system_id: Utf16View<'_>,
-    ) -> usize {
-        unsafe { (self.dom.create_document_type)(self.host, name.into(), public_id.into(), system_id.into()) }
+    ) -> TreeNode {
+        (self.dom.create_document_type)(&mut self.host, name, public_id, system_id)
     }
 
-    fn create_comment(&mut self, data: Utf16View<'_>) -> usize {
-        unsafe { (self.dom.create_comment)(self.host, data.into()) }
+    fn create_comment(&mut self, data: Utf16View<'_>) -> TreeNode {
+        (self.dom.create_comment)(&mut self.host, data)
     }
 
-    fn append_child(&mut self, parent: usize, child: usize) {
-        unsafe { (self.dom.append_child)(parent, child) }
+    fn append_child(&mut self, parent: TreeNode, child: TreeNode) {
+        (self.dom.append_child)(&mut self.host, parent, child);
     }
 
-    fn insert_node_at_insertion_location(&mut self, insertion_location: AdjustedInsertionLocation, child: usize) {
-        unsafe { (self.dom.insert_node)(insertion_location.parent, insertion_location.offset, child, false) };
+    fn remove_node(&mut self, node: TreeNode) {
+        (self.dom.remove_node)(&mut self.host, node);
+    }
+
+    fn insert_node_at_insertion_location(&mut self, insertion_location: AdjustedInsertionLocation, child: TreeNode) {
+        (self.dom.insert_node)(&mut self.host, insertion_location, child, false);
     }
 
     fn reinsert_last_node_at_insertion_location(
         &mut self,
         insertion_location: AdjustedInsertionLocation,
-        last_node: usize,
+        last_node: TreeNode,
     ) {
-        unsafe { (self.dom.reinsert_last_node)(insertion_location.parent, insertion_location.offset, last_node) };
+        (self.dom.reinsert_last_node)(&mut self.host, insertion_location, last_node);
     }
 
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
     // NB: Returns "Keep" when the parser's parser sanitizer configuration is null.
-    fn sanitizer_action(&self, element: usize) -> SanitizerAction {
+    fn sanitizer_action(&self, element: TreeNode) -> SanitizerAction {
         if !self.sanitizing {
             return SanitizerAction::Keep;
         }
-        match unsafe { (self.dom.sanitizer_action)(self.host, element) } {
-            0 => SanitizerAction::Keep,
-            1 => SanitizerAction::Remove,
-            2 => SanitizerAction::ReplaceWithChildren,
-            _ => unreachable!(),
-        }
+        (self.dom.sanitizer_action)(&self.host, element)
     }
 
-    fn set_insertion_target_redirection(&mut self, element: usize, location: AdjustedInsertionLocation) {
+    fn set_insertion_target_redirection(&mut self, element: TreeNode, location: AdjustedInsertionLocation) {
         let reference_child = if location.offset == APPEND_CHILD_OFFSET {
-            0
+            None
         } else {
-            unsafe { (self.dom.child_at_index)(location.parent, location.offset) }
+            (self.dom.child_at_index)(&self.host, location.parent, location.offset)
         };
         self.insertion_target_redirection_map.insert(
             element,
@@ -3643,18 +3701,17 @@ impl TreeBuilder {
         );
     }
 
-    fn insertion_target_redirection(&self, target_parent: usize) -> Option<AdjustedInsertionLocation> {
+    fn insertion_target_redirection(&self, target_parent: TreeNode) -> Option<AdjustedInsertionLocation> {
         if self.insertion_target_redirection_map.is_empty() {
             return None;
         }
         let location = self.insertion_target_redirection_map.get(&target_parent)?;
         // AD-HOC: If the reference child has been removed or moved to another node, nodes are instead appended to the
         //         parent.
-        let offset = if location.reference_child != 0 && self.parent_node(location.reference_child) == location.parent {
-            self.node_index(location.reference_child)
-        } else {
-            APPEND_CHILD_OFFSET
-        };
+        let offset = location
+            .reference_child
+            .filter(|reference_child| self.parent_node(*reference_child) == Some(location.parent))
+            .map_or(APPEND_CHILD_OFFSET, |reference_child| self.node_index(reference_child));
         Some(AdjustedInsertionLocation {
             parent: location.parent,
             offset,
@@ -3664,7 +3721,7 @@ impl TreeBuilder {
     // https://html.spec.whatwg.org/multipage/parsing.html#insert-an-element-at-the-adjusted-insertion-location
     fn insert_element_at_adjusted_insertion_location(
         &mut self,
-        element: usize,
+        element: TreeNode,
         insertion_location: Option<AdjustedInsertionLocation>,
         already_sanitized: bool,
     ) {
@@ -3678,7 +3735,7 @@ impl TreeBuilder {
         //    - targetParent is a Document node that already has an element child,
         //    then return.
         // NB: Creating element can run a custom element constructor, which can move element or targetParent.
-        if unsafe { (self.dom.element_cannot_be_inserted)(insertion_location.parent, element) } {
+        if (self.dom.element_cannot_be_inserted)(&self.host, insertion_location.parent, element) {
             return;
         }
 
@@ -3696,8 +3753,7 @@ impl TreeBuilder {
 
             // 3. Assert: if targetParent is a Document, then action is not "Replace with children".
             debug_assert!(
-                action != SanitizerAction::ReplaceWithChildren
-                    || insertion_location.parent != unsafe { (self.dom.document_node)(self.host) }
+                action != SanitizerAction::ReplaceWithChildren || insertion_location.parent != self.document_node()
             );
 
             // 4. Switch on action:
@@ -3724,68 +3780,56 @@ impl TreeBuilder {
         // 6. Insert element into targetParent before referenceChild.
         // 7. If the parser's fragment context element is null, then pop the element queue from element's relevant agent's
         //    custom element reactions stack, and invoke custom element reactions in that queue.
-        // NB: Steps 5 through 7 are implemented on the C++ side.
+        // NB: Steps 5 through 7 are implemented by the host.
         let queue_custom_element_reactions = !self.parsing_fragment;
-        unsafe {
-            (self.dom.insert_node)(
-                insertion_location.parent,
-                insertion_location.offset,
-                element,
-                queue_custom_element_reactions,
-            )
-        };
+        (self.dom.insert_node)(
+            &mut self.host,
+            insertion_location,
+            element,
+            queue_custom_element_reactions,
+        );
     }
 
-    fn parent_node(&self, node: usize) -> usize {
-        unsafe { (self.dom.parent_node)(node) }
+    fn parent_node(&self, node: TreeNode) -> Option<TreeNode> {
+        (self.dom.parent_node)(&self.host, node)
     }
 
-    fn node_index(&self, node: usize) -> usize {
-        unsafe { (self.dom.node_index)(node) }
+    fn node_index(&self, node: TreeNode) -> usize {
+        (self.dom.node_index)(&self.host, node)
     }
 
     fn handle_element_popped(&mut self, node: &StackNode) {
         if requires_element_popped_callback(node) {
-            unsafe { (self.dom.handle_element_popped)(node.handle) }
+            (self.dom.handle_element_popped)(&mut self.host, node.handle);
         }
     }
 
-    fn set_script_source_line(&mut self, element: usize, source_line_number: usize) {
-        unsafe { (self.dom.set_script_source_line)(self.host, element, source_line_number) }
+    fn set_script_source_line(&mut self, element: TreeNode, source_line_number: usize) {
+        (self.dom.set_script_source_line)(&mut self.host, element, source_line_number);
     }
 
-    fn process_svg_script(&mut self, element: usize) {
+    fn process_svg_script(&mut self, element: TreeNode) {
         self.pending_svg_script = Some(element);
     }
 
-    fn move_all_children(&mut self, from: usize, to: usize) {
-        unsafe { (self.dom.move_all_children)(from, to) }
+    fn move_all_children(&mut self, from: TreeNode, to: TreeNode) {
+        (self.dom.move_all_children)(&mut self.host, from, to);
     }
 
-    fn template_content(&mut self, element: usize) -> usize {
-        unsafe { (self.dom.template_content)(element) }
+    fn template_content(&mut self, element: TreeNode) -> TreeNode {
+        (self.dom.template_content)(&mut self.host, element)
     }
 
-    fn attach_declarative_shadow_root(&mut self, init: DeclarativeShadowRootInit) -> usize {
-        unsafe {
-            (self.dom.attach_declarative_shadow_root)(
-                init.host,
-                init.mode,
-                init.slot_assignment,
-                init.clonable,
-                init.serializable,
-                init.delegates_focus,
-                init.keep_custom_element_registry_null,
-            )
-        }
+    fn attach_declarative_shadow_root(&mut self, init: DeclarativeShadowRootInit) -> Option<TreeNode> {
+        (self.dom.attach_declarative_shadow_root)(&mut self.host, init)
     }
 
-    fn set_template_content(&mut self, element: usize, content: usize) {
-        unsafe { (self.dom.set_template_content)(element, content) }
+    fn set_template_content(&mut self, element: TreeNode, content: TreeNode) {
+        (self.dom.set_template_content)(&mut self.host, element, content);
     }
 
-    fn is_shadow_host(&self, node: usize) -> bool {
-        unsafe { (self.dom.is_shadow_host)(node) }
+    fn is_shadow_host(&self, node: TreeNode) -> bool {
+        (self.dom.is_shadow_host)(&self.host, node)
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead:attr-template-shadowrootmode
@@ -3806,7 +3850,7 @@ impl TreeBuilder {
         // 6. Let declarativeShadowHostElement be the current node.
         // NOTE: This is not the adjusted current node, so that in the fragment case a top-level template element never
         //       attaches a shadow root to the parser's fragment context element.
-        let declarative_shadow_host_element = self.current_node_handle();
+        let declarative_shadow_host_element = self.expect_current_node();
 
         // 7. Let hostIsRoot be true if declarativeShadowHostElement is the topmost element in the stack of open elements;
         //    otherwise false.
@@ -3849,7 +3893,7 @@ impl TreeBuilder {
 
         // NB: The shadowroot* attributes are read from template, whose attributes were sanitized when it was created
         //     from the token.
-        let shadow_root_attributes = unsafe { (self.dom.declarative_shadow_root_attributes)(template) };
+        let shadow_root_attributes = (self.dom.declarative_shadow_root_attributes)(&self.host, template);
 
         // 1. If template's shadowrootmode attribute is not in the None state:
         let mode = if shadow_root_attributes & SHADOW_ROOT_MODE_OPEN != 0 {
@@ -3934,7 +3978,7 @@ impl TreeBuilder {
         });
 
         //    If an exception is thrown, then catch it and:
-        if shadow_root == 0 {
+        let Some(shadow_root) = shadow_root else {
             // 1. Insert an element at the adjusted insertion location with template, insertionLocation, and true.
             self.insert_element_at_adjusted_insertion_location(template, Some(insertion_location), true);
 
@@ -3942,7 +3986,7 @@ impl TreeBuilder {
 
             // 3. Return.
             return;
-        }
+        };
 
         // 3. Let shadow be declarativeShadowHostElement's shadow root.
         // 4. Set shadow's available to element internals to true.
@@ -3997,11 +4041,11 @@ impl TreeBuilder {
 
     fn set_document_quirks_mode(&mut self, mode: RustFfiHtmlQuirksMode) {
         self.document_quirks_mode = mode;
-        unsafe { (self.dom.set_document_quirks_mode)(self.host, mode) }
+        (self.dom.set_document_quirks_mode)(&mut self.host, mode);
     }
 
     fn document_is_iframe_srcdoc_document(&self) -> bool {
-        unsafe { (self.dom.document_is_iframe_srcdoc_document)(self.host) }
+        (self.dom.document_is_iframe_srcdoc_document)(&self.host)
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#insert-a-comment
@@ -4026,7 +4070,7 @@ impl TreeBuilder {
         self.insert_node_at_insertion_location(insertion_location, comment);
     }
 
-    fn append_comment_to_node(&mut self, parent: usize, data: Utf16View<'_>) {
+    fn append_comment_to_node(&mut self, parent: TreeNode, data: Utf16View<'_>) {
         let insertion_location = AdjustedInsertionLocation {
             parent,
             offset: APPEND_CHILD_OFFSET,
@@ -4070,29 +4114,26 @@ impl TreeBuilder {
     }
 
     fn insert_text(&mut self, insertion_location: AdjustedInsertionLocation, text: Utf16View<'_>, is_ascii: bool) {
-        let AdjustedInsertionLocation { parent, offset } = insertion_location;
-        unsafe { (self.dom.insert_text)(parent, offset, text.into(), is_ascii) }
+        (self.dom.insert_text)(&mut self.host, insertion_location, TreeText { text, is_ascii });
     }
 
-    fn add_missing_attributes_to_element(&mut self, element: usize, token: &Token) {
+    fn add_missing_attributes_to_element(&mut self, element: TreeNode, token: &Token) {
         let TokenPayload::Tag { attributes, .. } = &token.payload else {
             return;
         };
         for attribute in attributes {
-            unsafe {
-                (self.dom.add_missing_attribute)(
-                    self.host,
-                    element,
-                    attribute.local_name.raw_identity(),
-                    attribute.value.as_slice().into(),
-                );
-            }
+            (self.dom.add_missing_attribute)(
+                &mut self.host,
+                element,
+                &attribute.local_name,
+                attribute.value.as_slice(),
+            );
         }
     }
 
     /// Removes `element` from the stack of open elements, wherever it is in it.
     // https://html.spec.whatwg.org/multipage/parsing.html#remove-an-element-from-the-stack-of-open-elements
-    fn remove_from_stack_of_open_elements(&mut self, element: usize) {
+    fn remove_from_stack_of_open_elements(&mut self, element: TreeNode) {
         while let Some(index) = self
             .stack_of_open_elements
             .iter()
@@ -4275,7 +4316,7 @@ impl TreeBuilder {
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#has-an-element-in-scope
-    fn has_in_scope_by_handle(&self, handle: usize) -> bool {
+    fn has_in_scope_by_handle(&self, handle: TreeNode) -> bool {
         for node in self.stack_of_open_elements.iter().rev() {
             if node.handle == handle {
                 return true;
@@ -4373,9 +4414,9 @@ impl TreeBuilder {
     // https://html.spec.whatwg.org/multipage/parsing.html#appropriate-place-for-inserting-a-node
     // To find the appropriate place for inserting a node, given an optional Node overrideTarget (default null), perform
     // the following steps. They return an insertion location.
-    fn appropriate_place_for_inserting_node(&self, override_target: Option<usize>) -> AdjustedInsertionLocation {
+    fn appropriate_place_for_inserting_node(&self, override_target: Option<TreeNode>) -> AdjustedInsertionLocation {
         // 1. Let targetParent be overrideTarget if it is not null; otherwise the current node.
-        let target = override_target.unwrap_or_else(|| self.current_node_handle());
+        let target = override_target.unwrap_or_else(|| self.expect_current_node());
         // OPTIMIZATION: Without an override the target is already at the top of the stack.
         let target_node = match override_target {
             None => self.stack_of_open_elements.last(),
@@ -4384,7 +4425,7 @@ impl TreeBuilder {
         let Some(target_node) = target_node else {
             return AdjustedInsertionLocation {
                 parent: target,
-                offset: if target == 0 { 0 } else { APPEND_CHILD_OFFSET },
+                offset: APPEND_CHILD_OFFSET,
             };
         };
 
@@ -4424,18 +4465,16 @@ impl TreeBuilder {
                     //    (the html element), null). (fragment case)
                     // NB: The common return below produces this insertion location.
                     None => {
-                        let parent = self.stack_of_open_elements.first().map(|node| node.handle).unwrap_or(0);
                         adjusted_insertion_location = AdjustedInsertionLocation {
-                            parent,
+                            parent: self.stack_of_open_elements[0].handle,
                             offset: APPEND_CHILD_OFFSET,
                         };
                     }
                     Some(table_index) => {
                         let table = self.stack_of_open_elements[table_index].handle;
-                        let parent = self.parent_node(table);
                         // 4. Otherwise, if lastTemplateOrTable's parent is not null, then set targetParent to
                         //    lastTemplateOrTable's parent and set referenceChild to lastTemplateOrTable.
-                        if parent != 0 {
+                        if let Some(parent) = self.parent_node(table) {
                             adjusted_insertion_location = AdjustedInsertionLocation {
                                 parent,
                                 offset: self.node_index(table),
@@ -4530,13 +4569,13 @@ impl TreeBuilder {
         &self,
         mut adjusted_insertion_location: AdjustedInsertionLocation,
     ) -> AdjustedInsertionLocation {
-        if self.root_insertion_target != 0
+        if let Some(root_insertion_target) = self.root_insertion_target
             && self
                 .stack_of_open_elements
                 .first()
                 .is_some_and(|node| node.handle == adjusted_insertion_location.parent)
         {
-            adjusted_insertion_location.parent = self.root_insertion_target;
+            adjusted_insertion_location.parent = root_insertion_target;
             adjusted_insertion_location.offset = APPEND_CHILD_OFFSET;
         }
         adjusted_insertion_location
@@ -4549,14 +4588,16 @@ impl TreeBuilder {
         //         shadow root this way, and what goes into an element the sanitizer removed stays there.
         if self.stack_of_open_elements.len() <= MAX_NESTING_DEPTH
             || location.offset != APPEND_CHILD_OFFSET
-            || location.parent == self.root_insertion_target
+            || Some(location.parent) == self.root_insertion_target
         {
             return location;
         }
-        let parent = self.parent_node(location.parent);
-        if parent == 0 || self.parent_node(parent) == 0 {
+        let Some(parent) = self
+            .parent_node(location.parent)
+            .filter(|parent| self.parent_node(*parent).is_some())
+        else {
             return location;
-        }
+        };
         AdjustedInsertionLocation {
             parent,
             offset: APPEND_CHILD_OFFSET,
@@ -4568,7 +4609,7 @@ impl TreeBuilder {
         if let Some(redirected_location) = self.insertion_target_redirection(insertion_location.parent) {
             return redirected_location;
         }
-        if self.root_insertion_target == 0 {
+        if self.root_insertion_target.is_none() {
             return insertion_location;
         }
         self.apply_root_insertion_target(insertion_location)
@@ -4576,7 +4617,7 @@ impl TreeBuilder {
 
     fn insert_marker_at_the_end_of_the_list_of_active_formatting_elements(&mut self) {
         self.list_of_active_formatting_elements.push(ActiveFormattingElement {
-            handle: 0,
+            handle: None,
             local_name: HtmlName::default(),
             attributes: OwnedAttributes::default(),
             is_marker: true,
@@ -4584,7 +4625,7 @@ impl TreeBuilder {
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#push-onto-the-list-of-active-formatting-elements
-    fn push_onto_the_list_of_active_formatting_elements(&mut self, element: usize, token: &Token) {
+    fn push_onto_the_list_of_active_formatting_elements(&mut self, element: TreeNode, token: &Token) {
         let attributes = owned_attributes_from_token(token, RustFfiHtmlNamespace::Html);
 
         // 1. If there are already three elements in the list of active formatting elements after the last marker, if any, or anywhere in the list if there are no markers,
@@ -4615,7 +4656,7 @@ impl TreeBuilder {
 
         // 2. Add element to the list of active formatting elements.
         self.list_of_active_formatting_elements.push(ActiveFormattingElement {
-            handle: element,
+            handle: Some(element),
             local_name: token.tag_name().clone(),
             attributes,
             is_marker: false,
@@ -4652,7 +4693,7 @@ impl TreeBuilder {
             if self
                 .stack_of_open_elements
                 .iter()
-                .any(|node| node.handle == entry.handle)
+                .any(|node| Some(node.handle) == entry.handle)
             {
                 break;
             }
@@ -4668,9 +4709,11 @@ impl TreeBuilder {
             if entry.is_marker {
                 continue;
             }
-            let element =
-                self.insert_html_element_for_active_formatting_element(&entry, self.current_insertion_parent_handle());
-            self.list_of_active_formatting_elements[index].handle = element;
+            let parent = self
+                .current_insertion_parent_handle()
+                .expect("the stack of open elements has a current node");
+            let element = self.insert_html_element_for_active_formatting_element(&entry, parent);
+            self.list_of_active_formatting_elements[index].handle = Some(element);
         }
     }
 
@@ -4724,13 +4767,13 @@ impl TreeBuilder {
                 self.process_any_other_end_tag(tag_name);
                 return;
             };
-            let formatting_element = self.list_of_active_formatting_elements[formatting_index].clone();
+            let formatting_element = self.list_of_active_formatting_elements[formatting_index].node();
 
             // 4. If formattingElement is not in the stack of open elements,
             let Some(stack_index) = self
                 .stack_of_open_elements
                 .iter()
-                .position(|node| node.handle == formatting_element.handle)
+                .position(|node| node.handle == formatting_element)
             else {
                 // then this is a parse error;
                 self.parse_error("adoption agency formatting element is not on stack of open elements");
@@ -4741,7 +4784,7 @@ impl TreeBuilder {
             };
 
             // 5. If formattingElement is in the stack of open elements, but the element is not in scope,
-            if !self.has_in_scope_by_handle(formatting_element.handle) {
+            if !self.has_in_scope_by_handle(formatting_element) {
                 // then this is a parse error;
                 self.parse_error("adoption agency formatting element is not in scope");
                 // return.
@@ -4750,7 +4793,7 @@ impl TreeBuilder {
 
             // 6. If formattingElement is not the current node,
             // this is a parse error. (But do not return.)
-            if self.current_node_handle() != formatting_element.handle {
+            if self.current_node_handle() != Some(formatting_element) {
                 self.parse_error("adoption agency formatting element is not the current node");
             }
 
@@ -4764,13 +4807,13 @@ impl TreeBuilder {
                 // 8. If there is no furthestBlock,
                 // then the UA must first pop all the nodes from the bottom of the stack of open elements,
                 // from the current node up to and including formattingElement,
-                while self.current_node_handle() != formatting_element.handle {
+                while self.current_node_handle() != Some(formatting_element) {
                     self.pop_current_node();
                 }
                 self.pop_current_node();
 
                 // then remove formattingElement from the list of active formatting elements,
-                self.remove_active_formatting_element(formatting_element.handle);
+                self.remove_active_formatting_element(formatting_element);
                 // and finally return.
                 return;
             };
@@ -4787,22 +4830,21 @@ impl TreeBuilder {
             let mut bookmark = formatting_index;
 
             // 11. Let node and lastNode be furthestBlock.
-            // NB: A null lastNode is represented by 0.
             let mut node_index = furthest_block_index;
-            let mut last_node = furthest_block.handle;
+            let mut last_node = Some(furthest_block.handle);
 
             // 12. Let pendingRedirects be an empty list.
-            let mut pending_redirects: Vec<usize> = Vec::new();
+            let mut pending_redirects: Vec<TreeNode> = Vec::new();
 
             // 13. If the parser's parser sanitizer configuration is not null:
             if self.sanitizing {
                 // 1. Let action be the result of getting the sanitizer action for an element name given lastNode's local
                 //    name, lastNode's namespace, and the parser's parser sanitizer configuration.
-                let action = self.sanitizer_action(last_node);
+                let action = self.sanitizer_action(furthest_block.handle);
 
                 // 2. If action is not "Keep", then set lastNode to null.
                 if action != SanitizerAction::Keep {
-                    last_node = 0;
+                    last_node = None;
                 }
 
                 // 3. If action is "Replace with children", then append furthestBlock to pendingRedirects.
@@ -4832,7 +4874,7 @@ impl TreeBuilder {
                 let node = self.stack_of_open_elements[node_index].clone();
 
                 // 3. If node is formattingElement, then break.
-                if node.handle == formatting_element.handle {
+                if node.handle == formatting_element {
                     break;
                 }
 
@@ -4840,7 +4882,7 @@ impl TreeBuilder {
                 let mut active_index = self
                     .list_of_active_formatting_elements
                     .iter()
-                    .position(|entry| entry.handle == node.handle);
+                    .position(|entry| entry.handle == Some(node.handle));
                 if inner_loop_counter > 3
                     && let Some(index) = active_index
                 {
@@ -4865,7 +4907,7 @@ impl TreeBuilder {
                 let entry = self.list_of_active_formatting_elements[active_index].clone();
                 let new_element = self.create_html_element_for_active_formatting_element(&entry, common_ancestor);
                 //    replace the entry for node in the list of active formatting elements with an entry for the new element,
-                self.list_of_active_formatting_elements[active_index].handle = new_element;
+                self.list_of_active_formatting_elements[active_index].handle = Some(new_element);
                 //    replace the entry for node in the stack of open elements with an entry for the new element,
                 let replaced_node = std::mem::replace(
                     &mut self.stack_of_open_elements[node_index],
@@ -4904,7 +4946,7 @@ impl TreeBuilder {
                             replaced_element,
                             RedirectedInsertionLocation {
                                 parent: new_element,
-                                reference_child: 0,
+                                reference_child: None,
                             },
                         );
                     }
@@ -4915,19 +4957,21 @@ impl TreeBuilder {
                     // -> "Keep"
                     //    If lastNode is non-null, then append lastNode to node. Set lastNode to node.
                     SanitizerAction::Keep => {
-                        if last_node != 0 {
+                        if let Some(last_node) = last_node {
                             self.append_child(new_element, last_node);
                         }
-                        last_node = new_element;
+                        last_node = Some(new_element);
                     }
                     // -> "Remove"
                     //    If lastNode is non-null and lastNode's parent is non-null, then remove lastNode. Set lastNode
                     //    to null.
                     SanitizerAction::Remove => {
-                        if last_node != 0 && self.parent_node(last_node) != 0 {
-                            unsafe { (self.dom.remove_node)(last_node) };
+                        if let Some(last_node) = last_node
+                            && self.parent_node(last_node).is_some()
+                        {
+                            self.remove_node(last_node);
                         }
-                        last_node = 0;
+                        last_node = None;
                     }
                     // -> "Replace with children"
                     //    Append node to pendingRedirects.
@@ -4949,8 +4993,8 @@ impl TreeBuilder {
                 self.set_insertion_target_redirection(replaced_element, adjusted_insertion_location);
             }
 
-            // NB: Steps 20 and 21 implemented on C++ side. Both steps do nothing if lastNode is null.
-            if last_node != 0 {
+            // NB: Steps 20 and 21 are implemented by the host. Both steps do nothing if lastNode is null.
+            if let Some(last_node) = last_node {
                 self.reinsert_last_node_at_insertion_location(adjusted_insertion_location, last_node);
             }
 
@@ -4959,7 +5003,7 @@ impl TreeBuilder {
             let Some(formatting_element_index) = self
                 .list_of_active_formatting_elements
                 .iter()
-                .position(|entry| entry.handle == formatting_element.handle)
+                .position(|entry| entry.handle == Some(formatting_element))
             else {
                 return;
             };
@@ -5018,7 +5062,7 @@ impl TreeBuilder {
             self.list_of_active_formatting_elements.insert(
                 active_formatting_insertion_index,
                 ActiveFormattingElement {
-                    handle: new_element,
+                    handle: Some(new_element),
                     local_name: entry.local_name.clone(),
                     attributes: entry.attributes.clone(),
                     is_marker: false,
@@ -5030,7 +5074,7 @@ impl TreeBuilder {
             if let Some(formatting_element_stack_index) = self
                 .stack_of_open_elements
                 .iter()
-                .position(|node| node.handle == formatting_element.handle)
+                .position(|node| node.handle == formatting_element)
             {
                 let node = self.stack_of_open_elements.remove(formatting_element_stack_index);
                 self.handle_element_popped(&node);
@@ -5096,7 +5140,7 @@ impl TreeBuilder {
                 // 1. Generate implied end tags, except for HTML elements with the same tag name as the token.
                 self.generate_implied_end_tags_except(tag_name);
                 // 2. If node is not the current node, then this is a parse error.
-                if self.current_node_handle() != node_handle {
+                if self.current_node_handle() != Some(node_handle) {
                     self.parse_error("matching node is not current node for any other end tag");
                 }
                 // 3. Pop all the nodes from the current node up to node, including node.
@@ -5126,9 +5170,9 @@ impl TreeBuilder {
         }
     }
 
-    fn remove_active_formatting_element(&mut self, handle: usize) {
+    fn remove_active_formatting_element(&mut self, handle: TreeNode) {
         self.list_of_active_formatting_elements
-            .retain(|entry| entry.handle != handle);
+            .retain(|entry| entry.handle != Some(handle));
     }
 }
 
@@ -5178,12 +5222,6 @@ impl PendingText {
     }
 }
 
-#[derive(Default)]
-struct AttributeBuffers {
-    attributes: Vec<RustFfiHtmlParserAttribute>,
-    local_names: Vec<HtmlName>,
-}
-
 struct AdjustedAttributeName {
     local_name: HtmlName,
     prefix: Option<&'static str>,
@@ -5214,49 +5252,6 @@ fn owned_attributes_from_token(token: &Token, namespace_: RustFfiHtmlNamespace) 
     attributes.into()
 }
 
-unsafe fn code_units_from_ffi(ptr: *const u16, len: usize) -> CodeUnits {
-    if ptr.is_null() || len == 0 {
-        return CodeUnits::new();
-    }
-
-    CodeUnits::from(Utf16View::Utf16(unsafe { ak::slice_from_raw_parts(ptr, len) }))
-}
-
-unsafe fn utf16_namespace_uri_from_ffi(
-    namespace_: RustFfiHtmlNamespace,
-    ptr: *const u16,
-    len: usize,
-) -> Option<Vec<u16>> {
-    if namespace_ != RustFfiHtmlNamespace::Other || ptr.is_null() || len == 0 {
-        return None;
-    }
-    Some(unsafe { ak::slice_from_raw_parts(ptr, len) }.to_vec())
-}
-
-unsafe fn owned_context_attributes_from_ffi(
-    attributes: *const RustFfiHtmlParserContextAttribute,
-    attribute_count: usize,
-) -> Vec<OwnedAttribute> {
-    if attributes.is_null() || attribute_count == 0 {
-        return Vec::new();
-    }
-
-    let attributes = unsafe { ak::slice_from_raw_parts(attributes, attribute_count) };
-    attributes
-        .iter()
-        .map(|attribute| OwnedAttribute {
-            local_name: unsafe { HtmlName::from_borrowed_raw(attribute.local_name) },
-            prefix: if attribute.prefix_len == 0 {
-                None
-            } else {
-                Some(unsafe { code_units_from_ffi(attribute.prefix_ptr, attribute.prefix_len) })
-            },
-            namespace_: attribute.namespace_,
-            value: unsafe { code_units_from_ffi(attribute.value_ptr, attribute.value_len) },
-        })
-        .collect()
-}
-
 fn active_formatting_element_has_same_attributes(
     active_formatting_element: &ActiveFormattingElement,
     attributes: &[OwnedAttribute],
@@ -5271,41 +5266,29 @@ fn active_formatting_element_has_same_attributes(
         })
 }
 
-impl AttributeBuffers {
-    // The caller keeps the source attributes alive until the synchronous host callback returns.
-    fn fill_from_owned_attributes(&mut self, attributes: &[OwnedAttribute]) {
-        self.attributes.extend(attributes.iter().map(|attribute| {
-            let prefix = attribute
-                .prefix
-                .as_ref()
-                .map_or(Utf16View::Latin1(&[]), CodeUnits::as_slice);
-            RustFfiHtmlParserAttribute {
-                local_name: attribute.local_name.raw_identity(),
-                prefix: prefix.into(),
-                namespace_: attribute.namespace_,
-                value: attribute.value.as_slice().into(),
-            }
-        }));
-    }
-
-    fn fill_from_token(&mut self, token: &Token, namespace_: RustFfiHtmlNamespace) {
-        let TokenPayload::Tag { attributes, .. } = &token.payload else {
-            return;
-        };
-        self.attributes.reserve(attributes.len());
-        self.local_names.reserve(attributes.len());
-        for attribute in attributes {
-            let adjusted_name = adjusted_foreign_attribute_name(&attribute.local_name, namespace_);
-            let prefix = adjusted_name.prefix.unwrap_or("");
-            self.local_names.push(adjusted_name.local_name);
-            self.attributes.push(RustFfiHtmlParserAttribute {
-                local_name: self.local_names.last().unwrap().raw_identity(),
-                prefix: Utf16View::Latin1(prefix.as_bytes()).into(),
-                namespace_: adjusted_name.namespace_,
-                value: attribute.value.as_slice().into(),
-            });
+/// The attributes of `token` for an element in the namespace `namespace_`, in `attributes`, which is empty.
+fn attributes_of_token<'a>(
+    mut attributes: Vec<TreeAttribute<'a>>,
+    token: &'a Token,
+    namespace_: RustFfiHtmlNamespace,
+) -> Vec<TreeAttribute<'a>> {
+    let TokenPayload::Tag {
+        attributes: token_attributes,
+        ..
+    } = &token.payload
+    else {
+        return attributes;
+    };
+    attributes.extend(token_attributes.iter().map(|attribute| {
+        let adjusted_name = adjusted_foreign_attribute_name(&attribute.local_name, namespace_);
+        TreeAttribute {
+            local_name: adjusted_name.local_name,
+            prefix: adjusted_name.prefix.map(|prefix| Utf16View::Latin1(prefix.as_bytes())),
+            namespace_: adjusted_name.namespace_,
+            value: attribute.value.as_slice(),
         }
-    }
+    }));
+    attributes
 }
 
 fn adjusted_foreign_tag_name(tag_name: &HtmlName, namespace_: RustFfiHtmlNamespace) -> HtmlName {
@@ -5913,6 +5896,21 @@ pub enum RunResult {
     ProcessMetaElement,
 }
 
+/// What the HTML fragment parsing algorithm gives the tree construction stage.
+pub struct FragmentToParse<'a> {
+    pub root: TreeNode,
+    pub root_insertion_target: TreeNode,
+    pub context_element: TreeNode,
+    pub context_namespace: RustFfiHtmlNamespace,
+    /// The namespace of the context element, if `context_namespace` is Other and there is one.
+    pub context_namespace_uri: Option<Vec<u16>>,
+    pub context_local_name: HtmlName,
+    pub context_attributes: Vec<TreeAttribute<'a>>,
+    pub document_quirks_mode: RustFfiHtmlQuirksMode,
+    pub allow_declarative_shadow_roots: bool,
+    pub form_element: Option<TreeNode>,
+}
+
 /// The tree construction stage of an HTML parser, https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
 pub struct TreeConstruction {
     state: ParserState,
@@ -5928,37 +5926,14 @@ impl Default for TreeConstruction {
 
 impl TreeConstruction {
     /// Initializes the tree construction stage for the HTML fragment parsing algorithm.
-    ///
-    /// # Safety
-    ///
-    /// `context_local_name` must be the borrowed identity of a live C++ `Utf16FlyString`, the namespace URI and the
-    /// attributes must point at as many live values as their lengths say.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "these are the inputs of the fragment parsing algorithm"
-    )]
-    pub unsafe fn begin_fragment(
+    pub fn begin_fragment(
         &mut self,
         tokenizer: &mut HtmlTokenizer,
         scripting_mode_is_disabled: bool,
-        root: usize,
-        root_insertion_target: usize,
-        context_element: usize,
-        context_namespace: RustFfiHtmlNamespace,
-        context_namespace_uri_ptr: *const u16,
-        context_namespace_uri_len: usize,
-        context_local_name: usize,
-        context_attributes: *const RustFfiHtmlParserContextAttribute,
-        context_attribute_count: usize,
-        document_quirks_mode: RustFfiHtmlQuirksMode,
-        allow_declarative_shadow_roots: bool,
-        form_element: usize,
+        fragment: FragmentToParse<'_>,
     ) {
-        if root == 0 {
-            return;
-        }
-
-        let context_local_name = unsafe { HtmlName::from_borrowed_raw(context_local_name) };
+        let context_namespace = fragment.context_namespace;
+        let context_local_name = fragment.context_local_name;
 
         // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
         if context_namespace == RustFfiHtmlNamespace::Html {
@@ -5999,27 +5974,32 @@ impl TreeConstruction {
             //     Leave the tokenizer in the data state.
         }
 
-        let context_namespace_uri = unsafe {
-            utf16_namespace_uri_from_ffi(context_namespace, context_namespace_uri_ptr, context_namespace_uri_len)
-        };
-        let context_attributes =
-            unsafe { owned_context_attributes_from_ffi(context_attributes, context_attribute_count) };
+        let context_attributes: Vec<OwnedAttribute> = fragment
+            .context_attributes
+            .into_iter()
+            .map(|attribute| OwnedAttribute {
+                local_name: attribute.local_name,
+                prefix: attribute.prefix.map(CodeUnits::from),
+                namespace_: attribute.namespace_,
+                value: CodeUnits::from(attribute.value),
+            })
+            .collect();
 
         self.state.begin_fragment(FragmentParsingContext {
-            root,
-            root_insertion_target,
+            root: fragment.root,
+            root_insertion_target: fragment.root_insertion_target,
             context_element: StackNode {
-                handle: context_element,
+                handle: fragment.context_element,
                 local_name: context_local_name,
                 namespace_: context_namespace,
-                namespace_uri: context_namespace_uri,
+                namespace_uri: fragment.context_namespace_uri,
                 attributes: context_attributes.into(),
                 template_content: None,
                 may_be_indicated: false,
             },
-            document_quirks_mode,
-            allow_declarative_shadow_roots,
-            form_element,
+            document_quirks_mode: fragment.document_quirks_mode,
+            allow_declarative_shadow_roots: fragment.allow_declarative_shadow_roots,
+            form_element: fragment.form_element,
         });
     }
 
@@ -6035,18 +6015,18 @@ impl TreeConstruction {
     ///
     /// # Safety
     ///
-    /// `this` and `tokenizer` must be live, and `host` must be the parser that the functions of `dom` take. They can run
+    /// `this` and `tokenizer` must be live, and `host` and the nodes of `this` must be for `dom`. Its functions can run
     /// script, which can run this again, so this holds no reference into `this` or `tokenizer` across a call into them.
     pub unsafe fn run(
         this: *mut Self,
         dom: &'static TreeHost,
         tokenizer: *mut HtmlTokenizer,
-        host: *mut c_void,
+        host: HostParser<'_>,
         scripting_enabled: bool,
         allow_declarative_shadow_roots: bool,
         stop_at_insertion_point: bool,
     ) -> RunResult {
-        // SAFETY: Guaranteed by the caller. The writes end before anything calls into H.
+        // SAFETY: Guaranteed by the caller. The writes end before anything calls into the host.
         unsafe {
             (*this).state.scripting_enabled = scripting_enabled;
             (*this).state.allow_declarative_shadow_roots = allow_declarative_shadow_roots;
@@ -6075,29 +6055,28 @@ impl TreeConstruction {
     ///
     /// # Safety
     ///
-    /// As for run(), with `host` being any value.
-    pub unsafe fn pop_all_open_elements(this: *mut Self, dom: &TreeHost) {
-        // SAFETY: Guaranteed by the caller. Each pop ends before the call into H.
+    /// As for run().
+    pub unsafe fn pop_all_open_elements(this: *mut Self, dom: &TreeHost, mut host: HostParser<'_>) {
+        // SAFETY: Guaranteed by the caller. Each pop ends before the call into the host.
         while let Some(node) = unsafe { (*this).state.stack_of_open_elements.pop() } {
             if requires_element_popped_callback(&node) {
-                // SAFETY: The node is live, as the stack kept it.
-                unsafe { (dom.handle_element_popped)(node.handle) };
+                (dom.handle_element_popped)(&mut host, node.handle);
             }
         }
     }
 
-    /// Visits all the nodes the state keeps alive, with the GC::Cell::Visitor `visitor`.
-    pub fn visit_edges(&self, dom: &TreeHost, visitor: *mut c_void) {
-        self.state.visit_edges(dom, visitor);
+    /// Calls `visit` with all the nodes the state keeps alive.
+    pub fn visit_nodes(&self, mut visit: impl FnMut(TreeNode)) {
+        self.state.visit_nodes(&mut visit);
     }
 
     /// Takes the script element that made the last run stop with ExecuteScript.
-    pub fn take_pending_script(&mut self) -> Option<usize> {
+    pub fn take_pending_script(&mut self) -> Option<TreeNode> {
         self.state.pending_script.take()
     }
 
     /// Takes the SVG script element that made the last run stop with ExecuteSvgScript.
-    pub fn take_pending_svg_script(&mut self) -> Option<usize> {
+    pub fn take_pending_svg_script(&mut self) -> Option<TreeNode> {
         self.state.pending_svg_script.take()
     }
 
@@ -6107,7 +6086,7 @@ impl TreeConstruction {
     }
 
     /// Takes the meta element that made the last run stop with ProcessMetaElement.
-    pub fn take_pending_meta_element(&mut self) -> Option<usize> {
+    pub fn take_pending_meta_element(&mut self) -> Option<TreeNode> {
         self.state.pending_meta_element.take()
     }
 }
