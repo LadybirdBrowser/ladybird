@@ -120,6 +120,17 @@ StyleSheetState::StyleSheetState(RustRuleList rules, GC::Ptr<DOM::Document> docu
 
 StyleSheetState::~StyleSheetState() = default;
 
+void StyleSheetState::disconnect_font_faces(Vector<NonnullRefPtr<FontFaceState>> const& font_faces)
+{
+    auto document = owning_document();
+    for (auto const& font_face : font_faces)
+        font_face->detach_from_css_rule();
+    if (!document)
+        return;
+    for (auto const& font_face : font_faces)
+        document->fonts()->remove_css_connected_font(font_face);
+}
+
 void StyleSheetState::disconnect_font_faces_in_rule(RustRule const& rule)
 {
     if (rule.type() == RustRule::Type::FontFace) {
@@ -135,18 +146,24 @@ void StyleSheetState::disconnect_font_faces_in_rule(RustRule const& rule)
 
 void StyleSheetState::disconnect_font_faces_in_rules(Parser::ValueParserFFI::NativeRuleList const* rules)
 {
-    Parser::ValueParserFFI::rust_rule_list_visit_font_rules(rules, this, [](void const* context, Parser::ValueParserFFI::NativeRuleView const* view) {
-        auto const& sheet = *static_cast<StyleSheetState const*>(context);
+    struct Context {
+        StyleSheetState const& sheet;
+        Vector<NonnullRefPtr<FontFaceState>> font_faces_to_disconnect;
+    } context { *this, {} };
+    Parser::ValueParserFFI::rust_rule_list_visit_font_rules(rules, &context, [](void const* context_pointer, Parser::ValueParserFFI::NativeRuleView const* view) {
+        auto& context = *static_cast<Context*>(const_cast<void*>(context_pointer));
+        auto const& sheet = context.sheet;
         RustRuleView rule { *view };
         if (rule.type() == RustRule::Type::FontFace) {
             if (auto face = sheet.css_connected_font_face(rule.identity()))
-                face->disconnect_from_css_rule();
+                context.font_faces_to_disconnect.append(*face);
         }
         if (rule.type() == RustRule::Type::FontFeatureValues || rule.type() == RustRule::Type::FontPaletteValues) {
             if (auto document = sheet.owning_document())
                 document->font_computer().forget_font_feature_values_declared_by(rule);
         }
     });
+    disconnect_font_faces(context.font_faces_to_disconnect);
 }
 
 // An @font-feature-values rule reaches the elements of every tree scope that owns its sheet, where an @font-face rule
@@ -374,8 +391,10 @@ void StyleSheetState::reload_fonts_after_media_query_change()
     synchronize_fonts_after_rule_change();
     // Media evaluation covers the native import graph, but CSS-connected FontFace objects
     // still belong to each loaded sheet's document state.
-    for (auto const& import_rule : m_import_rules) {
-        if (auto* imported = import_rule->loaded_style_sheet())
+    // Disconnecting a face can run script that changes the imports of this sheet, so this visits a copy of them.
+    auto import_rules = m_import_rules;
+    for (auto const& import_rule : import_rules) {
+        if (RefPtr imported = import_rule->loaded_style_sheet())
             imported->reload_fonts_after_media_query_change();
     }
 }

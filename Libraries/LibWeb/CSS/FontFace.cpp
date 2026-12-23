@@ -35,7 +35,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
@@ -271,8 +270,6 @@ NonnullRefPtr<FontFaceState> FontFaceState::create(HTML::EnvironmentSettingsObje
 // https://drafts.csswg.org/css-font-loading/#font-face-css-connection
 NonnullRefPtr<FontFaceState> FontFaceState::create_css_connected(HTML::EnvironmentSettingsObject& environment, u64 rule_identity, StyleSheetState& sheet)
 {
-    HTML::TemporaryExecutionContext execution_context { environment };
-
     auto font_face = adopt_ref(*new FontFaceState(environment));
 
     font_face->m_css_font_face_rule_identity = rule_identity;
@@ -412,8 +409,17 @@ void FontFaceState::disconnect_from_css_rule()
 {
     if (!m_css_font_face_rule_identity.has_value())
         return;
+    NonnullRefPtr style_sheet = *m_source_style_sheet;
+    style_sheet->disconnect_font_faces({ *this });
+}
+
+void FontFaceState::detach_from_css_rule()
+{
+    if (!m_css_font_face_rule_identity.has_value())
+        return;
+    // A face without any sources is only registered while it is connected.
     if (auto document = m_source_style_sheet->owning_document())
-        document->fonts()->remove_css_connected_font(*this);
+        document->font_computer().unregister_font_face(*this);
     m_source_style_sheet->remove_css_connected_font_face(*m_css_font_face_rule_identity);
     m_css_font_face_rule_identity.clear();
     m_source_style_sheet = nullptr;

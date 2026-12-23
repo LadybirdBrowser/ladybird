@@ -63,6 +63,8 @@ public:
         return m_css_font_face_rule_identity;
     }
     void disconnect_from_css_rule();
+    // Ends the connection to the rule, but leaves the face in the document's font source. This never runs script.
+    void detach_from_css_rule();
     void reparse_connected_css_font_face_rule_descriptors();
 
     RefPtr<Gfx::Typeface const> typeface() const { return m_parsed_font; }
