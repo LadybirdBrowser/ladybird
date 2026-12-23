@@ -156,8 +156,8 @@ Utf16String serialize_a_group_of_selectors(SelectorList const& selectors, StyleS
 
 Utf16String Selector::PseudoElementSelector::serialize() const
 {
-    if (!m_serialized.is_empty() || m_type == PseudoElement::UnknownWebKit)
-        return m_serialized;
+    if (m_type == PseudoElement::UnknownWebKit)
+        return {};
     return Utf16String::formatted("::{}", pseudo_element_name(m_type));
 }
 

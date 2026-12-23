@@ -275,11 +275,6 @@ public:
 
     RefPtr<StyleValue const> computed_style_value(PropertyID, WithAnimationsApplied = WithAnimationsApplied::Yes) const;
 
-    // The stored Rust style value that IS the property's computed value, for the properties that
-    // keep one; null for every other property, and for a stored value that is currently absent.
-    // Callers can serialize straight from the returned handle without minting a wrapper.
-    RustStyleValueHandle const* stored_style_value_handle(PropertyID) const;
-
     // The style record this style is a view of, or is copied from, where it has one.
     StyleRecordRef const& record() const { return m_record; }
 
@@ -322,7 +317,6 @@ public:
     Float float_() const { return float_from_reset_bits(m_noninherited.reset_bits); }
     ContentVisibility content_visibility() const { return static_cast<ContentVisibility>(m_noninherited.misc_layout->content_visibility); }
     ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor() const { return m_inherited.ui->cursor_span(); }
-    NonnullRefPtr<StyleValue const> computed_content() const { return m_noninherited.content_data->computed_content_value(); }
     bool content_is_normal() const { return m_noninherited.content_data->content_is_normal(); }
     Display display() const { return display_from_ffi_display(m_noninherited.box->display); }
     Display display_before_box_type_transformation() const { return display_from_ffi_display(m_noninherited.box->display_before_box_type_transformation); }
@@ -528,7 +522,6 @@ public:
     struct ContentValues : ComputedValuesFFI::ContentValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::ContentValues);
 
-        NonnullRefPtr<StyleValue const> computed_content_value() const;
         bool content_is_normal() const;
     };
 

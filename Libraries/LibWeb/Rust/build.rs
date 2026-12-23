@@ -3452,7 +3452,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     selector_config.namespaces = Some(vec!["Web".to_string(), "CSS".to_string(), "SelectorFFI".to_string()]);
     for (rust_name, cxx_name) in [
         ("FfiStringView", "StringView"),
-        ("FfiParsedPseudoElement", "ParsedPseudoElement"),
         ("FfiElement", "Element"),
         ("FfiElementQualifiedName", "ElementQualifiedName"),
         ("FfiInternedStringList", "InternedStringList"),

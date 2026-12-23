@@ -262,12 +262,6 @@ bool ComputedValues::InheritedListTableValues::has_list_style_image() const
     return is_image(static_cast<StyleValueFFI::StyleValueData const*>(list_style_image.pointer));
 }
 
-NonnullRefPtr<StyleValue const> ComputedValues::ContentValues::computed_content_value() const
-{
-    VERIFY(content.pointer);
-    return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(content.pointer)));
-}
-
 bool ComputedValues::ContentValues::content_is_normal() const
 {
     auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(content.pointer);
@@ -375,63 +369,6 @@ RefPtr<StyleValue const> ComputedValues::style_value_from_handle(PropertyID prop
         m_style_value_cache = make<HashMap<PropertyID, NonnullRefPtr<StyleValue const>>>();
     m_style_value_cache->set(property_id, value);
     return value;
-}
-
-RustStyleValueHandle const* ComputedValues::stored_style_value_handle(PropertyID property_id) const
-{
-    auto from_ffi_handle = [](ComputedValuesFFI::ComputedStyleValueHandle const& handle) -> RustStyleValueHandle const* {
-        static_assert(sizeof(RustStyleValueHandle) == sizeof(handle));
-        return reinterpret_cast<RustStyleValueHandle const*>(&handle);
-    };
-    auto non_empty = [](RustStyleValueHandle const* handle) -> RustStyleValueHandle const* {
-        return (handle && *handle) ? handle : nullptr;
-    };
-    switch (property_id) {
-    case PropertyID::Cx:
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->cx));
-    case PropertyID::Cy:
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->cy));
-    case PropertyID::D:
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->d));
-    case PropertyID::GridAutoColumns:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_auto_columns_style_value));
-    case PropertyID::GridAutoRows:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_auto_rows_style_value));
-    case PropertyID::GridColumnEnd:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_column_end_style_value));
-    case PropertyID::GridColumnStart:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_column_start_style_value));
-    case PropertyID::GridRowEnd:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_row_end_style_value));
-    case PropertyID::GridRowStart:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_row_start_style_value));
-    case PropertyID::GridTemplateAreas:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_template_areas_style_value));
-    case PropertyID::GridTemplateColumns:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_template_columns_style_value));
-    case PropertyID::GridTemplateRows:
-        return non_empty(from_ffi_handle(m_noninherited.grid->grid_template_rows_style_value));
-    case PropertyID::LetterSpacing:
-        return non_empty(from_ffi_handle(m_inherited.text->letter_spacing_style_value));
-    case PropertyID::R:
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->r));
-    case PropertyID::Rx:
-        if (m_noninherited.svg_reset->rx.is_auto)
-            return nullptr;
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->rx.value));
-    case PropertyID::Ry:
-        if (m_noninherited.svg_reset->ry.is_auto)
-            return nullptr;
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->ry.value));
-    case PropertyID::WordSpacing:
-        return non_empty(from_ffi_handle(m_inherited.text->word_spacing_style_value));
-    case PropertyID::X:
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->x));
-    case PropertyID::Y:
-        return non_empty(from_ffi_handle(m_noninherited.svg_reset->y));
-    default:
-        return nullptr;
-    }
 }
 
 RefPtr<StyleValue const> ComputedValues::background_color_style_value() const
