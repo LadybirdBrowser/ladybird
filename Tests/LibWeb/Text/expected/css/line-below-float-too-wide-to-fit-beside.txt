@@ -1,0 +1,22 @@
+text: 0,15 height 30
+inline-block: 0,10 height 30
+float 25 high: 0,25 height 45
+stairs: 0,12 height 32
+stairs, fits second: 50,12 height 32
+after a line: 0,30 height 50
+text then float: 0,20 height 40
+full width float: 0,10 height 30
+wider float: 0,10 height 30
+after br: 0,25 height 45
+br in full: 0,30 height 50
+right: 0,10 height 30
+long text: 0,15 height 30
+floats on both sides: 0,7 height 27
+floats on both sides, taller on the left: 30,13 height 33
+floats on both sides, too wide for either: 0,16 height 36
+three floats: 30,18 height 38
+taller content after the line moved: 30,10 height 50
+taller content after the line moved beside a float: 80,12 height 52
+taller content that reaches a lower float: 90,8 height 48
+taller line than the float: 0,10 height 45
+rtl: 70,10 height 30

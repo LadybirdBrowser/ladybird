@@ -587,16 +587,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
         // NB: A line that nothing fit on beside a float area, rather than one that a forced break ended, moves down only
         //     as far as the float area changes, rather than past the whole line.
-        let leaves_empty_line_beside_shapes = forced == ForcedBreak::No
-            && self.context().has_shaped_floats()
-            && self.line(self.line_count() - 1).fragments.is_empty();
+        let leaves_empty_line_beside_floats =
+            forced == ForcedBreak::No && self.line(self.line_count() - 1).fragments.is_empty();
         let mut break_count = 0usize;
         loop {
             // NB: Beside a float area, a line can move down a pixel at a time, so a try that held nothing is reused
             //     rather than kept.
-            let reuses_empty_try = break_count > 0
-                && self.context().has_shaped_floats()
-                && self.line(self.line_count() - 1).fragments.is_empty();
+            let reuses_empty_try = break_count > 0 && self.line(self.line_count() - 1).fragments.is_empty();
             if reuses_empty_try {
                 let mut line = self.line_mut(self.line_count() - 1);
                 let indent = line.indent;
@@ -605,7 +602,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             } else {
                 self.push_line_box();
             }
-            self.begin_new_line(true, break_count == 0 && !leaves_empty_line_beside_shapes, forced);
+            self.begin_new_line(true, break_count == 0 && !leaves_empty_line_beside_floats, forced);
             break_count += 1;
             let line_height = self.containing_style().line_height();
             let current_line_block_size = self
