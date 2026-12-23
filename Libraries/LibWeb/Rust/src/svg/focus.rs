@@ -11,8 +11,7 @@ use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::html::focus::tabindex_value;
-use crate::html::form_controls::is_actually_disabled;
+use crate::html::focus::is_focusable_by_tabindex;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
@@ -47,10 +46,7 @@ fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     if is_in_never_rendered_subtree(element.read(main_thread)) {
         return false;
     }
-    if tabindex_value(main_thread, element).is_some()
-        && !is_actually_disabled(main_thread, element)
-        && meets_focusable_area_rendering_requirements(main_thread, element)
-    {
+    if is_focusable_by_tabindex(main_thread, element) {
         return true;
     }
     if element.class_id() != NodeClassId::SVGAElement {

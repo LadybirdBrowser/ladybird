@@ -4244,18 +4244,12 @@ bool Element::should_indicate_focus() const
     return false;
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#tabindex-value
 // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-// Elements that have their tabindex focus flag set, that are not actually disabled, that are not expressly inert, and
-// that are either being rendered, delegating its rendering to its children, or being used as relevant canvas fallback
-// content.
 bool Element::is_focusable() const
 {
     if (is_svg_element())
         return RustFFI::rust_svg_is_focusable(this);
-    return HTML::parse_integer(attribute(HTML::AttributeNames::tabindex).value_or({})).has_value()
-        && !is_actually_disabled()
-        && meets_focusable_area_rendering_requirements();
+    return RustFFI::rust_html_is_focusable_by_tabindex(this);
 }
 
 void Element::set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>)

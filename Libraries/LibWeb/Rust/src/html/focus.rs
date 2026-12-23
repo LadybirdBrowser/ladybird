@@ -53,6 +53,7 @@ use crate::dom::slots::NodeListField;
 use crate::dom::top_layer;
 use crate::html::date_time_fields;
 use crate::html::dialog;
+use crate::html::form_controls::is_actually_disabled;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::hyperlink;
 use crate::html::input_state::type_state;
@@ -689,6 +690,26 @@ fn is_sequential_focus_navigation_focusable_area(main_thread: &mut MainThread<'_
 pub(crate) fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> Option<i32> {
     let element = as_element(main_thread, element);
     parse_integer_units(attribute(element, ak::fly_string_raw!("tabindex"))?.units())
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) fn is_focusable_by_tabindex(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // Elements that have their tabindex focus flag set, that are not actually disabled, that are not expressly inert,
+    // and that are either being rendered, delegating its rendering to its children, or being used as relevant canvas
+    // fallback content.
+    tabindex_value(main_thread, element).is_some()
+        && !is_actually_disabled(main_thread, element)
+        && hooks::focus_step(main_thread, element, FocusStep::MeetsFocusableAreaRenderingRequirements).0
+}
+
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_focusable_by_tabindex(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    is_focusable_by_tabindex(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

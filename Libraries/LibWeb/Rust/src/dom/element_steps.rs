@@ -1084,8 +1084,7 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     bits
 };
 
-/// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id:
-/// the insertion, removing, moving, post-connection, children changed and adopting steps, and the activation behavior.
+/// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id.
 /// The C++ class of each class with such steps forwards to them from its overrides of inserted(), removed_from(),
 /// moved_from(), post_connection(), children_changed() and adopted_from(), after those of its base class, so they run
 /// where the steps of a C++ class run. That of each
