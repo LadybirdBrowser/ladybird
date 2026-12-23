@@ -200,6 +200,13 @@ pub fn find_library_directory() -> Option<PathBuf> {
     non_empty_environment_path("LADYBIRD_LIBRARY_DIRECTORY").or_else(|| library_directory_of(&find_build_directory()?))
 }
 
+/// Links liblagom-ak into the crate's unit tests, for crates that call functions of the ak crate that C++ implements.
+pub fn link_ak_for_tests() {
+    if let Some(library_directory) = find_library_directory() {
+        link_lagom_libraries(&library_directory, &["ak"]);
+    }
+}
+
 // Whether the directory holds the shared library of Ladybird's build that is named by what follows "liblagom-". On
 // Windows, that is the import library that the linker reads, which is not in the directory of the DLL.
 pub fn has_lagom_library(library_directory: &Path, library: &str) -> bool {

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
+    ladybird_build_support::link_ak_for_tests();
 
     // NB: Only LibFetch's copy of the crate, which C++ calls, has the C++ interface.
     if env::var_os("CARGO_FEATURE_CPP").is_none() {
