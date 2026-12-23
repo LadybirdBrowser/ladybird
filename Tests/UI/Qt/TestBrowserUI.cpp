@@ -203,6 +203,13 @@ TEST_CASE(resize_cursor_on_reactivation_with_a_stationary_pointer)
 }
 
 #if !defined(AK_OS_MACOS)
+// A window checks its resize cursor against the real pointer shortly after it's activated. A test that only sends
+// synthetic pointer events keeps the real pointer off its windows, so that the check can't clear the cursor.
+static void move_real_pointer_off_windows()
+{
+    QCursor::setPos(-1000, -1000);
+}
+
 static void move_pointer(QWidget& widget, QPoint position)
 {
     QMouseEvent move(QEvent::MouseMove, position, widget.mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
@@ -218,6 +225,7 @@ static void expect_override_cursor(Qt::CursorShape shape)
 
 TEST_CASE(resize_cursor_follows_the_pointer_between_windows)
 {
+    move_real_pointer_off_windows();
     auto& first = Application::the().new_window({ URL::about_blank() });
     auto& second = Application::the().new_window({ URL::about_blank() });
     first.setMouseTracking(true);
@@ -277,6 +285,7 @@ TEST_CASE(resize_cursor_clears_on_leave_and_stays_clear_after_deactivation)
 
 TEST_CASE(resize_cursor_on_window_edges_and_controls)
 {
+    move_real_pointer_off_windows();
     auto& window = Application::the().new_window({ URL::about_blank() });
     window.setMouseTracking(true);
     QTest::qWait(100);
@@ -319,6 +328,7 @@ TEST_CASE(resize_cursor_on_window_edges_and_controls)
 
 TEST_CASE(resize_cursor_yields_to_grabs_and_drag_cursors)
 {
+    move_real_pointer_off_windows();
     auto& window = Application::the().new_window({ URL::about_blank() });
     window.setMouseTracking(true);
     QTest::qWait(100);
