@@ -1,0 +1,30 @@
+Ladybird rounds the scaled widget size to the nearest device pixel
+when it sets the viewport, just as PageHost does when it clips the
+Wayland page surface to the widget.
+
+Qt 6.12.1 uses QSize * qreal in the Wayland backing store. Its
+QWaylandShmBackingStore::recreateBackBufferIfNeeded() scales the
+requested size including margins in qwaylandshmbackingstore.cpp.
+In qtbase, qsize.h calls qSaturateRound() in qnumeric.h, rounding
+positive halfway values up.
+
+The fractional-scale-v1 protocol specifies rounding halfway away
+from zero for toplevel sizes. It leaves subsurface rounding open.
+Ladybird’s page is a subsurface. In KWin 6.8.4 the destination sets
+the surface size, which SurfaceItem::buildQuads() uses to paint it.
+The OpenGL renderer passes the output scale to appendWindowQuad().
+RenderGeometry::appendWindowVertex() rounds the scaled coordinates
+with std::round() in src/scene/itemgeometry.cpp. So, an unclipped
+2648x1370 page at 145% occupies 3840x1987 device pixels.
+
+From source only, Firefox’s nsWindowWayland::GetRoundedClientSize()
+and WaylandSurface::GetEGLWindow() use GetScaledSize() in widget/gtk.
+It rounds the scaled rectangle, including the subsurface position
+when stable rounding applies. At the origin this agrees with Qt.
+
+In Chromium’s Ozone source, WaylandWindow::RequestState() computes the
+pixel size with gfx::ScaleToEnclosingRectIgnoringError(), rounding
+up apart from floating-point error. Aura passes the resulting size
+to the compositor. WebKit’s ThreadedCompositor::updateSceneAttributes()
+in CoordinatedGraphics scales an IntSize, which truncates. Ladybird
+uses Qt’s rounding so that the page fits the area Qt gives it.
