@@ -85,7 +85,7 @@
                     "HTML::HTMLTextAreaElement": {},
                     "HTML::HTMLTimeElement": "shell",
                     "HTML::HTMLTitleElement": ["shell", "insertion steps", "removing steps", "children changed steps"],
-                    "HTML::HTMLTrackElement": {},
+                    "HTML::HTMLTrackElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::NavigableContainer": {

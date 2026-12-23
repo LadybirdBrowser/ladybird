@@ -239,6 +239,8 @@ pub use crate::html::html_element::HTMLElementStringMember;
 pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
 pub use crate::html::html_element::InvalidContentEditableValue;
+use crate::html::html_track_element;
+pub use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::hyperlink;
 use crate::html::inner_text;
 pub use crate::html::inner_text::OuterTextException;
@@ -5363,6 +5365,20 @@ pub fn form_element_action(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16S
 pub fn set_form_element_action(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
     let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::set_action(&mut main_thread, form, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-track-track
+pub fn track_element_text_track(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    html_track_element::text_track(node(cx, this))
+}
+
+pub fn track_element_parent_is_media_element(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    html_track_element::parent_is_media_element(node(cx, this))
+}
+
+pub fn track_element_fire_load_or_error_event(cx: impl OnMainThread, this: &NodeCell, loaded: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    html_track_element::fire_load_or_error_event(&mut main_thread, element, loaded);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-rellist

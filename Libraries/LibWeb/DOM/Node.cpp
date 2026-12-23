@@ -3864,6 +3864,14 @@ void web_bindings_with_temporary_execution_context_of_node_document(Node*, void 
 void web_webidl_resolve_promise_with_undefined(void* promise);
 }
 
+// Defined in Bindings/Rust/src/html/text_track.rs.
+extern "C" {
+void* web_rust_text_track_create(Node* track_element);
+void web_rust_html_track_element_attribute_changed(void* text_track, RustFFI::TrackElementAttribute, size_t value);
+void web_rust_html_track_element_inserted(void* text_track, void* parent_text_tracks);
+void web_rust_html_track_element_parent_changed(void* text_track, void* old_text_tracks, void* new_text_tracks);
+}
+
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
@@ -4018,6 +4026,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .scroll_window = web_html_window_scroll,
         .resolve_promise = web_webidl_resolve_promise_with_undefined,
         .with_temporary_execution_context = web_bindings_with_temporary_execution_context_of_node_document,
+        .create_text_track = web_rust_text_track_create,
+        .track_element_attribute_changed = web_rust_html_track_element_attribute_changed,
+        .track_element_inserted = web_rust_html_track_element_inserted,
+        .track_element_parent_changed = web_rust_html_track_element_parent_changed,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

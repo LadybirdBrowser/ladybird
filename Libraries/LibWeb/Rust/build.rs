@@ -3344,6 +3344,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/close_watcher.rs"),
             manifest_dir.join("src/html/constraint_validation.rs"),
             manifest_dir.join("src/html/html_element.rs"),
+            manifest_dir.join("src/html/html_track_element.rs"),
             manifest_dir.join("src/html/drag_and_drop.rs"),
             manifest_dir.join("src/html/press_targets.rs"),
             manifest_dir.join("src/html/mouse_selection.rs"),
