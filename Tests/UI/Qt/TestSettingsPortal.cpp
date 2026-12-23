@@ -88,7 +88,11 @@ TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
 
     auto& system = SystemAppearance::the();
     EXPECT(QTest::qWaitFor([&] { return system.prefers_dark() && Theme::is_dark() && system.prefers_reduced_motion(); }));
+    EXPECT(Theme::system_is_dark(Qt::ColorScheme::Light));
 
+    unsigned appearance_changes = 0;
+    auto connection = QObject::connect(&system, &SystemAppearance::interface_appearance_changed, [&] { ++appearance_changes; });
+    ScopeGuard disconnect = [&] { QObject::disconnect(connection); };
     auto change = [&](QString const& key, unsigned value) {
         auto signal = QDBusMessage::createSignal(path, settings, "SettingChanged");
         signal << QString(appearance) << key << QVariant::fromValue(QDBusVariant(value));
@@ -97,6 +101,18 @@ TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
     change("color-scheme", 2);
     change("reduced-motion", 0);
     EXPECT(QTest::qWaitFor([&] { return !system.prefers_dark() && !Theme::is_dark() && !system.prefers_reduced_motion(); }));
+    EXPECT_EQ(appearance_changes, 1u);
+    EXPECT(!Theme::system_is_dark(Qt::ColorScheme::Dark));
+
+    change("color-scheme", 1);
+    EXPECT(QTest::qWaitFor([&] { return system.prefers_dark() && Theme::is_dark(); }));
+    EXPECT_EQ(appearance_changes, 2u);
+    EXPECT(Theme::system_is_dark(Qt::ColorScheme::Light));
+
+    change("color-scheme", 0);
+    EXPECT(QTest::qWaitFor([] { return !Theme::desktop_prefers_dark().has_value(); }));
+    EXPECT(Theme::system_is_dark(Qt::ColorScheme::Dark));
+    EXPECT(!Theme::system_is_dark(Qt::ColorScheme::Light));
 
     QWidget window;
     auto buttons = Ladybird::create_window_control_buttons(window, "buttons", { 16, 16 }, { 24, 24 });
