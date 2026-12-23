@@ -290,6 +290,8 @@ pub(crate) fn write_whole_match(found: Option<MatchPair>, out: &mut [i32]) -> Vm
     let Some(found) = found else {
         return VmResult::NoMatch;
     };
+    // NB: A pattern without captures in its program can still have groups, like `(a){0}b`.
+    out.fill(-1);
     if out.len() >= 2 {
         out[0] = found.start as i32;
         out[1] = found.end as i32;
