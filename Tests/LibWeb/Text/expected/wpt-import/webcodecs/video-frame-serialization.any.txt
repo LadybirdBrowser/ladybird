@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Test we can clone a VideoFrame.
+Pass	Verify closing a frame doesn't affect its clones.
+Pass	Verify cloning a closed frame throws.
+Pass	Verify closing frames does not propagate accross contexts.
+Pass	Verify transferring frames closes them.
+Pass	Verify posting closed frames throws.
+Pass	Verify storing a frame throws.

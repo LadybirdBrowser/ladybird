@@ -289,6 +289,7 @@ pub(crate) struct TransferDataWriter<'a> {
     realm: Gc<Realm>,
     /// AD-HOC: The shared memory that the transfer gathers the pixels of its ImageBitmaps in, if it has some.
     image_bitmap_pixels: Option<&'a ImageBitmapSharedPixels>,
+    bytes: Option<&'a dyn Fn(SharedBytes) -> u32>,
 }
 
 impl<'a> TransferDataWriter<'a> {
@@ -301,7 +302,21 @@ impl<'a> TransferDataWriter<'a> {
             data_holder,
             realm,
             image_bitmap_pixels,
+            bytes: None,
         }
+    }
+
+    pub(crate) fn sharing_bytes(mut self, bytes: &'a dyn Fn(SharedBytes) -> u32) -> Self {
+        self.bytes = Some(bytes);
+        self
+    }
+
+    pub(crate) fn write_shared_bytes(&mut self, bytes: SharedBytes) -> WebIdlResult<()> {
+        let record = self
+            .bytes
+            .ok_or_else(|| data_clone_error_from_serialization_error(self.realm, "Missing shared bytes"))?;
+        self.write(&record(bytes));
+        Ok(())
     }
 
     pub(crate) fn realm(&self) -> Gc<Realm> {
@@ -367,6 +382,7 @@ pub(crate) struct TransferDataReader<'a> {
     channel_ends: VecDeque<CarriedChannelEnd>,
     realm: Gc<Realm>,
     shared_pixels: Option<&'a SharedPixelBuffers<'a>>,
+    bytes: Option<&'a StructuredSerializeReader<'a>>,
 }
 
 impl<'a> TransferDataReader<'a> {
@@ -376,16 +392,26 @@ impl<'a> TransferDataReader<'a> {
             channel_ends: core::mem::take(&mut payload.channel_ends),
             realm,
             shared_pixels: None,
+            bytes: None,
         }
+    }
+
+    pub(crate) fn read_shared_bytes(&mut self) -> WebIdlResult<SharedBytes> {
+        let index = self.read()?;
+        self.bytes
+            .and_then(|record| record.take_shared_bytes(index))
+            .ok_or_else(|| data_clone_error_from_serialization_error(self.realm, "Invalid shared byte index"))
     }
 
     pub(crate) fn with_shared_pixels(
         payload: &'a mut TransferPayload,
         realm: Gc<Realm>,
         shared_pixels: &'a SharedPixelBuffers<'a>,
+        bytes: &'a StructuredSerializeReader<'a>,
     ) -> Self {
         Self {
             shared_pixels: Some(shared_pixels),
+            bytes: Some(bytes),
             ..Self::new(payload, realm)
         }
     }

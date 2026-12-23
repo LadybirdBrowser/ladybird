@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const channel = new MessageChannel();
+    const frame = new VideoFrame(new Uint8Array([1, 2, 3, 4]), {
+        format: "RGBA", codedWidth: 1, codedHeight: 1, timestamp: 10,
+    });
+    for (const transfer of [[], [frame]]) {
+        const received = new Promise((resolve, reject) => {
+            channel.port2.onmessage = event => resolve(event.data);
+            channel.port2.onmessageerror = () => reject(new Error("Could not receive frame"));
+        });
+        channel.port1.postMessage(frame, transfer);
+        println(`sender width: ${frame.codedWidth}`);
+        const copy = await received;
+        const bytes = new Uint8Array(4);
+        await copy.copyTo(bytes);
+        println(`${copy.timestamp}: ${bytes}`);
+        copy.close();
+    }
+    channel.port1.close();
+    channel.port2.close();
+});
+</script>

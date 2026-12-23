@@ -5,3 +5,4 @@
  */
 
 pub(crate) mod video_color_space;
+pub(crate) mod video_frame;

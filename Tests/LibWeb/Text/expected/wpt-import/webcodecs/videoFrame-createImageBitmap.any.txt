@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	ImageBitmap<->VideoFrame with canvas(48x36 srgb uint8).
+Pass	ImageBitmap<->VideoFrame with canvas(480x360 srgb uint8).
+Pass	createImageBitmap uses frame display size

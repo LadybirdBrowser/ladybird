@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	copyTo() of a RGBX VideoFrame
+Pass	copyTo() of a RGBX VideoFrame to RGBX
+Pass	copyTo() of a clone of a RGBX VideoFrame
+Pass	copyTo() of a BGRX VideoFrame
+Pass	copyTo() of a BGRX VideoFrame to BGRX
+Pass	copyTo() of a clone of a BGRX VideoFrame
+Pass	copyTo() of a BGRX VideoFrame to BGRA gives opaque pixels
+Pass	copyTo() of a RGBX VideoFrame to RGBA gives opaque pixels
+Pass	copyTo() of a BGRX VideoFrame to RGBA gives opaque pixels
+Pass	copyTo() of a RGBX VideoFrame to BGRA gives opaque pixels
+Pass	copyTo() of a translucent RGBA VideoFrame to RGBX drops alpha
+Pass	copyTo() of a translucent BGRA VideoFrame to BGRX drops alpha
+Pass	copyTo() of a translucent RGBA VideoFrame to BGRX drops alpha
+Pass	copyTo() of a translucent BGRA VideoFrame to RGBX drops alpha

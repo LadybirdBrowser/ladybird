@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const data = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]);
+    const init = { format: "RGBA", codedWidth: 2, codedHeight: 1, timestamp: 0 };
+    const frame = new VideoFrame(data, init);
+    const planar = new VideoFrame(new Uint8Array(24), { ...init, format: "I420", codedWidth: 4, codedHeight: 4 });
+    const transfer = [data.buffer, data.buffer];
+    const rect = { x: 0.5, width: 2, height: 1 };
+    const options = { rect, format: "I420" };
+    for (const operation of [
+        () => new VideoFrame(data, { ...init, transfer, displayWidth: 1 }),
+        () => new VideoFrame(data, { ...init, transfer, visibleRect: rect }),
+        () => new VideoFrame(data, { ...init, visibleRect: rect }),
+        () => new VideoFrame(planar, { visibleRect: { x: 1.5, width: 1, height: 1 } }),
+        () => frame.allocationSize(options),
+        () => frame.copyTo(data, options),
+        () => history.replaceState(frame, ""),
+    ]) {
+        try {
+            await operation();
+            println("Unexpected success");
+        } catch (error) {
+            println(error.name);
+        }
+    }
+    for (const source of [frame, planar]) {
+        const cropped = new VideoFrame(source, { visibleRect: { x: 0.5, width: 1, height: 1 } });
+        println(`${cropped.format}: ${cropped.visibleRect.x}, ${cropped.visibleRect.width}`);
+        cropped.close();
+    }
+    const destination = new Uint8Array(8);
+    const copied = frame.copyTo(destination, { colorSpace: "display-p3" }).then(() => println(destination.join(",")));
+    frame.close();
+    await Promise.resolve();
+    println("Microtask");
+    await copied;
+});
+</script>

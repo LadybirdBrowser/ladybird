@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><image href="../../../Assets/display-p3-bb0000.png" width="1" height="1"/></svg>
+<script>
+function pixel(source, colorSpace) {
+    const context = new OffscreenCanvas(1, 1).getContext("2d", { colorSpace });
+    context.drawImage(source, 0, 0);
+    return context.getImageData(0, 0, 1, 1, { colorSpace }).data;
+}
+
+function check(label, source, expected, expectedP3) {
+    const frame = new VideoFrame(source, { timestamp: 0 });
+    const actual = pixel(frame, "srgb");
+    const matches = actual.every((value, i) => Math.abs(value - expected[i]) <= 1);
+    println(`${label}: ${frame.colorSpace.primaries} ${matches ? "correct" : actual}`);
+    if (expectedP3) {
+        const p3 = pixel(frame, "display-p3");
+        if (!p3.every((value, i) => Math.abs(value - expectedP3[i]) <= 1))
+            println(`${label} on display-p3: ${p3}`);
+    }
+    frame.close();
+}
+
+promiseTest(async () => {
+    await new Promise(resolve => window.addEventListener("load", resolve));
+    const srgb = [221, 64, 37, 255];
+    const p3 = [204, 77, 51, 255];
+    for (const colorSpace of ["srgb", "display-p3"]) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 4;
+        const offscreen = new OffscreenCanvas(4, 4);
+        for (const source of [canvas, offscreen]) {
+            const context = source.getContext("2d", { colorSpace });
+            context.fillStyle = "color(display-p3 0.8 0.3 0.2)";
+            context.fillRect(0, 0, 4, 4);
+            check(`${source.constructor.name} ${colorSpace}`, source, srgb, p3);
+        }
+        const bitmap = offscreen.transferToImageBitmap();
+        check(`ImageBitmap ${colorSpace}`, bitmap, srgb, p3);
+        const renderer = new OffscreenCanvas(4, 4);
+        renderer.getContext("bitmaprenderer").transferFromImageBitmap(bitmap);
+        check(`bitmaprenderer ${colorSpace}`, renderer, srgb, p3);
+    }
+
+    const image = new Image();
+    image.src = "../../../Assets/display-p3-bb0000.png";
+    await image.decode();
+    check("ICC PNG", image, [205, 0, 0, 255]);
+    check("SVGImageElement", document.querySelector("image"), [205, 0, 0, 255]);
+    const cicp = new Image();
+    cicp.src = "../wpt-import/png/support/cicp-display-p3.png";
+    await cicp.decode();
+    check("cICP PNG", cicp, [27, 104, 157, 255]);
+    const svg = new Image();
+    svg.src = "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="color(display-p3 0.8 0.3 0.2)"/></svg>'
+    );
+    await svg.decode();
+    check("SVG document", svg, srgb, p3);
+
+    const worker = new Worker("video-frame-color-space-worker.js");
+    try {
+        const pixels = await new Promise((resolve, reject) => {
+            worker.onmessage = event => resolve(event.data);
+            worker.onerror = event => reject(new Error(event.message));
+        });
+        for (const [name, bytes] of pixels)
+            println(`Worker ${name}: ${bytes}`);
+    } finally {
+        worker.terminate();
+    }
+});
+</script>

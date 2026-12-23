@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	createImageBitmap() of a 0 degrees rotated VideoFrame
+Pass	createImageBitmap() of a 90 degrees rotated VideoFrame
+Pass	createImageBitmap() of a 180 degrees rotated VideoFrame
+Pass	createImageBitmap() of a 270 degrees rotated VideoFrame
+Pass	createImageBitmap() of a 0 degrees rotated and flipped VideoFrame
+Pass	createImageBitmap() of a 90 degrees rotated and flipped VideoFrame
+Pass	createImageBitmap() of a 180 degrees rotated and flipped VideoFrame
+Pass	createImageBitmap() of a 270 degrees rotated and flipped VideoFrame

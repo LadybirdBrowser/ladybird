@@ -23,6 +23,7 @@ mod remote_layers;
 mod screenshots;
 pub mod still_images;
 mod testing;
+mod video_planes;
 pub mod video_sinks;
 pub mod web_content_connection;
 mod wheel;

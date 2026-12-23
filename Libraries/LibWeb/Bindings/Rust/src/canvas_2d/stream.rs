@@ -26,6 +26,7 @@ use super::pending_segments::PendingSegments;
 
 #[derive(Default)]
 pub(crate) struct Canvas2DStream {
+    pub(super) video_frames: Vec<std::rc::Weak<super::host::VideoFrameRegistration>>,
     pending: Batch,
     /// The number of bytes that the tapes of the last batch that was sent held.
     tape_capacity_hint: usize,

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const init = { format: "I420", codedWidth: 3, codedHeight: 3, timestamp: 0 };
+    const source = Uint8Array.from({ length: 19 }, (_, i) => i);
+    const buffer = source.buffer;
+    const frame = new VideoFrame(source.subarray(1, 18), { ...init, transfer: [buffer] });
+    println(`transferred: ${buffer.byteLength}`);
+    const clone = structuredClone(frame);
+    frame.close();
+    const layout = [{ offset: 8, stride: 3 }, { offset: 4, stride: 2 }, { offset: 0, stride: 2 }];
+    const output = new Uint8Array(19).fill(99);
+    await clone.copyTo(output.subarray(1, 18), { layout });
+    println(output.join(","));
+    for (const plane of [{ offset: 4294967294, stride: 3 }, { offset: 8, stride: 2147483648 }, { offset: 7, stride: 3 }]) {
+        try {
+            await clone.copyTo(output, { layout: [plane, layout[1], layout[2]] });
+            println("accepted invalid layout");
+        } catch (error) {
+            println(error.name);
+        }
+    }
+    println(output.join(","));
+    clone.close();
+});
+</script>

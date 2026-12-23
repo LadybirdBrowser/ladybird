@@ -17,10 +17,12 @@ use libcompositing_rust::display_list::canvas_2d_recorder::{
     AlphaType, ColorSpace, PendingBatch, Transport, is_valid_canvas_2d_size,
 };
 use libcompositing_rust::display_list::commands::{CanvasId, FontResourceId, ImageFrameResourceId};
+use libcompositing_rust::ipc_types::Compositing_VideoFramePlanes as VideoFramePlanes;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    CreateCanvas2dContext, DestroyCanvas2dContext, ReadBackCanvas2dPixels, ReserveCanvasIds,
+    CreateCanvas2dContext, DestroyCanvas2dContext, ReadBackCanvas2dPixels, ReadBackVideoPlanes,
+    ReadBackVideoPlanesResponse, RegisterVideoFrame, ReleaseVideoFrameHold, ReserveCanvasIds,
 };
-use libcompositing_rust::video_frame_hold::VideoFrameHold;
+use libcompositing_rust::video_frame_hold::{MAX_COPIED_FRAMES, VideoFrameHold};
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
@@ -106,6 +108,8 @@ impl Default for TransportAbi {
     }
 }
 
+pub(crate) type VideoFrameRegistration = RefCell<Option<(u64, Rc<VideoFrameHold>)>>;
+
 pub(crate) struct CompositorTransport {
     stream: Rc<RefCell<Canvas2DStream>>,
     connection: Rc<CompositorConnection>,
@@ -126,6 +130,60 @@ impl CompositorTransport {
                 .expect("LibWeb passes the connection"),
             canvas_id: Cell::new(None),
         }
+    }
+
+    pub(crate) fn read_back_video_planes(&self, hold: &VideoFrameHold) -> Option<ReadBackVideoPlanesResponse> {
+        self.connection.request(ReadBackVideoPlanes {
+            video_sink_handle: hold.sink_handle(),
+            generation: hold.generation(),
+        })
+    }
+
+    pub(crate) fn register_video_frame(
+        &self,
+        registration: &Rc<VideoFrameRegistration>,
+        planes: impl FnOnce() -> Option<VideoFramePlanes>,
+    ) -> Option<Rc<VideoFrameHold>> {
+        let serial = self.connection.serial();
+        if let Some((registered, hold)) = registration.borrow().as_ref()
+            && *registered == serial
+        {
+            return Some(hold.clone());
+        }
+        if self.stream.borrow().video_frames.len() >= MAX_COPIED_FRAMES {
+            self.flush();
+            for slot in self
+                .stream
+                .borrow_mut()
+                .video_frames
+                .drain(..)
+                .filter_map(|slot| slot.upgrade())
+            {
+                slot.take();
+            }
+        }
+        let generation = self
+            .connection
+            .request(RegisterVideoFrame { planes: planes()? })?
+            .generation;
+        if generation == 0 {
+            return None;
+        }
+        let connection = Rc::downgrade(&self.connection);
+        let hold = VideoFrameHold::copied(
+            generation,
+            Rc::new(move |video_sink_handle, generation| {
+                if let Some(connection) = connection.upgrade() {
+                    connection.post_or_lose_compositor(ReleaseVideoFrameHold {
+                        video_sink_handle,
+                        generation,
+                    });
+                }
+            }),
+        );
+        registration.replace(Some((serial, hold.clone())));
+        self.stream.borrow_mut().video_frames.push(Rc::downgrade(registration));
+        Some(hold)
     }
 
     fn recording_canvas_id(&self) -> CanvasId {

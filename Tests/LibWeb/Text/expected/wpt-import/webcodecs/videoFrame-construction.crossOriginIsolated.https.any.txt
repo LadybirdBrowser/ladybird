@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test SharedArrayBuffer constructed I420 VideoFrame
+Pass	Test Uint8Array(SharedArrayBuffer) constructed I420 VideoFrame

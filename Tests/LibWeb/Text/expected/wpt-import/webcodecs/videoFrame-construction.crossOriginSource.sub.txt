@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 13 tests
+
+12 Pass
+1 Fail
+Pass	Test creating a VideoFrame with a same-origin HTMLImageElement
+Pass	Test creating a VideoFrame with a cross-origin HTMLImageElement
+Pass	Test creating a VideoFrame with a CORS enabled cross-origin HTMLImageElement without setting crossorigin
+Pass	Test creating a VideoFrame with a CORS enabled cross-origin HTMLImageElement with crossorigin="anonymous"
+Pass	Test creating a VideoFrame with an HTMLImageElement redirected cross-origin then back to same-origin
+Pass	Test creating a VideoFrame with a same-origin SVGImageElement
+Pass	Test creating a VideoFrame with a cross-origin SVGImageElement
+Pass	Test creating a VideoFrame with a CORS enabled cross-origin SVGImageElement without setting crossorigin
+Fail	Test creating a VideoFrame with a CORS enabled cross-origin SVGImageElement with crossorigin="anonymous"
+Pass	Test creating a VideoFrame with a same-origin HTMLVideoElement
+Pass	Test creating a VideoFrame with a cross-origin HTMLVideoElement
+Pass	Test creating a VideoFrame with a CORS enabled cross-origin HTMLVideoElement without setting crossorigin
+Pass	Test creating a VideoFrame with a CORS enabled cross-origin HTMLVideoElement with crossorigin="anonymous"

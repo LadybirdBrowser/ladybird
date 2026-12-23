@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	drawImage(VideoFrame) with canvas(48x36 srgb uint8).
+Pass	drawImage(VideoFrame) with canvas(480x360 srgb uint8).
+Pass	drawImage(VideoFrame) with canvas(48x36 display-p3 uint8).
+Pass	drawImage(VideoFrame) with canvas(480x360 display-p3 uint8).
+Pass	drawImage on a closed VideoFrame throws InvalidStateError.
+Pass	drawImage of nested frame works properly
+Pass	drawImage with display size != visible size

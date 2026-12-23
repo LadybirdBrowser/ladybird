@@ -66,6 +66,7 @@ use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::transform_stream::TransformStream;
 use crate::streams::writable_stream::WritableStream;
+use crate::web_codecs::video_frame::VideoFrame;
 
 /// The types of the data holders of a transfer, which only IPC carries.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,7 @@ enum TransferType {
     TransformStream = 6,
     ImageBitmap = 7,
     OffscreenCanvas = 8,
+    VideoFrame = 9,
 }
 
 impl TransferType {
@@ -92,6 +94,7 @@ impl TransferType {
             6 => Self::TransformStream,
             7 => Self::ImageBitmap,
             8 => Self::OffscreenCanvas,
+            9 => Self::VideoFrame,
             _ => return None,
         })
     }
@@ -105,6 +108,7 @@ enum TransferablePlatformObject {
     WritableStream(Ref<WritableStream>),
     TransformStream(Ref<TransformStream>),
     ImageBitmap(Ref<ImageBitmap>),
+    VideoFrame(Ref<VideoFrame>),
     OffscreenCanvas(Ref<OffscreenCanvas>),
 }
 
@@ -123,6 +127,9 @@ impl TransferablePlatformObject {
         if let Some(stream) = implementation_if_wrapper(object) {
             return Some(Self::TransformStream(stream));
         }
+        if let Some(frame) = implementation_if_wrapper(object) {
+            return Some(Self::VideoFrame(frame));
+        }
         if let Some(image_bitmap) = implementation_if_wrapper(object) {
             return Some(Self::ImageBitmap(image_bitmap));
         }
@@ -137,6 +144,7 @@ impl TransferablePlatformObject {
             Self::WritableStream(_) => TransferType::WritableStream,
             Self::TransformStream(_) => TransferType::TransformStream,
             Self::ImageBitmap(_) => TransferType::ImageBitmap,
+            Self::VideoFrame(_) => TransferType::VideoFrame,
             Self::OffscreenCanvas(_) => TransferType::OffscreenCanvas,
         }
     }
@@ -149,6 +157,7 @@ impl TransferablePlatformObject {
             Self::WritableStream(stream) => stream.detached().get(),
             Self::TransformStream(stream) => stream.detached().get(),
             Self::ImageBitmap(image_bitmap) => image_bitmap.detached().get(),
+            Self::VideoFrame(frame) => frame.detached().get(),
             Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.detached().get(),
         }
     }
@@ -160,6 +169,7 @@ impl TransferablePlatformObject {
             Self::WritableStream(stream) => stream.detached().set(true),
             Self::TransformStream(stream) => stream.detached().set(true),
             Self::ImageBitmap(image_bitmap) => image_bitmap.detached().set(true),
+            Self::VideoFrame(frame) => frame.detached().set(true),
             Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.detached().set(true),
         }
     }
@@ -172,6 +182,7 @@ impl TransferablePlatformObject {
             Self::WritableStream(stream) => WritableStream::transfer_steps(&stream, cx, data_holder),
             Self::TransformStream(stream) => TransformStream::transfer_steps(&stream, cx, data_holder),
             Self::ImageBitmap(image_bitmap) => ImageBitmap::transfer_steps(&image_bitmap, cx, data_holder),
+            Self::VideoFrame(frame) => VideoFrame::transfer_steps(&frame, cx, data_holder),
             Self::OffscreenCanvas(offscreen_canvas) => {
                 OffscreenCanvas::transfer_steps(&offscreen_canvas, cx, data_holder)
             }
@@ -187,6 +198,7 @@ fn transferable_interface_name(transfer_type: TransferType) -> Option<u16> {
         TransferType::WritableStream => WritableStream::INTERFACE_NAME,
         TransferType::TransformStream => TransformStream::INTERFACE_NAME,
         TransferType::ImageBitmap => ImageBitmap::INTERFACE_NAME,
+        TransferType::VideoFrame => VideoFrame::INTERFACE_NAME,
         TransferType::OffscreenCanvas => OffscreenCanvas::INTERFACE_NAME,
         TransferType::ArrayBuffer | TransferType::ResizableArrayBuffer => return None,
     })
@@ -1851,7 +1863,9 @@ pub(crate) fn structured_serialize_with_transfer(
             // FIXME: 4. If transferable's primary interface is decorated with [SameAgentCluster], then restrict dataHolder to the same agent cluster.
 
             // 5. Perform the appropriate transfer steps for the interface identified by interfaceName, given transferable and dataHolder.
-            let mut writer = TransferDataWriter::new(&data_holder, cx.realm(), Some(&image_bitmap_pixels));
+            let append = |bytes| serialized.append_shared_bytes(bytes);
+            let mut writer =
+                TransferDataWriter::new(&data_holder, cx.realm(), Some(&image_bitmap_pixels)).sharing_bytes(&append);
             with_call_context(vm, cx.realm(), |cx| platform_object.transfer_steps(cx, &mut writer))?;
 
             // 6. Set transferable.[[Detached]] to true.
@@ -1917,6 +1931,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
         .as_ref()
         .ok_or_else(|| Exception::dom("DataCloneError", "Empty transfer record"))?;
     let shared_pixels = SharedPixelBuffers::new(&serialized.shared_memory);
+    let serialized = StructuredSerializeReader::new_message_sharing_bytes(target_realm, serialized, shared_bytes);
 
     // 5. For each transferDataHolder of serializeWithTransferResult.[[TransferDataHolders]]:
     let transfer_data_holders = core::mem::take(&mut *serialize_with_transfer_result.data_holders.borrow_mut());
@@ -1925,8 +1940,12 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
         if transfer_data_holder.bytes.is_empty() {
             return Err(Exception::dom("DataCloneError", "Empty transfer data holder"));
         }
-        let mut data_holder =
-            TransferDataReader::with_shared_pixels(&mut transfer_data_holder, target_realm, &shared_pixels);
+        let mut data_holder = TransferDataReader::with_shared_pixels(
+            &mut transfer_data_holder,
+            target_realm,
+            &shared_pixels,
+            &serialized,
+        );
 
         // 1. Let value be an uninitialized value.
         let value = structured_deserialize_with_transfer_internal(cx, &mut data_holder)?;
@@ -1939,7 +1958,6 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     }
 
     // 6. Let deserialized be ? StructuredDeserialize(serializeWithTransferResult.[[Serialized]], targetRealm, memory).
-    let serialized = StructuredSerializeReader::new_message_sharing_bytes(target_realm, serialized, shared_bytes);
     let deserialized = with_temporary_execution_context(target_realm, || {
         structured_deserialize_internal(cx, &serialized, &memory, false)
     })?;
@@ -2019,6 +2037,7 @@ pub(crate) fn structured_deserialize_with_transfer_internal(
             TransferType::WritableStream => receive_transferred::<WritableStream>(cx, data_holder)?,
             TransferType::TransformStream => receive_transferred::<TransformStream>(cx, data_holder)?,
             TransferType::ImageBitmap => receive_transferred::<ImageBitmap>(cx, data_holder)?,
+            TransferType::VideoFrame => receive_transferred::<VideoFrame>(cx, data_holder)?,
             TransferType::OffscreenCanvas => receive_transferred::<OffscreenCanvas>(cx, data_holder)?,
             TransferType::ArrayBuffer | TransferType::ResizableArrayBuffer => {
                 unreachable!("the type names an interface")

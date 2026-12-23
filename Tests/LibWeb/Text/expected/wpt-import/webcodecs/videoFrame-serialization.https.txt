@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 12 tests
+
+12 Pass
+Pass	Verify frames can be passed within the same agent clusters
+Pass	Verify frames can be passed back and forth between main and worker
+Pass	Verify frames can be passed back and forth between main and data-url worker
+Pass	Verify frames cannot be passed to sharedworker
+Pass	Verify frames cannot be passed to serviceworker
+Pass	Verify frames can be transferred within the same agent clusters
+Pass	Verify frames can be transferred back and forth between main and worker
+Pass	Verify frames can be transferred back and forth between main and data-url worker
+Pass	Verify frames cannot be transferred to a sharedworker
+Pass	Verify frames cannot be transferred to serviceworker
+Pass	Verify frames is unavailable in sharedworker
+Pass	Verify frames is unavailable in serviceworker

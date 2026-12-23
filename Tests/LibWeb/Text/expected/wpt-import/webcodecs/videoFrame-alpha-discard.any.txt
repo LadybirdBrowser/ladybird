@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	Drawing a VideoFrame made from an OffscreenCanvas with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an OffscreenCanvas with alpha discard replaces the canvas background
+Pass	Drawing a clone of a VideoFrame made from an OffscreenCanvas with alpha discard gives opaque pixels
+Pass	An ImageBitmap of a VideoFrame made from an OffscreenCanvas with alpha discard is opaque
+Pass	Drawing a VideoFrame made from an ImageBitmap with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an ImageBitmap with alpha discard replaces the canvas background
+Pass	Drawing a clone of a VideoFrame made from an ImageBitmap with alpha discard gives opaque pixels
+Pass	An ImageBitmap of a VideoFrame made from an ImageBitmap with alpha discard is opaque
+Pass	Drawing a VideoFrame made from an VideoFrame with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an VideoFrame with alpha discard replaces the canvas background
+Pass	Drawing a clone of a VideoFrame made from an VideoFrame with alpha discard gives opaque pixels
+Pass	An ImageBitmap of a VideoFrame made from an VideoFrame with alpha discard is opaque
+Pass	Discarding the alpha of a VideoFrame does not change the original frame
+Pass	Drawing a VideoFrame with alpha keep preserves its transparency

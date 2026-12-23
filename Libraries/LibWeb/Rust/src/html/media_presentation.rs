@@ -270,8 +270,8 @@ pub(crate) fn release_presented_video_frame_held_for_callbacks(video: NodeRef) {
     }
 }
 
-/// The frame that `video` shows, if it shows one.
-pub(crate) fn capture_current_frame(main_thread: &mut MainThread<'_>, video: NodeRef) -> Option<Rc<VideoFrameHold>> {
+/// The sink that `video` shows, if it shows one, with its frame ready to be captured.
+fn sink_to_capture(main_thread: &mut MainThread<'_>, video: NodeRef) -> Option<Rc<ActiveVideoSink>> {
     const CAPTURE_KEEPALIVE_TIMEOUT_MS: i64 = 5000;
     const CAPTURE_CATCH_UP_LIMIT: Duration = Duration::from_milliseconds(500);
 
@@ -306,7 +306,20 @@ pub(crate) fn capture_current_frame(main_thread: &mut MainThread<'_>, video: Nod
         let in_test_mode = unsafe { web_html_window_in_test_mode() };
         sink.bring_frame_up_to_date((!in_test_mode).then(|| MonotonicTime::now() + CAPTURE_CATCH_UP_LIMIT));
     }
-    sink.capture_current_frame()
+    Some(sink)
+}
+
+/// The frame that `video` shows, if it shows one.
+pub(crate) fn capture_current_frame(main_thread: &mut MainThread<'_>, video: NodeRef) -> Option<Rc<VideoFrameHold>> {
+    sink_to_capture(main_thread, video)?.capture_current_frame()
+}
+
+/// The frame that `video` shows, and the frame's time in the media, if it shows one.
+pub(crate) fn capture_current_frame_and_media_time(
+    main_thread: &mut MainThread<'_>,
+    video: NodeRef,
+) -> Option<(Rc<VideoFrameHold>, Duration)> {
+    sink_to_capture(main_thread, video)?.capture_current_frame_and_media_time()
 }
 
 /// Whether the box of `element` paints in its document.

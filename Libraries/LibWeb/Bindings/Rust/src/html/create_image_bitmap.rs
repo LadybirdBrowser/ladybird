@@ -126,6 +126,7 @@ impl ImageBitmapSource {
             Self::SVGImageElement(source) => CanvasImageSource::SVGImageElement(*source),
             Self::HTMLVideoElement(source) => CanvasImageSource::HTMLVideoElement(*source),
             Self::HTMLCanvasElement(source) => CanvasImageSource::HTMLCanvasElement(*source),
+            Self::VideoFrame(source) => CanvasImageSource::VideoFrame(*source),
             Self::ImageBitmap(source) => CanvasImageSource::ImageBitmap(*source),
             Self::OffscreenCanvas(source) => CanvasImageSource::OffscreenCanvas(*source),
             Self::Blob(_) | Self::ImageData(_) => return None,
@@ -271,6 +272,19 @@ fn create_image_bitmap_steps(
             // 2. Set the origin-clean flag of the imageBitmap's bitmap to the same value as the origin-clean flag of
             //    image's bitmap.
             (bitmap_data, !canvas.is_not_origin_clean())
+        }
+        // -> VideoFrame
+        ImageBitmapSource::VideoFrame(source) => {
+            // 1. Set imageBitmap's bitmap data to a copy of image's visible pixel data, cropped to the source rectangle
+            //    with formatting.
+            let Some(frame) = source.frame() else {
+                reject(Exception::dom("InvalidStateError", "Video frame is unavailable"));
+                return;
+            };
+            (
+                crop(PixelView::of_frame(&frame), source_rectangle, &options, false),
+                true,
+            )
         }
         // -> ImageBitmap
         ImageBitmapSource::ImageBitmap(source_image_bitmap) => {

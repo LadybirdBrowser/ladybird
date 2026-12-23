@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const video = document.createElement("video");
+        video.muted = true;
+        video.src = "../../../Assets/red-with-second-in-gray-64x36.webm";
+        document.body.append(video);
+        await new Promise((resolve, reject) => {
+            video.onloadeddata = resolve;
+            video.onerror = () => reject(new Error("The video didn't load"));
+        });
+        const timestampOfFrame = init => {
+            const frame = new VideoFrame(video, init);
+            const { timestamp } = frame;
+            frame.close();
+            return timestamp;
+        };
+        for (const time of [0.55, 1.29, 0.31]) {
+            // The seek may present earlier frames first, so the callback doesn't always get the same one.
+            const shown = new Promise(resolve => {
+                video.requestVideoFrameCallback((now, { mediaTime }) => {
+                    resolve({ mediaTime: Math.round(mediaTime * 1000000), timestamp: timestampOfFrame() });
+                });
+            });
+            const seeked = new Promise(resolve => (video.onseeked = resolve));
+            video.currentTime = time;
+            const { mediaTime, timestamp } = await shown;
+            await seeked;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            println(`currentTime ${video.currentTime}`);
+            println(`In a video frame callback, the timestamp is the media time: ${timestamp === mediaTime}`);
+            println(`After the seek: ${timestampOfFrame()}`);
+            println(`With a timestamp of its own: ${timestampOfFrame({ timestamp: 7 })}`);
+        }
+        video.remove();
+    });
+</script>

@@ -6,13 +6,17 @@
 
 use crate::display_list::commands::VideoSinkHandle;
 use crate::video_frame_presentation_page::{ReleaseResult, VideoFramePresentationPage};
+use ak::time::Duration;
 use std::cell::Cell;
 use std::rc::Rc;
 
 pub type ReleaseThroughCompositor = Rc<dyn Fn(VideoSinkHandle, u64)>;
 
+pub const COPIED_FRAME_SINK: VideoSinkHandle = VideoSinkHandle(0);
+pub const MAX_COPIED_FRAMES: usize = 32;
+
 pub struct VideoFrameHold {
-    page: Rc<VideoFramePresentationPage>,
+    page: Option<Rc<VideoFramePresentationPage>>,
     sink_handle: VideoSinkHandle,
     generation: u64,
     release_through_compositor: ReleaseThroughCompositor,
@@ -20,6 +24,16 @@ pub struct VideoFrameHold {
 }
 
 impl VideoFrameHold {
+    pub fn copied(generation: u64, release_through_compositor: ReleaseThroughCompositor) -> Rc<Self> {
+        Rc::new(Self {
+            page: None,
+            sink_handle: COPIED_FRAME_SINK,
+            generation,
+            release_through_compositor,
+            was_sent_to_compositor: Cell::new(true),
+        })
+    }
+
     pub fn hold_current_frame(
         page: &Rc<VideoFramePresentationPage>,
         sink_handle: VideoSinkHandle,
@@ -51,7 +65,7 @@ impl VideoFrameHold {
         release_through_compositor: &ReleaseThroughCompositor,
     ) -> Rc<Self> {
         Rc::new(Self {
-            page: page.clone(),
+            page: Some(page.clone()),
             sink_handle,
             generation,
             release_through_compositor: release_through_compositor.clone(),
@@ -67,6 +81,10 @@ impl VideoFrameHold {
         self.generation
     }
 
+    pub fn media_time_if_current(&self) -> Option<Duration> {
+        self.page.as_ref()?.media_time_if_current(self.generation)
+    }
+
     pub fn note_sent_to_compositor(&self) {
         self.was_sent_to_compositor.set(true);
     }
@@ -75,7 +93,8 @@ impl VideoFrameHold {
 impl Drop for VideoFrameHold {
     fn drop(&mut self) {
         if !self.was_sent_to_compositor.get()
-            && self.page.release_hold_if_current(self.generation) == ReleaseResult::Released
+            && let Some(page) = &self.page
+            && page.release_hold_if_current(self.generation) == ReleaseResult::Released
         {
             return;
         }

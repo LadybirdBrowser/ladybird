@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 7 tests
+
+6 Pass
+1 Fail
+Pass	<video> and VideoFrame constructed VideoFrame
+Fail	CSSImageValue constructed VideoFrame
+Pass	Wait for onload event to get access to image data
+Pass	Image element constructed VideoFrame
+Pass	SVGImageElement constructed VideoFrame
+Pass	Canvas element constructed VideoFrame
+Pass	Copy of canvas element constructed VideoFrame

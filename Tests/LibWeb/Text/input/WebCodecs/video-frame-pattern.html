@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const canvas = new OffscreenCanvas(4, 1);
+    const context = canvas.getContext("2d");
+    const bytes = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]);
+    const frame = new VideoFrame(bytes, { format: "RGBA", codedWidth: 2, codedHeight: 1, timestamp: 1, flip: true });
+    context.fillStyle = context.createPattern(frame, "repeat");
+    frame.close();
+    context.fillRect(0, 0, 4, 1);
+    println(context.getImageData(0, 0, 4, 1).data.join(","));
+    for (const operation of [
+        () => context.createPattern(frame, "repeat"),
+        () => context.drawImage(frame, 0, 0),
+        () => frame.metadata(),
+        () => new VideoFrame(frame),
+    ]) {
+        try {
+            operation();
+            println("accepted closed frame");
+        } catch (error) {
+            println(error.name);
+        }
+    }
+});
+</script>
