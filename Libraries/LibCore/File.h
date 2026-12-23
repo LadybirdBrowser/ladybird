@@ -8,6 +8,7 @@
 #pragma once
 
 #include <AK/BufferedStream.h>
+#include <AK/ByteString.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Stream.h>
@@ -52,6 +53,11 @@ public:
 
     static ErrorOr<NonnullOwnPtr<File>> open(StringView filename, OpenMode, mode_t = 0644);
     static ErrorOr<NonnullOwnPtr<File>> adopt_handle(Handle, OpenMode, ShouldCloseFileDescriptor = ShouldCloseFileDescriptor::Yes);
+
+    // Creates a new file, whose name has an unpredictable part between the prefix and the suffix. The caller removes it.
+    // Its permissions are 0600, except on Windows, where it inherits the access rules of its directory.
+    struct TemporaryFile;
+    static ErrorOr<TemporaryFile> create_temporary(StringView directory, StringView prefix, StringView suffix, OpenMode);
 
 #if !defined(AK_OS_WINDOWS)
     static ErrorOr<NonnullOwnPtr<File>> adopt_fd(int fd, OpenMode, ShouldCloseFileDescriptor = ShouldCloseFileDescriptor::Yes);
@@ -150,6 +156,11 @@ private:
 };
 
 AK_ENUM_BITWISE_OPERATORS(File::OpenMode)
+
+struct File::TemporaryFile {
+    NonnullOwnPtr<File> file;
+    ByteString path;
+};
 
 using InputBufferedFile = InputBufferedSeekable<File>;
 using OutputBufferedFile = OutputBufferedSeekable<File>;
