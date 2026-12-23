@@ -13,7 +13,6 @@ use std::collections::HashMap;
 
 use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
 use libjs_jit::code::ExitKind;
-use libjs_jit::ir::DateGetter;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
     DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot, FieldDefinitionSnapshot,
@@ -21,9 +20,8 @@ use libjs_jit::snapshot::{
     GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic,
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
     NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
-    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, RegExpFlag, Row,
-    ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TemporalField,
-    TypedArraySnapshot,
+    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, Row, ShapeSnapshot,
+    Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -31,6 +29,7 @@ use super::allocation::{
     lexical_environment_templates,
 };
 use super::code::{ImportLoads, InlinedFunction, SnapshotExecutable, speculated_cache_size};
+use super::helper_calls::{NATIVE_INTRINSICS, builtin_intrinsic, constructor_intrinsic};
 use super::tier_up::CompileTarget;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{CallFeedbackForwarding, CallSite, call_feedback_flags, keyed_feedback_bits};
@@ -50,68 +49,27 @@ use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, Type
 use crate::layout::property_lookup_cache::{GlobalVariableCache, PropertyLookupCache, PropertyLookupCacheEntryType};
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
-use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::array_buffer_constructor;
-use crate::runtime::array_buffer_constructor::ArrayBufferConstructor;
-use crate::runtime::array_buffer_prototype;
-use crate::runtime::array_constructor;
-use crate::runtime::array_constructor::ArrayConstructor;
-use crate::runtime::array_prototype;
-use crate::runtime::big_int_constructor::{self, BigIntConstructor};
-use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::data_view_prototype;
-use crate::runtime::date_constructor::{self, DateConstructor};
-use crate::runtime::date_prototype;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
-use crate::runtime::function_prototype::{self, FunctionPrototype};
-use crate::runtime::map_constructor::MapConstructor;
-use crate::runtime::map_prototype;
-use crate::runtime::math_object;
+use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::module_environment::ExportTarget;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::number_constructor::NumberConstructor;
-use crate::runtime::number_prototype;
 use crate::runtime::object::attributes_for;
-use crate::runtime::object_constructor::{self, ObjectConstructor};
-use crate::runtime::object_prototype;
-use crate::runtime::promise_constructor;
-use crate::runtime::promise_prototype;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
-use crate::runtime::proxy_constructor::ProxyConstructor;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::reflect_object::ReflectObject;
-use crate::runtime::regexp_constructor::RegExpConstructor;
-use crate::runtime::regexp_prototype;
-use crate::runtime::regexp_string_iterator_prototype;
-use crate::runtime::set_constructor::SetConstructor;
-use crate::runtime::set_prototype;
 use crate::runtime::shape::{Shape, ShapeKey};
-use crate::runtime::shared_array_buffer_constructor::SharedArrayBufferConstructor;
-use crate::runtime::shared_array_buffer_prototype;
 use crate::runtime::shared_function_instance_data::ClosureCount;
 use crate::runtime::shared_function_instance_data::ConstructorKind;
 use crate::runtime::shared_function_instance_data::FunctionKind;
 use crate::runtime::shared_function_instance_data::ThisMode;
 use crate::runtime::source_text_module::SourceTextModule;
-use crate::runtime::string_constructor::StringConstructor;
-use crate::runtime::string_prototype;
-use crate::runtime::symbol_constructor::SymbolConstructor;
-use crate::runtime::symbol_prototype;
-use crate::runtime::temporal::{
-    duration_prototype, instant_prototype, plain_date_time_prototype, plain_time_prototype, zoned_date_time_prototype,
-};
 use crate::runtime::typed_array::typed_array_constructor_kind;
-use crate::runtime::typed_array_prototype;
-use crate::runtime::weak_map_constructor::WeakMapConstructor;
-use crate::runtime::weak_map_prototype;
-use crate::runtime::weak_set_constructor::WeakSetConstructor;
-use crate::runtime::weak_set_prototype;
 
 /// Candidates with at most this many bytecode instructions are always inlined, without counting against the inlining
 /// budget.
@@ -220,32 +178,8 @@ fn builtin_inlining_candidate(
 /// The intrinsic the compiler knows an object as, if it is one.
 fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     let cell = cell?;
-    if cell.downcast::<StringConstructor>().is_some() {
-        return Some(Intrinsic::StringConstructor);
-    }
-    if cell.downcast::<ArrayConstructor>().is_some() {
-        return Some(Intrinsic::ArrayConstructor);
-    }
-    if cell.downcast::<ObjectConstructor>().is_some() {
-        return Some(Intrinsic::ObjectConstructor);
-    }
-    if cell.downcast::<NumberConstructor>().is_some() {
-        return Some(Intrinsic::NumberConstructor);
-    }
-    if cell.downcast::<BooleanConstructor>().is_some() {
-        return Some(Intrinsic::BooleanConstructor);
-    }
-    if cell.downcast::<MapConstructor>().is_some() {
-        return Some(Intrinsic::MapConstructor);
-    }
-    if cell.downcast::<SetConstructor>().is_some() {
-        return Some(Intrinsic::SetConstructor);
-    }
-    if cell.downcast::<WeakMapConstructor>().is_some() {
-        return Some(Intrinsic::WeakMapConstructor);
-    }
-    if cell.downcast::<WeakSetConstructor>().is_some() {
-        return Some(Intrinsic::WeakSetConstructor);
+    if let Some(intrinsic) = constructor_intrinsic(cell) {
+        return Some(intrinsic);
     }
     if cell
         .downcast::<Object>()
@@ -253,37 +187,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     {
         return Some(Intrinsic::TypedArrayConstructor);
     }
-    if cell.downcast::<ArrayBufferConstructor>().is_some() {
-        return Some(Intrinsic::ArrayBufferConstructor);
-    }
-    if cell.downcast::<SharedArrayBufferConstructor>().is_some() {
-        return Some(Intrinsic::SharedArrayBufferConstructor);
-    }
-    if cell.downcast::<ProxyConstructor>().is_some() {
-        return Some(Intrinsic::ProxyConstructor);
-    }
-    if cell.downcast::<DateConstructor>().is_some() {
-        return Some(Intrinsic::DateConstructor);
-    }
-    if cell.downcast::<BigIntConstructor>().is_some() {
-        return Some(Intrinsic::BigIntConstructor);
-    }
-    if cell.downcast::<SymbolConstructor>().is_some() {
-        return Some(Intrinsic::SymbolConstructor);
-    }
-    if cell.downcast::<RegExpConstructor>().is_some() {
-        return Some(Intrinsic::RegExpConstructor);
-    }
     let function = cell.downcast::<RawNativeFunction>()?;
-    match function.builtin() {
-        Some(Builtin::NumberPrototypeToString) => return Some(Intrinsic::NumberPrototypeToString),
-        Some(Builtin::StringFromCharCode) => return Some(Intrinsic::StringFromCharCode),
-        Some(Builtin::StringFromCodePoint) => return Some(Intrinsic::StringFromCodePoint),
-        Some(Builtin::RegExpPrototypeExec) => return Some(Intrinsic::RegExpPrototypeExec),
-        Some(Builtin::MapIteratorPrototypeNext) => return Some(Intrinsic::MapIteratorPrototypeNext),
-        Some(Builtin::SetIteratorPrototypeNext) => return Some(Intrinsic::SetIteratorPrototypeNext),
-        Some(Builtin::StringIteratorPrototypeNext) => return Some(Intrinsic::StringIteratorPrototypeNext),
-        _ => {}
+    if let Some(intrinsic) = function.builtin().and_then(builtin_intrinsic) {
+        return Some(intrinsic);
     }
     let address = function.native_function(vm)? as usize;
     NATIVE_INTRINSICS
@@ -304,558 +210,6 @@ fn intrinsic_in_realm(vm: &Vm, cell: Option<Gc<CellHeader>>, realm: Gc<Realm>) -
     }
     intrinsic_of(vm, cell)
 }
-
-/// The intrinsics the compiler knows by their native functions (of any realm).
-static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
-    (&crate::runtime::intrinsics::IS_NAN_FUNCTION, Intrinsic::GlobalIsNaN),
-    (
-        &crate::runtime::number_constructor::IS_NAN_FUNCTION,
-        Intrinsic::NumberIsNaN,
-    ),
-    (
-        &crate::runtime::intrinsics::IS_FINITE_FUNCTION,
-        Intrinsic::GlobalIsFinite,
-    ),
-    (
-        &crate::runtime::number_constructor::IS_FINITE_FUNCTION,
-        Intrinsic::NumberIsFinite,
-    ),
-    (
-        &crate::runtime::number_constructor::IS_INTEGER_FUNCTION,
-        Intrinsic::NumberIsInteger,
-    ),
-    (
-        &crate::runtime::number_constructor::IS_SAFE_INTEGER_FUNCTION,
-        Intrinsic::NumberIsSafeInteger,
-    ),
-    (
-        &crate::runtime::intrinsics::PARSE_INT_FUNCTION,
-        Intrinsic::GlobalParseInt,
-    ),
-    (&function_prototype::APPLY_FUNCTION, Intrinsic::FunctionPrototypeApply),
-    (&function_prototype::CALL_FUNCTION, Intrinsic::FunctionPrototypeCall),
-    (&function_prototype::BIND_FUNCTION, Intrinsic::FunctionPrototypeBind),
-    (
-        &function_prototype::TO_STRING_FUNCTION,
-        Intrinsic::FunctionPrototypeToString,
-    ),
-    (&crate::runtime::reflect_object::APPLY_FUNCTION, Intrinsic::ReflectApply),
-    (
-        &crate::runtime::reflect_object::CONSTRUCT_FUNCTION,
-        Intrinsic::ReflectConstruct,
-    ),
-    (&object_constructor::IS_FUNCTION, Intrinsic::ObjectIs),
-    (&object_constructor::KEYS_FUNCTION, Intrinsic::ObjectKeys),
-    (&object_constructor::VALUES_FUNCTION, Intrinsic::ObjectValues),
-    (&object_constructor::ENTRIES_FUNCTION, Intrinsic::ObjectEntries),
-    (
-        &object_constructor::GET_PROTOTYPE_OF_FUNCTION,
-        Intrinsic::GetPrototypeOf,
-    ),
-    (
-        &crate::runtime::reflect_object::GET_PROTOTYPE_OF_FUNCTION,
-        Intrinsic::GetPrototypeOf,
-    ),
-    (&object_constructor::CREATE_FUNCTION, Intrinsic::ObjectCreate),
-    (&object_constructor::ASSIGN_FUNCTION, Intrinsic::ObjectAssign),
-    (
-        &crate::runtime::intrinsics::ARRAY_SPECIES_CREATE_FUNCTION,
-        Intrinsic::ArraySpeciesCreate,
-    ),
-    (
-        &object_constructor::DEFINE_PROPERTY_FUNCTION,
-        Intrinsic::ObjectDefineProperty,
-    ),
-    (
-        &crate::runtime::reflect_object::DEFINE_PROPERTY_FUNCTION,
-        Intrinsic::ReflectDefineProperty,
-    ),
-    (
-        &object_constructor::GET_OWN_PROPERTY_NAMES_FUNCTION,
-        Intrinsic::ObjectGetOwnPropertyNames,
-    ),
-    (
-        &object_constructor::GET_OWN_PROPERTY_SYMBOLS_FUNCTION,
-        Intrinsic::ObjectGetOwnPropertySymbols,
-    ),
-    (
-        &crate::runtime::reflect_object::OWN_KEYS_FUNCTION,
-        Intrinsic::ReflectOwnKeys,
-    ),
-    (
-        &object_constructor::GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION,
-        Intrinsic::ObjectGetOwnPropertyDescriptor,
-    ),
-    (
-        &crate::runtime::iterator_prototype::SYMBOL_ITERATOR_FUNCTION,
-        Intrinsic::ReturnsThisValue,
-    ),
-    (
-        &crate::runtime::async_iterator_prototype::SYMBOL_ASYNC_ITERATOR_FUNCTION,
-        Intrinsic::ReturnsThisValue,
-    ),
-    (
-        &crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER,
-        Intrinsic::ReturnsThisValue,
-    ),
-    (
-        &crate::runtime::console_object::ASSERT_FUNCTION,
-        Intrinsic::ConsoleAssert,
-    ),
-    (&object_constructor::HAS_OWN_FUNCTION, Intrinsic::ObjectHasOwn),
-    (&crate::runtime::reflect_object::HAS_FUNCTION, Intrinsic::ReflectHas),
-    (&crate::runtime::reflect_object::GET_FUNCTION, Intrinsic::ReflectGet),
-    (
-        &crate::runtime::error_constructor::IS_ERROR_FUNCTION,
-        Intrinsic::ErrorIsError,
-    ),
-    (
-        &object_constructor::IS_EXTENSIBLE_FUNCTION,
-        Intrinsic::ObjectIsExtensible,
-    ),
-    (
-        &crate::runtime::reflect_object::IS_EXTENSIBLE_FUNCTION,
-        Intrinsic::ReflectIsExtensible,
-    ),
-    (&object_constructor::IS_FROZEN_FUNCTION, Intrinsic::ObjectIsFrozen),
-    (&object_constructor::IS_SEALED_FUNCTION, Intrinsic::ObjectIsSealed),
-    (&object_prototype::PROTO_GETTER, Intrinsic::ObjectPrototypeProtoGetter),
-    (
-        &object_prototype::TO_STRING_FUNCTION,
-        Intrinsic::ObjectPrototypeToString,
-    ),
-    (&object_prototype::VALUE_OF_FUNCTION, Intrinsic::ObjectPrototypeValueOf),
-    (
-        &crate::runtime::number_prototype::VALUE_OF_FUNCTION,
-        Intrinsic::NumberPrototypeValueOf,
-    ),
-    (
-        &crate::runtime::boolean_prototype::VALUE_OF_FUNCTION,
-        Intrinsic::BooleanPrototypeValueOf,
-    ),
-    (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
-    (&array_constructor::OF_FUNCTION, Intrinsic::ArrayOf),
-    (&big_int_constructor::AS_INT_N_FUNCTION, Intrinsic::BigIntAsIntN),
-    (&big_int_constructor::AS_UINT_N_FUNCTION, Intrinsic::BigIntAsUintN),
-    (&array_prototype::PUSH_FUNCTION, Intrinsic::ArrayPrototypePush),
-    (&array_prototype::REVERSE_FUNCTION, Intrinsic::ArrayPrototypeReverse),
-    (&regexp_prototype::TEST_FUNCTION, Intrinsic::RegExpPrototypeTest),
-    (
-        &regexp_prototype::SYMBOL_MATCH_FUNCTION,
-        Intrinsic::RegExpPrototypeSymbolMatch,
-    ),
-    (
-        &regexp_prototype::SYMBOL_SEARCH_FUNCTION,
-        Intrinsic::RegExpPrototypeSymbolSearch,
-    ),
-    (
-        &regexp_prototype::SYMBOL_REPLACE_FUNCTION,
-        Intrinsic::RegExpPrototypeSymbolReplace,
-    ),
-    (
-        &regexp_prototype::SYMBOL_SPLIT_FUNCTION,
-        Intrinsic::RegExpPrototypeSymbolSplit,
-    ),
-    (
-        &regexp_prototype::SYMBOL_MATCH_ALL_FUNCTION,
-        Intrinsic::RegExpPrototypeSymbolMatchAll,
-    ),
-    (&array_prototype::CONCAT_FUNCTION, Intrinsic::ArrayPrototypeConcat),
-    (&array_prototype::INCLUDES_FUNCTION, Intrinsic::ArrayPrototypeIncludes),
-    (&array_prototype::INDEX_OF_FUNCTION, Intrinsic::ArrayPrototypeIndexOf),
-    (&array_prototype::JOIN_FUNCTION, Intrinsic::ArrayPrototypeJoin),
-    (&array_prototype::SHIFT_FUNCTION, Intrinsic::ArrayPrototypeShift),
-    (&array_prototype::POP_FUNCTION, Intrinsic::ArrayPrototypePop),
-    (&array_prototype::SLICE_FUNCTION, Intrinsic::ArrayPrototypeSlice),
-    (&array_prototype::SPLICE_FUNCTION, Intrinsic::ArrayPrototypeSplice),
-    (&array_prototype::UNSHIFT_FUNCTION, Intrinsic::ArrayPrototypeUnshift),
-    (
-        &object_prototype::HAS_OWN_PROPERTY_FUNCTION,
-        Intrinsic::ObjectPrototypeHasOwnProperty,
-    ),
-    (
-        &object_prototype::IS_PROTOTYPE_OF_FUNCTION,
-        Intrinsic::ObjectPrototypeIsPrototypeOf,
-    ),
-    (
-        &typed_array_prototype::LENGTH_GETTER,
-        Intrinsic::TypedArrayPrototypeLength,
-    ),
-    (&math_object::MAX_FUNCTION, Intrinsic::MathMax),
-    (&math_object::MIN_FUNCTION, Intrinsic::MathMin),
-    (&math_object::IMUL_FUNCTION, Intrinsic::MathImul),
-    (&string_prototype::INDEX_OF_FUNCTION, Intrinsic::StringPrototypeIndexOf),
-    (
-        &string_prototype::TO_LOWERCASE_FUNCTION,
-        Intrinsic::StringPrototypeToLowerCase,
-    ),
-    (
-        &string_prototype::TO_UPPERCASE_FUNCTION,
-        Intrinsic::StringPrototypeToUpperCase,
-    ),
-    (
-        &string_prototype::LAST_INDEX_OF_FUNCTION,
-        Intrinsic::StringPrototypeLastIndexOf,
-    ),
-    (&string_prototype::INCLUDES_FUNCTION, Intrinsic::StringPrototypeIncludes),
-    (
-        &string_prototype::STARTS_WITH_FUNCTION,
-        Intrinsic::StringPrototypeStartsWith,
-    ),
-    (
-        &string_prototype::ENDS_WITH_FUNCTION,
-        Intrinsic::StringPrototypeEndsWith,
-    ),
-    (&string_prototype::SLICE_FUNCTION, Intrinsic::StringPrototypeSlice),
-    (
-        &string_prototype::SUBSTRING_FUNCTION,
-        Intrinsic::StringPrototypeSubstring,
-    ),
-    (&string_prototype::SUBSTR_FUNCTION, Intrinsic::StringPrototypeSubstr),
-    (&string_prototype::TRIM_FUNCTION, Intrinsic::StringPrototypeTrim),
-    (
-        &string_prototype::TRIM_START_FUNCTION,
-        Intrinsic::StringPrototypeTrimStart,
-    ),
-    (&string_prototype::TRIM_END_FUNCTION, Intrinsic::StringPrototypeTrimEnd),
-    (&string_prototype::VALUE_OF_FUNCTION, Intrinsic::StringPrototypeValueOf),
-    (&string_prototype::TO_STRING_FUNCTION, Intrinsic::StringPrototypeValueOf),
-    (&string_prototype::CONCAT_FUNCTION, Intrinsic::StringPrototypeConcat),
-    (&number_prototype::TO_FIXED_FUNCTION, Intrinsic::NumberPrototypeToFixed),
-    (
-        &number_prototype::TO_PRECISION_FUNCTION,
-        Intrinsic::NumberPrototypeToPrecision,
-    ),
-    (
-        &number_prototype::TO_EXPONENTIAL_FUNCTION,
-        Intrinsic::NumberPrototypeToExponential,
-    ),
-    (
-        &symbol_prototype::TO_STRING_FUNCTION,
-        Intrinsic::SymbolPrototypeToString,
-    ),
-    (
-        &string_prototype::PAD_START_FUNCTION,
-        Intrinsic::StringPrototypePadStart,
-    ),
-    (&string_prototype::PAD_END_FUNCTION, Intrinsic::StringPrototypePadEnd),
-    (
-        &string_prototype::LOCALE_COMPARE_FUNCTION,
-        Intrinsic::StringPrototypeLocaleCompare,
-    ),
-    (&string_prototype::REPLACE_FUNCTION, Intrinsic::StringPrototypeReplace),
-    (
-        &string_prototype::REPLACE_ALL_FUNCTION,
-        Intrinsic::StringPrototypeReplaceAll,
-    ),
-    (&string_prototype::SPLIT_FUNCTION, Intrinsic::StringPrototypeSplit),
-    (&string_prototype::MATCH_FUNCTION, Intrinsic::StringPrototypeMatch),
-    (&string_prototype::SEARCH_FUNCTION, Intrinsic::StringPrototypeSearch),
-    (
-        &string_prototype::MATCH_ALL_FUNCTION,
-        Intrinsic::StringPrototypeMatchAll,
-    ),
-    (
-        &regexp_string_iterator_prototype::NEXT_FUNCTION,
-        Intrinsic::RegExpStringIteratorPrototypeNext,
-    ),
-    (
-        &string_prototype::TO_LOCALE_LOWERCASE_FUNCTION,
-        Intrinsic::StringPrototypeToLocaleLowerCase,
-    ),
-    (
-        &string_prototype::TO_LOCALE_UPPERCASE_FUNCTION,
-        Intrinsic::StringPrototypeToLocaleUpperCase,
-    ),
-    (&map_prototype::GET_FUNCTION, Intrinsic::MapPrototypeGet),
-    (&map_prototype::HAS_FUNCTION, Intrinsic::MapPrototypeHas),
-    (&map_prototype::SET_FUNCTION, Intrinsic::MapPrototypeSet),
-    (&map_prototype::DELETE_FUNCTION, Intrinsic::MapPrototypeDelete),
-    (&map_prototype::ENTRIES_FUNCTION, Intrinsic::MapPrototypeEntries),
-    (&map_prototype::KEYS_FUNCTION, Intrinsic::MapPrototypeKeys),
-    (&map_prototype::VALUES_FUNCTION, Intrinsic::MapPrototypeValues),
-    (&set_prototype::VALUES_FUNCTION, Intrinsic::SetPrototypeValues),
-    (&set_prototype::ENTRIES_FUNCTION, Intrinsic::SetPrototypeEntries),
-    (&array_prototype::ENTRIES_FUNCTION, Intrinsic::ArrayPrototypeEntries),
-    (&array_prototype::KEYS_FUNCTION, Intrinsic::ArrayPrototypeKeys),
-    (&array_prototype::VALUES_FUNCTION, Intrinsic::ArrayPrototypeValues),
-    (
-        &typed_array_prototype::ENTRIES_FUNCTION,
-        Intrinsic::TypedArrayPrototypeEntries,
-    ),
-    (
-        &typed_array_prototype::KEYS_FUNCTION,
-        Intrinsic::TypedArrayPrototypeKeys,
-    ),
-    (
-        &typed_array_prototype::VALUES_FUNCTION,
-        Intrinsic::TypedArrayPrototypeValues,
-    ),
-    (&set_prototype::HAS_FUNCTION, Intrinsic::SetPrototypeHas),
-    (&set_prototype::ADD_FUNCTION, Intrinsic::SetPrototypeAdd),
-    (&set_prototype::DELETE_FUNCTION, Intrinsic::SetPrototypeDelete),
-    (&weak_map_prototype::GET_FUNCTION, Intrinsic::WeakMapPrototypeGet),
-    (&weak_map_prototype::HAS_FUNCTION, Intrinsic::WeakMapPrototypeHas),
-    (&weak_map_prototype::SET_FUNCTION, Intrinsic::WeakMapPrototypeSet),
-    (&weak_set_prototype::HAS_FUNCTION, Intrinsic::WeakSetPrototypeHas),
-    (&weak_set_prototype::ADD_FUNCTION, Intrinsic::WeakSetPrototypeAdd),
-    (&map_prototype::SIZE_GETTER, Intrinsic::MapPrototypeSize),
-    (&set_prototype::SIZE_GETTER, Intrinsic::SetPrototypeSize),
-    (
-        &regexp_prototype::HAS_INDICES_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::HasIndices),
-    ),
-    (
-        &regexp_prototype::GLOBAL_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Global),
-    ),
-    (
-        &regexp_prototype::IGNORE_CASE_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::IgnoreCase),
-    ),
-    (
-        &regexp_prototype::MULTILINE_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Multiline),
-    ),
-    (
-        &regexp_prototype::DOT_ALL_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::DotAll),
-    ),
-    (
-        &regexp_prototype::UNICODE_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Unicode),
-    ),
-    (
-        &regexp_prototype::UNICODE_SETS_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::UnicodeSets),
-    ),
-    (
-        &regexp_prototype::STICKY_GETTER,
-        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Sticky),
-    ),
-    (
-        &duration_prototype::YEARS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationYears),
-    ),
-    (
-        &duration_prototype::MONTHS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationMonths),
-    ),
-    (
-        &duration_prototype::WEEKS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationWeeks),
-    ),
-    (
-        &duration_prototype::DAYS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationDays),
-    ),
-    (
-        &duration_prototype::HOURS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationHours),
-    ),
-    (
-        &duration_prototype::MINUTES_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationMinutes),
-    ),
-    (
-        &duration_prototype::SECONDS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationSeconds),
-    ),
-    (
-        &duration_prototype::MILLISECONDS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationMilliseconds),
-    ),
-    (
-        &duration_prototype::MICROSECONDS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationMicroseconds),
-    ),
-    (
-        &duration_prototype::NANOSECONDS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::DurationNanoseconds),
-    ),
-    (
-        &instant_prototype::EPOCH_MILLISECONDS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::InstantEpochMilliseconds),
-    ),
-    (
-        &zoned_date_time_prototype::EPOCH_MILLISECONDS_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::ZonedDateTimeEpochMilliseconds),
-    ),
-    (
-        &plain_time_prototype::HOUR_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainTimeHour),
-    ),
-    (
-        &plain_time_prototype::MINUTE_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainTimeMinute),
-    ),
-    (
-        &plain_time_prototype::SECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainTimeSecond),
-    ),
-    (
-        &plain_time_prototype::MILLISECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainTimeMillisecond),
-    ),
-    (
-        &plain_time_prototype::MICROSECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainTimeMicrosecond),
-    ),
-    (
-        &plain_time_prototype::NANOSECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainTimeNanosecond),
-    ),
-    (
-        &plain_date_time_prototype::HOUR_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeHour),
-    ),
-    (
-        &plain_date_time_prototype::MINUTE_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeMinute),
-    ),
-    (
-        &plain_date_time_prototype::SECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeSecond),
-    ),
-    (
-        &plain_date_time_prototype::MILLISECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeMillisecond),
-    ),
-    (
-        &plain_date_time_prototype::MICROSECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeMicrosecond),
-    ),
-    (
-        &plain_date_time_prototype::NANOSECOND_GETTER,
-        Intrinsic::TemporalGetter(TemporalField::PlainDateTimeNanosecond),
-    ),
-    (&date_constructor::NOW_FUNCTION, Intrinsic::DateNow),
-    (&date_prototype::GET_TIME_FUNCTION, Intrinsic::DatePrototypeGetTime),
-    (&date_prototype::SET_TIME_FUNCTION, Intrinsic::DatePrototypeSetTime),
-    (&date_constructor::PARSE_FUNCTION, Intrinsic::DateParse),
-    (
-        &date_prototype::GET_DATE_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Date),
-    ),
-    (
-        &date_prototype::GET_DAY_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Day),
-    ),
-    (
-        &date_prototype::GET_FULL_YEAR_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::FullYear),
-    ),
-    (
-        &date_prototype::GET_YEAR_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Year),
-    ),
-    (
-        &date_prototype::GET_HOURS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Hours),
-    ),
-    (
-        &date_prototype::GET_MILLISECONDS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Milliseconds),
-    ),
-    (
-        &date_prototype::GET_MINUTES_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Minutes),
-    ),
-    (
-        &date_prototype::GET_MONTH_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Month),
-    ),
-    (
-        &date_prototype::GET_SECONDS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Seconds),
-    ),
-    (
-        &date_prototype::GET_TIMEZONE_OFFSET_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::TimezoneOffset),
-    ),
-    (
-        &date_prototype::GET_UTC_DATE_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcDate),
-    ),
-    (
-        &date_prototype::GET_UTC_DAY_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcDay),
-    ),
-    (
-        &date_prototype::GET_UTC_FULL_YEAR_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcFullYear),
-    ),
-    (
-        &date_prototype::GET_UTC_HOURS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcHours),
-    ),
-    (
-        &date_prototype::GET_UTC_MILLISECONDS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcMilliseconds),
-    ),
-    (
-        &date_prototype::GET_UTC_MINUTES_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcMinutes),
-    ),
-    (
-        &date_prototype::GET_UTC_MONTH_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcMonth),
-    ),
-    (
-        &date_prototype::GET_UTC_SECONDS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::UtcSeconds),
-    ),
-    (
-        &typed_array_prototype::BYTE_LENGTH_GETTER,
-        Intrinsic::TypedArrayPrototypeByteLength,
-    ),
-    (
-        &typed_array_prototype::BYTE_OFFSET_GETTER,
-        Intrinsic::TypedArrayPrototypeByteOffset,
-    ),
-    (&data_view_prototype::BUFFER_GETTER, Intrinsic::DataViewPrototypeBuffer),
-    (
-        &data_view_prototype::BYTE_LENGTH_GETTER,
-        Intrinsic::DataViewPrototypeByteLength,
-    ),
-    (
-        &data_view_prototype::BYTE_OFFSET_GETTER,
-        Intrinsic::DataViewPrototypeByteOffset,
-    ),
-    (
-        &array_buffer_prototype::BYTE_LENGTH_GETTER,
-        Intrinsic::ArrayBufferPrototypeByteLength,
-    ),
-    (
-        &shared_array_buffer_prototype::BYTE_LENGTH_GETTER,
-        Intrinsic::SharedArrayBufferPrototypeByteLength,
-    ),
-    (
-        &typed_array_prototype::BUFFER_GETTER,
-        Intrinsic::TypedArrayPrototypeBuffer,
-    ),
-    (
-        &typed_array_prototype::TO_STRING_TAG_GETTER,
-        Intrinsic::TypedArrayPrototypeToStringTag,
-    ),
-    (&typed_array_prototype::SET_FUNCTION, Intrinsic::TypedArrayPrototypeSet),
-    (
-        &typed_array_prototype::FILL_FUNCTION,
-        Intrinsic::TypedArrayPrototypeFill,
-    ),
-    (
-        &typed_array_prototype::SUBARRAY_FUNCTION,
-        Intrinsic::TypedArrayPrototypeSubarray,
-    ),
-    (
-        &array_buffer_constructor::IS_VIEW_FUNCTION,
-        Intrinsic::ArrayBufferIsView,
-    ),
-    (&promise_prototype::THEN_FUNCTION, Intrinsic::PromisePrototypeThen),
-    (&promise_prototype::CATCH_FUNCTION, Intrinsic::PromisePrototypeCatch),
-    (&promise_prototype::FINALLY_FUNCTION, Intrinsic::PromisePrototypeFinally),
-    (&promise_constructor::RESOLVE_FUNCTION, Intrinsic::PromiseResolve),
-];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.
 fn array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<FunctionObject>> {
