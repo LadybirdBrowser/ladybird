@@ -117,7 +117,7 @@ void Timer::set_single_shot(bool single_shot)
 
 Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void (*steps)(void*))
 {
-    // NB: The timer's captures, which the collector traces, keep the cell alive until the steps run or the timer stops.
+    // NB: The timer's captures, which the collector traces, keep the cell alive for as long as the timer is.
     auto timeout_handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());
     });
@@ -128,8 +128,8 @@ Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void 
 
 void web_platform_timer_stop(Timer* timer)
 {
+    // NB: The timer keeps its steps, which a restart runs again.
     timer->stop();
-    timer->on_timeout = nullptr;
 }
 
 // NB: Unlike a single-shot timer of the function above, this runs the steps each time it times out, and is not started.

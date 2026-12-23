@@ -795,8 +795,7 @@ impl GlobalTimers {
                 })
             });
             grace_timer.restart(Duration::from_milliseconds(i64::from(timer_delay_from(grace_period))));
-        } else if let Some(grace_timer) = this.intensive_timer_throttling_grace_timer.borrow_mut(vm).take() {
-            // NB: A stopped timer runs no steps any more, so the next time the document hides makes a new one.
+        } else if let Some(grace_timer) = this.intensive_timer_throttling_grace_timer.borrow().as_ref() {
             grace_timer.stop();
         }
         this.realign_timers();
