@@ -3817,12 +3817,9 @@ void ConnectionFromClient::inject_extension_content(Web::PageId page_id, Web::HT
         reply(Web::WebExtensions::ContentInjectionOutcome::DocumentWentAway, {});
         return;
     }
-    Web::WebExtensions::inject_content(*document, move(injection), move(reply));
-}
-
-void ConnectionFromClient::cancel_extension_content_injections(Web::PageId, String extension_uuid, u64 extension_load_serial)
-{
-    Web::WebExtensions::cancel_injections(extension_uuid, extension_load_serial);
+    auto injection_id = m_next_extension_content_injection_id++;
+    reply.on_cancelled([injection_id] { Web::WebExtensions::cancel_injection(injection_id); });
+    Web::WebExtensions::inject_content(*document, injection_id, move(injection), move(reply));
 }
 
 void ConnectionFromClient::blob_url_entry_removed(Utf16String url)
