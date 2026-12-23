@@ -2848,13 +2848,15 @@ static bool timeline_declarations_differ(CSS::InstalledStyle const& old_style, C
 {
     auto const* old_values = installed_animation_values(old_style);
     auto const* new_values = installed_animation_values(new_style);
+    if (old_values == new_values)
+        return false;
     bool const old_declares = old_values && CSS::ComputedValuesFFI::rust_animation_values_declare_timelines(old_values);
     bool const new_declares = new_values && CSS::ComputedValuesFFI::rust_animation_values_declare_timelines(new_values);
     if (!old_declares && !new_declares)
         return false;
     if (old_declares != new_declares)
         return true;
-    return old_values != new_values && !CSS::ComputedValuesFFI::rust_animation_values_timeline_declarations_equal(old_values, new_values);
+    return !CSS::ComputedValuesFFI::rust_animation_values_timeline_declarations_equal(old_values, new_values);
 }
 
 void Element::replace_installed_style(Layout::BegunRead const& read, CSS::InstalledStyle style)
