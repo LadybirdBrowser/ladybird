@@ -1,0 +1,42 @@
+// https://w3c.github.io/webcodecs/#video-color-space-interface
+[Exposed=(Window,DedicatedWorker), ImplementedIn=Rust]
+interface VideoColorSpace {
+    constructor(optional VideoColorSpaceInit init = {});
+    readonly attribute VideoColorPrimaries? primaries;
+    readonly attribute VideoTransferCharacteristics? transfer;
+    readonly attribute VideoMatrixCoefficients? matrix;
+    readonly attribute boolean? fullRange;
+    VideoColorSpaceInit toJSON();
+};
+
+dictionary VideoColorSpaceInit {
+    VideoColorPrimaries? primaries = null;
+    VideoTransferCharacteristics? transfer = null;
+    VideoMatrixCoefficients? matrix = null;
+    boolean? fullRange = null;
+};
+
+enum VideoColorPrimaries {
+    "bt709",
+    "bt470bg",
+    "smpte170m",
+    "bt2020",
+    "smpte432",
+};
+
+enum VideoTransferCharacteristics {
+    "bt709",
+    "smpte170m",
+    "iec61966-2-1",
+    "linear",
+    "pq",
+    "hlg",
+};
+
+enum VideoMatrixCoefficients {
+    "rgb",
+    "bt709",
+    "bt470bg",
+    "smpte170m",
+    "bt2020-ncl",
+};
