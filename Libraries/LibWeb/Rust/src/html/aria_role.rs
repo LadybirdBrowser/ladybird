@@ -435,8 +435,8 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
         return Role::image;
     }
     if let Some(labelled_by) = attribute_in_no_namespace(element, ak::fly_string_raw!("aria-labelledby")) {
-        let document = image.document();
-        if split_on_ascii_whitespace(labelled_by.units()).any(|id| get_an_element_by_id(document, id).is_some()) {
+        let root = image.root();
+        if split_on_ascii_whitespace(labelled_by.units()).any(|id| get_an_element_by_id(root, id).is_some()) {
             return Role::image;
         }
     }

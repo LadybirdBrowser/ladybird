@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="host"></div>
+<div id="only-in-document" hidden><span>Document label</span></div>
+<script>
+    test(() => {
+        const labelOf = (root, selector) => internals.getComputedLabel(root.querySelector(selector));
+        const roleOf = (root, selector) => internals.getComputedRole(root.querySelector(selector));
+        const markup = `
+            <button id="labelled" aria-labelledby="label"></button>
+            <img id="image" alt="" aria-labelledby="label">
+            <button id="labelled-from-document" aria-labelledby="only-in-document"></button>
+            <img id="image-labelled-from-document" alt="" aria-labelledby="only-in-document">
+            <div id="label" hidden><span>Label</span></div>`;
+
+        const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = markup;
+        const detached = document.createElement("div");
+        detached.innerHTML = markup;
+
+        for (const [name, root] of [["shadow tree", shadowRoot], ["detached tree", detached]]) {
+            println(`${name}: button "${labelOf(root, "#labelled")}", image role "${roleOf(root, "#image")}"`);
+            println(`${name}, label only in the document: button "${labelOf(root, "#labelled-from-document")}", image role "${roleOf(root, "#image-labelled-from-document")}"`);
+        }
+    });
+</script>

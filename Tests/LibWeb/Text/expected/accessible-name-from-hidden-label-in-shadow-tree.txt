@@ -1,0 +1,4 @@
+shadow tree: button "Label", image role "image"
+shadow tree, label only in the document: button "", image role "none"
+detached tree: button "Label", image role "image"
+detached tree, label only in the document: button "", image role "none"

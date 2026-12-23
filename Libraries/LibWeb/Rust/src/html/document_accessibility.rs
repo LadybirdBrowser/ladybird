@@ -175,7 +175,6 @@ impl DocumentAccessibilityField {
 }
 
 fn elements_referenced_from_aria(main_thread: &mut MainThread<'_>, root: NodeRef) -> ElementsReferencedFromAria {
-    let document = root.document();
     let mut entry = ElementsReferencedFromAria {
         dom_tree_version: dom_tree_version(root),
         ids: HashSet::new(),
@@ -194,7 +193,7 @@ fn elements_referenced_from_aria(main_thread: &mut MainThread<'_>, root: NodeRef
             let ids = attribute(as_element(main_thread, node), reference.local_name().raw_identity());
             if let Some(ids) = ids {
                 for id in split_on_ascii_whitespace(ids.units()) {
-                    let referenced = get_an_element_by_id(document, id);
+                    let referenced = get_an_element_by_id(root, id);
                     if let Some(id) = referenced.and_then(|element| as_element(main_thread, element).id()) {
                         entry.ids.insert(id.to_fly_string());
                     }
