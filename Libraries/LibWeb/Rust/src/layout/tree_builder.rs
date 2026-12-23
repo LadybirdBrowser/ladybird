@@ -784,9 +784,31 @@ fn clear_stale_subtree_descendants(
     let mut child = facts.first_dom_child;
     while let Some(current) = child {
         let child_facts = host.arena().stale_walk_facts(current);
-        clear_stale_node(host, current, child_facts, subtree_root, cleared_subtree_root);
+        if facts.shadow_root.is_none() || !is_slotted_into_top_layer_member(host.arena(), current, subtree_root) {
+            clear_stale_node(host, current, child_facts, subtree_root, cleared_subtree_root);
+        }
         child = child_facts.next_dom_sibling;
     }
+}
+
+/// Whether `node`, a child of a shadow host in the subtree `subtree_root` names, is laid out in the box of a top layer
+/// member of that subtree, which a slot in the member puts it in. Like the member's own box, its boxes are not the
+/// subtree's to clear.
+fn is_slotted_into_top_layer_member(arena: &LayoutNodeArena, node: StyleNodeID, subtree_root: StyleNodeID) -> bool {
+    if arena.top_layer_element(0).is_none() {
+        return false;
+    }
+    let mut ancestor = arena.with_style_store(|engine| engine.assigned_slot_of(node));
+    while let Some(current) = ancestor {
+        if current == subtree_root {
+            return false;
+        }
+        if arena.element_adjustment_facts(Some(current)) & element_adjustment_fact::RENDERED_IN_TOP_LAYER != 0 {
+            return true;
+        }
+        ancestor = arena.flat_tree_parent(current);
+    }
+    false
 }
 
 /// What a layout tree build leaves for its caller: the viewport the tree hangs from. The rebuilt

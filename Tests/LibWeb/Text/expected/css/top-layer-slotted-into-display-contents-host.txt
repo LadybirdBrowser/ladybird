@@ -1,0 +1,60 @@
+-- modal dialog
+before opening: text: no box, button: no box
+open: text: box, button: box
+child added: text: box, button: box, button: box
+root rebuilt: text: box, button: box, button: box
+text removed: button: box, button: box
+text put back: text: box, button: box, button: box
+text unassigned: text: no box, button: box, button: box
+text assigned: text: box, button: box, button: box
+closed: text: no box, button: no box, button: no box
+reopened: text: box, button: box, button: box
+top layer element removed: text: no box, button: no box, button: no box
+-- modal dialog, nested slots
+before opening: text: no box, button: no box
+open: text: box, button: box
+child added: text: box, button: box, button: box
+root rebuilt: text: box, button: box, button: box
+text removed: button: box, button: box
+text put back: text: box, button: box, button: box
+text unassigned: text: no box, button: box, button: box
+text assigned: text: box, button: box, button: box
+closed: text: no box, button: no box, button: no box
+reopened: text: box, button: box, button: box
+top layer element removed: text: no box, button: no box, button: no box
+-- modal dialog in a display:contents element
+before opening: text: no box, button: no box
+open: text: box, button: box
+child added: text: box, button: box, button: box
+root rebuilt: text: box, button: box, button: box
+text removed: button: box, button: box
+text put back: text: box, button: box, button: box
+text unassigned: text: no box, button: box, button: box
+text assigned: text: box, button: box, button: box
+closed: text: no box, button: no box, button: no box
+reopened: text: box, button: box, button: box
+top layer element removed: text: no box, button: no box, button: no box
+-- popover
+before opening: text: no box, button: no box
+open: text: box, button: box
+child added: text: box, button: box, button: box
+root rebuilt: text: box, button: box, button: box
+text removed: button: box, button: box
+text put back: text: box, button: box, button: box
+text unassigned: text: no box, button: box, button: box
+text assigned: text: box, button: box, button: box
+closed: text: no box, button: no box, button: no box
+reopened: text: box, button: box, button: box
+top layer element removed: text: no box, button: no box, button: no box
+-- non-modal dialog
+before opening: text: no box, button: no box
+open: text: box, button: box
+child added: text: box, button: box, button: box
+root rebuilt: text: box, button: box, button: box
+text removed: button: box, button: box
+text put back: text: box, button: box, button: box
+text unassigned: text: no box, button: box, button: box
+text assigned: text: box, button: box, button: box
+closed: text: no box, button: no box, button: no box
+reopened: text: box, button: box, button: box
+top layer element removed: text: no box, button: no box, button: no box
