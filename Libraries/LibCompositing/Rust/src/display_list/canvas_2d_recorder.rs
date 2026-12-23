@@ -203,13 +203,19 @@ impl<T: Transport> Recorder<T> {
         IntRect::new(0, 0, self.size.width, self.size.height).to_float()
     }
 
-    fn draw_within_bounds_may_cover_canvas(&self, bounds: FloatRect) -> bool {
-        !self.state.is_clipped && self.state.transform.map_rect(bounds).contains_rect(self.canvas_rect())
+    fn draw_within_bounds_may_cover_canvas(&self, bounds: impl FnOnce() -> FloatRect) -> bool {
+        // OPTIMIZATION: A clipped draw cannot become a clear. Avoid walking the path in that case.
+        !self.state.is_clipped
+            && self
+                .state
+                .transform
+                .map_rect(bounds())
+                .contains_rect(self.canvas_rect())
     }
 
     fn surely_covers_canvas(&self, path: &Path, winding_rule: WindingRule) -> bool {
         // OPTIMIZATION: The bounds rule out nearly every path without making a copy of it.
-        self.draw_within_bounds_may_cover_canvas(FloatRect::from_array(path.bounding_box()))
+        self.draw_within_bounds_may_cover_canvas(|| FloatRect::from_array(path.bounding_box()))
             && path
                 .copy_transformed(self.state.transform.values)
                 .surely_covers_rect(self.canvas_rect(), winding_rule)
@@ -254,7 +260,7 @@ impl<T: Transport> Recorder<T> {
     }
 
     pub fn clear_rect(&mut self, rect: FloatRect, color: Color) {
-        if self.draw_within_bounds_may_cover_canvas(rect)
+        if self.draw_within_bounds_may_cover_canvas(|| rect)
             && self.surely_covers_canvas(&path_of_rect(rect), WindingRule::Nonzero)
         {
             self.clear_canvas(color);
