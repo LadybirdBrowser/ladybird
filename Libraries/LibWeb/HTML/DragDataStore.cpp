@@ -10,6 +10,7 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -66,7 +67,7 @@ bool web_drag_data_store_generate_drag_image(DOM::Element& element, NativeDragIm
     auto& compositor_host = page.compositor_host();
 
     if (auto* image_element = as_if<HTMLImageElement>(element)) {
-        CSSPixelSize natural_size { image_element->natural_width(), image_element->natural_height() };
+        CSSPixelSize natural_size { DOM::RustFFI::rust_html_image_natural_width(image_element), DOM::RustFFI::rust_html_image_natural_height(image_element) };
         if (natural_size.is_empty())
             return true;
         auto device_size = natural_size.to_type<double>().scaled(page.client().device_pixels_per_css_pixel()).to_rounded<int>();

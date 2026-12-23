@@ -77,7 +77,7 @@ public:
     RefPtr<StyleValue const> parse_as_css_value(Utf16View, PropertyID);
     RefPtr<StyleValue const> parse_as_descriptor_value(Utf16View, AtRuleID, DescriptorID);
 
-    [[nodiscard]] double source_size_in_pixels(Utf16View sizes, HTML::HTMLImageElement const* img);
+    [[nodiscard]] double source_size_in_pixels(Utf16View sizes, double const* auto_width);
 
     NonnullRefPtr<StyleValue const> parse_with_a_syntax(Utf16View input, RustSyntaxHandle const& syntax);
 

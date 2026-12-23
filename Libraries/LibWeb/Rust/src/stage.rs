@@ -238,7 +238,6 @@ ffi_entry!(crate::incremental_document_parser::MainThreadFfiEntry);
 ffi_entry!(crate::html::xml_parser::MainThreadFfiEntry);
 ffi_entry!(crate::html::form::MainThreadFfiEntry);
 ffi_entry!(crate::html::navigable::MainThreadFfiEntry);
-ffi_entry!(crate::html::image::MainThreadFfiEntry);
 ffi_entry!(crate::html::select_rendering::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_steps::MainThreadFfiEntry);
 ffi_entry!(crate::dom::qualified_name::MainThreadFfiEntry);

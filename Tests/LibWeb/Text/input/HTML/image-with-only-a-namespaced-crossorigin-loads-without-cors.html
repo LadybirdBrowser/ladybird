@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = await httpTestServer().createEcho("GET", "/only-namespaced-crossorigin.svg", {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`,
+        });
+
+        const image = document.createElement("img");
+        image.setAttributeNS("urn:test", "crossorigin", "anonymous");
+        const outcome = new Promise(resolve => {
+            image.onload = () => resolve("PASS");
+            image.onerror = () => resolve("FAIL: the image was fetched with CORS");
+        });
+        image.src = url;
+        println(await outcome);
+    });
+</script>

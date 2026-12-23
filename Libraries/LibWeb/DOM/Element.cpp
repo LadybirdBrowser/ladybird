@@ -2984,7 +2984,8 @@ bool Element::supports_dimension_attributes() const
     // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):dimension-attributes
     if (auto const* input = as_if<HTML::HTMLInputElement>(*this))
         return HTML::input_type_state(*input) == HTML::InputTypeState::ImageButton;
-    return is_html_iframe_element();
+    // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
+    return is<HTML::HTMLImageElement>(*this) || is_html_iframe_element();
 }
 
 void Element::clear_element_reference_pseudo_elements()

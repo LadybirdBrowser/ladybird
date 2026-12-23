@@ -22,6 +22,7 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/ClockPlan.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -1228,10 +1229,10 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
 
     Optional<URL::URL> image_url;
     if (image_element)
-        image_url = image_element->document().encoding_parse_url(image_element->current_src());
+        image_url = image_element->document().encoding_parse_url(HTML::image_current_src(*image_element));
 
     if (image_url.has_value()) {
-        bool image_can_be_copied = image_element->decoded_image_data() != nullptr;
+        bool image_can_be_copied = HTML::shown_image_data_of(*image_element) != nullptr;
 
         // NB: An image inside a link, or under an image map's link, offers both the image and the link.
         Optional<HTML::PreparedNavigationDescriptor> link_navigation;
@@ -1240,7 +1241,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
 
         Optional<String> image_mime_type;
         Optional<BlobURLForContextMenu> blob_url;
-        if (auto request = image_element->current_shared_resource_request()) {
+        if (auto request = HTML::image_current_shared_resource_request(*image_element)) {
             image_mime_type = request->image_mime_type();
             blob_url.emplace(image_element->document(), request->url());
             if (auto url = blob_url->url(); url.has_value())
@@ -1250,7 +1251,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         auto navigation = HTML::prepare_navigation_from_document(image_element->document(), image_url.release_value(), ReferrerPolicy::ReferrerPolicy::EmptyString);
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Image, .target = *image_element, .position = page_viewport_position, .link_url = move(link_url), .image_mime_type = image_mime_type });
         m_navigable->page().did_request_image_context_menu(image_element->unique_id());
-        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(link_download_filename), move(image_mime_type), image_element->request_settings());
+        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(link_download_filename), move(image_mime_type), HTML::image_request_settings(*image_element));
     } else if (link) {
         // A selected range is only offered when the click lands within it.
         ContextMenuText text;

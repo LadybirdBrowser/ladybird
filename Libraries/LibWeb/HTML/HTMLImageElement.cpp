@@ -1,64 +1,39 @@
 /*
  * Copyright (c) 2018-2024, Andreas Kling <andreas@ladybird.org>
  * Copyright (c) 2024, Aliaksandr Kalenik <kalenik.aliaksandr@gmail.com>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #include <AK/Hex.h>
-#include <AK/TemporaryChange.h>
 #include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
-#include <LibGC/Weak.h>
-#include <LibGfx/Bitmap.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOMURL/DOMURL.h>
-#include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Response.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
-#include <LibWeb/HTML/EventNames.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLPictureElement.h>
-#include <LibWeb/HTML/HTMLSourceElement.h>
-#include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/Loader/ResourceLoader.h>
-#include <LibWeb/Namespace.h>
-#include <LibWeb/Page/Page.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
-#include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::HTML {
 
-#if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 368);
-#endif
-
 extern "C" {
-void web_rust_html_image_element_settle_decode(GC::Cell* waiter, bool resumed);
-void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
+void web_html_image_element_when_fully_active(DOM::DocumentObserver&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_microtask(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_task(DOM::Document*, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
@@ -79,202 +54,37 @@ static GC::Ref<GC::Function<void()>> steps_with_cell(GC::Cell& cell, void (*step
     });
 }
 
-void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_change()
-{
-    Painting::push_replaced_image_paint_facts(*this);
-    // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
-    // in a task beside a frame in flight, which holds the boxes.
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.image_data_changed = true;
-    mark_box(marks);
-}
-
-HTMLImageElement::HTMLImageElement(DOM::RustMadePrefix prefix)
-    : HTMLElement(prefix)
-{
-    // NB: libweb_rust reads the core of an img element at this offset, see IMAGE_CORE_OFFSET in Rust/src/html/image.rs.
-    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
-    m_image_core.recorded_box_kind = to_underlying(CSS::ElementBoxKind::Image);
-}
-
-HTMLImageElement::~HTMLImageElement() = default;
-
-// Pending image-data microtasks and fetch callbacks already retain the element;
-// detached-image-load-survives-gc.html exercises that ownership directly.
-
-void HTMLImageElement::finalize()
-{
-    Base::finalize();
-    web_rust_image_client_unregister(this, &m_image_core.registered_image_data);
-}
-
-void HTMLImageElement::initialize_element()
-{
-    // AD-HOC: Create a DocumentObserver eagerly to handle document lifecycle changes.
-    //         The document_became_inactive callback handles the navigation case by clearing the load event delayer.
-    //         A document_became_active callback is set lazily by update_the_image_data() when
-    //         needed to restart image loading after the document becomes active again.
-    m_document_observer = DOM::DocumentObserver::create(document());
-    m_document_observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-        self.m_load_event_delayer.clear();
-        // NB: decode() rejects once the node document is not fully active. Its lazy load resumption steps stay in
-        //     place, so the image can still resume if the document becomes active again.
-        self.settle_decodes_waiting_for_lazy_load(LazyLoadOutcome::Superseded);
-    }));
-}
-
-static void update_dimension_attribute_source(HTMLImageElement& image)
-{
-    image.set_dimension_attribute_source(as_if<DOM::Element>(DOM::RustFFI::rust_html_image_dimension_attribute_source(&image)));
-}
-
-void HTMLImageElement::adopted_from(DOM::Document& old_document)
-{
-    DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);
-
-    m_document_observer->retarget_for_adoption(document());
-
-    if (m_load_event_delayer.has_value())
-        m_load_event_delayer.emplace(document());
-
-    // NB: decode() rejects once the node document is not fully active. A decode() waiting for the lazy load
-    //     resumption steps would otherwise not notice, so reject it now.
-    if (!document().is_fully_active())
-        settle_decodes_waiting_for_lazy_load(LazyLoadOutcome::Superseded);
-
-    // FIXME: The current and pending requests may still be pointing at the old document's SharedResourceRequests.
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-moving-steps
-void HTMLImageElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> old_ancestor)
-{
-    // The img HTML element moving steps, given movedNode, isSubtreeRoot, and oldAncestor are:
-    Base::moved_from(is_subtree_root, old_ancestor);
-
-    // 1. If isSubtreeRoot is true and oldAncestor is a picture element, then count this as a relevant mutation for
-    //    movedNode.
-    if (is_subtree_root == IsSubtreeRoot::Yes && is<HTMLPictureElement>(old_ancestor.ptr()))
-        update_the_image_data();
-    else
-        update_dimension_attribute_source(*this);
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-removing-steps
-void HTMLImageElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
-{
-    // The img HTML element removing steps, given removedNode, isSubtreeRoot, and oldAncestor are:
-    Base::removed_from(is_subtree_root, old_ancestor, old_root);
-
-    // 1. If isSubtreeRoot is true and oldAncestor is a picture element, then count this as a relevant mutation for
-    //    removedNode.
-    if (is_subtree_root == IsSubtreeRoot::Yes && is<HTMLPictureElement>(old_ancestor)) {
-        m_is_child_of_picture = false;
-        update_the_image_data();
-    }
-
-    // 2. Set removedNode's last auto-sizes width to null.
-    m_last_auto_sizes_width = {};
-}
-
-void HTMLImageElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(static_cast<SharedResourceRequest*>(m_image_core.resource_from_navigation_response));
-    // NB: libweb_rust keeps the requests, whose cells the img element keeps alive.
-    for (auto const* request : { m_image_core.current_request, m_image_core.pending_request }) {
-        if (!request)
-            continue;
-        visitor.visit(static_cast<DecodedImageData*>(request->image_data));
-        visitor.visit(static_cast<SharedResourceRequest*>(request->shared_resource_request));
-    }
-    visitor.visit(m_image_core.alt_text_node);
-    visitor.visit(m_document_observer);
-    visitor.visit(m_dimension_attribute_source);
-    // NB: libweb_rust keeps the map element the img element was found to be associated with, which it keeps alive.
-    visitor.visit(m_image_core.associated_map);
-    visitor.visit(m_decodes_waiting_for_lazy_load);
-    visitor.visit(static_cast<GC::Cell*>(m_image_core.lazy_load_resumption_steps));
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
-DOM::Element const& HTMLImageElement::dimension_attribute_source() const
-{
-    if (m_dimension_attribute_source)
-        return *m_dimension_attribute_source;
-    return *this;
-}
-
-void HTMLImageElement::set_dimension_attribute_source(DOM::Element const* source)
-{
-    if (m_dimension_attribute_source.ptr() != source) {
-        m_dimension_attribute_source = source;
-        CSS::republish_presentational_hints(*this);
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-insertion-steps
-void HTMLImageElement::inserted()
-{
-    Base::inserted();
-    update_dimension_attribute_source(*this);
-
-    // The img HTML element insertion steps, given insertedNode, are:
-    // 1. If insertedNode's parent is a picture element, then, count this as a relevant mutation for insertedNode.
-    // INTEROP: Other browsers and WPT only count this for an img that is inserted into its picture, not for one whose
-    //          picture is inserted somewhere else.
-    if (is<HTMLPictureElement>(parent()) && !exchange(m_is_child_of_picture, true))
-        update_the_image_data();
-
-    // AD-HOC: Paint timing only records an image that finished loading while it was in a document, so one that loaded
-    //         while it was not is recorded once it is inserted into one. Other engines note an image's load once it
-    //         is first painted, so its load time is no earlier than its insertion.
-    if (is<DOM::Document>(root()) && current_request_state() == DOM::RustFFI::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE)
-        web_rust_paint_timing_process_an_image_that_finished_loading(*this, current_src().into_raw(), decoded_image_data().ptr(), false, 0, 0);
-}
-
-// NB: Before the img element has its current request, it has one with the initial state.
-static DOM::RustFFI::ImageRequestFacts const s_initial_request {
-    .image_data = nullptr,
-    .shared_resource_request = nullptr,
-    .current_pixel_density = 1.0f,
-    .serial = 0,
-    .state = DOM::RustFFI::IMAGE_REQUEST_STATE_UNAVAILABLE,
-};
-
-DOM::RustFFI::ImageRequestFacts const& HTMLImageElement::current_request() const
-{
-    if (auto const* request = m_image_core.current_request)
-        return *request;
-    return s_initial_request;
-}
-
-GC::Ptr<SharedResourceRequest> HTMLImageElement::current_shared_resource_request() const
-{
-    return static_cast<SharedResourceRequest*>(current_request().shared_resource_request);
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
-unsigned HTMLImageElement::natural_width() const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
-    return DOM::RustFFI::rust_html_image_natural_width(this);
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
-unsigned HTMLImageElement::natural_height() const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
-    return DOM::RustFFI::rust_html_image_natural_height(this);
-}
-
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
-Utf16String HTMLImageElement::current_src() const
+Utf16String image_current_src(HTMLImageElement const& image)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_image_current_src(&m_image_core));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_image_current_src(&image));
 }
 
-void HTMLImageElement::repaint_images_associated_with_area(HTMLElement const& area)
+GC::Ptr<SharedResourceRequest> image_current_shared_resource_request(HTMLImageElement const& image)
+{
+    return static_cast<SharedResourceRequest*>(DOM::RustFFI::rust_html_image_current_shared_resource_request(&image));
+}
+
+static CORSSettingAttribute cors_setting_of(HTMLImageElement const& image)
+{
+    return static_cast<CORSSettingAttribute>(DOM::RustFFI::rust_html_image_cors_setting(&image));
+}
+
+static ReferrerPolicy::ReferrerPolicy referrer_policy_of(HTMLImageElement const& image)
+{
+    return ReferrerPolicy::from_string(image.attribute(HTML::AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString);
+}
+
+ResourceRequestSettings image_request_settings(HTMLImageElement const& image)
+{
+    return {
+        .cors_setting = cors_setting_of(image),
+        .referrer_policy = referrer_policy_of(image),
+        .uses_srcset_or_picture = DOM::RustFFI::rust_html_image_uses_srcset_or_picture(&image),
+    };
+}
+
+void repaint_images_associated_with_area(HTMLElement const& area)
 {
     // NB: A document with no layout node arena has no boxes to mark.
     auto& document = area.document();
@@ -294,43 +104,9 @@ void HTMLImageElement::repaint_images_associated_with_area(HTMLElement const& ar
     VERIFY_NOT_REACHED();
 }
 
-// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
-void HTMLImageElement::update_the_image_data(bool restart_animations, bool maybe_omit_events)
+void web_html_image_element_when_fully_active(DOM::DocumentObserver& document_observer, GC::Cell* cell, void (*steps)(void*))
 {
-    u8 flags = (restart_animations ? DOM::RustFFI::IMAGE_CONTINUATION_RESTART_ANIMATIONS : 0) | (maybe_omit_events ? DOM::RustFFI::IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS : 0);
-    DOM::RustFFI::rust_html_image_update_the_image_data(this, &m_image_core, flags);
-}
-
-// NB: A decode() call on a deferred lazy image waits for its lazy load resumption steps. If those resume the fetch, the
-//     call waits for the fetch to finish. If a newer update of the image data superseded them, or the current request
-//     was replaced or became broken, the call rejects.
-void HTMLImageElement::settle_decodes_waiting_for_lazy_load(LazyLoadOutcome outcome)
-{
-    GC::RootVector decodes { move(m_decodes_waiting_for_lazy_load) };
-    for (auto& decode : decodes)
-        web_rust_html_image_element_settle_decode(decode.ptr(), outcome == LazyLoadOutcome::Resumed);
-}
-
-void web_html_image_element_decode_facts(HTMLImageElement const& image, ImageDecodeFacts* out_facts)
-{
-    auto const& current_request = image.current_request();
-    *out_facts = {
-        .shared_resource_request = static_cast<SharedResourceRequest*>(current_request.shared_resource_request),
-        .node_document_is_fully_active = image.document().is_fully_active(),
-        .has_lazy_load_resumption_steps = image.m_image_core.lazy_load_resumption_steps != nullptr,
-        .state = current_request.state,
-        .serial = current_request.serial,
-    };
-}
-
-void web_html_image_element_wait_for_lazy_load(HTMLImageElement& image, GC::Cell* waiter)
-{
-    image.m_decodes_waiting_for_lazy_load.append(*waiter);
-}
-
-void web_html_image_element_when_fully_active(HTMLImageElement& image, GC::Cell* cell, void (*steps)(void*))
-{
-    image.m_document_observer->set_document_became_active(steps_with_cell(*cell, steps));
+    document_observer.set_document_became_active(steps_with_cell(*cell, steps));
 }
 
 void web_html_image_element_queue_microtask(HTMLImageElement& image, GC::Cell* cell, void (*steps)(void*))
@@ -343,35 +119,20 @@ void web_html_image_element_queue_task(DOM::Document* document, GC::Cell* cell, 
     queue_image_task(document, steps_with_cell(*cell, steps));
 }
 
-void web_html_image_element_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags, bool for_environment)
-{
-    if (shared_resource_request.needs_fetching())
-        shared_resource_request.fetch_resource(image.create_image_fetch_request(Utf16String::from_raw(selected_source), flags, for_environment));
-}
-
-GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags)
-{
-    auto request = image.create_image_fetch_request(Utf16String::from_raw(selected_source), flags, false);
-    return GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { shared_resource_request }, request), [](auto& shared_resource_request, auto& request) {
-        if (shared_resource_request->needs_fetching())
-            shared_resource_request->fetch_resource(request);
-    }).ptr();
-}
-
 // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 // https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
-NonnullRefPtr<Fetch::Infrastructure::Request> HTMLImageElement::create_image_fetch_request(Utf16String const& selected_source, u8 flags, bool for_environment)
+static NonnullRefPtr<Fetch::Infrastructure::Request> create_image_fetch_request(HTMLImageElement const& image, Utf16String const& selected_source, u8 flags, bool for_environment)
 {
     // AD-HOC: create_potential_CORS_request expects a url, but the following step passes a URL string.
-    auto url_record = document().encoding_parse_url(selected_source);
+    auto url_record = image.document().encoding_parse_url(selected_source);
     VERIFY(url_record.has_value());
 
     // Let request be the result of creating a potential-CORS request given urlString, "image", and the current state of
     // element's crossorigin content attribute.
-    auto request = create_potential_CORS_request(*url_record, Fetch::Infrastructure::Request::Destination::Image, cors_setting());
+    auto request = create_potential_CORS_request(*url_record, Fetch::Infrastructure::Request::Destination::Image, cors_setting_of(image));
 
     // Set request's client to element's node document's relevant settings object.
-    request->set_client(document().relevant_settings_object().address());
+    request->set_client(image.document().relevant_settings_object().address());
 
     // Set request's initiator type to "img".
     request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::IMG);
@@ -381,16 +142,31 @@ NonnullRefPtr<Fetch::Infrastructure::Request> HTMLImageElement::create_image_fet
         request->set_initiator(Fetch::Infrastructure::Request::Initiator::ImageSet);
 
     // Set request's referrer policy to the current state of element's referrerpolicy attribute.
-    request->set_referrer_policy(ReferrerPolicy::from_string(attribute(HTML::AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString));
+    request->set_referrer_policy(referrer_policy_of(image));
 
     // Set request's priority to the current state of element's fetchpriority attribute.
     // FIXME: "React to changes in the environment" does not set the priority yet.
     if (!for_environment)
-        request->set_priority(Fetch::Infrastructure::request_priority_from_string(attribute(HTML::AttributeNames::fetchpriority).value_or({})).value_or(Fetch::Infrastructure::Request::Priority::Auto));
+        request->set_priority(Fetch::Infrastructure::request_priority_from_string(image.attribute(HTML::AttributeNames::fetchpriority).value_or({})).value_or(Fetch::Infrastructure::Request::Priority::Auto));
     return request;
 }
 
-size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep step, void* cell, size_t string, double number, DOM::Node* document)
+void web_html_image_element_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags, bool for_environment)
+{
+    if (shared_resource_request.needs_fetching())
+        shared_resource_request.fetch_resource(create_image_fetch_request(image, Utf16String::from_raw(selected_source), flags, for_environment));
+}
+
+GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags)
+{
+    auto request = create_image_fetch_request(image, Utf16String::from_raw(selected_source), flags, false);
+    return GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { shared_resource_request }, request), [](auto& shared_resource_request, auto& request) {
+        if (shared_resource_request->needs_fetching())
+            shared_resource_request->fetch_resource(request);
+    }).ptr();
+}
+
+size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep step, void* cell, size_t string, double number, DOM::Node* document)
 {
     using enum DOM::RustFFI::ImageRequestStep;
     auto url = [&] { return Utf16String::from_raw(string); };
@@ -405,20 +181,12 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     auto& image = as<HTMLImageElement>(*node);
     auto* shared_resource_request = static_cast<SharedResourceRequest*>(cell);
     switch (step) {
-    case IsFullyActive:
-        return image.document().is_fully_active();
     case SharedResourceRequestForUrl:
         if (auto parsed_url = DOMURL::parse(url()); parsed_url.has_value())
-            return bit_cast<FlatPtr>(SharedResourceRequest::get_or_create(image.document(), parsed_url.release_value(), image.cors_setting()).ptr());
+            return bit_cast<FlatPtr>(SharedResourceRequest::get_or_create(image.document(), parsed_url.release_value(), static_cast<CORSSettingAttribute>(static_cast<u8>(number))).ptr());
         return 0;
     case RemoveCallbacks:
         shared_resource_request->remove_callbacks(static_cast<u64>(number));
-        return 0;
-    case ClearLoadEventDelayer:
-        image.m_load_event_delayer.clear();
-        return 0;
-    case DelayLoadEvent:
-        image.m_load_event_delayer.emplace(image.document());
         return 0;
     case AvailableImagesOfDocument:
         return bit_cast<FlatPtr>(&as<DOM::Document>(*document).list_of_available_images());
@@ -433,25 +201,21 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     case PruneImageResourceCaches:
         as<DOM::Document>(*document).prune_image_resource_caches();
         return 0;
-    case UnregisterWithDecodedImageData:
-        web_rust_image_client_unregister(&image, &image.m_image_core.registered_image_data);
-        return 0;
-    case RegisterWithDecodedImageData:
-        web_rust_image_client_register(&image, &image.m_image_core.registered_image_data, image.decoded_image_data().ptr());
-        return 0;
     case RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(image);
         return 0;
-    case ImageDataChanged:
-        image.set_needs_layout_update_or_repaint_after_image_data_change();
+    case ImageDataChanged: {
+        Painting::push_replaced_image_paint_facts(image);
+        // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
+        // in a task beside a frame in flight, which holds the boxes.
+        Layout::RustFFI::FfiBoxMarks marks {};
+        marks.image_data_changed = true;
+        image.mark_box(marks);
         return 0;
+    }
     case RestartTheAnimation:
         // https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
-        if (auto image_data = image.decoded_image_data())
-            image_data->restart_animation();
-        return 0;
-    case SettleDecodesWaitingForLazyLoad:
-        image.settle_decodes_waiting_for_lazy_load(number != 0 ? LazyLoadOutcome::Resumed : LazyLoadOutcome::Superseded);
+        static_cast<DecodedImageData*>(cell)->restart_animation();
         return 0;
     case SharedResourceRequestIsTheDocumentsForItsKey: {
         auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(shared_resource_request->key());
@@ -463,19 +227,19 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     VERIFY_NOT_REACHED();
 }
 
-double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, DOM::Node* other)
+double run_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, double const* auto_width)
 {
     switch (step) {
     case DOM::RustFFI::ImageStep::SourceSizeInPixels: {
         // https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
         auto& document = node->document();
         CSS::Parser::Parser css_parser { CSS::Parser::ParsingParams { document } };
-        return css_parser.source_size_in_pixels(Utf16String::from_raw(string), as_if<HTMLImageElement>(other));
+        return css_parser.source_size_in_pixels(Utf16String::from_raw(string), auto_width);
     }
     case DOM::RustFFI::ImageStep::MediaMatchesTheEnvironment:
         return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());
-    case DOM::RustFFI::ImageStep::SetDimensionAttributeSource:
-        as<HTMLImageElement>(*node).set_dimension_attribute_source(as_if<DOM::Element>(other));
+    case DOM::RustFFI::ImageStep::RepublishPresentationalHints:
+        CSS::republish_presentational_hints(as<DOM::Element>(*node));
         return 0;
     case DOM::RustFFI::ImageStep::DevicePixelRatio:
         // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
@@ -492,41 +256,18 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
     VERIFY_NOT_REACHED();
 }
 
-Optional<CSSPixels> HTMLImageElement::concrete_object_size_width_if_rendered() const
-{
-    Layout::ForcedReadScope read { document() };
-    const_cast<DOM::Document&>(document()).update_layout_if_needed_for_node(*this, DOM::UpdateLayoutReason::HTMLImageElementWidth);
-
-    auto const* layout_node = this->layout_node(read);
-    if (!layout_node || !Painting::has_committed_box(*layout_node))
-        return {};
-
-    // FIXME: Account for object-fit, which can make the concrete object size differ from the content box.
-    return Painting::content_width(*layout_node);
-}
-
-ResourceRequestSettings HTMLImageElement::request_settings() const
-{
-    return {
-        .cors_setting = cors_setting(),
-        .referrer_policy = ReferrerPolicy::from_string(attribute(HTML::AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString),
-        .uses_srcset_or_picture = DOM::RustFFI::rust_html_image_uses_srcset_or_picture(this),
-    };
-}
-
-bool HTMLImageElement::allows_auto_sizes() const
-{
-    return DOM::RustFFI::rust_html_image_allows_auto_sizes(this);
-}
-
-GC::Ptr<DecodedImageData> HTMLImageElement::decoded_image_data() const
-{
-    return static_cast<DecodedImageData*>(current_request().image_data);
-}
-
 }
 
 namespace Web::DOM::RustFFI {
+
+void* web_html_image_element_observe_document_activity(Node* image)
+{
+    auto observer = DocumentObserver::create(image->document());
+    observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *image }), [](auto& image) {
+        rust_html_image_document_became_inactive(image.ptr());
+    }));
+    return observer.ptr();
+}
 
 void web_html_image_element_listen_for_image_document_click(Node* image)
 {

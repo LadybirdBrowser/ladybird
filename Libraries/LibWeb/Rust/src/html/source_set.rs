@@ -10,13 +10,12 @@
 //!
 //! A source set lives for as long as it takes to select an image source from it. Its source size comes from parsing a
 //! sizes attribute, which the CSS parser that C++ keeps does, and which C++ resolves to CSS pixels, through
-//! hooks::image_step(). Evaluating media queries, telling supported image types and the dimension attribute source of
-//! an img element stay in C++ as well.
+//! hooks::image_step(). Evaluating media queries stays in C++ as well.
 
-use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
+use crate::css::css_pixels::CssPixels;
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::hooks;
@@ -24,6 +23,7 @@ use crate::dom::hooks::ImageStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::html::html_image_element::set_dimension_attribute_source;
 use crate::html::image;
 use crate::html::microsyntaxes::is_ascii_digit;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
@@ -352,6 +352,24 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
     }
 }
 
+/// https://html.spec.whatwg.org/multipage/images.html#parsing-a-sizes-attribute
+fn sizes_attribute_auto_width(main_thread: &mut MainThread<'_>, img: Option<NodeRef>) -> Option<f64> {
+    // If size is auto, and img is not null, and img allows auto-sizes:
+    let img = img.filter(|img| image::allows_auto_sizes(main_thread, *img))?;
+
+    // 1. If img is being rendered, then set size to the concrete object size width of img, in CSS pixels, and set img's
+    //    last auto-sizes width to size.
+    // NB: A bare auto must come first for img to allow auto-sizes, so the parser always reaches it.
+    let last_auto_sizes_width = &image::image_core(&img).last_auto_sizes_width;
+    if let Some(concrete_object_size_width) = image::concrete_object_size_width_if_rendered(main_thread, img) {
+        last_auto_sizes_width.set(Some(concrete_object_size_width));
+        return Some(concrete_object_size_width.to_double());
+    }
+
+    // 2. Otherwise, if img's last auto-sizes width is not null, then set size to img's last auto-sizes width.
+    last_auto_sizes_width.get().map(CssPixels::to_double)
+}
+
 /// The source size that parsing `sizes` with `img` gives, for the node document of `node`, in CSS pixels.
 /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
 fn parse_a_sizes_attribute(
@@ -360,12 +378,13 @@ fn parse_a_sizes_attribute(
     sizes: &ak::Utf16String,
     img: Option<NodeRef>,
 ) -> f64 {
+    let auto_width = sizes_attribute_auto_width(main_thread, img);
     hooks::image_step(
         main_thread,
         node,
         ImageStep::SourceSizeInPixels,
         sizes.raw_identity(),
-        img,
+        auto_width.as_ref(),
     )
 }
 
@@ -683,12 +702,6 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
     SourceSet::empty()
 }
 
-/// Sets the dimension attribute source of `img`, an img element, to `source`, a source element, or to `img` itself
-/// where `source` is null.
-pub(super) fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef, source: Option<NodeRef>) {
-    hooks::image_step(main_thread, img, ImageStep::SetDimensionAttributeSource, 0, source);
-}
-
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
 pub(crate) fn media_matches_the_environment(
     main_thread: &mut MainThread<'_>,
@@ -723,7 +736,7 @@ pub unsafe extern "C" fn rust_html_is_supported_image_type(
 /// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to
 /// be the img element itself.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-pub(crate) fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
+pub(super) fn select_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
     // INTEROP: Chrome, Firefox and Safari expose dimension hints to synchronous style queries before the deferred
     //          image update. Select only the source element here; resolving sizes could depend on layout, and
     //          currentSrc must remain deferred.
@@ -795,18 +808,4 @@ pub fn create_a_source_set_for_document(
 ) -> SourceSet {
     let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
     create_a_source_set(&mut main_thread, document, default_source, srcset, sizes, None)
-}
-
-/// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to
-/// be the img element itself.
-///
-/// # Safety
-///
-/// The element must be a live img element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_dimension_attribute_source(img: EntryNode<'_>) -> Option<&NodeCell> {
-    let (mut main_thread, img_ref) = img.enter();
-    let source = dimension_attribute_source(&mut main_thread, img_ref)?;
-    // SAFETY: The source element is a live child of the parent of the img element, which outlives the call.
-    Some(unsafe { &*core::ptr::from_ref(source.cell()) })
 }

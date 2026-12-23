@@ -8,6 +8,7 @@
  */
 
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 
