@@ -184,12 +184,9 @@ impl Inputs {
             Inputs::HelperCall(intrinsic) => {
                 let call = intrinsic.helper_call().expect("the intrinsic has a helper call");
                 match index {
-                    0 => call.receiver.repr(),
+                    0 => Repr::from(call.receiver),
                     // NB: Inputs past the operands are those of a last `HelperOperand::Values`.
-                    _ => call
-                        .arguments
-                        .get(index - 1)
-                        .map_or(Repr::Tagged, |operand| operand.repr()),
+                    _ => call.arguments.get(index - 1).copied().map_or(Repr::Tagged, Repr::from),
                 }
             }
             Inputs::Unchecked => unreachable!("unchecked inputs have no representations"),

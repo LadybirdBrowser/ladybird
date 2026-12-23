@@ -16,14 +16,13 @@
 //! between frame memory and SSA values with `LoadSlot` and `StoreSlot`.
 
 mod dump;
-mod effects;
 mod info;
 pub mod value;
 
-pub use effects::Locations;
 pub use info::Inputs;
 pub use info::NodeProperties;
 pub use info::OpInfo;
+pub use libjs_abi::locations::Locations;
 
 pub use dump::dump;
 pub use dump::node_text;
