@@ -47,6 +47,7 @@ use crate::bindings::promise::queue_a_microtask;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::StoredPromise;
 use crate::css::visual_viewport::VisualViewport;
+use crate::dom::document::CppDocument;
 use crate::platform::timer::CppTimer;
 use libjs_rust::api::{Realm, Value};
 use smallvec::SmallVec;
@@ -182,6 +183,14 @@ fn scrolling_of_document(document: &NodeCell) -> Option<ScrollingRef> {
         NonNull::new(unsafe { web_navigable_scrolling_of_document((&raw const *document).cast_mut().cast()) })?;
     // SAFETY: LibWeb answers the live cell of the scrolls of the navigable.
     Some(unsafe { Gc::from_non_null(scrolling.cast()) })
+}
+
+/// Has `document` painted again, with a frame that shows it, if it has a navigable.
+pub(crate) fn request_repaint(document: &CppDocument) {
+    if let Some(navigable) = document.navigable() {
+        // SAFETY: The navigable and the document are live.
+        unsafe { web_navigable_scrolling_request_frame(navigable.as_ptr(), document.as_ptr(), true, true) };
+    }
 }
 
 fn on_main_thread() -> OnMainThreadByContract {

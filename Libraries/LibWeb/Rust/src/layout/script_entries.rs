@@ -14,10 +14,8 @@ use super::node_data::NodeSlotId;
 use super::query::inline_cursor::{self, CaretPosition, InlineCursor};
 use super::used_values::{FfiCssPixelPoint, FfiCssPixelSize};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
-use crate::css::ffi_support::FfiUtf16View;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
@@ -28,10 +26,8 @@ use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
 use crate::painting::viewport_mapping::{FfiViewportMapping, ResolvedViewportMapping, ViewportSpace};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
+use crate::stage::MainThread;
 use core::cmp::Ordering;
-use std::ffi::c_void;
-
-crate::stage::main_thread_ffi_entries!();
 
 /// Mints the forced read of a script call that reaches the host through one of this module's entries.
 pub(crate) struct ScriptEntry {
@@ -663,40 +659,37 @@ pub(crate) fn generated_content_accessible_text(
     read_arena(host, |arena| arena.generated_content().accessible_text(owner).to_vec())
 }
 
-/// Where `query` occurs in the searchable text below `viewport`, the viewport of `document`, each match handed to
-/// `append` as a range between two connected DOM text nodes of one tree. Inert text is excluded from find-in-page.
-/// Where `search_start_node` is not null, a match that starts before (`search_start_node`, `search_start_offset`) in
-/// the flat tree is not handed over, and where `first_match_only` is set, only the first match is.
+/// The start and the end of the range of a match of a search.
+pub(crate) struct TextMatch {
+    pub(crate) start: (NodeRef, u32),
+    pub(crate) end: (NodeRef, u32),
+}
+
+/// Where `query` occurs in the searchable text of `document`, whose layout is up to date, each match the start and the
+/// end of a range between two connected text nodes of one tree. Inert text is excluded from find-in-page. With a
+/// `search_start`, a match that starts before it in the flat tree is left out, and where `first_match_only` is set, so
+/// is every match but the first.
 ///
-/// # Safety
-///
-/// `host` must be the live document host of `document`, on the main thread, `search_start_node` must be null or a live
-/// node, the assigned nodes of every slot of the document must be up to date, the query must stay readable during the
-/// call, and `append` must not change the DOM or the layout tree.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_find_matching_text(
+/// With a `search_start`, the assigned nodes of every slot of the document must be up to date.
+pub(crate) fn find_matching_text(
+    main_thread: &MainThread<'_>,
     host: &DocumentHost,
-    viewport: NodeSlotId,
-    document: &NodeCell,
-    query: FfiUtf16View,
+    document: NodeRef,
+    query: &[u16],
     case_sensitive: bool,
-    search_start_node: Option<&NodeCell>,
-    search_start_offset: u32,
+    search_start: Option<(NodeRef, u32)>,
     first_match_only: bool,
-    context: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, *const NodeCell, usize, *const NodeCell, usize),
-) {
-    // SAFETY: The host lends the query for this synchronous call.
-    let query = query.to_utf16().expect("query carries no storage");
+) -> Vec<TextMatch> {
+    let mut matches = Vec::new();
+    let Some(viewport) = host
+        .row_identities(ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY))
+        .bound_viewport_row()
+    else {
+        return matches;
+    };
     if query.is_empty() {
-        return;
+        return matches;
     }
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: The nodes are live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    // SAFETY: As above.
-    let search_start = search_start_node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
     let text_node =
         |identity: u32| node_for_style_node(document, identity).filter(|node| node.class_id().is_a(NodeClassId::Text));
     let candidates = read_arena(host, |arena| {
@@ -707,9 +700,9 @@ pub unsafe extern "C" fn layout_script_find_matching_text(
         .filter(|text| !text_node(text.raw()).is_some_and(|text| !is_inert(text)))
         .collect();
     excluded.sort_unstable();
-    let mut search = crate::layout::text_queries::TextSearch::new(&query, case_sensitive);
+    let mut search = crate::layout::text_queries::TextSearch::new(query, case_sensitive);
     let mut compare = |identity, offset: usize| {
-        let search_start = search_start.expect("a search start is compared to");
+        let (search_start, search_start_offset) = search_start.expect("a search start is compared to");
         let position = text_node(identity).and_then(|text| {
             position_of_boundary_point_in_flat_tree(text, offset as u32, search_start, search_start_offset)
         });
@@ -730,7 +723,7 @@ pub unsafe extern "C" fn layout_script_find_matching_text(
             compare: &mut compare,
             start_position_at: &mut start_position_at,
         });
-    let length = |text: NodeRef| text.read(&main_thread).data().units().len();
+    let length = |text: NodeRef| text.read(main_thread).data().units().len();
     crate::layout::text_queries::select_matches(
         |position, limit| {
             read_arena(host, |arena| {
@@ -754,11 +747,14 @@ pub unsafe extern "C" fn layout_script_find_matching_text(
             if start != end && !is_before(start, end) {
                 return false;
             }
-            // SAFETY: Guaranteed by the caller, and the nodes are live.
-            unsafe { append(context, start.cell(), range.start_offset, end.cell(), range.end_offset) };
+            matches.push(TextMatch {
+                start: (start, range.start_offset as u32),
+                end: (end, range.end_offset as u32),
+            });
             true
         },
     );
+    matches
 }
 
 /// A min or max sizing property, whose anchor-size() functions the abspos engine resolves.

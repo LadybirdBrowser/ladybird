@@ -194,7 +194,6 @@ ffi_entry!(crate::animations::timeline_source::MainThreadFfiEntry);
 ffi_entry!(crate::svg::view_box::MainThreadFfiEntry);
 ffi_entry!(crate::layout::UpdateMainThreadFfiEntry);
 ffi_entry!(crate::layout::generated_image::MainThreadFfiEntry);
-ffi_entry!(crate::layout::script_entries::MainThreadFfiEntry);
 ffi_entry!(crate::layout::style_images::MainThreadFfiEntry);
 ffi_entry!(crate::painting::ffi::MainThreadFfiEntry);
 ffi_entry!(crate::painting::display_list::dump::MainThreadFfiEntry);

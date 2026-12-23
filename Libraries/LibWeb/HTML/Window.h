@@ -202,8 +202,6 @@ public:
     [[nodiscard]] Vector<Utf16FlyString> supported_property_names() const override;
     [[nodiscard]] virtual bool is_supported_property_name(Utf16FlyString const&) const override;
 
-    bool find(Utf16View string);
-
     static void for_each_active(Function<IterationDecision(Window&)> callback);
 
     // https://w3c.github.io/largest-contentful-paint/#has-dispatched-scroll-event

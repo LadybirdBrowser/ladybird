@@ -1247,31 +1247,6 @@ Utf16String Internals::selected_text_for_clipboard()
     return {};
 }
 
-void Internals::find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive, bool dim_page)
-{
-    page().find_in_page({
-        .string = query,
-        .case_sensitivity = case_sensitive ? CaseSensitivity::CaseSensitive : CaseSensitivity::CaseInsensitive,
-        .highlight_all_matches = highlight_all,
-        .dim_page = dim_page,
-    });
-}
-
-void Internals::find_in_page_next_match()
-{
-    page().find_in_page_next_match();
-}
-
-void Internals::find_in_page_end()
-{
-    page().find_in_page_end();
-}
-
-bool Internals::is_dimmed_for_find_in_page()
-{
-    return page().is_dimmed_for_find_in_page(window().associated_document());
-}
-
 WebIDL::ExceptionOr<void> Internals::set_clipboard_file(Utf16String const& name, Utf16String const& mime_type, Utf16String const& data)
 {
     auto mime_type_utf8 = mime_type.to_utf8_but_should_be_ported_to_utf16();
@@ -3960,22 +3935,27 @@ FlatPtr web_internals_selected_text_for_clipboard(Internals& internals)
 
 void web_internals_find_in_page(Internals& internals, FlatPtr query, bool highlight_all, bool case_sensitive, bool dim_page)
 {
-    internals.find_in_page(Utf16String::from_raw(query), highlight_all, case_sensitive, dim_page);
+    internals.page().find_in_page({
+        .string = Utf16String::from_raw(query),
+        .case_sensitivity = case_sensitive ? CaseSensitivity::CaseSensitive : CaseSensitivity::CaseInsensitive,
+        .highlight_all_matches = highlight_all,
+        .dim_page = dim_page,
+    });
 }
 
 void web_internals_find_in_page_next_match(Internals& internals)
 {
-    internals.find_in_page_next_match();
+    internals.page().continue_find_in_page(Page::FindInPageStep::NextMatch);
 }
 
 void web_internals_find_in_page_end(Internals& internals)
 {
-    internals.find_in_page_end();
+    internals.page().continue_find_in_page(Page::FindInPageStep::End);
 }
 
 bool web_internals_is_dimmed_for_find_in_page(Internals& internals)
 {
-    return internals.is_dimmed_for_find_in_page();
+    return internals.page().find_in_page_dim(internals.window().associated_document()).is_dimmed;
 }
 
 bool web_internals_set_clipboard_file(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr name, FlatPtr mime_type, FlatPtr data)

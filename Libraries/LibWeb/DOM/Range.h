@@ -25,12 +25,6 @@ enum class ParserScriptingMode : u8;
 
 namespace Web::DOM {
 
-// NB: libweb_rust defines the type, see Rust/src/dom/range.rs.
-using RelativeBoundaryPointPosition = RustFFI::RelativeBoundaryPointPosition;
-
-// https://dom.spec.whatwg.org/#concept-range-bp-position
-Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b);
-
 // The DOMException a range method throws, as libweb_rust answers it, given the argument that caused it.
 WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException, u32 argument);
 

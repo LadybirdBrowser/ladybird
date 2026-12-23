@@ -12,7 +12,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibAudio/RecordStream.h>
 #include <LibCamera/CaptureStream.h>
-#include <LibCore/Timer.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
@@ -171,6 +170,7 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_history_executor);
     visitor.visit(m_picture_in_picture_controller);
     visitor.visit(m_client);
+    visitor.visit(m_find_in_page_session);
     m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_on_pending_dialog_closed);
     visitor.visit(m_spell_checking_settled_callbacks);
@@ -2552,126 +2552,63 @@ void Page::set_content_blocking_policy(bool enabled, ReadonlySpan<String> disabl
     invalidate_user_style();
 }
 
-// The documents find-in-page searches: the active document, and then those of the navigables nested in it that this
-// process hosts, in tree order.
-Vector<GC::Root<DOM::Document>> Page::documents_to_search() const
+// Mirrors LentQuery in Bindings/Rust/src/page/find_in_page.rs.
+struct FindInPageQueryABI {
+    FlatPtr string;
+    bool is_case_sensitive;
+    bool highlights_all_matches;
+    bool dims_page;
+};
+
+// Mirrors FindInPageResult in Bindings/Rust/src/page/find_in_page.rs.
+struct FindInPageResultABI {
+    size_t current_match_index;
+    size_t total_match_count;
+    bool has_total_match_count;
+};
+
+// Mirrors SearchedDocuments in Bindings/Rust/src/page/find_in_page.rs.
+struct SearchedDocuments {
+    GC::Ptr<DOM::Document> active_document;
+    GC::Ptr<DOM::Document> focused_document;
+};
+static_assert(sizeof(SearchedDocuments) == 2 * sizeof(void*));
+
+extern "C" {
+// Defined in Bindings/Rust/src/page/find_in_page.rs.
+GC::ForeignCell* web_page_find_in_page_create(Page*);
+FindInPageResultABI web_page_find_in_page_find(GC::ForeignCell const*, FindInPageQueryABI const*);
+FindInPageResultABI web_page_find_in_page_continue(GC::ForeignCell const*, Page::FindInPageStep);
+void web_page_find_in_page_dim(GC::ForeignCell const*, DOM::Document const*, Page::FindInPageDim*);
+void web_page_find_in_page_stop_dimming(GC::ForeignCell const*);
+
+// Called by Bindings/Rust/src/page/find_in_page.rs.
+void web_page_documents_to_search(Page&, SearchedDocuments*, void* context, void (*append)(void*, DOM::Document*));
+bool web_page_animates_find_in_page_dim(Page&);
+}
+
+void web_page_documents_to_search(Page& page, SearchedDocuments* documents, void* context, void (*append)(void*, DOM::Document*))
 {
-    if (!has_local_traversable())
-        return {};
-    Vector<GC::Root<DOM::Document>> documents;
-    for (auto const& navigable : local_traversable()->hosted_inclusive_descendant_navigables()) {
+    auto traversable = page.local_traversable();
+    documents->active_document = traversable->active_document();
+    if (auto focused_navigable = page.hosted_focused_navigable())
+        documents->focused_document = focused_navigable->active_document();
+    for (auto const& navigable : traversable->hosted_inclusive_descendant_navigables()) {
         if (auto document = navigable->active_document(); document && document->window())
-            documents.append(*document);
-    }
-    return documents;
-}
-
-void Page::clear_selection()
-{
-    for (auto const& document : documents_to_search()) {
-        auto selection = document->get_selection();
-        if (!selection)
-            continue;
-
-        selection->remove_all_ranges();
+            append(context, document.ptr());
     }
 }
 
-Page::FindInPageResult Page::perform_find_in_page_query(FindInPageQuery const& query, Optional<SearchDirection> direction)
+bool web_page_animates_find_in_page_dim(Page& page)
 {
-    VERIFY(has_local_traversable());
+    return !HTML::Window::in_test_mode() && page.preferred_motion() != CSS::PreferredMotion::Reduce;
+}
 
-    Vector<GC::Root<DOM::Range>> all_matches;
-
-    auto active_match = find_in_page_active_match();
-    // Find carries on from the selection in the document the user is in, which can be a nested one.
-    auto search_start_range = [&]() -> GC::Ptr<DOM::Range> {
-        GC::Ptr<DOM::Document> document = local_traversable()->active_document();
-        if (auto focused_navigable = hosted_focused_navigable(); focused_navigable && focused_navigable->active_document())
-            document = focused_navigable->active_document();
-        if (auto selection = document ? document->get_selection() : nullptr; selection && selection->range())
-            return selection->range();
-        return active_match;
-    }();
-    auto search_starts_from_active_match = search_start_range && search_start_range == active_match;
-    clear_selection();
-
-    auto find_current_match_index = [this](DOM::BoundaryPoint const& boundary_point, auto const& matches) -> Optional<size_t> {
-        // Always return the first match if there is no active query.
-        if (!m_last_find_in_page_query.has_value())
-            return 0;
-
-        return matches.find_first_index_if([&](auto const& match) {
-            auto position = DOM::position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(match->start(), boundary_point);
-            return position.has_value() && *position != DOM::RelativeBoundaryPointPosition::Before;
-        });
-    };
-
-    auto should_update_match_index = false;
-    auto active_match_is_still_a_match = false;
-    for (auto const& document : documents_to_search()) {
-        auto matches = document->find_matching_text(query.string, query.case_sensitivity);
-        if (search_start_range) {
-            if (&search_start_range->start_container()->document() == document.ptr()) {
-                auto boundary_point = direction == SearchDirection::Forward && !search_starts_from_active_match
-                    ? search_start_range->end()
-                    : search_start_range->start();
-                auto new_match_index = find_current_match_index(boundary_point, matches);
-                if (search_starts_from_active_match && new_match_index.has_value()) {
-                    auto const& match = *matches[*new_match_index];
-                    active_match_is_still_a_match = match.start_container() == active_match->start_container()
-                        && match.start_offset() == active_match->start_offset()
-                        && match.end_container() == active_match->end_container()
-                        && match.end_offset() == active_match->end_offset();
-                }
-                should_update_match_index = true;
-                // With no match after the boundary point in this document, the next one is the first match in the
-                // documents that follow it.
-                m_find_in_page_match_index = new_match_index.value_or(matches.size()) + all_matches.size();
-            }
-        } else if (GC::Ptr { document.ptr() } == local_traversable()->active_document()) {
-            m_find_in_page_match_index = all_matches.size();
-        }
-
-        all_matches.extend(move(matches));
-    }
-
-    if (auto active_document = local_traversable()->active_document()) {
-        if (m_last_find_in_page_url.serialize(URL::ExcludeFragment::Yes) != active_document->url().serialize(URL::ExcludeFragment::Yes)) {
-            m_last_find_in_page_url = local_traversable()->active_document()->url();
-            m_find_in_page_match_index = 0;
-        }
-    }
-
-    if (direction.has_value() && should_update_match_index) {
-        if (direction == SearchDirection::Forward) {
-            if (active_match_is_still_a_match) {
-                if (m_find_in_page_match_index >= all_matches.size() - 1) {
-                    m_find_in_page_match_index = 0;
-                } else {
-                    m_find_in_page_match_index++;
-                }
-            }
-        } else {
-            if (m_find_in_page_match_index == 0) {
-                m_find_in_page_match_index = all_matches.size() - 1;
-            } else {
-                m_find_in_page_match_index--;
-            }
-        }
-    }
-
-    update_find_in_page_active_match(all_matches);
-    update_find_in_page_highlighted_matches(all_matches, query.highlight_all_matches || query.dim_page);
-    set_find_in_page_dimmed_document(query.dim_page && !all_matches.is_empty() ? local_traversable()->active_document() : nullptr);
-    if (auto current_match = find_in_page_active_match(); current_match && m_find_in_page_dimmed_document) {
-        auto current_match_moved = !active_match || *active_match != *current_match;
-        bounce_find_in_page_current_match(current_match_moved);
-    }
-
-    return Page::FindInPageResult {
-        .current_match_index = m_find_in_page_match_index,
-        .total_match_count = all_matches.size(),
+static Page::FindInPageResult from_abi(FindInPageResultABI const& result)
+{
+    return {
+        .current_match_index = result.current_match_index,
+        .total_match_count = result.has_total_match_count ? result.total_match_count : Optional<size_t> {},
     };
 }
 
@@ -2679,318 +2616,36 @@ Page::FindInPageResult Page::find_in_page(FindInPageQuery const& query)
 {
     if (!has_local_traversable())
         return {};
+    if (!m_find_in_page_session)
+        m_find_in_page_session = web_page_find_in_page_create(this);
+    FindInPageQueryABI query_abi {
+        .string = query.string.raw_identity(),
+        .is_case_sensitive = query.case_sensitivity == CaseSensitivity::CaseSensitive,
+        .highlights_all_matches = query.highlight_all_matches,
+        .dims_page = query.dim_page,
+    };
+    return from_abi(web_page_find_in_page_find(m_find_in_page_session.ptr(), &query_abi));
+}
 
-    if (query.string.is_empty()) {
-        m_last_find_in_page_query = {};
-        set_find_in_page_active_match(nullptr);
-        set_find_in_page_dimmed_document(nullptr);
-        clear_find_in_page_highlighted_matches_once_dim_has_faded();
+Page::FindInPageResult Page::continue_find_in_page(FindInPageStep step)
+{
+    if (!m_find_in_page_session || (step != FindInPageStep::End && !has_local_traversable()))
         return {};
-    }
-
-    auto result = perform_find_in_page_query(query);
-
-    m_last_find_in_page_query = query;
-    m_last_find_in_page_url = local_traversable()->active_document()->url();
-
-    return result;
+    return from_abi(web_page_find_in_page_continue(m_find_in_page_session.ptr(), step));
 }
 
-Page::FindInPageResult Page::find_in_page_next_match()
+Page::FindInPageDim Page::find_in_page_dim(DOM::Document const& document) const
 {
-    if (!(m_last_find_in_page_query.has_value() && has_local_traversable()))
-        return {};
-
-    auto result = perform_find_in_page_query(*m_last_find_in_page_query, SearchDirection::Forward);
-    return result;
-}
-
-Page::FindInPageResult Page::find_in_page_previous_match()
-{
-    if (!(m_last_find_in_page_query.has_value() && has_local_traversable()))
-        return {};
-
-    auto result = perform_find_in_page_query(*m_last_find_in_page_query, SearchDirection::Backward);
-    return result;
-}
-
-void Page::clear_find_in_page_active_match()
-{
-    set_find_in_page_active_match(nullptr);
-}
-
-void Page::find_in_page_end()
-{
-    set_find_in_page_dimmed_document(nullptr);
-    clear_find_in_page_highlighted_matches_once_dim_has_faded();
-    auto active_match = find_in_page_active_match();
-    set_find_in_page_active_match(nullptr);
-    if (!active_match || active_match->collapsed())
-        return;
-
-    // A match in the value of a text control that has a selection becomes the control's selection, which its caret
-    // follows, rather than the document's.
-    if (auto shadow_root = active_match->start_container()->containing_shadow_root()) {
-        if (auto* control = as_if<HTML::FormAssociatedTextControlElement>(shadow_root->host())) {
-            auto const* input = as_if<HTML::HTMLInputElement>(shadow_root->host());
-            auto value_text = control->form_associated_element_to_text_node();
-            if ((!input || input->selection_or_range_applies()) && value_text && active_match->start_container() == value_text && active_match->end_container() == value_text) {
-                control->set_the_selection_range(active_match->start_offset(), active_match->end_offset());
-                return;
-            }
-        }
-    }
-
-    auto selection = active_match->start_container()->document().get_selection();
-    if (!selection || selection->range())
-        return;
-    auto start = active_match->start();
-    auto end = active_match->end();
-    MUST(selection->set_base_and_extent(start.node, start.offset, end.node, end.offset));
-}
-
-void Page::update_find_in_page_active_match(Vector<GC::Root<DOM::Range>> const& matches)
-{
-    if (matches.is_empty()) {
-        set_find_in_page_active_match(nullptr);
-        return;
-    }
-
-    if (m_find_in_page_match_index >= matches.size())
-        m_find_in_page_match_index = 0;
-
-    auto current_range = matches[m_find_in_page_match_index];
-    set_find_in_page_active_match(current_range.ptr());
-
-    auto& document = current_range->start_container()->document();
-    if (!document.window())
-        return;
-
-    // NB: Scroll the matched text itself into view. An element around it can be wider than the viewport, as a <pre> of
-    //     long lines is, and then scrolling it into view leaves the match where it is.
-    document.update_layout(DOM::UpdateLayoutReason::RangeGetClientRects);
-    DOM::web_dom_scroll_into_view(nullptr, current_range.ptr(), Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
-}
-
-void Page::update_find_in_page_highlighted_matches(Vector<GC::Root<DOM::Range>> const& matches, bool highlight_all_matches)
-{
-    GC::RootHashMap<DOM::Document*, GC::RootVector<GC::Ref<DOM::Range>>> matches_by_document;
-    if (highlight_all_matches) {
-        for (auto const& match : matches)
-            matches_by_document.ensure(&match->start_container()->document()).append(*match);
-    }
-    for (auto& document : m_find_in_page_highlighted_documents) {
-        if (document && !matches_by_document.contains(document.ptr().ptr()))
-            DOM::RustFFI::rust_dom_set_find_in_page_highlighted_matches(document.ptr().ptr(), {});
-    }
-    m_find_in_page_highlighted_documents.clear();
-    for (auto& [document, document_matches] : matches_by_document) {
-        DOM::RustFFI::rust_dom_set_find_in_page_highlighted_matches(document, document_matches.span());
-        m_find_in_page_highlighted_documents.append(*document);
-    }
-}
-
-void Page::clear_find_in_page_highlighted_matches()
-{
-    update_find_in_page_highlighted_matches({}, false);
-}
-
-bool Page::has_find_in_page_highlighted_matches() const
-{
-    return any_of(m_find_in_page_highlighted_documents, [](auto const& document) {
-        return document && DOM::RustFFI::rust_dom_has_find_in_page_highlighted_matches(document.ptr().ptr());
-    });
-}
-
-static void repaint_find_in_page_dim(DOM::Document& document)
-{
-    document.set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
-    if (auto navigable = document.navigable())
-        navigable->set_needs_repaint();
-    document.page().client().request_frame();
-}
-
-bool Page::is_dimmed_for_find_in_page(DOM::Document const& document) const
-{
-    return m_find_in_page_dimmed_document.ptr().ptr() == &document;
+    FindInPageDim dim;
+    if (m_find_in_page_session)
+        web_page_find_in_page_dim(m_find_in_page_session.ptr(), &document, &dim);
+    return dim;
 }
 
 void Page::stop_dimming_for_find_in_page()
 {
-    if (!m_find_in_page_dimmed_document)
-        return;
-    set_find_in_page_dimmed_document(nullptr);
-    clear_find_in_page_highlighted_matches_once_dim_has_faded();
-}
-
-void Page::clear_find_in_page_highlighted_matches_once_dim_has_faded()
-{
-    if (m_find_in_page_dimmed_document || !m_find_in_page_dim_fade_start_time.has_value()) {
-        clear_find_in_page_highlighted_matches();
-        return;
-    }
-    m_find_in_page_clears_highlighted_matches_after_dim_fade = true;
-}
-
-void Page::set_find_in_page_dimmed_document(GC::Ptr<DOM::Document> document)
-{
-    GC::Ptr<DOM::Document> previous_document = m_find_in_page_dimmed_document.ptr();
-    if (previous_document == document)
-        return;
-    auto fading_document = document ? document : previous_document;
-    auto start_opacity = find_in_page_dim_opacity(*fading_document);
-    m_find_in_page_dimmed_document = document;
-
-    for (auto document_to_repaint : { previous_document, document }) {
-        if (document_to_repaint) {
-            DOM::RustFFI::rust_dom_set_is_dimmed_for_find_in_page(document_to_repaint.ptr(), document_to_repaint == document);
-            repaint_find_in_page_dim(*document_to_repaint);
-        }
-    }
-
-    fade_find_in_page_dim(*fading_document, start_opacity);
-}
-
-static constexpr auto FIND_IN_PAGE_ANIMATION_FRAME_INTERVAL = AK::Duration::from_milliseconds(16);
-static constexpr auto FIND_IN_PAGE_DIM_FADE_DURATION = AK::Duration::from_milliseconds(200);
-static constexpr auto FIND_IN_PAGE_CURRENT_MATCH_BOUNCE_DURATION = AK::Duration::from_milliseconds(120);
-
-static bool animates_find_in_page_dim(Page const& page)
-{
-    return !HTML::Window::in_test_mode() && page.preferred_motion() != CSS::PreferredMotion::Reduce;
-}
-
-static float find_in_page_animation_progress(MonotonicTime start_time, AK::Duration duration)
-{
-    auto elapsed = MonotonicTime::now() - start_time;
-    return clamp(elapsed.to_milliseconds() / static_cast<float>(duration.to_milliseconds()), 0.0f, 1.0f);
-}
-
-static void advance_find_in_page_animation(Optional<MonotonicTime>& start_time, AK::Duration duration, Core::Timer& timer, GC::Ptr<DOM::Document> document)
-{
-    if (!document || MonotonicTime::now() - *start_time >= duration) {
-        start_time = {};
-        timer.stop();
-    }
-    if (document)
-        repaint_find_in_page_dim(*document);
-}
-
-void Page::fade_find_in_page_dim(DOM::Document& document, float start_opacity)
-{
-    m_find_in_page_dim_fade_start_time = {};
-    m_find_in_page_clears_highlighted_matches_after_dim_fade = false;
-    if (!animates_find_in_page_dim(*this)) {
-        if (m_find_in_page_dim_fade_timer)
-            m_find_in_page_dim_fade_timer->stop();
-        return;
-    }
-
-    m_find_in_page_dim_fade_document = document;
-    m_find_in_page_dim_fade_start_time = MonotonicTime::now();
-    m_find_in_page_dim_fade_start_opacity = start_opacity;
-    if (!m_find_in_page_dim_fade_timer) {
-        m_find_in_page_dim_fade_timer = Core::Timer::create_repeating(FIND_IN_PAGE_ANIMATION_FRAME_INTERVAL, [this] {
-            advance_find_in_page_animation(m_find_in_page_dim_fade_start_time, FIND_IN_PAGE_DIM_FADE_DURATION, *m_find_in_page_dim_fade_timer, m_find_in_page_dim_fade_document.ptr());
-            if (!m_find_in_page_dim_fade_start_time.has_value() && exchange(m_find_in_page_clears_highlighted_matches_after_dim_fade, false))
-                clear_find_in_page_highlighted_matches();
-        });
-    }
-    m_find_in_page_dim_fade_timer->start();
-}
-
-float Page::find_in_page_dim_opacity(DOM::Document const& document) const
-{
-    auto opacity = is_dimmed_for_find_in_page(document) ? 1.0f : 0.0f;
-    if (!is_fading_find_in_page_dim(document))
-        return opacity;
-
-    auto progress = find_in_page_animation_progress(*m_find_in_page_dim_fade_start_time, FIND_IN_PAGE_DIM_FADE_DURATION);
-    return mix(m_find_in_page_dim_fade_start_opacity, opacity, progress);
-}
-
-bool Page::is_fading_find_in_page_dim(DOM::Document const& document) const
-{
-    return m_find_in_page_dim_fade_document.ptr().ptr() == &document && m_find_in_page_dim_fade_start_time.has_value();
-}
-
-void Page::bounce_find_in_page_current_match(bool current_match_moved)
-{
-    if (!animates_find_in_page_dim(*this))
-        return;
-
-    auto now = MonotonicTime::now();
-    auto follows_previous_request = m_find_in_page_current_match_bounce_request_time.has_value()
-        && now - *m_find_in_page_current_match_bounce_request_time < FIND_IN_PAGE_CURRENT_MATCH_BOUNCE_DURATION;
-    m_find_in_page_current_match_bounce_request_time = now;
-
-    if (!current_match_moved) {
-        if (!m_find_in_page_current_match_bounce_start_time.has_value())
-            start_find_in_page_current_match_bounce();
-        return;
-    }
-
-    // A request that closely follows another bounces its match only if no other follows it.
-    if (!follows_previous_request) {
-        start_find_in_page_current_match_bounce();
-        return;
-    }
-
-    if (m_find_in_page_current_match_bounce_start_time.has_value()) {
-        m_find_in_page_current_match_bounce_start_time = {};
-        m_find_in_page_current_match_bounce_timer->stop();
-    }
-
-    if (!m_find_in_page_current_match_deferred_bounce_timer) {
-        m_find_in_page_current_match_deferred_bounce_timer = Core::Timer::create_single_shot(FIND_IN_PAGE_CURRENT_MATCH_BOUNCE_DURATION, [this] {
-            if (m_find_in_page_dimmed_document && animates_find_in_page_dim(*this))
-                start_find_in_page_current_match_bounce();
-        });
-    }
-    m_find_in_page_current_match_deferred_bounce_timer->restart();
-}
-
-void Page::start_find_in_page_current_match_bounce()
-{
-    if (m_find_in_page_current_match_deferred_bounce_timer)
-        m_find_in_page_current_match_deferred_bounce_timer->stop();
-    m_find_in_page_current_match_bounce_start_time = MonotonicTime::now();
-    if (!m_find_in_page_current_match_bounce_timer) {
-        m_find_in_page_current_match_bounce_timer = Core::Timer::create_repeating(FIND_IN_PAGE_ANIMATION_FRAME_INTERVAL, [this] {
-            advance_find_in_page_animation(m_find_in_page_current_match_bounce_start_time, FIND_IN_PAGE_CURRENT_MATCH_BOUNCE_DURATION, *m_find_in_page_current_match_bounce_timer, m_find_in_page_dimmed_document.ptr());
-        });
-    }
-    m_find_in_page_current_match_bounce_timer->start();
-}
-
-float Page::find_in_page_current_match_scale(DOM::Document const& document) const
-{
-    if (!is_dimmed_for_find_in_page(document) || !m_find_in_page_current_match_bounce_start_time.has_value())
-        return 1;
-
-    auto progress = find_in_page_animation_progress(*m_find_in_page_current_match_bounce_start_time, FIND_IN_PAGE_CURRENT_MATCH_BOUNCE_DURATION);
-    return 1 + 0.25f * (1 - abs(2 * progress - 1));
-}
-
-GC::Ptr<DOM::Range> Page::find_in_page_active_match()
-{
-    if (!m_find_in_page_active_match_document)
-        return {};
-    if (!m_find_in_page_active_match_document->is_fully_active()) {
-        set_find_in_page_active_match(nullptr);
-        return {};
-    }
-    return static_cast<DOM::Range*>(DOM::RustFFI::rust_dom_find_in_page_active_match(m_find_in_page_active_match_document.ptr().ptr()));
-}
-
-void Page::set_find_in_page_active_match(GC::Ptr<DOM::Range> active_match)
-{
-    GC::Ptr<DOM::Document> document = active_match ? &active_match->start_container()->document() : nullptr;
-    if (auto previous_document = m_find_in_page_active_match_document.ptr(); previous_document && previous_document != document)
-        DOM::RustFFI::rust_dom_set_find_in_page_active_match(previous_document.ptr(), nullptr);
-    m_find_in_page_active_match_document = document;
-    if (document)
-        DOM::RustFFI::rust_dom_set_find_in_page_active_match(document.ptr(), active_match.ptr());
+    if (m_find_in_page_session)
+        web_page_find_in_page_stop_dimming(m_find_in_page_session.ptr());
 }
 
 void Page::enqueue_fullscreen_enter(GC::Ref<DOM::Element> element, GC::Ref<DOM::Document> pending_doc, DOM::RequestFullscreenError error, GC::Ptr<WebIDL::Promise> promise, Fullscreen::RequestType request_type)

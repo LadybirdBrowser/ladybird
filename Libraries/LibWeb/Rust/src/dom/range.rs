@@ -1325,38 +1325,6 @@ pub(crate) fn position_of_boundary_point_in_flat_tree(
     })
 }
 
-/// position_of_boundary_point_in_flat_tree(), for C++, which has brought the assigned nodes of every slot of the
-/// document up to date. Answers false where the boundary points are not in the same flat tree.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_position_of_boundary_point_in_flat_tree(
-    node_a: &NodeCell,
-    offset_a: u32,
-    node_b: &NodeCell,
-    offset_b: u32,
-    position: &mut RelativeBoundaryPointPosition,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (node_a, node_b) = unsafe {
-        (
-            NodeRef::from_cell(node_a, &main_thread),
-            NodeRef::from_cell(node_b, &main_thread),
-        )
-    };
-    match position_of_boundary_point_in_flat_tree(node_a, offset_a, node_b, offset_b) {
-        Some(found) => {
-            *position = found;
-            true
-        }
-        None => false,
-    }
-}
-
 /// Sets the start or end of `range` to (`node`, `offset`), for DOM::Range, and tells its owner document, selection and
 /// highlights of the change. Answers which DOMException to throw, if one is thrown.
 ///

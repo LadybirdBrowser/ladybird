@@ -176,6 +176,11 @@ pub(crate) fn is_text_control(element: &NodeRef) -> bool {
     )
 }
 
+/// Whether `text_control`, an input or textarea element, has a selection, which only some types of input elements do.
+pub(crate) fn has_selection(text_control: NodeRef) -> bool {
+    !is_input_without(text_control, INPUT_FACT_SELECTION_APPLIES)
+}
+
 /// The text node in the shadow tree of `text_control` that shows its value, where it has one.
 #[inline(always)]
 pub(crate) fn text_node(text_control: &NodeRef) -> Option<NodeRef> {

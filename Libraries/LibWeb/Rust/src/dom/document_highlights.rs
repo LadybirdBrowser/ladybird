@@ -34,8 +34,8 @@ use super::node_core::{
 use super::node_ref::NodeRef;
 use super::queries::shadow_including_root;
 use super::range::{
-    AbstractRangeRef, RangeCell, RangeException, RangeMember, RangeRef, StartOrEnd, boundary_points_set,
-    is_invalid_static_range, range_boundary_points, range_text, set_the_start_or_end,
+    AbstractRangeRef, RangeCell, RangeException, RangeMember, StartOrEnd, boundary_points_set, is_invalid_static_range,
+    range_boundary_points, range_text, set_the_start_or_end,
 };
 use super::strings::{units_equal, units_slice};
 use super::trace::WrappableMember;
@@ -361,7 +361,7 @@ pub(super) fn for_each_find_in_page_highlighted_match(document: NodeRef, mut cal
     }
 }
 
-fn has_find_in_page_highlighted_matches(document: NodeRef) -> bool {
+pub(super) fn has_find_in_page_highlighted_matches(document: NodeRef) -> bool {
     highlights_of(&document).is_some_and(|highlights| !highlights.find_in_page.borrow().highlighted_matches.is_empty())
 }
 
@@ -373,7 +373,11 @@ fn invalidate_search_text(main_thread: &mut MainThread<'_>, document: NodeRef) {
     );
 }
 
-fn set_find_in_page_active_match(main_thread: &mut MainThread<'_>, document: NodeRef, range: Option<&RangeCell>) {
+pub(super) fn set_find_in_page_active_match(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    range: Option<&RangeCell>,
+) {
     if find_in_page_active_match(document) == range.map(NonNull::from) {
         return;
     }
@@ -383,14 +387,15 @@ fn set_find_in_page_active_match(main_thread: &mut MainThread<'_>, document: Nod
     invalidate_search_text(main_thread, document);
 }
 
-fn set_find_in_page_highlighted_matches(main_thread: &mut MainThread<'_>, document: NodeRef, ranges: &[RangeRef]) {
-    if ranges.is_empty() && !has_find_in_page_highlighted_matches(document) {
+pub(super) fn set_find_in_page_highlighted_matches<'a>(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    ranges: impl ExactSizeIterator<Item = &'a RangeCell>,
+) {
+    if ranges.len() == 0 && !has_find_in_page_highlighted_matches(document) {
         return;
     }
-    let matches = ranges
-        .iter()
-        .map(|range| Match::new(main_thread, range.cell()))
-        .collect();
+    let matches = ranges.map(|range| Match::new(main_thread, range)).collect();
     let highlights = document.document_core().highlights().ensure();
     highlights.find_in_page.borrow_mut().highlighted_matches = matches;
     invalidate_search_text(main_thread, document);
@@ -647,73 +652,18 @@ pub unsafe extern "C" fn rust_dom_update_highlights_after_layout_commit(document
     dropped_all_matches
 }
 
-/// The range of the active find-in-page match of `document`, or null, for the page. A match whose text changed is
-/// collapsed first.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_find_in_page_active_match(document: &NodeCell) -> Option<NonNull<RangeCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    collapse_active_match_if_its_text_changed(&mut main_thread, document);
+/// The range of the active find-in-page match of `document`, for the page. A match whose text changed is collapsed first.
+pub(super) fn current_find_in_page_active_match(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> Option<NonNull<RangeCell>> {
+    collapse_active_match_if_its_text_changed(main_thread, document);
     find_in_page_active_match(document)
 }
 
-/// Makes `range` the active find-in-page match of `document`, or leaves it without one where `range` is null.
-///
-/// # Safety
-///
-/// The document and the range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_find_in_page_active_match(document: &NodeCell, range: Option<&RangeCell>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    set_find_in_page_active_match(&mut main_thread, document, range);
-}
-
-/// Makes `matches` the find-in-page matches that `document` highlights.
-///
-/// # Safety
-///
-/// The document and the ranges must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_find_in_page_highlighted_matches(
-    document: &NodeCell,
-    matches: ak::Span<'_, RangeRef>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    set_find_in_page_highlighted_matches(&mut main_thread, document, matches.as_slice());
-}
-
-/// Whether `document` highlights find-in-page matches.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_has_find_in_page_highlighted_matches(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
-    has_find_in_page_highlighted_matches(document)
-}
-
 /// Notes whether the page dims `document` around its find-in-page matches, which paint over the dim.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_is_dimmed_for_find_in_page(document: &NodeCell, is_dimmed: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub(super) fn set_is_dimmed_for_find_in_page(main_thread: &mut MainThread<'_>, document: NodeRef, is_dimmed: bool) {
     let highlights = document.document_core().highlights().ensure();
     highlights.is_dimmed_for_find_in_page.set(is_dimmed);
-    invalidate(
-        &mut main_thread,
-        document,
-        DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STATES_ARE_STALE,
-    );
+    invalidate(main_thread, document, DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STATES_ARE_STALE);
 }

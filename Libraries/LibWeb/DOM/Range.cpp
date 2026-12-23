@@ -82,16 +82,6 @@ void RustRangeHooks::selected_range_changed(Node* document_node)
         RustFFI::rust_editing_history_selection_changed(&document);
 }
 
-// NB: libweb_rust compares the boundary points, see Rust/src/dom/range.rs.
-Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b)
-{
-    a.node->document().assign_slottables_if_needed();
-    RelativeBoundaryPointPosition position {};
-    if (!RustFFI::rust_dom_position_of_boundary_point_in_flat_tree(a.node.ptr(), a.offset, b.node.ptr(), b.offset, &position))
-        return {};
-    return position;
-}
-
 WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException exception, u32 argument)
 {
     switch (exception) {
