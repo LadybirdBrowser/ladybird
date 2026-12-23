@@ -11,8 +11,9 @@
 //! chain of tables. Its name is the table's, and its internal methods come from the table's hooks.
 
 use libjs_abi::direct_getter::DirectIndexedGetter;
+use libjs_abi::host_member::HostMember;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 use crate::embedding::host::host_array::{HostArray, derive_host_array_class};
 use crate::embedding::host::host_function::{HostFunction, derive_host_function_class};
@@ -24,6 +25,19 @@ use crate::interpreter::vm::Vm;
 use crate::layout::host_class::{
     JS_HOST_CLASS_ARRAY, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_MODULE, JS_HOST_CLASS_OBJECT, JSHostClass,
 };
+
+/// The members that the embedder registered, by the address of their native functions.
+struct HostMembersByNative {
+    /// The address of the list the embedder registered.
+    list: usize,
+    /// The members and the addresses of their native functions, in the order of those addresses.
+    by_native: Box<[(usize, &'static HostMember)]>,
+}
+
+/// OPTIMIZATION: A snapshot for the JIT looks up each native function that it records, most of which are no member, so
+///               the lookup is a binary search rather than a walk of the list. The process sorts the list once, for all
+///               its VMs.
+static HOST_MEMBERS_BY_NATIVE: OnceLock<HostMembersByNative> = OnceLock::new();
 
 /// What the VM derived for a host class table.
 #[derive(Clone, Copy)]
@@ -50,6 +64,9 @@ struct CachedAllocator {
 pub struct HostClassRegistry {
     classes: HashMap<usize, RegisteredHostClass, foldhash::fast::RandomState>,
     direct_indexed_getter: Option<&'static DirectIndexedGetter>,
+    /// The members of the host interfaces that have entries, by the address of their native functions, in the order of
+    /// those addresses.
+    host_members: &'static [(usize, &'static HostMember)],
     /// OPTIMIZATION: Each host object, such as each new wrapper of a DOM object, needs the runtime class and the
     ///               allocator of its table, which this direct-mapped cache gives without hashing the address of the
     ///               table and probing the map. It is boxed, so that the Vm stays within VM_SIZE.
@@ -61,6 +78,7 @@ impl Default for HostClassRegistry {
         Self {
             classes: HashMap::default(),
             direct_indexed_getter: None,
+            host_members: &[],
             allocator_cache: Box::new([None; 1 << ALLOCATOR_CACHE_INDEX_BITS]),
         }
     }
@@ -88,6 +106,42 @@ impl HostClassRegistry {
 
     pub(crate) fn direct_indexed_getter(&self) -> Option<&'static DirectIndexedGetter> {
         self.direct_indexed_getter
+    }
+
+    /// The embedder registers the members with entries before the VM runs script. Every VM of the process registers the
+    /// same list.
+    pub fn set_host_members(&mut self, members: &'static [&'static HostMember]) {
+        assert!(self.host_members.is_empty());
+        let registered = HOST_MEMBERS_BY_NATIVE.get_or_init(|| {
+            let mut by_native: Vec<_> = members
+                .iter()
+                .map(|&member| (member.native().address() as usize, member))
+                .collect();
+            by_native.sort_unstable_by_key(|&(native, _)| native);
+            assert!(
+                by_native.windows(2).all(|pair| pair[0].0 != pair[1].0),
+                "each member has its own native"
+            );
+            HostMembersByNative {
+                list: members.as_ptr() as usize,
+                by_native: by_native.into_boxed_slice(),
+            }
+        });
+        assert_eq!(
+            registered.list,
+            members.as_ptr() as usize,
+            "every VM registers the same members"
+        );
+        self.host_members = &registered.by_native;
+    }
+
+    /// The member whose native function is `native`, if it has an entry.
+    pub fn host_member(&self, native: *const ()) -> Option<&'static HostMember> {
+        let index = self
+            .host_members
+            .binary_search_by_key(&(native as usize), |&(address, _)| address)
+            .ok()?;
+        Some(self.host_members[index].1)
     }
 
     fn allocator_cache_index(identity: usize) -> usize {
