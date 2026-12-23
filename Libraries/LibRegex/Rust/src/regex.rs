@@ -250,6 +250,21 @@ impl Regex {
         self.test_input(input, start)
     }
 
+    /// Limits VM steps across all candidate positions. Exhausting the budget interrupts the search.
+    /// Returns the result, and the number of steps taken.
+    pub fn test_with_budget(&self, input: &[u16], start: usize, budget: u64) -> (vm::VmResult, u64) {
+        let mut scratch = self.scratch.borrow_mut();
+        vm::test_with_budget(
+            &self.program,
+            input,
+            start,
+            &self.hints,
+            &mut scratch,
+            self.flags.sticky,
+            budget,
+        )
+    }
+
     pub fn test_latin1(&self, input: &[u8], start: usize) -> vm::VmResult {
         self.test_input(input, start)
     }
