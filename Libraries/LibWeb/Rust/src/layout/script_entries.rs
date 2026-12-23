@@ -663,22 +663,12 @@ pub extern "C" fn layout_script_rendered_text(host: &DocumentHost, primary: Node
     ak::Utf16String::from_utf16(&rendered_text_of_text_row(host, primary)).into_raw()
 }
 
-/// The text the pseudo-element of kind `generated_for` on the element `style_node` resolved its generated content to
-/// when its box was built, as a raw `AK::Utf16String` representation for which the caller takes one reference.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_generated_content_accessible_text(
+/// The text the pseudo-element `owner` resolved its generated content to when its box was built.
+pub(crate) fn generated_content_accessible_text(
     host: &DocumentHost,
-    style_node: u32,
-    generated_for: u8,
-) -> usize {
-    let text = match StyleNodeID::from_raw(style_node) {
-        Some(element) => read_arena(host, |arena| {
-            let owner = crate::layout::counters::CounterOwner { element, generated_for };
-            arena.generated_content().accessible_text(owner).to_vec()
-        }),
-        None => Vec::new(),
-    };
-    ak::Utf16String::from_utf16(&text).into_raw()
+    owner: crate::layout::counters::CounterOwner,
+) -> Vec<u16> {
+    read_arena(host, |arena| arena.generated_content().accessible_text(owner).to_vec())
 }
 
 /// Where `query` occurs in the searchable text below `viewport`, the viewport of `document`, each match handed to

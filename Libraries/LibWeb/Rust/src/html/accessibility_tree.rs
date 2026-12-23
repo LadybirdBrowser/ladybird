@@ -22,7 +22,7 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TELEPHONE,
     INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
 };
-use crate::dom::hooks::{self, AriaStep, FocusStep, GeometryRead, GeometryReadFacts};
+use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
@@ -30,7 +30,8 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::{assign_slottables_if_needed, assigned_node, assigned_node_count};
 use crate::dom::strings::units_equal_ascii;
-use crate::html::accessible_name::{accessible_description, accessible_name};
+use crate::html::accessible_name::{ShouldComputeRole, accessible_description, accessible_name};
+use crate::html::aria_attributes::has_global_aria_attribute;
 use crate::html::aria_role::{AriaRole, is_abstract_role, role_name, role_or_default};
 use crate::html::form_controls::is_actually_disabled;
 use crate::html::input_state::{INPUT_FACT_SELECTION_APPLIES, facts, type_state};
@@ -311,7 +312,6 @@ struct TableModel {
 struct Build<'a, 'b> {
     main_thread: &'a mut MainThread<'b>,
     document: NodeRef,
-    context: *const c_void,
     callbacks: &'a AccessibilityTreeCallbacks,
     /// The facts of the document as of its latest layout, once read.
     facts: Option<GeometryReadFacts>,
@@ -539,16 +539,10 @@ enum TextGeometryTarget<'a> {
 }
 
 impl<'a, 'b> Build<'a, 'b> {
-    fn new(
-        main_thread: &'a mut MainThread<'b>,
-        document: NodeRef,
-        context: *const c_void,
-        callbacks: &'a AccessibilityTreeCallbacks,
-    ) -> Self {
+    fn new(main_thread: &'a mut MainThread<'b>, document: NodeRef, callbacks: &'a AccessibilityTreeCallbacks) -> Self {
         Self {
             main_thread,
             document,
-            context,
             callbacks,
             facts: None,
             viewport_mapping: None,
@@ -718,9 +712,7 @@ impl<'a, 'b> Build<'a, 'b> {
         // NOTE: The spec says only explicit roles count, but playing around in other browsers, this does not seem to be true in practice (for example button elements are always exposed with their implicit role if none is set)
         //       This issue https://github.com/w3c/aria/issues/1851 seeks clarification on this point
         let not_aria_hidden = !attribute_is(self.main_thread, element, ak::fly_string_raw!("aria-hidden"), "true");
-        if (role.is_some() || hooks::aria_step(self.main_thread, element, AriaStep::HasGlobalAriaAttribute) != 0)
-            && not_aria_hidden
-        {
+        if (role.is_some() || has_global_aria_attribute(self.main_thread, element)) && not_aria_hidden {
             return true;
         }
 
@@ -1099,7 +1091,7 @@ impl Build<'_, '_> {
 
     /// The name and description that the accessibility tree reports for `element`.
     fn accessible_text(&mut self, element: NodeRef) -> (ak::Utf16String, ak::Utf16String) {
-        accessible_text(self.main_thread, self.context, element)
+        accessible_text(self.main_thread, element)
     }
 
     /// The accessibility tree as JSON, for the inspector.
@@ -1136,10 +1128,10 @@ impl Build<'_, '_> {
                 //     closed. So, membership isn't checked again here.
                 push_ascii(&mut out, r#"{"type":"element","name":"#);
                 let role = role_or_default(self.main_thread, node);
-                let (name, name_used_title) = accessible_name(self.main_thread, self.context, node, true);
+                let (name, name_used_title) = accessible_name(self.main_thread, node, ShouldComputeRole::Yes);
                 push_json_string(&mut out, units_iter(name.as_units()));
                 push_ascii(&mut out, r#","description":"#);
-                let description = accessible_description(self.main_thread, self.context, node, name_used_title);
+                let description = accessible_description(self.main_thread, node, name_used_title);
                 push_json_string(&mut out, units_iter(description.as_units()));
                 push_ascii(&mut out, r#","role":"#);
                 let role = match role {
@@ -2585,11 +2577,7 @@ fn default_fields() -> AccessibilityFields<'static> {
 }
 
 /// The name and description that the accessibility tree reports for `element`.
-fn accessible_text(
-    main_thread: &mut MainThread<'_>,
-    context: *const c_void,
-    element: NodeRef,
-) -> (ak::Utf16String, ak::Utf16String) {
+fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef) -> (ak::Utf16String, ak::Utf16String) {
     let mut name_used_title = false;
     let name = match element.class_id() {
         // NB: aria-label and aria-labelledby win over an option's own label/text, and accessible_name() resolves them
@@ -2600,7 +2588,7 @@ fn accessible_text(
                 || has_attribute(main_thread, element, ak::fly_string_raw!("aria-labelledby"))
             {
                 let name;
-                (name, name_used_title) = accessible_name(main_thread, context, element, true);
+                (name, name_used_title) = accessible_name(main_thread, element, ShouldComputeRole::Yes);
                 name
             } else {
                 let label = option::label(main_thread, element);
@@ -2617,7 +2605,7 @@ fn accessible_text(
         }
         _ => {
             let name;
-            (name, name_used_title) = accessible_name(main_thread, context, element, true);
+            (name, name_used_title) = accessible_name(main_thread, element, ShouldComputeRole::Yes);
             name
         }
     };
@@ -2630,12 +2618,11 @@ fn accessible_text(
             ak::Utf16String::from_utf16(stripped)
         }
     };
-    let description = accessible_description(main_thread, context, element, name_used_title);
+    let description = accessible_description(main_thread, element, name_used_title);
     (name, description)
 }
 
 /// The accessibility tree of `document` as JSON, as the raw word of a reference to a string that passes to the caller.
-/// C++ passes the context of the accessible name computation, which the hooks read.
 ///
 /// # Safety
 ///
@@ -2643,14 +2630,13 @@ fn accessible_text(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_accessibility_tree_as_json(
     document: &NodeCell,
-    context: *const c_void,
     callbacks: &AccessibilityTreeCallbacks,
 ) -> usize {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let json = with_rooted_nodes(&mut main_thread, |main_thread, nodes| {
         with_rooted_nodes(main_thread, |main_thread, stack| {
-            let mut build = Build::new(main_thread, document, context, callbacks);
+            let mut build = Build::new(main_thread, document, callbacks);
             let shape = build.build_tree(nodes, stack);
             build.tree_as_json(nodes, &shape)
         })
@@ -2667,7 +2653,6 @@ pub unsafe extern "C" fn rust_accessibility_tree_as_json(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_accessibility_tree_build_node_data(
     document: &NodeCell,
-    context: *const c_void,
     callbacks: &AccessibilityTreeCallbacks,
     sink: *mut c_void,
     keeps_records: bool,
@@ -2676,7 +2661,7 @@ pub unsafe extern "C" fn rust_accessibility_tree_build_node_data(
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     with_rooted_nodes(&mut main_thread, |main_thread, nodes| {
         with_rooted_nodes(main_thread, |main_thread, stack| {
-            let mut build = Build::new(main_thread, document, context, callbacks);
+            let mut build = Build::new(main_thread, document, callbacks);
             let shape = build.build_tree(nodes, stack);
             build.tree_as_node_data(nodes, &shape, sink, keeps_records);
         });
@@ -2692,13 +2677,12 @@ pub unsafe extern "C" fn rust_accessibility_tree_build_node_data(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_accessibility_tree_accessible_text(
     element: &NodeCell,
-    context: *const c_void,
     name: &mut usize,
     description: &mut usize,
 ) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    let (element_name, element_description) = accessible_text(&mut main_thread, context, element);
+    let (element_name, element_description) = accessible_text(&mut main_thread, element);
     *name = element_name.into_raw();
     *description = element_description.into_raw();
 }

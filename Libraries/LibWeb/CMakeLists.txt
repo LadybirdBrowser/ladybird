@@ -4,9 +4,6 @@ set(SOURCES
     Animations/Animatable.cpp
     Animations/AnimationEffect.cpp
     Animations/RecordHandles.cpp
-    ARIA/ARIAMixin.cpp
-    ARIA/ReflectedElementsBindingsExports.cpp
-    ARIA/Roles.cpp
     Bindings/HostDefined.cpp
     Bindings/MainThreadVM.cpp
     Bindings/PlatformObject.cpp

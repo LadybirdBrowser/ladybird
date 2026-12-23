@@ -36,7 +36,6 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
-use super::rooted_nodes::RootedNodes;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
@@ -659,6 +658,8 @@ pub struct ElementStepHooks {
     pub set_manual_slot_assignment: unsafe extern "C" fn(slottable: RawNodeRef, slot: RawNullableNodeRef),
     /// See [`invalidate_cached_accessibility_data`].
     pub invalidate_cached_accessibility_data: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`default_aria_semantics_changed`].
+    pub default_aria_semantics_changed: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`set_link_color`].
     pub set_link_color: unsafe extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
     /// See [`hyperlink_state_changed`].
@@ -856,8 +857,6 @@ pub struct ElementStepHooks {
     /// See [`rendered_text_box`].
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
-    /// See [`aria_step`].
-    pub aria_step: unsafe extern "C" fn(element: RawNodeRef, step: AriaStep) -> u8,
     /// See [`offset_parent_step`].
     pub offset_parent_step:
         unsafe extern "C" fn(read: *const c_void, element: RawNodeRef, step: OffsetParentStep) -> bool,
@@ -874,20 +873,6 @@ pub struct ElementStepHooks {
     pub does_not_snap: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`scripting_is_disabled`].
     pub scripting_is_disabled: unsafe extern "C" fn(node: RawNodeRef) -> bool,
-    /// See [`accessible_name_step`].
-    pub accessible_name_step: unsafe extern "C" fn(
-        context: *const c_void,
-        node: RawNodeRef,
-        step: AccessibleNameStep,
-        string: &mut usize,
-    ) -> bool,
-    /// See [`accessible_name_elements`].
-    pub accessible_name_elements: unsafe extern "C" fn(
-        element: RawNodeRef,
-        elements: AccessibleNameElements,
-        list: *mut c_void,
-        append: unsafe extern "C" fn(list: *mut c_void, node: RawNodeRef),
-    ),
     /// See [`directionality_step`].
     pub directionality_step: unsafe extern "C" fn(node: RawNodeRef, step: DirectionalityStep) -> u8,
     /// See [`cached_text_segmenter`].
@@ -3331,6 +3316,15 @@ pub(crate) fn invalidate_cached_accessibility_data(main_thread: &mut MainThread<
     unsafe { (hooks(main_thread).element_steps.invalidate_cached_accessibility_data)(node) }
 }
 
+/// Has the accessibility tree follow a change to the default ARIA state and property semantics of `element`, where
+/// something reads it.
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn default_aria_semantics_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.default_aria_semantics_changed)(element) }
+}
+
 /// Which of the colors of the links of a document the link, alink or vlink attribute of a body element gives.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4275,51 +4269,6 @@ pub(crate) fn rendered_text_box(
     rendered_box
 }
 
-/// No ARIA role, where [`aria_step`] answers with one.
-pub const ARIA_ROLE_NONE: u8 = 0xFF;
-/// No role in the internal content attribute map, where [`AriaStep::DefaultSemanticsRole`] answers.
-pub const ARIA_ROLE_NOT_IN_MAP: u8 = 0xFE;
-
-/// What working out the default ARIA role of an HTML element asks C++, see [`aria_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AriaStep {
-    /// The role of the element, an ARIA::Role, or ARIA_ROLE_NONE.
-    /// https://w3c.github.io/core-aam/#roleMappingComputedRole
-    RoleOrDefault,
-    /// Whether the accessible name of the element is the empty string, as 1 or 0.
-    /// https://w3c.github.io/accname/#dfn-accessible-name
-    AccessibleNameIsEmpty,
-    /// Whether the element is custom, as 1 or 0.
-    /// https://dom.spec.whatwg.org/#concept-element-custom
-    IsCustom,
-    /// The role that the "role" entry of the element's internal content attribute map gives, an ARIA::Role or
-    /// ARIA_ROLE_NONE, or ARIA_ROLE_NOT_IN_MAP where the map has no such entry.
-    /// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
-    DefaultSemanticsRole,
-    /// Whether the hyperlink href of the element, an a or area element, is the empty string, as 1 or 0.
-    HyperlinkHrefIsEmpty,
-    /// The role that the role attribute of the element gives, an ARIA::Role, or ARIA_ROLE_NONE.
-    /// https://w3c.github.io/aria/#document-handling_author-errors_roles
-    RoleFromRoleAttribute,
-    /// Whether the accessible name of the element, computed without looking up its role, is the empty string, as 1 or
-    /// 0.
-    AccessibleNameWithoutRoleIsEmpty,
-    /// Whether the element is focusable, as 1 or 0.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#focusable
-    IsFocusable,
-    /// Whether the element has a global WAI-ARIA state or property, as 1 or 0.
-    /// https://www.w3.org/TR/wai-aria-1.2/#global_states
-    HasGlobalAriaAttribute,
-}
-
-/// Asks C++ `step` about `element`. Runs no script.
-#[inline]
-pub(crate) fn aria_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: AriaStep) -> u8 {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.aria_step)(element, step) }
-}
-
 /// What finding the offsetParent of an element asks C++ about an element, see [`offset_parent_step`]. A step that
 /// reads the layout node is false for an element without one.
 /// https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
@@ -4556,106 +4505,6 @@ pub(crate) fn does_not_snap(main_thread: &mut MainThread<'_>, element: NodeRef) 
 pub(crate) fn scripting_is_disabled(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.scripting_is_disabled)(node) }
-}
-
-/// What the accessible name and description computation asks C++ about a node, see [`accessible_name_step`]. A step
-/// that gives a string answers whether there is one.
-/// https://w3c.github.io/accname/#computation-steps
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessibleNameStep {
-    /// The aria-label of the element, or its default ARIA state and property semantics for it.
-    AriaLabel,
-    /// The aria-description of the element, or its default ARIA state and property semantics for it.
-    AriaDescription,
-    /// The aria-selected of the element, or its default ARIA state and property semantics for it.
-    AriaSelected,
-    /// The aria-valuenow of the element, or its default ARIA state and property semantics for it.
-    AriaValueNow,
-    /// The aria-valuetext of the element, or its default ARIA state and property semantics for it.
-    AriaValueText,
-    /// The value of the element, an input element.
-    /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
-    InputValue,
-    /// The form value of the element, a select element.
-    SelectFormValue,
-    /// The CSS generated content of the ::before pseudo-element of the element, where it has a box.
-    GeneratedContentBefore,
-    /// The CSS generated content of the ::after pseudo-element of the element, where it has a box.
-    GeneratedContentAfter,
-    /// Whether the text alternative of the node, a child of the element whose content is the text alternative, takes
-    /// a space before it, which it does unless its box is an inline-level box of flow layout. Updates the layout.
-    ChildTakesSpace,
-    /// The text alternative of the node, a Text node, where it has one: its rendered text, or otherwise its data.
-    TextAlternative,
-}
-
-/// Asks C++ `step` about `node`, with the context of the computation that C++ began. Runs no script.
-#[inline]
-pub(crate) fn accessible_name_step(
-    main_thread: &mut MainThread<'_>,
-    context: *const c_void,
-    node: NodeRef,
-    step: AccessibleNameStep,
-) -> Option<ak::Utf16String> {
-    let mut raw = 0;
-    // SAFETY: The callback is called on the main thread with a live node and the context that the caller holds.
-    let has_string = unsafe { (hooks(main_thread).element_steps.accessible_name_step)(context, node, step, &mut raw) };
-    // SAFETY: C++ hands over a reference to the string.
-    has_string.then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
-}
-
-/// Asks C++ whether `step` holds for `node`, with the context of the computation that C++ began. Runs no script.
-#[inline]
-pub(crate) fn accessible_name_condition(
-    main_thread: &mut MainThread<'_>,
-    context: *const c_void,
-    node: NodeRef,
-    step: AccessibleNameStep,
-) -> bool {
-    let mut unused = 0;
-    // SAFETY: The callback is called on the main thread with a live node and the context that the caller holds.
-    unsafe { (hooks(main_thread).element_steps.accessible_name_step)(context, node, step, &mut unused) }
-}
-
-/// Elements that the accessible name and description computation reads, see [`accessible_name_elements`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessibleNameElements {
-    /// The attr-associated elements of the aria-labelledby attribute of the element where it has the attribute, and
-    /// otherwise those of its default ARIA state and property semantics, if any. None at all and none that exists are
-    /// alike to the computation.
-    LabelledBy,
-    /// As for LabelledBy, of aria-describedby.
-    DescribedBy,
-    /// The labels of the element, an HTML element, if it is labelable.
-    /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
-    Labels,
-}
-
-unsafe extern "C" fn append_to_rooted_nodes(list: *mut c_void, node: RawNodeRef) {
-    // SAFETY: The list is the one that accessible_name_elements() lends.
-    let list = unsafe { &mut *list.cast::<RootedNodes<'_>>() };
-    list.push(node);
-}
-
-/// Appends the `elements` of `element` to `list`. Runs no script.
-#[inline]
-pub(crate) fn accessible_name_elements(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    elements: AccessibleNameElements,
-    list: &mut RootedNodes<'_>,
-) {
-    // SAFETY: The callback is called on the main thread with a live element, and appends live nodes to the list.
-    unsafe {
-        (hooks(main_thread).element_steps.accessible_name_elements)(
-            element,
-            elements,
-            core::ptr::from_mut(list).cast(),
-            append_to_rooted_nodes,
-        );
-    }
 }
 
 /// A directionality, numbered as C++'s DOM::Element::Directionality numbers them, or null.

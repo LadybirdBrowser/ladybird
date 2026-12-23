@@ -187,26 +187,6 @@ SlottableMixin::RareData& Element::ensure_slottable_rare_data()
     return ensure_element_rare_data();
 }
 
-ARIA::ARIAMixin::RareData* Element::aria_rare_data()
-{
-    auto* rare_data = element_rare_data();
-    return rare_data ? rare_data->aria.ptr() : nullptr;
-}
-
-ARIA::ARIAMixin::RareData const* Element::aria_rare_data() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->aria.ptr() : nullptr;
-}
-
-ARIA::ARIAMixin::RareData& Element::ensure_aria_rare_data()
-{
-    auto& rare_data = ensure_element_rare_data();
-    if (!rare_data.aria)
-        rare_data.aria = make<ARIA::ARIAMixin::RareData>();
-    return *rare_data.aria;
-}
-
 Element::RareData& Element::ensure_element_rare_data() const
 {
     return static_cast<RareData&>(ensure_rare_data());
@@ -246,19 +226,6 @@ static void invalidate_content_blocker_style_if_needed(Element& element)
         return;
 
     element.document().page().invalidate_user_style();
-}
-
-static void for_each_ascii_whitespace_separated_token(Utf16View input, Function<IterationDecision(Utf16View)> const& callback)
-{
-    size_t start = 0;
-    for (size_t i = 0; i <= input.length_in_code_units(); ++i) {
-        if (i != input.length_in_code_units() && !Infra::is_ascii_whitespace(input.code_unit_at(i)))
-            continue;
-
-        if (i > start && callback(input.substring_view(start, i - start)) == IterationDecision::Break)
-            return;
-        start = i + 1;
-    }
 }
 
 Element::Element(VtableProbe probe)
@@ -773,106 +740,6 @@ bool Element::has_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16
         return find_attribute_index_ns(Optional<Utf16FlyString> {}, name).has_value();
 
     return find_attribute_index_ns(namespace_, name).has_value();
-}
-
-// Whether attrElement is a descendant of any of element's shadow-including ancestors.
-static bool is_descendant_of_any_shadow_including_ancestor(Element const& attribute_element, Element const& element)
-{
-    // NB: attrElement is a descendant of its root, so this holds exactly when that root is a shadow-including ancestor
-    //     of element.
-    auto const& root = attribute_element.root();
-    return &root != &attribute_element && root.is_shadow_including_ancestor_of(element);
-}
-
-// The first element, in tree order, whose root is the same as element's root and whose ID is id.
-static GC::Ptr<Element> first_element_with_id_in_the_same_tree(Element const& element, Utf16View id)
-{
-    return as<ParentNode>(element.root()).get_element_by_id(id);
-}
-
-// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-element
-GC::Ptr<DOM::Element> Element::get_the_attribute_associated_element(Utf16FlyString const& content_attribute, GC::Ptr<DOM::Element> explicitly_set_attribute_element) const
-{
-    // 1. Let element be the result of running reflectedTarget's get the element.
-    auto const& element = *this;
-
-    // 2. Let contentAttributeValue be the result of running reflectedTarget's get the content attribute.
-    auto content_attribute_value = element.get_attribute_ns({}, content_attribute);
-
-    // 3. If reflectedTarget's explicitly set attr-element is not null:
-    if (explicitly_set_attribute_element) {
-        // 1. If reflectedTarget's explicitly set attr-element is a descendant of any of element's shadow-including
-        //    ancestors, then return reflectedTarget's explicitly set attr-element.
-        if (is_descendant_of_any_shadow_including_ancestor(*explicitly_set_attribute_element, element))
-            return *explicitly_set_attribute_element;
-
-        // 2. Return null.
-        return {};
-    }
-
-    // 4. Otherwise, if contentAttributeValue is not null, return the first element candidate, in tree order, that meets
-    //    the following criteria:
-    //     * candidate's root is the same as element's root;
-    //     * candidate's ID is contentAttributeValue; and
-    //     * candidate implements T.
-    //    If no such element exists, then return null.
-    if (content_attribute_value.has_value())
-        return first_element_with_id_in_the_same_tree(element, content_attribute_value->utf16_view());
-
-    // 5. Return null.
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-elements
-Optional<GC::RootVector<GC::Ref<DOM::Element>>> Element::get_the_attribute_associated_elements(Utf16FlyString const& content_attribute, Optional<Vector<GC::Weak<DOM::Element>> const&> explicitly_set_attribute_elements) const
-{
-    // 1. Let elements be an empty list.
-    GC::RootVector<GC::Ref<Element>> elements;
-
-    // 2. Let element be the result of running reflectedTarget's get the element.
-    auto const& element = *this;
-
-    // 3. If reflectedTarget's explicitly set attr-elements is not null:
-    if (explicitly_set_attribute_elements.has_value()) {
-        // 1. For each attrElement in reflectedTarget's explicitly set attr-elements:
-        for (auto const& attribute_element : *explicitly_set_attribute_elements) {
-            // 1. If attrElement is not a descendant of any of element's shadow-including ancestors, then continue.
-            if (!attribute_element || !is_descendant_of_any_shadow_including_ancestor(*attribute_element, element))
-                continue;
-
-            // 2. Append attrElement to elements.
-            elements.append(*attribute_element);
-        }
-    }
-    // 4. Otherwise:
-    else {
-        // 1. Let contentAttributeValue be the result of running reflectedTarget's get the content attribute.
-        auto content_attribute_value = element.get_attribute_ns({}, content_attribute);
-
-        // 2. If contentAttributeValue is null, then return null.
-        if (!content_attribute_value.has_value())
-            return {};
-
-        // 3. Let tokens be contentAttributeValue, split on ASCII whitespace.
-        // 4. For each id of tokens:
-        for_each_ascii_whitespace_separated_token(content_attribute_value->utf16_view(), [&](auto id) {
-            // 1. Let candidate be the first element, in tree order, that meets the following criteria:
-            //     * candidate's root is the same as element's root;
-            //     * candidate's ID is id; and
-            //     * candidate implements T.
-            //    If no such element exists, then continue.
-            auto candidate = first_element_with_id_in_the_same_tree(element, id);
-            if (!candidate)
-                return IterationDecision::Continue;
-
-            // 2. Append candidate to elements.
-            elements.append(*candidate);
-            return IterationDecision::Continue;
-        });
-    }
-
-    // 5. Return elements.
-    return elements;
 }
 
 CSS::ElementBoxKind Element::box_kind() const
@@ -2839,75 +2706,12 @@ bool Element::is_element_ready_for_fullscreen() const
     return html_element ? (html_element->popover_visibility_state() == HTML::HTMLElement::PopoverVisibilityState::Hidden) : false;
 }
 
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute)                  \
-    Optional<Utf16String> Element::name() const                      \
-    {                                                                \
-        return get_attribute(ARIA::AttributeNames::name);            \
-    }                                                                \
-                                                                     \
-    void Element::set_##name(Optional<Utf16String> const& value)     \
-    {                                                                \
-        if (value.has_value())                                       \
-            set_attribute_value(ARIA::AttributeNames::name, *value); \
-        else                                                         \
-            remove_attribute(ARIA::AttributeNames::name);            \
-    }
-ENUMERATE_ARIA_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-bool Element::is_hidden(Layout::BegunRead const& read) const
+Optional<StringView> Element::computed_role() const
 {
-    // https://drafts.csswg.org/css-display-3/#valdef-display-contents
-    // The element itself does not generate any boxes, but its children and pseudo-elements still generate boxes and text sequences as normal.
-    if (!layout_node(read) && !has_display_contents())
-        return true;
-    auto const* inherited_values = style_inherited_set_values();
-    if (inherited_values && CSS::visibility_from_inherited_bits(inherited_values->bits) != CSS::Visibility::Visible)
-        return true;
-    auto const* misc_layout_values = style_group<CSS::ComputedValues::MiscLayoutValues>();
-    if (misc_layout_values && static_cast<CSS::ContentVisibility>(misc_layout_values->content_visibility) == CSS::ContentVisibility::Hidden)
-        return true;
-    for (ParentNode const* self_or_ancestor = this; self_or_ancestor; self_or_ancestor = self_or_ancestor->parent_or_shadow_host()) {
-        if (self_or_ancestor->is_element()) {
-            auto const& element = static_cast<DOM::Element const&>(*self_or_ancestor);
-            // NB: A boxless display:contents element can also be inside an undisplayed subtree.
-            auto const* box_values = element.style_group<CSS::ComputedValues::BoxValues>();
-            if (box_values && CSS::display_from_ffi_display(box_values->display).is_none())
-                return true;
-            auto const* ancestor_misc_layout_values = element.style_group<CSS::ComputedValues::MiscLayoutValues>();
-            if (ancestor_misc_layout_values
-                && static_cast<CSS::ContentVisibility>(ancestor_misc_layout_values->content_visibility) == CSS::ContentVisibility::Hidden)
-                return true;
-            auto aria_hidden = element.aria_hidden();
-            if (aria_hidden.has_value() && aria_hidden->utf16_view() == u"true"sv)
-                return true;
-        }
-    }
-    return false;
-}
-
-bool Element::has_hidden_ancestor(Layout::BegunRead const& read) const
-{
-    for (ParentNode const* self_or_ancestor = this; self_or_ancestor; self_or_ancestor = self_or_ancestor->parent_or_shadow_host()) {
-        if (self_or_ancestor->is_element() && static_cast<DOM::Element const*>(self_or_ancestor)->is_hidden(read))
-            return true;
-    }
-    return false;
-}
-
-bool Element::is_referenced() const
-{
-    return document().tree_references_element_from_aria(root(), *this);
-}
-
-bool Element::has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const
-{
-    for (auto const* ancestor = parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-        if (ancestor->is_element())
-            if (auto const* element = static_cast<DOM::Element const*>(ancestor); element->is_referenced() && element->is_hidden(read))
-                return true;
-    }
-    return false;
+    ReadonlyBytes name;
+    if (!RustFFI::rust_aria_computed_role(this, &name))
+        return {};
+    return StringView { name };
 }
 
 // Whether the computed display is contents: the element then has no layout node of its own while its children are laid
@@ -3641,11 +3445,6 @@ bool Element::list_item_renumber_affects_rendered_content() const
     return subtree_renders_list_item_counters(*this, true);
 }
 
-bool Element::id_reference_exists(Utf16View id_reference) const
-{
-    return !!document().get_element_by_id(id_reference);
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/intersection_observer/element_registrations.rs.
 bool web_rust_element_intersection_observer_registrations_is_empty(GC::ForeignCell*);
@@ -3872,28 +3671,6 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     case HTML::AttributeNames::exportparts.raw_identity():
         CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::ExportParts);
         break;
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext
-    // 1. If localName is not attr or namespace is not null, then return.
-    // 2. Set element's explicitly set attr-element to null.
-    if (local_name.view().starts_with(u"aria-"sv)) {
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute) \
-    if (local_name == ARIA::AttributeNames::referencing_attribute) { \
-        set_##attribute({});                                         \
-    }
-        ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-        // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext-2
-        // 1. If localName is not attr or namespace is not null, then return.
-        // 2. Set element's explicitly set attr-elements to null.
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute) \
-    if (local_name == ARIA::AttributeNames::referencing_attribute) { \
-        set_##attribute({});                                         \
-    }
-        ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
     }
 }
 
@@ -4360,51 +4137,6 @@ void RustFFI::web_dom_element_unblock_rendering(Node* element)
 void scroll_element_into_view(Element& element, Bindings::ScrollBehavior behavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_)
 {
     web_dom_scroll_into_view(&element, nullptr, behavior, block, inline_);
-}
-
-}
-
-namespace Web::Bindings {
-
-extern "C" {
-// Defined in Bindings/Rust/src/bindings/reflection.rs.
-bool web_bindings_frozen_element_array_contains_same_elements(GC::ForeignCell&, DOM::Element* const* elements, size_t count);
-}
-
-struct PerElementReflectedArrayCache {
-    HashMap<Utf16FlyString, WrapperWorldWeakValueCache<GC::ForeignCell>> arrays_by_attribute;
-};
-
-static GC::WeakHashMap<DOM::Element, PerElementReflectedArrayCache>& reflected_element_array_caches()
-{
-    static NeverDestroyed<GC::WeakHashMap<DOM::Element, PerElementReflectedArrayCache>> caches;
-    return *caches;
-}
-
-static WrapperWorldWeakValueCache<GC::ForeignCell>& reflected_element_array_cache_for(DOM::Element& element, Utf16FlyString const& reflected_attribute)
-{
-    auto& per_element = reflected_element_array_caches().ensure(element);
-    return per_element.arrays_by_attribute.ensure(reflected_attribute);
-}
-
-GC::Ptr<GC::ForeignCell> cached_reflected_element_array(DOM::Element& element, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute)
-{
-    return reflected_element_array_cache_for(element, reflected_attribute).get(wrapper_world);
-}
-
-void set_cached_reflected_element_array(DOM::Element& element, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute, GC::Ptr<GC::ForeignCell> array)
-{
-    reflected_element_array_cache_for(element, reflected_attribute).set(wrapper_world, array);
-}
-
-// Used by the [SameObject]-like cache checks of the reflected FrozenArray<Element>? attributes.
-bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell> array, GC::RootVector<GC::Ref<DOM::Element>> const& elements)
-{
-    if (!array)
-        return false;
-
-    static_assert(sizeof(GC::Ref<DOM::Element>) == sizeof(DOM::Element*));
-    return web_bindings_frozen_element_array_contains_same_elements(*array, reinterpret_cast<DOM::Element* const*>(elements.data()), elements.size());
 }
 
 }

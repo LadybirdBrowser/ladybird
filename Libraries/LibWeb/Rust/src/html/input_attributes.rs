@@ -32,6 +32,7 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::color_well;
 use crate::html::date_time_fields;
@@ -176,7 +177,12 @@ pub(crate) fn attribute_change_steps(
     // 1. If localName is not attr or namespace is not null, then return.
     // 2. Set element's explicitly set attr-element to null.
     if local_name == b"popovertarget" {
-        clear_explicitly_set_attr_element(main_thread, input, ReflectedElementAttribute::PopoverTarget);
+        clear_explicitly_set_attr_element(
+            main_thread,
+            input,
+            ReflectedTarget::Element,
+            ReflectedElementAttribute::PopoverTarget,
+        );
         return;
     }
 

@@ -52,6 +52,7 @@ use super::node_ref::RawNullableNodeRef;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::get_the_attr_associated_element;
 use crate::html::button::is_button;
 use crate::html::button::popover_target_element;
@@ -803,7 +804,13 @@ fn activation_target_after_listeners(
     if is_disabled_form_control_element(main_thread, button)
         || button_submits_or_resets_its_form(main_thread, button)
         || (button.class_id() == NodeClassId::HTMLButtonElement
-            && get_the_attr_associated_element(main_thread, button, ReflectedElementAttribute::CommandFor).is_some())
+            && get_the_attr_associated_element(
+                main_thread,
+                button,
+                ReflectedTarget::Element,
+                ReflectedElementAttribute::CommandFor,
+            )
+            .is_some())
         || popover_target_element(main_thread, button).is_some()
     {
         return activation_target;

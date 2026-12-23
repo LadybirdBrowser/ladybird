@@ -7,7 +7,6 @@
  */
 
 #include <AK/Utf16StringBuilder.h>
-#include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -162,14 +161,14 @@ bool FormAssociatedTextControlElement::can_select_accessible_text(Page const& pa
     auto const& element = text_control_to_html_element();
     return &element.document().page() == &page && element.document().is_fully_active() && element.is_connected()
         && supports_accessible_text_ranges() && !element.is_actually_disabled()
-        && element.get_attribute(ARIA::AttributeNames::aria_disabled).value_or({}) != "true"sv;
+        && element.get_attribute("aria-disabled"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
 bool FormAssociatedTextControlElement::can_edit_accessible_text(Page const& page) const
 {
     auto const& element = text_control_to_html_element();
     return can_select_accessible_text(page) && element.is_mutable()
-        && element.get_attribute(ARIA::AttributeNames::aria_read_only).value_or({}) != "true"sv;
+        && element.get_attribute("aria-readonly"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange

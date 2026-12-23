@@ -929,13 +929,3 @@ pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell)
 pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(element)?.rarer()?.attached_internals.get()
 }
-
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_attached_internals(element: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
-    attached_internals(element).map_or(core::ptr::null_mut(), NonNull::as_ptr)
-}

@@ -9,7 +9,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
@@ -75,10 +74,6 @@ struct HTMLElement::RareData final : DOM::Element::RareData {
     virtual void visit_edges(Cell::Visitor&) override;
 
     GC::Ptr<DOM::NodeList> labels;
-
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
-    // NB: Only elements whose internals set an ARIA attribute have one, so it is a block of its own.
-    OwnPtr<OrderedHashMap<Utf16FlyString, Utf16String>> internal_content_attribute_map;
 };
 
 void HTMLElement::RareData::visit_edges(Cell::Visitor& visitor)
@@ -646,175 +641,6 @@ bool HTMLElement::input_element_is_devolvable_widget() const
         // When an element uses button layout, it is a devolvable widget [...]
         return input.uses_button_layout();
     }
-}
-
-Optional<Utf16String> HTMLElement::internal_content_attribute(Utf16FlyString const& name) const
-{
-    auto const* rare_data = html_element_rare_data();
-    if (!rare_data || !rare_data->internal_content_attribute_map)
-        return {};
-    return rare_data->internal_content_attribute_map->get(name).copy();
-}
-
-void HTMLElement::set_internal_content_attribute(Utf16FlyString const& name, Optional<Utf16String> value)
-{
-    auto& internal_content_attribute_map = ensure_html_element_rare_data().internal_content_attribute_map;
-    if (value.has_value()) {
-        if (!internal_content_attribute_map)
-            internal_content_attribute_map = make<OrderedHashMap<Utf16FlyString, Utf16String>>();
-        internal_content_attribute_map->set(name, value.release_value());
-    } else if (internal_content_attribute_map) {
-        internal_content_attribute_map->remove(name);
-    }
-
-    // AD-HOC: A change to the internal content attribute map changes the default ARIA semantics of the element, so ask
-    //         the client to rebuild the accessibility tree, as a DOM mutation does in the mutation_side_effects hook of
-    //         DOM/Node.cpp.
-    auto& page = document().page();
-    if (page.accessibility_interested()) {
-        // Default ARIA semantics can change the element's role, and so its descendants' roles, as its role attribute can.
-        document().invalidate_cached_accessibility_data(*this, ARIA::AttributeNames::role);
-        page.client().page_did_change_accessibility_tree();
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#wai-aria
-Optional<Utf16String> HTMLElement::default_aria_state_or_property_value(Utf16FlyString const& state_or_property) const
-{
-    // https://w3c.github.io/html-aam/#el-h1-h6
-    // NB: The default aria-level of a heading element is the number in its tag name.
-    if (state_or_property == ARIA::AttributeNames::aria_level && is<HTMLHeadingElement>(*this))
-        return Utf16String::formatted("{}", local_name().code_unit_at(1) - '0');
-
-    // Similarly, for a custom element element, the default ARIA state and property semantics, for a state or property
-    // named stateOrProperty, are determined as follows:
-    if (!is_custom())
-        return {};
-
-    // 1. If element's attached internals is non-null:
-    //    1. If element's attached internals's get the stateOrProperty-associated element exists, then return the
-    //       result of running it.
-    //    2. If element's attached internals's get the stateOrProperty-associated elements exists, then return the
-    //       result of running it.
-    // NB: The associated elements are given by default_aria_state_or_property_elements(). They are also stored with an
-    //     empty string value in the internal content attribute map, so we return no value for them here.
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)      \
-    if (state_or_property == ARIA::AttributeNames::referencing_attribute) \
-        return {};
-    ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
-    ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-    // 2. If element's internal content attribute map[stateOrProperty] exists, then return it.
-    // 3. Return the default value for stateOrProperty.
-    // NB: The caller falls back to the default value when we return no value.
-    return internal_content_attribute(state_or_property);
-}
-
-extern "C" {
-// Defined in Bindings/Rust/src/html/element_internals.rs.
-DOM::Element* web_html_element_internals_attr_associated_element(void* internals, FlatPtr content_attribute);
-bool web_html_element_internals_attr_associated_elements(void* internals, FlatPtr content_attribute, GC::RootVector<GC::Ref<DOM::Element>>& elements, void (*append)(GC::RootVector<GC::Ref<DOM::Element>>&, DOM::Element&));
-
-// Called by Bindings/Rust/src/html/element_internals.rs.
-FlatPtr web_html_element_internal_content_attribute(HTMLElement const*, FlatPtr name);
-void web_html_element_set_internal_content_attribute(HTMLElement*, FlatPtr name, FlatPtr value);
-
-FlatPtr web_html_element_internal_content_attribute(HTMLElement const* element, FlatPtr name)
-{
-    auto value = element->internal_content_attribute(Utf16FlyString::from_raw(name));
-    return value.has_value() ? value.release_value().into_raw() : 0;
-}
-
-void web_html_element_set_internal_content_attribute(HTMLElement* element, FlatPtr name, FlatPtr value)
-{
-    Optional<Utf16String> new_value;
-    if (value)
-        new_value = Utf16String::adopt_raw(value);
-    element->set_internal_content_attribute(Utf16FlyString::from_raw(name), move(new_value));
-}
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#wai-aria
-Optional<GC::RootVector<GC::Ref<DOM::Element>>> HTMLElement::default_aria_state_or_property_elements(Utf16FlyString const& state_or_property) const
-{
-    // NB: This is step 1 of the default ARIA state and property semantics of a custom element, for the states and
-    //     properties that refer to elements.
-    if (!is_custom())
-        return {};
-
-    // 1. If element's attached internals is non-null:
-    auto* internals = DOM::RustFFI::rust_html_attached_internals(this);
-    if (!internals)
-        return {};
-
-    //    1. If element's attached internals's get the stateOrProperty-associated element exists, then return the
-    //       result of running it.
-    GC::RootVector<GC::Ref<DOM::Element>> elements;
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                                                         \
-    if (state_or_property == ARIA::AttributeNames::referencing_attribute) {                                                  \
-        if (auto* element = web_html_element_internals_attr_associated_element(internals, state_or_property.raw_identity())) \
-            elements.append(*element);                                                                                       \
-        return elements;                                                                                                     \
-    }
-    ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-    //    2. If element's attached internals's get the stateOrProperty-associated elements exists, then return the
-    //       result of running it.
-    auto append_element = [](GC::RootVector<GC::Ref<DOM::Element>>& elements, DOM::Element& element) { elements.append(element); };
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                                                                     \
-    if (state_or_property == ARIA::AttributeNames::referencing_attribute) {                                                              \
-        if (!web_html_element_internals_attr_associated_elements(internals, state_or_property.raw_identity(), elements, append_element)) \
-            return {};                                                                                                                   \
-        return elements;                                                                                                                 \
-    }
-    ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-    return {};
-}
-
-#define __ENUMERATE_ARIA_ROLE(name, attribute) \
-    static_assert(to_underlying(DOM::RustFFI::AriaRole::name) == to_underlying(ARIA::Role::name));
-ENUMERATE_ARIA_ROLES
-#undef __ENUMERATE_ARIA_ROLE
-
-static u8 raw_aria_role(Optional<ARIA::Role> role)
-{
-    return role.has_value() ? to_underlying(*role) : DOM::RustFFI::ARIA_ROLE_NONE;
-}
-
-// NB: libweb_rust works out the default ARIA role, see Rust/src/html/aria_role.rs.
-u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
-{
-    auto const& element = as<DOM::Element>(*node);
-    switch (step) {
-    case DOM::RustFFI::AriaStep::RoleOrDefault:
-        return raw_aria_role(element.role_or_default());
-    case DOM::RustFFI::AriaStep::AccessibleNameIsEmpty:
-        return element.accessible_name(element.document()).value().is_empty();
-    case DOM::RustFFI::AriaStep::IsCustom:
-        return element.is_custom();
-    case DOM::RustFFI::AriaStep::DefaultSemanticsRole: {
-        auto const& html_element = as<HTMLElement>(element);
-        auto role = html_element.internal_content_attribute(ARIA::AttributeNames::role);
-        if (!role.has_value())
-            return DOM::RustFFI::ARIA_ROLE_NOT_IN_MAP;
-        return raw_aria_role(html_element.role_from_role_value(role, RoleSource::DefaultSemantics));
-    }
-    case DOM::RustFFI::AriaStep::HyperlinkHrefIsEmpty:
-        return element.hyperlink_href().is_empty();
-    case DOM::RustFFI::AriaStep::RoleFromRoleAttribute:
-        return raw_aria_role(element.role_from_role_attribute_value());
-    case DOM::RustFFI::AriaStep::AccessibleNameWithoutRoleIsEmpty:
-        return element.accessible_name(element.document(), DOM::ShouldComputeRole::No).value().is_empty();
-    case DOM::RustFFI::AriaStep::IsFocusable:
-        return element.is_focusable();
-    case DOM::RustFFI::AriaStep::HasGlobalAriaAttribute:
-        return element.has_global_aria_attribute();
-    }
-    VERIFY_NOT_REACHED();
 }
 
 void HTMLElement::did_receive_focus()

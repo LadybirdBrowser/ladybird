@@ -67,6 +67,9 @@ pub enum KeptObject {
     /// The [[computedStyleMapCache]] internal slot of an element.
     /// https://drafts.css-houdini.org/css-typed-om-1/#dom-element-computedstylemapcache-slot
     ComputedStyleMap,
+    /// The cached attr-associated elements objects of an element, by the content attribute they are for.
+    /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#cached-attr-associated-elements-object
+    CachedAttrAssociatedElementsObjects,
 }
 
 /// An object that a reflecting IDL attribute of an element returned, and the key it is kept under.

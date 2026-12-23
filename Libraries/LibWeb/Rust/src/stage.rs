@@ -309,6 +309,7 @@ ffi_entry!(crate::html::gauges::MainThreadFfiEntry);
 ffi_entry!(crate::html::hyperlink::MainThreadFfiEntry);
 ffi_entry!(crate::html::accessibility_tree::MainThreadFfiEntry);
 ffi_entry!(crate::html::accessible_name::MainThreadFfiEntry);
+ffi_entry!(crate::html::document_accessibility::MainThreadFfiEntry);
 ffi_entry!(crate::html::named_properties::MainThreadFfiEntry);
 ffi_entry!(crate::html::navigable::MainThreadFfiEntry);
 ffi_entry!(crate::html::navigable_container::MainThreadFfiEntry);

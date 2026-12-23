@@ -34,6 +34,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
+use crate::html::document_accessibility::DocumentAccessibilityField;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::HtmlParserMember;
 use crate::html::the_end::EndStateField;
@@ -762,6 +763,9 @@ pub struct DocumentCore {
     selector_queries: SelectorQueryCacheField,
     /// The find-in-page matches and the custom highlights of the document, see document_highlights.rs.
     highlights: DocumentHighlightsField,
+    /// What the document remembers for the accessible names of its elements, see html/document_accessibility.rs.
+    #[gc(untraced = "it holds no cells")]
+    accessibility: DocumentAccessibilityField,
     /// The DOM tree version of the document when the DOCUMENT_HIGHLIGHT_*_STYLE_NEEDS_UPDATE flags last took a change to
     /// the tree into account.
     highlight_styles_dom_tree_version: Cell<u64>,
@@ -788,7 +792,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 376);
+const _: () = assert!(size_of::<DocumentCore>() == 384);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -854,6 +858,7 @@ impl DocumentCore {
             potentially_named_elements: NodeListField::new(),
             selector_queries: SelectorQueryCacheField::empty(),
             highlights: DocumentHighlightsField::null(),
+            accessibility: DocumentAccessibilityField::null(),
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             needs_media_query_list_evaluation: Cell::new(false),
@@ -901,6 +906,13 @@ impl DocumentCore {
         self.selector_queries.release();
         // SAFETY: Nothing reads the highlights of a document that is being destroyed.
         unsafe { self.highlights.release() };
+        // SAFETY: As above.
+        unsafe { self.accessibility.release() };
+    }
+
+    #[inline(always)]
+    pub(crate) fn accessibility(&self) -> &DocumentAccessibilityField {
+        &self.accessibility
     }
 
     /// The field that owns the document's find-in-page matches and custom highlights.

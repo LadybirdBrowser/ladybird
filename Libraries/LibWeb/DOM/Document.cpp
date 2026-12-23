@@ -38,7 +38,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibUnicode/Segmenter.h>
-#include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -6078,7 +6077,7 @@ void Document::cache_accessible_text(Element const& element, CachedAccessibleTex
 
     // An element's come from the elements it references by ID with aria-labelledby or aria-describedby.
     auto referenced_any_id = false;
-    for (auto const& attribute : { ARIA::AttributeNames::aria_labelled_by, ARIA::AttributeNames::aria_described_by }) {
+    for (auto const& attribute : { "aria-labelledby"_utf16_fly_string, "aria-describedby"_utf16_fly_string }) {
         auto value = element.get_attribute(attribute);
         if (!value.has_value())
             continue;
@@ -6100,7 +6099,7 @@ void Document::cache_accessible_text(Element const& element, CachedAccessibleTex
 
     // And the elements set through element reflection or ElementInternals can be anywhere, so they're dropped on any
     // change at all.
-    if (element.aria_labelled_by_elements().has_value() || element.aria_described_by_elements().has_value() || element.is_custom())
+    if (RustFFI::rust_accessibility_has_explicitly_set_relations(&element) || element.is_custom())
         m_cached_accessible_text_depending_on_any_node.set(id);
 }
 
@@ -6242,9 +6241,9 @@ void Document::invalidate_cached_accessibility_data(Node const& node, Optional<U
         // the element's role, and its name), whether they're disabled, whether they're editable, and a details
         // element's summary's expanded state.
         auto const& name = *attribute_name;
-        auto reaches_descendants = name == ARIA::AttributeNames::role || name == HTML::AttributeNames::disabled
-            || name == HTML::AttributeNames::contenteditable || name == ARIA::AttributeNames::aria_label
-            || name == ARIA::AttributeNames::aria_labelled_by || name == HTML::AttributeNames::title
+        auto reaches_descendants = name == "role"_utf16_fly_string || name == HTML::AttributeNames::disabled
+            || name == HTML::AttributeNames::contenteditable || name == "aria-label"_utf16_fly_string
+            || name == "aria-labelledby"_utf16_fly_string || name == HTML::AttributeNames::title
             || name == HTML::AttributeNames::open || name == HTML::AttributeNames::inert;
         if (reaches_descendants)
             drop_records_of_subtree(node);
@@ -9257,44 +9256,6 @@ void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, Nonn
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
     }
-}
-
-bool Document::tree_references_element_from_aria(Node const& root, Element const& element) const
-{
-    auto is_referenced = [&](ElementsReferencedFromAria const& entry) {
-        if (entry.explicitly_set_elements.contains(element.unique_id()))
-            return true;
-        auto id = element.id();
-        return id.has_value() && entry.ids.contains(*id);
-    };
-
-    auto dom_tree_version = root.dom_tree_version();
-    if (auto entry = m_elements_referenced_from_aria.get(root); entry.has_value() && entry->dom_tree_version == dom_tree_version)
-        return is_referenced(*entry);
-
-    ElementsReferencedFromAria entry { dom_tree_version, {}, {} };
-    root.for_each_in_subtree_of_type<Element>([&](auto const& referencing_element) {
-        for (auto& reference : referencing_element.parse_id_reference_list(referencing_element.aria_labelled_by()))
-            entry.ids.set(Utf16FlyString { move(reference) });
-        for (auto& reference : referencing_element.parse_id_reference_list(referencing_element.aria_described_by()))
-            entry.ids.set(Utf16FlyString { move(reference) });
-
-        // NB: Elements set through ariaLabelledByElements and ariaDescribedByElements are referenced too.
-        auto add_explicitly_set_elements = [&](Optional<Vector<GC::Weak<Element>> const&> elements) {
-            if (!elements.has_value())
-                return;
-            for (auto const& referenced_element : *elements) {
-                if (referenced_element)
-                    entry.explicitly_set_elements.set(referenced_element->unique_id());
-            }
-        };
-        add_explicitly_set_elements(referencing_element.aria_labelled_by_elements());
-        add_explicitly_set_elements(referencing_element.aria_described_by_elements());
-        return TraversalDecision::Continue;
-    });
-    auto result = is_referenced(entry);
-    m_elements_referenced_from_aria.set(root, move(entry));
-    return result;
 }
 
 }

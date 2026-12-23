@@ -1874,31 +1874,6 @@ void Internals::set_autoplay_policy(Utf16String const& policy)
         HTML::AutoplaySettings::the().set_policy(*parsed, {});
 }
 
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static
-Utf16String Internals::get_computed_role(DOM::Element& element)
-{
-    if (auto role = element.role_or_default(); role.has_value())
-        return ARIA::role_name(role.value());
-    return Utf16String {};
-}
-
-Utf16String Internals::get_computed_label(DOM::Element& element)
-{
-    auto& active_document = window().associated_document();
-    return MUST(element.accessible_name(active_document));
-}
-
-Utf16String Internals::get_computed_aria_level(DOM::Element& element)
-{
-    // NB: This is how the aria-level state serializes: its integer value, or the empty string when it has none.
-    auto aria_level = element.aria_level_or_default_semantics();
-    if (!aria_level.has_value())
-        return {};
-    if (auto level = aria_level->to_number<i32>(); level.has_value())
-        return Utf16String::number(*level);
-    return {};
-}
-
 void Internals::set_accessibility_focus_target(DOM::Element& element)
 {
     element.document().set_accessibility_focus_target(&element);
@@ -3890,9 +3865,6 @@ void web_internals_set_clipboard_text(Internals&, FlatPtr text);
 bool web_internals_simulate_drag_start(DOM::RustFFI::HookException*, Internals&, double x, double y, FlatPtr mime_type, FlatPtr contents);
 void web_internals_simulate_drag_move(Internals&, double x, double y);
 void web_internals_simulate_drop(Internals&, double x, double y);
-FlatPtr web_internals_get_computed_role(Internals&, GC::Cell& element);
-FlatPtr web_internals_get_computed_label(Internals&, GC::Cell& element);
-FlatPtr web_internals_get_computed_aria_level(Internals&, GC::Cell& element);
 void web_internals_set_accessibility_focus_target(Internals&, GC::Cell& element);
 void web_internals_set_accessibility_interested(Internals&);
 void web_internals_set_listen_for_dom_mutations(Internals&);
@@ -4303,21 +4275,6 @@ void web_internals_simulate_drag_move(Internals& internals, double x, double y)
 void web_internals_simulate_drop(Internals& internals, double x, double y)
 {
     internals.simulate_drop(x, y);
-}
-
-FlatPtr web_internals_get_computed_role(Internals& internals, GC::Cell& element)
-{
-    return internals.get_computed_role(as<DOM::Element>(element)).into_raw();
-}
-
-FlatPtr web_internals_get_computed_label(Internals& internals, GC::Cell& element)
-{
-    return internals.get_computed_label(as<DOM::Element>(element)).into_raw();
-}
-
-FlatPtr web_internals_get_computed_aria_level(Internals& internals, GC::Cell& element)
-{
-    return internals.get_computed_aria_level(as<DOM::Element>(element)).into_raw();
 }
 
 void web_internals_set_accessibility_focus_target(Internals& internals, GC::Cell& element)

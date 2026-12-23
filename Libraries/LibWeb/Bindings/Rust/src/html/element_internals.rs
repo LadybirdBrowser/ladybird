@@ -6,30 +6,25 @@
 
 //! ElementInternals, https://html.spec.whatwg.org/multipage/custom-elements.html#the-elementinternals-interface
 
-use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::collections::HashMap;
 
-use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Vm};
+use ak::Utf16String;
+use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, FormValue, ReflectedAttribute as ContentAttribute, ShadowRootFlag, VALIDITY_BAD_INPUT,
-    VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW,
-    VALIDITY_STEP_MISMATCH, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
+    self as dom_bindings, FormValue, ShadowRootFlag, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR,
+    VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH,
+    VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
-use libwebcommon_rust::infra::strings::{normalize_newlines, split_on_ascii_whitespace};
+use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use super::custom_state_set::CustomStateSet;
 use super::validity_state::ValidityState;
+use crate::bindings::attr_associated_elements::CachedAttrAssociatedElementsObjects;
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::setlike::WorldEntries;
-use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document_or_shadow_root::{NodeObject, node_object, states_set};
 use crate::dom::node::node_of;
@@ -107,15 +102,9 @@ fn not_a_form_associated_custom_element() -> Exception {
 pub(crate) struct ElementInternals {
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#internals-target
     target_element: DomNode,
-    /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-element
-    #[gc(untraced = "the references are weak")]
-    explicitly_set_attr_element: RefCell<HashMap<ContentAttribute, WeakCppCell>>,
-    /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-elements
-    #[gc(untraced = "the references are weak")]
-    explicitly_set_attr_elements: RefCell<HashMap<ContentAttribute, Vec<WeakCppCell>>>,
     /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#cached-attr-associated-elements-object
     #[gc(untraced = "the references are weak")]
-    cached_attr_associated_elements_object: RefCell<HashMap<ContentAttribute, WorldEntries<Object>>>,
+    cached_attr_associated_elements_objects: CachedAttrAssociatedElementsObjects,
 }
 
 impl Wrappable for ElementInternals {}
@@ -124,280 +113,22 @@ impl ElementInternals {
     pub(crate) fn create(vm: &Vm, target_element: DomNode) -> Ref<Self> {
         allocate(vm, |_| Self {
             target_element,
-            explicitly_set_attr_element: RefCell::default(),
-            explicitly_set_attr_elements: RefCell::default(),
-            cached_attr_associated_elements_object: RefCell::default(),
+            cached_attr_associated_elements_objects: CachedAttrAssociatedElementsObjects::default(),
         })
     }
 }
 
-fn weak_reference(vm: &Vm, element: DomNode) -> WeakCppCell {
-    // SAFETY: A DomNode holds a live node.
-    WeakCppCell::new(vm, &unsafe { CppCell::from_raw(element.as_ptr()) })
-}
-
-fn referenced_element(reference: &WeakCppCell) -> Option<DomNode> {
-    // SAFETY: The weak reference only returns a live cell, that of an element.
-    reference
-        .get()
-        .and_then(|cell| unsafe { DomNode::from_ptr(cell.as_ptr()) })
-}
-
-unsafe extern "C" {
-    /// Returns a raw Utf16String that the caller takes, or zero if the entry does not exist.
-    fn web_html_element_internal_content_attribute(element: *const NodeCell, name: usize) -> usize;
-
-    /// Takes `value`, a raw Utf16String, or zero to remove the entry.
-    fn web_html_element_set_internal_content_attribute(element: *const NodeCell, name: usize, value: usize);
-}
-
-// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflected-target
 impl ElementInternals {
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#get-the-element
-    fn get_the_element(&self) -> DomNode {
+    pub(crate) fn get_the_element(&self) -> DomNode {
         // Return elementInternals's target element.
         self.target_element
     }
 
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#get-the-content-attribute
-    pub(crate) fn get_the_content_attribute(&self, name: ContentAttribute) -> Option<Utf16String> {
-        // 1. If elementInternals's target element's internal content attribute map[the reflected content attribute name]
-        //    does not exist, then return null.
-        // 2. Return elementInternals's target element's internal content attribute map[the reflected content attribute
-        //    name].
-        // SAFETY: The target element is a live HTML element, and the name is interned for as long as the program runs.
-        let value = unsafe { web_html_element_internal_content_attribute(self.target_element.cell(), name.raw()) };
-        // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
-        (value != 0).then(|| unsafe { Utf16String::from_raw_owned(value) })
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#set-the-content-attribute
-    pub(crate) fn set_the_content_attribute(&self, name: ContentAttribute, value: Utf16String) {
-        // Set elementInternals's target element's internal content attribute map[the reflected content attribute name]
-        // to value.
-        // SAFETY: As above, and LibWeb takes the string.
-        unsafe {
-            web_html_element_set_internal_content_attribute(self.target_element.cell(), name.raw(), value.into_raw());
-        }
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#delete-the-content-attribute
-    pub(crate) fn delete_the_content_attribute(&self, name: ContentAttribute) {
-        // Remove elementInternals's target element's internal content attribute map[the reflected content attribute
-        // name].
-        // SAFETY: As above.
-        unsafe { web_html_element_set_internal_content_attribute(self.target_element.cell(), name.raw(), 0) };
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-element
-    fn explicitly_set_attr_element(&self, name: ContentAttribute) -> Option<DomNode> {
-        self.explicitly_set_attr_element
-            .borrow()
-            .get(&name)
-            .and_then(referenced_element)
-    }
-
-    pub(crate) fn set_explicitly_set_attr_element(&self, vm: &Vm, name: ContentAttribute, element: Option<DomNode>) {
-        let mut explicitly_set_attr_element = self.explicitly_set_attr_element.borrow_mut();
-        match element {
-            None => explicitly_set_attr_element.remove(&name),
-            Some(element) => explicitly_set_attr_element.insert(name, weak_reference(vm, element)),
-        };
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-elements
-    pub(crate) fn set_explicitly_set_attr_elements(
-        &self,
-        vm: &Vm,
-        name: ContentAttribute,
-        elements: Option<&MarkedVec<'_, DomNode>>,
-    ) {
-        let elements = elements.map(|elements| {
-            elements
-                .values()
-                .iter()
-                .map(|element| weak_reference(vm, *element))
-                .collect()
-        });
-        let mut explicitly_set_attr_elements = self.explicitly_set_attr_elements.borrow_mut();
-        match elements {
-            None => explicitly_set_attr_elements.remove(&name),
-            Some(elements) => explicitly_set_attr_elements.insert(name, elements),
-        };
-    }
-
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#cached-attr-associated-elements-object
-    pub(crate) fn cached_attr_associated_elements_object(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        name: ContentAttribute,
-    ) -> Option<Gc<Object>> {
-        self.cached_attr_associated_elements_object.borrow().get(&name)?.get(cx)
+    pub(crate) fn cached_attr_associated_elements_objects(&self) -> &CachedAttrAssociatedElementsObjects {
+        &self.cached_attr_associated_elements_objects
     }
-
-    pub(crate) fn set_cached_attr_associated_elements_object(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        name: ContentAttribute,
-        elements: Option<Gc<Object>>,
-    ) {
-        self.cached_attr_associated_elements_object
-            .borrow_mut()
-            .entry(name)
-            .or_default()
-            .set(cx, elements);
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-element
-    pub(crate) fn get_the_attr_associated_element(&self, vm: &Vm, name: ContentAttribute) -> Option<DomNode> {
-        // 1. Let element be the result of running reflectedTarget's get the element.
-        let element = self.get_the_element();
-
-        // 2. Let contentAttributeValue be the result of running reflectedTarget's get the content attribute.
-        let content_attribute_value = self.get_the_content_attribute(name);
-
-        // 3. If reflectedTarget's explicitly set attr-element is not null:
-        if let Some(explicitly_set_attr_element) = self.explicitly_set_attr_element(name) {
-            // 1. If reflectedTarget's explicitly set attr-element is a descendant of any of element's shadow-including
-            //    ancestors, then return reflectedTarget's explicitly set attr-element.
-            if dom_bindings::is_descendant_of_any_shadow_including_ancestor(
-                on_main_thread(vm),
-                explicitly_set_attr_element.cell(),
-                element.cell(),
-            ) {
-                return Some(explicitly_set_attr_element);
-            }
-
-            // 2. Return null.
-            return None;
-        }
-
-        // 4. Otherwise, if contentAttributeValue is not null, return the first element candidate, in tree order, that
-        //    meets the following criteria:
-        //     * candidate's root is the same as element's root;
-        //     * candidate's ID is contentAttributeValue; and
-        //     * candidate implements T.
-        //    If no such element exists, then return null.
-        // 5. Return null.
-        first_element_with_id_in_the_same_tree(vm, element, content_attribute_value?.as_units())
-    }
-
-    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-elements
-    pub(crate) fn get_the_attr_associated_elements<'vm>(
-        &self,
-        vm: &'vm Vm,
-        name: ContentAttribute,
-    ) -> Option<MarkedVec<'vm, DomNode>> {
-        // 1. Let elements be an empty list.
-        let elements = MarkedVec::new(vm);
-
-        // 2. Let element be the result of running reflectedTarget's get the element.
-        let element = self.get_the_element();
-
-        // 3. If reflectedTarget's explicitly set attr-elements is not null:
-        if let Some(explicitly_set_attr_elements) = self.explicitly_set_attr_elements.borrow().get(&name) {
-            // 1. For each attrElement in reflectedTarget's explicitly set attr-elements:
-            for attr_element in explicitly_set_attr_elements {
-                // 1. If attrElement is not a descendant of any of element's shadow-including ancestors, then continue.
-                let Some(attr_element) = referenced_element(attr_element) else {
-                    continue;
-                };
-                if !dom_bindings::is_descendant_of_any_shadow_including_ancestor(
-                    on_main_thread(vm),
-                    attr_element.cell(),
-                    element.cell(),
-                ) {
-                    continue;
-                }
-
-                // 2. Append attrElement to elements.
-                elements.push(attr_element);
-            }
-        }
-        // 4. Otherwise:
-        else {
-            // 1. Let contentAttributeValue be the result of running reflectedTarget's get the content attribute.
-            // 2. If contentAttributeValue is null, then return null.
-            let content_attribute_value = self.get_the_content_attribute(name)?;
-
-            // 3. Let tokens be contentAttributeValue, split on ASCII whitespace.
-            // 4. For each id of tokens:
-            for id in split_on_ascii_whitespace(content_attribute_value.as_units()) {
-                // 1. Let candidate be the first element, in tree order, that meets the following criteria:
-                //     * candidate's root is the same as element's root;
-                //     * candidate's ID is id; and
-                //     * candidate implements T.
-                //    If no such element exists, then continue.
-                let Some(candidate) = first_element_with_id_in_the_same_tree(vm, element, id) else {
-                    continue;
-                };
-
-                // 2. Append candidate to elements.
-                elements.push(candidate);
-            }
-        }
-
-        // 5. Return elements.
-        Some(elements)
-    }
-}
-
-fn first_element_with_id_in_the_same_tree(vm: &Vm, element: DomNode, id: Utf16StringUnits<'_>) -> Option<DomNode> {
-    // SAFETY: The caller holds the element in a DomNode, which keeps it alive.
-    unsafe { dom_bindings::first_element_with_id_in_the_same_tree(on_main_thread(vm), element.cell(), id) }.map(node_of)
-}
-
-/// # Safety
-///
-/// `internals` must be the live cell of an ElementInternals, and `content_attribute` the raw word of an interned name.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_element_internals_attr_associated_element(
-    internals: *mut c_void,
-    content_attribute: usize,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (internals, name) = unsafe {
-        (
-            InterfaceCell::from_raw(internals),
-            ContentAttribute::from_raw(content_attribute),
-        )
-    };
-    internals
-        .implementation::<ElementInternals>()
-        .get_the_attr_associated_element(internals.vm(), name)
-        .map_or(core::ptr::null_mut(), |element| element.as_ptr())
-}
-
-/// Returns whether the attr-associated elements are not null.
-///
-/// # Safety
-///
-/// As for `web_html_element_internals_attr_associated_element()`, and `append` must be callable with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_element_internals_attr_associated_elements(
-    internals: *mut c_void,
-    content_attribute: usize,
-    context: *mut c_void,
-    append: unsafe extern "C" fn(context: *mut c_void, element: *mut c_void),
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (internals, name) = unsafe {
-        (
-            InterfaceCell::from_raw(internals),
-            ContentAttribute::from_raw(content_attribute),
-        )
-    };
-    let Some(elements) = internals
-        .implementation::<ElementInternals>()
-        .get_the_attr_associated_elements(internals.vm(), name)
-    else {
-        return false;
-    };
-    for element in elements.values().iter() {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append(context, element.as_ptr()) };
-    }
-    true
 }
 
 impl ElementInternals {
