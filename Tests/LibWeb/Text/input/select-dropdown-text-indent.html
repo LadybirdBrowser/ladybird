@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<select><option>Selected label</option><option>Longer unselected label</option></select>
+
+<button>Button label</button>
+<script>
+    test(() => {
+        const select = document.querySelector("select");
+        const root = internals.getShadowRoot(select);
+        const arrow = root.querySelector("svg");
+        const label = root.firstChild.firstChild.firstChild;
+        const range = document.createRange();
+        for (const appearance of ["auto", "none"]) {
+            select.style.appearance = appearance;
+            select.style.textIndent = "0";
+            const width = select.getBoundingClientRect().width;
+            range.selectNodeContents(label);
+            const left = range.getBoundingClientRect().left;
+            const arrowLeft = arrow.getBoundingClientRect().left;
+            for (const indent of [20, -20, -60]) {
+                select.style.textIndent = indent + "px";
+                const prefix = `${appearance} ${indent}px`;
+                if (select.getBoundingClientRect().width !== width)
+                    println(`${prefix}: width changed`);
+                if (range.getBoundingClientRect().left !== left + indent)
+                    println(`${prefix}: label didn't move by the indent`);
+                if (arrow.getBoundingClientRect().left !== arrowLeft)
+                    println(`${prefix}: arrow moved`);
+            }
+            select.style.textIndent = "20px";
+            select.selectedIndex = 1;
+            println(`${appearance} width stable after selection: ${select.getBoundingClientRect().width === width}`);
+            select.selectedIndex = 0;
+        }
+        const list = document.createElement("select");
+        list.multiple = true;
+        list.add(new Option("List box label"));
+        document.body.append(list);
+        for (const control of [list, document.querySelector("button")]) {
+            const width = control.getBoundingClientRect().width;
+            control.style.textIndent = "20px";
+            println(`${control.localName} grew by 20px: ${control.getBoundingClientRect().width === width + 20}`);
+        }
+    });
+</script>
