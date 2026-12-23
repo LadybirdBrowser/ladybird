@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .parent {
+        display: grid;
+        width: 300px;
+        grid-template-columns: 100px 200px;
+        grid-template-rows: 40px 60px;
+    }
+
+    .subgrid {
+        display: grid;
+        grid-area: 1 / 1 / 3 / 3;
+    }
+
+    .columns {
+        width: 100%;
+        margin: 0 auto;
+        grid-template-columns: subgrid;
+    }
+
+    .rows {
+        height: 100%;
+        margin: auto 0;
+        grid-template-rows: subgrid;
+    }
+
+    .one-auto-margin {
+        margin: auto 10px 10px auto;
+        grid-template: subgrid / subgrid;
+    }
+
+    .item {
+        grid-area: 2 / 2;
+        container-type: size;
+    }
+</style>
+<div class="parent"><div class="subgrid columns"><div class="item"></div></div></div>
+<div class="parent"><div class="subgrid rows"><div class="item"></div></div></div>
+<div class="parent"><div class="subgrid one-auto-margin"><div class="item"></div></div></div>
