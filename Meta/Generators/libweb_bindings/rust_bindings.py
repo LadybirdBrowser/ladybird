@@ -94,6 +94,7 @@ from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
+from Generators.libweb_bindings.rust_types import rust_enumeration_path
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
@@ -2878,24 +2879,28 @@ def write_rust_attribute_setter(
     name = attribute.attribute.name
     what = f"{interface.name}.{name}"
     branded = brands_member(interface, [attribute.attribute.type], what, context)
-    with stored_script_values(branded and is_stored_collection_type(attribute.attribute.type)):
-        conversion = rust_to_idl_value(
-            attribute.attribute.type,
-            attribute.attribute.extended_attributes,
-            "value",
-            name,
-            context,
-            what,
-            keeps_cells_alive=is_sequence_of_cells(attribute.attribute.type, context),
-        )
-    if context.enumeration(attribute.attribute.type) is not None:
-        # NB: The setter of an attribute of an enumeration type ignores a value that is not one of the enumeration's,
-        #     https://webidl.spec.whatwg.org/#dfn-attribute-setter, and, as the C++ bindings do, a value whose
-        #     conversion throws.
-        conversion = f"""let Ok(idl_value) = {conversion} else {{
+    if enumeration := context.enumeration(attribute.attribute.type):
+        path = rust_enumeration_path(enumeration, context)
+        conversion = f"""// 6. Let idlValue be determined as follows:
+        // attribute’s type is an enumeration
+        //     1. Let S be ? ToString(V).
+        let s = value.to_utf16_string(vm)?;
+        //     2. If S is not one of the enumeration’s values, then return undefined.
+        //     3. Otherwise, idlValue is the enumeration value equal to S.
+        let Some(idl_value) = <{path} as crate::bindings::conversions::Enumeration>::from_string(&s) else {{
             return Ok(Value::UNDEFINED);
         }};"""
     else:
+        with stored_script_values(branded and is_stored_collection_type(attribute.attribute.type)):
+            conversion = rust_to_idl_value(
+                attribute.attribute.type,
+                attribute.attribute.extended_attributes,
+                "value",
+                name,
+                context,
+                what,
+                keeps_cells_alive=is_sequence_of_cells(attribute.attribute.type, context),
+            )
         conversion = f"let idl_value = {conversion}?;"
     receiver = "(implementation, cx)"
     caller_realm_context = ""
@@ -3370,11 +3375,11 @@ pub(crate) mod definitions {
     use libweb_rust::dom::node_class::NodeClassId;
     use crate::bindings::conversions::{
         ArrayBufferView, BufferSource, BufferSourceRules, BufferSourceTypes, ByteString, CppInterface, EmptyDictionary, FromJs, ToJs, UsvString,
-        buffer_source_if, dictionary_member, dictionary_object, EnumerationValue, enumeration_value_to_js, implements_cpp_interface,
+        buffer_source_if, dictionary_member, dictionary_object, Enumeration, EnumerationValue, enumeration_value_to_js, implements_cpp_interface,
         frozen_array_to_js, iterator_method, record_from_js, record_to_js, rooted_sequence_to_js, sequence_from_iterable, sequence_from_js,
         sequence_to_js, throw_no_union_types_matched, to_array_buffer_view, to_boolean, to_buffer_source,
         to_byte_string, to_cpp_interface, to_cpp_interface_in_union,
-        to_dom_string, to_dom_string_treating_null_as_empty, to_double, to_enumeration_value, to_float, to_long,
+        to_dom_string, to_dom_string_treating_null_as_empty, to_double, to_float, to_long,
         to_long_enforcing_range, to_long_long, to_long_long_enforcing_range, to_object, to_octet, to_octet_enforcing_range, to_promise, to_shared_array_buffer, to_short, to_typed_array,
         to_unrestricted_double, to_unrestricted_float, to_unsigned_long, to_unsigned_long_clamping, to_unsigned_short,
         to_unsigned_short_clamping, to_unsigned_short_enforcing_range,
