@@ -3121,6 +3121,11 @@ impl<'pass> GridFormattingContext<'pass> {
                 cells.has_definite_block_size = false;
             });
         }
+        // NB: Sizing the items made the free space their auto margins absorb part of their margins. That space is no part
+        //     of their contributions.
+        for &index in &candidates {
+            self.resolve_metrics_of_item(index, Axis::Column);
+        }
         // NB: Both contributions feed the column sizing, so either changing counts.
         let contributions = |context: &Self| -> Vec<(CssPixels, CssPixels)> {
             candidates
@@ -3151,6 +3156,7 @@ impl<'pass> GridFormattingContext<'pass> {
             }
             return;
         }
+        self.resolve_item_metrics(Axis::Column);
         self.run_track_sizing(Axis::Column);
         self.resolve_item_metrics(Axis::Column);
         self.resolve_item_sizes(Axis::Column);
