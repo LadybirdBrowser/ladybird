@@ -606,11 +606,6 @@ void Page::set_mouse_event_tracking_navigable(Badge<EventHandler>, HTML::LocalNa
     m_mouse_event_tracking_navigable = navigable;
 }
 
-void Page::set_hover_reporting_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable> navigable)
-{
-    m_hover_reporting_navigable = navigable;
-}
-
 void Page::set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable> navigable)
 {
     m_middle_button_scrolling_navigable = navigable;
@@ -3121,6 +3116,17 @@ void web_page_client_request_extension_change_for_testing(HTML::Window& window, 
     window.page().client().page_did_request_extension_change_for_testing(Utf16String::adopt_raw(action).to_utf8(), Utf16String::adopt_raw(argument).to_utf8(), GC::create_function(window.heap(), GC::captures(GC::Ref { cell }, on_answer), [](auto& cell, auto& on_answer, String answer) {
         on_answer(cell.ptr(), Utf16String::from_utf8(answer).into_raw());
     }));
+}
+
+// Called by Rust/src/html/hover_link.rs.
+void DOM::RustFFI::web_page_client_did_enter_tooltip_area(void* page_client, size_t text)
+{
+    static_cast<PageClient*>(page_client)->page_did_enter_tooltip_area(Utf16String::from_raw(text).to_byte_string());
+}
+
+void DOM::RustFFI::web_page_client_did_leave_tooltip_area(void* page_client)
+{
+    static_cast<PageClient*>(page_client)->page_did_leave_tooltip_area();
 }
 
 u64 web_page_client_id(PageClient const& page_client)

@@ -352,11 +352,6 @@ public:
     bool is_webdriver_active() const { return m_is_webdriver_active; }
     void set_is_webdriver_active(bool b) { m_is_webdriver_active = b; }
 
-    bool is_in_tooltip_area() const { return m_is_in_tooltip_area; }
-    void set_is_in_tooltip_area(bool b) { m_is_in_tooltip_area = b; }
-
-    GC::Ptr<HTML::LocalNavigable> hover_reporting_navigable() const { return m_hover_reporting_navigable.ptr(); }
-    void set_hover_reporting_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>);
     void set_middle_button_scrolling_navigable(Badge<EventHandler>, GC::Ptr<HTML::LocalNavigable>);
     GC::Ptr<HTML::LocalNavigable> middle_button_scrolling_navigable() const { return m_middle_button_scrolling_navigable.ptr(); }
     u64 middle_button_scroll_input_event_id() const { return m_middle_button_scroll_input_event_id; }
@@ -700,11 +695,6 @@ private:
     GC::Weak<HTML::LocalNavigable> m_mouse_event_tracking_navigable;
     CSSPixelPoint m_locked_pointer_movement;
     bool m_is_handling_background_tab_click { false };
-    // The navigable whose event handler reported the hovered link or tooltip the client shows, while it shows one. Only
-    // that handler ends the hover when its document is replaced; another navigable's replacement (an iframe the pointer
-    // once passed through, e.g.) leaves the report standing.
-    GC::Weak<HTML::LocalNavigable> m_hover_reporting_navigable;
-
     // The navigable whose middle button scroll is running. It hears of every mouse event, wherever the pointer is.
     GC::Weak<HTML::LocalNavigable> m_middle_button_scrolling_navigable;
     u64 m_middle_button_scroll_input_event_id { 0 };
@@ -754,8 +744,6 @@ private:
     // https://w3c.github.io/webdriver/#dfn-webdriver-active-flag
     // The webdriver-active flag is set to true when the user agent is under remote control. It is initially false.
     bool m_is_webdriver_active { false };
-
-    bool m_is_in_tooltip_area { false };
 
     NonnullRefPtr<PageCursor> m_cursor { PageCursor::create() };
     DOM::RustFFI::PageHoverLink const* m_hover_link { nullptr };
