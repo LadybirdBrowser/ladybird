@@ -14,9 +14,9 @@ use crate::layout_forward::RawNativeFunctionPointer;
 use ak::Utf16String;
 use libjs_abi::Builtin;
 use libjs_jit::ir::DateGetter;
-use libjs_jit::snapshot::Intrinsic;
+use libjs_jit::snapshot::{HelperCall, HelperOperand, Intrinsic};
 use libjs_jit::snapshot::{RegExpFlag, TemporalField};
-use libjs_runtime_macros::{jit_abi, jit_function_address};
+use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature};
 
 use crate::bytecode::property_access::{keyed_cache_applies, keyed_cache_property_value};
 use crate::gc::class::{Extends, GcCell};
@@ -165,6 +165,9 @@ macro_rules! jit_intrinsics {
             })?)*
             None
         }
+
+        $(jit_intrinsics!(@check Intrinsic::$variant $(, $helper)?);)*
+        $($(jit_intrinsics!(@check Intrinsic::$parametric($parameter::$value) $(, $value_helper)?);)*)*
     };
     (@address) => {
         0
@@ -172,6 +175,77 @@ macro_rules! jit_intrinsics {
     (@address $helper:ident) => {
         jit_function_address!($helper)
     };
+    (@check $intrinsic:expr) => {
+        const _: () = assert!(
+            $intrinsic.helper_call().is_none(),
+            concat!(stringify!($intrinsic), " has a HelperCall but no helper")
+        );
+    };
+    (@check $intrinsic:expr, $helper:ident) => {
+        const _: () = assert!(
+            helper_takes($intrinsic.helper_call(), jit_function_signature!($helper)),
+            concat!(
+                stringify!($helper),
+                " does not take or return what the HelperCall of ",
+                stringify!($intrinsic),
+                " says"
+            )
+        );
+    };
+}
+
+/// Whether a helper of the parameter and return types `signature` (see `jit_function_signature!`) takes what JIT code
+/// passes for `call` and returns what it expects: the VM, then a u64 for each tagged operand, an i32 for each int32
+/// operand, and a pointer and a count for `HelperOperand::Values`, and a u64 back.
+const fn helper_takes(call: Option<HelperCall>, (parameters, result): (&[&str], &str)) -> bool {
+    const fn same(a: &str, b: &str) -> bool {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+    let Some(call) = call else {
+        return false;
+    };
+    if !same(result, "u64") || parameters.is_empty() || !same(parameters[0], "&Vm") {
+        return false;
+    }
+    let mut parameter = 1;
+    let mut operand = 0;
+    while operand <= call.arguments.len() {
+        let kind = if operand == 0 {
+            call.receiver
+        } else {
+            call.arguments[operand - 1]
+        };
+        // NB: The code generator passes a list of values only as the last argument.
+        if matches!(kind, HelperOperand::Values) && (operand == 0 || operand != call.arguments.len()) {
+            return false;
+        }
+        let types: &[&str] = match kind {
+            HelperOperand::Int32 { .. } => &["i32"],
+            HelperOperand::Values => &["*constValue", "u32"],
+            _ => &["u64"],
+        };
+        let mut i = 0;
+        while i < types.len() {
+            if parameter == parameters.len() || !same(parameters[parameter], types[i]) {
+                return false;
+            }
+            parameter += 1;
+            i += 1;
+        }
+        operand += 1;
+    }
+    parameter == parameters.len()
 }
 
 jit_intrinsics! {
