@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The link a page asks its client to show the URL of, as the pointer hovers it.
+//! The link a page asks its client to show the URL of, and the advisory information it asks it to show, as the pointer
+//! hovers them.
 //!
 //! No script takes part in this, so what is hovered may be told from any thread: the main thread tells as it handles the
 //! pointer, and a hover of the render clock tells while a task runs, on the Render thread. An older move mustn't undo a
-//! newer move's report, even if the newer move asked for the same URL.
+//! newer move's report, even if the newer move asked for the same URL. Only the main thread tells of advisory
+//! information.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -24,9 +26,14 @@ use liburl_rust::RustUrl;
 use liburl_rust::Url;
 use liburl_rust::basic_parse;
 
+use libwebcommon_rust::infra::strings::normalize_newlines;
+
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::bindings::OnMainThread;
+use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
@@ -34,6 +41,7 @@ use crate::dom::strings::StringField;
 use crate::html::hyperlink::as_element;
 use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::hyperlink::href;
+use crate::html::offset_parent::flat_tree_parent_element;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
@@ -48,6 +56,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Asks the connection of a page's client to show `url`, a RustUrl, for the page `page_id`, or no link where it is null.
 type ShowHoveredLink = unsafe extern "C" fn(connection: *mut c_void, page_id: u64, url: *const c_void);
+
+unsafe extern "C" {
+    /// Asks the PageClient to show the advisory information `text`, the raw word of a lent string.
+    fn web_page_client_did_enter_tooltip_area(page_client: *mut c_void, text: usize);
+    fn web_page_client_did_leave_tooltip_area(page_client: *mut c_void);
+}
 
 struct HoverLinkClient {
     connection: *mut c_void,
@@ -64,6 +78,8 @@ struct HoveredLink {
     url: Option<ThreadSafeUrl>,
     /// The unique ID of the document the link was asked for over, if any.
     document: Option<i64>,
+    /// The unique ID of the document whose element's advisory information the client shows, if any.
+    document_of_advisory_information: Option<i64>,
     client: Option<HoverLinkClient>,
 }
 
@@ -119,6 +135,29 @@ impl PageHoverLink {
         }
         link.document = None;
         link.update(None);
+    }
+
+    /// Has the page's client show the advisory information of an element of `document`, or none where it is empty.
+    ///
+    /// # Safety
+    ///
+    /// `page_client` must be the live PageClient of the page.
+    unsafe fn show_advisory_information(
+        &self,
+        page_client: *mut c_void,
+        document: Option<i64>,
+        text: &ak::Utf16String,
+    ) {
+        let shown = document.filter(|_| !text.is_empty());
+        let previously_shown = core::mem::replace(&mut lock(&self.link).document_of_advisory_information, shown);
+        // SAFETY: Guaranteed by the caller, and the string is lent for the call.
+        unsafe {
+            if shown.is_some() {
+                web_page_client_did_enter_tooltip_area(page_client, text.raw_identity());
+            } else if previously_shown.is_some() {
+                web_page_client_did_leave_tooltip_area(page_client);
+            }
+        }
     }
 
     fn reset_for_testing(&self) {
@@ -376,58 +415,169 @@ pub extern "C" fn rust_page_hover_link_serialized_url(hover_link: &PageHoverLink
         .map_or(0, |url| ak::Utf16String::from_ascii(url.as_str().as_bytes()).into_raw())
 }
 
-/// Tells the page that the pointer is over `target`, and returns whether the client shows a link now.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_page_hover_link_report(
-    hover_link: &PageHoverLink,
-    target: &NodeCell,
-    input_event_id: u64,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
-    // NB: A link in editable content is text to edit, which clicking does not follow.
-    let url = enclosing_link_element(&main_thread, target)
-        .filter(|link| !is_editable_or_editing_host(&main_thread, *link))
-        .and_then(|link| {
-            let href = href(&mut main_thread, link);
-            target.document_object().encoding_parse_url(href.as_units())
-        });
-    hover_link.request(url, unique_id(&mut main_thread, target.document()), input_event_id)
+/// The advisory information of `element`, or the empty string if there is none.
+/// https://html.spec.whatwg.org/multipage/dom.html#advisory-information
+fn advisory_information(main_thread: &MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // The advisory information of an element is the value that the following algorithm returns, with the algorithm being
+    // aborted once a value is returned. When the algorithm returns the empty string, then there is no advisory
+    // information.
+    // NB: The loop below takes step 2's recursion as its iteration, so a deep tree can't exhaust the stack.
+    for element in core::iter::successors(Some(element), |element| flat_tree_parent_element(*element)) {
+        // 1. If the element has a title attribute, then return the result of running normalize newlines on its value.
+        // NB: The title attribute is a global attribute of HTML elements, so only an HTML element has one.
+        if element.class_id().is_a(NodeClassId::HTMLElement)
+            && let Some(title) = attribute(as_element(main_thread, element), ak::fly_string_raw!("title"))
+        {
+            return normalize_newlines(&title.to_utf16_string().to_utf16());
+        }
+
+        // 2. If the element has a parent element, then return the parent element's advisory information.
+        // AD-HOC: The spec's parent element is the element's parent in the DOM tree, so the walk ends at the root of a
+        //         shadow tree, and never reaches the slot an element is assigned to. We take the parent element in the
+        //         flat tree instead, so a shadow host's title covers its shadow tree's content, and the titles of a
+        //         slot and its ancestors cover the content assigned to that slot, as in other browsers.
+        //         https://github.com/whatwg/html/issues/13035
+    }
+
+    // 3. Return the empty string.
+    ak::Utf16String::default()
 }
 
-/// Tells the page that the pointer left `document`.
+/// Tells the page of the link that the pointer is over, or that it left `document`, where `target` is none.
+fn report_hovered_link(
+    main_thread: &mut MainThread<'_>,
+    hover_link: &PageHoverLink,
+    document: NodeRef,
+    target: Option<NodeRef>,
+    input_event_id: u64,
+) {
+    // With no target, the pointer is over nothing of the document: It left the view, or the iframe the document is in,
+    // or the document is going away. So, end only a link asked for over this document. Another document's link stands,
+    // e.g., one of the page around an iframe the pointer just left, which a hover of the render clock may have reported
+    // before the main thread heard that the pointer left.
+    let Some(target) = target else {
+        hover_link.withdraw(unique_id(main_thread, document), input_event_id);
+        return;
+    };
+    // NB: A link in editable content is text to edit, which clicking does not follow.
+    let url = enclosing_link_element(main_thread, target)
+        .filter(|link| !is_editable_or_editing_host(main_thread, *link))
+        .and_then(|link| {
+            let href = href(main_thread, link);
+            target.document_object().encoding_parse_url(href.as_units())
+        });
+    hover_link.request(url, unique_id(main_thread, target.document()), input_event_id);
+}
+
+/// What of a hovered node to tell a page of.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoverReport {
+    /// The link it is in alone.
+    Link,
+    /// The link it is in and its advisory information.
+    LinkAndAdvisoryInformation,
+}
+
+/// Tells the page with `page_client` of what the pointer is over, which is `target` in `document`, or nothing of it.
 ///
 /// # Safety
 ///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_page_hover_link_withdraw(
+/// `page_client` must be the live PageClient of the page.
+pub unsafe fn report_hovered_node(
+    cx: impl OnMainThread,
     hover_link: &PageHoverLink,
+    page_client: *mut c_void,
     document: &NodeCell,
+    target: Option<&NodeCell>,
     input_event_id: u64,
+    report: HoverReport,
+) {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let target = target.map(|target| crate::dom::bindings::main_thread_and_node(cx, target).1);
+
+    if report == HoverReport::LinkAndAdvisoryInformation {
+        // https://html.spec.whatwg.org/multipage/dom.html#the-title-attribute
+        // User agents should inform the user when elements have advisory information, otherwise the information would
+        // not be discoverable.
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-title-attribute-2
+        // User agents are expected to expose the advisory information of elements upon user request, and to make the
+        // user aware of the presence of such information.
+        // On interactive graphical systems where the user can use a pointing device, this could take the form of a
+        // tooltip.
+        // NB: Text under the pointer has no advisory information of its own, so the element the text is in supplies it.
+        let element = target.and_then(|target| {
+            if target.is_element() {
+                Some(target)
+            } else {
+                flat_tree_parent_element(target)
+            }
+        });
+        let text = element.map_or_else(ak::Utf16String::default, |element| {
+            advisory_information(&main_thread, element)
+        });
+        let document_id = unique_id(&mut main_thread, document);
+        // SAFETY: Guaranteed by the caller.
+        unsafe { hover_link.show_advisory_information(page_client, Some(document_id), &text) };
+    }
+
+    report_hovered_link(&mut main_thread, hover_link, document, target, input_event_id);
+}
+
+/// See [`report_hovered_node`], for C++.
+///
+/// # Safety
+///
+/// `page_client` must be the live PageClient of the page, the nodes must be live, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_page_report_hovered_node(
+    hover_link: &PageHoverLink,
+    page_client: *mut c_void,
+    document: &NodeCell,
+    target: Option<&NodeCell>,
+    input_event_id: u64,
+    report: HoverReport,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    hover_link.withdraw(unique_id(&mut main_thread, document), input_event_id);
+    unsafe {
+        report_hovered_node(
+            OnMainThreadByContract::new(),
+            hover_link,
+            page_client,
+            document,
+            target,
+            input_event_id,
+            report,
+        );
+    }
 }
 
 /// Ends the hover of `document`, which is being replaced, for good: a hover of the render clock may have told of a link
-/// there, of which the main thread has not heard yet, and must not tell of another.
+/// there, of which the main thread has not heard yet, and must not tell of another. What the page's client shows of
+/// another document stands: The pointer rests there, and this document, that of an iframe the pointer once passed
+/// through, e.g., is going away underneath it.
 ///
 /// # Safety
 ///
-/// The document must be live, and the call must be made on the main thread.
+/// `page_client` must be the live PageClient of the page, the document must be live, and the call must be made on the
+/// main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_page_hover_link_retire_document(hover_link: &PageHoverLink, document: &NodeCell) {
+pub unsafe extern "C" fn rust_page_end_hover_of_replaced_document(
+    hover_link: &PageHoverLink,
+    page_client: *mut c_void,
+    document: &NodeCell,
+) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let links = hover_links(&mut main_thread, &document);
     links.retire();
     hover_link.withdraw(links.document, 0);
+    let shows_advisory_information = lock(&hover_link.link).document_of_advisory_information == Some(links.document);
+    if shows_advisory_information {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { hover_link.show_advisory_information(page_client, None, &ak::Utf16String::default()) };
+    }
 }
 
 #[cfg(test)]

@@ -1612,7 +1612,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         if (full_update_would_hit_test_and_find_what_the_mouse_hovers_again) {
             if (!m_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight) || !HTML::web_navigable_scrolling_leave_hover_update_to_end_of_user_scroll(m_navigable->scrolling())) {
                 update_cursor(read, target_layout_node, *node, layout_node, target->resize_handle, target->is_text_fragment);
-                report_hovered_link_to_client(node);
+                report_hovered_node_to_client(node, DOM::RustFFI::HoverReport::Link);
             }
             return false;
         }
@@ -4003,7 +4003,7 @@ void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::
         // AD-HOC: A hover of the render clock may have told the client of the link in the frame on screen, which may
         //         not be what is under the pointer here. Nothing else would tell the client so, as the target did not
         //         change.
-        report_hovered_link_to_client(target);
+        report_hovered_node_to_client(target, DOM::RustFFI::HoverReport::Link);
         return;
     }
 
@@ -4030,7 +4030,7 @@ void EventHandler::track_the_effective_position_of_the_legacy_mouse_pointer(GC::
         web_ui_events_move_mouse_boundary(document, previous_mouse_target.ptr(), target.ptr(), exchange(m_legacy_mouse_boundary_ancestor_in_dispatch, nullptr).ptr(), input, BoundaryEventTypes::Mouse);
     }
 
-    report_hovered_node_to_client(target);
+    report_hovered_node_to_client(target, DOM::RustFFI::HoverReport::LinkAndAdvisoryInformation);
 }
 
 void EventHandler::move_effective_legacy_mouse_pointer_position(DOM::Document& document, GC::Ptr<DOM::Node> target, UIEvents::PlatformPointerInput const& hover_event_data)
@@ -4089,39 +4089,6 @@ void EventHandler::did_remove_nodes_from(DOM::Node& parent)
     }
 }
 
-// AD-HOC: Notify the WebView client about hovered text/links.
-void EventHandler::report_hovered_node_to_client(GC::Ptr<DOM::Node> target)
-{
-    auto& page = m_navigable->page();
-
-    // https://html.spec.whatwg.org/multipage/dom.html#the-title-attribute
-    // User agents should inform the user when elements have advisory information, otherwise the information would not
-    // be discoverable.
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-title-attribute-2
-    // User agents are expected to expose the advisory information of elements upon user request, and to make the user
-    // aware of the presence of such information.
-    // On interactive graphical systems where the user can use a pointing device, this could take the form of a
-    // tooltip.
-    // NB: Text under the pointer has no advisory information of its own, so the element the text is in supplies it.
-    Utf16String advisory_information;
-    if (target) {
-        auto const* element = as_if<DOM::Element>(*target);
-        if (!element)
-            element = target->flat_tree_parent_element();
-        if (element)
-            advisory_information = element->advisory_information();
-    }
-    if (!advisory_information.is_empty()) {
-        page.client().page_did_enter_tooltip_area(advisory_information.to_byte_string());
-        page.set_is_in_tooltip_area(true);
-    } else if (page.is_in_tooltip_area()) {
-        page.client().page_did_leave_tooltip_area();
-        page.set_is_in_tooltip_area(false);
-    }
-
-    report_hovered_link_to_client(target);
-}
-
 u64 EventHandler::hover_input_event_id() const
 {
     if (m_handling_input_event_id)
@@ -4133,30 +4100,14 @@ u64 EventHandler::hover_input_event_id() const
     return 0;
 }
 
-void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
+// AD-HOC: Notify the WebView client about hovered text/links.
+void EventHandler::report_hovered_node_to_client(GC::Ptr<DOM::Node> target, DOM::RustFFI::HoverReport report)
 {
-    auto& page = m_navigable->page();
-    auto input_event_id = hover_input_event_id();
-
-    // With no target, the pointer is over nothing of this handler's document: It left the view, or the iframe this
-    // handler is for, or the document is going away. So, end only a link asked for over this document. Another
-    // document's link stands — e.g., one of the page around an iframe the pointer just left, which a hover of the render
-    // clock may have reported before this handler heard that the pointer left.
-    if (!target) {
-        if (auto document = m_navigable->active_document())
-            DOM::RustFFI::rust_page_hover_link_withdraw(&page.hover_link(), document.ptr(), input_event_id);
-        if (page.hover_reporting_navigable() == m_navigable)
-            page.set_hover_reporting_navigable({}, nullptr);
+    auto document = m_navigable->active_document();
+    if (!document)
         return;
-    }
-
-    auto shows_link = DOM::RustFFI::rust_page_hover_link_report(&page.hover_link(), target.ptr(), input_event_id);
-
-    // Whatever the client shows now, this handler reported — so the hover is this handler's to end.
-    GC::Ptr<HTML::LocalNavigable> hover_reporting_navigable;
-    if (shows_link || page.is_in_tooltip_area())
-        hover_reporting_navigable = m_navigable;
-    page.set_hover_reporting_navigable({}, hover_reporting_navigable);
+    auto& page = m_navigable->page();
+    DOM::RustFFI::rust_page_report_hovered_node(&page.hover_link(), &page.client(), document.ptr(), target.ptr(), hover_input_event_id(), report);
 }
 
 void EventHandler::drop_drag_image(Badge<HTML::LocalNavigable>)
@@ -4168,10 +4119,7 @@ void EventHandler::drop_drag_image(Badge<HTML::LocalNavigable>)
 void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigable>)
 {
     // The effective position is a node in the outgoing document. Forget it without dispatching boundary events into
-    // that document: The pointer didn't move; the document under it is going away. And if the link or tooltip the
-    // client shows is this handler's report, it's the outgoing document's too, and stays up until the pointer's next
-    // move. So, report it gone now. Another handler's report stands: The pointer rests in that handler's document, and
-    // this document (an iframe the pointer once passed through, e.g.) is going away underneath it.
+    // that document: The pointer didn't move; the document under it is going away.
     m_effective_legacy_mouse_pointer_position = nullptr;
     m_effective_legacy_mouse_pointer_type = PointerType::Mouse;
     m_native_mouse_hover_target = nullptr;
@@ -4183,10 +4131,10 @@ void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigab
     m_mouse_pointer.capture_target = nullptr;
     m_mouse_pointer.buttons = 0;
     m_additional_pointers.clear();
+    // If the link or tooltip the client shows is of the outgoing document, it stays up until the pointer's next move. So,
+    // report it gone now.
     if (auto document = m_navigable->active_document())
-        DOM::RustFFI::rust_page_hover_link_retire_document(&m_navigable->page().hover_link(), document.ptr());
-    if (m_navigable->page().hover_reporting_navigable() == m_navigable)
-        report_hovered_node_to_client(nullptr);
+        DOM::RustFFI::rust_page_end_hover_of_replaced_document(&m_navigable->page().hover_link(), &m_navigable->page().client(), document.ptr());
 }
 
 void EventHandler::record_last_known_mouse_position(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers)
@@ -4374,7 +4322,7 @@ void EventHandler::clear_hover_for_next_test()
     // clears it. That reset isn't pointer motion, so it dispatches no boundary events.
     if (auto document = m_navigable->active_document())
         web_ui_events_move_mouse_boundary(*document, nullptr, nullptr, nullptr, nullptr, BoundaryEventTypes::All);
-    report_hovered_node_to_client(nullptr);
+    report_hovered_node_to_client(nullptr, DOM::RustFFI::HoverReport::LinkAndAdvisoryInformation);
 }
 
 }

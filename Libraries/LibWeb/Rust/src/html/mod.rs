@@ -52,7 +52,7 @@ pub(crate) mod fragment_fast_path;
 pub(crate) mod frame;
 pub(crate) mod frameset;
 pub(crate) mod gauges;
-pub(crate) mod hover_link;
+pub mod hover_link;
 pub(crate) mod html_canvas_element;
 pub(crate) mod html_element;
 pub(crate) mod html_html_element;

@@ -361,9 +361,8 @@ private:
     void release_pointer_capture_implicitly(Layout::BegunRead const&, PointerState&);
     void track_the_effective_position_of_the_legacy_mouse_pointer(GC::Ptr<DOM::Node>, Optional<UIEvents::PlatformPointerInput> const& = {});
     void move_effective_legacy_mouse_pointer_position(DOM::Document&, GC::Ptr<DOM::Node>, UIEvents::PlatformPointerInput const&);
-    void report_hovered_node_to_client(GC::Ptr<DOM::Node>);
+    void report_hovered_node_to_client(GC::Ptr<DOM::Node>, DOM::RustFFI::HoverReport);
     u64 hover_input_event_id() const;
-    void report_hovered_link_to_client(GC::Ptr<DOM::Node>);
 
     void dispatch_chrome_widget_pointer_event(Optional<Compositing::RustFFI::NodeSlotId> resize_handle, PointerEventType, unsigned button, CSSPixelPoint visual_viewport_position);
     void update_nested_navigable_under_pointer(GC::Ptr<HTML::Navigable>);
