@@ -30,22 +30,14 @@ unsafe extern "C" {
     fn web_html_bitmap_image_take_encoded_data(encoded_data: *mut c_void, capacity: &mut usize) -> *mut c_void;
     /// Destroys a ByteBuffer that web_html_bitmap_image_take_encoded_data() made.
     fn web_html_bitmap_image_destroy_encoded_data(encoded_data: *mut c_void);
-    /// Sets the natural size and the image id that the copies of the Gfx::DecodedImageFrame share.
-    fn web_html_bitmap_image_identify_frame(
-        frame: *const c_void,
-        natural_width: i32,
-        natural_height: i32,
-        image_id: u64,
-    );
     /// Decodes the first frame of the encoded data at 1/`reduction_denominator` of the natural size while the caller
-    /// waits, and returns it, with the natural size and the image id and, where `keeps_id` is set, with the id `id`,
-    /// allocated with new for the caller to take over, or null if it could not be had at that size.
+    /// waits, and returns it, with the id `id` where `keeps_id` is set, allocated with new for the caller to take over, or
+    /// null if it could not be had at that size.
     fn web_html_bitmap_image_decode_synchronously(
         encoded_data: *const c_void,
         natural_width: i32,
         natural_height: i32,
         reduction_denominator: u8,
-        image_id: u64,
         keeps_id: bool,
         id: u64,
     ) -> *mut c_void;
@@ -58,7 +50,6 @@ unsafe extern "C" {
         natural_width: i32,
         natural_height: i32,
         reduction_denominator: u8,
-        image_id: u64,
     );
     /// Whether something other than the frame holds the pixels of the Gfx::DecodedImageFrame.
     fn web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame: *const c_void) -> bool;
@@ -95,8 +86,8 @@ struct Images {
     discardable_frames: BTreeMap<u64, Weak<BitmapImage>>,
     discardable_frame_bytes: usize,
     next_use_serial: u64,
-    /// The images whose frames can be decoded at other sizes, by the id their frames carry, by which a recording
-    /// reports how large it draws them.
+    /// The images whose frames can be decoded at other sizes, by the id by which a recording reports how large it
+    /// draws them.
     decodable_at_other_sizes_by_id: HashMap<u64, Weak<BitmapImage>>,
     next_image_id: u64,
     decodes_at_other_sizes_in_flight: usize,
@@ -192,8 +183,8 @@ pub struct BitmapImage {
     /// decoded again when it is needed.
     encoded_data: RefCell<Option<EncodedData>>,
     frame_id: Cell<u64>,
-    /// The id that the frames of an image that can be decoded at other sizes carry, by which a recording reports how
-    /// large it draws the image, or 0.
+    /// The id by which a recording reports how large it draws the image, or 0 for an image that is only decoded at its
+    /// full size.
     image_id: u64,
     last_used: Cell<Instant>,
     failed_attempts_to_decode_again: Cell<u8>,
@@ -316,7 +307,6 @@ impl BitmapImage {
                 self.natural_size.0,
                 self.natural_size.1,
                 reduction_denominator,
-                self.image_id,
                 id_to_keep.is_some(),
                 id_to_keep.unwrap_or(0),
             )
@@ -401,7 +391,6 @@ impl BitmapImage {
                 self.natural_size.0,
                 self.natural_size.1,
                 reduction_denominator,
-                self.image_id,
             );
         }
     }
@@ -481,8 +470,13 @@ impl BitmapImage {
         self.stop_decode_again_hold();
     }
 
+    /// The id by which a recording reports how large it draws the image, or 0.
+    pub(crate) fn image_id(&self) -> u64 {
+        self.image_id
+    }
+
     /// The frame to show the image with, which may be smaller than the image.
-    fn current_frame(&self) -> *const c_void {
+    pub(crate) fn current_frame(&self) -> *const c_void {
         self.ensure_frame()
     }
 
@@ -678,9 +672,6 @@ pub unsafe fn create(
     encoded_data: *mut c_void,
     encoded_data_size: usize,
 ) -> (Rc<BitmapImage>, (i32, i32)) {
-    // NB: The snapshot of the handle keeps the natural size and the image id the frame has now, which are set below.
-    //     The image never reads them from the snapshot, and the copies of the frame read them from the identity they
-    //     share.
     // SAFETY: Guaranteed by the caller.
     let frame = unsafe { ImageFrameHandle::retain(frame) };
     let (frame_width, frame_height) = (frame.width(), frame.height());
@@ -727,8 +718,6 @@ pub unsafe fn create(
     } else {
         0
     };
-    // SAFETY: The handle keeps the frame alive.
-    unsafe { web_html_bitmap_image_identify_frame(frame.as_raw(), natural_size.0, natural_size.1, image_id) };
 
     let image = Rc::new_cyclic(|this| BitmapImage {
         clients,
@@ -904,9 +893,8 @@ pub unsafe extern "C" fn rust_bitmap_images_set_delay_before_decoding_smaller_fo
     with_images(|images| images.delay_before_decoding_smaller = delay);
 }
 
-/// Decodes the images that the draws report, by the id their frames carry, as drawn at another size than their frames
-/// hold pixels for again, at the size their draws need, where the device pixels the draws are in are shown at
-/// `device_pixel_scale` times their size.
+/// Decodes the images that the draws report as drawn at another size than their frames hold pixels for again, at the
+/// size their draws need, where the device pixels the draws are in are shown at `device_pixel_scale` times their size.
 pub(crate) fn decode_images_at_sizes_drawn(
     scales: &[crate::painting::record::image_draw_scales::ImageDrawScale],
     device_pixel_scale: f64,

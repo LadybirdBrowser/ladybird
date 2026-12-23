@@ -331,7 +331,7 @@ using Web::HTML::DecodedImageData;
 
 // Wraps what the decoder made of the encoded data at the given reduction into a frame, unless it is not of the size that
 // reduction gives.
-static Gfx::DecodedImageFrame* frame_decoded_at(Gfx::IntSize natural_size, u8 reduction_denominator, Gfx::Bitmap const& bitmap, Gfx::ColorSpace color_space, Optional<Gfx::GainMap> gain_map, u64 image_id, Optional<u64> id_to_keep)
+static Gfx::DecodedImageFrame* frame_decoded_at(Gfx::IntSize natural_size, u8 reduction_denominator, Gfx::Bitmap const& bitmap, Gfx::ColorSpace color_space, Optional<Gfx::GainMap> gain_map, Optional<u64> id_to_keep)
 {
     // NB: The decoder parses untrusted data, so a bitmap of another size than the one asked for is not trusted.
     auto expected_size = Gfx::reduced_size(natural_size, reduction_denominator);
@@ -346,8 +346,6 @@ static Gfx::DecodedImageFrame* frame_decoded_at(Gfx::IntSize natural_size, u8 re
         dbgln("DecodedImageData: Could not hold frame decoded at 1/{} of its size: {}", reduction_denominator, frame.error());
         return nullptr;
     }
-    frame.value().set_natural_size(natural_size);
-    frame.value().set_image_id(image_id);
     return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
@@ -427,15 +425,7 @@ void web_html_bitmap_image_destroy_encoded_data(void* encoded_data)
     delete static_cast<ByteBuffer*>(encoded_data);
 }
 
-void web_html_bitmap_image_identify_frame(void const* frame, i32 natural_width, i32 natural_height, u64 image_id)
-{
-    // NB: The natural size and the image id are those of the identity that the copies of the frame share.
-    auto& identified = const_cast<Gfx::DecodedImageFrame&>(*static_cast<Gfx::DecodedImageFrame const*>(frame));
-    identified.set_natural_size({ natural_width, natural_height });
-    identified.set_image_id(image_id);
-}
-
-void* web_html_bitmap_image_decode_synchronously(void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, u64 image_id, bool keeps_id, u64 id)
+void* web_html_bitmap_image_decode_synchronously(void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, bool keeps_id, u64 id)
 {
     Gfx::IntSize natural_size { natural_width, natural_height };
     auto decoded = Web::Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(*static_cast<ByteBuffer const*>(encoded_data), ideal_size_for_reduction(natural_size, reduction_denominator));
@@ -443,24 +433,24 @@ void* web_html_bitmap_image_decode_synchronously(void const* encoded_data, i32 n
         dbgln("DecodedImageData: Could not decode frame at 1/{} of its size: {}", reduction_denominator, decoded.error());
         return nullptr;
     }
-    return frame_decoded_at(natural_size, reduction_denominator, *decoded.value().bitmap, move(decoded.value().color_space), move(decoded.value().gain_map), image_id, keeps_id ? Optional<u64> { id } : Optional<u64> {});
+    return frame_decoded_at(natural_size, reduction_denominator, *decoded.value().bitmap, move(decoded.value().color_space), move(decoded.value().gain_map), keeps_id ? Optional<u64> { id } : Optional<u64> {});
 }
 
-void web_html_bitmap_image_decode_at_other_size(void const* image, void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, u64 image_id)
+void web_html_bitmap_image_decode_at_other_size(void const* image, void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator)
 {
     Gfx::IntSize natural_size { natural_width, natural_height };
     auto const* weak_image = static_cast<BitmapImage const*>(image);
     // NB: The decode hands the weak reference to the image back exactly once, however it ends.
     (void)Web::Platform::ImageCodecPlugin::the().decode_image(
         *static_cast<ByteBuffer const*>(encoded_data), ideal_size_for_reduction(natural_size, reduction_denominator),
-        [weak_image, natural_size, reduction_denominator, image_id](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
+        [weak_image, natural_size, reduction_denominator](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
             // NB: A still image has no animation to decode, but the decoder parses untrusted data, so a session it
             //     opened anyway is closed whether or not the image is still there.
             if (result.session_id != 0)
                 Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
             Gfx::DecodedImageFrame* frame = nullptr;
             if (result.session_id == 0 && result.frames.size() == 1)
-                frame = frame_decoded_at(natural_size, reduction_denominator, *result.frames.first().bitmap, move(result.color_space), move(result.gain_map), image_id, {});
+                frame = frame_decoded_at(natural_size, reduction_denominator, *result.frames.first().bitmap, move(result.color_space), move(result.gain_map), {});
             rust_bitmap_image_did_decode_at_other_size(weak_image, reduction_denominator, frame);
             return {};
         },

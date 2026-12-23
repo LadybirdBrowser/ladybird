@@ -314,6 +314,9 @@ pub struct FfiImageContent {
     pub kind: FfiImageContentKind,
     pub vector_content_identity: u64,
     pub vector_has_active_view_box: bool,
+    pub raster_natural_width: i32,
+    pub raster_natural_height: i32,
+    pub raster_image_id: u64,
     pub frame: *const c_void,
 }
 

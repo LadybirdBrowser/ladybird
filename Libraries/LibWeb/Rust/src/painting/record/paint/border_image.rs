@@ -9,6 +9,7 @@ use crate::css::style_value::BorderImageSlicePayload;
 use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::record::trace::Observer;
+use std::sync::Arc;
 
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums::border_image_repeat;
@@ -16,10 +17,10 @@ use crate::css::css_pixels::{CssPixelFraction, CssPixels};
 use crate::css::css_pixels::{CssPixelRect, CssPixelSize};
 use crate::css::style_value::StyleValueData;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::display_list::commands::{ImageFrameResourceId, Repeat};
+use crate::painting::display_list::commands::Repeat;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::FfiLayerImageList;
-use crate::painting::image_content::ImageContent;
+use crate::painting::image_content::{ImageContent, RasterImage};
 use crate::painting::paintable_data::{PIECE_EDGE_BOTTOM, PIECE_EDGE_LEFT, PIECE_EDGE_RIGHT, PIECE_EDGE_TOP};
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::to_gfx_scaling_mode;
@@ -30,7 +31,6 @@ use crate::painting::record::vector_images::{
     VectorImageRenderRequest, VectorImageSource, vector_image_render_geometry,
 };
 use crate::painting::style_queries;
-use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntRect, IntSize};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -206,17 +206,11 @@ fn tile_size_for_scaling(tiling: &SliceTiling) -> (i32, i32) {
     )
 }
 
-struct RasterBorderImage {
-    frame_id: ImageFrameResourceId,
-    frame: ImageFrameHandle,
-}
-
-/// The rect in the pixels of `frame` that `rect` in the image's own pixels covers, where the frame may hold the image
-/// at a reduced size.
-fn rect_in_frame_pixels(frame: &ImageFrameHandle, rect: FloatRect) -> FloatRect {
-    let natural_size = frame.natural_size();
-    let scale_x = frame.width() as f32 / natural_size.0.max(1) as f32;
-    let scale_y = frame.height() as f32 / natural_size.1.max(1) as f32;
+/// The rect in the pixels of a frame of `frame_size` that `rect` in the image's own pixels covers, where the frame may
+/// hold the image at a reduced size.
+fn rect_in_frame_pixels(frame_size: (i32, i32), natural_size: (i32, i32), rect: FloatRect) -> FloatRect {
+    let scale_x = frame_size.0 as f32 / natural_size.0.max(1) as f32;
+    let scale_y = frame_size.1 as f32 / natural_size.1.max(1) as f32;
     FloatRect::new(
         rect.x * scale_x,
         rect.y * scale_y,
@@ -229,7 +223,7 @@ fn rect_in_frame_pixels(frame: &ImageFrameHandle, rect: FloatRect) -> FloatRect 
 #[allow(clippy::too_many_arguments)]
 fn paint_border_image_slice<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
-    image: &RasterBorderImage,
+    image: &RasterImage,
     source_rect: FloatRect,
     dest_rect: IntRect,
     device_tile_size: FloatSize,
@@ -244,16 +238,20 @@ fn paint_border_image_slice<O: Observer>(
         return;
     };
     recorder.note_image_draw(
-        &image.frame,
+        image,
         (source_rect.width, source_rect.height),
         (tiling.first_tile.width, tiling.first_tile.height),
         image_rendering,
     );
+    let Some(frame) = &image.frame else {
+        return;
+    };
+    let frame_id = recorder.register_image_frame(frame);
     let natural_source_size = (
         source_rect.width.round_ties_even() as i32,
         source_rect.height.round_ties_even() as i32,
     );
-    let frame_source_rect = rect_in_frame_pixels(&image.frame, source_rect);
+    let frame_source_rect = rect_in_frame_pixels((frame.width(), frame.height()), image.natural_size, source_rect);
     let frame_source_size = (
         frame_source_rect.width.round_ties_even() as i32,
         frame_source_rect.height.round_ties_even() as i32,
@@ -271,7 +269,7 @@ fn paint_border_image_slice<O: Observer>(
         dest_rect,
         frame_source_rect,
         tiling.step,
-        image.frame_id,
+        frame_id,
         scaling_mode,
         tiling.count_x,
         tiling.count_y,
@@ -377,7 +375,7 @@ fn paint_vector_border_image_slice<O: Observer>(
 }
 
 enum BorderImageContent {
-    Raster(RasterBorderImage),
+    Raster(Arc<RasterImage>),
     Vector(VectorBorderImage),
     Gradient(ResolvedGradientPaint),
 }
@@ -835,13 +833,10 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
         match facts.content {
             // https://drafts.csswg.org/css-backgrounds-3/#border-image-slice
             // Numbers represent pixels in the image, which the frame may hold fewer of.
-            ImageContent::Raster(Some(frame)) => {
-                let natural_size = frame.natural_size();
+            ImageContent::Raster(image) => {
+                let natural_size = image.natural_size;
                 (
-                    BorderImageContent::Raster(RasterBorderImage {
-                        frame_id: recorder.register_image_frame(&frame),
-                        frame,
-                    }),
+                    BorderImageContent::Raster(image),
                     CssPixelSize::new(
                         CssPixels::from_integer(i64::from(natural_size.0)),
                         CssPixels::from_integer(i64::from(natural_size.1)),
@@ -876,7 +871,7 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
                     size,
                 )
             }
-            ImageContent::None | ImageContent::Raster(None) => return false,
+            ImageContent::None => return false,
         }
     };
     // Numeric gradient slices use CSS coordinates; the generated image and percentage slices already include zoom.

@@ -324,7 +324,8 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         let record_notes = self.recorder.take_record_notes();
         let draws_vector_image_placeholders = std::mem::take(&mut self.run_draws_vector_image_placeholders);
         let image_draws = std::mem::take(&mut self.run_image_draws);
-        if chunk.records.is_empty() {
+        // NB: A run that only draws images without a frame records nothing, but still has their draws to report.
+        if chunk.records.is_empty() && image_draws.is_empty() {
             return None;
         }
         debug_assert!(

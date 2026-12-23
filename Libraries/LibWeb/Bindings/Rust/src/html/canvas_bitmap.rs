@@ -55,7 +55,7 @@ impl CanvasBitmap<'_> {
                         AlphaType::Premultiplied,
                         color_space,
                     )
-                    .filter(|pixels| pixels.natural_size() == (size.width, size.height))
+                    .filter(|pixels| (pixels.width(), pixels.height()) == (size.width, size.height))
             }
             Self::WebGL(context) => context.proxy.read_back_drawing_buffer(0, 0, size.width, size.height),
             Self::Nothing => {

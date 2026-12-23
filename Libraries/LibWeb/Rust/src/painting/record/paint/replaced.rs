@@ -478,6 +478,7 @@ pub(crate) fn paint_video_foreground<O: Observer>(recorder: &mut PaintRecorder<'
                 crate::painting::record::paint::background::paint_decoded_image_frame(
                     recorder,
                     poster_frame,
+                    frame_size,
                     dst_rect.to_float(),
                     image_rendering,
                     ImageBlend::NORMAL,
