@@ -232,6 +232,17 @@ impl AnimationEffect {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-updatetiming
     pub(crate) fn update_timing(&self, _cx: &BrandedCallContext<'_>, timing: OptionalEffectTiming) -> WebIdlResult<()> {
+        // NB: An infinite iteration count has no meaning for an animation whose timeline is progress-based.
+        //     https://github.com/w3c/csswg-drafts/issues/11343
+        if timing.iterations.is_some_and(f64::is_infinite)
+            && self
+                .associated_animation()
+                .is_some_and(|animation| animation.has_progress_based_timeline())
+        {
+            return Err(Exception::type_error(
+                "The iteration count of an animation with a progress-based timeline cannot be infinite",
+            ));
+        }
         self.update_the_timing_properties(timing)
     }
 
