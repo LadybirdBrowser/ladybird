@@ -1,0 +1,8 @@
+first
+replacement
+last
+start=0&%EF%BF%BD=4&middle=2&end=5
+%EF%BF%BD=3&x=2
+first=x&next=y
+16000
+15999

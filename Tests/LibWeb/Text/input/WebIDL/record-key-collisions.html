@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const input = {
+            start: 0,
+            get "\ud800"() { println("first"); return 1; },
+            middle: 2,
+            get "\ufffd"() { println("replacement"); return 3; },
+            get "\udfff"() { println("last"); return 4; },
+            end: 5,
+        };
+        println(new URLSearchParams(input).toString());
+        println(new URLSearchParams({ "\ufffd": 1, x: 2, "\ud800": 3 }).toString());
+        const element = document.createElement("div");
+        element.dataset.first = "x";
+        element.dataset.next = "y";
+        println(new URLSearchParams(element.dataset).toString());
+
+        const many = {};
+        for (let i = 0; i < 16000; ++i)
+            many["key" + i] = String(i);
+        const params = new URLSearchParams(many);
+        println(params.size);
+        println(params.get("key15999"));
+    });
+</script>
