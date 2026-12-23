@@ -45,7 +45,7 @@ if (NOT WIN32)
     string(TOUPPER "${RUST_TARGET_TRIPLE}" rust_target_upper)
     string(REPLACE "-" "_" rust_target_upper "${rust_target_upper}")
     set(rust_test_env
-        "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${RUSTC_TARGET_FLAGS}"
+        "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${RUSTC_TEST_TARGET_FLAGS}"
         "LLVM_LIBC_INCLUDE_DIR=${LLVM_LIBC_INCLUDE_DIR}/llvm-libc"
         "LADYBIRD_PYTHON=${Python3_EXECUTABLE}"
     )

@@ -32,6 +32,10 @@ list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_BINARY_TARGET_FLAGS)
 list(APPEND RUSTC_TARGET_FLAGS ${RUSTC_TARGET_PGO_FLAGS})
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
+# Cargo resolves dependencies before rustc sets cfg(test). Let manifests leave out dependencies
+# that only the non-test build of a crate needs, even when cargo test builds the whole workspace.
+set(RUSTC_TEST_TARGET_FLAGS "${RUSTC_TARGET_FLAGS} --cfg ladybird_unit_tests")
+
 # import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_AK] [NO_DEFAULT_FEATURES]
 #                   [SEPARATE_TARGET_DIR] [FEATURES feature...] [KEEP_SYMBOLS symbol...]
 #                   [ENVIRONMENT VARIABLE=value...] [GENERATED_SOURCES file...])
@@ -378,6 +382,7 @@ function(test_rust_crate)
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
         TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/tests/${ARG_CRATE_NAME}"
+        UNIT_TEST
     )
     list(APPEND cargo_env ${ARG_ENVIRONMENT})
     # A test binary that links Ladybird's C++ libraries can also hold Rust definitions of their symbols, such as the
@@ -415,7 +420,7 @@ endfunction()
 
 # Shared cargo setup for Rust build and test targets.
 function(_rust_crate_common_setup)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "BINARY" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR;LIBRARY_TARGET_DIR;NO_AK" "")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "BINARY;UNIT_TEST" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR;LIBRARY_TARGET_DIR;NO_AK" "")
 
     set(manifest_path "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_MANIFEST_PATH}")
 
@@ -459,6 +464,8 @@ function(_rust_crate_common_setup)
 
     if (ARG_BINARY)
         set(rustc_target_flags "${RUSTC_BINARY_TARGET_FLAGS}")
+    elseif (ARG_UNIT_TEST)
+        set(rustc_target_flags "${RUSTC_TEST_TARGET_FLAGS}")
     else()
         set(rustc_target_flags "${RUSTC_TARGET_FLAGS}")
     endif()
