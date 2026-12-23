@@ -1575,6 +1575,16 @@ impl PreparedInlineContent {
         InlineContentPreparer::prepare(&pass, block_container, inline_basis)
     }
 
+    /// Text between inline box edges, with no tab stops to position.
+    fn resolved_text_items(&self, range: std::ops::Range<usize>) -> impl Iterator<Item = Item> {
+        let start = range.start;
+        self.items[range].iter().enumerate().map(move |(offset, item)| {
+            let mut item = Item::from_prepared_text(start + offset, item);
+            item.add_autospace_gap(self);
+            item
+        })
+    }
+
     pub(crate) fn resolve_items_for_run(
         self: std::sync::Arc<Self>,
         context: &mut inline_formatting_context::InlineFormattingContext<'_>,
@@ -1590,16 +1600,7 @@ impl PreparedInlineContent {
             && self.tab_stops.is_empty()
             && self.items.iter().all(|item| item.type_() == ItemType::Text)
         {
-            let items = self
-                .items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    let mut item = Item::from_prepared_text(index, item);
-                    item.add_autospace_gap(&self);
-                    item
-                })
-                .collect::<Vec<_>>();
+            let items = self.resolved_text_items(0..self.items.len()).collect::<Vec<_>>();
             return InlineLevelIterator {
                 entered_box_model_nodes: Vec::new(),
                 empty_inline_boxes: Default::default(),
@@ -2707,7 +2708,10 @@ impl<'context> RunItemResolver<'_, 'context> {
         let prepared = self.prepared;
         let mut items: Vec<Item> = Vec::with_capacity(prepared.items.len());
         let mut next_non_whitespace = 0;
-        for (index, prepared_item) in prepared.items.iter().enumerate() {
+        let mut next_item = 0;
+        while let Some(prepared_item) = prepared.items.get(next_item) {
+            let index = next_item;
+            next_item += 1;
             self.item_count = items.len();
             self.apply_inline_box_events_at(index, false);
             // Between inline box edges, text already has its final metrics. Once past the last tab
@@ -2717,11 +2721,18 @@ impl<'context> RunItemResolver<'_, 'context> {
                 && self.closed_bidi_empty_boxes.is_empty()
                 && self.next_tab_stop == prepared.tab_stops.len()
             {
-                self.in_flow_item_count += 1;
+                // No box can open or close until the next event. Resolve the whole
+                // run of text before it without checking the edges of every word.
+                let end = prepared
+                    .box_events
+                    .get(self.next_box_event)
+                    .map_or(prepared.items.len(), InlineBoxEvent::item_index);
+                while next_item < end && prepared.items[next_item].type_() == ItemType::Text {
+                    next_item += 1;
+                }
+                self.in_flow_item_count += next_item - index;
                 self.inline_boxes_ending_with_item.clear();
-                let mut item = Item::from_prepared_text(index, prepared_item);
-                item.add_autospace_gap(prepared);
-                items.push(item);
+                items.extend(prepared.resolved_text_items(index..next_item));
                 continue;
             }
             if !self.pending_inline_edges.is_empty()
