@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+    div {
+        font: 24px monospace;
+        width: 10ch;
+    }
+</style>
+<!-- End each text node before the space so the chunker starts over for each word. -->
+<div>one<!----> two<!----> 123<!----> four<!----> five</div>
+<div>one<!----> two<!----> three&#x301;<!----> four</div>
+<div>one<!----> two<!----> &#x301;three<!----> four</div>
