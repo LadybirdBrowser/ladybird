@@ -52,10 +52,8 @@ use crate::webidl::dom_exception::AnyDOMException;
 
 /// Reads the value of an indexed property of a wrapper, if the index is a supported property index. The special
 /// operations of the interfaces implemented in Rust are the entry points that the generated bindings define for them.
-pub(crate) type IndexedPropertyGetter = unsafe fn(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<Value>;
-/// Reads the value of a named property, if the name, an AK::Utf16FlyString, is a supported property name.
-pub(crate) type NamedPropertyGetter =
-    unsafe extern "C" fn(wrapper: *mut c_void, name: usize, out_value: &mut JSValue) -> bool;
+pub(crate) type IndexedPropertyGetter = fn(&Vm, Gc<Object>, u32) -> Option<Value>;
+pub(crate) type NamedPropertyGetter = fn(&Vm, Gc<Object>, &Utf16FlyString) -> Option<Value>;
 pub(crate) type IndexedPropertySetter =
     unsafe extern "C" fn(wrapper: *mut c_void, index: u32, value: JSValue) -> RawNativeFunctionResult;
 pub(crate) type NamedPropertySetter =
@@ -63,11 +61,8 @@ pub(crate) type NamedPropertySetter =
 /// Deletes a named property; its normal completion is false if the steps indicated that the deletion failed.
 pub(crate) type NamedPropertyDeleter =
     unsafe extern "C" fn(wrapper: *mut c_void, name: usize) -> RawNativeFunctionResult;
-/// Calls `append` with each supported property name, an AK::Utf16FlyString whose reference it transfers.
-pub(crate) type SupportedPropertyNames =
-    unsafe extern "C" fn(wrapper: *mut c_void, names: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
-/// Whether the name, an AK::Utf16FlyString, is a supported property name.
-pub(crate) type IsSupportedPropertyName = unsafe extern "C" fn(wrapper: *mut c_void, name: usize) -> bool;
+pub(crate) type SupportedPropertyNames = fn(&Vm, Gc<Object>, &mut Vec<Utf16FlyString>);
+pub(crate) type IsSupportedPropertyName = fn(&Vm, Gc<Object>, &Utf16FlyString) -> bool;
 
 /// What the internal methods of a legacy platform object need to know about the interfaces it implements, accumulated
 /// over its interface's inheritance chain, which the generated bindings define for each such wrapper. A wrapper's host
@@ -136,9 +131,6 @@ impl LegacyPlatformObjectInfo {
         is_supported_property_name: None,
     };
 }
-
-// SAFETY: The information is constant data that lives as long as the process, which no thread writes.
-unsafe impl Sync for LegacyPlatformObjectInfo {}
 
 /// The engine flags of every platform object's host class, but those of the interfaces implemented in Rust that have no
 /// special operations and inherit from no interface implemented in C++.
@@ -322,8 +314,7 @@ fn item_value(vm: &Vm, info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, ind
         //     interface implemented in C++.
         return form_or_select_item(vm, wrapper, index).map(|value| wrap_property_value(vm, wrapper, value));
     };
-    // SAFETY: The hook supplies a live wrapper in this VM and the getter belongs to its interface.
-    unsafe { getter(vm, wrapper, index) }
+    getter(vm, wrapper, index)
 }
 
 fn named_item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: &Utf16FlyString) -> Value {
@@ -338,19 +329,12 @@ fn named_item_value(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: 
         }
         return Value::UNDEFINED;
     };
-    let mut value = Value::UNDEFINED.to_raw();
-    // SAFETY: The wrapper and the name are live, and the getter writes the value if it returns true.
-    if unsafe { named_item_value(wrapper_into_abi(wrapper), name.raw_identity(), &mut value) } {
-        // SAFETY: The getter wrote a live value.
-        return unsafe { Value::from_raw(value) };
-    }
-    Value::UNDEFINED
+    named_item_value(wrapper_vm(&wrapper), wrapper, name).unwrap_or(Value::UNDEFINED)
 }
 
-unsafe extern "C" fn append_supported_property_name(names: *mut c_void, name: usize) {
-    // SAFETY: The names are the vector that supported_property_names() passes, and the name is a fly string whose
-    //         reference the caller transfers.
-    unsafe { (*names.cast::<Vec<Utf16FlyString>>()).push(Utf16FlyString::from_raw_owned(name)) };
+fn wrapper_vm(wrapper: &Object) -> &Vm {
+    // SAFETY: The reference keeps the wrapper live for the borrow.
+    unsafe { vm_of_cell(core::ptr::from_ref(wrapper).cast()) }
 }
 
 /// The supported property names of a wrapper whose implementation is not an object of LibWeb's C++.
@@ -360,14 +344,7 @@ fn supported_property_names_of_non_wrappable(
 ) -> Vec<Utf16FlyString> {
     let mut names = Vec::new();
     if let Some(supported_property_names) = info.supported_property_names {
-        // SAFETY: The wrapper is live, and the names are a vector of fly strings.
-        unsafe {
-            supported_property_names(
-                wrapper_into_abi(wrapper),
-                (&raw mut names).cast::<c_void>(),
-                append_supported_property_name,
-            );
-        }
+        supported_property_names(wrapper_vm(&wrapper), wrapper, &mut names);
     }
     names
 }
@@ -432,18 +409,15 @@ fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Objec
         return unsafe { web_bindings_wrappable_is_supported_property_name(wrappable.as_ptr(), name.raw_identity()) };
     }
     info.is_supported_property_name
-        // SAFETY: The wrapper and the name are live.
-        .is_some_and(|is_supported| unsafe { is_supported(wrapper_into_abi(wrapper), name.raw_identity()) })
+        .is_some_and(|is_supported| is_supported(wrapper_vm(&wrapper), wrapper, name))
 }
 
 fn is_supported_property_index(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) -> bool {
-    // SAFETY: The wrapper is live.
-    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
+    let vm = wrapper_vm(&wrapper);
     let Some(getter) = info.item_value else {
         return form_or_select_item(vm, wrapper, index).is_some();
     };
-    // SAFETY: The hook supplies a live wrapper in this VM and the getter belongs to its interface.
-    unsafe { getter(vm, wrapper, index) }.is_some()
+    getter(vm, wrapper, index).is_some()
 }
 
 /// https://webidl.spec.whatwg.org/#dfn-named-property-visibility
