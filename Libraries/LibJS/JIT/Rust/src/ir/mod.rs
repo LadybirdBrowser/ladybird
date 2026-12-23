@@ -1599,98 +1599,129 @@ impl Float64UnaryOp {
     }
 }
 
-/// What `Op::CallFloat64Function` computes: the `Math` function of that
-/// name, of numbers, or the result of a `Date` builtin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Float64Function {
-    Exp,
-    Log,
-    Sin,
-    Cos,
-    Tan,
-    Pow,
-    Acos,
-    Acosh,
-    Asin,
-    Asinh,
-    Atan,
-    Atanh,
-    Atan2,
+/// Defines `Float64Function` with a row per function: the variant, how many
+/// numbers it takes and, for the `Math` functions that compiled code calls
+/// it for, the builtin.
+macro_rules! float64_functions {
+    ($($(#[$attribute:meta])* $variant:ident $(($inner:ident))?: $arguments:literal $(for $builtin:ident)?;)*) => {
+        /// What `Op::CallFloat64Function` computes: the `Math` function of that
+        /// name, of numbers, or the result of a `Date` builtin.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Float64Function {
+            $($(#[$attribute])* $variant $(($inner))?,)*
+        }
+
+        impl Float64Function {
+            /// How many numbers the function takes.
+            pub const fn argument_count(self) -> usize {
+                match self {
+                    $(Float64Function::$variant { .. } => $arguments,)*
+                }
+            }
+
+            /// The function the builder calls for `builtin`, a function of `Math`.
+            pub fn of_math_builtin(builtin: Builtin) -> Option<Float64Function> {
+                match builtin {
+                    $($(Builtin::$builtin => Some(Float64Function::$variant),)?)*
+                    _ => None,
+                }
+            }
+
+            pub fn name(self) -> &'static str {
+                if let Float64Function::DateGetter(getter) = self {
+                    return getter.name();
+                }
+                match self {
+                    $(Float64Function::$variant { .. } => stringify!($variant),)*
+                }
+            }
+        }
+    };
+}
+
+float64_functions! {
+    Exp: 1 for MathExp;
+    Log: 1 for MathLog;
+    Sin: 1 for MathSin;
+    Cos: 1 for MathCos;
+    Tan: 1 for MathTan;
+    Pow: 2 for MathPow;
+    Acos: 1 for MathAcos;
+    Acosh: 1 for MathAcosh;
+    Asin: 1 for MathAsin;
+    Asinh: 1 for MathAsinh;
+    Atan: 1 for MathAtan;
+    Atanh: 1 for MathAtanh;
+    Atan2: 2 for MathAtan2;
     /// `Math.hypot` of two, three or four numbers.
-    Hypot2,
-    Hypot3,
-    Hypot4,
-    Cbrt,
-    Cosh,
-    Expm1,
-    Log1p,
-    Log10,
-    Log2,
-    Sinh,
-    Tanh,
+    Hypot2: 2;
+    Hypot3: 3;
+    Hypot4: 4;
+    Cbrt: 1 for MathCbrt;
+    Cosh: 1 for MathCosh;
+    Expm1: 1 for MathExpm1;
+    Log1p: 1 for MathLog1p;
+    Log10: 1 for MathLog10;
+    Log2: 1 for MathLog2;
+    Sinh: 1 for MathSinh;
+    Tanh: 1 for MathTanh;
     /// `Math.random`, which takes no number and draws a new one each time,
     /// from the generator of the realm of the `Math.random` function whose
     /// address is in input 0.
-    Random,
+    Random: 0 for MathRandom;
     /// `Date.now()`, which takes no number and reads the system clock.
-    DateNow,
+    DateNow: 0;
     /// A getter of `Date.prototype` of the time value of a Date object.
-    DateGetter(DateGetter),
+    DateGetter(DateGetter): 1;
     /// TimeClip of a number: the time value `new Date(number)` and
     /// `Date.prototype.setTime` make of it.
-    TimeClip,
+    TimeClip: 1;
 }
 
-/// The getters of `Date.prototype` that compute a number from the time value
-/// of a Date object, with the same function as the builtin does. The local
-/// ones (all but the UTC ones) depend on the system time zone too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DateGetter {
-    Date,
-    Day,
-    FullYear,
+/// Defines `DateGetter` with a row per getter: the variant and its name.
+macro_rules! date_getters {
+    ($($(#[$attribute:meta])* $variant:ident: $name:literal;)*) => {
+        /// The getters of `Date.prototype` that compute a number from the time value
+        /// of a Date object, with the same function as the builtin does. The local
+        /// ones (all but the UTC ones) depend on the system time zone too.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum DateGetter {
+            $($(#[$attribute])* $variant,)*
+        }
+
+        impl DateGetter {
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(DateGetter::$variant => $name,)*
+                }
+            }
+        }
+    };
+}
+
+date_getters! {
+    Date: "DateGetDate";
+    Day: "DateGetDay";
+    FullYear: "DateGetFullYear";
     /// `getYear` of Annex B: the local year minus 1900.
-    Year,
-    Hours,
-    Milliseconds,
-    Minutes,
-    Month,
-    Seconds,
-    TimezoneOffset,
-    UtcDate,
-    UtcDay,
-    UtcFullYear,
-    UtcHours,
-    UtcMilliseconds,
-    UtcMinutes,
-    UtcMonth,
-    UtcSeconds,
+    Year: "DateGetYear";
+    Hours: "DateGetHours";
+    Milliseconds: "DateGetMilliseconds";
+    Minutes: "DateGetMinutes";
+    Month: "DateGetMonth";
+    Seconds: "DateGetSeconds";
+    TimezoneOffset: "DateGetTimezoneOffset";
+    UtcDate: "DateGetUTCDate";
+    UtcDay: "DateGetUTCDay";
+    UtcFullYear: "DateGetUTCFullYear";
+    UtcHours: "DateGetUTCHours";
+    UtcMilliseconds: "DateGetUTCMilliseconds";
+    UtcMinutes: "DateGetUTCMinutes";
+    UtcMonth: "DateGetUTCMonth";
+    UtcSeconds: "DateGetUTCSeconds";
 }
 
 impl DateGetter {
-    pub fn name(self) -> &'static str {
-        match self {
-            DateGetter::Date => "DateGetDate",
-            DateGetter::Day => "DateGetDay",
-            DateGetter::FullYear => "DateGetFullYear",
-            DateGetter::Year => "DateGetYear",
-            DateGetter::Hours => "DateGetHours",
-            DateGetter::Milliseconds => "DateGetMilliseconds",
-            DateGetter::Minutes => "DateGetMinutes",
-            DateGetter::Month => "DateGetMonth",
-            DateGetter::Seconds => "DateGetSeconds",
-            DateGetter::TimezoneOffset => "DateGetTimezoneOffset",
-            DateGetter::UtcDate => "DateGetUTCDate",
-            DateGetter::UtcDay => "DateGetUTCDay",
-            DateGetter::UtcFullYear => "DateGetUTCFullYear",
-            DateGetter::UtcHours => "DateGetUTCHours",
-            DateGetter::UtcMilliseconds => "DateGetUTCMilliseconds",
-            DateGetter::UtcMinutes => "DateGetUTCMinutes",
-            DateGetter::UtcMonth => "DateGetUTCMonth",
-            DateGetter::UtcSeconds => "DateGetUTCSeconds",
-        }
-    }
-
     /// Whether the result depends on the system time zone.
     pub fn is_local(self) -> bool {
         !matches!(
@@ -1704,52 +1735,6 @@ impl DateGetter {
                 | DateGetter::UtcMonth
                 | DateGetter::UtcSeconds
         )
-    }
-}
-
-impl Float64Function {
-    pub fn name(self) -> &'static str {
-        match self {
-            Float64Function::Exp => "Exp",
-            Float64Function::Log => "Log",
-            Float64Function::Sin => "Sin",
-            Float64Function::Cos => "Cos",
-            Float64Function::Tan => "Tan",
-            Float64Function::Pow => "Pow",
-            Float64Function::Acos => "Acos",
-            Float64Function::Acosh => "Acosh",
-            Float64Function::Asin => "Asin",
-            Float64Function::Asinh => "Asinh",
-            Float64Function::Atan => "Atan",
-            Float64Function::Atanh => "Atanh",
-            Float64Function::Atan2 => "Atan2",
-            Float64Function::Hypot2 => "Hypot2",
-            Float64Function::Hypot3 => "Hypot3",
-            Float64Function::Hypot4 => "Hypot4",
-            Float64Function::Cbrt => "Cbrt",
-            Float64Function::Cosh => "Cosh",
-            Float64Function::Expm1 => "Expm1",
-            Float64Function::Log1p => "Log1p",
-            Float64Function::Log10 => "Log10",
-            Float64Function::Log2 => "Log2",
-            Float64Function::Sinh => "Sinh",
-            Float64Function::Tanh => "Tanh",
-            Float64Function::Random => "Random",
-            Float64Function::DateNow => "DateNow",
-            Float64Function::DateGetter(getter) => getter.name(),
-            Float64Function::TimeClip => "TimeClip",
-        }
-    }
-
-    /// How many numbers the function takes.
-    pub fn argument_count(self) -> usize {
-        match self {
-            Float64Function::Pow | Float64Function::Atan2 | Float64Function::Hypot2 => 2,
-            Float64Function::Hypot3 => 3,
-            Float64Function::Hypot4 => 4,
-            Float64Function::Random | Float64Function::DateNow => 0,
-            _ => 1,
-        }
     }
 }
 

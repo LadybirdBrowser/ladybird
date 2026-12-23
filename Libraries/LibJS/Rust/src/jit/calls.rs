@@ -11,10 +11,11 @@ use core::ptr::NonNull;
 
 use libjs_abi::register;
 use libjs_jit::ir::{DateGetter, Float64Function};
-use libjs_runtime_macros::{jit_abi, jit_function_address};
+use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature};
 
 use super::code::EntryStatus;
 use super::entry_exit::{can_enter_jit_code, enter_jit_code};
+use super::helper_calls::signature_is;
 use super::{frame_of, visit_frames_above};
 use crate::bytecode::encoding::Operand;
 use crate::bytecode::executable::{Executable, PropertyLookupCache};
@@ -1524,60 +1525,87 @@ pub extern "C" fn libjs_jit_primitive_to_string(vm: &Vm, primitive: u64) -> u64 
     Value::from_string(primitive.to_primitive_string(vm).must()).0
 }
 
-/// The address of the runtime's `double (double...)` function that computes `function`, which JIT code calls with
-/// numbers (see `Op::CallFloat64Function`).
-pub fn float64_function_address(function: Float64Function) -> u64 {
-    match function {
-        Float64Function::Exp => jit_function_address!(libjs_jit_math_exp),
-        Float64Function::Log => jit_function_address!(libjs_jit_math_log),
-        Float64Function::Sin => jit_function_address!(libjs_jit_math_sin),
-        Float64Function::Cos => jit_function_address!(libjs_jit_math_cos),
-        Float64Function::Tan => jit_function_address!(libjs_jit_math_tan),
-        Float64Function::Pow => jit_function_address!(libjs_jit_math_pow),
-        Float64Function::Acos => jit_function_address!(libjs_jit_math_acos),
-        Float64Function::Acosh => jit_function_address!(libjs_jit_math_acosh),
-        Float64Function::Asin => jit_function_address!(libjs_jit_math_asin),
-        Float64Function::Asinh => jit_function_address!(libjs_jit_math_asinh),
-        Float64Function::Atan => jit_function_address!(libjs_jit_math_atan),
-        Float64Function::Atanh => jit_function_address!(libjs_jit_math_atanh),
-        Float64Function::Atan2 => jit_function_address!(libjs_jit_math_atan2),
-        Float64Function::Hypot2 => jit_function_address!(libjs_jit_math_hypot2),
-        Float64Function::Hypot3 => jit_function_address!(libjs_jit_math_hypot3),
-        Float64Function::Hypot4 => jit_function_address!(libjs_jit_math_hypot4),
-        Float64Function::Cbrt => jit_function_address!(libjs_jit_math_cbrt),
-        Float64Function::Cosh => jit_function_address!(libjs_jit_math_cosh),
-        Float64Function::Expm1 => jit_function_address!(libjs_jit_math_expm1),
-        Float64Function::Log1p => jit_function_address!(libjs_jit_math_log1p),
-        Float64Function::Log10 => jit_function_address!(libjs_jit_math_log10),
-        Float64Function::Log2 => jit_function_address!(libjs_jit_math_log2),
-        Float64Function::Sinh => jit_function_address!(libjs_jit_math_sinh),
-        Float64Function::Tanh => jit_function_address!(libjs_jit_math_tanh),
-        Float64Function::Random => jit_function_address!(libjs_jit_math_random),
-        Float64Function::DateNow => jit_function_address!(libjs_jit_date_now),
-        Float64Function::TimeClip => jit_function_address!(libjs_jit_time_clip),
-        Float64Function::DateGetter(DateGetter::Date) => jit_function_address!(libjs_jit_date_get_date),
-        Float64Function::DateGetter(DateGetter::Day) => jit_function_address!(libjs_jit_date_get_day),
-        Float64Function::DateGetter(DateGetter::FullYear) => jit_function_address!(libjs_jit_date_get_full_year),
-        Float64Function::DateGetter(DateGetter::Year) => jit_function_address!(libjs_jit_date_get_year),
-        Float64Function::DateGetter(DateGetter::Hours) => jit_function_address!(libjs_jit_date_get_hours),
-        Float64Function::DateGetter(DateGetter::Milliseconds) => jit_function_address!(libjs_jit_date_get_milliseconds),
-        Float64Function::DateGetter(DateGetter::Minutes) => jit_function_address!(libjs_jit_date_get_minutes),
-        Float64Function::DateGetter(DateGetter::Month) => jit_function_address!(libjs_jit_date_get_month),
-        Float64Function::DateGetter(DateGetter::Seconds) => jit_function_address!(libjs_jit_date_get_seconds),
-        Float64Function::DateGetter(DateGetter::TimezoneOffset) => {
-            jit_function_address!(libjs_jit_date_get_timezone_offset)
+/// Defines `float64_function_address()`, the address of the runtime's function that computes a `Float64Function`,
+/// which JIT code calls with numbers (see `Op::CallFloat64Function`), with a row per function. Every variant has a
+/// row, and each row checks at build time that the function takes and returns what JIT code passes and expects.
+macro_rules! float64_functions {
+    ($($variant:ident $(($getter:ident))? => $function:ident;)*) => {
+        pub fn float64_function_address(function: Float64Function) -> u64 {
+            match function {
+                $(Float64Function::$variant $((DateGetter::$getter))? => jit_function_address!($function),)*
+            }
         }
-        Float64Function::DateGetter(DateGetter::UtcDate) => jit_function_address!(libjs_jit_date_get_utc_date),
-        Float64Function::DateGetter(DateGetter::UtcDay) => jit_function_address!(libjs_jit_date_get_utc_day),
-        Float64Function::DateGetter(DateGetter::UtcFullYear) => jit_function_address!(libjs_jit_date_get_utc_full_year),
-        Float64Function::DateGetter(DateGetter::UtcHours) => jit_function_address!(libjs_jit_date_get_utc_hours),
-        Float64Function::DateGetter(DateGetter::UtcMilliseconds) => {
-            jit_function_address!(libjs_jit_date_get_utc_milliseconds)
-        }
-        Float64Function::DateGetter(DateGetter::UtcMinutes) => jit_function_address!(libjs_jit_date_get_utc_minutes),
-        Float64Function::DateGetter(DateGetter::UtcMonth) => jit_function_address!(libjs_jit_date_get_utc_month),
-        Float64Function::DateGetter(DateGetter::UtcSeconds) => jit_function_address!(libjs_jit_date_get_utc_seconds),
-    }
+
+        $(
+            const _: () = assert!(
+                float64_function_takes(
+                    Float64Function::$variant $((DateGetter::$getter))?,
+                    jit_function_signature!($function),
+                ),
+                concat!(stringify!($function), " does not take or return what JIT code passes and expects"),
+            );
+        )*
+    };
+}
+
+/// Whether a function of the parameter and return types `signature` (see `jit_function_signature!`) takes what JIT
+/// code passes to the function of `function` and returns what it expects: a number for each of its numbers, or the
+/// `Math.random` function for `Random`, and a number back.
+const fn float64_function_takes(function: Float64Function, signature: (&[&str], &str)) -> bool {
+    const NUMBERS: &[&str] = &["f64"; 4];
+    let parameters = match function {
+        Float64Function::Random => &["&Object"],
+        _ => NUMBERS.split_at(function.argument_count()).0,
+    };
+    signature_is(signature, parameters, "f64")
+}
+
+float64_functions! {
+    Exp => libjs_jit_math_exp;
+    Log => libjs_jit_math_log;
+    Sin => libjs_jit_math_sin;
+    Cos => libjs_jit_math_cos;
+    Tan => libjs_jit_math_tan;
+    Pow => libjs_jit_math_pow;
+    Acos => libjs_jit_math_acos;
+    Acosh => libjs_jit_math_acosh;
+    Asin => libjs_jit_math_asin;
+    Asinh => libjs_jit_math_asinh;
+    Atan => libjs_jit_math_atan;
+    Atanh => libjs_jit_math_atanh;
+    Atan2 => libjs_jit_math_atan2;
+    Hypot2 => libjs_jit_math_hypot2;
+    Hypot3 => libjs_jit_math_hypot3;
+    Hypot4 => libjs_jit_math_hypot4;
+    Cbrt => libjs_jit_math_cbrt;
+    Cosh => libjs_jit_math_cosh;
+    Expm1 => libjs_jit_math_expm1;
+    Log1p => libjs_jit_math_log1p;
+    Log10 => libjs_jit_math_log10;
+    Log2 => libjs_jit_math_log2;
+    Sinh => libjs_jit_math_sinh;
+    Tanh => libjs_jit_math_tanh;
+    Random => libjs_jit_math_random;
+    DateNow => libjs_jit_date_now;
+    TimeClip => libjs_jit_time_clip;
+    DateGetter(Date) => libjs_jit_date_get_date;
+    DateGetter(Day) => libjs_jit_date_get_day;
+    DateGetter(FullYear) => libjs_jit_date_get_full_year;
+    DateGetter(Year) => libjs_jit_date_get_year;
+    DateGetter(Hours) => libjs_jit_date_get_hours;
+    DateGetter(Milliseconds) => libjs_jit_date_get_milliseconds;
+    DateGetter(Minutes) => libjs_jit_date_get_minutes;
+    DateGetter(Month) => libjs_jit_date_get_month;
+    DateGetter(Seconds) => libjs_jit_date_get_seconds;
+    DateGetter(TimezoneOffset) => libjs_jit_date_get_timezone_offset;
+    DateGetter(UtcDate) => libjs_jit_date_get_utc_date;
+    DateGetter(UtcDay) => libjs_jit_date_get_utc_day;
+    DateGetter(UtcFullYear) => libjs_jit_date_get_utc_full_year;
+    DateGetter(UtcHours) => libjs_jit_date_get_utc_hours;
+    DateGetter(UtcMilliseconds) => libjs_jit_date_get_utc_milliseconds;
+    DateGetter(UtcMinutes) => libjs_jit_date_get_utc_minutes;
+    DateGetter(UtcMonth) => libjs_jit_date_get_utc_month;
+    DateGetter(UtcSeconds) => libjs_jit_date_get_utc_seconds;
 }
 
 /// `Date.now()`: reads the system clock like the builtin does.
