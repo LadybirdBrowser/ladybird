@@ -103,6 +103,7 @@
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
+#include <LibWeb/HTML/Favicon.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
@@ -908,8 +909,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     for (auto const& grid_highlight : m_grid_highlights)
         visitor.visit(grid_highlight.node);
     visitor.visit(m_active_favicon);
-    if (m_fallback_svg_favicon.has_value())
-        visitor.visit(m_fallback_svg_favicon->image);
+    visitor.visit(m_fallback_svg_favicon);
     visitor.visit(m_browsing_context);
     visitor.visit(m_active_element);
     visitor.visit(m_focus_visibility_request_target);
@@ -3869,7 +3869,7 @@ void Document::report_finished_loading()
         navigable->restore_pending_persisted_state_for_completed_document(*this);
     if (navigable && navigable->is_traversable()) {
         if (!is_decoded_svg()) {
-            HTML::HTMLLinkElement::load_fallback_favicon_if_needed(*this);
+            HTML::load_fallback_favicon_if_needed(*this);
             navigable->page().client().page_did_finish_loading(navigable->id(), id());
         }
     } else {
@@ -4588,21 +4588,21 @@ static GC::Ptr<HTML::HTMLLinkElement> select_favicon(Document& document)
     // declared in tree order at the time that the user agent collected the list of icons.
     GC::Ptr<HTML::HTMLLinkElement> selected;
     head->for_each_in_subtree_of_type<HTML::HTMLLinkElement>([&](auto& link) {
-        if (!link.has_loaded_icon())
+        if (!link.favicon())
             return TraversalDecision::Continue;
         auto media = link.media();
         if (!media.is_empty() && !CSS::RustMediaList::parse(media).evaluate(document))
             return TraversalDecision::Continue;
-        if (!selected || link.associated_favicon()->bitmap->size().area() >= selected->associated_favicon()->bitmap->size().area())
+        if (!selected || link.favicon()->bitmap().size().area() >= selected->favicon()->bitmap().size().area())
             selected = link;
         return TraversalDecision::Continue;
     });
     return selected;
 }
 
-void Document::set_fallback_svg_favicon(HTML::DecodedImageData& image, NonnullRefPtr<Gfx::Bitmap const> bitmap, URL::URL icon_url, CSS::PreferredColorScheme color_scheme)
+void Document::set_fallback_svg_favicon(GC::Ptr<HTML::Favicon> favicon)
 {
-    m_fallback_svg_favicon = FallbackSVGFavicon { image, move(bitmap), move(icon_url), color_scheme };
+    m_fallback_svg_favicon = favicon;
 }
 
 void Document::update_favicon(HTML::FaviconChangeCause cause)
@@ -4615,29 +4615,22 @@ void Document::update_favicon(HTML::FaviconChangeCause cause)
     bool changed = link.ptr() != m_active_favicon.ptr();
     m_active_favicon = link;
     if (link) {
-        if (!link->update_svg_icon_for_color_scheme() && !changed && cause == HTML::FaviconChangeCause::MediaQuery)
+        auto& favicon = *link->favicon();
+        if (!favicon.update_svg_for_color_scheme(page().preferred_color_scheme()) && !changed && cause == HTML::FaviconChangeCause::MediaQuery)
             return;
-        auto const& favicon = *link->associated_favicon();
-        navigable->page().client().page_did_change_favicon(id(), favicon.url, *favicon.bitmap, cause);
+        navigable->page().client().page_did_change_favicon(id(), favicon.url(), favicon.bitmap(), cause);
         return;
     }
 
-    if (!m_fallback_svg_favicon.has_value()) {
+    if (!m_fallback_svg_favicon) {
         if (changed)
             navigable->page().client().page_did_change_favicon(id(), {}, {}, cause);
         return;
     }
-    auto& fallback = *m_fallback_svg_favicon;
-    auto color_scheme = page().preferred_color_scheme();
-    if (fallback.color_scheme != color_scheme) {
-        if (auto bitmap = HTML::HTMLLinkElement::rasterize_svg_favicon(*fallback.image, color_scheme)) {
-            fallback.bitmap = bitmap.release_nonnull();
-            fallback.color_scheme = color_scheme;
-            changed = true;
-        }
-    }
+    if (m_fallback_svg_favicon->update_svg_for_color_scheme(page().preferred_color_scheme()))
+        changed = true;
     if (changed)
-        navigable->page().client().page_did_change_favicon(id(), fallback.url, *fallback.bitmap, cause);
+        navigable->page().client().page_did_change_favicon(id(), m_fallback_svg_favicon->url(), m_fallback_svg_favicon->bitmap(), cause);
 }
 
 void Document::set_window(HTML::Window& window)

@@ -478,6 +478,7 @@ class DocumentState;
 class DOMStringList;
 class DOMStringMap;
 class EventLoop;
+class Favicon;
 class FormAssociatedElement;
 class FormAssociatedTextControlElement;
 class History;

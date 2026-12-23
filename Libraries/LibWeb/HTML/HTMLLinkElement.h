@@ -10,7 +10,6 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <AK/OwnPtr.h>
 #include <AK/Utf16View.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibHTTP/Forward.h>
@@ -20,7 +19,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {
@@ -52,27 +50,9 @@ public:
     Utf16String href() const { return get_attribute_value(HTML::AttributeNames::href); }
     void set_href(Utf16View value) { set_attribute_value(HTML::AttributeNames::href, value); }
 
-    bool has_loaded_icon() const;
     bool has_icon_keyword() const;
-
-    struct LoadedFavicon {
-        AK_ALLOC_WITH_KMALLOC;
-
-        NonnullRefPtr<Gfx::Bitmap const> bitmap;
-        Optional<URL::URL> url;
-        GC::Ptr<DecodedImageData> svg_image;
-        CSS::PreferredColorScheme svg_color_scheme { CSS::PreferredColorScheme::Auto };
-    };
-    Optional<LoadedFavicon const&> associated_favicon() const
-    {
-        if (m_loaded_icon)
-            return *m_loaded_icon;
-        return {};
-    }
-    bool update_svg_icon_for_color_scheme();
-    static RefPtr<Gfx::Bitmap const> rasterize_svg_favicon(DecodedImageData const&, CSS::PreferredColorScheme);
-
-    static void load_fallback_favicon_if_needed(GC::Ref<DOM::Document>);
+    // The loaded icon, where the element has the icon keyword.
+    GC::Ptr<Favicon> favicon() const;
 
     enum class LinkHeaderPhase : u8 {
         PreMedia,
@@ -132,7 +112,7 @@ private:
     GC::Ptr<Fetch::Infrastructure::FetchController> m_fetch_controller;
     Optional<DOM::DocumentLoadEventDelayer> m_document_load_event_delayer;
 
-    OwnPtr<LoadedFavicon> m_loaded_icon;
+    GC::Ptr<Favicon> m_favicon;
 
     bool m_stylesheet_processing_pending { false };
     Optional<u64> m_fetch_generation_waiting_for_critical_subresources;
