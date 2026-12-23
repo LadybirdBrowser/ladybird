@@ -40,6 +40,7 @@ use crate::dom::rare_extras::rare_extras;
 use crate::dom::strings::push_units;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
+use crate::html::form_controls::non_negative_attribute;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::html_text_area_element;
 use crate::html::input;
@@ -407,7 +408,7 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
         } else {
             ("at least", ak::fly_string_raw!("minlength"))
         };
-        let limit = input_state::non_negative_attribute(read, name);
+        let limit = non_negative_attribute(read, name);
         let unit = if limit == 1 { "character" } else { "characters" };
         let length = if element.class_id() == NodeClassId::HTMLTextAreaElement {
             html_text_area_element::api_value_length(element)
