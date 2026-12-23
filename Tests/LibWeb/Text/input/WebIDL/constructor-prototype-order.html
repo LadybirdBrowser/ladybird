@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const newTarget = new Proxy(function () {}, {
+            get(target, key, receiver) {
+                if (key === "prototype")
+                    println("Get prototype");
+                return Reflect.get(target, key, receiver);
+            },
+        });
+
+        Reflect.construct(TextDecoder, [{
+            toString() {
+                println("Convert label");
+                return "utf-8";
+            },
+        }], newTarget);
+
+        Reflect.construct(ImageData, [1, {
+            valueOf() {
+                println("Convert height");
+                return 1;
+            },
+        }], newTarget);
+
+        try {
+            Reflect.construct(URL, [], newTarget);
+        } catch (error) {
+            println(`Missing argument: ${error.name}`);
+        }
+
+        const sentinel = new Error();
+        try {
+            Reflect.construct(TextDecoder, [{
+                toString() {
+                    throw sentinel;
+                },
+            }], newTarget);
+        } catch (error) {
+            println(`Rethrew the original exception: ${error === sentinel}`);
+        }
+    });
+</script>
