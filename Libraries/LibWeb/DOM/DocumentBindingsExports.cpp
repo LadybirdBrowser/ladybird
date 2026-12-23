@@ -42,7 +42,6 @@ enum class DocumentSetString : u8 {
 // The booleans of a document that web_dom_document_boolean() reads.
 enum class DocumentBoolean : u8 {
     HasFocus,
-    FullscreenEnabled,
     PictureInPictureEnabled,
 };
 
@@ -50,11 +49,6 @@ enum class DocumentBoolean : u8 {
 enum class DocumentObject : u8 {
     FontComputer,
     Selection,
-};
-
-// The steps of a document without arguments that web_dom_document_run() runs.
-enum class DocumentSteps : u8 {
-    WebkitExitFullscreen,
 };
 
 extern "C" {
@@ -68,8 +62,6 @@ Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result);
-void web_dom_document_run(Document*, DocumentSteps);
-void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 void web_dom_document_set_content_type(Document*, FlatPtr content_type);
 void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
@@ -131,8 +123,6 @@ bool web_dom_document_boolean(Document* document, DocumentBoolean which)
     switch (which) {
     case DocumentBoolean::HasFocus:
         return document->has_focus_for_bindings();
-    case DocumentBoolean::FullscreenEnabled:
-        return document->fullscreen_enabled();
     case DocumentBoolean::PictureInPictureEnabled:
         return document->picture_in_picture_enabled();
     }
@@ -180,20 +170,6 @@ bool web_dom_document_open_window(RustFFI::HookException* exception, Document* d
         return false;
     *result = window_proxy.release_value().ptr();
     return true;
-}
-
-void web_dom_document_run(Document* document, DocumentSteps steps)
-{
-    switch (steps) {
-    case DocumentSteps::WebkitExitFullscreen:
-        return document->webkit_exit_fullscreen();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void web_dom_document_exit_fullscreen(Document* document, WebIDL::Promise* promise)
-{
-    document->exit_fullscreen(promise);
 }
 
 void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)

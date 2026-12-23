@@ -7,6 +7,8 @@
 #pragma once
 
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 
 namespace Web {
 
@@ -15,6 +17,12 @@ struct TranslationLanguageSampleABI {
     FlatPtr declared_language;
     FlatPtr text;
 };
+
+namespace DOM {
+
+enum class FullscreenRequester : u8;
+
+}
 
 extern "C" {
 // Defined in Bindings/Rust/src/page/state.rs.
@@ -34,6 +42,16 @@ void web_page_accept_spelling_word(GC::ForeignCell&, FlatPtr word);
 void web_page_forget_accepted_spelling_words(GC::ForeignCell&);
 void web_page_did_complete_spelling_menu_action_for_testing(GC::ForeignCell&, FlatPtr menu);
 
+// Defined in Bindings/Rust/src/page/fullscreen.rs.
+void web_page_request_fullscreen(DOM::Node& element, WebIDL::Promise*, DOM::FullscreenRequester);
+void web_page_exit_fullscreen(DOM::Document&, HTML::CrossProcessId const* requesting_navigable_id);
+void web_page_run_remaining_exit_fullscreen_steps(DOM::Node* document, bool resize);
+bool web_page_fullscreen_container(DOM::Node& container, Fullscreen::RequestType, HTML::CrossProcessId* hosted_root_id);
+void web_page_set_viewport_is_fullscreen(GC::ForeignCell&, bool is_fullscreen);
+void web_page_did_deny_fullscreen_window(GC::ForeignCell&);
+void web_page_container_fullscreen_complete(GC::ForeignCell&, HTML::CrossProcessId const* hosted_root_id);
+void web_page_container_unfullscreen_complete(GC::ForeignCell&, HTML::CrossProcessId const* hosted_root_id);
+
 // Defined in Bindings/Rust/src/page/translation.rs.
 void web_page_did_completely_load_document(DOM::Document&);
 void web_page_start_translation(GC::ForeignCell&, ReadonlyBytes source_language, ReadonlyBytes target_language);
@@ -46,6 +64,9 @@ GC::ForeignCell* web_page_state_of_document(DOM::Document&);
 void web_page_for_each_hosted_document(Page&, void* context, void (*append)(void*, DOM::Document*));
 bool web_page_insert_replacement_text(DOM::Document&, FlatPtr text);
 void web_page_did_change_translator_of(DOM::Document&);
+bool web_page_hosted_root_of(DOM::Document&, HTML::CrossProcessId*);
+void web_page_unfullscreen_descendant_documents(DOM::Document&);
+void web_page_take_held_viewport_size(Page&);
 }
 
 }

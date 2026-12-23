@@ -942,8 +942,8 @@ void ConnectionFromClient::fullscreen_navigable_container(Web::PageId page_id, W
     }
     if (container) {
         // 11 to 13, for the part of the chain of containers this process holds.
-        if (auto hosted_root = page->page().fullscreen_element_and_its_containers(*container, request_type, Web::Page::ElementIsRequestedElement::No)) {
-            page->page().client().page_did_request_container_fullscreen(hosted_root->id(), requesting_navigable_id, request_type);
+        if (auto hosted_root_id = page->page().fullscreen_container(*container, request_type); hosted_root_id.has_value()) {
+            page->page().client().page_did_request_container_fullscreen(*hosted_root_id, requesting_navigable_id, request_type);
             return;
         }
     }
@@ -980,7 +980,7 @@ void ConnectionFromClient::unfullscreen_navigable_container(Web::PageId page_id,
     // above, and the resize the process holding the top-level traversable decides on. The requesting process waits
     // for that exit to complete.
     Web::HTML::TemporaryExecutionContext context { container->document().relevant_settings_object(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    container->document().exit_fullscreen(nullptr, navigable_id);
+    container->document().exit_fullscreen(navigable_id);
 }
 
 void ConnectionFromClient::container_unfullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)

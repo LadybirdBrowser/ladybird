@@ -8,8 +8,10 @@ use core::ffi::c_void;
 
 use ak::{Span, Utf16String};
 use libjs_rust::api::{Root, Trace, Value, Vm};
+use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
 
+use super::fullscreen::CrossProcessId;
 use super::text_services::{self, LentRequest, LentSuggestion};
 use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -57,6 +59,12 @@ unsafe extern "C" {
         context: *mut c_void,
         steps: JsonCloneSteps,
     );
+    fn web_page_client_request_fullscreen(
+        page_client: *mut c_void,
+        request: u8,
+        navigable_id: &CrossProcessId,
+        request_type: FullscreenRequestType,
+    );
     fn web_page_client_request_spell_check(
         page_client: *mut c_void,
         text: usize,
@@ -84,6 +92,18 @@ unsafe extern "C" {
         on_answer: unsafe extern "C" fn(&LentUnit, Option<&Span<'_, LentRun<'_>>>),
     );
     fn web_page_client_request_page_translation_for_testing(page_client: *mut c_void, target_language: usize);
+}
+
+/// What the page asks its client to do for a request to enter or to exit fullscreen.
+pub(super) enum FullscreenClientRequest {
+    EnterWindow,
+    ExitWindow,
+    /// Makes the container of the navigable, which another process holds, fullscreen.
+    EnterContainer(CrossProcessId, FullscreenRequestType),
+    /// Has the document of the container of the navigable, which another process holds, exit fullscreen.
+    ExitContainer(CrossProcessId),
+    /// Tells the process of the navigable that the documents above it have left fullscreen.
+    DidExitContainer(CrossProcessId),
 }
 
 type OnSuggestion = unsafe extern "C" fn(&LentRequest, Option<&LentSuggestion<'_>>);
@@ -167,6 +187,19 @@ impl CppPageClient {
         unsafe {
             web_page_client_received_message_from_web_ui(self.0.as_ptr(), name.raw_identity(), context, steps);
         }
+    }
+
+    pub(super) fn request_fullscreen(&self, request: FullscreenClientRequest) {
+        let standard = FullscreenRequestType::Standard;
+        let (request, navigable_id, request_type) = match request {
+            FullscreenClientRequest::EnterWindow => (0, CrossProcessId::default(), standard),
+            FullscreenClientRequest::ExitWindow => (1, CrossProcessId::default(), standard),
+            FullscreenClientRequest::EnterContainer(navigable_id, request_type) => (2, navigable_id, request_type),
+            FullscreenClientRequest::ExitContainer(navigable_id) => (3, navigable_id, standard),
+            FullscreenClientRequest::DidExitContainer(navigable_id) => (4, navigable_id, standard),
+        };
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_request_fullscreen(self.0.as_ptr(), request, &navigable_id, request_type) };
     }
 
     // SAFETY (of each request): The page client is live, the strings are lent for the call, and the function that C++
