@@ -10,6 +10,7 @@
 #include <AK/AnyOf.h>
 #include <AK/Array.h>
 #include <AK/BuiltinWrappers.h>
+#include <AK/ByteString.h>
 #include <AK/InsertionSort.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
@@ -1750,7 +1751,10 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
         if (!offer_to_trust_certificate)
             mention_certificate_setting = page.offers_to_trust_self_signed_certificates() ? MentionCertificateSetting::Invalid : MentionCertificateSetting::Both;
     }
-    auto error_html = load_error_page(url, error_message.to_utf8(), mention_certificate_setting, certificate_kind != RejectedCertificateKind::None).release_value_but_fixme_should_propagate_errors();
+    auto error_page = load_error_page(url, error_message.to_utf8(), mention_certificate_setting, certificate_kind != RejectedCertificateKind::None);
+    auto error_html = error_page.is_error()
+        ? MUST(String::formatted("<!DOCTYPE html><title>Error</title><p>{}</p>", escape_html_entities(error_message.to_utf8())))
+        : error_page.release_value();
     document->set_deferred_parser_start(GC::create_function(document->heap(), GC::captures(document, move(error_html), offer_to_trust_certificate), [](auto& document_ref, auto& error_html, auto& offer_to_trust_certificate) {
         auto& document = *document_ref;
         auto scripting_mode = document.is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
@@ -1806,6 +1810,11 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
 
     auto& document = *population.document;
     auto params = TRY(create_navigation_params_from_document(settings_object, *this, population.navigation_timing_type, document));
+    auto create_error_page = [&](URL::URL const& failed_url, Utf16String const& error_message) {
+        return PendingDocument::create(*params, DocumentLoadingAlgorithm::HTML, "text/html"_utf16_fly_string, GC::create_function(heap(), GC::captures(failed_url, error_message), [](auto& url, auto& message, GC::Ref<DOM::Document> document, NavigationParams const& params) {
+            populate_navigation_error_document(document, params, url, message);
+        }));
+    };
     return document.content.visit(
         [&](NavigationResponseLoadsADocument& document_type) -> ErrorOr<GC::Ptr<PendingDocument>> {
             auto type = MimeSniff::MimeType::parse(document_type.type);
@@ -1813,13 +1822,18 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
             return load_document(*params, document_type.algorithm, *type);
         },
         [&](NavigationErrorPage& error) -> ErrorOr<GC::Ptr<PendingDocument>> {
-            return PendingDocument::create(*params, DocumentLoadingAlgorithm::HTML, "text/html"_utf16_fly_string, GC::create_function(heap(), GC::captures(error.failed_url, error.message), [](auto& url, auto& message, GC::Ref<DOM::Document> document, NavigationParams const& params) {
-                populate_navigation_error_document(document, params, url, message);
-            }));
+            return create_error_page(error.failed_url, error.message);
         },
         [&](NavigationPDFViewer& viewer) -> ErrorOr<GC::Ptr<PendingDocument>> {
+            auto pdf_url = viewer.response.url().copy();
             auto pdf_response = TRY(create_pdf_navigation_response_from_descriptor(settings_object, *this, move(viewer.response), move(viewer.fetch_timing_info)));
-            return load_pdf_viewer(*params, *pdf_response);
+            auto pdf_viewer = load_pdf_viewer(*params, *pdf_response);
+            if (pdf_viewer.is_error()) {
+                warnln("Unable to load the PDF viewer: {}", pdf_viewer.error());
+                stop_response_body_delivery(pdf_response);
+                return create_error_page(pdf_url.value_or(URL::about_blank()), "The PDF viewer couldn\u2019t be loaded"_utf16);
+            }
+            return pdf_viewer.release_value();
         });
 }
 
