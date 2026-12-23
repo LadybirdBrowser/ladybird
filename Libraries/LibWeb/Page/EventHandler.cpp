@@ -237,55 +237,11 @@ static GC::Ptr<HTML::LocalNavigable> local_nested_navigable_at(Layout::Node cons
     return as_if<HTML::LocalNavigable>(nested_navigable_at(layout_node, node).ptr());
 }
 
-// Whether the identity names an element. The document names itself rather than a style node, and a text node's style
-// node says so in its top bit. A row that has gone stale names nothing at all. A shadow root takes an element-kind
-// StyleNodeID too, but no row and no hit test result names one.
-static bool identity_names_element(DOM::NodeIdentity identity)
-{
-    auto style_node = identity.style_node();
-    return style_node != CSS::StyleNodeID {} && !CSS::style_node_is_text(style_node);
-}
-
 static bool parent_element_for_event_dispatch(Layout::Node& target_layout_node, GC::Ptr<DOM::Node>& node, Layout::Node*& layout_node)
 {
-    auto const& read = target_layout_node.held_read();
-    auto& arena = target_layout_node.node_arena();
-    auto identity = DOM::NodeIdentity::of(*node);
-    layout_node = &target_layout_node;
-    if (target_layout_node.is_generated_for_backdrop_pseudo_element()
-        || target_layout_node.is_generated_for_after_pseudo_element()
-        || target_layout_node.is_generated_for_before_pseudo_element()) {
-        identity = target_layout_node.pseudo_element_generator_identity();
-        if (auto* generator_layout_node = identity.bound_layout_node(read, arena))
-            layout_node = generator_layout_node;
-    }
-
-    // NB: The document outlives every live row of its arena.
-    VERIFY(arena.document());
-    auto& document = *arena.document();
-
-    // NB: Text dispatches to its parent element in the flat tree, which has no box of its own when it is
-    //     `display: contents`. The walk below still finds the box the event coordinates are relative to.
-    GC::Ptr<DOM::Element> text_parent;
-    if (identity && CSS::style_node_is_text(identity.style_node())) {
-        if (auto text = identity.resolve(document))
-            text_parent = text->flat_tree_parent_element();
-    }
-
-    while (layout_node && identity && !identity_names_element(identity)) {
-        auto row_identity = layout_node->is_anonymous() ? DOM::NodeIdentity {} : layout_node->dom_node_identity();
-        if (row_identity && row_identity != identity) {
-            identity = row_identity;
-            continue;
-        }
-        if (!layout_node->parent())
-            break;
-        layout_node = layout_node->parent();
-    }
-    if (text_parent)
-        node = text_parent;
-    else
-        node = identity.resolve(document);
+    auto slot = Layout::Node::slot_id(&target_layout_node);
+    node = DOM::RustFFI::rust_html_event_dispatch_target(node.ptr(), &slot);
+    layout_node = target_layout_node.node_arena().node_if_live(target_layout_node.held_read(), slot);
     return node && layout_node;
 }
 
@@ -313,7 +269,7 @@ void EventHandler::PointerState::start_slider_drag_for_press(DOM::Node& pressed_
                 slider_drag = SliderDrag { *input, input->value() };
                 if (properties.pointer_type == PointerType::Mouse && !pending_capture_target)
                     pending_capture_target = input;
-                input->set_slider_value_from_position(viewport_position);
+                DOM::RustFFI::rust_html_input_set_slider_value_from_position(input, viewport_position);
             }
             return;
         }
@@ -332,7 +288,7 @@ void EventHandler::PointerState::handle_slider_mouse_event(Utf16FlyString const&
     if (name == UIEvents::EventNames::mousemove) {
         if (!input->has_uncommitted_changes())
             slider_drag->value_before_edit = input->value();
-        input->set_slider_value_from_position(viewport_position);
+        DOM::RustFFI::rust_html_input_set_slider_value_from_position(input.ptr(), viewport_position);
     } else if (name == UIEvents::EventNames::mouseup && (properties.pointer_type == PointerType::Mouse || button == UIEvents::MouseButton::Primary)) {
         DOM::RustFFI::rust_html_input_finish_slider_drag(input.ptr(), slider_drag.release_value().value_before_edit.raw_identity());
     }

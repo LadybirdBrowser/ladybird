@@ -538,46 +538,6 @@ bool HTMLInputElement::shows_placeholder() const
     return has_attribute(HTML::AttributeNames::placeholder);
 }
 
-static Optional<double> slider_fraction_at_position(DOM::Element& track, DOM::Element& thumb, CSSPixelPoint viewport_position)
-{
-    Layout::ForcedReadScope read { track.document() };
-    track.document().update_layout_if_needed_for_node(track, DOM::UpdateLayoutReason::ElementGetClientRects);
-    auto* track_node = track.layout_node(read);
-    auto* thumb_node = thumb.layout_node(read);
-    if (!track_node || !Painting::has_committed_box(*track_node))
-        return {};
-
-    auto offset = Painting::mouse_event_offset(*track_node, viewport_position);
-    auto writing_mode = track_node->writing_mode();
-    bool horizontal = writing_mode == CSS::WritingMode::HorizontalTb;
-    auto track_length = horizontal ? Painting::content_width(*track_node) : Painting::content_height(*track_node);
-    CSSPixels thumb_length;
-    if (thumb_node && Painting::has_committed_box(*thumb_node)) {
-        auto thumb_rect = Painting::absolute_border_box_rect(*thumb_node);
-        thumb_length = horizontal ? thumb_rect.width() : thumb_rect.height();
-    }
-    auto travel = track_length - thumb_length;
-    if (travel <= 0)
-        return {};
-    double pointer = (horizontal ? offset.x() : offset.y()).to_double();
-    double fraction = clamp((pointer - thumb_length.to_double() / 2) / travel.to_double(), 0.0, 1.0);
-    if ((track_node->direction() == CSS::Direction::Rtl) != (writing_mode == CSS::WritingMode::SidewaysLr))
-        return 1 - fraction;
-    return fraction;
-}
-
-// NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
-void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
-{
-    auto const* state = m_type_specific_state.ptr();
-    if (type_state() != TypeAttributeState::Range || !state || !state->shadow_parts.slider_runnable_track || !state->shadow_parts.slider_thumb)
-        return;
-    auto& track = as<DOM::Element>(*state->shadow_parts.slider_runnable_track);
-    auto& thumb = as<DOM::Element>(*state->shadow_parts.slider_thumb);
-    if (auto fraction = slider_fraction_at_position(track, thumb, viewport_position); fraction.has_value())
-        DOM::RustFFI::rust_html_input_set_slider_value_from_fraction(this, *fraction);
-}
-
 // NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs. WebContent sets it through this.
 void HTMLInputElement::set_slider_value_from_user(double number, CommitChange commit)
 {
