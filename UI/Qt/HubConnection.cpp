@@ -81,35 +81,25 @@ void HubConnection::crash_reports_changed()
 static auto response_or_failure_to(Function<void(Hub::RequestResponse)> on_response)
 {
     return [on_response = move(on_response)](IPC::ReplyOr<Hub::RequestResponse> reply) {
-        if (!reply.is_error())
-            on_response(reply.release_value());
-        else if (reply.error() != IPC::ReplyError::Cancelled)
+        if (reply.is_error())
             on_response({ true, {}, {}, {} });
+        else
+            on_response(reply.release_value());
     };
 }
 
 Function<void()> HubConnection::fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate is_private, Function<void(Hub::RequestResponse)> on_response)
 {
-    auto request_id = m_next_request_id++;
     auto scope = make<IPC::ReplyScope>();
-    async_fetch_search_suggestions(request_id, engine_name, query, is_private, scope->track(response_or_failure_to(move(on_response))));
-    return [weak_this = make_weak_ptr<HubConnection>(), request_id, scope = move(scope)] {
-        scope->cancel_all();
-        if (weak_this)
-            weak_this->async_stop_request(request_id);
-    };
+    async_fetch_search_suggestions(engine_name, query, is_private, scope->track(response_or_failure_to(move(on_response))));
+    return [scope = move(scope)] { scope->close(); };
 }
 
 Function<void()> HubConnection::post_report(URL::URL const& url, Vector<HTTP::Header> headers, ByteString body, Function<void(Hub::RequestResponse)> on_response)
 {
-    auto request_id = m_next_request_id++;
     auto scope = make<IPC::ReplyScope>();
-    async_post_report(request_id, url, headers, body, scope->track(response_or_failure_to(move(on_response))));
-    return [weak_this = make_weak_ptr<HubConnection>(), request_id, scope = move(scope)] {
-        scope->cancel_all();
-        if (weak_this)
-            weak_this->async_stop_request(request_id);
-    };
+    async_post_report(url, headers, body, scope->track(response_or_failure_to(move(on_response))));
+    return [scope = move(scope)] { scope->close(); };
 }
 
 void HubConnection::view_install_backing_stores(u64 view_id, u64 page_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores)

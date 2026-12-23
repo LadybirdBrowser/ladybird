@@ -160,10 +160,10 @@ impl Handler for Rc<Service> {
         reply: Reply<messages::FetchSearchSuggestionsResponse>,
     ) -> Result<(), Misbehavior> {
         self.start_request(
-            message.request_id,
             crate::requests::RequestOptions::suggestions(),
             |options| message.apply(options),
-            move |response| reply.send(messages::FetchSearchSuggestionsResponse { response }),
+            reply,
+            |response| messages::FetchSearchSuggestionsResponse { response },
         );
         Ok(())
     }
@@ -174,16 +174,11 @@ impl Handler for Rc<Service> {
         reply: Reply<messages::PostReportResponse>,
     ) -> Result<(), Misbehavior> {
         self.start_request(
-            message.request_id,
             crate::requests::RequestOptions::report(),
             |options| message.apply(options),
-            move |response| reply.send(messages::PostReportResponse { response }),
+            reply,
+            |response| messages::PostReportResponse { response },
         );
-        Ok(())
-    }
-
-    fn stop_request(&mut self, message: messages::StopRequest) -> Result<(), Misbehavior> {
-        self.requests.stop(message.request_id);
         Ok(())
     }
 

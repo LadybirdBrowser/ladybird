@@ -258,7 +258,7 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
     return web_ui && web_ui->consume_user_activation();
 }
 
-static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
+static Requests::Request* start_request(RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
 {
     WebView::UIRequestSession session(is_private);
     auto client = session.client();
@@ -270,24 +270,24 @@ static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL
     if (!request)
         return nullptr;
     request->set_buffered_request_finished_callback(
-        [session = move(session), id, request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
+        [session = move(session), request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
             HTTP::HeaderList const& headers, Optional<u32> code, Optional<String> const&, Requests::CacheState, Core::ImmutableBytes payload) {
             if (auto* ui = ConnectionFromUI::the()) {
                 auto value = headers.get(header);
-                hub_request_finished(&ui->service(), id, request, {
-                                                                      .had_network_error = network_error.has_value(),
-                                                                      .has_code = code.has_value(),
-                                                                      .code = code.value_or(0),
-                                                                      .has_header = value.has_value(),
-                                                                      .header = value.has_value() ? value->bytes() : ReadonlyBytes {},
-                                                                      .body = payload.bytes(),
-                                                                  });
+                hub_request_finished(&ui->service(), request, {
+                                                                  .had_network_error = network_error.has_value(),
+                                                                  .has_code = code.has_value(),
+                                                                  .code = code.value_or(0),
+                                                                  .has_header = value.has_value(),
+                                                                  .header = value.has_value() ? value->bytes() : ReadonlyBytes {},
+                                                                  .body = payload.bytes(),
+                                                              });
             }
         });
     return request.leak_ref();
 }
 
-Requests::Request* hub_fetch_search_suggestions(u64 request_id, Arguments::FetchSearchSuggestions& arguments, RequestOptions options)
+Requests::Request* hub_fetch_search_suggestions(Arguments::FetchSearchSuggestions& arguments, RequestOptions options)
 {
     auto& [engine_name, query, is_private] = arguments;
     auto engine = Application::settings().find_search_engine_by_name(engine_name);
@@ -299,10 +299,10 @@ Requests::Request* hub_fetch_search_suggestions(u64 request_id, Arguments::Fetch
 
     auto headers = HTTP::HeaderList::create();
     headers->set({ "User-Agent"sv, Web::default_user_agent });
-    return start_request(request_id, options, *url, headers, {}, is_private);
+    return start_request(options, *url, headers, {}, is_private);
 }
 
-Requests::Request* hub_post_report(u64 request_id, Arguments::PostReport& arguments, RequestOptions options)
+Requests::Request* hub_post_report(Arguments::PostReport& arguments, RequestOptions options)
 {
     auto& [url, headers, body] = arguments;
     if (!WebView::ReportSubmission::is_report_server_url(url))
@@ -312,7 +312,7 @@ Requests::Request* hub_post_report(u64 request_id, Arguments::PostReport& argume
         if (hub_is_report_header(header.name.bytes()))
             request_headers->append(move(header));
     }
-    return start_request(request_id, options, url, request_headers, body.bytes(), WebView::IsPrivate::No);
+    return start_request(options, url, request_headers, body.bytes(), WebView::IsPrivate::No);
 }
 
 void hub_stop_request(Requests::Request* request)

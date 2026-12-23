@@ -132,9 +132,8 @@ endpoint HubServer
     add_web_ui_page(String host, String title) =|
     send_web_ui_message(u64 web_ui_id, String name, JsonValue data) =|
     web_ui_consume_user_activation(u64 web_ui_id) => (bool consumed)
-    fetch_search_suggestions(u64 request_id, String engine_name, String query, WebView::IsPrivate is_private) => async (Hub::RequestResponse response)
-    post_report(u64 request_id, URL::URL url, Vector<HTTP::Header> headers, ByteString body) => async (Hub::RequestResponse response)
-    stop_request(u64 request_id) =|
+    fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate is_private) => async (Hub::RequestResponse response)
+    post_report(URL::URL url, Vector<HTTP::Header> headers, ByteString body) => async (Hub::RequestResponse response)
 
     toggle_devtools_enabled() =|
     check_for_updates(WebView::UpdateCheckTrigger trigger) =|
