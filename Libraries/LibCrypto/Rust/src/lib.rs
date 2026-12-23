@@ -11,8 +11,6 @@
 
 use core::ffi::{CStr, c_int, c_uint};
 
-use subtle::ConstantTimeEq;
-
 use key::Key;
 use openssl::{Cipher, CipherContext, Pkey, end_parameter, octet_string_parameter, uint_parameter, utf8_parameter};
 
@@ -318,7 +316,7 @@ fn cshake(
 }
 
 pub fn timing_safe_compare(left: &[u8], right: &[u8]) -> bool {
-    left.ct_eq(right).into()
+    openssl::constant_time_equal(left, right)
 }
 
 pub fn kmac_validate_parameters(output_length: u32, customization: Option<&[u8]>) -> bool {

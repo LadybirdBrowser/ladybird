@@ -91,6 +91,7 @@ pub(crate) const NID_SECP521R1: c_int = 716;
 pub(crate) const POINT_CONVERSION_UNCOMPRESSED: c_int = 4;
 
 unsafe extern "C" {
+    pub(crate) fn CRYPTO_memcmp(left: *const c_void, right: *const c_void, length: usize) -> c_int;
     pub(crate) fn ERR_clear_error();
     pub(crate) fn OPENSSL_cleanse(pointer: *mut c_void, length: usize);
     pub(crate) fn RAND_bytes(buffer: *mut u8, length: c_int) -> c_int;

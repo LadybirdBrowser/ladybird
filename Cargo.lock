@@ -2008,7 +2008,6 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "ladybird_build_support",
- "subtle",
 ]
 
 [[package]]
