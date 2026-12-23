@@ -36,17 +36,21 @@ libjs_rust = { path = "../../../LibJS/Rust", default-features = false }
 libaudio_rust = { path = "../../../LibAudio/Rust" }
 libmedia_rust = { path = "../../../LibMedia/Rust" }
 libmediaclient_rust = { path = "../../../LibMediaClient/Rust" }
-libscreencapture_rust = { path = "../../../LibScreenCapture/Rust" }
 libtextcodec_rust = { path = "../../../LibTextCodec/Rust" }
 libunicode_rust = { path = "../../../LibUnicode/Rust", default-features = false }
 liburl_rust = { path = "../../../LibURL/Rust", default-features = false }
 libwasm_engine = { path = "../../../LibWasm/Engine", features = ["libgc"] }
 libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
-libweb_rust = { path = "../../Rust" }
-libweb_webaudio = { path = "../../WebAudio/Rust" }
 libwebcommon_rust = { path = "../../../LibWebCommon/Rust" }
 rustc-demangle = "0.1"
 smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
+
+# The bindings' unit tests leave out the runtime. These crates have their own unit tests, and only
+# the bindings would also build them as ordinary libraries in the workspace test build.
+[target.'cfg(not(ladybird_unit_tests))'.dependencies]
+libscreencapture_rust = { path = "../../../LibScreenCapture/Rust" }
+libweb_rust = { path = "../../Rust" }
+libweb_webaudio = { path = "../../WebAudio/Rust" }
 
 [build-dependencies]
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
