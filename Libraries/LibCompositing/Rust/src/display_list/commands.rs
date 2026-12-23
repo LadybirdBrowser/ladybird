@@ -1917,8 +1917,13 @@ display_list_command_drawing_no_known_rect!(Canvas2DClearCanvas);
 pub struct Canvas2DPutImageFrame {
     pub frame_id: ImageFrameResourceId,
     pub position: IntPoint,
+    pub replaces_every_pixel_of_canvas: bool,
 }
-display_list_record_fields!(Canvas2DPutImageFrame { frame_id, position });
+display_list_record_fields!(Canvas2DPutImageFrame {
+    frame_id,
+    position,
+    replaces_every_pixel_of_canvas
+});
 display_list_command_drawing_no_known_rect!(Canvas2DPutImageFrame);
 
 /// The color space that the pixels of a context, and the colors of its commands, are in: the values of
@@ -1942,12 +1947,14 @@ pub struct Canvas2DPutPixels {
     pub position: IntPoint,
     pub size: IntSize,
     pub color_space: Canvas2DColorSpace,
+    pub replaces_every_pixel_of_canvas: bool,
 }
 display_list_record_fields!(Canvas2DPutPixels {
     pixels,
     position,
     size,
-    color_space
+    color_space,
+    replaces_every_pixel_of_canvas
 });
 display_list_command_drawing_no_known_rect!(Canvas2DPutPixels);
 
