@@ -1,0 +1,18 @@
+Ladybird leaves File.type empty for .ini, .jb2, .jbig2, .pam and .qoa
+in the file picker, drag and drop and getFile(). The File API allows
+an empty type when the type is unknown. The File System Standard
+leaves the choice of type for getFile() to the implementation.
+
+With real files selected through Playwright, those five extensions
+gave an empty type in Chrome 159.0.8154.108 on macOS, Chromium
+149.0.7827.0 on Ubuntu 24.04, and Firefox 151.0 and WebKit 26.5 on
+both. The three engines left .c, .cpp, .h and .hpp empty on macOS
+but gave each a source type on Linux. Ladybird keeps text/plain for
+those extensions on both platforms.
+
+Blink calls GetContentTypeFromFileName() with kAllContentTypes for
+user selections. Chromium checks its tables and the OS mapping in
+MimeUtil::GetMimeTypeFromExtensionHelper(). Gecko calls the MIME
+service from FileBlobImpl::GetType(), and GetTypeFromFile() calls
+GetTypeFromExtension(). WebKit calls mimeTypeForExtension() on the
+MIMETypeRegistry in File::computeNameAndContentType().
