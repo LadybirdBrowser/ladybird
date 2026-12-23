@@ -15,8 +15,6 @@ fontconfig = []
 core-text = []
 # Matches installed fonts with DirectWrite, for LibGfx's copy of the crate alone.
 direct-write = ["dep:windows", "dep:windows-core"]
-# Links HarfBuzz, for binaries that do not get it from the libraries that link this crate, such as unit tests.
-link-harfbuzz = []
 
 [dependencies]
 ak = { path = "../../../AK/Rust" }
@@ -38,3 +36,6 @@ windows-core = { version = "0.62", optional = true }
 
 [build-dependencies]
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[dev-dependencies]
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["harfbuzz"] }

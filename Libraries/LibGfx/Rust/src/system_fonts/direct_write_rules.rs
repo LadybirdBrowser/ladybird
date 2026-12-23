@@ -76,7 +76,6 @@ mod tests {
         assert_eq!(style(1000, 10, 3), (999, 9, 0));
     }
 
-    #[cfg(feature = "link-harfbuzz")]
     #[test]
     fn generic_families_name_the_fonts_of_windows() {
         let resolve =

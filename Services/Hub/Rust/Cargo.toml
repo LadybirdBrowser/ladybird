@@ -33,7 +33,7 @@ allocator = ["dep:ladybird_allocator"]
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [dev-dependencies]
-libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false, features = ["link-harfbuzz"] }
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["harfbuzz"] }
 
 [lints]
 workspace = true

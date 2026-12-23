@@ -231,7 +231,7 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
     }
 }
 
-#[cfg(all(test, feature = "link-harfbuzz"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::font_database::FontDatabase;

@@ -17,7 +17,7 @@ libcrypto_rust = { path = "../../LibCrypto/Rust" }
 libhttp_rust = { path = "../../LibHTTP/Rust" }
 
 [dev-dependencies]
-libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl"] }
 
 [lints]
 workspace = true

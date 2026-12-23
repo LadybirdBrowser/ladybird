@@ -59,6 +59,7 @@ members = [
     "Meta/Fuzzers/MatroskaReader",
     "Meta/Fuzzers/WasmParser",
     "Meta/RustBuildSupport",
+    "Meta/RustTestLinks",
     "Services/CameraServer/Rust",
     "Services/Compositor/Rust",
     "Services/Hub/Rust",

@@ -985,6 +985,8 @@ mod tests {
         assert_eq!(store.declared_properties(node, hints), &[declared(4)][..]);
     }
 
+    // NB: A build that aborts on a panic, as the browser's does, has nothing of this to test.
+    #[cfg(panic = "unwind")]
     #[test]
     fn a_panic_while_a_row_is_written_drops_no_value() {
         let ends = [1; ElementDeclarationKind::COUNT];

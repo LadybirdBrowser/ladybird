@@ -366,7 +366,7 @@ with the logging on like this. They link the C++ libraries of a build
 directory, which they find from a target directory inside it:
 
 ```
-CARGO_TARGET_DIR=Build/release/cargo/tests cargo test -p requestserver_service --lib --features requestserver_service/wire-debug -- --nocapture
+CARGO_TARGET_DIR=Build/release/cargo/tests cargo test -p requestserver_service --lib --features requestserver_service/wire-debug,requestserver_service/test-support -- --nocapture
 ```
 
 The `REQUESTSERVER_DEBUG` and `CURL_DEBUG` macros map to the

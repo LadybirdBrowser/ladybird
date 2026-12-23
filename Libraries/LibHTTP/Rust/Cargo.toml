@@ -28,7 +28,9 @@ disk-cache = ["disk-cache-keys", "dep:libc"]
 link-header = ["dep:liburl_rust"]
 
 [dev-dependencies]
-libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
+# The tests of the disk cache keys, which the library has only with the feature that asks for it.
+libcrypto_rust = { path = "../../LibCrypto/Rust" }
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl", "sqlite"] }
 
 [build-dependencies]
 cbindgen = { version = "0.29", default-features = false }

@@ -4,10 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The browser transfers HTML buffers to C++, so both sides must use the same allocator.
-#[cfg(feature = "allocator")]
-extern crate ladybird_allocator;
-
 #[path = "../../../RustDemangle.rs"]
 mod rust_demangle;
 
@@ -34,6 +30,9 @@ mod css_test_stubs;
 #[cfg(not(test))]
 pub mod incremental_document_parser;
 pub(crate) mod main_thread_cell;
+// The unit tests link the C++ libraries through it that the library's users do.
+#[cfg(test)]
+use ladybird_test_links as _;
 pub(crate) use libcompositing_rust::fast_hash;
 
 pub(crate) mod animations;

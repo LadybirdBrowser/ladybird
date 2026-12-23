@@ -1,0 +1,21 @@
+[package]
+name = "ladybird_test_links"
+version = "0.1.0"
+edition = "2024"
+
+# What a crate's unit tests link that the libraries of Ladybird link the crate with otherwise. A crate asks for these
+# through this crate rather than through features of the crates that call the libraries, which would build those
+# crates, and every crate between them and the one tested, apart from what the libraries build.
+[features]
+harfbuzz = []
+openssl = []
+# Only where the libraries are, for a crate that links SQLite by name in its tests.
+sqlite = []
+# Only where the libraries are, for a crate that links libyuv by name in its tests.
+libyuv = []
+
+[build-dependencies]
+ladybird_build_support = { path = "../RustBuildSupport" }
+
+[lints]
+workspace = true

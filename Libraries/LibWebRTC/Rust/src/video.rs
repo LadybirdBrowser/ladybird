@@ -973,10 +973,20 @@ mod tests {
         // Anything but an aggregation is the depacketizer's to judge.
         assert!(is_well_formed_h264_aggregation(&[0x65, 0x88]));
 
-        // The depacketizer reads past the end of this one, where it looks for a size after the empty unit.
-        let malformed = Bytes::from_static(&[0x78, 0, 0, 0]);
-        assert!(std::panic::catch_unwind(|| H264Packet::default().depacketize(&malformed)).is_err());
-        assert!(H264Depacketizer::default().depacketize(&malformed).is_err());
+        assert!(
+            H264Depacketizer::default()
+                .depacketize(&Bytes::from_static(&[0x78, 0, 0, 0]))
+                .is_err()
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn the_depacketizer_reads_past_the_end_of_a_malformed_aggregation() {
+        // It looks for a size after the empty unit, which is why the aggregations are checked before it sees them.
+        H264Packet::default()
+            .depacketize(&Bytes::from_static(&[0x78, 0, 0, 0]))
+            .ok();
     }
 
     #[test]

@@ -29,6 +29,8 @@ videodecoderserver_service = { path = "../../VideoDecoderServer/Rust" }
 
 [features]
 default = []
+# The unit tests that call into the C++ the crate calls into, which link it; see the build script.
+test-support = []
 allocator = ["dep:ladybird_allocator"]
 
 [build-dependencies]

@@ -176,7 +176,7 @@ pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {
         .collect();
 }
 
-#[cfg(all(test, feature = "link-harfbuzz"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::system_fonts::test_support::font_directory;

@@ -136,6 +136,23 @@ pub fn place_library_for_tests(library: &Path) -> (&'static str, String) {
     (kind, name.to_owned())
 }
 
+/// Makes the SQLite that the unit tests of a crate link by name available to them: the one the build system passes
+/// in LADYBIRD_SQLITE_LIBRARY, or else the one that a build directory has, or else the system's.
+pub fn find_sqlite_for_tests() {
+    println!("cargo::rerun-if-env-changed=LADYBIRD_SQLITE_LIBRARY");
+    let library = env::var_os("LADYBIRD_SQLITE_LIBRARY").map(PathBuf::from).or_else(|| {
+        find_in_vcpkg_dependencies(&[
+            "lib/libsqlite3.so",
+            "lib/libsqlite3.dylib",
+            "lib/libsqlite3.a",
+            "lib/sqlite3.lib",
+        ])
+    });
+    if let Some(library) = library {
+        place_library_for_tests(&library);
+    }
+}
+
 /// Make libyuv and its JPEG dependency available to the capture helpers' unit tests.
 pub fn find_libyuv_for_tests() {
     println!("cargo::rerun-if-env-changed=LADYBIRD_LIBYUV_LIBRARY");
@@ -168,6 +185,18 @@ pub fn link_library_for_tests(environment_variable: &str, vcpkg_paths: &[&str], 
     println!("cargo::rustc-link-lib={kind}={name}");
     if kind == "static" && system_name == "harfbuzz" && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo::rustc-link-lib=framework=ApplicationServices");
+    }
+}
+
+/// For a crate whose tests that call into C++ need its test-support feature: says so where LADYBIRD_BUILD_DIRECTORY is
+/// set without it, which alone once had them link the libraries. NB: The variable isn't one to run the script again for,
+/// so that a build that sets it, such as one of the tests, doesn't make cargo build the crate again.
+pub fn warn_without_test_support() {
+    if env::var_os("LADYBIRD_BUILD_DIRECTORY").is_some_and(|directory| !directory.is_empty()) {
+        println!(
+            "cargo::warning=LADYBIRD_BUILD_DIRECTORY is set, but the tests that call into C++ also need --features \
+             test-support"
+        );
     }
 }
 

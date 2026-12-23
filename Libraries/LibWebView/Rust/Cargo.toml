@@ -36,7 +36,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
-libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl"] }
 
 [build-dependencies]
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
