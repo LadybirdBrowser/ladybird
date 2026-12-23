@@ -1,0 +1,16 @@
+When a region’s whole reservation fails, Ladybird reserves half as
+much each time, down to what the region needs right away, and the
+region keeps the smaller reservation. Where the first reservation
+succeeds, nothing changes.
+
+V8 retries the same way for a WebAssembly memory without guard
+regions: BackingStore::AllocateWasmMemory() tries smaller maximums, a
+quarter of the gap less each time, down to the initial size. And
+JavaScriptCore’s Wasm::Memory::tryCreate() falls back to a bounds-
+checked memory when BufferMemoryManager::tryAllocateFastMemory() can’t
+reserve a fast memory’s address space. Gecko sizes up front instead:
+js::gc::InitMemorySubsystem() gets the number of address bits from
+FindAddressLimit() and the RLIMIT_AS limit for VirtualMemoryLimit(),
+and ConfigureHugeMemory() in WasmProcess.cpp turns huge memories off
+when either is below its minimum. Those are from reading each engine’s
+source, not from running it.
