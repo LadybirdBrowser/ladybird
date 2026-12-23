@@ -249,7 +249,7 @@ pub(super) const fn signature_is(signature: (&[&str], &str), parameters: &[&str]
 /// Whether a helper of the parameter and return types `signature` (see `jit_function_signature!`) takes what JIT code
 /// passes for `call` and returns what it expects: the VM, then a u64 for each tagged operand, an i32 for each int32
 /// operand, and a pointer and a count for `HelperOperand::Values`, and the result type of `call.result` back.
-const fn helper_takes(call: Option<HelperCall>, (parameters, result): (&[&str], &str)) -> bool {
+const fn helper_takes(call: Option<&HelperCall>, (parameters, result): (&[&str], &str)) -> bool {
     let Some(call) = call else {
         return false;
     };
