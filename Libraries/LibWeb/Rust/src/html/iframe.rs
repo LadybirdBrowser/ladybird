@@ -107,6 +107,13 @@ pub(crate) fn iframe_fullscreen_flag(node: NodeRef) -> bool {
 }
 
 /// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag
+pub(crate) fn set_iframe_fullscreen_flag(node: NodeRef) {
+    if is_iframe(node) {
+        iframe_core(&node).iframe_fullscreen_flag.set(true);
+    }
+}
+
+/// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag
 pub(crate) fn unset_iframe_fullscreen_flag(node: NodeRef) {
     if is_iframe(node) {
         iframe_core(&node).iframe_fullscreen_flag.set(false);
@@ -521,13 +528,6 @@ pub extern "C" fn rust_html_iframe_element_sandboxing_flag_set(iframe: EntryNode
 pub extern "C" fn rust_html_iframe_element_fullscreen_flag(iframe: EntryNode<'_>) -> bool {
     let (_, iframe) = iframe.enter();
     iframe_fullscreen_flag(iframe)
-}
-
-/// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_iframe_element_set_fullscreen_flag(iframe: EntryNode<'_>) {
-    let (_, iframe) = iframe.enter();
-    iframe_core(&iframe).iframe_fullscreen_flag.set(true);
 }
 
 /// Sets the pending resource-timing start time of `iframe` to null if it is for the navigation whose id is

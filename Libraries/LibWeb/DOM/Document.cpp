@@ -7090,24 +7090,10 @@ void Document::remove_render_blocking_element(GC::Ref<Element> element)
 static_assert(to_underlying(HTML::VisibilityState::Visible) == RustFFI::DOCUMENT_VISIBILITY_STATE_VISIBLE);
 static_assert(to_underlying(HTML::VisibilityState::Hidden) == RustFFI::DOCUMENT_VISIBILITY_STATE_HIDDEN);
 
-static_assert(to_underlying(Fullscreen::RequestType::Standard) == to_underlying(RustFFI::FullscreenRequestType::Standard));
-static_assert(to_underlying(Fullscreen::RequestType::WebKit) == to_underlying(RustFFI::FullscreenRequestType::WebKit));
-
 // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
 void Document::run_fullscreen_steps()
 {
     RustFFI::rust_dom_run_the_fullscreen_steps(this);
-}
-
-void Document::append_pending_fullscreen_change(RustFFI::PendingFullscreenEventType type, GC::Ref<Element> element, Fullscreen::RequestType request_type)
-{
-    RustFFI::rust_dom_append_pending_fullscreen_event(this, type, element.ptr(), static_cast<RustFFI::FullscreenRequestType>(request_type));
-}
-
-// https://fullscreen.spec.whatwg.org/#fullscreen-an-element
-void Document::fullscreen_element_within_doc(GC::Ref<Element> element, Fullscreen::RequestType request_type)
-{
-    RustFFI::rust_dom_fullscreen_an_element(element.ptr(), static_cast<RustFFI::FullscreenRequestType>(request_type));
 }
 
 // https://fullscreen.spec.whatwg.org/#fullscreen-element
@@ -7118,13 +7104,6 @@ GC::Ptr<Element> Document::fullscreen_element() const
     return as_if<Element>(RustFFI::rust_dom_fullscreen_element(this));
 }
 
-// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled
-bool Document::fullscreen_enabled() const
-{
-    // FIXME: Implement check policy check and "is supported" check.
-    return is_allowed_to_use_feature(PolicyControlledFeature::Fullscreen);
-}
-
 // https://fullscreen.spec.whatwg.org/#fully-exit-fullscreen
 void Document::fully_exit_fullscreen()
 {
@@ -7132,49 +7111,11 @@ void Document::fully_exit_fullscreen()
     RustFFI::rust_dom_fully_exit_fullscreen(this);
 }
 
+// NB: The bindings run the steps, see Bindings/Rust/src/page/fullscreen.rs.
 // https://fullscreen.spec.whatwg.org/#exit-fullscreen
-void Document::exit_fullscreen(GC::Ptr<WebIDL::Promise> promise, Optional<HTML::CrossProcessId> requesting_navigable_id)
+void Document::exit_fullscreen(Optional<HTML::CrossProcessId> requesting_navigable_id)
 {
-    // NB: libweb_rust takes steps 2 to 7, see Rust/src/dom/fullscreen.rs, and answers null where the promise is to be
-    //     rejected.
-    bool resize = false;
-    GC::Ptr<Document> doc = as_if<Document>(RustFFI::rust_dom_exit_fullscreen(this, &resize));
-    if (!doc) {
-        if (promise) {
-            WebIDL::reject_promise(*promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Document not fully active or no fullscreen element."_utf16 });
-        }
-        return;
-    }
-
-    // 8. Return promise, and run the remaining steps in parallel.
-    page().enqueue_fullscreen_exit(*doc, resize, promise, requesting_navigable_id);
-}
-
-void Document::webkit_exit_fullscreen()
-{
-    exit_fullscreen(nullptr);
-}
-
-// https://fullscreen.spec.whatwg.org/#unfullscreen-a-document
-void Document::unfullscreen()
-{
-    RustFFI::rust_dom_unfullscreen_a_document(this);
-}
-
-// https://fullscreen.spec.whatwg.org/#simple-fullscreen-document
-bool Document::is_simple_fullscreen_document() const
-{
-    return RustFFI::rust_dom_is_simple_fullscreen_document(this);
-}
-
-// https://fullscreen.spec.whatwg.org/#collect-documents-to-unfullscreen
-GC::Ref<GC::HeapVector<GC::Ref<Document>>> Document::collect_documents_to_unfullscreen()
-{
-    auto docs = GC::Heap::the().allocate<GC::HeapVector<GC::Ref<Document>>>();
-    RustFFI::rust_dom_collect_documents_to_unfullscreen(this, docs.ptr(), [](void* context, Node const* document) {
-        static_cast<GC::HeapVector<GC::Ref<Document>>*>(context)->elements().append(const_cast<Document&>(as<Document>(*document)));
-    });
-    return docs;
+    web_page_exit_fullscreen(*this, requesting_navigable_id.has_value() ? &requesting_navigable_id.value() : nullptr);
 }
 
 void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
@@ -7232,12 +7173,6 @@ void Document::exit_picture_in_picture(GC::Ref<WebIDL::Promise> promise)
 
     // 3. Return p, and enqueue the following steps to this's picture-in-picture parallel queue:
     page().picture_in_picture_controller().enqueue_exit(*this, promise);
-}
-
-// https://fullscreen.spec.whatwg.org/#unfullscreen-an-element
-void Document::unfullscreen_element(GC::Ref<Element> element)
-{
-    RustFFI::rust_dom_unfullscreen_an_element(element.ptr());
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

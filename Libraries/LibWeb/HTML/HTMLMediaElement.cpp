@@ -1101,7 +1101,7 @@ void HTMLMediaElement::toggle_fullscreen()
     auto& document = this->document();
 
     if (document.fullscreen_element().ptr() == this)
-        document.exit_fullscreen(nullptr);
+        document.exit_fullscreen();
     else
         request_fullscreen(nullptr);
 }

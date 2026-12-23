@@ -116,6 +116,7 @@
 #include <LibWeb/MathML/TagNames.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
@@ -2573,91 +2574,11 @@ bool Element::set_outer_html(Utf16String const& html)
     return web_rust_dom_element_set_outer_html(this, Utf16String { html }.into_raw());
 }
 
+// NB: The bindings run the steps, see Bindings/Rust/src/page/fullscreen.rs.
 // https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
-void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenRequester fullscreen_requester, Fullscreen::RequestType request_type)
+void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenRequester fullscreen_requester)
 {
-    // 1. Let pendingDoc be this’s node document.
-    GC::Ptr<Document> pending_doc = document();
-
-    // 3. If pendingDoc is not fully active, then reject promise with a TypeError exception and return promise.
-    if (!pending_doc->is_fully_active()) {
-        if (promise) {
-            WebIDL::reject_promise(*promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Document not fully active."_utf16 });
-        }
-        return;
-    }
-
-    // 4. Let error be false.
-    // 5. If any of conditions are false, set error to true
-    auto error = is_element_allowed_to_enter_fullscreen(fullscreen_requester);
-
-    // 6. If error is false, then consume user activation given pendingDoc’s relevant global object.
-    if (error == RequestFullscreenError::False) {
-        auto& relevant_global = HTML::relevant_window(*pending_doc);
-        relevant_global.consume_user_activation();
-    }
-
-    // 7. Return promise, and run the remaining steps in parallel.
-    pending_doc->page().enqueue_fullscreen_enter(*this, *pending_doc, error, promise, request_type);
-}
-
-void Element::webkit_request_fullscreen()
-{
-    request_fullscreen(nullptr, FullscreenRequester::Bindings, Fullscreen::RequestType::WebKit);
-}
-
-// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
-// 5. If any of conditions are false, set error to true
-RequestFullscreenError Element::is_element_allowed_to_enter_fullscreen(FullscreenRequester fullscreen_requester) const
-{
-    // * This’s namespace is the HTML namespace or this is an SVG svg or MathML math element. [SVG] [MATHML]
-    // FIXME: This likely wants to use is<MathML::MathMLMathElement> instead.
-    if (!(namespace_uri() == Namespace::HTML || is_svg_svg_element() || (is<MathML::MathMLElement>(*this) && tag_name() == MathML::TagNames::math)))
-        return RequestFullscreenError::UnsupportedElement;
-
-    // * This is not a dialog element
-    if (is<HTML::HTMLDialogElement>(*this))
-        return RequestFullscreenError::UnsupportedElement;
-
-    // * The fullscreen element ready check for this returns true.
-    if (!is_element_ready_for_fullscreen())
-        return RequestFullscreenError::ElementReadyCheckFailed;
-
-    // FIXME: * Fullscreen is supported.
-
-    // * This’s relevant global object has transient activation or the algorithm is triggered by a user generated
-    //   orientation change.
-    // FIXME: Handle user generated orientation changes.
-    // FIXME: Spec issue: We don't require transient activations for WebDriver.
-    //        https://github.com/w3c/webdriver/issues/1888
-    if (fullscreen_requester != FullscreenRequester::WebDriver) {
-        auto& window = HTML::relevant_window(*this);
-        if (!window.has_transient_activation())
-            return RequestFullscreenError::NoTransientUserActivation;
-    }
-
-    return RequestFullscreenError::False;
-}
-
-// https://fullscreen.spec.whatwg.org/#fullscreen-element-ready-check
-bool Element::is_element_ready_for_fullscreen() const
-{
-    // A fullscreen element ready check for an element element returns true if all of the following are true, and false otherwise:
-
-    // * element is connected.
-    if (!is_connected())
-        return false;
-
-    // * element’s node document is allowed to use the "fullscreen" feature.
-    if (!document().is_allowed_to_use_feature(PolicyControlledFeature::Fullscreen))
-        return false;
-
-    // * element namespace is not the HTML namespace or element’s popover visibility state is hidden.
-    if (namespace_uri() != Namespace::HTML)
-        return true;
-
-    auto const* html_element = as_if<HTML::HTMLElement>(this);
-    return html_element ? (html_element->popover_visibility_state() == HTML::HTMLElement::PopoverVisibilityState::Hidden) : false;
+    web_page_request_fullscreen(*this, promise.ptr(), fullscreen_requester);
 }
 
 Optional<StringView> Element::computed_role() const

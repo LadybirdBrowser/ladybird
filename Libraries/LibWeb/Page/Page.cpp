@@ -196,16 +196,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
         visitor.visit(request.value.callback);
     visitor.visit(m_notifications_list);
     visitor.visit(m_unloading_canceled_checks);
-    m_pending_fullscreen_operations.for_each([&](auto const& operation) {
-        operation.visit([&](PendingFullscreenEnter const& enter_operation) {
-                visitor.visit(enter_operation.element);
-                visitor.visit(enter_operation.pending_doc);
-                visitor.visit(enter_operation.promise); },
-            [&](PendingFullscreenExit const& exit_operation) {
-                visitor.visit(exit_operation.doc);
-                visitor.visit(exit_operation.promise);
-            });
-    });
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#user-attention
@@ -1286,85 +1276,20 @@ void Page::stop_hosting(HTML::LocalNavigable& local_navigable, HTML::ReplicatedN
     local_navigable.remove_from_all_local_navigables();
 }
 
-// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
-GC::Ptr<HTML::LocalNavigable> Page::fullscreen_element_and_its_containers(GC::Ref<DOM::Element> element, Fullscreen::RequestType request_type, ElementIsRequestedElement element_is_requested_element)
-{
-    // 11. Let fullscreenElements be an ordered set initially consisting of this.
-    auto fullscreen_elements = GC::Heap::the().allocate<GC::HeapVector<GC::Ref<DOM::Element>>>();
-    fullscreen_elements->elements().append(element);
-
-    // 12. While true:
-    while (true) {
-        // 1. Let last be the last item of fullscreenElements.
-        auto last = fullscreen_elements->elements().last();
-
-        // 2. Let container be last's node navigable's container.
-        auto container = last->navigable()->container();
-
-        // 3. If container is null, then break.
-        if (!container)
-            break;
-
-        // 4. Append container to fullscreenElements.
-        fullscreen_elements->elements().append(*container);
-    }
-
-    // 13. For each element in fullscreenElements:
-    for (auto& fullscreen_element : fullscreen_elements->elements()) {
-        // 1. Let doc be element's node document.
-        auto& doc = fullscreen_element->document();
-
-        // 2. If element is doc's fullscreen element, continue.
-        if (doc.fullscreen_element() == fullscreen_element)
-            continue;
-
-        // 3. If element is this and this is an iframe element, then set element's iframe fullscreen flag.
-        if (fullscreen_element == element && element_is_requested_element == ElementIsRequestedElement::Yes) {
-            if (auto* iframe = as_if<HTML::HTMLIFrameElement>(*fullscreen_element))
-                DOM::RustFFI::rust_html_iframe_element_set_fullscreen_flag(iframe);
-        }
-
-        // 4. Fullscreen element within doc.
-        doc.fullscreen_element_within_doc(fullscreen_element, request_type);
-
-        // 5. Append (fullscreenchange, element) to doc's list of pending fullscreen events.
-        doc.append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Change, fullscreen_element, request_type);
-    }
-
-    // NB: The walk stops at the navigable whose container another process holds. That process runs these steps for
-    //     the container and the containers above it.
-    auto last_navigable = fullscreen_elements->elements().last()->navigable();
-    if (!last_navigable->container() && last_navigable->parent())
-        return last_navigable;
-    return nullptr;
-}
-
 // https://fullscreen.spec.whatwg.org/#exit-fullscreen
 void Page::unfullscreen_descendant_documents(Vector<GC::Root<HTML::Navigable>> const& descendant_navigables)
 {
     for (auto const& descendant : descendant_navigables) {
-        auto* local_descendant = as_if<HTML::LocalNavigable>(*descendant);
-        if (!local_descendant) {
-            // NB: The document of a descendant hosted by another process is there, with its own descendants. The UI
-            //     process has that process run these steps for it.
-            auto& remote_descendant = as<HTML::RemoteNavigable>(*descendant);
-            if (remote_descendant.parent() && is<HTML::LocalNavigable>(*remote_descendant.parent()))
-                m_client->page_did_request_remote_document_unfullscreen(remote_descendant.id());
+        if (auto* local_descendant = as_if<HTML::LocalNavigable>(*descendant)) {
+            if (auto document = local_descendant->active_document())
+                DOM::RustFFI::rust_dom_unfullscreen_a_descendant_document(document.ptr());
             continue;
         }
-        auto descendant_doc = local_descendant->active_document();
-        if (!descendant_doc)
-            continue;
-        auto fullscreen_element = descendant_doc->fullscreen_element();
-        if (!fullscreen_element)
-            continue;
-
-        // 1. Append (fullscreenchange, descendantDoc's fullscreen element) to descendantDoc's list of pending
-        //    fullscreen events.
-        descendant_doc->append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
-
-        // 2. Unfullscreen descendantDoc.
-        descendant_doc->unfullscreen();
+        // NB: The document of a descendant hosted by another process is there, with its own descendants. The UI process
+        //     has that process run these steps for it.
+        auto& remote_descendant = as<HTML::RemoteNavigable>(*descendant);
+        if (remote_descendant.parent() && is<HTML::LocalNavigable>(*remote_descendant.parent()))
+            m_client->page_did_request_remote_document_unfullscreen(remote_descendant.id());
     }
 }
 
@@ -2411,6 +2336,15 @@ struct FindInPageQueryABI {
     bool dims_page;
 };
 
+// Mirrors FullscreenClientRequest in Bindings/Rust/src/page/page_client.rs.
+enum class FullscreenClientRequest : u8 {
+    EnterWindow,
+    ExitWindow,
+    EnterContainer,
+    ExitContainer,
+    DidExitContainer,
+};
+
 // Mirrors LentSuggestion in Bindings/Rust/src/page/text_services.rs.
 struct SuggestionABI {
     u32 start;
@@ -2506,246 +2440,32 @@ void Page::stop_dimming_for_find_in_page()
         web_page_find_in_page_stop_dimming(m_find_in_page_session.ptr());
 }
 
-void Page::enqueue_fullscreen_enter(GC::Ref<DOM::Element> element, GC::Ref<DOM::Document> pending_doc, DOM::RequestFullscreenError error, GC::Ptr<WebIDL::Promise> promise, Fullscreen::RequestType request_type)
+Optional<HTML::CrossProcessId> Page::fullscreen_container(HTML::NavigableContainer& container, Fullscreen::RequestType request_type)
 {
-    m_pending_fullscreen_operations.enqueue(PendingFullscreenEnter { element, pending_doc, error, promise, request_type });
-    // NB: If this request is first in line and must wait for the UI process, we can send it while the caller's
-    //     script is still running. Processing stops at step 8 until the UI process answers.
-    if (m_pending_fullscreen_operations.size() == 1
-        && error == DOM::RequestFullscreenError::False
-        && m_viewport_is_fullscreen == ViewportIsFullscreen::No) {
-        process_pending_fullscreen_operations();
-        return;
-    }
-
-    // NB: Otherwise defer processing so we don't settle the promise synchronously.
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(*this), [](Page& self) {
-        self.process_pending_fullscreen_operations();
-    }));
-}
-
-void Page::enqueue_fullscreen_exit(GC::Ref<DOM::Document> doc, bool resize, GC::Ptr<WebIDL::Promise> promise, Optional<HTML::CrossProcessId> requesting_navigable_id)
-{
-    m_pending_fullscreen_operations.enqueue(PendingFullscreenExit { doc, resize, promise, requesting_navigable_id });
-    // NOTE: Processing is deferred because the spec says "run the remaining steps in parallel",
-    //       meaning the caller's synchronous JS should complete before we process the operation.
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(*this), [](Page& self) {
-        self.process_pending_fullscreen_operations();
-    }));
-}
-
-void Page::process_pending_fullscreen_operations()
-{
-    // NOTE: Resolving/rejecting promises during processing may trigger JS microtasks that re-enter
-    //       this function (e.g., JS calls exitFullscreen() after a requestFullscreen() promise resolves).
-    //       The outer call's while loop will pick up newly enqueued items.
-    if (m_processing_fullscreen_operations)
-        return;
-    m_processing_fullscreen_operations = true;
-    ScopeGuard guard = [this] { m_processing_fullscreen_operations = false; };
-
-    while (!m_pending_fullscreen_operations.is_empty()) {
-        auto& front = m_pending_fullscreen_operations.head();
-
-        auto processed = front.visit(
-            [&](PendingFullscreenEnter& enter) -> bool {
-                // https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
-
-                // NB: The process holding the container above this one runs steps 12 and 13 for the rest of the
-                //     chain, and the promise waits for it.
-                if (enter.container_chain == ContainerChain::InAnotherProcess)
-                    return false;
-
-                HTML::TemporaryExecutionContext context(enter.pending_doc->relevant_settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-
-                if (enter.container_chain == ContainerChain::NotStarted) {
-                    // 8. If error is false, then resize pendingDoc's node navigable's top-level traversable's
-                    //    active document's viewport's dimensions, optionally taking into account
-                    //    options["navigationUI"]:
-                    if (enter.error == DOM::RequestFullscreenError::False) {
-                        if (m_viewport_is_fullscreen == ViewportIsFullscreen::No) {
-                            if (!m_fullscreen_ipc_sent_to_ui) {
-                                m_client->page_did_request_fullscreen_window();
-                                m_fullscreen_ipc_sent_to_ui = true;
-                            }
-                            // NB: Stop processing here and wait for a change in the fullscreen state if we aren't
-                            //     in the desired state yet.
-                            return false;
-                        }
-
-                        // 9. If any of the following conditions are false, then set error to true:
-                        //    * This's node document is pendingDoc.
-                        //    * The fullscreen element ready check for this returns true.
-                        if (enter.element->owner_document() != GC::Ptr { enter.pending_doc.ptr() })
-                            enter.error = DOM::RequestFullscreenError::ElementNodeDocIsNotPendingDoc;
-                        else if (!enter.element->is_element_ready_for_fullscreen())
-                            enter.error = DOM::RequestFullscreenError::ElementReadyCheckFailed;
-                    }
-
-                    // 10. If error is true:
-                    if (enter.error != DOM::RequestFullscreenError::False) {
-                        // 1. Append (fullscreenerror, this) to pendingDoc's list of pending fullscreen events.
-                        enter.pending_doc->append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Error, enter.element, enter.request_type);
-
-                        // 2. Reject promise with a TypeError exception and terminate these steps.
-                        if (enter.promise)
-                            WebIDL::reject_promise(*enter.promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::from_utf16(DOM::request_fullscreen_error_to_string(enter.error)) });
-                        return true;
-                    }
-
-                    // 11 to 13.
-                    if (auto hosted_root = fullscreen_element_and_its_containers(*enter.element, enter.request_type, ElementIsRequestedElement::Yes)) {
-                        enter.container_chain = ContainerChain::InAnotherProcess;
-                        enter.hosted_root_id = hosted_root->id();
-                        m_client->page_did_request_container_fullscreen(hosted_root->id(), hosted_root->id(), enter.request_type);
-                        return false;
-                    }
-                    enter.container_chain = ContainerChain::Complete;
-                }
-
-                // 14. Resolve promise with undefined
-                if (enter.promise)
-                    WebIDL::resolve_promise(*enter.promise);
-                return true;
-            },
-            [&](PendingFullscreenExit& exit) -> bool {
-                HTML::TemporaryExecutionContext context(exit.doc->relevant_settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-
-                // https://fullscreen.spec.whatwg.org/#exit-fullscreen
-
-                // FIXME: 9. Run the fully unlock the screen orientation steps with doc.
-
-                // 10. If resize is true, resize doc's viewport to its "normal" dimensions.
-                if (exit.resize && m_viewport_is_fullscreen == ViewportIsFullscreen::Yes) {
-                    if (!m_fullscreen_ipc_sent_to_ui) {
-                        m_client->page_did_request_exit_fullscreen();
-                        m_fullscreen_ipc_sent_to_ui = true;
-                    }
-                    // NB: Stop processing here and wait for a change in the fullscreen state if we aren't
-                    //     in the desired state yet.
-                    return false;
-                }
-
-                // 11. If doc's fullscreen element is null, then resolve promise with undefined and terminate these
-                //     steps.
-                if (!exit.doc->fullscreen_element()) {
-                    if (exit.promise)
-                        WebIDL::resolve_promise(*exit.promise);
-                    if (exit.requesting_navigable_id.has_value())
-                        m_client->page_did_complete_container_unfullscreen(*exit.requesting_navigable_id);
-                    return true;
-                }
-
-                // 12. Let exitDocs be the result of collecting documents to unfullscreen given doc.
-                auto exit_docs = exit.doc->collect_documents_to_unfullscreen();
-
-                // NB: The collection stops at the document whose container another process holds. That process
-                //     continues it from the container, and this exit waits for it: the resize the process holding
-                //     the top-level traversable decides on comes before any document leaves fullscreen.
-                if (exit.container_chain == ContainerChain::NotStarted) {
-                    auto& last_exit_doc = exit_docs->elements().last();
-                    auto navigable = last_exit_doc->navigable();
-                    if (last_exit_doc->is_simple_fullscreen_document() && navigable && !navigable->container() && navigable->parent()) {
-                        exit.container_chain = ContainerChain::InAnotherProcess;
-                        exit.hosted_root_id = navigable->id();
-                        m_client->page_did_request_container_unfullscreen(navigable->id());
-                        return false;
-                    }
-                    exit.container_chain = ContainerChain::Complete;
-                }
-                if (exit.container_chain == ContainerChain::InAnotherProcess)
-                    return false;
-
-                // 13. Let descendantDocs be an ordered set consisting of doc's descendant navigables' active documents
-                //     whose fullscreen element is non-null, if any, in tree order.
-                // NB: A descendant's document can be hosted by another process, so its fullscreen element is checked
-                //     where that document is, in step 15.
-                auto descendant_navigables = exit.doc->descendant_navigables();
-
-                // 14. For each exitDoc in exitDocs:
-                for (auto& exit_doc : exit_docs->elements()) {
-                    auto fullscreen_element = exit_doc->fullscreen_element();
-
-                    // 1. Append (fullscreenchange, exitDoc's fullscreen element) to exitDoc's list of pending
-                    //    fullscreen events.
-                    exit_doc->append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
-
-                    // 2. If resize is true, unfullscreen exitDoc.
-                    if (exit.resize)
-                        exit_doc->unfullscreen();
-                    // 3. Otherwise, unfullscreen exitDoc's fullscreen element.
-                    else
-                        exit_doc->unfullscreen_element(*exit_doc->fullscreen_element());
-                }
-
-                // 15. For each descendantDoc in descendantDocs:
-                unfullscreen_descendant_documents(descendant_navigables);
-
-                // 16. Resolve promise with undefined.
-                if (exit.promise)
-                    WebIDL::resolve_promise(*exit.promise);
-                // NB: An exit continued for a document another process holds tells that process once the documents
-                //     above it have left fullscreen.
-                if (exit.requesting_navigable_id.has_value())
-                    m_client->page_did_complete_container_unfullscreen(*exit.requesting_navigable_id);
-                return true;
-            });
-
-        if (!processed)
-            break;
-
-        m_pending_fullscreen_operations.dequeue();
-    }
+    HTML::CrossProcessId hosted_root_id;
+    if (!web_page_fullscreen_container(container, request_type, &hosted_root_id))
+        return {};
+    return hosted_root_id;
 }
 
 void Page::set_viewport_is_fullscreen(ViewportIsFullscreen is_fullscreen)
 {
-    if (m_viewport_is_fullscreen == is_fullscreen)
-        return;
-
-    // NB: Resolving a fullscreen promise can run script that reads the new viewport dimensions immediately.
-    if (has_local_traversable())
-        local_traversable()->take_viewport_size_held_for_rendering_update_in_flight();
-
-    m_viewport_is_fullscreen = is_fullscreen;
-    m_fullscreen_ipc_sent_to_ui = false;
-    process_pending_fullscreen_operations();
+    web_page_set_viewport_is_fullscreen(m_state, is_fullscreen == ViewportIsFullscreen::Yes);
 }
 
-// AD-HOC: The UI process makes the window fullscreen only for user activation from input it delivered. A request it
-//         refuses fails as one without transient activation does, instead of waiting for the window forever.
 void Page::did_deny_fullscreen_window()
 {
-    if (!m_fullscreen_ipc_sent_to_ui || m_viewport_is_fullscreen == ViewportIsFullscreen::Yes || m_pending_fullscreen_operations.is_empty())
-        return;
-    auto* enter = m_pending_fullscreen_operations.head().get_pointer<PendingFullscreenEnter>();
-    if (!enter || enter->container_chain != ContainerChain::NotStarted || enter->error != DOM::RequestFullscreenError::False)
-        return;
-    m_fullscreen_ipc_sent_to_ui = false;
-    enter->error = DOM::RequestFullscreenError::NoTransientUserActivation;
-    process_pending_fullscreen_operations();
+    web_page_did_deny_fullscreen_window(m_state);
 }
 
 void Page::container_fullscreen_complete(HTML::CrossProcessId hosted_root_id)
 {
-    if (m_pending_fullscreen_operations.is_empty())
-        return;
-    auto* enter = m_pending_fullscreen_operations.head().get_pointer<PendingFullscreenEnter>();
-    if (!enter || enter->container_chain != ContainerChain::InAnotherProcess || enter->hosted_root_id != hosted_root_id)
-        return;
-    enter->container_chain = ContainerChain::Complete;
-    process_pending_fullscreen_operations();
+    web_page_container_fullscreen_complete(m_state, &hosted_root_id);
 }
 
 void Page::container_unfullscreen_complete(HTML::CrossProcessId hosted_root_id)
 {
-    if (m_pending_fullscreen_operations.is_empty())
-        return;
-    auto* exit = m_pending_fullscreen_operations.head().get_pointer<PendingFullscreenExit>();
-    if (!exit || exit->container_chain != ContainerChain::InAnotherProcess || exit->hosted_root_id != hosted_root_id)
-        return;
-    exit->container_chain = ContainerChain::Complete;
-    process_pending_fullscreen_operations();
+    web_page_container_unfullscreen_complete(m_state, &hosted_root_id);
 }
 
 Optional<MediaSession::MediaSessionState> PageClient::page_did_request_now_playing_state_for_testing()
@@ -2819,6 +2539,7 @@ void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandl
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
+void web_page_client_request_fullscreen(PageClient&, FullscreenClientRequest, HTML::CrossProcessId const*, Fullscreen::RequestType);
 void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
 void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
 void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
@@ -2910,6 +2631,23 @@ void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatP
     page_client.received_message_from_web_ui(Utf16String::from_raw(name), data.release_value());
 }
 
+void web_page_client_request_fullscreen(PageClient& page_client, FullscreenClientRequest request, HTML::CrossProcessId const* navigable_id, Fullscreen::RequestType request_type)
+{
+    switch (request) {
+    case FullscreenClientRequest::EnterWindow:
+        return page_client.page_did_request_fullscreen_window();
+    case FullscreenClientRequest::ExitWindow:
+        return page_client.page_did_request_exit_fullscreen();
+    case FullscreenClientRequest::EnterContainer:
+        return page_client.page_did_request_container_fullscreen(*navigable_id, *navigable_id, request_type);
+    case FullscreenClientRequest::ExitContainer:
+        return page_client.page_did_request_container_unfullscreen(*navigable_id);
+    case FullscreenClientRequest::DidExitContainer:
+        return page_client.page_did_complete_container_unfullscreen(*navigable_id);
+    }
+    VERIFY_NOT_REACHED();
+}
+
 void web_page_client_request_spell_check(PageClient& page_client, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>))
 {
     page_client.page_did_request_spell_check(Utf16String::from_raw(text), GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Vector<SpellingError> errors) {
@@ -2972,6 +2710,27 @@ void web_page_for_each_hosted_document(Page& page, void* context, void (*append)
         if (auto document = navigable->active_document())
             append(context, document.ptr());
     }
+}
+
+// Called by Bindings/Rust/src/page/fullscreen.rs.
+bool web_page_hosted_root_of(DOM::Document& document, HTML::CrossProcessId* id)
+{
+    auto navigable = document.navigable();
+    if (!navigable || navigable->container() || !navigable->parent())
+        return false;
+    *id = navigable->id();
+    return true;
+}
+
+void web_page_unfullscreen_descendant_documents(DOM::Document& document)
+{
+    document.page().unfullscreen_descendant_documents(document.descendant_navigables());
+}
+
+void web_page_take_held_viewport_size(Page& page)
+{
+    if (page.has_local_traversable())
+        page.local_traversable()->take_viewport_size_held_for_rendering_update_in_flight();
 }
 
 // Called by Bindings/Rust/src/page/translation.rs.

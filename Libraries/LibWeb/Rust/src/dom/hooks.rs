@@ -733,6 +733,8 @@ pub struct ElementStepHooks {
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
     pub fullscreen_node: extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
+    /// See [`run_remaining_exit_fullscreen_steps`].
+    pub run_remaining_exit_fullscreen_steps: extern "C" fn(document: RawNodeRef, resize: bool),
     /// See [`dialog_step`].
     pub dialog_step: extern "C" fn(dialog: RawNodeRef, step: DialogStep),
     /// See [`inertness_step`].
@@ -1923,10 +1925,6 @@ pub enum FullscreenStep {
     FullscreenFlagChanged,
     /// Has the event loop run a rendering update for the document, whose list of pending fullscreen events grew.
     RequestRenderingUpdate,
-    /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise, resizing where
-    /// the flag is true.
-    /// https://fullscreen.spec.whatwg.org/#exit-fullscreen
-    RunRemainingExitStepsInParallel,
 }
 
 /// Runs `step` for `node`, with `flag`, and answers what the step answers, or false.
@@ -1964,6 +1962,15 @@ pub(crate) fn fullscreen_node(
     which: FullscreenNode,
 ) -> Option<NodeRef> {
     (hooks(main_thread).element_steps.fullscreen_node)(node, which).into()
+}
+
+/// Has the page of `document` run the steps of exiting fullscreen that run in parallel, for `document`, without a
+/// promise.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn run_remaining_exit_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef, resize: bool) {
+    (hooks(main_thread).element_steps.run_remaining_exit_fullscreen_steps)(document, resize);
 }
 
 /// A step that C++ takes for a details element, see [`details_step`].

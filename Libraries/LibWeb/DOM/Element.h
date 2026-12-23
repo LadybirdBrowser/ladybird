@@ -25,7 +25,6 @@
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/PseudoElement.h>
 #include <LibWeb/DOM/QualifiedName.h>
-#include <LibWeb/DOM/RequestFullscreenError.h>
 #include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -38,7 +37,6 @@
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/ShadowRoot.h>
-#include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -107,6 +105,11 @@ enum class ProximityToTheViewport : u8 {
     FarAwayFromTheViewport,
     // - The element’s proximity to the viewport is not determined:
     NotDetermined,
+};
+
+enum class FullscreenRequester : u8 {
+    Bindings,
+    WebDriver,
 };
 
 // NB: libweb_rust defines, allocates and destroys every element whose class is Element, see
@@ -455,19 +458,10 @@ public:
     // NB: False if the steps threw.
     bool set_inner_html(Utf16String const& html);
 
-    enum class FullscreenRequester {
-        Bindings,
-        WebDriver,
-    };
-    void request_fullscreen(GC::Ptr<WebIDL::Promise>, FullscreenRequester = FullscreenRequester::Bindings, Fullscreen::RequestType = Fullscreen::RequestType::Standard);
-    void webkit_request_fullscreen();
-
-    RequestFullscreenError is_element_allowed_to_enter_fullscreen(FullscreenRequester) const;
-    bool is_element_ready_for_fullscreen() const;
+    void request_fullscreen(GC::Ptr<WebIDL::Promise>, FullscreenRequester = FullscreenRequester::Bindings);
 
     // https://fullscreen.spec.whatwg.org/#fullscreen-flag
     bool is_fullscreen_element() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN; }
-    Fullscreen::RequestType fullscreen_request_type() const { return (m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST) ? Fullscreen::RequestType::WebKit : Fullscreen::RequestType::Standard; }
 
     bool is_picture_in_picture_element() const;
 

@@ -58,7 +58,6 @@ FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
 bool web_dom_element_check_visibility(Element*, u8 flags);
 bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
-void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
 void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
@@ -125,13 +124,6 @@ bool web_dom_element_attach_shadow(RustFFI::HookException* exception, Element* e
         return false;
     *result = shadow_root.release_value().ptr();
     return true;
-}
-
-void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promise)
-{
-    if (!promise)
-        return element->webkit_request_fullscreen();
-    element->request_fullscreen(promise);
 }
 
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)

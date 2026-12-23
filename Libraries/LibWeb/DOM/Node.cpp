@@ -3271,11 +3271,6 @@ public:
             document.page().client().request_frame_for(document);
             return false;
         }
-        case RustFFI::FullscreenStep::RunRemainingExitStepsInParallel: {
-            auto& document = as<Document>(*node);
-            document.page().enqueue_fullscreen_exit(document, flag, nullptr, {});
-            return false;
-        }
         }
         VERIFY_NOT_REACHED();
     }
@@ -3761,6 +3756,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
+        .run_remaining_exit_fullscreen_steps = web_page_run_remaining_exit_fullscreen_steps,
         .dialog_step = RustDOMHooks::dialog_step,
         .inertness_step = HTML::HTMLElement::rust_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,

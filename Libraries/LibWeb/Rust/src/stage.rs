@@ -217,7 +217,6 @@ ffi_entry!(crate::dom::attributes::MainThreadFfiEntry);
 ffi_entry!(crate::selection::core::MainThreadFfiEntry);
 ffi_entry!(crate::dom::queries::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_directory::MainThreadFfiEntry);
-ffi_entry!(crate::dom::fullscreen::MainThreadFfiEntry);
 ffi_entry!(crate::dom::xpath::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_tree_positions::MainThreadFfiEntry);
 ffi_entry!(crate::mathml::MainThreadFfiEntry);

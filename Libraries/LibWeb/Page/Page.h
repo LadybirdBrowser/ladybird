@@ -47,7 +47,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/AgentType.h>
-#include <LibWeb/DOM/RequestFullscreenError.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -213,11 +212,9 @@ public:
     bool top_level_traversable_has_user_attention() const;
     void notify_document_about_user_activation(HTML::CrossProcessId document_id);
     void unfullscreen_descendant_documents(Vector<GC::Root<HTML::Navigable>> const&);
-    enum class ElementIsRequestedElement : u8 {
-        No,
-        Yes,
-    };
-    GC::Ptr<HTML::LocalNavigable> fullscreen_element_and_its_containers(GC::Ref<DOM::Element>, Fullscreen::RequestType, ElementIsRequestedElement);
+    // Makes a container of a navigable that another process hosts fullscreen, and the containers above it. Answers the ID
+    // of the navigable whose container yet another process holds, if any.
+    Optional<HTML::CrossProcessId> fullscreen_container(HTML::NavigableContainer&, Fullscreen::RequestType);
 
     void discard();
     bool has_been_discarded() const { return m_has_been_discarded; }
@@ -604,9 +601,6 @@ public:
     // DOM::Document::has_mutation_listener().
     void update_documents_with_mutation_listeners();
 
-    void enqueue_fullscreen_enter(GC::Ref<DOM::Element>, GC::Ref<DOM::Document>, DOM::RequestFullscreenError, GC::Ptr<WebIDL::Promise>, Fullscreen::RequestType);
-    void enqueue_fullscreen_exit(GC::Ref<DOM::Document> doc, bool resize, GC::Ptr<WebIDL::Promise>, Optional<HTML::CrossProcessId> requesting_navigable_id = {});
-    void process_pending_fullscreen_operations();
     void container_fullscreen_complete(HTML::CrossProcessId hosted_root_id);
     void container_unfullscreen_complete(HTML::CrossProcessId hosted_root_id);
 
@@ -778,40 +772,6 @@ private:
     bool m_accessibility_interested { false };
     Optional<CSS::PreferredColorScheme> m_preferred_color_scheme_override_for_testing;
     bool m_force_dark_for_local_roots { false };
-
-    // The chain of containers above a document leaves this process at a hosted root, and the process holding the
-    // container above runs the steps for the rest of it.
-    enum class ContainerChain : u8 {
-        NotStarted,
-        InAnotherProcess,
-        Complete,
-    };
-
-    struct PendingFullscreenEnter {
-        GC::Ref<DOM::Element> element;
-        GC::Ref<DOM::Document> pending_doc;
-        DOM::RequestFullscreenError error;
-        GC::Ptr<WebIDL::Promise> promise;
-        Fullscreen::RequestType request_type;
-        ContainerChain container_chain { ContainerChain::NotStarted };
-        Optional<HTML::CrossProcessId> hosted_root_id {};
-    };
-
-    struct PendingFullscreenExit {
-        GC::Ref<DOM::Document> doc;
-        bool resize;
-        GC::Ptr<WebIDL::Promise> promise;
-        Optional<HTML::CrossProcessId> requesting_navigable_id;
-        ContainerChain container_chain { ContainerChain::NotStarted };
-        Optional<HTML::CrossProcessId> hosted_root_id {};
-    };
-
-    using PendingFullscreenOperation = Variant<PendingFullscreenEnter, PendingFullscreenExit>;
-
-    Queue<PendingFullscreenOperation> m_pending_fullscreen_operations;
-    ViewportIsFullscreen m_viewport_is_fullscreen { ViewportIsFullscreen::No };
-    bool m_fullscreen_ipc_sent_to_ui { false };
-    bool m_processing_fullscreen_operations { false };
 
     bool m_compositor_lost { false };
     Vector<Function<void()>> m_waiting_for_compositor_reconnection;

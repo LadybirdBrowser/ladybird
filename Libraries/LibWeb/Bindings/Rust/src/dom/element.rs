@@ -619,6 +619,9 @@ enum ElementMetric {
     CurrentCSSZoom = 2,
 }
 
+use crate::page::fullscreen::{self, FullscreenRequester};
+use libweb_rust::dom::fullscreen::FullscreenRequestType;
+
 unsafe extern "C" {
     fn web_dom_element_metric(element: *mut c_void, metric: ElementMetric) -> f64;
 }
@@ -752,7 +755,6 @@ unsafe extern "C" {
         registry: *mut c_void,
         result: *mut *mut c_void,
     ) -> bool;
-    fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
 }
 
 /// The object of the element, which is the cell of an interface implemented in Rust.
@@ -1108,19 +1110,24 @@ pub(crate) fn request_pointer_lock(
 /// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
 pub(crate) fn request_fullscreen(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     promise: StoredPromise,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    // SAFETY: The node is a live element, and the promise is live.
-    unsafe { web_dom_element_request_fullscreen(this.as_ptr(), promise.as_ptr().cast()) };
+    let request_type = FullscreenRequestType::Standard;
+    fullscreen::request_fullscreen(
+        cx.vm(),
+        *this,
+        Some(promise),
+        FullscreenRequester::Bindings,
+        request_type,
+    );
     Ok(())
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-element-webkitrequestfullscreen
-pub(crate) fn webkit_request_fullscreen(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The node is a live element.
-    unsafe { web_dom_element_request_fullscreen(this.as_ptr(), core::ptr::null_mut()) };
+pub(crate) fn webkit_request_fullscreen(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    let request_type = FullscreenRequestType::WebKit;
+    fullscreen::request_fullscreen(cx.vm(), *this, None, FullscreenRequester::Bindings, request_type);
     Ok(())
 }
 

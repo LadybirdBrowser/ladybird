@@ -7,6 +7,7 @@
 //! What a tab does across the documents that one process hosts of it, for Page/Page.cpp.
 
 mod find_in_page;
+pub(crate) mod fullscreen;
 pub(crate) mod page_client;
 pub(crate) mod pointers;
 pub(crate) mod state;

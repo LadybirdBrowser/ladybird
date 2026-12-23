@@ -13,7 +13,9 @@ use core::ptr::NonNull;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_ref::NodeRef;
 
+use super::fullscreen::Fullscreen;
 use super::page_client::CppPageClient;
 use super::text_services::TextServices;
 use super::translation::Translation;
@@ -36,6 +38,7 @@ unsafe extern "C" {
 pub(crate) struct PageState {
     page: CppCell,
     pub(super) client: CppPageClient,
+    pub(super) fullscreen: Fullscreen,
     pub(super) text_services: TextServices,
     pub(super) translation: Translation,
 }
@@ -56,18 +59,25 @@ pub(super) fn run_all(vm: &Vm, steps: &GcRefCell<Vec<OnceSteps>>) {
     }
 }
 
-pub(super) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
-    // SAFETY: The node keeps its document alive, and the collector scans the stack.
-    unsafe {
-        let document = dom_bindings::node_document(on_main_thread(vm), node);
-        CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast())
-    }
+/// The node document of the node.
+pub(crate) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
+    document_from(dom_bindings::node_document(on_main_thread(vm), node))
+}
+
+/// The document, a node that is one.
+pub(super) fn document_from(document: NodeRef) -> CppDocument {
+    // SAFETY: The handle keeps the document alive, as the collector scans the stack.
+    unsafe { CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast()) }
 }
 
 impl PageState {
     pub(crate) fn of_document(document: &CppDocument) -> PageStateRef {
         // SAFETY: The document is live, and its page has its state for as long as it lives.
         unsafe { Gc::from_non_null(web_page_state_of_document(document.as_ptr()).cast()) }
+    }
+
+    pub(super) fn page(&self) -> *mut c_void {
+        self.page.as_ptr()
     }
 
     pub(super) fn hosted_documents<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppDocument> {
@@ -93,6 +103,7 @@ pub extern "C" fn web_page_state_create(
         .allocate(page.vm(), |_| PageState {
             page: CppCell::from_lent(page),
             client: CppPageClient::from_lent(client),
+            fullscreen: Fullscreen::default(),
             text_services: TextServices::default(),
             translation: Translation::default(),
         })
