@@ -51,6 +51,31 @@ pub type Compositing_FontDescription = crate::font_description::FontDescription;
 pub type Gfx_DecodedImageFrame = libimagedecoderclient_rust::frame::DecodedImageFrame;
 
 #[derive(Debug, Encode, Decode)]
+pub struct Compositing_VideoFramePlanes {
+    pub metadata: libmedia_rust::video_frame_metadata::VideoFrameMetadata,
+    pub pixels: Core_AnonymousBuffer,
+}
+
+impl Compositing_VideoFramePlanes {
+    pub fn layout(&self) -> Option<libmedia_rust::video_frame_metadata::FramePlaneLayout> {
+        use libmedia_rust::gfx::AlphaType;
+        use libmedia_rust::video_frame_metadata::frame_plane_layout;
+        let m = &self.metadata;
+        if !m.is_valid()
+            || !m.color_metadata.cicp.is_valid_or_unspecified()
+            || m.alpha_type == Some(AlphaType::Premultiplied)
+            || m.attached_alpha_bit_depth.is_some()
+            || (!m.subsampling.x() && m.subsampling.y())
+        {
+            return None;
+        }
+        let layout = frame_plane_layout(m.size, m.bit_depth, m.subsampling, m.alpha_type.is_some()).ok()?;
+        let size = layout.y_size + layout.u_size + layout.v_size + layout.alpha_size;
+        (self.pixels.size() == size as u64).then_some(layout)
+    }
+}
+
+#[derive(Debug, Encode, Decode)]
 pub struct Compositing_DisplayListImageFrameResource {
     pub id: ImageFrameResourceId,
     pub frame: Gfx_DecodedImageFrame,

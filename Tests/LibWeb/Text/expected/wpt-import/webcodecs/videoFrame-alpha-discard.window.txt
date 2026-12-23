@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Drawing a VideoFrame made from an HTMLImageElement with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an HTMLImageElement with alpha discard replaces the canvas background
+Pass	Drawing a clone of a VideoFrame made from an HTMLImageElement with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an HTMLImageElement with alpha keep preserves its transparency
+Pass	Drawing a VideoFrame made from an HTMLCanvasElement with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an HTMLCanvasElement with alpha discard replaces the canvas background
+Pass	Drawing a clone of a VideoFrame made from an HTMLCanvasElement with alpha discard gives opaque pixels
+Pass	Drawing a VideoFrame made from an HTMLCanvasElement with alpha keep preserves its transparency

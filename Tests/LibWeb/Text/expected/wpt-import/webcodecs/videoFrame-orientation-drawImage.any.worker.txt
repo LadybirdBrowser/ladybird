@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	drawImage() of a 0 degrees rotated VideoFrame
+Pass	drawImage() of a 90 degrees rotated VideoFrame
+Pass	drawImage() of a 180 degrees rotated VideoFrame
+Pass	drawImage() of a 270 degrees rotated VideoFrame
+Pass	drawImage() of a 0 degrees rotated and flipped VideoFrame
+Pass	drawImage() of a 90 degrees rotated and flipped VideoFrame
+Pass	drawImage() of a 180 degrees rotated and flipped VideoFrame
+Pass	drawImage() of a 270 degrees rotated and flipped VideoFrame
+Pass	drawImage() scales a rotated VideoFrame to the destination rectangle
+Pass	drawImage() of a VideoFrame wrapping a rotated VideoFrame combines the rotations
+Pass	drawImage() of a VideoFrame wrapping a flipped VideoFrame with an init rotation of 90 rotates the flipped image
+Pass	drawImage() of a VideoFrame wrapping a VideoFrame rotated by 90 with an init flip flips the rotated image
+Pass	drawImage() of a VideoFrame wrapping a flipped VideoFrame with an init rotation of 270 rotates the flipped image
+Pass	drawImage() of a VideoFrame wrapping a VideoFrame rotated by 270 with an init flip flips the rotated image

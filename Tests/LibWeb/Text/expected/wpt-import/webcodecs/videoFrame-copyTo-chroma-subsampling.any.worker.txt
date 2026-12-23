@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Test I420 allocationSize()
+Pass	Test I420 copyTo() layout
+Pass	Test I422 allocationSize()
+Pass	Test I422 copyTo() layout
+Pass	Test I444 allocationSize()
+Pass	Test I444 copyTo() layout
+Pass	Test I422 allows an odd rect.y and rejects an odd rect.x
+Pass	Test I444 allows an odd rect offset

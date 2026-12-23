@@ -18,6 +18,8 @@ endpoint CompositorWebContentServer
 {
     add_video_sink(Media::VideoSinkHandle video_sink_handle, Compositing::VideoFramePresentationPage presentation_page) =|
     remove_video_sink(Media::VideoSinkHandle video_sink_handle) =|
+    register_video_frame(Compositing::VideoFramePlanes planes) => (u64 generation)
+    read_back_video_planes(Media::VideoSinkHandle video_sink_handle, u64 generation) => (bool success, Optional<Compositing::VideoFramePlanes> planes)
     release_video_frame_hold(Media::VideoSinkHandle video_sink_handle, u64 generation) =|
     // Answer once the sink's frame follows its clock, which waits for it to tick.
     bring_video_sink_up_to_date(Media::VideoSinkHandle video_sink_handle) => deferred ()

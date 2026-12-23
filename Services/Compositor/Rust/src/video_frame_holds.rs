@@ -10,6 +10,7 @@
 
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
+use libcompositing_rust::video_frame_hold::{COPIED_FRAME_SINK, MAX_COPIED_FRAMES};
 use libcompositing_rust::video_frame_presentation_page::{PresentedFrame, ReleaseResult, VideoFramePresentationPage};
 use libmedia_rust::sinks::displaying_video_sink::DisplayingVideoSinkFrameCounts;
 use libmedia_rust::video_frame::VideoFrame;
@@ -34,12 +35,22 @@ type RetainedFrames = HashMap<(VideoSinkHandle, u64), RetainedFrame>;
 #[derive(Default)]
 pub struct VideoFrameHolds {
     sinks: HashMap<VideoSinkHandle, Sink>,
+    copied_frames: HashMap<u64, Arc<VideoFrame>>,
     retained_frames: RetainedFrames,
 }
 
 impl VideoFrameHolds {
     /// A hold past this many retained frames keeps no frame.
     const MAX_RETAINED_FRAME_COUNT: usize = 64;
+
+    pub fn register_copy(&mut self, frame: Arc<VideoFrame>) -> Option<u64> {
+        if self.copied_frames.len() >= MAX_COPIED_FRAMES {
+            return None;
+        }
+        let generation = frame.id();
+        self.copied_frames.insert(generation, frame);
+        Some(generation)
+    }
 
     pub fn add_sink(&mut self, handle: VideoSinkHandle, page: VideoFramePresentationPage) {
         // WebContent may already hold generation 0 of the new page.
@@ -81,13 +92,15 @@ impl VideoFrameHolds {
             return;
         }
         let next_generation = sink.generation + 1;
+        let media_time = frame.as_ref().map_or(Duration::zero(), |frame| frame.timestamp());
+        sink.page.set_media_time_of_next_generation(next_generation, media_time);
         sink.retire_current_generation(handle, next_generation, &mut self.retained_frames);
         sink.generation = next_generation;
         sink.presented_frame = PresentedFrame {
             generation: next_generation,
             presented_frame_count: sink.presented_frame.presented_frame_count + new_frame_counts.presented,
             dropped_frame_count: sink.presented_frame.dropped_frame_count + new_frame_counts.dropped,
-            media_time: frame.as_ref().map_or(Duration::zero(), |frame| frame.timestamp()),
+            media_time,
             presentation_time: now,
             width: frame.as_ref().map_or(0, |frame| frame.width()),
             height: frame.as_ref().map_or(0, |frame| frame.height()),
@@ -119,6 +132,9 @@ impl VideoFrameHolds {
     /// Answers whether there was such a hold.
     #[must_use]
     pub fn release_hold(&mut self, handle: VideoSinkHandle, generation: u64) -> bool {
+        if handle == COPIED_FRAME_SINK {
+            return self.copied_frames.remove(&generation).is_some();
+        }
         if let Some(sink) = self.sinks.get(&handle)
             && sink.generation == generation
         {
@@ -135,9 +151,15 @@ impl VideoFrameHolds {
     }
 
     pub fn held_frame(&self, handle: VideoSinkHandle, generation: u64) -> Option<Arc<VideoFrame>> {
+        if handle == COPIED_FRAME_SINK {
+            return self.copied_frames.get(&generation).cloned();
+        }
         if let Some(sink) = self.sinks.get(&handle)
             && sink.generation == generation
         {
+            if !sink.page.is_held(generation) {
+                return None;
+            }
             return sink.frame.clone();
         }
         self.retained_frames.get(&(handle, generation))?.frame.clone()
@@ -195,6 +217,47 @@ mod tests {
         (web_content, compositor)
     }
 
+    #[test]
+    fn copied_frames_have_their_own_limit_and_owner() {
+        let mut holds = VideoFrameHolds::default();
+        let mut other = VideoFrameHolds::default();
+        let frame = || create_test_frame(Duration::zero(), Duration::from_milliseconds(40));
+        let first = holds.register_copy(frame()).unwrap();
+        for _ in 1..MAX_COPIED_FRAMES {
+            assert!(holds.register_copy(frame()).is_some());
+        }
+        assert!(holds.register_copy(frame()).is_none());
+        assert!(other.held_frame(COPIED_FRAME_SINK, first).is_none());
+        assert!(!other.release_hold(COPIED_FRAME_SINK, first));
+        assert!(holds.held_frame(COPIED_FRAME_SINK, first).is_some());
+        assert!(holds.release_hold(COPIED_FRAME_SINK, first));
+        assert!(holds.held_frame(COPIED_FRAME_SINK, first).is_none());
+        assert!(holds.register_copy(frame()).is_some());
+        assert!(holds.retained_frames.is_empty());
+    }
+
+    #[test]
+    fn only_a_held_generation_can_be_read() {
+        let handle = VideoSinkHandle(1);
+        let (client, page) = page_of_web_content_and_compositor();
+        let mut holds = VideoFrameHolds::default();
+        holds.add_sink(handle, page);
+        holds.present_frame(
+            handle,
+            Some(create_test_frame(Duration::zero(), Duration::from_milliseconds(40))),
+            DisplayingVideoSinkFrameCounts::default(),
+            MonotonicTime::from_nanoseconds(1),
+        );
+        let generation = client.current_generation();
+        assert!(holds.held_frame(handle, generation).is_none());
+        assert!(client.hold_generation(generation));
+        assert!(holds.held_frame(handle, generation).is_some());
+        assert!(holds.held_frame(VideoSinkHandle(2), generation).is_none());
+        assert!(holds.held_frame(handle, generation + 1).is_none());
+        assert!(holds.release_hold(handle, generation));
+        assert!(holds.held_frame(handle, generation).is_none());
+    }
+
     // Every frame kept for a hold keeps its buffer open in the Compositor, so a WebContent holding one frame after
     // another must not make it keep them all.
     #[test]
@@ -243,7 +306,8 @@ mod tests {
         let (page_of_web_content, page) = page_of_web_content_and_compositor();
         let mut holds = VideoFrameHolds::default();
         holds.add_sink(handle, page);
-        let frame = create_test_frame(Duration::zero(), Duration::from_milliseconds(40));
+        let media_time = Duration::from_milliseconds(80);
+        let frame = create_test_frame(media_time, Duration::from_milliseconds(40));
         holds.present_frame(
             handle,
             Some(frame.clone()),
@@ -251,6 +315,7 @@ mod tests {
             MonotonicTime::from_nanoseconds(1),
         );
         let generation = page_of_web_content.hold_current_generation().unwrap();
+        assert_eq!(page_of_web_content.media_time_if_current(generation), Some(media_time));
 
         holds.remove_sink(handle);
         let held_frame = holds.held_frame(handle, generation).unwrap();

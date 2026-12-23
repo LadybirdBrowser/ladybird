@@ -1,0 +1,8 @@
+HTMLCanvasElement readback: SecurityError
+OffscreenCanvas readback: SecurityError
+HTMLCanvasElement: SecurityError
+HTMLCanvasElement: SecurityError
+OffscreenCanvas: SecurityError
+OffscreenCanvas: SecurityError
+ImageBitmap: SecurityError
+ImageBitmap: SecurityError

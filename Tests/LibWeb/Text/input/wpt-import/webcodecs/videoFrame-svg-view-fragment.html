@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>VideoFrame from an image applies the svgView() fragment of the image's URL</title>
+<link rel="help" href="https://w3c.github.io/webcodecs/#dom-videoframe-videoframe">
+<link rel="help" href="https://svgwg.org/svg2-draft/linking.html#SVGFragmentIdentifiersDefinitions">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/html/canvas/resources/canvas-tests.js"></script>
+<script src="/html/canvas/element/manual/drawing-images-to-the-canvas/resources/svg-view-fragment.js"></script>
+<body>
+<script>
+promise_test(async () => {
+  const img = await loadImage(svgURL('video-frame', VIEW));
+  const frame = new VideoFrame(img, { timestamp: 0 });
+  assert_equals(frame.displayWidth, 200);
+  assert_equals(frame.displayHeight, 100);
+  const canvas = canvasForImage();
+  canvas.getContext('2d').drawImage(frame, 0, 0);
+  frame.close();
+  assertView(canvas);
+}, 'Detached Image()');
+</script>

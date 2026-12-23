@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Test oriented VideoFrame from ArrayBuffer
+Pass	Test combinations of rotation and flip
+Pass	Test orientation of wrapped VideoFrame
+Pass	A VideoFrame is not rotated and not flipped by default
+Pass	A rotation of the init is applied before the flip of the base frame
+Pass	Cloning an oriented VideoFrame keeps its orientation, and deriving from the clone does not change it
+Pass	A closed VideoFrame has no rotation and no flip
+Pass	copyTo() of an oriented VideoFrame is not affected by its rotation and flip

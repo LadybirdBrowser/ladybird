@@ -12,7 +12,7 @@ use ak::tearable_atomic::Tearable;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 const HOLD_COUNT_BITS: u32 = 16;
 const MAX_HOLD_COUNT: u64 = (1 << HOLD_COUNT_BITS) - 1;
@@ -89,6 +89,8 @@ const _: () = assert!(size_of::<PresentedFrameRecord>() == 72);
 #[repr(C)]
 struct SharedState {
     generation_and_holds: AtomicU64,
+    // Of the current generation and, before it becomes current, of the next one: Each has the slot of its parity.
+    media_times_in_nanoseconds: [AtomicI64; 2],
     presented_frame: SeqLock<PresentedFrameRecord>,
 }
 
@@ -182,7 +184,24 @@ impl VideoFramePresentationPage {
         unsafe { &*self.mapping.as_mut_ptr().cast::<SharedState>() }
     }
 
-    // Every change to the word is a read-modify-write, and it guards no other data, so nothing needs ordering.
+    // Every change to the word is a read-modify-write. It guards only the media times, so replacing a generation and
+    // holding one are all that needs ordering.
+
+    fn media_time_slot(&self, generation: u64) -> &AtomicI64 {
+        &self.shared_state().media_times_in_nanoseconds[(generation % 2) as usize]
+    }
+
+    /// Must come before replace_generation() makes the next generation current, so that a held generation always has
+    /// its media time.
+    pub fn set_media_time_of_next_generation(&self, next_generation: u64, media_time: Duration) {
+        self.media_time_slot(next_generation)
+            .store(media_time.to_nanoseconds(), Ordering::Release);
+    }
+
+    pub fn media_time_if_current(&self, generation: u64) -> Option<Duration> {
+        let media_time = self.media_time_slot(generation).load(Ordering::Acquire);
+        (self.current_generation() == generation).then(|| Duration::from_nanoseconds(media_time))
+    }
 
     /// Answers the generation that was replaced, with the holds that were on it.
     pub fn replace_generation(&self, new_generation: u64) -> GenerationAndHolds {
@@ -193,12 +212,17 @@ impl VideoFramePresentationPage {
         GenerationAndHolds::unpack(
             self.shared_state()
                 .generation_and_holds
-                .swap(replacement.pack(), Ordering::Relaxed),
+                .swap(replacement.pack(), Ordering::Release),
         )
     }
 
     pub fn current_generation(&self) -> u64 {
         GenerationAndHolds::unpack(self.shared_state().generation_and_holds.load(Ordering::Relaxed)).generation
+    }
+
+    pub fn is_held(&self, generation: u64) -> bool {
+        let current = GenerationAndHolds::unpack(self.shared_state().generation_and_holds.load(Ordering::Acquire));
+        current.generation == generation && current.hold_count != 0
     }
 
     pub fn hold_current_generation(&self) -> Option<u64> {
@@ -225,7 +249,7 @@ impl VideoFramePresentationPage {
                 generation: current.generation,
                 hold_count: current.hold_count + 1,
             };
-            match word.compare_exchange(expected, held.pack(), Ordering::Relaxed, Ordering::Relaxed) {
+            match word.compare_exchange(expected, held.pack(), Ordering::Acquire, Ordering::Relaxed) {
                 Ok(_) => return Some(current.generation),
                 Err(actual) => expected = actual,
             }
@@ -304,6 +328,23 @@ pub(crate) mod tests {
         assert_eq!((replaced.generation, replaced.hold_count), (1, 2));
         assert_eq!(web_content.current_generation(), 2);
         assert!(!web_content.hold_generation(1));
+    }
+
+    #[test]
+    fn a_held_generation_has_its_media_time_before_its_record_is_published() {
+        let (web_content, compositor) = page_of_web_content_and_compositor();
+        let [first, second] = [40, 80].map(Duration::from_milliseconds);
+        compositor.set_media_time_of_next_generation(1, first);
+        compositor.replace_generation(1);
+        assert_eq!(web_content.hold_current_generation(), Some(1));
+        assert_eq!(web_content.presented_frame(1920).unwrap().generation, 0);
+        assert_eq!(web_content.media_time_if_current(1), Some(first));
+
+        compositor.set_media_time_of_next_generation(2, second);
+        assert_eq!(web_content.media_time_if_current(1), Some(first));
+        compositor.replace_generation(2);
+        assert_eq!(web_content.media_time_if_current(1), None);
+        assert_eq!(web_content.media_time_if_current(2), Some(second));
     }
 
     #[test]

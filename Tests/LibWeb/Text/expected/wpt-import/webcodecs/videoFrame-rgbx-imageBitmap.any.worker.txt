@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	createImageBitmap() of a RGBX VideoFrame with padding byte 0 is opaque with correct RGB
+Pass	createImageBitmap() of a RGBX VideoFrame with padding byte 127 is opaque with correct RGB
+Pass	createImageBitmap() of a RGBX VideoFrame with padding byte 255 is opaque with correct RGB
+Pass	createImageBitmap() of a BGRX VideoFrame with padding byte 0 is opaque with correct RGB
+Pass	createImageBitmap() of a BGRX VideoFrame with padding byte 127 is opaque with correct RGB
+Pass	createImageBitmap() of a BGRX VideoFrame with padding byte 255 is opaque with correct RGB
+Pass	An ImageBitmap of an RGBX VideoFrame stays opaque after closing the frame
+Pass	An ImageBitmap of a cloned BGRX VideoFrame is opaque

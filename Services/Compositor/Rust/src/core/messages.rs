@@ -61,19 +61,20 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState,
     InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
     PrepareRemoteDescendantsForScreenshotResponse, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, RegisterEncodedImages,
-    RegisterImageFrames, RegisterTypeface, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold,
-    RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse,
-    RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse, ScreenshotFrameReady, ScrollStateForTesting,
-    ScrollStateForTestingResponse, SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime,
-    SetParentContext, ShowDragImage, StillImagePixelsForTesting, StillImagePixelsForTestingResponse,
-    StillImagesAwaitPixelsForTesting, StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture,
-    StopPresentingToClient, SynchronizeForTesting, SynchronizeForTestingResponse, TakeInputTraceForTesting,
-    TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
-    TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse, UnregisterImageFrame, UnregisterTypeface,
-    UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
-    WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
-    WebglPresentCanvas, WebglReadBackDrawingBuffer, WebglReadBackDrawingBufferResponse, WebglReadBufferSubData,
+    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReadBackVideoPlanes,
+    ReadBackVideoPlanesResponse, RegisterEncodedImages, RegisterImageFrames, RegisterTypeface, RegisterVideoFrame,
+    RegisterVideoFrameResponse, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
+    SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
+    StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
+    StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, SynchronizeForTesting,
+    SynchronizeForTestingResponse, TakeInputTraceForTesting, TakeInputTraceForTestingResponse,
+    TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread,
+    TakeWheelEventFromMainThreadResponse, UnregisterImageFrame, UnregisterTypeface, UpdateCanvas2dStream,
+    UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands,
+    WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas,
+    WebglReadBackDrawingBuffer, WebglReadBackDrawingBufferResponse, WebglReadBufferSubData,
     WebglReadBufferSubDataResponse, WebglReadPixels, WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall,
     WebglSyncCallResponse, WheelEventCanceled, WheelEventLetThrough, WheelEventLetThroughResponse,
 };
@@ -611,6 +612,9 @@ impl MessagesFromWebContent<'_> {
 
 impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
     fn add_video_sink(&mut self, message: AddVideoSink) -> Result<(), Misbehavior> {
+        if message.video_sink_handle == libcompositing_rust::video_frame_hold::COPIED_FRAME_SINK {
+            return Err(Misbehavior("WebContent used the reserved video sink handle"));
+        }
         self.core
             .add_video_sink(self.client_id, message.video_sink_handle, message.presentation_page);
         Ok(())
@@ -619,6 +623,24 @@ impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
     fn remove_video_sink(&mut self, message: RemoveVideoSink) -> Result<(), Misbehavior> {
         self.core.remove_video_sink(self.client_id, message.video_sink_handle);
         Ok(())
+    }
+
+    fn register_video_frame(&mut self, message: RegisterVideoFrame) -> Result<RegisterVideoFrameResponse, Misbehavior> {
+        let generation = super::video_planes::receive(message.planes)
+            .and_then(|frame| self.core.video_sinks.register_copy(self.client_id, frame))
+            .unwrap_or(0);
+        Ok(RegisterVideoFrameResponse { generation })
+    }
+
+    fn read_back_video_planes(
+        &mut self,
+        message: ReadBackVideoPlanes,
+    ) -> Result<ReadBackVideoPlanesResponse, Misbehavior> {
+        let frame = self
+            .core
+            .video_sinks
+            .held_frame(self.client_id, message.video_sink_handle, message.generation);
+        Ok(super::video_planes::read_back(frame.as_deref()))
     }
 
     fn release_video_frame_hold(&mut self, message: ReleaseVideoFrameHold) -> Result<(), Misbehavior> {

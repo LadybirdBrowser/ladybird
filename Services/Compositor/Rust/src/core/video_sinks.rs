@@ -86,6 +86,15 @@ impl VideoSinks {
         self.sink(client, handle)?.current_frame()
     }
 
+    pub fn register_copy(&self, client: WebContentClientId, frame: Arc<VideoFrame>) -> Option<u64> {
+        self.clients
+            .borrow_mut()
+            .entry(client)
+            .or_default()
+            .holds
+            .register_copy(frame)
+    }
+
     pub fn held_frame(
         &self,
         client: WebContentClientId,
@@ -166,6 +175,9 @@ impl CompositorCore {
         handle: VideoSinkHandle,
         generation: u64,
     ) -> bool {
+        if handle == libcompositing_rust::video_frame_hold::COPIED_FRAME_SINK {
+            self.raster.forget_canvas_2d_image_of_video_sink(client, handle);
+        }
         self.video_sinks
             .clients
             .borrow_mut()

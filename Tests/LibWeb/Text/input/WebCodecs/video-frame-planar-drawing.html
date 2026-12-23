@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function grayFrame(value) {
+        return new VideoFrame(new Uint8Array([value, value, value, value, 128, 128]), {
+            format: "NV12", codedWidth: 2, codedHeight: 2, timestamp: 0,
+            colorSpace: { fullRange: true, matrix: "bt709" },
+        });
+    }
+
+    promiseTest(async () => {
+        const context = new OffscreenCanvas(80, 2).getContext("2d");
+        const frames = [];
+        for (let x = 0; x < 80; ++x) {
+            const frame = grayFrame(3 * x);
+            frames.push(frame);
+            context.drawImage(frame, x, 0, 1, 1);
+        }
+        const first = frames[1].clone();
+        for (const frame of frames)
+            frame.close();
+        context.drawImage(first, 0, 1, 1, 1);
+        first.close();
+        const pixels = context.getImageData(0, 0, 80, 2).data;
+        for (let x = 0; x < 80; ++x) {
+            if (Math.abs(pixels[x * 4] - 3 * x) > 1 || pixels[x * 4 + 3] !== 255)
+                println(`Wrong pixel at ${x}: ${pixels.slice(x * 4, x * 4 + 4)}`);
+        }
+        println(`Reused clone: ${pixels.slice(320, 324)}`);
+
+        const source = new VideoFrame(new Uint8Array([0, 0, 32, 64, 0, 0, 96, 128, 128, 128, 128, 128]), {
+            format: "I420", codedWidth: 4, codedHeight: 2, timestamp: 0,
+            colorSpace: { fullRange: true, matrix: "bt709" },
+        });
+        const frame = new VideoFrame(source, {
+            visibleRect: { x: 2, y: 0, width: 2, height: 2 }, rotation: 90, flip: true,
+            displayWidth: 2, displayHeight: 4,
+        });
+        source.close();
+        const transformed = new OffscreenCanvas(2, 4).getContext("2d");
+        transformed.drawImage(frame, 0, 0);
+        frame.close();
+        println(`Rotated crop: ${transformed.getImageData(0, 0, 2, 4).data.filter((_, i) => i % 4 === 0)}`);
+
+        for (const transfer of ["iec61966-2-1", "linear"]) {
+            const rgb = new VideoFrame(new Uint8Array([200, 100, 50]), {
+                format: "I444", codedWidth: 1, codedHeight: 1, timestamp: 0,
+                colorSpace: { fullRange: true, matrix: "rgb", primaries: "bt709", transfer },
+            });
+            const expected = transfer === "linear" ? [122, 229, 168, 255] : [50, 200, 100, 255];
+            const bitmap = await createImageBitmap(rgb);
+            context.fillStyle = context.createPattern(rgb, "repeat");
+            context.drawImage(rgb, 0, 0);
+            rgb.close();
+            context.drawImage(bitmap, 1, 0);
+            bitmap.close();
+            context.fillRect(2, 0, 1, 1);
+            const result = context.getImageData(0, 0, 3, 1).data;
+            println(transfer + ": " + (result.every((v, i) => Math.abs(v - expected[i % 4]) <= 2) ? "PASS" : result));
+        }
+
+        for (const format of ["I420", "NV12", "I422"]) {
+            const gray = new Uint8Array(format === "I422" ? 8 : 6).fill(128).fill(90, 0, 4);
+            const tagged = new VideoFrame(gray, {
+                format, codedWidth: 2, codedHeight: 2, timestamp: 0,
+                colorSpace: { fullRange: true, matrix: "rgb" },
+            });
+            context.clearRect(0, 0, 2, 2);
+            context.drawImage(tagged, 0, 0);
+            println(`${format} with matrix ${tagged.colorSpace.matrix}: ${context.getImageData(0, 0, 1, 1).data}`);
+            tagged.close();
+        }
+
+        for (const [codedWidth, codedHeight] of [[32768, 2], [2, 32768]]) {
+            for (const transfer of [false, true]) {
+                const data = new Uint8Array(codedWidth * codedHeight * 3 / 2);
+                let result = "no exception";
+                try {
+                    new VideoFrame(data, {
+                        format: "I420", codedWidth, codedHeight, timestamp: 0,
+                        visibleRect: { x: 0, y: 0, width: 2, height: 2 },
+                        transfer: transfer ? [data.buffer] : [],
+                    }).close();
+                } catch (error) {
+                    result = `${error.name}, detached: ${data.buffer.detached}`;
+                }
+                println(`I420 of ${codedWidth}x${codedHeight}, transfer ${transfer}: ${result}`);
+            }
+        }
+
+        const worker = new Worker("video-frame-planar-drawing-worker.js");
+        try {
+            const reply = new Promise((resolve, reject) => {
+                worker.onmessage = event => resolve(event.data);
+                worker.onerror = reject;
+            });
+            const transferred = grayFrame(120);
+            context.drawImage(transferred, 0, 0);
+            worker.postMessage(transferred, [transferred]);
+            println(`After transfer: ${transferred.codedWidth}, worker: ${await reply}`);
+        } finally {
+            worker.terminate();
+        }
+    });
+</script>

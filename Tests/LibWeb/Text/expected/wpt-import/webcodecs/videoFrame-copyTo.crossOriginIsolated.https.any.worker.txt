@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test copying I420 frame to SharedArrayBuffer.
+Pass	Test copying I420 frame to shared ArrayBufferView.

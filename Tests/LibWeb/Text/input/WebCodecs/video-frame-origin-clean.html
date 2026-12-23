@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const url = new URL(httpTestServer().getStaticURL("Assets/120.png"));
+    url.hostname = uniqueLocalhostHostname("video-frame");
+    const image = new Image();
+    image.src = url.href;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const offscreen = new OffscreenCanvas(1, 1);
+    for (const source of [canvas, offscreen]) {
+        const context = source.getContext("2d");
+        context.drawImage(image, 0, 0);
+        try {
+            context.getImageData(0, 0, 1, 1);
+            println("Canvas is still readable");
+        } catch (error) {
+            println(`${source.constructor.name} readback: ${error.name}`);
+        }
+    }
+    const bitmap = await createImageBitmap(canvas);
+    for (const source of [canvas, offscreen, bitmap]) {
+        for (const init of [{ timestamp: 0 }, {}]) {
+            try {
+                new VideoFrame(source, init).close();
+                println("Accepted tainted source");
+            } catch (error) {
+                println(`${source.constructor.name}: ${error.name}`);
+            }
+        }
+    }
+    bitmap.close();
+});
+</script>

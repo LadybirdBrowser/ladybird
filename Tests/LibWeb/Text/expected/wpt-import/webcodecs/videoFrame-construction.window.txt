@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Test that timestamp is required when constructing VideoFrame from HTMLImageElement
+Pass	Test that timestamp is required when constructing VideoFrame from SVGImageElement
+Pass	Test that timeamp is required when constructing VideoFrame from HTMLCanvasElement

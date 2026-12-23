@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	Test I420 VideoFrame construction with odd coded size
+Pass	Test I420 copyTo with odd coded size.
+Pass	Test I420 copyTo with odd coded size 1x1.
+Pass	Test I420 copyTo with odd coded size 3x2.
+Pass	Test I420 copyTo with odd coded size 2x3.
+Pass	Test I420A copyTo with odd coded size 3x3.
+Pass	Test NV12 copyTo with odd coded size 3x3.
+Pass	Test NV12 copyTo with odd coded size 3x2.
+Pass	Test NV12 copyTo with odd coded size 2x3.
+Pass	Test I420 VideoFrame construction with odd coded size checks the layout.
+Pass	Test I420 copyTo with a rect ending at an odd coded edge.
+Pass	Test I420 copyTo with a visibleRect ending at an odd coded edge.
+Pass	Test I420 copyTo with odd-sized visibleRect.
+Pass	Test I420 copyTo with odd-sized rect.
+Pass	Test NV12 copyTo with odd-sized visibleRect.
+Pass	Test NV12 copyTo with odd-sized rect.

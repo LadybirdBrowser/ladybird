@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Verify frames cannot be passed accross the different agent clusters
+Pass	Verify frames cannot be transferred accross the different agent clusters

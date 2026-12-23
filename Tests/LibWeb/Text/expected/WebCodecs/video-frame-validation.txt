@@ -1,0 +1,11 @@
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+DataCloneError
+RGBA: 0, 1
+I420: 0, 1
+Microtask
+255,0,0,255,0,255,0,255

@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
+use ak::time::Duration;
 use libcompositing_rust::css_pixels::CssPixels;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libcompositing_rust::filter_bytes::filter_functions_graph;
@@ -771,6 +772,13 @@ pub(crate) fn capture_video_frame(video: CppInterface) -> Option<Rc<VideoFrameHo
     // SAFETY: The wrapper is a live HTMLVideoElement.
     let video = DomNode::from(unsafe { video.cell_ptr().cast().as_ref() });
     dom_bindings::capture_video_frame(video.on_main_thread(), video.cell())
+}
+
+/// The frame of the video that its element shows, and the frame's time in the media, if it shows one.
+pub(crate) fn capture_video_frame_and_media_time(video: CppInterface) -> Option<(Rc<VideoFrameHold>, Duration)> {
+    // SAFETY: The wrapper is a live HTMLVideoElement.
+    let video = DomNode::from(unsafe { video.cell_ptr().cast().as_ref() });
+    dom_bindings::capture_video_frame_and_media_time(video.on_main_thread(), video.cell())
 }
 
 /// A transport to a new context in the Compositor of the page of the video, if the page has a Compositor.

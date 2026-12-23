@@ -7,11 +7,13 @@
 //! https://html.spec.whatwg.org/multipage/canvas.html#canvaspattern
 
 use core::cell::Cell;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d::Compositing;
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace, Recorder};
 use libcompositing_rust::display_list::commands::Canvas2DPatternRepetition;
+use libcompositing_rust::video_frame_hold::VideoFrameHold;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{AffineTransform, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, ScalingMode};
 use libjs_rust::api::{Trace, Vm};
@@ -40,12 +42,30 @@ fn parse_repetition(repetition: &Utf16String) -> Option<Canvas2DPatternRepetitio
 /// A copy of the frame of the video at its current playback position, in the color space, which it keeps. A pattern or
 /// an ImageBitmap outlives any one video frame, so it reads the frame back instead of holding it.
 pub(crate) fn read_back_current_video_frame(video: CppInterface, color_space: ColorSpace) -> Option<ImageFrameHandle> {
-    let hold = capture_video_frame(video)?;
-    let transport = video_transport(video)?;
-    let mut recorder = Recorder::new(transport);
+    read_back_video_frame(video, &capture_video_frame(video)?, color_space)
+}
 
+/// A copy of the held frame of the video, in the color space, which it keeps.
+pub(crate) fn read_back_video_frame(
+    video: CppInterface,
+    hold: &Rc<VideoFrameHold>,
+    color_space: ColorSpace,
+) -> Option<ImageFrameHandle> {
+    let transport = video_transport(video)?;
     // A video has a size of its own, so no default object size applies to it.
     let (width, height) = CanvasImageSourceKind::HTMLVideoElement.size(video, IntSize::default());
+    read_back_held_frame(transport, hold, width, height, color_space, AlphaType::Premultiplied)
+}
+
+pub(crate) fn read_back_held_frame(
+    transport: crate::canvas_2d::host::CompositorTransport,
+    hold: &Rc<VideoFrameHold>,
+    width: i32,
+    height: i32,
+    color_space: ColorSpace,
+    alpha_type: AlphaType,
+) -> Option<ImageFrameHandle> {
+    let mut recorder = Recorder::new(transport);
     let frame_rect = IntRect {
         x: 0,
         y: 0,
@@ -67,7 +87,7 @@ pub(crate) fn read_back_current_video_frame(video: CppInterface, color_space: Co
     )]
     let destination = FloatRect::new(0.0, 0.0, width as f32, height as f32);
     recorder.draw_video_frame(
-        &hold,
+        hold,
         hold.sink_handle().0,
         hold.generation(),
         destination,
@@ -79,7 +99,7 @@ pub(crate) fn read_back_current_video_frame(video: CppInterface, color_space: Co
         },
     );
     recorder.flush();
-    let frame = recorder.read_back_pixels(frame_rect, AlphaType::Premultiplied, color_space);
+    let frame = recorder.read_back_pixels(frame_rect, alpha_type, color_space);
     recorder.destroy_context();
     frame
 }

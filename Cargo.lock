@@ -1933,6 +1933,7 @@ dependencies = [
  "libgfx_rust",
  "libimagedecoderclient_rust",
  "libipc_rust",
+ "libmedia_rust",
  "rustc-demangle",
  "serde_json",
  "smallvec",

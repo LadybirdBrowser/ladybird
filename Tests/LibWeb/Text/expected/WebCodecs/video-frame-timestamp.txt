@@ -1,0 +1,12 @@
+currentTime 0.55
+In a video frame callback, the timestamp is the media time: true
+After the seek: 500000
+With a timestamp of its own: 7
+currentTime 1.29
+In a video frame callback, the timestamp is the media time: true
+After the seek: 1200000
+With a timestamp of its own: 7
+currentTime 0.31
+In a video frame callback, the timestamp is the media time: true
+After the seek: 300000
+With a timestamp of its own: 7

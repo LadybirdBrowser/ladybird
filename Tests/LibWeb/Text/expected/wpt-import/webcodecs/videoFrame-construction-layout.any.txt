@@ -1,0 +1,18 @@
+Harness status: OK
+
+Found 13 tests
+
+13 Pass
+Pass	I420: padded rows
+Pass	I420: padded rows with gaps before and between planes
+Pass	I420: planes in reverse order
+Pass	I420A: padded rows
+Pass	I420A: padded rows with gaps before and between planes
+Pass	I420A: planes in reverse order
+Pass	NV12: padded rows
+Pass	NV12: padded rows with gaps before and between planes
+Pass	NV12: planes in reverse order
+Pass	RGBA: padded rows
+Pass	RGBA: padded rows with gaps before and between planes
+Pass	BGRA: padded rows
+Pass	BGRA: padded rows with gaps before and between planes

@@ -1,0 +1,174 @@
+Harness status: OK
+
+Found 168 tests
+
+35 Pass
+133 Fail
+Fail	idl_test setup
+Pass	idl_test validation
+Fail	AudioDecoder interface: existence and properties of interface object
+Fail	AudioDecoder interface object length
+Fail	AudioDecoder interface object name
+Fail	AudioDecoder interface: existence and properties of interface prototype object
+Fail	AudioDecoder interface: existence and properties of interface prototype object's "constructor" property
+Fail	AudioDecoder interface: existence and properties of interface prototype object's @@unscopables property
+Fail	AudioDecoder interface: attribute state
+Fail	AudioDecoder interface: attribute decodeQueueSize
+Fail	AudioDecoder interface: attribute ondequeue
+Fail	AudioDecoder interface: operation configure(AudioDecoderConfig)
+Fail	AudioDecoder interface: operation decode(EncodedAudioChunk)
+Fail	AudioDecoder interface: operation flush()
+Fail	AudioDecoder interface: operation reset()
+Fail	AudioDecoder interface: operation close()
+Fail	AudioDecoder interface: operation isConfigSupported(AudioDecoderConfig)
+Fail	VideoDecoder interface: existence and properties of interface object
+Fail	VideoDecoder interface object length
+Fail	VideoDecoder interface object name
+Fail	VideoDecoder interface: existence and properties of interface prototype object
+Fail	VideoDecoder interface: existence and properties of interface prototype object's "constructor" property
+Fail	VideoDecoder interface: existence and properties of interface prototype object's @@unscopables property
+Fail	VideoDecoder interface: attribute state
+Fail	VideoDecoder interface: attribute decodeQueueSize
+Fail	VideoDecoder interface: attribute ondequeue
+Fail	VideoDecoder interface: operation configure(VideoDecoderConfig)
+Fail	VideoDecoder interface: operation decode(EncodedVideoChunk)
+Fail	VideoDecoder interface: operation flush()
+Fail	VideoDecoder interface: operation reset()
+Fail	VideoDecoder interface: operation close()
+Fail	VideoDecoder interface: operation isConfigSupported(VideoDecoderConfig)
+Fail	AudioEncoder interface: existence and properties of interface object
+Fail	AudioEncoder interface object length
+Fail	AudioEncoder interface object name
+Fail	AudioEncoder interface: existence and properties of interface prototype object
+Fail	AudioEncoder interface: existence and properties of interface prototype object's "constructor" property
+Fail	AudioEncoder interface: existence and properties of interface prototype object's @@unscopables property
+Fail	AudioEncoder interface: attribute state
+Fail	AudioEncoder interface: attribute encodeQueueSize
+Fail	AudioEncoder interface: attribute ondequeue
+Fail	AudioEncoder interface: operation configure(AudioEncoderConfig)
+Fail	AudioEncoder interface: operation encode(AudioData)
+Fail	AudioEncoder interface: operation flush()
+Fail	AudioEncoder interface: operation reset()
+Fail	AudioEncoder interface: operation close()
+Fail	AudioEncoder interface: operation isConfigSupported(AudioEncoderConfig)
+Fail	VideoEncoder interface: existence and properties of interface object
+Fail	VideoEncoder interface object length
+Fail	VideoEncoder interface object name
+Fail	VideoEncoder interface: existence and properties of interface prototype object
+Fail	VideoEncoder interface: existence and properties of interface prototype object's "constructor" property
+Fail	VideoEncoder interface: existence and properties of interface prototype object's @@unscopables property
+Fail	VideoEncoder interface: attribute state
+Fail	VideoEncoder interface: attribute encodeQueueSize
+Fail	VideoEncoder interface: attribute ondequeue
+Fail	VideoEncoder interface: operation configure(VideoEncoderConfig)
+Fail	VideoEncoder interface: operation encode(VideoFrame, optional VideoEncoderEncodeOptions)
+Fail	VideoEncoder interface: operation flush()
+Fail	VideoEncoder interface: operation reset()
+Fail	VideoEncoder interface: operation close()
+Fail	VideoEncoder interface: operation isConfigSupported(VideoEncoderConfig)
+Fail	EncodedAudioChunk interface: existence and properties of interface object
+Fail	EncodedAudioChunk interface object length
+Fail	EncodedAudioChunk interface object name
+Fail	EncodedAudioChunk interface: existence and properties of interface prototype object
+Fail	EncodedAudioChunk interface: existence and properties of interface prototype object's "constructor" property
+Fail	EncodedAudioChunk interface: existence and properties of interface prototype object's @@unscopables property
+Fail	EncodedAudioChunk interface: attribute type
+Fail	EncodedAudioChunk interface: attribute timestamp
+Fail	EncodedAudioChunk interface: attribute duration
+Fail	EncodedAudioChunk interface: attribute byteLength
+Fail	EncodedAudioChunk interface: operation copyTo(AllowSharedBufferSource)
+Fail	EncodedVideoChunk interface: existence and properties of interface object
+Fail	EncodedVideoChunk interface object length
+Fail	EncodedVideoChunk interface object name
+Fail	EncodedVideoChunk interface: existence and properties of interface prototype object
+Fail	EncodedVideoChunk interface: existence and properties of interface prototype object's "constructor" property
+Fail	EncodedVideoChunk interface: existence and properties of interface prototype object's @@unscopables property
+Fail	EncodedVideoChunk interface: attribute type
+Fail	EncodedVideoChunk interface: attribute timestamp
+Fail	EncodedVideoChunk interface: attribute duration
+Fail	EncodedVideoChunk interface: attribute byteLength
+Fail	EncodedVideoChunk interface: operation copyTo(AllowSharedBufferSource)
+Fail	AudioData interface: existence and properties of interface object
+Fail	AudioData interface object length
+Fail	AudioData interface object name
+Fail	AudioData interface: existence and properties of interface prototype object
+Fail	AudioData interface: existence and properties of interface prototype object's "constructor" property
+Fail	AudioData interface: existence and properties of interface prototype object's @@unscopables property
+Fail	AudioData interface: attribute format
+Fail	AudioData interface: attribute sampleRate
+Fail	AudioData interface: attribute numberOfFrames
+Fail	AudioData interface: attribute numberOfChannels
+Fail	AudioData interface: attribute duration
+Fail	AudioData interface: attribute timestamp
+Fail	AudioData interface: operation allocationSize(AudioDataCopyToOptions)
+Fail	AudioData interface: operation copyTo(AllowSharedBufferSource, AudioDataCopyToOptions)
+Fail	AudioData interface: operation clone()
+Fail	AudioData interface: operation close()
+Pass	VideoFrame interface: existence and properties of interface object
+Pass	VideoFrame interface object length
+Pass	VideoFrame interface object name
+Pass	VideoFrame interface: existence and properties of interface prototype object
+Pass	VideoFrame interface: existence and properties of interface prototype object's "constructor" property
+Pass	VideoFrame interface: existence and properties of interface prototype object's @@unscopables property
+Pass	VideoFrame interface: attribute format
+Pass	VideoFrame interface: attribute codedWidth
+Pass	VideoFrame interface: attribute codedHeight
+Pass	VideoFrame interface: attribute codedRect
+Pass	VideoFrame interface: attribute visibleRect
+Pass	VideoFrame interface: attribute rotation
+Pass	VideoFrame interface: attribute flip
+Pass	VideoFrame interface: attribute displayWidth
+Pass	VideoFrame interface: attribute displayHeight
+Pass	VideoFrame interface: attribute duration
+Pass	VideoFrame interface: attribute timestamp
+Pass	VideoFrame interface: attribute colorSpace
+Pass	VideoFrame interface: operation metadata()
+Pass	VideoFrame interface: operation allocationSize(optional VideoFrameCopyToOptions)
+Pass	VideoFrame interface: operation copyTo(AllowSharedBufferSource, optional VideoFrameCopyToOptions)
+Pass	VideoFrame interface: operation clone()
+Pass	VideoFrame interface: operation close()
+Pass	VideoColorSpace interface: existence and properties of interface object
+Pass	VideoColorSpace interface object length
+Pass	VideoColorSpace interface object name
+Pass	VideoColorSpace interface: existence and properties of interface prototype object
+Pass	VideoColorSpace interface: existence and properties of interface prototype object's "constructor" property
+Pass	VideoColorSpace interface: existence and properties of interface prototype object's @@unscopables property
+Pass	VideoColorSpace interface: attribute primaries
+Pass	VideoColorSpace interface: attribute transfer
+Pass	VideoColorSpace interface: attribute matrix
+Pass	VideoColorSpace interface: attribute fullRange
+Pass	VideoColorSpace interface: operation toJSON()
+Fail	ImageDecoder interface: existence and properties of interface object
+Fail	ImageDecoder interface object length
+Fail	ImageDecoder interface object name
+Fail	ImageDecoder interface: existence and properties of interface prototype object
+Fail	ImageDecoder interface: existence and properties of interface prototype object's "constructor" property
+Fail	ImageDecoder interface: existence and properties of interface prototype object's @@unscopables property
+Fail	ImageDecoder interface: attribute type
+Fail	ImageDecoder interface: attribute complete
+Fail	ImageDecoder interface: attribute completed
+Fail	ImageDecoder interface: attribute tracks
+Fail	ImageDecoder interface: operation decode(optional ImageDecodeOptions)
+Fail	ImageDecoder interface: operation reset()
+Fail	ImageDecoder interface: operation close()
+Fail	ImageDecoder interface: operation isTypeSupported(DOMString)
+Fail	ImageTrackList interface: existence and properties of interface object
+Fail	ImageTrackList interface object length
+Fail	ImageTrackList interface object name
+Fail	ImageTrackList interface: existence and properties of interface prototype object
+Fail	ImageTrackList interface: existence and properties of interface prototype object's "constructor" property
+Fail	ImageTrackList interface: existence and properties of interface prototype object's @@unscopables property
+Fail	ImageTrackList interface: attribute ready
+Fail	ImageTrackList interface: attribute length
+Fail	ImageTrackList interface: attribute selectedIndex
+Fail	ImageTrackList interface: attribute selectedTrack
+Fail	ImageTrack interface: existence and properties of interface object
+Fail	ImageTrack interface object length
+Fail	ImageTrack interface object name
+Fail	ImageTrack interface: existence and properties of interface prototype object
+Fail	ImageTrack interface: existence and properties of interface prototype object's "constructor" property
+Fail	ImageTrack interface: existence and properties of interface prototype object's @@unscopables property
+Fail	ImageTrack interface: attribute animated
+Fail	ImageTrack interface: attribute frameCount
+Fail	ImageTrack interface: attribute repetitionCount
+Fail	ImageTrack interface: attribute selected

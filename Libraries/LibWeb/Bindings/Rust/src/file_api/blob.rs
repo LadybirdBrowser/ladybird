@@ -275,6 +275,10 @@ pub(crate) struct SharedBytes(ForeignBytes);
 unsafe impl Send for SharedBytes {}
 
 impl SharedBytes {
+    pub(crate) fn share(&self) -> Option<Self> {
+        ForeignBytes::to_immutable(self.0.owner.as_ptr(), self.as_slice()).map(Self)
+    }
+
     /// Immutable bytes with a copy of the bytes, as a message from another process brings them, or None if they cannot
     /// be allocated.
     pub(crate) fn copy_of(bytes: &[u8]) -> Option<Self> {

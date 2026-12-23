@@ -28,6 +28,7 @@ use crate::file_api::blob::AnyBlob;
 use crate::html::image_data::ImageData;
 use crate::html::offscreen_canvas::OffscreenCanvas;
 use crate::html::predefined_color_space::PredefinedColorSpace;
+use crate::web_codecs::video_frame::VideoFrame;
 
 /// The Gfx::ColorSpace of a frame as Libraries/LibWeb/HTML/ImageBitmap.cpp hands it over and reads it, with the bytes
 /// of an ICC profile that borrow from the frame or from the caller.
@@ -191,6 +192,14 @@ fn frame_color_space(frame: &ImageFrameHandle) -> FrameColorSpace {
     // SAFETY: The handle keeps the frame live.
     unsafe { web_image_bitmap_frame_color_space(frame.as_raw(), &mut color_space) };
     color_space
+}
+
+pub(crate) fn frame_is_srgb(frame: &ImageFrameHandle) -> bool {
+    let color = frame_color_space(frame);
+    color.kind == COLOR_SPACE_KIND_SRGB
+        || (color.kind == COLOR_SPACE_KIND_CICP
+            && color.color_primaries == COLOR_PRIMARIES_BT709
+            && color.transfer_characteristics == TRANSFER_CHARACTERISTICS_SRGB)
 }
 
 /// The pixels of the frame in rows `minimum_pitch()` bytes apart, so that what is written does not depend on how far
@@ -638,6 +647,7 @@ pub(crate) enum ImageBitmapSource {
     HTMLCanvasElement(CppInterface),
     ImageBitmap(Ref<ImageBitmap>),
     OffscreenCanvas(Ref<OffscreenCanvas>),
+    VideoFrame(Ref<VideoFrame>),
     Blob(AnyBlob),
     ImageData(Ref<ImageData>),
 }

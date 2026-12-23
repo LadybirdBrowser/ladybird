@@ -11,7 +11,7 @@ use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
 use libjs_rust::api::Trace;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, libipc_rust::wire::Encode, libipc_rust::wire::Decode)]
 pub(crate) enum VideoColorPrimaries {
     Bt709,
     Bt470bg,
@@ -19,7 +19,7 @@ pub(crate) enum VideoColorPrimaries {
     Bt2020,
     Smpte432,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, libipc_rust::wire::Encode, libipc_rust::wire::Decode)]
 pub(crate) enum VideoTransferCharacteristics {
     Bt709,
     Smpte170m,
@@ -28,7 +28,7 @@ pub(crate) enum VideoTransferCharacteristics {
     Pq,
     Hlg,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, libipc_rust::wire::Encode, libipc_rust::wire::Decode)]
 pub(crate) enum VideoMatrixCoefficients {
     Rgb,
     Bt709,
@@ -37,7 +37,7 @@ pub(crate) enum VideoMatrixCoefficients {
     Bt2020Ncl,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, libipc_rust::wire::Encode, libipc_rust::wire::Decode)]
 pub(crate) struct VideoColorSpaceInit {
     pub(crate) primaries: Option<VideoColorPrimaries>,
     pub(crate) transfer: Option<VideoTransferCharacteristics>,
@@ -84,5 +84,24 @@ impl VideoColorSpace {
     // https://w3c.github.io/webcodecs/#dom-videocolorspace-fullrange
     pub(crate) fn full_range(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<bool>> {
         Ok(self.values.full_range)
+    }
+}
+
+impl VideoColorSpaceInit {
+    pub(super) fn for_format(rgb: bool) -> Self {
+        Self {
+            primaries: Some(VideoColorPrimaries::Bt709),
+            transfer: Some(if rgb {
+                VideoTransferCharacteristics::Iec6196621
+            } else {
+                VideoTransferCharacteristics::Bt709
+            }),
+            matrix: Some(if rgb {
+                VideoMatrixCoefficients::Rgb
+            } else {
+                VideoMatrixCoefficients::Bt709
+            }),
+            full_range: Some(rgb),
+        }
     }
 }

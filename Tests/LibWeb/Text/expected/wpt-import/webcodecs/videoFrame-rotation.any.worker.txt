@@ -1,0 +1,117 @@
+Harness status: OK
+
+Found 112 tests
+
+112 Pass
+Pass	A VideoFrame has no rotation by default
+Pass	A VideoFrame created from data with a rotation of 0
+Pass	A VideoFrame created from data with a rotation of 90
+Pass	A VideoFrame created from data with a rotation of 180
+Pass	A VideoFrame created from data with a rotation of 270
+Pass	A VideoFrame created from a VideoFrame with a rotation of 0 and an init rotation of 0
+Pass	A VideoFrame created from a VideoFrame with a rotation of 0 and an init rotation of 90
+Pass	A VideoFrame created from a VideoFrame with a rotation of 0 and an init rotation of 180
+Pass	A VideoFrame created from a VideoFrame with a rotation of 0 and an init rotation of 270
+Pass	A VideoFrame created from a VideoFrame with a rotation of 90 and an init rotation of 0
+Pass	A VideoFrame created from a VideoFrame with a rotation of 90 and an init rotation of 90
+Pass	A VideoFrame created from a VideoFrame with a rotation of 90 and an init rotation of 180
+Pass	A VideoFrame created from a VideoFrame with a rotation of 90 and an init rotation of 270
+Pass	A VideoFrame created from a VideoFrame with a rotation of 180 and an init rotation of 0
+Pass	A VideoFrame created from a VideoFrame with a rotation of 180 and an init rotation of 90
+Pass	A VideoFrame created from a VideoFrame with a rotation of 180 and an init rotation of 180
+Pass	A VideoFrame created from a VideoFrame with a rotation of 180 and an init rotation of 270
+Pass	A VideoFrame created from a VideoFrame with a rotation of 270 and an init rotation of 0
+Pass	A VideoFrame created from a VideoFrame with a rotation of 270 and an init rotation of 90
+Pass	A VideoFrame created from a VideoFrame with a rotation of 270 and an init rotation of 180
+Pass	A VideoFrame created from a VideoFrame with a rotation of 270 and an init rotation of 270
+Pass	A VideoFrame created from a rotated VideoFrame without an init rotation keeps the rotation
+Pass	A VideoFrame created from a rotated VideoFrame with an empty init keeps the rotation
+Pass	Several VideoFrames with different rotations can be created from the same VideoFrame
+Pass	A rotated VideoFrame created from another VideoFrame outlives it
+Pass	Rotations accumulate when creating a VideoFrame from a VideoFrame from a VideoFrame
+Pass	An init rotation of -315 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -315
+Pass	An init rotation of -360 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -360
+Pass	An init rotation of -90 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -90
+Pass	An init rotation of -45 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -45
+Pass	An init rotation of -135 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -135
+Pass	An init rotation of -1 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1
+Pass	An init rotation of 44 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 44
+Pass	An init rotation of 45 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 45
+Pass	An init rotation of 89.9 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 89.9
+Pass	An init rotation of 135 gives a VideoFrame rotation of 180
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 135
+Pass	An init rotation of 315 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 315
+Pass	An init rotation of 359 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 359
+Pass	An init rotation of 360 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 360
+Pass	An init rotation of 450 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 450
+Pass	An init rotation of 720 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 720
+Pass	An init rotation of 0.5 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 0.5
+Pass	An init rotation of -0.5 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -0.5
+Pass	An init rotation of 1080.5 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1080.5
+Pass	An init rotation of -1080.5 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1080.5
+Pass	An init rotation of 1124.99 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1124.99
+Pass	An init rotation of -1124.99 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1124.99
+Pass	An init rotation of 1125 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1125
+Pass	An init rotation of -1125 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1125
+Pass	An init rotation of 123456.789 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 123456.789
+Pass	An init rotation of 1000000 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1000000
+Pass	An init rotation of -1000000 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1000000
+Pass	An init rotation of 9007199254740992 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 9007199254740992
+Pass	An init rotation of 9007199254740994 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 9007199254740994
+Pass	An init rotation of 1000000000000000 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1000000000000000
+Pass	An init rotation of 10000000000000000 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 10000000000000000
+Pass	An init rotation of 100000000000000000 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 100000000000000000
+Pass	An init rotation of 100000000000000000000 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 100000000000000000000
+Pass	An init rotation of 1e+300 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1e+300
+Pass	An init rotation of -1e+300 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1e+300
+Pass	An init rotation of 1.7976931348623157e+308 gives a VideoFrame rotation of 90
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 1.7976931348623157e+308
+Pass	An init rotation of -1.7976931348623157e+308 gives a VideoFrame rotation of 270
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -1.7976931348623157e+308
+Pass	An init rotation of 5e-324 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of 5e-324
+Pass	An init rotation of -5e-324 gives a VideoFrame rotation of 0
+Pass	A VideoFrame created from a VideoFrame rotated by 90 with an init rotation of -5e-324
+Pass	A VideoFrame cannot be created from a VideoFrame with an init rotation of NaN
+Pass	A VideoFrame cannot be created from a VideoFrame with an init rotation of Infinity
+Pass	A VideoFrame cannot be created from a VideoFrame with an init rotation of -Infinity
+Pass	A VideoFrame created from a VideoFrame can change both rotation and timestamp
+Pass	An explicit display size is not swapped by the init rotation
+Pass	A VideoFrame created from a rotated VideoFrame can also change the visible rect
+Pass	Cloning a rotated VideoFrame keeps its rotation, and deriving from the clone does not change it
+Pass	A closed VideoFrame has a rotation of 0
+Pass	A VideoFrame cannot be created from a closed VideoFrame with a rotation
+Pass	copyTo() of a VideoFrame created from another VideoFrame is not affected by its rotation

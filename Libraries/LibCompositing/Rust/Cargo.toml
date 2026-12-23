@@ -18,6 +18,7 @@ libgfx_rust = { path = "../../LibGfx/Rust", default-features = false }
 libcore_rust = { path = "../../LibCore/Rust" }
 libimagedecoderclient_rust = { path = "../../LibImageDecoderClient/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
+libmedia_rust = { path = "../../LibMedia/Rust" }
 rustc-demangle = "0.1"
 smallvec = { version = "1", features = ["union"] }
 zerocopy = { version = "0.8", features = ["derive"] }

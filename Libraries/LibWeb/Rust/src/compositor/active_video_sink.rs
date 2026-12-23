@@ -7,7 +7,7 @@
 //! The video sink that a media element shows, and the frames of it that WebContent holds.
 
 use super::connection::CompositorConnection;
-use ak::time::MonotonicTime;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     AddVideoSink, BringVideoSinkUpToDate, ReleaseVideoFrameHold, RemoveVideoSink,
@@ -45,7 +45,8 @@ struct Registration {
     page: Rc<VideoFramePresentationPage>,
     release_through_compositor: ReleaseThroughCompositor,
     latest_hold: Weak<VideoFrameHold>,
-    hold_for_video_frame_callbacks: Option<Rc<VideoFrameHold>>,
+    /// The held frame, and its time in the media.
+    hold_for_video_frame_callbacks: Option<(Rc<VideoFrameHold>, Duration)>,
 }
 
 impl Registration {
@@ -155,7 +156,7 @@ impl ActiveVideoSink {
     pub fn capture_current_frame(&self) -> Option<Rc<VideoFrameHold>> {
         let mut registration = self.registration.borrow_mut();
         let registration = registration.as_mut()?;
-        if let Some(hold) = &registration.hold_for_video_frame_callbacks {
+        if let Some((hold, _)) = &registration.hold_for_video_frame_callbacks {
             return Some(hold.clone());
         }
         let latest_hold = registration.latest_hold.upgrade();
@@ -171,6 +172,21 @@ impl ActiveVideoSink {
         )?;
         registration.latest_hold = Rc::downgrade(&hold);
         Some(hold)
+    }
+
+    /// The frame that capture_current_frame() captures, and its time in the media.
+    pub fn capture_current_frame_and_media_time(&self) -> Option<(Rc<VideoFrameHold>, Duration)> {
+        const MAX_ATTEMPTS_WHILE_FRAMES_ARE_PRESENTED: usize = 8;
+        if let Some(registration) = self.registration.borrow().as_ref()
+            && let Some(held) = &registration.hold_for_video_frame_callbacks
+        {
+            return Some(held.clone());
+        }
+        (0..MAX_ATTEMPTS_WHILE_FRAMES_ARE_PRESENTED).find_map(|_| {
+            let hold = self.capture_current_frame()?;
+            let media_time = hold.media_time_if_current()?;
+            Some((hold, media_time))
+        })
     }
 
     /// Answers the frame with the count of all frames that the sink has presented.
@@ -192,7 +208,7 @@ impl ActiveVideoSink {
             ) else {
                 continue;
             };
-            registration.hold_for_video_frame_callbacks = Some(hold);
+            registration.hold_for_video_frame_callbacks = Some((hold, presented_frame.media_time));
             return Some(PresentedFrame {
                 presented_frame_count: self.noted_frame_counts().presented,
                 ..presented_frame

@@ -22,6 +22,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::{CanvasImageSourceKind, Usability, capture_video_frame};
 use crate::canvas_2d::context::{CanvasKind, ContextState, RenderingContext2D};
 use crate::canvas_2d::float;
+use crate::web_codecs::video_frame::VideoFrame;
 
 /// The union CanvasImageSource of HTML/Canvas/CanvasDrawImage.idl, whose members the bindings convert.
 #[derive(Clone, Copy)]
@@ -32,6 +33,7 @@ pub(crate) enum CanvasImageSource {
     HTMLCanvasElement(CppInterface),
     ImageBitmap(Ref<ImageBitmap>),
     OffscreenCanvas(Ref<OffscreenCanvas>),
+    VideoFrame(Ref<VideoFrame>),
 }
 
 impl CanvasImageSource {
@@ -41,7 +43,7 @@ impl CanvasImageSource {
             Self::HTMLImageElement(source) => Some((source, CanvasImageSourceKind::HTMLImageElement)),
             Self::SVGImageElement(source) => Some((source, CanvasImageSourceKind::SVGImageElement)),
             Self::HTMLVideoElement(source) => Some((source, CanvasImageSourceKind::HTMLVideoElement)),
-            Self::HTMLCanvasElement(_) | Self::ImageBitmap(_) | Self::OffscreenCanvas(_) => None,
+            Self::VideoFrame(_) | Self::HTMLCanvasElement(_) | Self::ImageBitmap(_) | Self::OffscreenCanvas(_) => None,
         }
     }
 
@@ -69,8 +71,17 @@ impl CanvasImageSource {
                     Usability::Good
                 }
             }
+            // VideoFrame
+            Self::VideoFrame(frame) => {
+                // If image's [[Detached]] internal slot value is set to true, then throw an "InvalidStateError"
+                // DOMException.
+                if frame.is_closed() {
+                    Usability::InvalidState(Utf16String::from_ascii(b"Video frame is closed"))
+                } else {
+                    Usability::Good
+                }
+            }
             // ImageBitmap
-            // FIXME: VideoFrame
             Self::ImageBitmap(image_bitmap) => {
                 if image_bitmap.is_detached() {
                     Usability::InvalidState(Utf16String::from_ascii(b"Image bitmap is detached"))
@@ -102,6 +113,10 @@ impl CanvasImageSource {
                 let size = offscreen_canvas.bitmap_size();
                 (size.width, size.height)
             }
+            Self::VideoFrame(frame) => {
+                let (width, height) = frame.size();
+                (width as i32, height as i32)
+            }
             Self::ImageBitmap(image_bitmap) => match image_bitmap.frame() {
                 Some(frame) => (frame.width(), frame.height()),
                 None => (
@@ -125,6 +140,8 @@ impl CanvasImageSource {
             // OffscreenCanvas
             // image's bitmap's origin-clean flag is false.
             Self::OffscreenCanvas(offscreen_canvas) => !offscreen_canvas.is_origin_clean(),
+            // NB: A VideoFrame is only ever made from an image that is origin-clean.
+            Self::VideoFrame(_) => false,
             // ImageBitmap
             // image's bitmap's origin-clean flag is false.
             Self::ImageBitmap(image_bitmap) => !image_bitmap.origin_clean(),
@@ -139,6 +156,7 @@ impl CanvasImageSource {
     /// the commands of every canvas.
     pub(crate) fn frame(self) -> Option<ImageFrameHandle> {
         match self {
+            Self::VideoFrame(frame) => frame.frame(),
             Self::ImageBitmap(image_bitmap) => image_bitmap.frame(),
             Self::HTMLCanvasElement(canvas) => html_canvas_element::presented_frame(&canvas_element(canvas)),
             Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.frame(ReadIn::ColorSpaceOfContext),
@@ -333,10 +351,12 @@ impl ContextState {
             }
         }
 
-        if let CanvasImageSource::HTMLVideoElement(video) = image {
-            let Some(hold) = capture_video_frame(video) else {
-                return Ok(());
-            };
+        let held_frame = match image {
+            CanvasImageSource::HTMLVideoElement(video) => capture_video_frame(video),
+            CanvasImageSource::VideoFrame(frame) => frame.held_frame(),
+            _ => None,
+        };
+        if let Some(hold) = held_frame {
             if self.recorder_is_ready() {
                 let state = self.drawing_state();
                 self.record_draw(&state, |recorder, compositing| {
@@ -354,6 +374,10 @@ impl ContextState {
                 self.did_draw();
             }
             update_origin_clean();
+            return Ok(());
+        }
+
+        if matches!(image, CanvasImageSource::HTMLVideoElement(_)) {
             return Ok(());
         }
 

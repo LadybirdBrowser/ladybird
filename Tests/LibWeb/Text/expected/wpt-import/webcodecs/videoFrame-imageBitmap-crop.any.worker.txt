@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas)
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, premultiplyAlpha "premultiply")
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, premultiplyAlpha "none")
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, colorSpaceConversion "none")
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, resizeWidth and resizeHeight)
+Pass	VideoFrame from cropped ImageBitmap (opaque OffscreenCanvas, premultiplyAlpha "none")
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, crop rect partly outside the source)
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, crop rect entirely outside the source)
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, premultiplyAlpha "none", crop rect entirely outside the source)
+Pass	VideoFrame from cropped ImageBitmap (ImageBitmap, crop rect entirely outside the source)
+Pass	VideoFrame from cropped ImageBitmap (ImageData)
+Pass	VideoFrame from cropped ImageBitmap (ImageBitmap)
+Pass	VideoFrame from cropped ImageBitmap (VideoFrame)
+Pass	VideoFrame from cropped ImageBitmap (OffscreenCanvas, after structuredClone)

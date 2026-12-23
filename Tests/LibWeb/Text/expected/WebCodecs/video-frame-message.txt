@@ -1,0 +1,4 @@
+sender width: 1
+10: 1,2,3,4
+sender width: 0
+10: 1,2,3,4

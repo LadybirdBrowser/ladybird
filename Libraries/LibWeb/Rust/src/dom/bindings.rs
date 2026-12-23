@@ -15,6 +15,7 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16FlyString;
+use ak::time::Duration;
 use libgc_api::ForeignCellRoot;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
@@ -6473,6 +6474,15 @@ pub fn video_playback_quality_values(cx: impl OnMainThread, video: &NodeCell) ->
 pub fn capture_video_frame(cx: impl OnMainThread, video: &NodeCell) -> Option<Rc<VideoFrameHold>> {
     let (mut main_thread, video) = main_thread_and_node(cx, video);
     media_presentation::capture_current_frame(&mut main_thread, video)
+}
+
+/// The frame that `video` shows, and the frame's time in the media, if it shows one.
+pub fn capture_video_frame_and_media_time(
+    cx: impl OnMainThread,
+    video: &NodeCell,
+) -> Option<(Rc<VideoFrameHold>, Duration)> {
+    let (mut main_thread, video) = main_thread_and_node(cx, video);
+    media_presentation::capture_current_frame_and_media_time(&mut main_thread, video)
 }
 
 /// Has the element show the video track of its playback manager with `track_identifier`.
