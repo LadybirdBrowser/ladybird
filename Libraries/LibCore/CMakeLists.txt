@@ -195,3 +195,5 @@ elseif (WIN32)
 else()
     target_sources(LibCore PRIVATE CrashHandlerUnimplemented.cpp)
 endif()
+
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libcore_rust IN libipc_rust)

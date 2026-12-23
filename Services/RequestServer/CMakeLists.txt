@@ -25,9 +25,12 @@ if (APPLE)
     target_link_libraries(requestserver_service INTERFACE "-framework CoreFoundation" "-framework Security")
 endif()
 
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service)
+# The service's tests run it whole, which they need the shared libraries of the build for.
+if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
+    test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service FEATURES test-support)
+endif()
 # The unit tests run the whole service, and so link what the executable does.
-add_dependencies(requestserver_service-test AK LibUnicode LibURL)
+add_rust_test_dependencies(requestserver_service AK LibUnicode LibURL)
 
 add_executable(RequestServer main.cpp ThirdPartyAllocator.cpp)
 if (LINUX)

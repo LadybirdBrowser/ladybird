@@ -36,7 +36,7 @@ set_property(SOURCE BlockAllocator.cpp CAPI.cpp Cell.cpp CellAllocator.cpp Heap.
 
 # The collector as Rust reaches it, which the Rust crates that define or trace cells depend on. TestLibGC allocates
 # from a heap through it.
-test_rust_crate(MANIFEST_PATH RustAPI/Cargo.toml CRATE_NAME libgc_api)
+test_rust_crate(MANIFEST_PATH RustAPI/Cargo.toml CRATE_NAME libgc_api IN libgc_api_test)
 
 # The first word of a GC::ForeignCell belongs to its foreign implementation rather than holding a vtable pointer, so
 # UBSan's vptr checks misfire whenever LibGC handles such a cell as a GC::Cell.

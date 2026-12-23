@@ -113,11 +113,12 @@ add_dependencies(LibMediaCodecs libmedia_vocabulary_headers-ffi-headers)
 target_link_libraries(LibMediaCodecs PRIVATE LibAudio LibCore LibGfx LibIPC LibPlatformFeatures LibThreading)
 
 # The decoders that the MediaServer and the VideoDecoderServer share are the crate, which their archives hold.
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmediadecoders_rust
-    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibMediaCodecs>"
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmediadecoders_rust IN libmedia_test_demuxer FEATURES test-support
+    # Only the tests read it.
+    ENVIRONMENT
         "LADYBIRD_BUNDLED_LIBAVCODEC=${LADYBIRD_BUNDLED_AVCODEC_SONAME}")
 # The unit tests call into LibMediaCodecs' C interfaces, and so link it.
-add_dependencies(libmediadecoders_rust-test LibCore LibIPC LibMediaCodecs)
+add_rust_test_dependencies(libmediadecoders_rust LibCore LibIPC LibMediaCodecs)
 
 if (ANDROID)
     target_include_directories(LibMediaCodecs PRIVATE ${FFMPEG_INCLUDE_DIRS})

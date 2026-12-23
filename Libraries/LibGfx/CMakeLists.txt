@@ -113,3 +113,5 @@ if (HAS_VULKAN)
         target_link_libraries(LibGfx PRIVATE ${CMAKE_DL_LIBS})
     endif()
 endif()
+
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libgfx_rust)

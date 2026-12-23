@@ -2,6 +2,10 @@ set_property(GLOBAL PROPERTY JOB_POOLS "${JOB_POOLS};cargo=1")
 
 include(rust_toolchain)
 
+if (NOT WIN32)
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _rust_crate_add_tests)
+endif()
+
 # Cargo on Windows ends every process it started when it exits, so the build starts the sccache server that the cargo
 # builds share.
 set(RUST_COMPILER_CACHE_SERVER "")
@@ -136,6 +140,7 @@ function(import_rust_crate)
         set(depfile "${cargo_output_dir}/lib${ARG_CRATE_NAME}.d")
     endif()
 
+    _rust_crate_save_test_host(${ARG_CRATE_NAME})
     _rust_crate_build_command(OUTPUT "${output_lib}" DEPFILE "${depfile}" BUILD_TARGET ${ARG_CRATE_NAME}-build
         GENERATED_SOURCES ${ARG_GENERATED_SOURCES})
 
@@ -531,19 +536,321 @@ function(build_rust_binary)
     endif()
 endfunction()
 
-# test_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [LINKS_AK] [ENVIRONMENT VARIABLE=value...])
+# test_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [IN crate] [LINKS_AK] [FEATURES feature...]
+#                 [ENVIRONMENT VARIABLE=value...] [DEPENDS target...])
 #
-# Adds the target <crate>-test, which runs the unit tests of the crate.
-# LINKS_AK is for a crate whose tests call functions of the ak crate that C++ implements. Builds in which tests cannot
-# link the C++ libraries do not have the target.
+# Builds the unit tests of the crate, and the tests and examples of its package, and has ctest run the tests. They are
+# built in the target directory, and with the environment and the features, that import_rust_crate() builds the crate
+# with, or the crate IN names, whose graph holds this one. cargo then builds no crate for the tests that the library
+# built already, but the test binaries themselves: a test build of the whole workspace, as `cargo test` makes, builds
+# every crate apart from the libraries. FEATURES names the features of the tests that call into the C++ of the build,
+# which link its libraries; DEPENDS names the targets they link. LINKS_AK is for a crate whose tests call functions of
+# the ak crate that C++ implements, which builds whose tests can't link the C++ libraries leave out.
+#
+# That needs the libraries as shared ones, which the test binaries link, and no sanitizer, whose runtime they lack.
+# Other builds build the tests apart, as cargo test would. With the address and undefined behavior sanitizers, those
+# link the libraries with the sanitizers' runtimes; other builds leave out the tests that call into the C++.
+#
+# The tests abort on a panic as the libraries do, which a stable rustc builds only with -Zpanic-abort-tests, and so
+# with RUSTC_BOOTSTRAP for that one rustc: unwinding would build each crate below them again. They have debug
+# assertions where the libraries don't, which only the test binaries get.
 function(test_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME" "ENVIRONMENT")
-    if (ARG_LINKS_AK)
-        if (NOT RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
-            return()
-        endif()
-        list(APPEND ARG_ENVIRONMENT "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:AK>")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME;IN" "FEATURES;ENVIRONMENT;DEPENDS")
+    if (ARG_LINKS_AK AND NOT RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
+        return()
     endif()
+    if (WIN32)
+        # A crate's tests built apart from its library have its features, as without the default ones, where only the
+        # crate's own library was imported.
+        set(feature_flags)
+        if (NOT ARG_IN)
+            get_property(feature_flags GLOBAL PROPERTY RUST_TEST_HOST_${ARG_CRATE_NAME}_FEATURES)
+        endif()
+        _rust_crate_cargo_test_target(MANIFEST_PATH "${ARG_MANIFEST_PATH}" CRATE_NAME ${ARG_CRATE_NAME}
+            FEATURE_FLAGS ${feature_flags} FEATURES ${ARG_FEATURES} ENVIRONMENT ${ARG_ENVIRONMENT}
+            DEPENDS ${ARG_DEPENDS})
+        return()
+    endif()
+    if (NOT ARG_IN)
+        set(ARG_IN ${ARG_CRATE_NAME})
+    endif()
+
+    set(prefix RUST_TEST_${ARG_CRATE_NAME})
+    file(REAL_PATH "${ARG_MANIFEST_PATH}" manifest BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_property(GLOBAL APPEND PROPERTY RUST_TESTS ${ARG_CRATE_NAME})
+    set_property(GLOBAL PROPERTY ${prefix}_MANIFEST "${manifest}")
+    set_property(GLOBAL PROPERTY ${prefix}_HOST ${ARG_IN})
+    set_property(GLOBAL PROPERTY ${prefix}_FEATURES ${ARG_FEATURES})
+    set_property(GLOBAL PROPERTY ${prefix}_LINKS_AK ${ARG_LINKS_AK})
+    set_property(GLOBAL PROPERTY ${prefix}_ENVIRONMENT ${ARG_ENVIRONMENT})
+    set_property(GLOBAL APPEND PROPERTY ${prefix}_DEPENDS ${ARG_DEPENDS})
+
+endfunction()
+
+# add_rust_test_dependencies(crate target...)
+#
+# Has the tests of the crate, which test_rust_crate() adds once the whole build is configured, depend on the targets.
+function(add_rust_test_dependencies crate)
+    if (TARGET ${crate}-test)
+        add_dependencies(${crate}-test ${ARGN})
+    else()
+        set_property(GLOBAL APPEND PROPERTY RUST_TEST_${crate}_DEPENDS ${ARGN})
+    endif()
+endfunction()
+
+# Saves how import_rust_crate() builds the crate, for test_rust_crate().
+function(_rust_crate_save_test_host crate)
+    set_property(GLOBAL PROPERTY RUST_TEST_HOST_${crate}_ENVIRONMENT "${cargo_env}")
+    set_property(GLOBAL PROPERTY RUST_TEST_HOST_${crate}_FEATURES "${cargo_feature_flags}")
+    set_property(GLOBAL PROPERTY RUST_TEST_HOST_${crate}_TARGET_DIR "${cargo_target_dir}")
+    set_property(GLOBAL PROPERTY RUST_TEST_HOST_${crate}_JOB_POOL "${cargo_job_pool}")
+endfunction()
+
+# The tests of every crate test_rust_crate() was called for, once the crates they are built with are all imported.
+function(_rust_crate_add_tests)
+    get_property(crates GLOBAL PROPERTY RUST_TESTS)
+    if (NOT crates)
+        return()
+    endif()
+
+    set(share_builds FALSE)
+    if (BUILD_SHARED_LIBS AND NOT ENABLE_ADDRESS_SANITIZER AND NOT ENABLE_MEMORY_SANITIZER
+        AND NOT ENABLE_THREAD_SANITIZER AND NOT ENABLE_UNDEFINED_SANITIZER)
+        set(share_builds TRUE)
+    endif()
+
+    # NB: Every test build has the same of these, which the build scripts of what only tests build read: a build in one
+    #     target directory reuses a crate only where all of what it was built from is the same.
+    # NB: cargo takes -Zpanic-abort-tests only where it thinks itself nightly, and the rustc of a test binary only with
+    #     RUSTC_BOOTSTRAP, which rustc-for-tests.sh gives that one alone; see there. The channel override is cargo's
+    #     own, for its tests, and unlike RUSTC_BOOTSTRAP no build script looks for it.
+    set(test_environment
+        __CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS=nightly
+        "RUSTC_WRAPPER=${LADYBIRD_SOURCE_DIR}/Meta/Generators/rustc-for-tests.sh"
+        "LADYBIRD_TEST_RUSTC_WRAPPER=${RUSTC_WRAPPER}"
+    )
+    if (TARGET harfbuzz)
+        list(APPEND test_environment "LADYBIRD_HARFBUZZ_LIBRARY=$<TARGET_FILE:harfbuzz>")
+    endif()
+    if (OPENSSL_CRYPTO_LIBRARY)
+        list(APPEND test_environment "LADYBIRD_OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}")
+    endif()
+    if (SQLite3_LIBRARY)
+        list(APPEND test_environment "LADYBIRD_SQLITE_LIBRARY=${SQLite3_LIBRARY}")
+    endif()
+    if (TARGET yuv)
+        list(APPEND test_environment "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
+    endif()
+    # The tests that call into the C++ of the build, of the crates that ask for test-support, link the libraries here.
+    # Where they can't, an empty directory leaves those tests out, as a dev-dependency can ask for the feature anyway.
+    # With the address and undefined behavior sanitizers, the tests link the libraries with the runtimes of the
+    # sanitizers, which only the compiler of the build has, and the linker it uses. The Rust code isn't instrumented,
+    # but the C++ it calls is.
+    # FIXME: Run the tests of the media and audio crates that call into C++ with those sanitizers too.
+    set(sanitizer_link_flags "")
+    if (share_builds)
+        list(APPEND test_environment "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
+            "LADYBIRD_LIBRARY_DIRECTORY=${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
+    elseif (RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
+        list(APPEND test_environment "LADYBIRD_BUILD_DIRECTORY="
+            "LADYBIRD_LIBRARY_DIRECTORY=${CMAKE_LIBRARY_OUTPUT_DIRECTORY}" "LADYBIRD_SANITIZERS=${RUST_SANITIZERS}")
+        if (RUST_SANITIZERS)
+            set(sanitizer_link_flags "-Clinker=${CMAKE_C_COMPILER}")
+            if (LAGOM_USE_LINKER)
+                list(APPEND sanitizer_link_flags "-Clink-arg=-fuse-ld=${LAGOM_USE_LINKER}")
+            endif()
+        endif()
+    else()
+        list(APPEND test_environment "LADYBIRD_BUILD_DIRECTORY=" "LADYBIRD_LIBRARY_DIRECTORY=")
+    endif()
+
+    # The profiles of the tests and the examples, which build the crates below them as the libraries' does: the test and
+    # bench profiles inherit dev and release. The test profile has less debug information than dev, which it would
+    # build every crate again for.
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" build_type)
+    if (build_type STREQUAL "DEBUG")
+        set(test_profile test)
+        set(example_profile dev)
+        list(APPEND test_environment CARGO_PROFILE_TEST_DEBUG=true)
+    else()
+        set(test_profile bench)
+        set(example_profile release)
+    endif()
+
+    # The test binaries find the libraries of the build and of vcpkg where they are, as cargo test would have them, and
+    # the linker what those load.
+    set(rpaths "-Clink-arg=-Wl,-rpath,${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
+    if (VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
+        if (build_type STREQUAL "DEBUG")
+            list(APPEND rpaths "-Clink-arg=-Wl,-rpath,${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/lib")
+        endif()
+        list(APPEND rpaths "-Clink-arg=-Wl,-rpath,${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib")
+    endif()
+
+    foreach(crate IN LISTS crates)
+        set(prefix RUST_TEST_${crate})
+        foreach(field MANIFEST HOST FEATURES ENVIRONMENT DEPENDS LINKS_AK)
+            get_property(${field} GLOBAL PROPERTY ${prefix}_${field})
+        endforeach()
+        get_property(imported GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_TARGET_DIR SET)
+        if (NOT share_builds)
+            set(imported FALSE)
+            if (NOT RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
+                set(FEATURES "")
+            endif()
+        endif()
+        if (imported)
+            get_property(cargo_env GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_ENVIRONMENT)
+            get_property(target_dir GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_TARGET_DIR)
+            get_property(job_pool GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_JOB_POOL)
+            set(feature_flags "")
+            if (HOST STREQUAL crate)
+                get_property(feature_flags GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_FEATURES)
+            endif()
+        else()
+            # In a target directory of their own. NB: Set up here, where variables that the build sets for all of it,
+            #     such as LADYBIRD_STATIC_FLY_STRINGS, are.
+            file(RELATIVE_PATH manifest_path "${CMAKE_CURRENT_SOURCE_DIR}" "${MANIFEST}")
+            _rust_crate_common_setup(
+                MANIFEST_PATH "${manifest_path}"
+                CRATE_NAME ${crate}
+                TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/tests/${crate}"
+            )
+            # The tests are built with how the crate is built, as to its profile, such as a crate that unwinds.
+            get_property(host_environment GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_ENVIRONMENT)
+            list(FILTER host_environment INCLUDE REGEX "^CARGO_PROFILE_")
+            list(APPEND cargo_env ${host_environment})
+            set(target_dir "${cargo_target_dir}")
+            set(job_pool "")
+            set(feature_flags "")
+        endif()
+        # Crates built to take what AK defines from it, as those of the libraries are, need it in the test binaries.
+        # NB: Last, after the binary's own Rust standard library: AK's holds one as well, which macOS's linker would
+        #     otherwise bind the binary's calls to, where a panic doesn't reach the test harness's hook.
+        set(link_ak "")
+        if ("LADYBIRD_LINKS_AK=1" IN_LIST cargo_env OR LINKS_AK)
+            get_target_property(ak_name AK OUTPUT_NAME)
+            set(link_ak "-Clink-arg=-L${CMAKE_LIBRARY_OUTPUT_DIRECTORY}" "-Clink-arg=-l${ak_name}")
+        endif()
+        if (FEATURES)
+            list(JOIN FEATURES "," features)
+            list(APPEND feature_flags "--features=${features}")
+        endif()
+        get_filename_component(package_dir "${MANIFEST}" DIRECTORY)
+        set(workspace_dir "${package_dir}")
+        while(NOT EXISTS "${workspace_dir}/Cargo.lock")
+            get_filename_component(parent "${workspace_dir}" DIRECTORY)
+            if (parent STREQUAL workspace_dir)
+                message(FATAL_ERROR "${MANIFEST} is in no workspace with a Cargo.lock")
+            endif()
+            set(workspace_dir "${parent}")
+        endwhile()
+
+        # The unit tests, the tests of tests/, which cargo finds as these, and the examples, which are only built.
+        set(targets "lib:${crate}")
+        file(GLOB integration_tests LIST_DIRECTORIES false CONFIGURE_DEPENDS
+            "${package_dir}/tests/*.rs" "${package_dir}/tests/*/main.rs")
+        foreach(test IN LISTS integration_tests)
+            string(REGEX REPLACE "^.*/tests/([^/]+)(\\.rs|/main\\.rs)$" "\\1" name "${test}")
+            list(APPEND targets "test:${name}")
+        endforeach()
+        file(GLOB examples LIST_DIRECTORIES false CONFIGURE_DEPENDS
+            "${package_dir}/examples/*.rs" "${package_dir}/examples/*/main.rs")
+        foreach(example IN LISTS examples)
+            string(REGEX REPLACE "^.*/examples/([^/]+)(\\.rs|/main\\.rs)$" "\\1" name "${example}")
+            list(APPEND targets "example:${name}")
+        endforeach()
+
+        set(binaries "")
+        set(tests "")
+        foreach(target IN LISTS targets)
+            string(REPLACE ":" ";" target "${target}")
+            list(GET target 0 kind)
+            list(GET target 1 name)
+            set(binary "${CMAKE_BINARY_DIR}/cargo/test-binaries/${crate}/${kind}-${name}")
+            set(target_features ${feature_flags})
+            if (kind STREQUAL "example")
+                # NB: Examples are only built, to keep them building, and as programs of their own, without what the
+                #     library is built with, such as the allocator, which one of them replaces.
+                set(selection --profile ${example_profile} --example ${name})
+                set(rustc_flags ${rpaths} ${sanitizer_link_flags} ${link_ak})
+                set(target_features "")
+            else()
+                if (kind STREQUAL "lib")
+                    set(selection -Zpanic-abort-tests --profile ${test_profile} --lib)
+                else()
+                    set(selection -Zpanic-abort-tests --profile ${test_profile} --test ${name})
+                endif()
+                # NB: Code that only what the tests leave out uses, as cfg(not(test)) does, isn't dead, and an
+                #     expectation of dead code, which the build of the library checks, then goes unmet. Aborting on
+                #     a panic leaves out the unwind tables on some targets, such as macOS's, which the tests that walk
+                #     the stack read.
+                set(rustc_flags -Cdebug-assertions=on -Cforce-unwind-tables=yes -Adead_code
+                    -Aunfulfilled_lint_expectations ${rpaths} ${sanitizer_link_flags} ${link_ak})
+                list(APPEND tests "${kind}-${name}:${binary}")
+            endif()
+            add_custom_command(
+                OUTPUT "${binary}"
+                COMMAND ${CMAKE_COMMAND} -E env ${cargo_env} ${test_environment} ${ENVIRONMENT}
+                    CARGO_TERM_PROGRESS_WHEN=never TERM=dumb
+                    "${Python3_EXECUTABLE}" "${LADYBIRD_SOURCE_DIR}/Meta/Generators/build-rust-test.py"
+                        --output "${binary}" --depfile "${binary}.d" --target ${name} --kind ${kind}
+                        --workspace "${workspace_dir}"
+                        --
+                        "${RUST_CARGO}" rustc ${selection} ${target_features}
+                            "--target=${RUST_TARGET_TRIPLE}" --package ${crate} --manifest-path "${MANIFEST}"
+                            --target-dir "${target_dir}" --message-format=json-render-diagnostics --quiet
+                            -- ${rustc_flags}
+                DEPENDS "${MANIFEST}" "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
+                    "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+                    "${LADYBIRD_SOURCE_DIR}/Meta/Generators/build-rust-test.py"
+                    "${LADYBIRD_SOURCE_DIR}/Meta/Generators/rustc-for-tests.sh"
+                DEPFILE "${binary}.d"
+                COMMENT "Building Rust ${kind} ${name} of ${crate} for testing"
+                ${job_pool}
+                COMMAND_EXPAND_LISTS
+                VERBATIM
+            )
+            list(APPEND binaries "${binary}")
+        endforeach()
+
+        add_custom_target(${crate}-test-binaries DEPENDS ${binaries})
+        add_dependencies(${crate}-test-binaries AK ${DEPENDS})
+        # The test build reuses what the library's build made; it would make the same, and then the library's that.
+        if (TARGET ${HOST}-build)
+            add_dependencies(${crate}-test-binaries ${HOST}-build)
+        endif()
+        if (TARGET rust-tests)
+            add_dependencies(rust-tests ${crate}-test-binaries)
+        endif()
+
+        set(run_commands "")
+        foreach(test IN LISTS tests)
+            string(REPLACE ":" ";" test "${test}")
+            list(GET test 0 name)
+            list(GET test 1 binary)
+            set(run "${binary}")
+            if (APPLE)
+                # cargo test raises the limit on open files, which on macOS is too low for some of the tests.
+                set(run /bin/sh -c "ulimit -n 10240 2>/dev/null; exec \"$0\"" "${binary}")
+            endif()
+            add_test(NAME Rust/${crate}/${name} COMMAND ${run} WORKING_DIRECTORY "${package_dir}")
+            # Like cargo test, which runs each test binary on its own with as many threads as there are cores.
+            set_tests_properties(Rust/${crate}/${name} PROPERTIES
+                RUN_SERIAL TRUE ENVIRONMENT "CARGO_MANIFEST_DIR=${package_dir}")
+            list(APPEND run_commands COMMAND ${run})
+        endforeach()
+        add_custom_target(${crate}-test ${run_commands}
+            WORKING_DIRECTORY "${package_dir}"
+            USES_TERMINAL
+        )
+        add_dependencies(${crate}-test ${crate}-test-binaries)
+    endforeach()
+endfunction()
+
+# The test target of a crate on Windows, where test_rust_crate() runs cargo test as it is.
+function(_rust_crate_cargo_test_target)
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME" "FEATURE_FLAGS;FEATURES;ENVIRONMENT;DEPENDS")
     _rust_crate_common_setup(
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
@@ -556,17 +863,30 @@ function(test_rust_crate)
     if (MSVC)
         list(TRANSFORM cargo_env APPEND " -Clink-arg=/FORCE:MULTIPLE" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
     endif()
-    # Test binaries link OpenSSL themselves where libcrypto_rust is asked to; see its build script.
+    # What ladybird_test_links links into the tests, and the libraries of the build that the tests that ask for
+    # test-support link, whose import libraries are beside AK's.
     if (OPENSSL_CRYPTO_LIBRARY)
         list(APPEND cargo_env "LADYBIRD_OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}")
     endif()
-    # And HarfBuzz where libgfx_rust is asked to; see its build script.
     if (TARGET harfbuzz)
         list(APPEND cargo_env "LADYBIRD_HARFBUZZ_LIBRARY=$<TARGET_FILE:harfbuzz>")
     endif()
+    if (SQLite3_LIBRARY)
+        list(APPEND cargo_env "LADYBIRD_SQLITE_LIBRARY=${SQLite3_LIBRARY}")
+    endif()
+    if (TARGET yuv)
+        list(APPEND cargo_env "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
+    endif()
+    list(APPEND cargo_env "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
+        "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:AK>")
     # cargo test accepts harness arguments after --, not rustc arguments.
     list(FIND cargo_common_flags "--" rustc_flags_start)
     list(SUBLIST cargo_common_flags 0 ${rustc_flags_start} cargo_test_flags)
+    list(APPEND cargo_test_flags ${ARG_FEATURE_FLAGS})
+    if (ARG_FEATURES)
+        list(JOIN ARG_FEATURES "," features)
+        list(APPEND cargo_test_flags "--features=${features}")
+    endif()
     # Unit tests exercise internal invariants even when using optimized build artifacts.
     list(APPEND cargo_env "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true")
     # Windows finds the DLLs of the build that test binaries load only on the PATH.
@@ -581,7 +901,7 @@ function(test_rust_crate)
         USES_TERMINAL
         COMMAND_EXPAND_LISTS
     )
-    add_dependencies(${ARG_CRATE_NAME}-test AK)
+    add_dependencies(${ARG_CRATE_NAME}-test AK ${ARG_DEPENDS})
 endfunction()
 
 # Shared cargo setup for Rust build and test targets.
@@ -711,6 +1031,7 @@ function(_rust_crate_common_setup)
     set(cargo_env "${cargo_env}" PARENT_SCOPE)
     set(cargo_output_dir "${cargo_output_dir}" PARENT_SCOPE)
     set(cargo_job_pool "${cargo_job_pool}" PARENT_SCOPE)
+    set(cargo_target_dir "${cargo_target_dir}" PARENT_SCOPE)
     set(manifest_path "${manifest_path}" PARENT_SCOPE)
     set(workspace_dir "${workspace_dir}" PARENT_SCOPE)
 endfunction()

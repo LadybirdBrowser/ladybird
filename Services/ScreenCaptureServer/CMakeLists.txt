@@ -9,10 +9,8 @@ if (WIN32)
     ladybird_delay_load(ScreenCaptureServer "$<TARGET_FILE_NAME:LibMediaCodecs>")
 endif()
 
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME screencaptureserver_service
-    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibCore>"
-        "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
-add_dependencies(screencaptureserver_service-test LibCore LibIPC)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME screencaptureserver_service)
+add_rust_test_dependencies(screencaptureserver_service LibCore LibIPC)
 
 if (LINUX)
     target_sources(ScreenCaptureServer PRIVATE SandboxLinux.cpp)
