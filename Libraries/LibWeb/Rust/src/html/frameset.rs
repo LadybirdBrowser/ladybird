@@ -23,6 +23,7 @@ use crate::css::style::boundary::StyleChange;
 use crate::css::style::bridge::FfiFrameSetBorder;
 use crate::css::style::bridge::FfiFrameSetDimension;
 use crate::css::style::bridge::FfiFrameSetDimensionUnit;
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::event_handlers;
 use crate::dom::node::Node;
@@ -371,7 +372,7 @@ pub(crate) fn attribute_change_steps(
     };
     // NB: These match the local name of the attribute, whatever its namespace.
     if body::WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
-        let value = body::changed_attribute_value(main_thread, element, name, |value| value.raw());
+        let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
         event_handlers::element_event_handler_attribute_changed(
             main_thread,
             element,

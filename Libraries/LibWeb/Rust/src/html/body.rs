@@ -12,8 +12,8 @@ use super::microsyntaxes::code_units;
 use super::microsyntaxes::parse_legacy_color_value;
 use super::presentational_hints::attribute;
 use super::title::body_element;
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::element::as_element;
 use crate::dom::event_handlers;
 use crate::dom::hooks;
 use crate::dom::hooks::LinkColor;
@@ -90,26 +90,6 @@ pub(crate) fn attribute_change_steps(
             value,
         );
     }
-}
-
-/// What `read` reads of the value of the attribute of `element` whose namespace and local name are those of `name`,
-/// the attribute that changed, or none where the element has no such attribute any more.
-pub(crate) fn changed_attribute_value<R>(
-    main_thread: &MainThread<'_>,
-    element: NodeRef,
-    name: &QualifiedNameImpl,
-    read: impl FnOnce(&StringField) -> R,
-) -> Option<R> {
-    let element = as_element(main_thread, element);
-    element
-        .attributes()
-        .iter()
-        .find(|attribute| {
-            attribute.name().local_name().raw_identity() == name.local_name().raw_identity()
-                && attribute.name().namespace().map(|namespace| namespace.raw_identity())
-                    == name.namespace().map(|namespace| namespace.raw_identity())
-        })
-        .map(|attribute| read(attribute.value()))
 }
 
 /// The members of Document that reflect content attributes of its body element.

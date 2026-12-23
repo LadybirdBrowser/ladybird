@@ -26,6 +26,7 @@ use libwebcommon_rust::mime_sniff::mime_type::is_javascript_mime_type_essence_ma
 
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_an_element_task;
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::dispatch::ERROR;
@@ -54,7 +55,6 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::trace::WrappableMember;
 use crate::encoding_detection::standardized_encoding;
-use crate::html::body::changed_attribute_value;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::image::cors_setting_attribute_from_keyword;
 use crate::html::presentational_hints::attribute;
