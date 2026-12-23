@@ -163,6 +163,7 @@ impl Transport for RemoteContext {
 
     fn frame_shows_live_content(frame: &Frame) -> bool {
         matches!(frame, Frame::Canvas2D(_))
+            || matches!(frame, Frame::Video(hold) if hold.sink_handle() == libcompositing_rust::video_frame_hold::COPIED_FRAME_SINK)
     }
 
     fn create_shared_memory(&self, size: usize) -> Option<SharedBuffer> {

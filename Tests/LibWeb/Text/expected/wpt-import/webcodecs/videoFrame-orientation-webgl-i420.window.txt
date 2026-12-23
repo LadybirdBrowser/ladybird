@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	texImage2D() of a 0 degrees rotated I420 VideoFrame
+Pass	texImage2D() of a 90 degrees rotated I420 VideoFrame
+Pass	texImage2D() of a 180 degrees rotated I420 VideoFrame
+Pass	texImage2D() of a 270 degrees rotated I420 VideoFrame
+Pass	texImage2D() of a 0 degrees rotated and flipped I420 VideoFrame
+Pass	texImage2D() of a 90 degrees rotated and flipped I420 VideoFrame
+Pass	texImage2D() of a 180 degrees rotated and flipped I420 VideoFrame
+Pass	texImage2D() of a 270 degrees rotated and flipped I420 VideoFrame

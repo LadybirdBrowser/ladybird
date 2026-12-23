@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	texImage2D with 48x36 srgb VideoFrame.
+Pass	texSubImage2D with 48x36 srgb VideoFrame.
+Pass	texImage2D with 480x360 srgb VideoFrame.
+Pass	texSubImage2D with 480x360 srgb VideoFrame.
+Pass	texImage2D with a closed VideoFrame.
+Pass	texSubImage2D with a closed VideoFrame.
