@@ -93,6 +93,11 @@ node against. Every pass decides what it may do with a node from its effects alo
 Global value numbering shares nodes without effects that read no memory; check elimination reuses
 loads.
 
+The interpreter boxes integral doubles as int32 values, so arithmetic feedback says int32 also where
+floating point data was integral so far. Additions, subtractions, multiplications, comparisons,
+negations and updates of values that the graph knows to come from float typed arrays or DataViews
+therefore compute with doubles, unless their feedback also saw operands that are not numbers.
+
 Equality feedback records comparisons of two objects separately from other non-numeric operands.
 Loose equality that only saw pairs of objects checks both operands with `CheckObject` and compares
 their identities with `TaggedEquals`. A non-object operand exits before any coercion. Strict
