@@ -46,6 +46,8 @@ public:
     // The fonts that the overlays draw with, apart from those of the page.
     DrawnFonts const& overlay_fonts() const { return m_overlay_fonts; }
     DisplayListRasterCache& overlay_raster_cache() { return m_overlay_raster_cache; }
+    // Drops the images that the page and the overlays drew with.
+    void forget_images();
     // Shapes a label of the overlays, in a font that the overlays' fonts then hold, and hands it to the receiver, which
     // hears nothing where no font draws the label.
     void shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*));

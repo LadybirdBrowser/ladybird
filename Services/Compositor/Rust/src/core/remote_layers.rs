@@ -99,16 +99,10 @@ impl CompositorCore {
     ) {
         let _entered = self.enter();
 
-        let context_shown_before = self.remote_layers.borrow().context_shown_in(remote_layer_id);
         let change =
             self.remote_layers
                 .borrow_mut()
                 .show_context_in_remote_layer(remote_layer_id, context_id, wait_for_frame);
-        if change != ShownContextChange::Unchanged
-            && let Some(context_shown_before) = context_shown_before
-        {
-            self.remote_layer_stopped_showing_context(context_shown_before);
-        }
         let awaits_frame = Timer::RemoteLayerAwaitsFrame(remote_layer_id);
         match change {
             ShownContextChange::Unchanged => {}

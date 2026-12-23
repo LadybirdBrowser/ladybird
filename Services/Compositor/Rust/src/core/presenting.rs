@@ -9,15 +9,15 @@
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::ContextState;
-use crate::host::{PendingFrame, PresentScheduling, WebContentClientId};
+use crate::host::{ContextTimer, PendingFrame, PresentScheduling, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
-use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment};
+use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment, PurgeableTiles};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use crate::remote_layers::RemoteLayer;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::window_server::{Frame, FrameSublayer};
-use ak::time::MonotonicTime;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::replay::{CompositedContexts, NoCompositedContexts, ResolvedCompositedContext};
 use libcompositing_rust::ipc_types::render_clock_server::messages::RequestWorkerDisplayTickResponse;
@@ -31,6 +31,13 @@ use libgfx_rust::{FloatMatrix4x4, FloatRect, IntPoint, IntRect, IntSize};
 use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
+
+// A tab the user left is likely to stay in the background for long, and the surfaces of many such tabs add up. A tab that
+// is shown again after this paints its first frame anew, while whoever shows it goes on showing the frame of the tab
+// before.
+const TIME_HIDDEN_BEFORE_RELEASING_SURFACES: Duration = Duration::from_milliseconds(300);
+// The system purges tiles only when it runs short of memory, so those it left alone are dropped after a while.
+const TIME_HIDDEN_BEFORE_DROPPING_PURGEABLE_TILES: Duration = Duration::from_milliseconds(10_000);
 
 /// A frame submitted to the GPU, which is delivered once its work is done, or once it is scheduled where the window
 /// server waits for it.
@@ -620,14 +627,7 @@ impl CompositorCore {
         }
     }
 
-    fn take_delivery(&self, present: &mut PendingAsyncPresent) -> Option<Delivery> {
-        if present.was_cancelled
-            && present.delivery.keeps_shown_store
-            && !present.was_delivered
-            && let Some(presenting) = self.presenting_of(present.delivery.context_id)
-        {
-            presenting.borrow_mut().did_deliver_frame_without_store();
-        }
+    fn take_delivery(present: &mut PendingAsyncPresent) -> Option<Delivery> {
         if present.was_cancelled || std::mem::replace(&mut present.was_delivered, true) {
             return None;
         }
@@ -646,7 +646,7 @@ impl CompositorCore {
             index.map(|index| presents.remove(index))
         };
         if let Some(mut present) = present
-            && let Some(delivery) = self.take_delivery(&mut present)
+            && let Some(delivery) = Self::take_delivery(&mut present)
         {
             self.deliver_rendered_frame(delivery, now);
         }
@@ -661,7 +661,7 @@ impl CompositorCore {
             .borrow_mut()
             .iter_mut()
             .find(|present| present.token == token)
-            .and_then(|present| self.take_delivery(present));
+            .and_then(Self::take_delivery);
         if let Some(delivery) = delivery {
             self.deliver_rendered_frame(delivery, now);
         }
@@ -943,9 +943,7 @@ impl CompositorCore {
         if !presenting.wants_backing_store_for_pending_frame(display_list.as_ref()) {
             return;
         }
-        let publishing_presentation = bound_presentation
-            .filter(|_| presenting.store_publication() == StorePublication::Published)
-            .map(|presentation| presentation.0);
+        let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
         if presenting.add_store_if_window_server_still_reads_every_released_store(
             &self.raster,
             context_id,
@@ -955,150 +953,72 @@ impl CompositorCore {
         }
     }
 
+    /// The presentation that was given the stores of the context, where one shows its frames from them.
+    fn presentation_given_stores_of(context: &RefCell<ContextState>, presenting: &ContextPresenting) -> Option<u64> {
+        let bound_presentation = context.borrow().bound_presentation()?;
+        (presenting.store_publication() == StorePublication::Published).then_some(bound_presentation.0)
+    }
+
     pub(super) fn retire_idle_surplus_backing_stores(&self, context_id: CompositorContextId) {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
             return;
         };
-        let bound_presentation = context.borrow().bound_presentation();
         let mut presenting = presenting.borrow_mut();
         presenting.surplus_store_retirement_fired();
-        let publishing_presentation = bound_presentation
-            .filter(|_| presenting.store_publication() == StorePublication::Published)
-            .map(|presentation| presentation.0);
+        let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
         if presenting.retire_idle_surplus_stores(&self.raster, context_id, publishing_presentation) {
             presenting.schedule_surplus_store_retirement(context_id, &self.host);
         }
     }
 
-    pub(super) fn retire_backing_stores_of_hidden_context(&self, context_id: CompositorContextId) {
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
-            return;
-        };
-        if context.borrow().visibility() == ContextVisibility::Visible {
-            return;
-        }
-        let bound_presentation = context.borrow().bound_presentation();
-        let mut presenting = presenting.borrow_mut();
-        if !presenting.presents_to_client {
-            return;
-        }
-        presenting.start_retiring_stores_while_hidden();
-        let publishing_presentation = bound_presentation
-            .filter(|_| presenting.store_publication() == StorePublication::Published)
-            .map(|presentation| presentation.0);
-        if presenting.retire_stores_of_hidden_context(&self.raster, context_id, publishing_presentation) {
-            presenting.retry_hidden_store_retirement(context_id, &self.host);
-        }
+    pub(super) fn schedule_release_of_surfaces_of_hidden_context(&self, context_id: CompositorContextId) {
+        self.host.set_timer(
+            context_id,
+            ContextTimer::HiddenSurfaceRelease,
+            TIME_HIDDEN_BEFORE_RELEASING_SURFACES,
+        );
     }
 
-    pub(super) fn retire_every_backing_store_of_hidden_context(&self, context_id: CompositorContextId) {
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
-            return;
-        };
-        if context.borrow().visibility() == ContextVisibility::Visible {
-            return;
-        }
-        // A remote layer that shows the context goes on showing the store. Once it shows another of its contexts, it
-        // holds nothing of this one.
-        if self.remote_layers.borrow().layer_showing(context_id).is_some() {
-            return;
-        }
-        let bound_presentation = context.borrow().bound_presentation();
-        let mut presenting = presenting.borrow_mut();
-        if !presenting.presents_to_client {
-            return;
-        }
-        // The stores are allocated anew once the context is shown, as stores retired while it was hidden are.
-        presenting.start_retiring_stores_while_hidden();
-        let publishing_presentation = bound_presentation
-            .filter(|_| presenting.store_publication() == StorePublication::Published)
-            .map(|presentation| presentation.0);
-        if !presenting.retire_every_store_of_hidden_context(&self.raster, context_id, publishing_presentation) {
-            presenting.retry_hidden_last_store_retirement(context_id, &self.host);
-        }
-    }
-
-    /// Lets go of the tiles of a hidden context and of the contexts nested in it, and drops the textures of the images
-    /// they draw. Their frames make what is gone again once the context is shown.
-    pub(super) fn let_go_of_tiles_and_images_of_hidden_context(
+    /// Has a hidden context and the contexts nested in it start over with the frame that each presents next, which lets
+    /// go of every surface that their frames were painted into and with. What a remote layer still shows of the context
+    /// stays on screen, as the layer holds that itself.
+    pub(super) fn release_surfaces_of_hidden_context(
         &self,
         context_id: CompositorContextId,
-        let_go_of_tiles: impl Fn(&mut ContextPresenting),
+        purgeable_tiles: PurgeableTiles,
     ) {
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
-            return;
-        };
-        if context.borrow().visibility() == ContextVisibility::Visible || !presenting.borrow().presents_to_client {
+        let is_hidden_root_context = self.context_if_present(context_id).is_some_and(|context| {
+            let context = context.borrow();
+            context.presents_to_client() && context.visibility() == ContextVisibility::Hidden
+        });
+        if !is_hidden_root_context {
             return;
         }
-        // A remote layer that shows the context shows its layers from the surfaces of the tiles, with no store that
-        // holds the frame, so the tiles stay for as long as the layer shows them. A layer that shows another of its
-        // contexts holds nothing of this one. Once it shows this one again, it keeps the frame of the other until this
-        // one has rastered its tiles anew.
-        let window_server_shows_tiles = presenting.borrow().window_server_shows_layers_of_latest_frame()
-            && self.remote_layers.borrow().layer_showing(context_id).is_some();
-        for (id, hidden_context) in &self.contexts {
-            if *id != context_id && !self.is_nested_in(context_id, hidden_context) {
+        let mut keeps_purgeable_tiles = false;
+        for (&id, context) in &self.contexts {
+            let Some(presenting) = self.presenting_of(id) else {
+                continue;
+            };
+            if id != context_id && !self.is_nested_in(context_id, context) {
                 continue;
             }
-            self.raster.forget_images_of_image_frames(*id);
-            if !window_server_shows_tiles && let Some(presenting) = self.presenting_of(*id) {
-                let_go_of_tiles(&mut presenting.borrow_mut());
-            }
+            self.cancel_pending_async_presents_for_context(id);
+            let mut presenting = presenting.borrow_mut();
+            let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
+            keeps_purgeable_tiles |= presenting.start_over(&self.raster, id, publishing_presentation, purgeable_tiles);
+            drop(presenting);
+            self.keep_only_drawn_resources_inner(id, true);
+        }
+        if keeps_purgeable_tiles {
+            self.host.set_timer(
+                context_id,
+                ContextTimer::HiddenPurgeableTileDrop,
+                TIME_HIDDEN_BEFORE_DROPPING_PURGEABLE_TILES,
+            );
         }
         // Skia keeps the surfaces of the tiles for the surfaces made next, and only lets go of them after a flush.
         self.raster.purge_unused_gpu_resources_once_idle();
-    }
-
-    /// A hidden context kept its tiles and its last store for as long as the layer showed them, so it drops each once it
-    /// has stayed hidden for as long again as a context is before it drops them.
-    pub(super) fn remote_layer_stopped_showing_context(&self, context_id: CompositorContextId) {
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
-            return;
-        };
-        if context.borrow().visibility() == ContextVisibility::Hidden {
-            let presenting = presenting.borrow();
-            presenting.schedule_hidden_last_store_retirement(context_id, &self.host);
-            presenting.schedule_hidden_tile_drop(context_id, &self.host);
-        }
-    }
-
-    /// Gives a context that is shown again the stores it retired while it was hidden, before it presents.
-    pub(super) fn restore_backing_stores_retired_while_hidden(
-        &self,
-        context_id: CompositorContextId,
-        now: MonotonicTime,
-    ) {
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
-            return;
-        };
-        if !presenting.borrow_mut().stop_retiring_stores_as_shown() {
-            return;
-        }
-        // Stores that no longer fit the context, as its viewport or how it is shown changed while it was hidden, are
-        // allocated anew.
-        if self.resize_backing_stores_if_needed(context_id, now) != StoreResizeOutcome::Unchanged {
-            return;
-        }
-        let bound_presentation = context.borrow().bound_presentation();
-        let publishing_presentation = bound_presentation
-            .filter(|_| presenting.borrow().store_publication() == StorePublication::Published)
-            .map(|presentation| presentation.0);
-        if presenting.borrow_mut().restore_stores_retired_while_hidden(
-            &self.raster,
-            context_id,
-            publishing_presentation,
-        ) {
-            return;
-        }
-        presenting.borrow_mut().invalidate_backing_stores();
-        self.resize_backing_stores_if_needed(context_id, now);
     }
 
     // A context scrolls elastically, takes presses on scrollbar tracks, and ends touchpad gestures as the presentation of
@@ -1526,6 +1446,10 @@ impl CompositorCore {
             &display_list,
             &screenshot_inputs.frame_inputs,
         );
+        // The contexts nested in a hidden one painted what the screenshot shows of them into surfaces of their own.
+        if !self.context_is_effectively_visible_inner(context_id) {
+            self.schedule_release_of_surfaces_of_hidden_context(self.root_context_id_of(context_id));
+        }
         if screenshot_inputs.scrollbar_fades_changed {
             let viewport_rect = presenting.borrow().viewport_rect_of_current_frame();
             if let Some(viewport_rect) = viewport_rect {

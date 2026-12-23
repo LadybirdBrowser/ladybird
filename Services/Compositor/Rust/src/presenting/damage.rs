@@ -25,7 +25,6 @@ pub struct PaintedFrame {
     pub raster_size: IntSize,
     pub page_generation: u64,
     allows_lcd_text: bool,
-    pub tiles_were_dropped_while_hidden: bool,
 }
 
 impl PaintedFrame {
@@ -142,7 +141,6 @@ impl ContextPresenting {
             raster_size: self.raster_size(),
             page_generation,
             allows_lcd_text,
-            tiles_were_dropped_while_hidden: false,
         });
     }
 
@@ -174,7 +172,7 @@ impl ContextPresenting {
         live_content: &LiveContent,
         tile_keying_attempt: &mut TileKeyingAttempt<'_>,
     ) -> Option<FrameDamage> {
-        self.keep_system_from_purging_tiles();
+        self.layers.tiles.keep_system_from_purging_surfaces();
         let viewport_size = IntSize {
             width: pending_frame.viewport_rect.width,
             height: pending_frame.viewport_rect.height,
