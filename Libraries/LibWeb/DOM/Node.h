@@ -302,10 +302,7 @@ public:
     bool has_child_nodes() const { return has_children(); }
     GC::RootVector<GC::Ref<Node>> children_as_vector() const;
 
-    // NB: Not pure, so that Node is not an abstract class: the node objects libweb_rust defines destroy the members of
-    //     Node with a call to its destructor (see DOM/NodeObjects.cpp), and a compiler may leave out the destructor
-    //     that destroys a complete object of an abstract class.
-    virtual Utf16FlyString node_name() const { VERIFY_NOT_REACHED(); }
+    Utf16String node_name() const;
 
     virtual Optional<Utf16String> alternative_text() const;
 

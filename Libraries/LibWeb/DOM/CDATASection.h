@@ -17,9 +17,6 @@ class CDATASection final : public Text {
 public:
     [[nodiscard]] static GC::Ref<CDATASection> create(Document&, Utf16String data);
 
-    // ^Node
-    virtual Utf16FlyString node_name() const override { return "#cdata-section"_utf16_fly_string; }
-
 private:
     friend struct RustNodeObjectHooks;
 

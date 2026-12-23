@@ -348,6 +348,13 @@ Optional<Utf16String> Node::alternative_text() const
     return {};
 }
 
+// https://dom.spec.whatwg.org/#dom-node-nodename
+Utf16String Node::node_name() const
+{
+    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
+    return Utf16String::adopt_raw(RustFFI::rust_dom_node_name(this));
+}
+
 // https://dom.spec.whatwg.org/#concept-descendant-text-content
 Utf16String Node::descendant_text_content() const
 {
@@ -1782,7 +1789,8 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
     // NB: Whether layout is known to be stale isn't enough here: Writes the host has yet to apply leave it unknown, and
     //     the read of a layout node applies them, after which it can be known.
     auto const* box = document().layout_is_up_to_date() ? this->layout_node(read) : nullptr;
-    MUST(object.add("name"sv, node_name().view()));
+    auto const name = node_name();
+    MUST(object.add("name"sv, name.utf16_view()));
     MUST(object.add("id"sv, unique_id().value()));
     bool serialized_content_document = false;
     if (is_document()) {

@@ -23,9 +23,6 @@ class WEB_API Text : public CharacterData {
 public:
     [[nodiscard]] static GC::Ref<Text> create(Document&, Utf16String data);
 
-    // ^Node
-    virtual Utf16FlyString node_name() const override { return "#text"_utf16_fly_string; }
-
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in the core in its rare data.

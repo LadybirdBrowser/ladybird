@@ -18,8 +18,6 @@ class ProcessingInstruction final : public CharacterData {
 public:
     [[nodiscard]] static GC::Ref<ProcessingInstruction> create(Document&, Utf16String data, Utf16FlyString const& target);
 
-    virtual Utf16FlyString node_name() const override { return target(); }
-
     Utf16FlyString const& target() const { return m_processing_instruction_core.target; }
 
 private:

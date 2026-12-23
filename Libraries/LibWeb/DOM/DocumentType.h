@@ -24,8 +24,6 @@ class WEB_API DocumentType final
 public:
     [[nodiscard]] static GC::Ref<DocumentType> create(Document&);
 
-    virtual Utf16FlyString node_name() const override { return name(); }
-
     Utf16FlyString const& name() const { return m_document_type_core.name; }
     void set_name(Utf16FlyString const& name) { m_document_type_core.name = name; }
 
