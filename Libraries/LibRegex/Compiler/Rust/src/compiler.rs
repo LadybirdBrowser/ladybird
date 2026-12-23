@@ -620,15 +620,35 @@ impl<'z> Compiler<'z> {
     /// Returns true if the given atom could potentially match zero characters.
     fn atom_can_be_zero_width(&self, atom: &Atom<'z>) -> bool {
         match atom {
-            Atom::Literal(_)
-            | Atom::Dot
-            | Atom::BuiltinCharacterClass(_)
-            | Atom::CharacterClass(_)
-            | Atom::UnicodeProperty { .. } => false,
+            Atom::Literal(_) | Atom::Dot | Atom::BuiltinCharacterClass(_) | Atom::UnicodeProperty { .. } => false,
+            Atom::CharacterClass(class) => self.class_can_match_empty_string(class),
             Atom::Group(group) => self.disjunction_can_be_zero_width(&group.body),
             Atom::NonCapturingGroup(group) => self.disjunction_can_be_zero_width(&group.body),
             Atom::ModifierGroup(group) => self.disjunction_can_be_zero_width(&group.body),
             Atom::Backreference(_) | Atom::Lookaround(_) | Atom::Assertion(_) => true,
+        }
+    }
+
+    /// Whether `class` may match the empty string, as `[\q{}]` does.
+    fn class_can_match_empty_string(&self, class: &CharacterClass<'z>) -> bool {
+        let CharacterClassBody::UnicodeSet(expr) = &class.body else {
+            return false;
+        };
+        if class.negated {
+            return false;
+        }
+        if self.is_out_of_stack() {
+            return true;
+        }
+        let operand_can_match_empty_string = |operand: &ClassSetOperand<'z>| match operand {
+            ClassSetOperand::StringLiteral(chars) => chars.is_empty(),
+            ClassSetOperand::NestedClass(class) => self.class_can_match_empty_string(class),
+            _ => false,
+        };
+        match expr {
+            ClassSetExpression::Union(operands) => operands.iter().any(operand_can_match_empty_string),
+            ClassSetExpression::Intersection(operands) => operands.iter().all(operand_can_match_empty_string),
+            ClassSetExpression::Subtraction(operands) => operands.first().is_some_and(operand_can_match_empty_string),
         }
     }
 
