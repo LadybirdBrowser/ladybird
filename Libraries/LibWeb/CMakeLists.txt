@@ -310,7 +310,6 @@ set(SOURCES
     Loader/FileRequest.cpp
     Loader/ResourceLoader.cpp
     Loader/SourceHighlighter.cpp
-    MathML/MathMLElement.cpp
     MediaClient/AudioDecoder.cpp
     MediaClient/Client.cpp
     MediaClient/RemoteAudioEncoder.cpp
@@ -645,6 +644,7 @@ generate_rust_ffi_headers(
         HTML/HTMLUListElement.h
         HTML/HTMLUnknownElement.h
         MathML/MathMLAnchorElement.h
+        MathML/MathMLElement.h
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h
         SVG/SVGAElement.h

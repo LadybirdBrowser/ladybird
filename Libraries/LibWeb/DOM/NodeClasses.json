@@ -97,11 +97,11 @@
                         "HTML::HTMLObjectElement": ["shell", "removing steps", "adopting steps"]
                     }
                 },
-                "MathML::MathMLElement": {
+                "MathML::MathMLElement": ["shell", "insertion steps", {
                     "MathML::MathMLAnchorElement": ["shell", "activation behavior", "focusability"],
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"
-                },
+                }],
                 "SVG::SVGElement": ["shell", "insertion steps", "removing steps", "moving steps", "children changed steps", "adopting steps", {
                     "SVG::SVGAnimationElement": ["shell", {
                         "SVG::SVGAnimateElement": "shell",
