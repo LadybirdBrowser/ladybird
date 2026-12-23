@@ -52,6 +52,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
+use crate::html::html_image_element::{remove_alt_text_shadow_tree, update_alt_text_shadow_tree};
 use crate::html::image_provider::{
     image_data_of_shared_resource_request, shared_resource_request_is_fetching, shown_image_of,
 };
@@ -103,6 +104,12 @@ pub struct ImageCore {
     /// A cell that HTMLImageElement::visit_edges() traces, or null.
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-resumption-steps
     pub lazy_load_resumption_steps: Cell<*mut c_void>,
+    /// The Text node of the shadow tree that shows the alternative text of the img element, or null where it has none.
+    /// HTMLImageElement::visit_edges() traces it.
+    pub alt_text_node: NodeMember,
+    /// The ElementBoxKind last published for the img element, which its box was built with unless it is marked to be
+    /// built again.
+    pub recorded_box_kind: Cell<u8>,
 }
 
 /// Whether the img element resumed lazy loading once, after which it does not defer a fetch anymore.
@@ -463,6 +470,13 @@ impl Image<'_> {
         self.step(main_thread, ImageRequestStep::RegisterWithDecodedImageData);
         retire_lazy_load_continuation(main_thread, self);
         self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
+    }
+
+    /// Tells style, the layout, the rendering and the alternative text of the img element that its image data changed.
+    fn image_data_changed(self, main_thread: &mut MainThread<'_>) {
+        self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
+        update_alt_text_shadow_tree(main_thread, self.img);
+        self.step(main_thread, ImageRequestStep::ImageDataChanged);
     }
 
     fn settle_decodes_waiting_for_lazy_load(self, main_thread: &mut MainThread<'_>, resumed: bool) {
@@ -855,7 +869,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
 
         // AD-HOC: The element may have been rendering as blank space while a load was pending; now that the current
         //         request is broken it renders its alt text instead.
-        image.step(main_thread, ImageRequestStep::ImageDataChanged);
+        image.image_data_changed(main_thread);
 
         // 2. Queue an element task on the DOM manipulation task source given element and the following steps:
         image.queue(
@@ -897,7 +911,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
 
         // AD-HOC: The element may have been rendering as blank space while a load was pending; now that the current
         //         request is broken it renders its alt text instead.
-        image.step(main_thread, ImageRequestStep::ImageDataChanged);
+        image.image_data_changed(main_thread);
 
         // 4. Queue an element task on the DOM manipulation task source given element and the following steps:
         let mut task_state = continuation_state(state.update_the_image_data_count, state.flags);
@@ -947,7 +961,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         current_request.set_current_pixel_density(pixel_density);
 
         // 4. Update element's presentation appropriately.
-        image.step(main_thread, ImageRequestStep::ImageDataChanged);
+        image.image_data_changed(main_thread);
 
         // 5. If restart animation is set, then queue an element task on the DOM manipulation task source given element
         //    to restart the animation.
@@ -994,7 +1008,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
 
     // NB: A valid selected source is expected to produce image data, so it renders as blank while loading instead of
     //     continuing to expose fallback text from a previous broken request.
-    image.step(main_thread, ImageRequestStep::RemoveAltTextShadowTree);
+    remove_alt_text_shadow_tree(main_thread, image.img);
 
     // 27. Let delay load event be true if the img's lazy loading attribute is in the Eager state, or if scripting is
     //     disabled for the img, and false otherwise.
@@ -1242,7 +1256,7 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
     }
     image.prune_image_resource_caches(main_thread, originating_document);
 
-    image.step(main_thread, ImageRequestStep::ImageDataChanged);
+    image.image_data_changed(main_thread);
 
     // 4. If maybe omit events is not set or previousURL is not equal to urlString, then fire an event named load at
     //    element.
@@ -1308,7 +1322,7 @@ fn fetch_failed(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &Imag
 
     // AD-HOC: The element may have been rendering as blank space while the load was pending; now that the current
     //         request is broken it renders its alt text instead.
-    image.step(main_thread, ImageRequestStep::ImageDataChanged);
+    image.image_data_changed(main_thread);
 
     // Then, if maybe omit events is not set or previousURL is not equal to urlString, the user agent must queue an
     // element task on the DOM manipulation task source given element to fire an event named error at element.
@@ -1379,7 +1393,7 @@ fn use_available_image(
 
     // 5. Prepare the current request for presentation given element.
     prepare_for_presentation(&current_request);
-    image.step(main_thread, ImageRequestStep::ImageDataChanged);
+    image.image_data_changed(main_thread);
     true
 }
 
@@ -1550,7 +1564,7 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
     // 6. Prepare image request for presentation given the img element.
     // FIXME: This is ad-hoc, updating the layout here should probably be handled by prepare_for_presentation().
     prepare_for_presentation(&image_request);
-    image.step(main_thread, ImageRequestStep::ImageDataChanged);
+    image.image_data_changed(main_thread);
 
     // 7. Fire an event named load at the img element.
     image.fire_load_event(main_thread, &image_request);
@@ -1828,17 +1842,22 @@ const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + size_of::<usize>(
 
 /// `img`, an img element, and its core.
 fn image_of(img: NodeRef) -> Image<'static> {
+    // SAFETY: The core lives for as long as the element does, which the caller keeps alive while it uses the core.
+    let core = unsafe { NonNull::from(image_core(&img)).as_ref() };
+    Image { img, core }
+}
+
+#[inline(always)]
+pub(super) fn image_core(img: &NodeRef) -> &ImageCore {
     assert_eq!(img.class_id(), NodeClassId::HTMLImageElement);
-    // SAFETY: HTMLImageElement holds an ImageCore at IMAGE_CORE_OFFSET, which HTML/HTMLImageElement.cpp asserts, and it
-    //         lives for as long as the element does, which the caller keeps alive while it uses the core.
-    let core = unsafe {
+    // SAFETY: HTMLImageElement holds an ImageCore at IMAGE_CORE_OFFSET, which HTML/HTMLImageElement.cpp asserts.
+    unsafe {
         NonNull::from(img.cell())
             .cast::<u8>()
             .add(IMAGE_CORE_OFFSET)
             .cast::<ImageCore>()
             .as_ref()
-    };
-    Image { img, core }
+    }
 }
 
 /// The decoded image data of the current request of the img element `img`, or none, and the current pixel density of
@@ -1972,10 +1991,10 @@ pub(crate) fn attribute_change_steps(
             // gains a source and now renders as blank space), while "update the image data" only
             // invalidates from its microtask. Refresh the alt representation now so layout queried
             // synchronously by script does not see the stale state.
-            hooks::image_step(main_thread, img, ImageStep::UpdateAltTextShadowTree, 0, None);
+            update_alt_text_shadow_tree(main_thread, img);
         }
         b"alt" => {
-            hooks::image_step(main_thread, img, ImageStep::UpdateAltTextShadowTree, 0, None);
+            update_alt_text_shadow_tree(main_thread, img);
         }
         b"decoding" => {
             if changed_attribute_value(main_thread, img, name, |value| {

@@ -13,7 +13,6 @@
 #include <AK/Utf16View.h>
 #include <LibGC/Function.h>
 #include <LibGfx/Forward.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/ViewportClient.h>
@@ -56,15 +55,6 @@ public:
 
     virtual ~HTMLImageElement() override;
 
-    Optional<Utf16String> alternative_text() const override
-    {
-        if (auto alt = get_attribute(HTML::AttributeNames::alt); alt.has_value())
-            return alt.release_value();
-        return {};
-    }
-
-    Utf16String alt() const { return get_attribute_value(HTML::AttributeNames::alt); }
-
     unsigned natural_width() const;
     unsigned natural_height() const;
 
@@ -99,12 +89,6 @@ public:
     Optional<CSSPixels> last_auto_sizes_width() const { return m_last_auto_sizes_width; }
     void set_last_auto_sizes_width(CSSPixels width) const { m_last_auto_sizes_width = width; }
 
-    bool is_image_pending() const;
-    // https://html.spec.whatwg.org/multipage/rendering.html#images-3
-    // The alt text fallback is only for images that are known not to render (they failed, or there is nothing to load);
-    // while an image is still expected to arrive, the element renders as blank space, matching other engines.
-    bool renders_as_alt_text() const { return !decoded_image_data() && !is_image_pending(); }
-
     GC::Ptr<DecodedImageData> decoded_image_data() const;
 
     virtual void visit_edges(Cell::Visitor&) override;
@@ -133,13 +117,9 @@ private:
     virtual void inserted() override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
     virtual void removed_from(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
-    virtual bool needs_preparation_for_style_computation() const override;
-    virtual void prepare_for_style_computation() override;
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
     virtual bool supports_dimension_attributes() const override { return true; }
-
-    virtual CSS::ElementBoxKind box_kind() const override;
 
     virtual void did_set_viewport_rect(CSSPixelRect const&) override;
     virtual void did_evaluate_media_queries() override;
@@ -155,11 +135,7 @@ private:
     double image_document_zoom_factor() const;
     void toggle_image_document_zoom(double offset_x, double offset_y);
 
-    void create_alt_text_shadow_tree();
-    void remove_alt_text_shadow_tree();
-    void update_alt_text_shadow_tree();
     void set_needs_layout_update_or_repaint_after_image_data_change();
-    void record_box_kind();
 
     DOM::RustFFI::ImageCore m_image_core {};
 
@@ -172,10 +148,6 @@ private:
     mutable Optional<CSSPixels> m_last_auto_sizes_width;
 
     GC::Ptr<SharedResourceRequest> m_resource_from_navigation_response;
-
-    GC::Ptr<DOM::Text> m_alt_text_node;
-    // The box kind last published for the image, which its box was built with unless it is marked to be built again.
-    CSS::ElementBoxKind m_recorded_box_kind { CSS::ElementBoxKind::Image };
 
     CSSPixelSize m_last_seen_viewport_size;
     Optional<double> m_image_document_zoom_level;

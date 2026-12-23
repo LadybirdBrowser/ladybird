@@ -2554,8 +2554,6 @@ pub enum ImageStep {
     /// dimension attribute source to `other`, a source element, or to the node itself where `other` is null, and notes
     /// the size of the viewport that it selects an image source for.
     BeginUpdateTheImageDataForMutation,
-    /// Updates the shadow tree that the node, an img element, renders its alternative text in, and the box it asks for.
-    UpdateAltTextShadowTree,
     /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed, or the
     /// selection that follows the mouse did.
     RequestDocumentRepaint,
@@ -2630,14 +2628,12 @@ pub enum ImageRequestStep {
     RegisterWithDecodedImageData,
     /// Tells style that the replaced content of the img element changed, as its current request did.
     RecordReplacedContentInput,
-    /// Tells the layout, the rendering and the alternative text of the img element that its image data changed.
+    /// Tells the layout and the rendering of the img element that its image data changed.
     ImageDataChanged,
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     RestartTheAnimation,
     /// Has the decode() calls that wait for lazy loading wait for the fetch if the number is 1, or reject if it is 0.
     SettleDecodesWaitingForLazyLoad,
-    /// Removes the shadow tree that shows the alternative text of the img element.
-    RemoveAltTextShadowTree,
     /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
     SharedResourceRequestIsTheDocumentsForItsKey,
     /// Tells paint timing that the request whose current URL is the string and whose image data is the cell became

@@ -70,6 +70,7 @@ use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::html_canvas_element;
 use crate::html::html_html_element;
+use crate::html::html_image_element;
 use crate::html::html_input_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
@@ -648,7 +649,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLImageElement,
-        html::IMAGE.with_attribute_change_steps(image::attribute_change_steps),
+        html::IMAGE
+            .with_box_kind(BoxKindStep::Of(html_image_element::box_kind))
+            .with_attribute_change_steps(image::attribute_change_steps),
     ),
     (
         NodeClassId::HTMLLIElement,

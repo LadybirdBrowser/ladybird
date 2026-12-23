@@ -92,7 +92,6 @@ enum class SetNeedsLayoutReason {
     X(CharacterDataReplaceData)                           \
     X(ElementSetShadowRoot)                               \
     X(DetailsElementOpenedOrClosed)                       \
-    X(HTMLImageElementUpdateTheImageData)                 \
     X(HTMLEmbedElementRepresentationChanged)              \
     X(HTMLObjectElementUpdateLayoutAndChildObjects)       \
     X(KeyframeEffect)                                     \
@@ -299,8 +298,6 @@ public:
     GC::RootVector<GC::Ref<Node>> children_as_vector() const;
 
     Utf16String node_name() const;
-
-    virtual Optional<Utf16String> alternative_text() const;
 
     Utf16String descendant_text_content() const;
     Optional<Utf16String> text_content() const;

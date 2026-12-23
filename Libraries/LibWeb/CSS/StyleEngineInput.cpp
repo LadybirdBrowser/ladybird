@@ -386,11 +386,6 @@ DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* docume
 void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node, u8 asks, FfiElementArrivalFacts* facts)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    if (asks & ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY) {
-        if (element.needs_preparation_for_style_computation())
-            facts->answers |= ARRIVAL_ANSWERS_NEEDS_PREPARATION;
-        return;
-    }
     auto& style_engine = element.document().style_computer().style_engine();
     // OPTIMIZATION: A style attribute whose declarations script changed is written only where something of the engine
     //               reads the attribute, so that the engine reads it as it is. Where nothing does, the engine leaves
