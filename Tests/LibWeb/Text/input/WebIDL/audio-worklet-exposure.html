@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const context = new AudioContext();
+        const source = `
+            const names = ["WorkerLocation", "Blob", "Event", "WorkletGlobalScope", "MessagePort", "AudioWorkletProcessor"];
+            globalThis.port.postMessage(names.map(name => [name, name in globalThis]));
+        `;
+        const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+        try {
+            const reply = new Promise(resolve => context.audioWorklet.port.onmessage = event => resolve(event.data));
+            await context.audioWorklet.addModule(url);
+            for (const [name, exposed] of await reply)
+                println(`${name}: ${exposed}`);
+        } finally {
+            URL.revokeObjectURL(url);
+            await context.close();
+        }
+    });
+</script>
