@@ -458,6 +458,12 @@ pub(crate) fn joining_context(text: &[u16], range: std::ops::Range<usize>) -> li
     if range.is_empty() {
         return Default::default();
     }
+    // A space blocks joining even when the word starts or ends with transparent marks.
+    let starts_after_space = range.start == 0 || text[range.start - 1] == 0x20;
+    let ends_before_space = range.end == text.len() || text[range.end] == 0x20;
+    if starts_after_space && ends_before_space {
+        return Default::default();
+    }
     let joins_following = |joining_type| matches!(joining_type, DUAL_JOINING | JOIN_CAUSING | LEFT_JOINING);
     let joins_preceding = |joining_type| matches!(joining_type, DUAL_JOINING | JOIN_CAUSING | RIGHT_JOINING);
     libgfx_rust::text_layout::JoiningContext {
