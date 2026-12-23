@@ -608,6 +608,12 @@ impl TransitionDecision {
         let mut decisions = CustomPropertyDecisions::default();
         let existing_for = |name: usize| existing.iter().find(|existing| existing.custom_name == name);
         let has_existing = existing.iter().any(|existing| existing.custom_name != 0);
+        // A shared store gives both sides the same values, including the registry defaults.
+        // Existing transitions may still need to be cancelled or reversed.
+        let shared = same_custom_properties(&self.before, &self.after);
+        if !has_existing && shared {
+            return decisions;
+        }
         let after = crate::css::style::StyleRecordView::of_host_record(&self.after);
         let after_longhands = after.longhands();
         if !has_existing && crate::css::style_compute::transition_delay_and_duration_are_single_zero(after_longhands) {
@@ -622,12 +628,7 @@ impl TransitionDecision {
 
         let mut names: Vec<ak::Utf16FlyString> = entries.named_properties().cloned().collect();
         // A `transition: all` entry names every custom property either style holds.
-        if entries.names_all_properties()
-            && !std::ptr::eq(
-                before_store.map_or(std::ptr::null(), std::sync::Arc::as_ptr),
-                after_store.map_or(std::ptr::null(), std::sync::Arc::as_ptr),
-            )
-        {
+        if entries.names_all_properties() && !shared {
             for store in [before_store, after_store].into_iter().flatten() {
                 names.extend(store.held_names().cloned());
             }
