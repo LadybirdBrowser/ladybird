@@ -1391,9 +1391,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             // The painter lives until the core ends the painting.
             *painter = state_of(host).canvas_host_of(WebContentClientId { client }).create_2d_painter(mutable_surface(surface)).leak_ptr()->raster_painter(); },
         .canvas_2d_took_up_video_frame_on_gpu = [](void* host, u64 client) { return state_of(host).canvas_host_of(WebContentClientId { client }).took_up_video_frame_on_gpu(); },
-        .write_pixels = [](Gfx::PaintingSurface const* surface, ReadonlySpan<u32> pixels, Gfx::IntPoint position, Gfx::IntSize size, u8 alpha_type, Web::Bindings::PredefinedColorSpace color_space) {
-            VERIFY(Gfx::is_valid_alpha_type(alpha_type));
-            CanvasHost::write_pixels_into(mutable_surface(surface), pixels, position, size, static_cast<Gfx::AlphaType>(alpha_type), Compositing::gfx_color_space_for(color_space)); },
+        .write_pixels = [](Gfx::PaintingSurface const* surface, ReadonlySpan<u32> pixels, Gfx::IntPoint position, Gfx::IntSize size, Web::Bindings::PredefinedColorSpace color_space) { CanvasHost::write_pixels_into(mutable_surface(surface), pixels, position, size, Compositing::gfx_color_space_for(color_space)); },
         .write_image_frame = [](void* host, u64 client, Gfx::PaintingSurface const* surface, Compositing::ImageFrameResourceId id, Gfx::IntPoint position) { state_of(host).canvas_host_of(WebContentClientId { client }).write_image_frame(mutable_surface(surface), id, position); },
         .gl_proc_address = [](void*, char const* name) { return OpenGLContext::address_of_function(name); },
         .create_webgl_context = [](void* host, u64 client, Compositing::CanvasId canvas_id, RustFFI::ContextOptions options) {

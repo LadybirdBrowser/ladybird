@@ -65,8 +65,9 @@ public:
     RustFFI::FfiImageConversionOutcome convert_image_for_webgl_upload(RustFFI::FfiImageSource, Gfx::ExportFormat, int export_flags, Gfx::BitmapExportResult& out_pixels) const;
     void forget_video_sink(Media::VideoSinkHandle);
 
-    // Unpremultiplied pixels are RGBA8888 and premultiplied ones BGRA8888, in the color space.
-    static void write_pixels_into(Gfx::PaintingSurface&, ReadonlySpan<u32> pixels, Gfx::IntPoint, Gfx::IntSize, Gfx::AlphaType, Gfx::ColorSpace const&);
+    // Unpremultiplied pixels are RGBA8888 and premultiplied ones BGRA8888, in the color space. Those to write are
+    // unpremultiplied.
+    static void write_pixels_into(Gfx::PaintingSurface&, ReadonlySpan<u32> pixels, Gfx::IntPoint, Gfx::IntSize, Gfx::ColorSpace const&);
     static Optional<Gfx::IntSize> read_back_surface_into(Gfx::PaintingSurface&, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
     // The pixels come back premultiplied, in sRGB, as BGRA8888 rows of the frame's width.
     static Optional<Gfx::IntSize> read_image_frame_into(Gfx::DecodedImageFrame const&, Bytes pixels);

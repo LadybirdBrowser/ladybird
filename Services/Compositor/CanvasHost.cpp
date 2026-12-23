@@ -137,9 +137,9 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> bitmap_over_pixels(Gfx::AlphaType alp
     return Gfx::Bitmap::create_wrapper(format, alpha_type, size, static_cast<size_t>(size.width()) * sizeof(u32), pixels);
 }
 
-void CanvasHost::write_pixels_into(Gfx::PaintingSurface& surface, ReadonlySpan<u32> pixels, Gfx::IntPoint position, Gfx::IntSize size, Gfx::AlphaType alpha_type, Gfx::ColorSpace const& color_space)
+void CanvasHost::write_pixels_into(Gfx::PaintingSurface& surface, ReadonlySpan<u32> pixels, Gfx::IntPoint position, Gfx::IntSize size, Gfx::ColorSpace const& color_space)
 {
-    auto bitmap = bitmap_over_pixels(alpha_type, size, const_cast<u32*>(pixels.data()));
+    auto bitmap = bitmap_over_pixels(Gfx::AlphaType::Unpremultiplied, size, const_cast<u32*>(pixels.data()));
     if (bitmap.is_error())
         return;
     surface.write_from_bitmap(*bitmap.value(), position, color_space);
