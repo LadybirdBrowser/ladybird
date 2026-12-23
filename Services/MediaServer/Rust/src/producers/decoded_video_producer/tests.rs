@@ -1167,7 +1167,7 @@ fn a_live_track_whose_keyframe_no_decoder_takes_asks_for_each_next_one_without_f
     let event_loop = ManuallyPumpedEventLoop::create();
     let clock = AnchoredClock::new(Duration::zero(), MediaTimeProgression::Stopped);
     let live_demuxer = LiveDemuxer::create_for_video(event_loop.handle(), 1, Utf16String::default());
-    live_demuxer.set_time_reader(clock.reader());
+    live_demuxer.set_playback_timing(clock.reader(), Arc::default());
     let keyframe_requests = Arc::new(AtomicUsize::new(0));
     live_demuxer.set_on_keyframe_needed(Some(Box::new({
         let keyframe_requests = keyframe_requests.clone();
