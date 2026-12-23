@@ -454,14 +454,16 @@ private:
     bool m_frame_rate_capped { false };
     IPC::ReplyScope m_requests;
     IPC::ReplyScope m_geolocation_request;
-    struct DocumentCeremonies {
+    struct WebAuthenticationRequest {
         AK_ALLOC_WITH_KMALLOC;
+        u64 id { 0 };
         Web::HTML::CrossProcessId document_id;
-        IPC::ReplyScope requests;
+        IPC::ReplyScope scope;
     };
     u64 m_next_web_authentication_request_id { 0 };
-    Vector<NonnullOwnPtr<DocumentCeremonies>> m_web_authentication_ceremonies;
-    IPC::ReplyScope& web_authentication_requests_for(Web::HTML::CrossProcessId);
+    Vector<NonnullOwnPtr<WebAuthenticationRequest>> m_web_authentication_requests;
+    template<typename Result>
+    IPC::ReplyCallback<Result> track_web_authentication_request(u64 request_id, Web::HTML::CrossProcessId, GC::Ref<GC::Function<void(Result const&)>>);
     Web::PageId m_id { 0 };
     bool m_has_pending_input_method_state_update { false };
     u64 m_next_text_fragment_generation_id { 1 };

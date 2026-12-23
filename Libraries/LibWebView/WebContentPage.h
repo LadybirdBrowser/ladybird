@@ -408,9 +408,8 @@ private:
     virtual void did_request_dismiss_notification_for_testing(u64 notification_id) override;
     virtual void did_request_hold_next_notification_show_for_testing() override;
     virtual void did_request_fail_held_notification_show_for_testing() override;
-    virtual void did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request, IPC::Reply<Web::WebAuthentication::MakeCredentialResult>) override;
-    virtual void did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult>) override;
-    virtual void did_cancel_web_authentication_request(u64 request_id) override;
+    virtual void did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request, IPC::Reply<Web::WebAuthentication::MakeCredentialResult>) override;
+    virtual void did_request_get_assertion(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult>) override;
     virtual void did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
     virtual void did_request_file_picker(Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>>) override;
     virtual void did_finish_handling_input_event(u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id) override;
@@ -563,8 +562,10 @@ private:
         RefPtr<Core::Timer> lifetime_timer;
     };
     HashMap<u64, ActiveWebAuthenticationRequest> m_active_web_authentication_requests;
+    u64 m_next_web_authentication_request_id { 0 };
     IPC::ReplyScope m_page_requests;
     NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> start_web_authentication_request(u64 request_id, WebAuthenticationReply, bool is_conditional, Optional<u32> timeout);
+    void cancel_web_authentication_request(u64 request_id);
     Optional<ActiveWebAuthenticationRequest> end_web_authentication_request(u64 request_id);
     // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
     // The request with conditional mediation, which waits for the user to use a form control with the "webauthn"

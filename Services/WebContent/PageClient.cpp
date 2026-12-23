@@ -1584,50 +1584,51 @@ void PageClient::page_did_handle_notification_click(u64 notification_id, bool in
     client().async_did_handle_notification_click(m_id, notification_id, into_focus);
 }
 
-IPC::ReplyScope& PageClient::web_authentication_requests_for(Web::HTML::CrossProcessId document_id)
+template<typename Result>
+IPC::ReplyCallback<Result> PageClient::track_web_authentication_request(u64 request_id, Web::HTML::CrossProcessId document_id, GC::Ref<GC::Function<void(Result const&)>> callback)
 {
-    for (auto& ceremonies : m_web_authentication_ceremonies) {
-        if (ceremonies->document_id == document_id)
-            return ceremonies->requests;
-    }
-    auto ceremonies = make<DocumentCeremonies>();
-    ceremonies->document_id = document_id;
-    m_web_authentication_ceremonies.append(move(ceremonies));
-    return m_web_authentication_ceremonies.last()->requests;
+    auto request = make<WebAuthenticationRequest>();
+    request->id = request_id;
+    request->document_id = document_id;
+    auto on_reply = request->scope.track([this, request_id, callback = GC::Root { callback }](IPC::ReplyOr<Result> reply) {
+        m_web_authentication_requests.remove_first_matching([&](auto const& request) { return request->id == request_id; });
+        callback->function()(reply.value_or(Web::WebAuthentication::AuthenticatorError::NotAllowed));
+    });
+    m_web_authentication_requests.append(move(request));
+    return on_reply;
 }
 
 u64 PageClient::page_did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const& request, MakeCredentialCallback callback)
 {
     auto request_id = m_next_web_authentication_request_id++;
-    client().async_did_request_make_credential(m_id, request_id, document_id, request, web_authentication_requests_for(document_id).track([this, request_id, callback = GC::Root { callback }](IPC::ReplyOr<Web::WebAuthentication::MakeCredentialResult> reply) {
-        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
-            page_did_cancel_web_authentication_request(request_id);
-        callback->function()(reply.value_or(Web::WebAuthentication::AuthenticatorError::NotAllowed));
-    }));
+    client().async_did_request_make_credential(m_id, document_id, request, track_web_authentication_request(request_id, document_id, callback));
     return request_id;
 }
 
 u64 PageClient::page_did_request_get_assertion(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest const& request, GetAssertionCallback callback)
 {
     auto request_id = m_next_web_authentication_request_id++;
-    client().async_did_request_get_assertion(m_id, request_id, document_id, request, web_authentication_requests_for(document_id).track([this, request_id, callback = GC::Root { callback }](IPC::ReplyOr<Web::WebAuthentication::GetAssertionResult> reply) {
-        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
-            page_did_cancel_web_authentication_request(request_id);
-        callback->function()(reply.value_or(Web::WebAuthentication::AuthenticatorError::NotAllowed));
-    }));
+    client().async_did_request_get_assertion(m_id, document_id, request, track_web_authentication_request(request_id, document_id, callback));
     return request_id;
 }
 
 void PageClient::page_did_cancel_web_authentication_requests_of_document(Web::HTML::CrossProcessId document_id)
 {
-    auto index = m_web_authentication_ceremonies.find_first_index_if([&](auto& ceremonies) { return ceremonies->document_id == document_id; });
-    if (index.has_value())
-        m_web_authentication_ceremonies.take(*index)->requests.cancel_all();
+    for (;;) {
+        auto index = m_web_authentication_requests.find_first_index_if([&](auto const& request) { return request->document_id == document_id; });
+        if (!index.has_value())
+            return;
+        m_web_authentication_requests.take(*index)->scope.cancel_all();
+    }
 }
 
 void PageClient::page_did_cancel_web_authentication_request(u64 request_id)
 {
-    client().async_did_cancel_web_authentication_request(m_id, request_id);
+    auto index = m_web_authentication_requests.find_first_index_if([&](auto const& request) { return request->id == request_id; });
+    if (!index.has_value())
+        return;
+    // NB: The page hears of the end of the request once it has run the abort steps that got us here.
+    Core::deferred_invoke([request = m_web_authentication_requests.take(*index)] { request->scope.cancel_all(); });
 }
 
 void PageClient::page_did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id)
