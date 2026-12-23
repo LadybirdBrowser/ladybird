@@ -87,7 +87,7 @@
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::FormAssociatedTextControlElement": {
-                        "HTML::HTMLInputElement": {},
+                        "HTML::HTMLInputElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "adopting steps", "activation behavior", "focusability", "focus change steps", "mutability"],
                         "HTML::HTMLTextAreaElement": ["shell", "insertion steps", "children changed steps", "focusability", "focus change steps", "mutability"]
                     },
                     "HTML::NavigableContainer": {

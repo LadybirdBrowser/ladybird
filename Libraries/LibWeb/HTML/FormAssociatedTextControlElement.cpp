@@ -67,15 +67,15 @@ GC::Ptr<DOM::Text> FormAssociatedTextControlElement::form_associated_element_to_
 bool FormAssociatedTextControlElement::selection_applies() const
 {
     auto const* input_element = as_if<HTMLInputElement>(*this);
-    return !input_element || input_element->selection_or_range_applies();
+    return !input_element || input_has_type_fact(*input_element, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
 }
 
 bool FormAssociatedTextControlElement::supports_accessible_text_ranges() const
 {
     auto const* input = as_if<HTMLInputElement>(*this);
-    if (!input || input->type_state() == HTMLInputElement::TypeAttributeState::Email)
+    if (!input || input_type_state(*input) == InputTypeState::Email)
         return true;
-    return input->selection_or_range_applies() && input->type_state() != HTMLInputElement::TypeAttributeState::Password;
+    return input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES) && input_type_state(*input) != InputTypeState::Password;
 }
 
 bool FormAssociatedTextControlElement::can_select_accessible_text(Page const& page) const
@@ -253,7 +253,8 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
 {
     schedule_a_selectionchange_event(*this, document());
     if (auto* input_element = as_if<HTMLInputElement>(*this)) {
-        if (source == SelectionSource::UI && input_element->is_open() && input_element->accepts_multiple_email_addresses())
+        auto accepts_multiple_email_addresses = input_type_state(*input_element) == InputTypeState::Email && has_attribute(AttributeNames::multiple);
+        if (source == SelectionSource::UI && has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN) && accepts_multiple_email_addresses)
             DOM::RustFFI::rust_html_input_show_data_list_suggestions(input_element);
     }
 

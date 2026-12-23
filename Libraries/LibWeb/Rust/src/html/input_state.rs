@@ -8,9 +8,7 @@
 //! attribute states, https://html.spec.whatwg.org/multipage/input.html
 //!
 //! An input element keeps its value and its flags in the TextControlCore of html/text_control.rs, and what applies to
-//! it in each type attribute state is ladybird_input_type_facts, which C++ reads too. Its user interface, its selected
-//! files and its radio button group stay in C++, which the steps here reach through hooks::input_step() and
-//! hooks::input_string().
+//! it in each type attribute state is ladybird_input_type_facts, which C++ reads too.
 
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -49,6 +47,7 @@ use crate::html::form_controls::non_negative_attribute;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
 use crate::html::input::InputException;
+use crate::html::input_attributes::TYPE_KEYWORDS;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
 use crate::html::input_shadow_tree;
@@ -864,6 +863,18 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
         }
     }
     flags
+}
+
+/// The keyword of the type attribute state of `input`.
+pub(crate) fn type_keyword(input: NodeRef) -> ak::Utf16FlyString {
+    ak::Utf16FlyString::from_utf8(TYPE_KEYWORDS[usize::from(type_state(input))])
+}
+
+/// See [`type_keyword`], whose string passes to the caller as a raw reference, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_input_type_keyword(input: EntryNode<'_>) -> usize {
+    let (_, input) = input.enter();
+    type_keyword(input).into_raw()
 }
 
 /// The value of `input`, an input element, as the value IDL attribute returns it, which passes to the caller as a raw

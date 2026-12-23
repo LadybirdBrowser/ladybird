@@ -122,7 +122,7 @@ public:
 
     // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
     // https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
-    virtual bool uses_button_layout() const { return is_html_button_element(); }
+    bool uses_button_layout() const;
 
     // https://drafts.csswg.org/css-ui/#devolvable
     bool is_devolvable_widget() const

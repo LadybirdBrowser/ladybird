@@ -13,11 +13,12 @@
 //!     checking a radio button and answering whether a group is suffering from being missing does not walk the tree.
 //!     Radio buttons that have no scope fall back to walking their tree.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::OnceCell;
 use core::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
+
+use libgc_api::Trace;
 
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
@@ -37,6 +38,7 @@ use crate::dom::strings::units_equal;
 use crate::html::document_accessibility;
 use crate::html::form::name_attribute;
 use crate::html::form_owner::form_owner;
+use crate::html::html_input_element::input_payload;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control::INPUT_CHECKED;
@@ -44,25 +46,42 @@ use crate::html::text_control::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVI
 use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
 use crate::html::text_control::INPUT_INDETERMINATE;
 use crate::html::text_control::INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR;
-use crate::html::text_control::TEXT_CONTROL_CORE_OFFSET;
-use crate::html::text_control::TextControlCore;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 
-/// Where the RadioButtonGroupMembership of an input element starts: right after its TextControlCore.
-const INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET: usize = TEXT_CONTROL_CORE_OFFSET + size_of::<TextControlCore>();
-
-/// The radio button group an input element is registered with, which C++ visits.
-#[repr(C)]
-pub struct RadioButtonGroupMembership {
+/// The radio button group an input element is registered with.
+#[derive(Trace)]
+pub(crate) struct RadioButtonGroupMembership {
     /// The form, document or shadow root with whose radio button groups the element is registered, or null.
-    pub scope: NodeMember,
+    scope: NodeMember,
     /// The element in the radio button group of the element whose checkedness was true when the legacy-pre-activation
     /// behavior of the element ran, until its legacy-canceled-activation behavior runs or would have run.
     /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
-    pub legacy_pre_activation_behavior_checked_element_in_group: NodeMember,
+    legacy_pre_activation_behavior_checked_element_in_group: NodeMember,
     /// The name of the group the element is registered with, or the empty string.
-    pub name: FlyStringField,
+    #[gc(untraced = "a string holds no cells")]
+    name: FlyStringField,
+}
+
+impl RadioButtonGroupMembership {
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Self {
+            scope: NodeMember::null(),
+            legacy_pre_activation_behavior_checked_element_in_group: NodeMember::null(),
+            name: FlyStringField::from_owned(ak::Utf16FlyString::default()),
+        }
+    }
+
+    /// Releases the name, as LibGC destroys the element.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may read the membership after this.
+    pub(crate) unsafe fn release(&self) {
+        // SAFETY: Guaranteed by the caller.
+        drop(unsafe { self.name.take() });
+    }
 }
 
 /// A radio button group of a scope.
@@ -106,24 +125,15 @@ unsafe impl libgc_api::Trace for RadioButtonGroupsField {
 
 /// The membership of `input`, an input element.
 #[inline(always)]
-fn membership<'a>(input: NodeRef) -> &'a RadioButtonGroupMembership {
-    assert_eq!(input.class_id(), NodeClassId::HTMLInputElement);
-    // SAFETY: HTMLInputElement holds a RadioButtonGroupMembership at INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET, which
-    //         HTML/HTMLInputElement.cpp asserts, and it lives for as long as the element does.
-    unsafe {
-        core::ptr::NonNull::from(input.cell())
-            .cast::<u8>()
-            .add(INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET)
-            .cast::<RadioButtonGroupMembership>()
-            .as_ref()
-    }
+fn membership(input: &NodeRef) -> &RadioButtonGroupMembership {
+    &input_payload(input).radio_button_group_membership
 }
 
 /// The scope `input` is registered with, if any.
 #[inline(always)]
 fn registered_scope(input: NodeRef) -> Option<NodeRef> {
     // SAFETY: The field is in the element, which visits it and so keeps the scope alive.
-    unsafe { NodeRef::from_member(&membership(input).scope) }
+    unsafe { NodeRef::from_member(&membership(&input).scope) }
 }
 
 fn groups_of<'a>(scope: NodeRef) -> &'a RadioButtonGroups {
@@ -194,7 +204,7 @@ pub(crate) fn push_radio_button_group_members_in_any_order(
     };
     let groups = groups_of(scope).borrow();
     let group = groups
-        .get(&membership(input).name.raw_identity())
+        .get(&membership(&input).name.raw_identity())
         .expect("a registered radio button is in its group");
     for &member in &group.members {
         members.push(node(member));
@@ -250,7 +260,7 @@ fn scope_of(main_thread: &MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
 /// changed.
 pub(crate) fn update_radio_button_group_registration(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let scope = scope_of(main_thread, input);
-    let membership = membership(input);
+    let membership = membership(&input);
     let name = scope.and_then(|_| name_attribute(main_thread, input));
     if scope.map(NodeRef::pointer) == membership.scope.get()
         && name.map_or(membership.name.is_empty(), |name| {
@@ -277,7 +287,7 @@ pub(crate) fn update_radio_button_group_registration(main_thread: &mut MainThrea
 }
 
 fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
-    let name = &membership(input).name;
+    let name = &membership(&input).name;
     assert!(!name.is_empty());
     let groups = ensure_rare_extras(main_thread, scope)
         .ensure_rarer()
@@ -305,7 +315,7 @@ fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) 
 }
 
 fn remove_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
-    let name = membership(input).name.raw_identity();
+    let name = membership(&input).name.raw_identity();
     let groups = groups_of(scope);
     {
         let mut groups = groups.borrow_mut();
@@ -329,7 +339,7 @@ fn remove_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRe
 }
 
 fn checked_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
-    let name = membership(input).name.raw_identity();
+    let name = membership(&input).name.raw_identity();
     let groups = groups_of(scope);
     if is_checked(input) {
         set_checked_button(main_thread, groups, name, input);
@@ -348,7 +358,7 @@ fn checked_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, input
 /// Has the group of `input` count its required members anew, after the required attribute of `input` was added or
 /// removed.
 fn required_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
-    let name = membership(input).name.raw_identity();
+    let name = membership(&input).name.raw_identity();
     let groups = groups_of(scope);
     {
         let mut groups = groups.borrow_mut();
@@ -461,7 +471,7 @@ pub(crate) fn checked_element_in_group(main_thread: &MainThread<'_>, input: Node
     if let Some(scope) = registered_scope(input) {
         let groups = groups_of(scope).borrow();
         let group = groups
-            .get(&membership(input).name.raw_identity())
+            .get(&membership(&input).name.raw_identity())
             .expect("a registered radio button is in its group");
         return group.checked_button.map(node);
     }
@@ -485,7 +495,7 @@ pub(crate) fn suffering_from_being_missing(main_thread: &MainThread<'_>, input: 
     if let Some(scope) = registered_scope(input) {
         let groups = groups_of(scope).borrow();
         return groups
-            .get(&membership(input).name.raw_identity())
+            .get(&membership(&input).name.raw_identity())
             .expect("a registered radio button is in its group")
             .suffering_from_being_missing;
     }
@@ -567,7 +577,7 @@ pub(crate) fn legacy_pre_activation_behavior(main_thread: &mut MainThread<'_>, i
         //     one keeps the element from before where it finds none, as C++ did.
         let element = checked_element_in_group(main_thread, input);
         if element.is_some() || registered_scope(input).is_some() {
-            membership(input)
+            membership(&input)
                 .legacy_pre_activation_behavior_checked_element_in_group
                 .set(element.map(NodeRef::pointer));
         }
@@ -594,7 +604,7 @@ pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'
     //    a radio button group, set this element's checkedness to false.
     if type_state(input) == INPUT_TYPE_STATE_RADIO_BUTTON {
         let mut did_reselect_previous_element = false;
-        let field = &membership(input).legacy_pre_activation_behavior_checked_element_in_group;
+        let field = &membership(&input).legacy_pre_activation_behavior_checked_element_in_group;
         // SAFETY: The field is in the element, which visits it and so keeps the element in it alive.
         if let Some(element_in_group) = unsafe { NodeRef::from_member(field) } {
             if is_in_same_radio_button_group(main_thread, input, element_in_group) {
@@ -609,13 +619,6 @@ pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'
             set_checkedness(main_thread, input, false);
         }
     }
-}
-
-/// Registers `input`, an input element, with the radio button group it is in now, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_update_radio_button_group_registration(input: EntryNode<'_>) {
-    let (mut main_thread, input) = input.enter();
-    update_radio_button_group_registration(&mut main_thread, input);
 }
 
 /// Only radio buttons and inputs still registered with a group have a registration to update.
@@ -642,7 +645,7 @@ pub(crate) fn required_attribute_changed(main_thread: &mut MainThread<'_>, input
 
 /// Forgets what the legacy-pre-activation behavior of `input`, an input element, saved.
 pub(crate) fn forget_legacy_pre_activation_state(input: NodeRef) {
-    membership(input)
+    membership(&input)
         .legacy_pre_activation_behavior_checked_element_in_group
         .set(None);
 }

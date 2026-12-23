@@ -1239,10 +1239,10 @@ Web::WebDriver::Response WebDriverConnection::is_element_selected(String element
         if (is<Web::HTML::HTMLInputElement>(*element)) {
             // -> The result of element’s checkedness.
             auto& input = static_cast<Web::HTML::HTMLInputElement&>(*element);
-            using enum Web::HTML::HTMLInputElement::TypeAttributeState;
+            using enum Web::HTML::InputTypeState;
 
-            if (input.type_state() == Checkbox || input.type_state() == RadioButton)
-                selected = input.checked();
+            if (Web::HTML::input_type_state(input) == Checkbox || Web::HTML::input_type_state(input) == RadioButton)
+                selected = Web::HTML::input_is_checked(input);
         }
         // element is an option element
         else if (is<Web::HTML::HTMLOptionElement>(*element)) {
@@ -1552,9 +1552,9 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
     if (is<Web::HTML::HTMLInputElement>(*element)) {
         // -> The result of element’s checkedness.
         auto& input = static_cast<Web::HTML::HTMLInputElement&>(*element);
-        using enum Web::HTML::HTMLInputElement::TypeAttributeState;
+        using enum Web::HTML::InputTypeState;
 
-        if (input.type_state() == FileUpload)
+        if (Web::HTML::input_type_state(input) == FileUpload)
             return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, "Clicking on an input element in the file upload state is not supported"sv);
     }
 
@@ -1760,8 +1760,8 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
                 auto& input_element = static_cast<Web::HTML::HTMLInputElement&>(element);
 
                 // NB: The value of a file input names its first selected file.
-                if (input_element.type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::FileUpload)
-                    return input_element.value().is_empty();
+                if (Web::HTML::input_type_state(input_element) == Web::HTML::InputTypeState::FileUpload)
+                    return Web::HTML::input_value(input_element).is_empty();
             }
 
             // -> otherwise
@@ -1854,7 +1854,7 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
     auto element = TRY(Web::WebDriver::get_known_element(current_browsing_context(), element_id));
 
     // 6. Let file be true if element is input element in the file upload state, or false otherwise.
-    auto file = is<Web::HTML::HTMLInputElement>(*element) && static_cast<Web::HTML::HTMLInputElement&>(*element).type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::FileUpload;
+    auto file = is<Web::HTML::HTMLInputElement>(*element) && Web::HTML::input_type_state(static_cast<Web::HTML::HTMLInputElement&>(*element)) == Web::HTML::InputTypeState::FileUpload;
 
     // 7. If file is false or the session's strict file interactability, is true run the following substeps:
     if (!file || m_strict_file_interactability) {
@@ -1931,12 +1931,12 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
                 return;
             }
 
-            input_element->did_select_files(selected_files, Web::HTML::HTMLInputElement::MultipleHandling::Append);
+            Web::HTML::input_did_select_files(*input_element, selected_files, Web::HTML::MultipleHandling::Append);
 
             // 7. Fire these events in order on element:
             //     1. input
             //     2. change
-            // NOTE: These events are fired synchronously by `did_select_files`.
+            // NOTE: These events are fired synchronously by `input_did_select_files`.
             connection->driver_execution_complete(JsonValue {});
         };
 
@@ -1954,11 +1954,12 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
         auto& input_element = static_cast<Web::HTML::HTMLInputElement&>(*element);
 
         // 2. If element is not mutable return an error with error code element not interactable.
-        if (!input_element.is_mutable())
+        // NB: The override in HTMLInputElement calls into Rust, which LibWeb.dll does not export.
+        if (!static_cast<Web::HTML::FormAssociatedElement&>(input_element).is_mutable())
             return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::ElementNotInteractable, "Element is immutable"sv);
 
         // 3. Set a property value to text on element.
-        MUST(input_element.set_value(Utf16String::from_utf8(text)));
+        MUST(Web::HTML::input_set_value(input_element, Utf16String::from_utf8(text)));
 
         // FIXME: 4. If element is suffering from bad input return an error with error code invalid argument.
 

@@ -588,7 +588,9 @@ pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, text_area: NodeRef)
 
 pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef, has_focus: bool) {
     if has_focus {
-        let given_by_user = hooks::focus_step(main_thread, text_area.document(), FocusStep::FocusWasGivenByUser).0;
+        let document = text_area.document();
+        let given_by_user = hooks::focus_step(main_thread, document, FocusStep::FocusWasGivenByPointer).0
+            || hooks::focus_step(main_thread, document, FocusStep::FocusWasGivenByKeyboard).0;
         web_authentication_field_received_focus(main_thread, text_area, given_by_user);
 
         if text_node(&text_area).is_none() {

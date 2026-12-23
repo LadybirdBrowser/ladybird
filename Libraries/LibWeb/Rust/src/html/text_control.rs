@@ -88,8 +88,8 @@ pub const INPUT_INDETERMINATE: u16 = 1 << 5;
 /// Whether the API value of a textarea element differs from its raw value, which it does where the raw value holds a
 /// CR.
 pub const TEXT_AREA_API_VALUE_DIFFERS: u16 = 1 << 6;
-/// Whether the picker of an input element that supports one is open, which C++ sets as it opens and closes it. Only an
-/// input element has it, so it shares its bit with TEXT_AREA_API_VALUE_DIFFERS.
+/// Whether the picker of an input element that supports one is open. Only an input element has it, so it shares its bit
+/// with TEXT_AREA_API_VALUE_DIFFERS.
 pub const INPUT_PICKER_IS_OPEN: u16 = 1 << 6;
 /// Whether the element keeps an inline coordinate for moves of the selection end to other lines.
 pub const TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE: u16 = 1 << 7;
@@ -158,7 +158,8 @@ pub enum SelectionMode {
 pub(crate) fn text_control_core(element: &NodeRef) -> &TextControlCore {
     assert!(is_text_control(element));
     // SAFETY: An input or textarea element holds a TextControlCore at TEXT_CONTROL_CORE_OFFSET, which
-    //         HTML/HTMLInputElement.cpp and html/html_text_area_element.rs assert, and it lives for as long as the element does.
+    //         html/html_input_element.rs and html/html_text_area_element.rs assert, and it lives for as long as the
+    //         element does.
     unsafe {
         NonNull::from(element.cell())
             .cast::<u8>()

@@ -9,11 +9,11 @@
 //! of a button, the swatch of a color input, the track, the thumb and the ticks of a range input, the alternative text of
 //! an image button, and the button and the label of a file input. C++ keeps the event listeners of the buttons.
 //!
-//! The element keeps the parts of these trees in a TextInputParts, which C++ allocates the first time the element makes
-//! the tree of a text input, and in an InputShadowParts at the start of its type specific state. C++ traces both.
+//! The element keeps the parts of the tree of a text input in its payload, see html/html_input_element.rs, and the other
+//! parts of these trees in its InputExtras.
 
 use crate::dom::entry_node::EntryNode;
-use core::ptr::NonNull;
+use libgc_api::Trace;
 
 use crate::css::property_metadata::property_id;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
@@ -61,6 +61,8 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::non_negative_attribute;
 use crate::html::html_element::remove_attribute;
 use crate::html::html_element::set_attribute_value;
+use crate::html::html_input_element::TextInputParts;
+use crate::html::html_input_element::input_payload;
 use crate::html::image_provider::shared_resource_request_is_pending;
 use crate::html::image_provider::shown_image_data;
 use crate::html::input;
@@ -91,64 +93,26 @@ use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::stage::MainThread;
 
-/// The parts of the shadow tree of a text input, which C++ allocates in HTMLInputElement::TextInputParts.
-#[repr(C)]
-pub struct TextInputParts {
-    pub inner_text_element: NodeMember,
-    pub placeholder_element: NodeMember,
-    pub placeholder_text_node: NodeMember,
+/// The parts of the shadow tree of an input of another type than a text input, and the buttons of a text input, which the
+/// element keeps in its InputExtras.
+#[derive(Default, Trace)]
+pub(crate) struct InputShadowParts {
+    slider_runnable_track: NodeMember,
+    slider_progress_element: NodeMember,
+    slider_thumb_container: NodeMember,
+    slider_thumb: NodeMember,
+    slider_ticks_element: NodeMember,
+    color_well_element: NodeMember,
+    search_clear_button: NodeMember,
+    up_button_element: NodeMember,
+    down_button_element: NodeMember,
+    image_button_alt_text_node: NodeMember,
+    file_button: NodeMember,
+    file_label: NodeMember,
 }
 
-/// The parts of the shadow tree of an input of another type than a text input, which C++ allocates at the
-/// start of the type specific state of HTMLInputElement.
-#[repr(C)]
-pub struct InputShadowParts {
-    pub slider_runnable_track: NodeMember,
-    pub slider_progress_element: NodeMember,
-    pub slider_thumb_container: NodeMember,
-    pub slider_thumb: NodeMember,
-    pub slider_ticks_element: NodeMember,
-    pub color_well_element: NodeMember,
-    pub search_clear_button: NodeMember,
-    pub up_button_element: NodeMember,
-    pub down_button_element: NodeMember,
-    pub image_button_alt_text_node: NodeMember,
-    pub file_button: NodeMember,
-    pub file_label: NodeMember,
-}
-
-/// Where HTMLInputElement holds the pointer to its TextInputParts, as HTML/HTMLInputElement.cpp asserts.
-pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 232;
-/// Where HTMLInputElement holds the pointer to its type specific state, which starts with its InputShadowParts, as
-/// HTML/HTMLInputElement.cpp asserts.
-pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 240;
-
-/// What C++ asks of the shadow tree of an input element, see rust_html_input_shadow_tree_step().
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum InputShadowTreeStep {
-    ComputedPropertiesChanged,
-    EnsureTextNode,
-}
-
-/// The pointer to an allocation of C++ at `offset` in `input`, or none while it is null.
-fn allocation_at(input: NodeRef, offset: usize) -> Option<NonNull<u8>> {
-    assert_eq!(input.class_id(), NodeClassId::HTMLInputElement);
-    // SAFETY: HTMLInputElement holds the pointers to its TextInputParts and its type specific state at these offsets,
-    //         which are null until it allocates them, and then point at them until the element dies.
-    NonNull::new(unsafe {
-        NonNull::from(input.cell())
-            .cast::<u8>()
-            .add(offset)
-            .cast::<*mut u8>()
-            .read()
-    })
-}
-
-fn text_input_parts<'a>(input: NodeRef) -> Option<&'a TextInputParts> {
-    // SAFETY: The parts start their allocation, which lives as long as the element.
-    allocation_at(input, HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET).map(|parts| unsafe { parts.cast().as_ref() })
+fn text_input_parts(input: &NodeRef) -> &TextInputParts {
+    &input_payload(input).text_input_parts
 }
 
 /// Whether `element` is the inner text element of the input that hosts its root, a user agent shadow root.
@@ -168,26 +132,15 @@ pub(crate) fn is_inner_editor_of_text_input(element: NodeRef) -> bool {
 
 /// The element of the shadow tree of `input` that its text is in, where it has made one.
 pub(crate) fn inner_text_element(input: NodeRef) -> Option<NodeRef> {
-    text_input_parts(input).and_then(|parts| part(&parts.inner_text_element))
-}
-
-fn ensure_text_input_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a TextInputParts {
-    if text_input_parts(input).is_none() {
-        hooks::input_step(main_thread, input, InputStep::EnsureTextInputParts, false);
-    }
-    text_input_parts(input).expect("C++ allocated the parts")
+    part(&text_input_parts(&input).inner_text_element)
 }
 
 fn shadow_parts<'a>(input: NodeRef) -> Option<&'a InputShadowParts> {
-    // SAFETY: The parts start the type specific state, which lives as long as the element.
-    allocation_at(input, HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET).map(|state| unsafe { state.cast().as_ref() })
+    input_extras(input).map(|extras| &extras.shadow_parts)
 }
 
 fn ensure_shadow_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a InputShadowParts {
-    if shadow_parts(input).is_none() {
-        hooks::input_step(main_thread, input, InputStep::EnsureTypeSpecificState, false);
-    }
-    shadow_parts(input).expect("C++ allocated the type specific state")
+    &ensure_input_extras(main_thread, input).shadow_parts
 }
 
 fn part(member: &NodeMember) -> Option<NodeRef> {
@@ -384,7 +337,10 @@ pub(crate) fn type_changed(
     // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
     hooks::input_step(main_thread, input, InputStep::RemoveShadowRoot, false);
     set_text_node(input, None);
-    hooks::input_step(main_thread, input, InputStep::DropTextInputParts, false);
+    let parts = text_input_parts(&input);
+    set_part(&parts.inner_text_element, None);
+    set_part(&parts.placeholder_element, None);
+    set_part(&parts.placeholder_text_node, None);
     if facts(old_state) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::forget(input);
     }
@@ -538,7 +494,7 @@ fn can_defer_placeholder(input: NodeRef, placeholder: NodeRef) -> bool {
 
 /// A type change can replace the shadow tree between a change of value and the next style update.
 pub(crate) fn placeholder_element(input: NodeRef) -> Option<NodeRef> {
-    let placeholder = part(&text_input_parts(input)?.placeholder_element)?;
+    let placeholder = part(&text_input_parts(&input).placeholder_element)?;
     (Some(placeholder.root()) == input.shadow_root()).then_some(placeholder)
 }
 
@@ -627,13 +583,13 @@ pub(crate) fn handle_maxlength_attribute(main_thread: &mut MainThread<'_>, input
 
 /// Has `input` show its placeholder attribute, which changed.
 pub(crate) fn placeholder_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    if let Some(placeholder_text_node) = text_input_parts(input).and_then(|parts| part(&parts.placeholder_text_node)) {
+    if let Some(placeholder_text_node) = part(&text_input_parts(&input).placeholder_text_node) {
         let placeholder = placeholder(main_thread, input);
         set_text_node_data(main_thread, placeholder_text_node, &placeholder);
         update_text_input_decorations(main_thread, input);
     } else {
         create_placeholder_element_if_needed(main_thread, input);
-        if text_input_parts(input).is_some_and(|parts| parts.placeholder_element.get().is_some()) {
+        if text_input_parts(&input).placeholder_element.get().is_some() {
             update_text_input_decorations(main_thread, input);
         }
     }
@@ -647,7 +603,7 @@ pub(crate) fn ensure_text_node(main_thread: &mut MainThread<'_>, input: NodeRef)
     if let Some(text_node) = text_node(&input) {
         return Some(text_node);
     }
-    let inner_text = text_input_parts(input).and_then(|parts| part(&parts.inner_text_element))?;
+    let inner_text = part(&text_input_parts(&input).inner_text_element)?;
     // NB: An input without the node has an empty value, or a value that the steps that called this are about to show.
     let text = create_text(main_thread, input, text_control_core(&input).value());
     set_text_node(input, Some(text));
@@ -679,7 +635,7 @@ fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
 
 fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
-    let parts = ensure_text_input_parts(main_thread, input);
+    let parts = text_input_parts(&input);
     let type_state = type_state(input);
     let has_date_picker = has_date_picker(input);
 
@@ -864,9 +820,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
 // OPTIMIZATION: Most text inputs have no placeholder attribute, so the element that shows the placeholder and its text
 //               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
 fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    let Some(parts) = text_input_parts(input) else {
-        return;
-    };
+    let parts = text_input_parts(&input);
     if parts.placeholder_element.get().is_some()
         || !has_attribute(as_element(main_thread, input), ak::fly_string_raw!("placeholder"))
     {
@@ -1344,24 +1298,12 @@ pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, in
     hooks::input_step(main_thread, input, InputStep::RecordReplacedContentInput, false);
 }
 
-/// Runs `step` for the shadow tree of `input`, for C++. `needs_shadow_tree` says, for ComputedPropertiesChanged, whether
-/// the style the element installed needs its shadow tree. Answers, for EnsureTextNode, whether the element has a text
-/// node.
+/// Has the shadow tree of `input` follow its computed properties, which changed.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_shadow_tree_step(
-    input: EntryNode<'_>,
-    step: InputShadowTreeStep,
-    needs_shadow_tree: bool,
-) -> bool {
+pub extern "C" fn rust_html_input_computed_properties_changed(input: EntryNode<'_>) {
     let (mut main_thread, input) = input.enter();
-    match step {
-        InputShadowTreeStep::ComputedPropertiesChanged => {
-            if needs_shadow_tree {
-                create_shadow_tree_if_needed(&mut main_thread, input);
-            }
-            update_shadow_tree(&mut main_thread, input);
-        }
-        InputShadowTreeStep::EnsureTextNode => return ensure_text_node(&mut main_thread, input).is_some(),
+    if hooks::input_step(&mut main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false) {
+        create_shadow_tree_if_needed(&mut main_thread, input);
     }
-    false
+    update_shadow_tree(&mut main_thread, input);
 }

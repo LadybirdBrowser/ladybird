@@ -1106,6 +1106,14 @@ pub fn input_list(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     Some(data_list)
 }
 
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
+pub fn input_type(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16FlyString {
+    let (_, input) = main_thread_and_node(cx, this);
+    // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
+    // values.
+    input_state::type_keyword(input)
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
 pub fn input_checked(cx: impl OnMainThread, this: &NodeCell) -> bool {
     let (_, input) = main_thread_and_node(cx, this);

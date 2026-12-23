@@ -43,6 +43,7 @@ use crate::html::form::blocks_implicit_submission;
 use crate::html::form::implicitly_submit_form;
 use crate::html::form_owner::default_button;
 use crate::html::form_owner::form_owner;
+use crate::html::html_input_element::is_mutable;
 use crate::html::input::allowed_value_step;
 use crate::html::input::convert_number_to_string;
 use crate::html::input::maximum;
@@ -61,10 +62,6 @@ use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
-
-fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
-    input_state::is_mutable(main_thread, input, input_state::facts(type_state(input)))
-}
 
 fn has_uncommitted_changes(input: NodeRef) -> bool {
     text_control_core(&input).has(INPUT_HAS_UNCOMMITTED_CHANGES)
@@ -343,7 +340,7 @@ fn finish_slider_drag(main_thread: &mut MainThread<'_>, input: NodeRef, value_be
 
 /// Fires the change event at `input`, an input element, where the user made a change of its value that it did not
 /// commit before it lost the focus.
-fn did_lose_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn commit_changes_that_lost_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // NB: Removal discards pending changes, as does switching to a type to which change does not apply.
     if !input.is_connected()
         || input_state::facts(type_state(input)) & input_state::INPUT_FACT_CHANGE_EVENT_APPLIES == 0
@@ -379,13 +376,6 @@ pub extern "C" fn rust_html_input_commit_pending_changes(input: EntryNode<'_>) {
     commit_pending_changes(&mut main_thread, input);
 }
 
-/// See [`did_lose_focus`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_commit_changes_that_lost_focus(input: EntryNode<'_>) {
-    let (mut main_thread, input) = input.enter();
-    did_lose_focus(&mut main_thread, input);
-}
-
 /// See [`step_for_user_interaction`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_input_step_for_user_interaction(input: EntryNode<'_>, is_down: bool, commit_change: bool) {
@@ -393,11 +383,11 @@ pub extern "C" fn rust_html_input_step_for_user_interaction(input: EntryNode<'_>
     step_for_user_interaction(&mut main_thread, input, is_down, commit_change);
 }
 
-/// See [`set_slider_value_from_user`], for C++.
+/// See [`set_slider_value_from_user`], which commits the change, for C++.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_set_slider_value_from_user(input: EntryNode<'_>, number: f64, commit: bool) {
+pub extern "C" fn rust_html_input_set_slider_value_from_user(input: EntryNode<'_>, number: f64) {
     let (mut main_thread, input) = input.enter();
-    set_slider_value_from_user(&mut main_thread, input, number, commit);
+    set_slider_value_from_user(&mut main_thread, input, number, true);
 }
 
 /// The input element that a press on `pressed_node` starts to drag the thumb of, if any.
