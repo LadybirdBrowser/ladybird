@@ -25,7 +25,6 @@ namespace Web::CSS::Invalidation {
 // that "something changed" cannot tell a transition from a repetition. What the change invalidates
 // is StyleEngine's to decide, so publishing the fact is the whole of the work.
 void invalidate_style_after_active_state_change(DOM::Element&, bool is_active);
-void invalidate_style_after_input_open_state_change(DOM::Element&, bool is_open);
 
 void invalidate_style_after_media_muted_state_change(HTML::HTMLMediaElement&, bool is_muted);
 void invalidate_style_after_media_paused_state_change(HTML::HTMLMediaElement&, bool is_paused);

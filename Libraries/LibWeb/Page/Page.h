@@ -403,13 +403,13 @@ public:
     void add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
     void remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
 
-    void did_request_color_picker(GC::Weak<HTML::HTMLInputElement> target, Color current_color);
+    bool did_request_color_picker(HTML::HTMLInputElement& target, Color current_color);
     void color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUpdateState state);
 
-    void did_request_date_picker(GC::Weak<HTML::HTMLInputElement> target, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum);
+    bool did_request_date_picker(HTML::HTMLInputElement& target, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum);
     void date_picker_closed(Optional<Utf16String> picked_value);
 
-    void did_request_file_picker(GC::Weak<HTML::HTMLInputElement> target, HTML::FileFilter const& accepted_file_types, HTML::AllowMultipleFiles);
+    void did_request_file_picker(HTML::HTMLInputElement& target, HTML::FileFilter const& accepted_file_types, HTML::AllowMultipleFiles);
     void file_picker_closed(Span<HTML::SelectedFile> selected_files);
 
     bool did_request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items);

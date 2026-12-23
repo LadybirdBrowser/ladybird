@@ -17,6 +17,9 @@
 use crate::dom::entry_node::EntryNode;
 use std::fmt::Write;
 
+use crate::dom::dispatch::PlatformInputEvent;
+use crate::dom::dispatch::create_beforeinput_event;
+use crate::dom::dispatch::fire_user_input_event;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
@@ -46,7 +49,11 @@ use crate::html::dates::MS_PER_SECOND;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_MULTIPLE_APPLIES;
 use crate::html::input_state::INPUT_FACT_PATTERN_APPLIES;
+use crate::html::input_state::facts;
+use crate::html::input_state::is_mutable;
 use crate::html::input_state::type_state;
+use crate::html::key_input::InputType;
+use crate::html::key_input::TargetRange;
 use crate::html::microsyntaxes::CodeUnits;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
@@ -1271,6 +1278,29 @@ pub(crate) fn set_value_as_date(
     set_value(main_thread, input, &convert_date_to_string(type_state, value))
 }
 
+/// Fires the cancelable beforeinput event for the user stepping the value of `input` to `value`, and answers whether
+/// the stepping goes ahead.
+fn before_stepping_by_user_interaction(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    value: ak::Utf16String,
+) -> bool {
+    let type_state_before_event = type_state(input);
+    let mut beforeinput_event = PlatformInputEvent {
+        input_type: InputType::InsertText,
+        data: value.raw_identity(),
+        has_data: true,
+        target_range: TargetRange::none(),
+        input_type_name: 0,
+    };
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = create_beforeinput_event(main_thread, input, &mut beforeinput_event);
+    fire_user_input_event(main_thread, event, input).not_canceled
+        && hooks::is_fully_active(main_thread, input.document())
+        && type_state(input) == type_state_before_event
+        && is_mutable(main_thread, input, facts(type_state_before_event))
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
 ///
 /// `user_interaction` is whether the user steps the value, which fires a beforeinput event first.
@@ -1385,7 +1415,7 @@ pub(crate) fn step_up_or_down(
     //          value, and leave the value alone if that event is canceled or makes the element's node document no
     //          longer fully active.
     //          We also leave it alone if the event changes the element's type or makes it immutable.
-    if user_interaction && !hooks::before_stepping_by_user_interaction(main_thread, input, string(&value_as_string)) {
+    if user_interaction && !before_stepping_by_user_interaction(main_thread, input, string(&value_as_string)) {
         return Ok(false);
     }
 

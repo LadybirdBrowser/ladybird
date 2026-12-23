@@ -1091,7 +1091,7 @@ DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::
 
 void EventHandler::show_the_picker_if_applicable(DOM::Node* input)
 {
-    as<HTML::HTMLInputElement>(*input).show_the_picker_if_applicable();
+    DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(input);
 }
 
 Layout::Node* EventHandler::validated_latched_wheel_event_target_layout_node(Layout::BegunRead const& read, DOM::Document& document)

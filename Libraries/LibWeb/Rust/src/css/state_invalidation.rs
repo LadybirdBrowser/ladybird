@@ -146,7 +146,7 @@ pub(crate) fn invalidate_after_pseudo_class_state_change(
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now.
-fn record_current_state(main_thread: &MainThread<'_>, element: NodeRef, fact: FfiStateFact) {
+pub(crate) fn record_current_state(main_thread: &MainThread<'_>, element: NodeRef, fact: FfiStateFact) {
     let value = element_matches_state(main_thread, element, StateFact::ALL[fact as usize]);
     record_element_state_changed(element, fact, value);
 }

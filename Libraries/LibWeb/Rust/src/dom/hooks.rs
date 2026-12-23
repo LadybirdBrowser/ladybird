@@ -674,8 +674,6 @@ pub struct ElementStepHooks {
         extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
     /// See [`input_step`].
     pub input_step: extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
-    /// See [`input_type_changed`].
-    pub input_type_changed: extern "C" fn(input: RawNodeRef, new_state: u8) -> bool,
     /// See [`format_date_time_parts`].
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
@@ -687,8 +685,6 @@ pub struct ElementStepHooks {
     /// See [`text_control_step`].
     pub text_control_step:
         extern "C" fn(text_control: RawNodeRef, step: TextControlStep, flag: bool, source: SelectionSource),
-    /// See [`before_stepping_by_user_interaction`].
-    pub before_stepping_by_user_interaction: unsafe extern "C" fn(input: RawNodeRef, value: usize) -> bool,
     /// See [`form_step`].
     pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
     /// See [`form_string`].
@@ -1346,12 +1342,21 @@ pub enum InputStep {
     /// Listens for the click events at the other node, the picker indicator or the file selector button of the target,
     /// to show the picker of the target, if applicable.
     ListenForPickerIndicatorClick,
-    /// Asks the page to show the picker of the target, which supports one, as steps 5 and 6 of showing the picker, if
-    /// applicable, do.
-    /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-    ShowPicker,
-    /// Has layout take the default preferred size of the target again, which an attribute changed.
-    DefaultPreferredSizeAttributeChanged,
+    /// Asks the page to show the file picker of the target.
+    ShowFilePicker,
+    /// Asks the page to show the color picker of the target. Answers whether it shows.
+    ShowColorPicker,
+    /// Asks the page to show the date picker of the target. Answers whether it shows.
+    ShowDatePicker,
+    /// Tells the page that the target, the focused area, takes other text from input methods.
+    InputMethodContextChanged,
+    /// Whether the style engine records the state changes of the target.
+    CanRecordStateChanges,
+    /// Publishes what the type attribute state of the target, which just changed, decides for its painting, and also its
+    /// presentational hints where the flag says so.
+    TypeStateChanged,
+    /// Drops the TextInputParts of the target.
+    DropTextInputParts,
     /// Has the page close the drop-down box with the suggestions of the target.
     CloseDataListSuggestions,
     /// Whether an input method is composing text in the node document of the target.
@@ -1444,18 +1449,6 @@ pub(crate) fn input_step_with(
     (hooks(main_thread).element_steps.input_step)(input, step, flag, Some(other).into())
 }
 
-/// Sets the type attribute state of `input` to `new_state`, a state other than the one it is in, and updates its
-/// rendering and behavior to that state: its style, its box, its image, its shadow tree, its radio button group and
-/// what its form owner shows as its default button, as step 4 of the input type change steps does, but for the parts
-/// of its shadow tree that Rust makes again. Answers whether the element needs its shadow tree made again.
-/// https://html.spec.whatwg.org/multipage/input.html#input-type-change
-///
-/// Drops the shadow tree of `input`. Runs no script.
-#[inline]
-pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRef, new_state: u8) -> bool {
-    (hooks(main_thread).element_steps.input_type_changed)(input, new_state)
-}
-
 /// A step that C++ takes for a text control, an input or textarea element, whose cursor, rendering and events C++
 /// keeps, see [`text_control_step`].
 #[repr(u8)]
@@ -1491,21 +1484,6 @@ pub(crate) fn text_control_step(
     source: SelectionSource,
 ) {
     (hooks(main_thread).element_steps.text_control_step)(text_control, step, flag, source);
-}
-
-/// Fires a cancelable beforeinput event at `input`, an input element whose value the user steps to `value`, and answers
-/// whether the stepping goes ahead: whether the event was not canceled, and left the node document of `input` fully
-/// active and `input` in its type attribute state and mutable.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn before_stepping_by_user_interaction(
-    main_thread: &mut MainThread<'_>,
-    input: NodeRef,
-    value: ak::Utf16String,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element and one reference to the string.
-    unsafe { (hooks(main_thread).element_steps.before_stepping_by_user_interaction)(input, value.into_raw()) }
 }
 
 /// A step that C++ takes for a form element or one of its controls, whose events, constraints and rendering C++ keeps,

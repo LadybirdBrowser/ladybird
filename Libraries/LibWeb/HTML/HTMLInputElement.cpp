@@ -23,9 +23,7 @@
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
@@ -44,7 +42,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
@@ -52,9 +49,6 @@
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/InputEvent.h>
-#include <LibWeb/UIEvents/InputTypes.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -162,107 +156,10 @@ bool HTMLInputElement::indeterminate() const
     return has_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE);
 }
 
-// NB: libweb_rust runs the steps before these, see Rust/src/html/input_activation.rs.
-// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-void HTMLInputElement::show_picker_of_supported_type()
-{
-    // 5. If element is an input element and element's type attribute is in the File Upload state, then run these steps in parallel:
-    if (type_state() == TypeAttributeState::FileUpload) {
-        // NOTE: These steps cannot be fully implemented here, and must be done in the PageClient when the response comes back from the PageHost
-        //       See: ViewImplementation::on_request_file_picker, Page::did_request_file_picker(), Page::file_picker_closed()
-
-        // 1. Optionally, wait until any prior execution of this algorithm has terminated.
-        // FIXME: 2. Let dismissed be the result of WebDriver BiDi file dialog opened with element.
-        bool dismissed = false;
-        // 3. If dismissed is false:
-        if (!dismissed) {
-            // 1. Display a prompt to the user requesting that the user specify some files.
-            //    If the multiple attribute is not set on element, there must be no more than one file selected;
-            //    otherwise, any number may be selected.
-            //    Files can be from the filesystem or created on the fly, e.g., a picture taken from a camera connected
-            //    to the user's device.
-            // 2. Wait for the user to have made their selection.
-            FileFilter accepted_file_types;
-            DOM::RustFFI::rust_html_input_accepted_file_types(this, &accepted_file_types, [](void* context, DOM::RustFFI::AcceptedFileType type, size_t value) {
-                auto& filter = *static_cast<FileFilter*>(context);
-                switch (type) {
-                case DOM::RustFFI::AcceptedFileType::Audio:
-                    filter.add_filter(FileFilter::FileType::Audio);
-                    return;
-                case DOM::RustFFI::AcceptedFileType::Image:
-                    filter.add_filter(FileFilter::FileType::Image);
-                    return;
-                case DOM::RustFFI::AcceptedFileType::Video:
-                    filter.add_filter(FileFilter::FileType::Video);
-                    return;
-                case DOM::RustFFI::AcceptedFileType::MimeType:
-                    filter.add_filter(FileFilter::MimeType { Utf16String::adopt_raw(value) });
-                    return;
-                case DOM::RustFFI::AcceptedFileType::Extension:
-                    filter.add_filter(FileFilter::Extension { Utf16String::adopt_raw(value) });
-                    return;
-                }
-                VERIFY_NOT_REACHED();
-            });
-            auto allow_multiple_files = has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
-            auto weak_element = GC::Weak<HTMLInputElement> { *this };
-
-            set_is_open(true);
-            document().page().did_request_file_picker(weak_element, accepted_file_types, allow_multiple_files);
-        }
-        // 4. If dismissed is true or if the user dismissed the prompt without changing their selection,
-        //    then queue an element task on the user interaction task source given element to fire an event named cancel at element,
-        //    with the bubbles attribute initialized to true.
-        else {
-            // FIXME: Handle the "dismissed is true" case here.
-        }
-        // 5. Otherwise, update the file selection for element.
-    }
-
-    // 6. Otherwise, the user agent should show the relevant user interface for selecting a value for element, in the
-    //    way it normally would when the user interacts with the control.
-    //    When showing such a user interface, it must respect the requirements stated in the relevant parts of the
-    //    specification for how element behaves given its type attribute state. (For example, various sections describe
-    //    restrictions on the resulting value string.)
-    //    This step can have side effects, such as closing other pickers that were previously shown by this algorithm.
-    //    (If this closes a file selection picker, then per the above that will lead to firing either input and change
-    //    events, or a cancel event.)
-    else {
-        if (type_state() == TypeAttributeState::Color) {
-            auto weak_element = GC::Weak<HTMLInputElement> { *this };
-            set_is_open(true);
-            document().page().did_request_color_picker(weak_element, value_as_color());
-        } else if (has_date_picker()) {
-            auto weak_element = GC::Weak<HTMLInputElement> { *this };
-            set_is_open(true);
-            document().page().did_request_date_picker(weak_element, type().to_utf16_string(), value(),
-                get_attribute(AttributeNames::min).value_or({}), get_attribute(AttributeNames::max).value_or({}));
-        } else if (supports_data_list_suggestions()) {
-            DOM::RustFFI::rust_html_focus(this, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-            DOM::RustFFI::rust_html_input_show_data_list_suggestions(this);
-        }
-    }
-}
-
-// NB: libweb_rust takes the color, see Rust/src/html/input_interaction.rs.
-void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state)
-{
-    if (type_state() == TypeAttributeState::Color && picked_color.has_value())
-        DOM::RustFFI::rust_html_input_did_pick_color(this, picked_color->to_utf16_string_without_alpha().into_raw(), state == ColorPickerUpdateState::Closed);
-}
-
-// NB: libweb_rust restores the value, see Rust/src/html/input_interaction.rs.
-void HTMLInputElement::did_dismiss_color_picker(Optional<Utf16String> value_before_picker)
-{
-    set_is_open(false);
-    if (type_state() == TypeAttributeState::Color && value_before_picker.has_value())
-        DOM::RustFFI::rust_html_input_did_dismiss_color_picker(this, value_before_picker.release_value().into_raw());
-}
-
 // NB: libweb_rust updates the selection, see Rust/src/html/file_input.rs.
 void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, MultipleHandling multiple_handling)
 {
-    set_is_open(false);
+    DOM::RustFFI::rust_html_input_file_picker_closed(this);
 
     if (selected_files.is_empty()) {
         DOM::RustFFI::rust_html_input_did_dismiss_file_picker(this);
@@ -295,6 +192,33 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
 Utf16String HTMLInputElement::value() const
 {
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value(this));
+}
+
+static FileFilter accepted_file_types(HTMLInputElement const& input)
+{
+    FileFilter accepted_file_types;
+    DOM::RustFFI::rust_html_input_accepted_file_types(&input, &accepted_file_types, [](void* context, DOM::RustFFI::AcceptedFileType type, size_t value) {
+        auto& filter = *static_cast<FileFilter*>(context);
+        switch (type) {
+        case DOM::RustFFI::AcceptedFileType::Audio:
+            filter.add_filter(FileFilter::FileType::Audio);
+            return;
+        case DOM::RustFFI::AcceptedFileType::Image:
+            filter.add_filter(FileFilter::FileType::Image);
+            return;
+        case DOM::RustFFI::AcceptedFileType::Video:
+            filter.add_filter(FileFilter::FileType::Video);
+            return;
+        case DOM::RustFFI::AcceptedFileType::MimeType:
+            filter.add_filter(FileFilter::MimeType { Utf16String::adopt_raw(value) });
+            return;
+        case DOM::RustFFI::AcceptedFileType::Extension:
+            filter.add_filter(FileFilter::Extension { Utf16String::adopt_raw(value) });
+            return;
+        }
+        VERIFY_NOT_REACHED();
+    });
+    return accepted_file_types;
 }
 
 bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
@@ -370,13 +294,30 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
-    case DOM::RustFFI::InputStep::ShowPicker:
-        show_picker_of_supported_type();
+    case DOM::RustFFI::InputStep::ShowFilePicker: {
+        auto allow_multiple_files = has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
+        document().page().did_request_file_picker(*this, accepted_file_types(*this), allow_multiple_files);
         return false;
-    case DOM::RustFFI::InputStep::DefaultPreferredSizeAttributeChanged:
-        // NB: The size, min, max and step attributes feed the element's default preferred width, which reaches layout
-        //     only through the replaced-content facts; nothing else schedules a relayout.
-        set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
+    }
+    case DOM::RustFFI::InputStep::ShowColorPicker:
+        return document().page().did_request_color_picker(*this, value_as_color());
+    case DOM::RustFFI::InputStep::ShowDatePicker:
+        return document().page().did_request_date_picker(*this, type().to_utf16_string(), value(),
+            get_attribute(AttributeNames::min).value_or({}), get_attribute(AttributeNames::max).value_or({}));
+    case DOM::RustFFI::InputStep::InputMethodContextChanged:
+        document().page().client().page_did_change_input_method_context();
+        return false;
+    case DOM::RustFFI::InputStep::CanRecordStateChanges:
+        return CSS::can_record_element_state_change(*this);
+    case DOM::RustFFI::InputStep::TypeStateChanged:
+        // NB: Whether the element is a devolvable widget depends on its state.
+        publish_dom_paint_facts();
+        if (flag)
+            CSS::republish_presentational_hints(*this);
+        clear_element_reference_pseudo_elements();
+        return false;
+    case DOM::RustFFI::InputStep::DropTextInputParts:
+        m_text_input_parts = nullptr;
         return false;
     case DOM::RustFFI::InputStep::CloseDataListSuggestions:
         document().page().close_select_dropdown_of(*this);
@@ -409,11 +350,6 @@ bool HTMLInputElement::shows_placeholder() const
 void HTMLInputElement::set_slider_value_from_user(double number, CommitChange commit)
 {
     DOM::RustFFI::rust_html_input_set_slider_value_from_user(this, number, commit == CommitChange::Yes);
-}
-
-bool HTMLInputElement::supports_data_list_suggestions() const
-{
-    return has_type_fact(DOM::RustFFI::INPUT_FACT_DATA_LIST_SUGGESTIONS) && has_attribute(AttributeNames::list);
 }
 
 void HTMLInputElement::did_receive_focus()
@@ -460,63 +396,6 @@ void HTMLInputElement::did_lose_focus()
 bool HTMLInputElement::has_selectable_text() const
 {
     return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#input-type-change
-// NB: libweb_rust runs the other type change steps, see Rust/src/html/input_attributes.rs.
-bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
-{
-    DOM::RustFFI::rust_html_input_close_data_list_suggestions(this);
-    auto old_state = type_state();
-
-    // NB: A focused input changing type can change whether it is sensitive, such as a password field.
-    if (document().focused_area().ptr() == this)
-        document().page().client().page_did_change_input_method_context();
-
-    // OPTIMIZATION: An element that cannot record a state change, such as one that is not connected, has no use for
-    //               the states it matched before the change, nor for the ones it matches after it. Only a form owner,
-    //               which restyles its default button as well, takes the :default state the element had.
-    auto can_record_state_changes = CSS::can_record_element_state_change(*this);
-    auto was_default = (can_record_state_changes || form()) && CSS::StyleEngineFFI::style_engine_element_matches_state(this, CSS::StyleEngineFFI::FfiStateFact::Default);
-    auto was_read_write = can_record_state_changes && CSS::StyleEngineFFI::style_engine_element_matches_state(this, CSS::StyleEngineFFI::FfiStateFact::ReadWrite);
-
-    if (can_record_state_changes && has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES) != has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES)) {
-        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Checked);
-        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Unchecked);
-    }
-
-    // 4. Update the element's rendering and behavior to the new state's.
-    set_class_state(to_underlying(new_state));
-    if (auto* state = m_type_specific_state.ptr())
-        state->shadow_parts.search_clear_button = nullptr;
-    // NB: Which box the element gets depends on its state.
-    set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementTypeAttribute);
-    // NB: Whether the element is a devolvable widget depends on its state too.
-    publish_dom_paint_facts();
-    // Only the Image Button state maps align, border, width, height, hspace and vspace to hints,
-    // so entering or leaving it changes the element's hints without any attribute changing.
-    if ((old_state == TypeAttributeState::ImageButton) != (new_state == TypeAttributeState::ImageButton))
-        CSS::republish_presentational_hints(*this);
-    update_radio_button_group_registration();
-    if (auto* form = this->form(); form && (is_submit_button(old_state) || is_submit_button(new_state))) {
-        submit_button_state_changed();
-        form_default_button_state_maybe_changed(*form, *this, was_default);
-    } else if (can_record_state_changes) {
-        CSS::StyleEngineFFI::style_engine_record_element_state_moved(this, CSS::StyleEngineFFI::FfiStateFact::Default, was_default);
-    }
-    if (can_record_state_changes)
-        CSS::StyleEngineFFI::style_engine_record_element_state_moved(this, CSS::StyleEngineFFI::FfiStateFact::ReadWrite, was_read_write);
-    // NB: Only the element and the elements in its shadow tree can stop or start supporting keyboard input here, and
-    //     none of them can record a state change while the element is not connected.
-    if (is_connected())
-        CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
-    clear_element_reference_pseudo_elements();
-    auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
-    set_shadow_root(nullptr);
-    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
-    m_text_control_core.text_node = nullptr;
-    m_text_input_parts = nullptr;
-    return should_materialize_shadow_tree;
 }
 
 bool HTMLInputElement::installed_style_needs_shadow_tree() const
@@ -638,24 +517,6 @@ Optional<u32> HTMLInputElement::number_input_size_in_characters() const
     return {};
 }
 
-// AD-HOC: Fires the cancelable beforeinput event with the value that the user steps the element's value to, and answers
-//         whether the stepping goes ahead.
-bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& value_as_string)
-{
-    // INTEROP: When the user steps the value, other engines first fire a cancelable beforeinput event with the new
-    //          value, and leave the value alone if that event is canceled or makes the element's node document no
-    //          longer fully active.
-    //          We also leave it alone if the event changes the element's type or makes it immutable.
-    auto type_state_before_event = type_state();
-    UIEvents::InputEventOptions before_input_event_init;
-    before_input_event_init.input_type = UIEvents::InputTypes::insertText;
-    before_input_event_init.data = value_as_string;
-    auto before_input_event = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-    if (!dispatch_event(before_input_event) || !document().is_fully_active())
-        return false;
-    return type_state() == type_state_before_event && is_mutable();
-}
-
 // NB: libweb_rust runs the activation behavior, see Rust/src/html/input_activation.rs.
 bool HTMLInputElement::has_activation_behavior() const
 {
@@ -667,15 +528,6 @@ bool HTMLInputElement::is_focusable() const
     return type_state() != TypeAttributeState::Hidden
         && enabled()
         && meets_focusable_area_rendering_requirements();
-}
-
-void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
-{
-    set_is_open(false);
-    if (!has_date_picker() || !picked_value.has_value() || !is_mutable())
-        return;
-    // NB: libweb_rust commits the value, see Rust/src/html/date_time_fields.rs.
-    DOM::RustFFI::rust_html_input_commit_date_time_value(this, picked_value.release_value().into_raw());
 }
 
 void HTMLInputElement::format_date_time_parts(u8 pattern_components, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t))
@@ -719,15 +571,6 @@ void HTMLInputElement::format_date_time_parts(u8 pattern_components, double cons
                 on_part(context, sample, *kind, Utf16String(part.value).into_raw());
         }
     }
-}
-
-void HTMLInputElement::set_is_open(bool is_open)
-{
-    if (is_open == this->is_open())
-        return;
-
-    set_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN, is_open);
-    CSS::Invalidation::invalidate_style_after_input_open_state_change(*this, is_open);
 }
 
 bool HTMLInputElement::is_mutable() const

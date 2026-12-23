@@ -21,11 +21,6 @@ void invalidate_style_after_active_state_change(DOM::Element& element, bool is_a
         republish_presentational_hints(element);
 }
 
-void invalidate_style_after_input_open_state_change(DOM::Element& element, bool is_open)
-{
-    StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::Open, is_open);
-}
-
 void invalidate_style_after_media_muted_state_change(HTML::HTMLMediaElement& element, bool is_muted)
 {
     StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::Muted, is_muted);

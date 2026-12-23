@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<input id="color" type="color" value="#123456">
+<input id="date" type="date" value="2026-10-31">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const color = document.getElementById("color");
+        const date = document.getElementById("date");
+        for (const input of [color, date]) {
+            for (const type of ["input", "change"])
+                input.addEventListener(type, () => println(`${input.id}: ${type} value=${input.value}`));
+        }
+
+        // A picker does not open until the one before it has closed, which the test harness does asynchronously.
+        const openPicker = async input => {
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+            while (!input.matches(":open")) {
+                await animationFrame();
+                internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+                input.showPicker();
+            }
+            println(`${input.id}: open`);
+        };
+
+        for (const input of [color, date]) {
+            await openPicker(input);
+            input.type = "text";
+            println(`${input.id}: open after the type change=${input.matches(":open")}`);
+            input.value = "typed";
+        }
+        println(`color: value=${color.value}`);
+
+        // The picker of the date input closes before this one opens.
+        color.type = "date";
+        await openPicker(color);
+        println(`date: value=${date.value}`);
+    });
+</script>
