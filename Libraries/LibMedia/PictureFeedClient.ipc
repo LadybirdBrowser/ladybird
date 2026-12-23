@@ -21,6 +21,6 @@ endpoint PictureFeedClient {
     // A new start replaces all the buffers.
     stream_started(u32 width, u32 height, Media::PictureLayout layout, Media::PictureColor color, u32 pitch, Vector<Core::AnonymousBuffer> buffers) =|
 
-    // A frame id names one loan, even across a change of buffers.
-    frame_captured(u64 frame_id, u32 buffer_index, MonotonicTime captured_at) =|
+    // The frame is on loan until the reader replies, even across a change of buffers.
+    frame_captured(u32 buffer_index, MonotonicTime captured_at) => async ()
 }

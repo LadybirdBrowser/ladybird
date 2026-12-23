@@ -8,8 +8,6 @@ use super::*;
 use crate::conversion::{MAXIMUM_PICTURE_DIMENSION, PixelFormat, RawFrame};
 use crate::input::BUFFER_COUNT;
 use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT, TimeLimit};
-use libipc_rust::wire::EndpointMessage;
-use libmedia_rust::ipc_types::picture_feed_server::messages::ReleaseFrame;
 use libmedia_rust::picture_feed::i420_planes::tight_i420_layout;
 use libmedia_rust::picture_feed::picture_format::{PictureColor, PictureLayout};
 use libmedia_rust::test_support::picture_feed::PictureFeedReader;
@@ -230,9 +228,6 @@ fn a_frame_lands_in_a_buffer_the_reader_is_not_reading() {
 
     let (released_frame_id, released_buffer_index) = (reader.frames[1].frame_id, reader.frames[1].buffer_index);
     reader.release(released_frame_id);
-    // A release of a frame that was not lent, or was released already, changes nothing.
-    reader.release(released_frame_id);
-    reader.release(99);
     harness.wait_until_frames_out_are(2);
     harness.deliver(10);
     harness.read(&mut reader);
@@ -513,9 +508,7 @@ fn a_frame_on_its_way_to_a_replaced_reader_and_a_late_release_from_it_change_not
     assert_eq!(harness.input.frames_out(), 1);
 
     // The old reader releases its frame of the same id, which is no release of the new reader's.
-    let _ = old_reader
-        .transport
-        .post_message(ReleaseFrame { frame_id: 1 }.encode_message().unwrap().0, Vec::new());
+    old_reader.release(1);
     harness.run();
     assert_eq!(harness.input.frames_out(), 1);
     new_reader.release(1);
