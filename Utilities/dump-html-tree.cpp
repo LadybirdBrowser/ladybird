@@ -17,13 +17,13 @@
 #include <LibGfx/Palette.h>
 #include <LibMain/Main.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentType.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
+#include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
@@ -180,13 +180,13 @@ static void dump_children(Web::DOM::Node const& node, size_t indent)
         dump_tree(*child, indent);
 }
 
-static void dump_attribute(Web::DOM::Attr const& attribute, size_t indent)
+static void dump_attribute(Web::DOM::QualifiedName const& name, Utf16String const& value, size_t indent)
 {
     dump_line_prefix(indent);
-    out("@{}", attribute.name());
-    if (attribute.namespace_uri().has_value())
-        out(" namespace=\"{}\"", namespace_label(attribute.namespace_uri()));
-    outln(" value=\"{}\"", escape_for_dump(attribute.value()));
+    out("@{}", name.as_string());
+    if (name.namespace_().has_value())
+        out(" namespace=\"{}\"", namespace_label(name.namespace_()));
+    outln(" value=\"{}\"", escape_for_dump(value));
 }
 
 static void dump_element(Web::DOM::Element const& element, size_t indent)
@@ -197,8 +197,8 @@ static void dump_element(Web::DOM::Element const& element, size_t indent)
         out(" prefix=\"{}\"", element.prefix().value());
     outln(" namespace=\"{}\">", namespace_label(element.namespace_uri()));
 
-    element.for_each_attribute([&](auto const& attribute) {
-        dump_attribute(attribute, indent + 1);
+    element.for_each_attribute([&](Web::DOM::QualifiedName const& name, Utf16String const& value) {
+        dump_attribute(name, value, indent + 1);
     });
 
     if (auto shadow_root = element.shadow_root(); shadow_root && !shadow_root->is_user_agent_internal()) {
@@ -272,10 +272,8 @@ static void dump_tree(Web::DOM::Node const& node, size_t indent)
         dump_line_prefix(indent);
         outln("#processing-instruction \"{}\"", escape_for_dump(as<Web::DOM::CharacterData>(node).data()));
         break;
-    case Web::DOM::NodeType::ATTRIBUTE_NODE:
-        dump_attribute(as<Web::DOM::Attr>(node), indent);
-        break;
     case Web::DOM::NodeType::INVALID:
+    case Web::DOM::NodeType::ATTRIBUTE_NODE:
     case Web::DOM::NodeType::ENTITY_REFERENCE_NODE:
     case Web::DOM::NodeType::ENTITY_NODE:
     case Web::DOM::NodeType::NOTATION_NODE:
