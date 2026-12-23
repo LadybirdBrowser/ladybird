@@ -155,6 +155,16 @@ void SkiaBackendContext::flush_and_submit_async(PaintingSurface& surface, Functi
     perform_post_flush_cleanup();
 }
 
+void SkiaBackendContext::flush_and_submit_without_waiting()
+{
+    auto& context = *sk_context();
+    context.flush();
+    if (!context.submit(GrSyncCpu::kNo))
+        exit_for_lost_gpu_context();
+
+    perform_post_flush_cleanup();
+}
+
 void SkiaBackendContext::flush_and_submit_async(Function<void()>&& callback)
 {
     auto& context = *sk_context();
