@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    #box.moved { color: rgb(1, 2, 3); }
+    #kid { font: 20px/30px monospace; }
+</style>
+<div id="box"></div>
+<div id="host"></div>
+<div id="other"></div>
+<script>
+    // The drain of the style update builds the shadow tree of the text control, whose text node takes its identity
+    // after those of the text nodes added beside the flight.
+    asyncTest(async done => {
+        await twoFramesLanded();
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.holdNextFrame("layout");
+                internals.setManualRenderingOpportunities(true);
+                box.classList.add("moved");
+                const input = document.createElement("input");
+                input.value = "text";
+                other.append(input);
+                setTimeout(resolve, 0);
+            });
+        });
+        println(`a frame is in flight: ${internals.frameSchedulerState() !== "idle"}`);
+        const kid = document.createElement("div");
+        kid.id = "kid";
+        for (let i = 0; i < 100; ++i)
+            kid.append(document.createTextNode(`${i}\n`), document.createElement("br"));
+        host.append(kid);
+        println(`height: ${kid.offsetHeight}`);
+        println(`last line: ${kid.innerText.trim().split("\n").at(-1)}`);
+        internals.releaseHeldFrame();
+        while (internals.frameSchedulerState() !== "idle")
+            await nextTask();
+        kid.append("one more");
+        println(`height after: ${kid.offsetHeight}`);
+        internals.setManualRenderingOpportunities(false);
+        done();
+    });
+</script>
