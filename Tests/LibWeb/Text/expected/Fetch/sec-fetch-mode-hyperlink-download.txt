@@ -1,0 +1,2 @@
+redirect: Sec-Fetch-Mode navigate, Sec-Fetch-Dest empty
+file: Sec-Fetch-Mode navigate, Sec-Fetch-Dest empty
