@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const cssURL = text => `data:text/css,${encodeURIComponent(text)}`;
+    const font = family => `@font-face { font-family: ${family}; src: url("does-not-exist.woff"); }`;
+    const fonts = () => [...document.fonts].map(face => face.family).join(", ") || "(none)";
+
+    promiseTest(async () => {
+        const style = document.createElement("style");
+        style.textContent = `
+            @layer first;
+            @import url("${cssURL(font("First"))}");
+            @layer second;
+            @import url("${cssURL(font("Second"))}");
+            ${font("Own")}
+        `;
+        const loaded = new Promise(resolve => (style.onload = resolve));
+        document.head.append(style);
+        await loaded;
+        println(`Rules: ${[...style.sheet.cssRules].map(rule => rule.constructor.name).join(", ")}`);
+        println(`Fonts: ${fonts()}`);
+
+        // The sheets it imports leave the document along with the sheet.
+        const imported = style.sheet.cssRules[1].styleSheet;
+        style.remove();
+        println(`Fonts without the sheet: ${fonts()}`);
+        imported.insertRule(font("Late"), 0);
+        println(`Fonts after changing an imported sheet: ${fonts()}`);
+
+        document.head.append(style);
+        await new Promise(resolve => (style.onload = resolve));
+        println(`Fonts with the sheet again: ${fonts()}`);
+    });
+</script>

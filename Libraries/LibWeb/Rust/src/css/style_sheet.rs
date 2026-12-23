@@ -237,6 +237,7 @@ impl NativeStyleSheet {
                 NativeRuleType::Import if !seen_namespace => imports.push(rule.identity()),
                 NativeRuleType::Import => {}
                 NativeRuleType::Namespace => seen_namespace = true,
+                NativeRuleType::LayerStatement => {}
                 _ => return ControlFlow::Break(()),
             }
             ControlFlow::Continue(())
@@ -1424,6 +1425,21 @@ mod tests {
         );
         set_media(&root, "not all");
         assert!(collect(FfiRuleTraversalOrder::Preorder).is_empty());
+    }
+
+    #[test]
+    fn imports_after_layer_statements_are_active() {
+        let root = sheet(&parse(
+            "@layer a; @import 'first.css'; @layer b; @import 'second.css'; .c {}",
+        ));
+        let children = [sheet(&parse(".first {}")), sheet(&parse(".second {}"))];
+        for (index, child) in [1, 3].into_iter().zip(&children) {
+            let import = root.rules().rule_at(index);
+            root.set_import(crate::css::rule::rust_rule_identity(&import), Some(child.clone()));
+        }
+        let mut visited = Vec::new();
+        root.for_each_loaded_import(|imported| visited.push(imported.identity()));
+        assert_eq!(visited, children.map(|child| child.identity()));
     }
 
     #[test]
