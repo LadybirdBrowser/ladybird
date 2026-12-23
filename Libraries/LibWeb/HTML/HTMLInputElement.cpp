@@ -31,6 +31,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -203,16 +204,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
         Painting::push_form_control_paint_facts(input);
         input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
-    case DOM::RustFFI::InputStep::ShowFilePicker: {
-        auto allow_multiple_files = input.has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
-        input.document().page().did_request_file_picker(input, accepted_file_types(input), allow_multiple_files);
-        return false;
-    }
-    case DOM::RustFFI::InputStep::ShowColorPicker:
-        return input.document().page().did_request_color_picker(input, Color::from_bgra(DOM::RustFFI::rust_html_input_value_as_color(&input)));
-    case DOM::RustFFI::InputStep::ShowDatePicker:
-        return input.document().page().did_request_date_picker(input, input_type_keyword(input).to_utf16_string(), input_value(input),
-            input.get_attribute(AttributeNames::min).value_or({}), input.get_attribute(AttributeNames::max).value_or({}));
     case DOM::RustFFI::InputStep::InputMethodContextChanged:
         input.document().page().client().page_did_change_input_method_context();
         return false;
@@ -225,13 +216,22 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
             CSS::republish_presentational_hints(input);
         input.clear_element_reference_pseudo_elements();
         return false;
-    case DOM::RustFFI::InputStep::CloseDataListSuggestions:
-        input.document().page().close_select_dropdown_of(input);
-        return false;
     case DOM::RustFFI::InputStep::IsInputMethodComposing:
         return input.document().is_input_method_composing();
     }
     VERIFY_NOT_REACHED();
+}
+
+extern "C" void web_page_client_request_file_picker(HTMLInputElement&);
+
+void web_page_client_request_file_picker(HTMLInputElement& input)
+{
+    auto allow_multiple_files = input.has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
+    auto& page = input.document().page();
+    page.client().page_did_request_file_picker(accepted_file_types(input), allow_multiple_files, GC::create_function(page.heap(), GC::captures(page.state()), [](auto& state, Vector<SelectedFile> selected_files) {
+        if (auto* target = web_page_take_file_picker_target(state))
+            input_did_select_files(as<HTMLInputElement>(*target), selected_files);
+    }));
 }
 
 void format_date_time_parts(u8 pattern_components, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t))

@@ -3405,9 +3405,6 @@ public:
             return false;
         case RustFFI::SelectStep::IsInShownDocument:
             return element.document().navigable() && element.document().is_fully_active();
-        case RustFFI::SelectStep::ClosePicker:
-            element.document().page().close_select_dropdown_of(element);
-            return false;
         case RustFFI::SelectStep::RebuildBox:
             element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
             return false;
@@ -3436,41 +3433,6 @@ public:
             VERIFY_NOT_REACHED();
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static bool request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items)
-    {
-        auto& element = as<HTML::HTMLElement>(*node);
-        Vector<HTML::SelectItem> items;
-        Optional<HTML::SelectItemOptionGroup> group;
-        for (auto const& item : picker_items) {
-            auto label = Utf16String::adopt_raw(item.label);
-            auto value = Utf16String::adopt_raw(item.value);
-            switch (item.kind) {
-            case RustFFI::SelectPickerItemKind::Option: {
-                HTML::SelectItemOption option { item.id, item.selected, item.disabled, move(label), move(value) };
-                if (group.has_value())
-                    group->items.append(move(option));
-                else
-                    items.append(move(option));
-                break;
-            }
-            case RustFFI::SelectPickerItemKind::GroupStart:
-                group = HTML::SelectItemOptionGroup { move(label), {} };
-                break;
-            case RustFFI::SelectPickerItemKind::GroupEnd:
-                items.append(group.release_value());
-                break;
-            case RustFFI::SelectPickerItemKind::Separator:
-                items.append(HTML::SelectItemSeparator {});
-                break;
-            case RustFFI::SelectPickerItemKind::DataListSuggestion:
-                items.append(HTML::DataListSuggestion { item.id, move(value), move(label), item.selected });
-                break;
-            }
-        }
-
-        return element.document().page().did_request_select_dropdown(element, move(items));
     }
 
     static i64 select_type_ahead(Node* select, u32 code_point, size_t count, i64 current, RustFFI::TypeAheadLabelAt label_at, void const* context)
@@ -3664,6 +3626,47 @@ void web_html_canvas_element_did_change_dimensions(Node* canvas);
 void web_html_canvas_element_finalize(Node* canvas);
 }
 
+extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
+
+void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, u64 request_id, double* anchor)
+{
+    auto& element = as<HTML::HTMLElement>(*node);
+    Vector<HTML::SelectItem> items;
+    Optional<HTML::SelectItemOptionGroup> group;
+    for (auto const& item : picker_items) {
+        auto label = Utf16String::from_raw(item.label);
+        auto value = Utf16String::from_raw(item.value);
+        switch (item.kind) {
+        case RustFFI::SelectPickerItemKind::Option: {
+            HTML::SelectItemOption option { item.id, item.selected, item.disabled, move(label), move(value) };
+            if (group.has_value())
+                group->items.append(move(option));
+            else
+                items.append(move(option));
+            break;
+        }
+        case RustFFI::SelectPickerItemKind::GroupStart:
+            group = HTML::SelectItemOptionGroup { move(label), {} };
+            break;
+        case RustFFI::SelectPickerItemKind::GroupEnd:
+            items.append(group.release_value());
+            break;
+        case RustFFI::SelectPickerItemKind::Separator:
+            items.append(HTML::SelectItemSeparator {});
+            break;
+        case RustFFI::SelectPickerItemKind::DataListSuggestion:
+            items.append(HTML::DataListSuggestion { item.id, move(value), move(label), item.selected });
+            break;
+        }
+    }
+
+    auto rect = element.document().page().request_select_dropdown(element, move(items), request_id);
+    anchor[0] = rect.x().to_double();
+    anchor[1] = rect.y().to_double();
+    anchor[2] = rect.width().to_double();
+    anchor[3] = rect.height().to_double();
+}
+
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
@@ -3779,7 +3782,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
         .select_step = RustDOMHooks::select_step,
-        .request_select_dropdown = RustDOMHooks::request_select_dropdown,
+        .show_picker = web_page_show_picker,
+        .request_select_dropdown = web_page_request_select_dropdown,
+        .close_select_dropdown = web_page_close_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .data_list_step = RustDOMHooks::data_list_step,
         .media_step = HTML::HTMLMediaElement::rust_media_step,

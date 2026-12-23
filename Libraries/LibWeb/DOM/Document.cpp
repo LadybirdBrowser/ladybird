@@ -5057,6 +5057,7 @@ void Document::destroy()
         // AD-HOC: A mouse interaction that began in this navigable holds input state outside the DOM, which goes away
         //         with the document it began in.
         page().navigable_document_destroyed({}, *navigable);
+        web_page_close_select_dropdown_of_destroyed_document(*this);
     }
 
     // 8. Remove document from the owner set of each WorkerGlobalScope object whose set contains document.

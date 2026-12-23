@@ -437,7 +437,12 @@ pub fn end_slider_drag(cx: impl OnMainThread, input: &NodeCell, value_before_edi
 
 /// What the user picking `picked_value`, the serialization of a color without its alpha, in the color picker of
 /// `input` does, where `closed` says that the user closed the picker with it.
-fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value: ak::Utf16String, closed: bool) {
+pub(crate) fn did_pick_color(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    picked_value: ak::Utf16String,
+    closed: bool,
+) {
     if type_state(input) != INPUT_TYPE_STATE_COLOR {
         return;
     }
@@ -476,7 +481,11 @@ fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value
 
 /// What the user dismissing the color picker of `input`, whose value was `value_before_picker` as the picker opened,
 /// does.
-fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, value_before_picker: ak::Utf16String) {
+pub(crate) fn did_dismiss_color_picker(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    value_before_picker: ak::Utf16String,
+) {
     set_is_open(input, false);
     if type_state(input) != INPUT_TYPE_STATE_COLOR {
         return;
@@ -491,34 +500,4 @@ fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, va
     drop(core.replace_value(restored_value));
     input_shadow_tree::update_shadow_tree(main_thread, input);
     user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
-}
-
-/// See [`did_pick_color`], with the picked value the string whose raw word is `picked_value`, whose reference passes to
-/// Rust, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, the word that of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_did_pick_color(input: EntryNode<'_>, picked_value: usize, closed: bool) {
-    let (mut main_thread, input) = input.enter();
-    // SAFETY: Guaranteed by the caller.
-    let picked_value = unsafe { ak::Utf16String::from_raw_owned(picked_value) };
-    did_pick_color(&mut main_thread, input, picked_value, closed);
-}
-
-/// See [`did_dismiss_color_picker`], with the value before the picker the string whose raw word is
-/// `value_before_picker`, whose reference passes to Rust, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, the word that of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_did_dismiss_color_picker(input: EntryNode<'_>, value_before_picker: usize) {
-    let (mut main_thread, input) = input.enter();
-    // SAFETY: Guaranteed by the caller.
-    let value_before_picker = unsafe { ak::Utf16String::from_raw_owned(value_before_picker) };
-    did_dismiss_color_picker(&mut main_thread, input, value_before_picker);
 }

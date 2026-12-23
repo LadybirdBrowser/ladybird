@@ -11,6 +11,7 @@ pub(crate) mod fullscreen;
 pub(crate) mod geolocation;
 mod notifications;
 pub(crate) mod page_client;
+mod pickers;
 pub(crate) mod pointers;
 pub(crate) mod state;
 pub(crate) mod text_services;
