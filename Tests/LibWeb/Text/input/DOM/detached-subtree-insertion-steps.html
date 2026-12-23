@@ -35,5 +35,22 @@
         println("Assigned slot " + (branch.assignedSlot === host.shadowRoot.firstChild));
         println("Text root in host " + (text.getRootNode() === host));
         println("Composed root in host " + (shadowText.getRootNode({ composed: true }) === host));
+
+        const subtree = document.createElement("section");
+        subtree.innerHTML = "<p>A plain prefix</p><div inert><span><button>Inside</button></span></div><button>Outside</button>";
+        document.body.append(subtree);
+        const inside = subtree.querySelector("button");
+        inside.focus();
+        println("Descendant of inert element rejected focus " + (document.activeElement !== inside));
+        subtree.lastChild.focus();
+        println("Plain sibling accepted focus " + (document.activeElement === subtree.lastChild));
+
+        const editor = document.createElement("div");
+        editor.contentEditable = "true";
+        document.body.append(editor);
+        const paragraph = document.createElement("p");
+        paragraph.innerHTML = "Text <b>in an editor</b>";
+        editor.append(paragraph);
+        println("Descendant inherited editability " + paragraph.lastChild.isContentEditable);
     });
 </script>

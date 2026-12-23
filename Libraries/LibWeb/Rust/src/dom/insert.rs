@@ -33,6 +33,7 @@ use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_nodes;
 use super::slots::assign_slots_after_linking;
 use super::steps::ConnectingSubtreeFacts;
+use super::steps::ConnectionMode;
 use super::steps::connecting_character_data_insertion_steps_do_nothing;
 use super::steps::connecting_element_insertion_steps_do_nothing;
 use super::steps::insertion_steps_do_nothing;
@@ -430,9 +431,14 @@ fn document_allows_child(parent: NodeRef, node: NodeRef) -> bool {
 }
 
 #[inline(always)]
-fn connecting_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts, subtree_root: NodeRef) -> bool {
-    connecting_character_data_insertion_steps_do_nothing(node, facts)
-        || connecting_element_insertion_steps_do_nothing(node, facts, subtree_root)
+fn connecting_steps_do_nothing(
+    node: NodeRef,
+    facts: &ConnectingSubtreeFacts,
+    mode: ConnectionMode,
+    subtree_root: NodeRef,
+) -> bool {
+    connecting_character_data_insertion_steps_do_nothing(node, facts, mode)
+        || connecting_element_insertion_steps_do_nothing(node, facts, mode, subtree_root)
 }
 
 /// Step 7.7 of inserting nodes: the walk over the shadow-including inclusive descendants of `node`, which has just
@@ -478,10 +484,9 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         //               post-connection steps, so finish the insertion here even if it needs C++.
         if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::COMMENT_NODE) {
             node.core().set_is_connected(true);
-            if facts
-                .as_ref()
-                .is_none_or(|facts| !connecting_character_data_insertion_steps_do_nothing(node, facts))
-            {
+            if facts.as_ref().is_none_or(|facts| {
+                !connecting_character_data_insertion_steps_do_nothing(node, facts, ConnectionMode::General)
+            }) {
                 hooks::run_insertion_steps::<I>(main_thread, node);
             }
             return;
@@ -491,7 +496,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         if node.first_child().is_none()
             && let Some(prefix) = facts
         {
-            if connecting_element_insertion_steps_do_nothing(node, &prefix, node) {
+            if connecting_element_insertion_steps_do_nothing(node, &prefix, ConnectionMode::General, node) {
                 node.core().set_is_connected(true);
                 return;
             }
@@ -507,7 +512,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             //               register and no auto directionality to note. An element with
             //               dir=auto that comes later cannot be an ancestor of this text.
             if let Some(prefix) = &facts {
-                if connecting_steps_do_nothing(descendant, prefix, node) {
+                if connecting_steps_do_nothing(descendant, prefix, ConnectionMode::PlainPrefix, node) {
                     descendant.core().set_is_connected(true);
                     continue;
                 }
@@ -553,7 +558,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         //               the content blocker. Such an element has no post-connection steps either. The root is the first
         //               node of the walk, so the facts say whether it waits to arrive before anything calls into C++.
         if let Some(facts) = &facts
-            && connecting_steps_do_nothing(inclusive_descendant, facts, node)
+            && connecting_steps_do_nothing(inclusive_descendant, facts, ConnectionMode::General, node)
         {
             return;
         }

@@ -260,6 +260,15 @@ impl ConnectingSubtreeFacts {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConnectionMode {
+    /// Check the parent directly, including after insertion steps that can change the tree.
+    General,
+    /// The first walk visits parents first. Each parent inside the subtree has already passed
+    /// the checks for a non-inert, non-editable HTML element without a style identity or shadow root.
+    PlainPrefix,
+}
+
 /// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose
 /// insertion steps the callback for the DOM's insertions into a connected parent serves (see
 /// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do for a text or comment node.
@@ -279,9 +288,11 @@ impl ConnectingSubtreeFacts {
 ///   identity in the style engine. See publish_is_in_focused_text_control() in html/focus.rs.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
+#[inline]
 pub(super) fn connecting_character_data_insertion_steps_do_nothing(
     node: NodeRef,
     facts: &ConnectingSubtreeFacts,
+    mode: ConnectionMode,
 ) -> bool {
     if !matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::COMMENT_NODE) {
         return false;
@@ -289,13 +300,18 @@ pub(super) fn connecting_character_data_insertion_steps_do_nothing(
     if !facts.document_lets_nodes_arrive_with_parent_elements || node.core().style_node_id().is_some() {
         return false;
     }
+    if node.node_type() == NodeType::TEXT_NODE && facts.document_has_element_with_auto_directionality {
+        return false;
+    }
+    // NB: Text and comment roots are handled before the first walk.
+    if mode == ConnectionMode::PlainPrefix {
+        return !node.core().is_in_editable_subtree();
+    }
     let Some(parent) = node.parent() else {
         return false;
     };
     if node.node_type() == NodeType::TEXT_NODE
-        && (facts.document_has_element_with_auto_directionality
-            || parent.element_core().is_none()
-            || parent.core().style_node_id().is_some())
+        && (parent.element_core().is_none() || parent.core().style_node_id().is_some())
     {
         return false;
     }
@@ -395,9 +411,11 @@ fn is_unowned_control_with_no_removing_steps(node: NodeRef) -> bool {
 ///   custom element registry, it has no scoped document set to update either.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
+#[inline]
 pub(super) fn connecting_element_insertion_steps_do_nothing(
     node: NodeRef,
     facts: &ConnectingSubtreeFacts,
+    mode: ConnectionMode,
     subtree_root: NodeRef,
 ) -> bool {
     if !facts.document_lets_nodes_arrive_with_parent_elements {
@@ -424,6 +442,8 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if (element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
         && look_up_a_custom_element_registry(node).is_some())
         || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
+        // Its children would need to inherit its inertness, even if its own parent is not inert.
+        || (mode == ConnectionMode::PlainPrefix && element_flags & ELEMENT_IS_INERT != 0)
         || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || prefix.content_editable_state() != CONTENT_EDITABLE_STATE_INHERIT
     {
@@ -444,6 +464,9 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     // SAFETY: The prefix is that of a live element, and nothing calls into C++ while it is read.
     if unsafe { prefix.element.has_animations() } {
         return false;
+    }
+    if mode == ConnectionMode::PlainPrefix && node != subtree_root {
+        return true;
     }
     let Some(parent) = node.parent() else {
         return false;

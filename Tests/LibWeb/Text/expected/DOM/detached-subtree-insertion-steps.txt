@@ -9,3 +9,6 @@ Form owner cleared true
 Assigned slot true
 Text root in host true
 Composed root in host true
+Descendant of inert element rejected focus true
+Plain sibling accepted focus true
+Descendant inherited editability true
