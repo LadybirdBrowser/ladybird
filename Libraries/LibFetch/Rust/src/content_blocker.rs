@@ -5,6 +5,8 @@
  */
 
 use crate::rust_panic::abort_on_panic;
+use adblock::request::Request;
+use adblock::request::RequestError;
 use adblock::resources::MimeType;
 use adblock::resources::Resource;
 use adblock::resources::ResourceType;
@@ -594,14 +596,13 @@ fn network_request(
     source_url: ak::Span<'_, u8>,
     request_type: ak::Span<'_, u8>,
     method: ak::Span<'_, u8>,
-) -> Option<adblock::request::Request> {
-    adblock::request::Request::new(
-        as_str(url)?,
-        as_str(source_url)?,
-        as_str(request_type)?,
-        as_str(method)?,
-    )
-    .ok()
+) -> Option<Request> {
+    let (url, request_type, method) = (as_str(url)?, as_str(request_type)?, as_str(method)?);
+    match Request::new(url, as_str(source_url)?, request_type, method) {
+        // A document without a host, such as one with a data: URL, is third-party to every request it makes.
+        Err(RequestError::SourceHostnameParseError) => Request::new(url, "", request_type, method).ok(),
+        request => request.ok(),
+    }
 }
 
 #[unsafe(no_mangle)]
