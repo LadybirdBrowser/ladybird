@@ -50,6 +50,8 @@ public:
         browser_options.headless_mode = WebView::HeadlessMode::Test;
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
         web_content_options.is_test_mode = WebView::IsTestMode::No;
+        // Test results must not depend on the machine's GPU, which only test mode sees to by itself.
+        web_content_options.force_cpu_painting = WebView::ForceCPUPainting::Yes;
     }
 };
 
