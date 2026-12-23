@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2021, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2024-2026, Jelle Raaijmakers <jelle@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -19,16 +21,23 @@ use libgc_api::Trace;
 use crate::css::style::language_inputs;
 use crate::dom::character_data;
 use crate::dom::dispatch::retarget_node;
+use crate::dom::dispatch::{EVENT_INIT_BUBBLES, SELECT, fire_an_event};
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
+use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::selectionchange_event_dispatching::schedule_a_selectionchange_event;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
+use crate::editing::document_editing;
 use crate::editing::history;
+use crate::html::data_list_suggestions::{accepts_multiple_email_addresses, show_data_list_suggestions};
+use crate::html::event_loop::task::{TaskSource, queue_an_element_task};
 use crate::html::focus::{RequestedFocusVisibility, ScrollIntoViewOnFocus, focus, focused_area};
 use crate::html::html_text_area_element;
 use crate::html::input::InputException;
@@ -70,6 +79,9 @@ pub struct TextControlCore {
     #[gc(untraced = "a coordinate holds no cells")]
     pub line_move_inline_coordinate: Cell<i32>,
     pub text_node: NodeMember,
+    /// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
+    #[gc(untraced = "a flag holds no cells")]
+    pub(crate) has_scheduled_selectionchange_event: Cell<bool>,
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-dirty
@@ -93,32 +105,29 @@ pub const TEXT_AREA_API_VALUE_DIFFERS: u16 = 1 << 6;
 pub const INPUT_PICKER_IS_OPEN: u16 = 1 << 6;
 /// Whether the element keeps an inline coordinate for moves of the selection end to other lines.
 pub const TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE: u16 = 1 << 7;
-/// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-#[expect(dead_code, reason = "C++ reads and writes the flag")]
-pub const TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT: u16 = 1 << 8;
 /// Whether edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right
 /// away, so that a run of them lays out the text control once instead of after each edit.
-pub const TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE: u16 = 1 << 9;
+pub const TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE: u16 = 1 << 8;
 /// Whether an edit left a reveal of the cursor for the next rendering update.
-pub const TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL: u16 = 1 << 10;
+pub const TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL: u16 = 1 << 9;
 /// The checkedness of an input element before its legacy-pre-activation behavior ran.
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
-pub const INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 11;
+pub const INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 10;
 /// The indeterminateness of an input element before its legacy-pre-activation behavior ran.
-pub const INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 12;
+pub const INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 11;
 /// Whether the user interacted with the element, as far as conditional mediation of Web Authentication goes, since it
 /// got the focus.
-pub const TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS: u16 = 1 << 13;
+pub const TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS: u16 = 1 << 12;
 /// Whether an input element has changes to its value that it did not commit yet, as by firing a change event.
-pub const INPUT_HAS_UNCOMMITTED_CHANGES: u16 = 1 << 14;
+pub const INPUT_HAS_UNCOMMITTED_CHANGES: u16 = 1 << 13;
 /// Whether a textarea element has a user edit that no change event has committed yet, whose value before the first
 /// such edit its TextAreaCore keeps. It shares its bit with INPUT_HAS_UNCOMMITTED_CHANGES, which only input elements
 /// have.
-pub const TEXT_AREA_HAS_UNCOMMITTED_USER_EDIT: u16 = 1 << 14;
+pub const TEXT_AREA_HAS_UNCOMMITTED_USER_EDIT: u16 = 1 << 13;
 /// Whether the fragment parser is appending the attributes of an input element that it made.
-pub const INPUT_PARSER_IS_APPENDING_ATTRIBUTES: u16 = 1 << 15;
+pub const INPUT_PARSER_IS_APPENDING_ATTRIBUTES: u16 = 1 << 14;
 
-// The directions of a selection, as C++'s HTML::SelectionDirection has them.
+// The directions of a selection.
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction
 
 pub const SELECTION_DIRECTION_FORWARD: u8 = 0;
@@ -130,7 +139,7 @@ pub const TEXT_AFFINITY_DOWNSTREAM: u8 = 0;
 
 pub(crate) const TEXT_CONTROL_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
-/// What made the selection of a text control change, as C++'s HTML::SelectionSource has it.
+/// What made the selection of a text control change.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionSource {
@@ -210,6 +219,7 @@ impl TextControlCore {
             selection_end: Cell::new(0),
             line_move_inline_coordinate: Cell::new(0),
             text_node: NodeMember::null(),
+            has_scheduled_selectionchange_event: Cell::new(false),
         }
     }
 
@@ -376,22 +386,126 @@ pub(crate) fn relevant_value_was_changed(main_thread: &mut MainThread<'_>, text_
     }
 }
 
-/// Reveals the cursor of `text_control` that an earlier execCommand() edit left for the next rendering update, unless
-/// execCommand() is making edits right now.
-fn reveal_cursor_if_pending_and_immediate(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
-    let core = text_control_core(&text_control);
-    if core.has(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE)
-        || !core.has(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL)
-    {
+fn is_focused(text_control: NodeRef) -> bool {
+    text_control.document().document_core().focused_area() == Some(text_control)
+}
+
+/// Scrolls the cursor of `text_control` into view in the text control only.
+fn scroll_cursor_into_view(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+    text_control_core(&text_control).set(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, false);
+    hooks::text_control_step(main_thread, text_control, TextControlStep::ScrollCursorIntoView);
+}
+
+// INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
+//          edits it, as near as it takes and respecting their scroll padding.
+fn reveal_cursor_in_scrolling_boxes(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+    // NB: A control that lost focus during the edit leaves the scrolling boxes to the control that took it.
+    if !is_focused(text_control) || !text_node(&text_control).is_some_and(|text_node| text_node.is_connected()) {
         return;
     }
     hooks::text_control_step(
         main_thread,
         text_control,
-        TextControlStep::ScrollCursorIntoView,
-        false,
-        SelectionSource::Dom,
+        TextControlStep::ScrollCursorIntoViewInScrollingBoxes,
     );
+}
+
+/// Reveals the cursor of `text_control` after the user edited its value.
+pub(crate) fn reveal_cursor_after_edit(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+    let core = text_control_core(&text_control);
+    // NB: Only the focused text control reveals its cursor in the rendering update, so a control that lost focus during
+    //     the edit reveals it right away.
+    if core.has(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE) && is_focused(text_control) {
+        core.set(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, true);
+        return;
+    }
+    scroll_cursor_into_view(main_thread, text_control);
+    reveal_cursor_in_scrolling_boxes(main_thread, text_control);
+}
+
+// NB: Edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right away,
+//     so that a run of them lays out the text control once instead of after each edit. A pending reveal is made right
+//     away if the control loses focus or script moves its selection before that rendering update.
+fn reveal_cursor_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+    if !text_control_core(&text_control).has(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL) {
+        return;
+    }
+    scroll_cursor_into_view(main_thread, text_control);
+    reveal_cursor_in_scrolling_boxes(main_thread, text_control);
+}
+
+/// See [`reveal_cursor_if_pending`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_text_control_reveal_cursor_if_pending(text_control: EntryNode<'_>) {
+    let (mut main_thread, text_control) = text_control.enter();
+    reveal_cursor_if_pending(&mut main_thread, text_control);
+}
+
+pub(crate) fn reveal_cursor_in_control_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+    // NB: A control losing focus is still the focused area while it does, so it reveals its cursor in itself only and
+    //     leaves the scrolling boxes around it to the control taking focus.
+    if text_control_core(&text_control).has(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL) {
+        scroll_cursor_into_view(main_thread, text_control);
+    }
+}
+
+/// Reveals the cursor of `text_control` that an earlier execCommand() edit left for the next rendering update, unless
+/// execCommand() is making edits right now.
+fn reveal_cursor_if_pending_and_immediate(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+    if !text_control_core(&text_control).has(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE) {
+        reveal_cursor_if_pending(main_thread, text_control);
+    }
+}
+
+/// Responds to a change of the selection of `text_control` that `source` made.
+pub(crate) fn selection_was_changed(main_thread: &mut MainThread<'_>, text_control: NodeRef, source: SelectionSource) {
+    schedule_a_selectionchange_event(main_thread, text_control);
+    if source == SelectionSource::Ui
+        && text_control.class_id() == NodeClassId::HTMLInputElement
+        && input_state::is_open(text_control)
+        && accepts_multiple_email_addresses(main_thread, text_control)
+    {
+        show_data_list_suggestions(main_thread, text_control);
+    }
+
+    hooks::accessibility_tree_changed(main_thread, text_control);
+
+    let document = text_control.document();
+    if document
+        .document_core()
+        .has_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
+    {
+        let tasks = document_editing::did_change_selection(document);
+        hooks::queue_user_edit_tasks(main_thread, document, tasks);
+    }
+
+    // NB: Layout may be stale here. The render state finds the text's box as it applies the repaint, so the change
+    //     reads nothing of it.
+    let Some(text_node) = text_node(&text_control) else {
+        return;
+    };
+    if !text_node.read(main_thread).core().has_layout_box() {
+        return;
+    }
+
+    let core = text_control_core(&text_control);
+    if core.selection_start.get() == core.selection_end.get() {
+        document.document_core().reset_cursor_blink_cycle();
+    }
+    set_needs_repaint(main_thread, text_node);
+
+    // AD-HOC: Only scroll the cursor into view for UI-driven selection changes (like keyboard input). Programmatic
+    //         changes (input.value, setSelectionRange) do not cause the cursor to scroll into view. This matches the
+    //         behavior of other browsers.
+    if source == SelectionSource::Ui
+        && hooks::text_control_step(
+            main_thread,
+            text_control,
+            TextControlStep::UserSelectionScrollsCursorIntoView,
+        )
+    {
+        scroll_cursor_into_view(main_thread, text_control);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
@@ -466,13 +580,22 @@ pub(crate) fn set_the_selection_range(
         //         how other browsers behave.
         let fire_select_event = source == SelectionSource::Dom
             || (source == SelectionSource::Ui && core.selection_start.get() != core.selection_end.get());
-        hooks::text_control_step(
-            main_thread,
-            text_control,
-            TextControlStep::SelectionWasChanged,
-            fire_select_event,
-            source,
-        );
+        if fire_select_event {
+            queue_an_element_task(
+                main_thread,
+                text_control,
+                TaskSource::UserInteraction,
+                |main_thread, text_control| {
+                    fire_an_event(main_thread, text_control, SELECT, EVENT_INIT_BUBBLES);
+                },
+            );
+        }
+
+        // NB: A selection change ends typing coalescence in the editing history, unless it was made by the recorded
+        //     edit itself or by history application.
+        history::selection_changed(main_thread, text_control.document());
+
+        selection_was_changed(main_thread, text_control, source);
     }
 }
 

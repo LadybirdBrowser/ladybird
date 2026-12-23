@@ -1664,6 +1664,8 @@ pub(crate) const LOAD: usize = ak::fly_string_raw!("load");
 pub(crate) const ERROR: usize = ak::fly_string_raw!("error");
 /// The raw word of the interned string "change".
 pub(crate) const CHANGE: usize = ak::fly_string_raw!("change");
+pub(crate) const SELECT: usize = ak::fly_string_raw!("select");
+pub(crate) const SELECTIONCHANGE: usize = ak::fly_string_raw!("selectionchange");
 /// The raw word of the interned string "input".
 pub(crate) const INPUT: usize = ak::fly_string_raw!("input");
 /// The raw word of the interned string "reset".

@@ -86,10 +86,10 @@
                     "HTML::HTMLTrackElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
-                    "HTML::FormAssociatedTextControlElement": {
+                    "HTML::FormAssociatedTextControlElement": ["non-IDL shell", "inlines", {
                         "HTML::HTMLInputElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "adopting steps", "activation behavior", "focusability", "focus change steps", "mutability"],
                         "HTML::HTMLTextAreaElement": ["shell", "insertion steps", "children changed steps", "focusability", "focus change steps", "mutability"]
-                    },
+                    }],
                     "HTML::NavigableContainer": {
                         "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "removing steps", "adopting steps"],
                         "HTML::HTMLFrameElement": ["shell", "post-connection steps", "removing steps"],

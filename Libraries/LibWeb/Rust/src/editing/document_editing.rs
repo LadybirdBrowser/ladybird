@@ -250,14 +250,6 @@ pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef,
     tasks
 }
 
-/// Tells the editing state of the document of `node`, an input or textarea element, that a user edit changed the text of
-/// `node`, given what `services` says of the services it uses, and answers the tasks it wants queued.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_did_user_edit(node: EntryNode<'_>, services: u8) -> u8 {
-    let (mut main_thread, node) = node.enter();
-    did_user_edit(&mut main_thread, node.document(), node, services)
-}
-
 /// Tells the editing state of `document` that focus moved to `node`, or away, given what `services` says of the
 /// services it uses, and answers the tasks it wants queued.
 #[unsafe(no_mangle)]
@@ -273,12 +265,17 @@ pub extern "C" fn rust_editing_did_focus(document: EntryNode<'_>, node: Option<&
     0
 }
 
-/// Tells the editing state of `document` that its selection changed, which C++ does where it follows the caret, and
-/// answers the tasks it wants queued.
+/// Tells the editing state of `document`, which follows the caret, that its selection changed, and answers the tasks it
+/// wants queued.
+pub(crate) fn did_change_selection(document: NodeRef) -> u8 {
+    spelling::did_change_selection(document) | writing_suggestions::did_change_selection(document)
+}
+
+/// See [`did_change_selection`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_editing_did_change_selection(document: EntryNode<'_>) -> u8 {
     let (_, document) = document.enter();
-    spelling::did_change_selection(document) | writing_suggestions::did_change_selection(document)
+    did_change_selection(document)
 }
 
 /// Tells the editing state of `document` that an input method composition ended, given what `services` says of the

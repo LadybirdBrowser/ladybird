@@ -580,6 +580,7 @@ generate_rust_ffi_headers(
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
         DOM/ProcessingInstruction.h
+        HTML/FormAssociatedTextControlElement.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h
         HTML/HTMLAudioElement.h

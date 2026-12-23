@@ -234,15 +234,6 @@ u8 editing_services(DOM::Node* node)
     return services;
 }
 
-void did_user_edit_text_control(DOM::Node& control)
-{
-    auto& document = control.document();
-    // OPTIMIZATION: Neither does anything while the page can neither check spelling nor suggest text.
-    if (!document.page().spell_checking_available() && !document.page().writing_suggestions_available())
-        return;
-    queue_editing_tasks(document, DOM::RustFFI::rust_editing_did_user_edit(&control, editing_services(&document)));
-}
-
 void queue_editing_tasks(DOM::Document& document, u8 tasks)
 {
     for (u8 task = 1; task && task <= tasks; task <<= 1) {

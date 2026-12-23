@@ -1121,9 +1121,9 @@ void EventLoop::update_the_rendering()
         if (auto navigable = document->navigable())
             navigable->run_scrolls_for_rendering_update();
         // AD-HOC: A text control that script edited reveals its cursor now, once for all of the edits. See the note
-        //         at FormAssociatedTextControlElement::reveal_cursor_if_pending().
+        //         at reveal_cursor_if_pending() in Rust/src/html/text_control.rs.
         if (auto* text_control = as_if<FormAssociatedTextControlElement>(document->focused_area().ptr()))
-            text_control->reveal_cursor_if_pending();
+            DOM::RustFFI::rust_html_text_control_reveal_cursor_if_pending(text_control);
         document->run_the_scroll_steps(frame_timestamp);
     }
 

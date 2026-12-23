@@ -253,6 +253,17 @@ GC::Ptr<HTML::LocalNavigable> Page::hosted_focused_navigable() const
     return as_if<HTML::LocalNavigable>(focused_navigable().ptr());
 }
 
+void Page::update_primary_selection()
+{
+    if (!enable_primary_paste())
+        return;
+    auto navigable = hosted_focused_navigable();
+    if (!navigable)
+        return;
+    if (auto text = navigable->selected_text(); !text.is_empty())
+        client().page_did_update_primary_selection(text);
+}
+
 void Page::system_focus_changed()
 {
     for (auto const& navigable : hosted_navigables()) {

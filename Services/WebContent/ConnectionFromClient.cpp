@@ -2352,7 +2352,7 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
                 return;
 
             auto can_perform_action = [&] {
-                return range ? control->can_select_accessible_text(page->page()) : control->can_edit_accessible_text(page->page());
+                return range ? Web::HTML::can_select_accessible_text(*control, page->page()) : Web::HTML::can_edit_accessible_text(*control, page->page());
             };
             if (!can_perform_action())
                 return;
@@ -2363,22 +2363,19 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
                 return;
 
             if (range) {
-                if (range->start > range->end || range->end > control->relevant_value().length_in_code_units())
+                if (range->start > range->end || range->end > Web::HTML::text_control_relevant_value(*control).length_in_code_units())
                     return;
-                control->set_the_selection_range(range->start, range->end, Web::HTML::SelectionDirection::None, Web::HTML::SelectionSource::UI);
+                Web::HTML::text_control_set_the_selection_range(*control, range->start, range->end, Web::HTML::SelectionDirection::None, Web::DOM::RustFFI::SelectionSource::Ui);
             } else if (auto* navigable = as_if<Web::HTML::LocalNavigable>(element.document().navigable().ptr())) {
                 if (action == "set_text"sv) {
-                    auto start = control->selection_start();
-                    auto end = control->selection_end();
-                    auto direction = control->selection_direction_state();
-                    auto original_value = control->relevant_value();
-                    auto length = original_value.length_in_code_units();
-                    control->set_the_selection_range(0, length);
+                    auto original_selection = Web::HTML::text_control_selection(*control);
+                    auto original_value = Web::HTML::text_control_relevant_value(*control);
+                    auto length = static_cast<Web::WebIDL::UnsignedLong>(original_value.length_in_code_units());
+                    Web::HTML::text_control_set_the_selection_range(*control, 0, length);
                     (void)navigable->event_handler().insert_replacement_text(*text);
-                    if (control->relevant_value() == original_value
-                        && control->selection_start() == 0 && control->selection_end() == length
-                        && control->selection_direction_state() == Web::HTML::SelectionDirection::None)
-                        control->set_the_selection_range(start, end, direction);
+                    if (Web::HTML::text_control_relevant_value(*control) == original_value
+                        && Web::HTML::text_control_selection(*control) == Web::HTML::TextControlSelection { 0, length })
+                        Web::HTML::text_control_set_the_selection_range(*control, original_selection.start, original_selection.end, original_selection.direction);
                 } else {
                     (void)navigable->event_handler().insert_replacement_text(*text);
                 }
@@ -3489,12 +3486,11 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
                 //     works without surrounding text.
                 is_sensitive = true;
-            } else if (text_control->selection_applies()) {
-                auto value = text_control->relevant_value();
-                auto selection_start = text_control->selection_start();
-                auto selection_end = text_control->selection_end();
-                auto cursor = text_control->selection_direction_state() == Web::HTML::SelectionDirection::Backward ? selection_start : selection_end;
-                auto anchor = cursor == selection_start ? selection_end : selection_start;
+            } else if (Web::HTML::text_control_selection_applies(*text_control)) {
+                auto value = Web::HTML::text_control_relevant_value(*text_control);
+                auto selection = Web::HTML::text_control_selection(*text_control);
+                auto cursor = selection.direction == Web::HTML::SelectionDirection::Backward ? selection.start : selection.end;
+                auto anchor = cursor == selection.start ? selection.end : selection.start;
                 auto value_length = value.length_in_code_units();
                 auto text_before_start = cursor > maximum_input_method_surrounding_text_length ? cursor - maximum_input_method_surrounding_text_length : 0;
                 auto text_after_length = min(value_length - cursor, maximum_input_method_surrounding_text_length);
