@@ -1,0 +1,26 @@
+Ladybird gives an extension frame its parent’s embedder policy. The
+Hub checks which files the extension makes web-accessible. Extension
+images already load through scheme_fetch() outside HTTP fetch.
+
+On a secure page with COEP require-corp, Chrome 154.0.8037.57 and
+Firefox 162.0.1 both ran the web-accessible frame’s script and loaded
+the extension image. Both blocked a cross-origin web frame without
+CORP. Without COEP, both loaded all three.
+
+In Chrome, NavigationRequest::ComputeCrossOriginEmbedderPolicy()
+inherits the parent’s policy when ChromeContentBrowserClient::
+ShouldInheritCrossOriginEmbedderPolicyImplicitly() returns true
+for the extension scheme. GetSecurityPolicyForURL() flags public files
+so BuildHttpHeaders() sets CORP to cross-origin.
+
+In Gecko, ExtensionProtocolHandler::SubstituteChannel() uses file or
+jar channels for extension files. The HTTP checks for COEP and CORP
+in HttpBaseChannel::ProcessCrossOriginSecurityHeaders() don’t run on
+those channels. WebExtensionPolicyCore::SourceMayAccessPath() checks
+which files the caller can load.
+
+In WebKit, WebLoaderStrategy::tryLoadingUsingURLSchemeHandler()
+routes extension loads to the UI process. The scheme handler calls
+WebExtension::isWebAccessibleResource() there. The network process
+checks COEP in shouldInterruptNavigationForCrossOriginEmbedderPolicy()
+on the network path. This comparison is from source only.
