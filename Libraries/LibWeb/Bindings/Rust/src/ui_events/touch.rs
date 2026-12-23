@@ -6,7 +6,6 @@
 
 //! Touch, https://w3c.github.io/touch-events/#touch-interface
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{Trace, Vm};
@@ -15,7 +14,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 /// The dictionary TouchInit of UIEvents/Touch.idl.
@@ -147,10 +146,4 @@ impl Touch {
     pub(crate) fn force(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.data.force)
     }
-}
-
-/// The target of the Touch, which it keeps alive.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_touch_target(touch: &InterfaceCell) -> *mut c_void {
-    touch.implementation::<Touch>().target.as_ptr()
 }

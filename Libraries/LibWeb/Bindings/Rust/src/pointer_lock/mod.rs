@@ -129,7 +129,7 @@ fn pointer_lock_state(page_id: u64) -> Option<PointerLockState> {
 }
 
 /// https://w3c.github.io/pointerlock/#dfn-pointer-lock-target
-fn pointer_lock_target(page_id: u64) -> Option<DomNode> {
+pub(crate) fn pointer_lock_target(page_id: u64) -> Option<DomNode> {
     let (locks, _) = POINTER_LOCKS.get()?;
     locks.locks.borrow().get(&page_id).map(|state| state.target)
 }
@@ -157,7 +157,7 @@ fn is_connected(node: DomNode, cx: impl OnMainThread) -> bool {
     dom_bindings::is_connected(cx, node.cell())
 }
 
-fn page_id_of_document(document: DomNode) -> u64 {
+pub(crate) fn page_id_of_document(document: DomNode) -> u64 {
     // SAFETY: The node is a live document.
     unsafe { web_pointer_lock_page_id(document.as_ptr()) }
 }

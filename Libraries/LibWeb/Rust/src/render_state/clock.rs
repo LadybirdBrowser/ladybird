@@ -2172,12 +2172,7 @@ pub(crate) fn presented_color_for_testing(host: &DocumentHost, element: StyleNod
 /// Whether the mouse event with the input event id `input_event_id` is older than the newest pointer move `host`'s
 /// document knows of, and notes the id of one that is not, which the host handles: an older event moves neither the
 /// hover nor the pointer.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_mouse_event_is_outdated(
-    host: &DocumentHost,
-    input_event_id: u64,
-    is_wheel_event: bool,
-) -> bool {
+pub(crate) fn mouse_event_is_outdated(host: &DocumentHost, input_event_id: u64, is_wheel_event: bool) -> bool {
     let outdated = host.mouse_event_is_outdated(input_event_id, is_wheel_event);
     if outdated && hover::logs_hover() {
         ak::warnln!(
@@ -2186,6 +2181,16 @@ pub extern "C" fn document_host_mouse_event_is_outdated(
         );
     }
     outdated
+}
+
+/// See [`mouse_event_is_outdated`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_mouse_event_is_outdated(
+    host: &DocumentHost,
+    input_event_id: u64,
+    is_wheel_event: bool,
+) -> bool {
+    mouse_event_is_outdated(host, input_event_id, is_wheel_event)
 }
 
 /// The properties compositor animations drove on the box of `element` in the last frame a tick of a lane of `host`'s

@@ -7,14 +7,15 @@
 //! What the user does to an input element beyond editing its text: committing a change, the Enter key, the spin
 //! buttons and arrow keys that step its value, dragging the thumb of a slider, the cancel button of a search field, and
 //! the color the user picks.
-//!
-//! Working out where on a slider the pointer is stays in C++, which the steps here reach through hooks::input_step().
+
+use core::ptr::NonNull;
 
 use crate::css::css_enums::direction;
 use crate::css::css_enums::writing_mode;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::css_pixels::CssPixels;
-use crate::css::css_pixels::FfiCssPixelPoint;
+use crate::dom::bindings;
+use crate::dom::bindings::OnMainThread;
 use crate::dom::cssom_view::MouseEventGeometry;
 use crate::dom::cssom_view::document_and_host;
 use crate::dom::cssom_view::forced_read;
@@ -452,35 +453,46 @@ pub unsafe extern "C" fn rust_html_input_set_slider_value_from_user(input: &Node
     set_slider_value_from_user(&mut main_thread, input, number, commit);
 }
 
-/// See [`set_slider_value_from_position`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_slider_value_from_position(
-    input: &NodeCell,
-    viewport_position: FfiCssPixelPoint,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
-    set_slider_value_from_position(&mut main_thread, input, viewport_position.into());
+/// The input element that a press on `pressed_node` starts to drag the thumb of, if any.
+pub fn slider_dragged_by_press(cx: impl OnMainThread, pressed_node: &NodeCell) -> Option<NonNull<NodeCell>> {
+    let (main_thread, pressed_node) = bindings::main_thread_and_node(cx, pressed_node);
+    core::iter::successors(Some(pressed_node), |node| node.parent_or_shadow_host())
+        .find(|node| node.class_id() == NodeClassId::HTMLInputElement)
+        .filter(|&input| type_state(input) == INPUT_TYPE_STATE_RANGE && is_mutable(&main_thread, input))
+        .map(|input| NonNull::from(input.cell()))
 }
 
-/// See [`finish_slider_drag`], with the value before the drag the string whose raw word is `value_before_edit`, which
-/// C++ lends for the call, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, the word that of a live string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_finish_slider_drag(input: &NodeCell, value_before_edit: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
-    // SAFETY: Guaranteed by the caller.
-    let value_before_edit = unsafe { ak::Utf16String::from_raw_borrowed(value_before_edit) };
-    finish_slider_drag(&mut main_thread, input, &value_before_edit);
+/// Whether the user may go on dragging the thumb of `input`, an input element.
+pub fn may_drag_slider(cx: impl OnMainThread, input: &NodeCell) -> bool {
+    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    input.is_connected()
+        && hooks::is_fully_active(&mut main_thread, input.document())
+        && is_mutable(&main_thread, input)
+        && type_state(input) == INPUT_TYPE_STATE_RANGE
+}
+
+/// The value of `input`, an input element, if every change that the user made of it is committed.
+pub fn committed_slider_value(cx: impl OnMainThread, input: &NodeCell) -> Option<ak::Utf16String> {
+    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    (!has_uncommitted_changes(input)).then(|| input_state::value(&mut main_thread, input))
+}
+
+/// The value of `input`, an input element.
+pub fn slider_value(cx: impl OnMainThread, input: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    input_state::value(&mut main_thread, input)
+}
+
+/// See [`set_slider_value_from_position`].
+pub fn drag_slider_to(cx: impl OnMainThread, input: &NodeCell, viewport_position: CssPixelPoint) {
+    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    set_slider_value_from_position(&mut main_thread, input, viewport_position);
+}
+
+/// See [`finish_slider_drag`].
+pub fn end_slider_drag(cx: impl OnMainThread, input: &NodeCell, value_before_edit: &ak::Utf16String) {
+    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    finish_slider_drag(&mut main_thread, input, value_before_edit);
 }
 
 /// What the user picking `picked_value`, the serialization of a color without its alpha, in the color picker of

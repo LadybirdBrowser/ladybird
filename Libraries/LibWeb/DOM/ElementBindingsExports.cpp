@@ -34,13 +34,6 @@ enum class ElementObject : u8 {
     ClassList,
 };
 
-// The steps with a pointer ID that web_dom_element_pointer_capture() runs.
-enum class PointerCapture : u8 {
-    Set,
-    Release,
-    Has,
-};
-
 // The members of CheckVisibilityOptions as the bits that web_dom_element_check_visibility() takes.
 enum class CheckVisibilityFlag : u8 {
     CheckOpacity = 1 << 0,
@@ -77,7 +70,6 @@ FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
 bool web_dom_element_check_visibility(Element*, u8 flags);
 bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
-bool web_dom_element_pointer_capture(RustFFI::HookException*, Element*, PointerCapture, i32 pointer_id, bool* result);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
@@ -145,25 +137,6 @@ bool web_dom_element_attach_shadow(RustFFI::HookException* exception, Element* e
         return false;
     *result = shadow_root.release_value().ptr();
     return true;
-}
-
-bool web_dom_element_pointer_capture(RustFFI::HookException* exception, Element* element, PointerCapture which, i32 pointer_id, bool* result)
-{
-    *result = false;
-    switch (which) {
-    case PointerCapture::Set: {
-        auto set = element->set_pointer_capture(pointer_id);
-        return completed_normally(*exception, set);
-    }
-    case PointerCapture::Release: {
-        auto released = element->release_pointer_capture(pointer_id);
-        return completed_normally(*exception, released);
-    }
-    case PointerCapture::Has:
-        *result = element->has_pointer_capture(pointer_id);
-        return true;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promise)

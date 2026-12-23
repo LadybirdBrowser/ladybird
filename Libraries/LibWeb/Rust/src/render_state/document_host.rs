@@ -1118,6 +1118,11 @@ impl DocumentHost {
         false
     }
 
+    /// The last pointer input the host took in, excluding moves only the render clock has heard of.
+    pub(crate) fn last_handled_pointer_input_event(&self) -> u64 {
+        self.newest_pointer_input_event.get()
+    }
+
     /// Takes the boundary events a hover a rendering update kept owes, where the host handled no mouse move since: where
     /// the pointer was, in the context's device pixels, or none where it left the context, and the element a lane's hover
     /// put the hover on there, if one did.
@@ -1825,10 +1830,10 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
     }
 }
 
-/// The last pointer input the host took in, excluding moves only the render clock has heard of.
+/// See [`DocumentHost::last_handled_pointer_input_event`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_last_handled_pointer_input_event(host: &DocumentHost) -> u64 {
-    host.newest_pointer_input_event.get()
+    host.last_handled_pointer_input_event()
 }
 
 /// Whether the frame of `host`'s document flies, where the host has not taken it in yet, whether or not it landed.

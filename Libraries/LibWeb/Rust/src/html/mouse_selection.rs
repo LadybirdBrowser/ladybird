@@ -1838,6 +1838,22 @@ fn chrome_metrics(zoom_level: f64) -> FfiChromeMetrics {
     }
 }
 
+/// What a hit test of `document` at `point` in its visual viewport finds: the node, and the box if it is committed.
+pub(super) fn hit_test(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    point: CssPixelPoint,
+) -> Option<(Option<NodeRef>, Option<NodeSlotId>)> {
+    MouseSelector::new(main_thread, &MouseSelection::idle(), document)
+        .hit_test(point)
+        .map(|hit| (hit.node, hit.row))
+}
+
+/// Focuses what a press at `point` in the visual viewport of `document` lands on, as a press of the mouse does.
+pub(super) fn focus_for_press(main_thread: &mut MainThread<'_>, document: NodeRef, point: CssPixelPoint) {
+    MouseSelector::new(main_thread, &MouseSelection::idle(), document).focus_for_press(point);
+}
+
 /// Takes `step` of the selection `state` that follows the mouse in `document`, the active document of the event
 /// handler that embeds the state, for C++, and writes what the step answers to `outcome`.
 ///

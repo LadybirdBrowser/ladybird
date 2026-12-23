@@ -107,7 +107,7 @@ fn is_middle_click_paste_target(main_thread: &MainThread<'_>, node: NodeRef) -> 
 }
 
 /// The link that a click on `click_target` activates, if any.
-fn link_reached_by_click(main_thread: &MainThread<'_>, click_target: NodeRef) -> Option<NodeRef> {
+pub(super) fn link_reached_by_click(main_thread: &MainThread<'_>, click_target: NodeRef) -> Option<NodeRef> {
     // A click goes no further than the first disabled form control on its path, so it activates a link inside that
     // control, but not a link the control is in. The walk follows the flat tree, as the click's path and the link lookup
     // do.
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn rust_html_link_reached_by_click(click_target: &NodeCell
 
 /// The target of the click that a press on `mouse_down_target` and a release on `mouse_up_target` make, where the
 /// pointer was captured by `pointer_capture_target` as the pointerup event fired, if it was.
-fn target_for_click_event(
+pub(super) fn target_for_click_event(
     mouse_down_target: Option<NodeRef>,
     mouse_up_target: NodeRef,
     pointer_capture_target: Option<NodeRef>,

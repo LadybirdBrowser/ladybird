@@ -479,6 +479,11 @@ impl EventCore {
     }
 
     #[inline(always)]
+    pub fn set_composed(&self, composed: bool) {
+        self.composed.set(composed);
+    }
+
+    #[inline(always)]
     pub fn unset_canceled(&self) {
         self.canceled.set(false);
     }

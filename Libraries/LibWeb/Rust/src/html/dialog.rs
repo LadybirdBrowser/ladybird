@@ -31,7 +31,6 @@ use crate::dom::hooks;
 use crate::dom::hooks::DialogStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::ToggleTaskTracker;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
@@ -849,7 +848,7 @@ fn light_dismiss_open_dialogs(
 
     // 1. Assert: event's isTrusted attribute is true.
     // 2. Let document be event's target's node document.
-    // NB: C++ asserts that the event is trusted, and passes its target, which the event does not have yet.
+    // NB: Only the pointer events of the user agent get here, with their target, which they do not have yet.
     let document = target.document();
 
     // 3. If document's open dialogs list is empty, then return.
@@ -1024,25 +1023,18 @@ pub(crate) fn close_watcher_is_enabled(main_thread: &MainThread<'_>, dialog: Nod
 /// Runs light dismiss activities for a trusted pointer event of `event_type` whose target is `target`, and whose
 /// clientX and clientY are `client_x` and `client_y`.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#run-light-dismiss-activities
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_light_dismiss_activities(
-    target: &NodeCell,
+pub(super) fn run_light_dismiss_activities(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
     event_type: LightDismissEventType,
     client_x: f64,
     client_y: f64,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
-
     // To run light dismiss activities, given a PointerEvent event:
 
     // 1. Run light dismiss open popovers with event.
-    popover::light_dismiss_open_popovers(&mut main_thread, target, event_type);
+    popover::light_dismiss_open_popovers(main_thread, target, event_type);
 
     // 2. Run light dismiss open dialogs with event.
-    light_dismiss_open_dialogs(&mut main_thread, target, event_type, client_x, client_y);
+    light_dismiss_open_dialogs(main_thread, target, event_type, client_x, client_y);
 }

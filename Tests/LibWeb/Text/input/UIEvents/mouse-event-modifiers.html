@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #target {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100px;
+        height: 100px;
+    }
+</style>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const pressed = event =>
+            ["shiftKey", "ctrlKey", "altKey", "metaKey"].filter(key => event[key]).join(" ") || "none";
+        for (const type of ["pointermove", "mousemove", "pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+            target.addEventListener(type, event => println(`${event.type}: ${pressed(event)}`));
+
+        const none = 0;
+        const shift = internals.MOD_SHIFT;
+        const alt = internals.MOD_ALT;
+
+        println("Shift is pressed between the press and the release");
+        internals.mouseMove(10, 10, none);
+        internals.mouseDown(10, 10, 1, 0, none);
+        internals.mouseUp(10, 10, 0, shift);
+
+        println("Shift is released between the press and the release");
+        internals.mouseMove(20, 20, none);
+        internals.mouseDown(20, 20, 1, 0, shift);
+        internals.mouseUp(20, 20, 0, none);
+
+        println("Shift is replaced by Alt between a move and the press");
+        internals.mouseMove(30, 30, shift);
+        internals.mouseDown(30, 30, 1, 0, alt);
+        internals.mouseUp(30, 30, 0, alt);
+    });
+</script>
