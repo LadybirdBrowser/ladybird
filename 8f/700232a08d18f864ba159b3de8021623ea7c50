@@ -1,0 +1,13 @@
+Ladybird waits for the popup’s page to load and report its size
+and first contentful paint, with time limits. Qt also waits for
+a frame at the view’s current size before showing the popover.
+
+In Chromium, which embeds Blink, ExtensionPopup calls ShowBubble()
+from DocumentOnLoadCompletedInPrimaryMainFrame() or at once if the
+host has loaded. Gecko’s ViewPopup.attach() waits for browserReady
+and gives browserLoaded a timeout, then applies any saved dimensions.
+WebKit’s WebExtensionAction invokes readyToPresentPopup() from
+popupSizeDidChange() or on a timeout after document load.
+
+These are source comparisons. Ladybird also checks the frame because
+the Hub can tell Qt to show the popup before Qt has its pixels.
