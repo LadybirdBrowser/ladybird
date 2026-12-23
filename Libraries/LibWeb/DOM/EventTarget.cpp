@@ -447,13 +447,6 @@ bool EventTarget::has_event_listener(Utf16FlyString const& type) const
     return RustFFI::rust_dom_event_listener_list_has(this, RustFFI::EventListenerQuery::OfType, type.raw_identity());
 }
 
-bool EventTarget::has_non_passive_event_listener(Utf16FlyString const& type) const
-{
-    if (!may_have_event_listener(event_type_summary_bit(type)))
-        return false;
-    return RustFFI::rust_dom_event_listener_list_has(this, RustFFI::EventListenerQuery::NonPassiveOfType, type.raw_identity());
-}
-
 Vector<Utf16FlyString> EventTarget::event_types_of_event_listeners() const
 {
     Vector<Utf16FlyString> types;

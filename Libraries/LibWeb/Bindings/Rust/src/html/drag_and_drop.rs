@@ -32,9 +32,8 @@ use crate::bindings::event_target::{current_high_resolution_time_of_node_documen
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::event::EventInterface;
-use crate::ui_events::mouse_event::{
-    MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData,
-};
+use crate::ui_events::mouse_event::MouseEvent;
+use crate::ui_events::platform_event::PlatformPointerInput;
 use crate::ui_events::ui_event::{UIEvent, UIEventData};
 
 unsafe extern "C" {
@@ -42,54 +41,14 @@ unsafe extern "C" {
     fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
 }
 
-/// The UIEvents::KeyModifier flags that the event handler passes.
-const KEY_MODIFIER_ALT: u32 = 1 << 0;
-const KEY_MODIFIER_CTRL: u32 = 1 << 1;
-const KEY_MODIFIER_SHIFT: u32 = 1 << 2;
-const KEY_MODIFIER_SUPER: u32 = 1 << 3;
-
 /// The state of the input devices that the DND events of one iteration of the drag-and-drop operation report, with the
 /// coordinates the event handler computed for them, as Page/EventHandler.cpp passes it.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct DragAndDropInput {
-    screen_x: f64,
-    screen_y: f64,
-    page_x: f64,
-    page_y: f64,
-    client_x: f64,
-    client_y: f64,
-    offset_x: f64,
-    offset_y: f64,
-    button: u32,
-    buttons: u32,
-    modifiers: u32,
+    pointer: PlatformPointerInput,
     /// The input event the iteration runs for, or 0 for input that did not come through the compositor.
     input_event_id: u64,
-}
-
-impl DragAndDropInput {
-    fn mouse_event_data(&self) -> MouseEventData {
-        let modifiers = [
-            (KEY_MODIFIER_CTRL, MODIFIER_CTRL),
-            (KEY_MODIFIER_SHIFT, MODIFIER_SHIFT),
-            (KEY_MODIFIER_ALT, MODIFIER_ALT),
-            (KEY_MODIFIER_SUPER, MODIFIER_META),
-        ]
-        .iter()
-        .filter(|(key_modifier, _)| self.modifiers & key_modifier != 0)
-        .fold(0, |modifiers, (_, modifier)| modifiers | modifier);
-        // NB: The button is the event handler's UIEvents::MouseButton, as the C++ code that this replaces passed it.
-        MouseEventData::of_user_interaction(
-            (self.screen_x, self.screen_y),
-            (self.page_x, self.page_y),
-            (self.client_x, self.client_y),
-            (self.offset_x, self.offset_y),
-            self.button as i16,
-            self.buttons as u16,
-            modifiers,
-        )
-    }
 }
 
 /// A file that the user drags into the page from outside it: its contents, whose ownership passes to the operation, and
@@ -252,7 +211,7 @@ impl DragAndDropOperation {
         //     for user interaction events.
         let drag_event = DragEvent::create_for_drag_data_store(
             vm,
-            MouseEvent::new(ui_event, input.mouse_event_data()),
+            MouseEvent::new(ui_event, input.pointer.mouse_event_data_with_platform_button()),
             &self.drag_data_store(),
             &self.current_drag_operation.borrow(),
         );
@@ -313,7 +272,7 @@ impl DragAndDropOperation {
             return;
         };
         self.drag_data_store()
-            .show_feedback(document, (input.client_x, input.client_y), input.input_event_id);
+            .show_feedback(document, input.pointer.client_position(), input.input_event_id);
     }
 
     /// When the drag-and-drop operation has completed, we no longer need the drag data store and its related fields.

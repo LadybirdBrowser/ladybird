@@ -834,14 +834,24 @@ pub(super) fn remove_all_event_listeners(main_thread: &mut MainThread<'_>, targe
     }
 }
 
+/// Whether the event listener list of `target` has a listener of the type, the interned string whose raw word is
+/// `type_raw`, whose removed is false and whose passive is not true.
+pub(super) fn has_non_passive_listener(target: &EventTargetRef, type_raw: usize) -> bool {
+    listener_list(target).is_some_and(|list| {
+        (0..list.len()).any(|index| {
+            let listener = list.get(index);
+            let fields = listener.fields();
+            fields.type_raw() == type_raw && !fields.removed() && fields.passive() != Some(true)
+        })
+    })
+}
+
 /// What C++ asks of the event listener list of a target, see rust_dom_event_listener_list_has().
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EventListenerQuery {
     /// Whether the list has a listener of the type.
     OfType,
-    /// Whether the list has a listener of the type whose removed is false and whose passive is not true.
-    NonPassiveOfType,
     /// Whether the list has a keydown or keypress listener whose passive is not true, which blocks keyboard scrolling.
     BlockingKeyboard,
     /// Whether the list has a wheel or mousewheel listener whose passive is not true, which blocks wheel scrolling.
@@ -872,9 +882,6 @@ pub unsafe extern "C" fn rust_dom_event_listener_list_has(
         let fields = listener.fields();
         match query {
             EventListenerQuery::OfType => fields.type_raw() == type_raw,
-            EventListenerQuery::NonPassiveOfType => {
-                fields.type_raw() == type_raw && !fields.removed() && fields.passive() != Some(true)
-            }
             EventListenerQuery::BlockingKeyboard => {
                 fields.passive() != Some(true)
                     && matches!(

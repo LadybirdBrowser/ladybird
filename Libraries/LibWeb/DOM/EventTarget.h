@@ -72,7 +72,6 @@ public:
 
     bool has_event_listener(Utf16FlyString const& type) const;
     // Whether the target has a listener of the type whose removed is false and whose passive is not true.
-    bool has_non_passive_event_listener(Utf16FlyString const& type) const;
     Vector<Utf16FlyString> event_types_of_event_listeners() const;
     // https://dom.spec.whatwg.org/#eventtarget-event-listener-list
     size_t event_listener_count() const;
