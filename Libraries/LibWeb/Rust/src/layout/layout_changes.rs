@@ -779,27 +779,6 @@ pub(crate) fn set_svg_attribute_facts(
     queue(host, change);
 }
 
-/// Publishes only the resources a graphics element's style names, leaving what its attributes parse to alone. Style
-/// records are replaced far more often than an SVG attribute changes, and parsing every presentation attribute again
-/// to carry four names would make every style change pay for it.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_svg_style_references(
-    host: &DocumentHost,
-    element: u32,
-    mask: u32,
-    clip_path: u32,
-    fill: u32,
-    stroke: u32,
-) {
-    let Some(element) = StyleNodeID::from_raw(element) else {
-        return;
-    };
-    set_svg_style_references(host, element, [mask, clip_path, fill, stroke, 0, 0, 0]);
-    // SAFETY: The host calls this on the main thread, for a live element.
-    let references = unsafe { crate::svg::style_references::css_box_mask_layer_reference_atoms(host, element) };
-    set_css_box_mask_layer_references(host, element, references);
-}
-
 /// Publishes the masks the mask layers of a CSS box with more than one mask layer name, one per layer.
 pub(crate) fn set_css_box_mask_layer_references(host: &DocumentHost, element: StyleNodeID, references: Box<[u32]>) {
     queue(host, LayoutChange::CssBoxMaskLayerReferences { element, references });
@@ -811,21 +790,11 @@ pub(crate) fn set_svg_style_references(host: &DocumentHost, element: StyleNodeID
 }
 
 /// Publishes the clip paths the styles of an element's `::before` and `::after` name.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_pseudo_element_clip_path_references(
-    host: &DocumentHost,
-    element: u32,
-    before: u32,
-    after: u32,
-) {
-    let Some(element) = StyleNodeID::from_raw(element) else {
-        return;
-    };
-    let change = LayoutChange::PseudoElementClipPathReferences {
-        element,
-        references: [before, after],
-    };
-    queue(host, change);
+pub(crate) fn set_pseudo_element_clip_path_references(host: &DocumentHost, element: StyleNodeID, references: [u32; 2]) {
+    queue(
+        host,
+        LayoutChange::PseudoElementClipPathReferences { element, references },
+    );
 }
 
 /// Publishes the MathML attributes of `element`, which the layout of its box reads.

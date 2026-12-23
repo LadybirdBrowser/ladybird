@@ -132,6 +132,15 @@ bool InstalledStyle::display_is_none_ignoring_animations() const
     return StyleEngineFFI::style_engine_view_display_is_none_ignoring_animations(&view);
 }
 
+bool InstalledStyle::may_name_svg_resource() const
+{
+    if (!m_record)
+        return false;
+    auto const& mask = *static_cast<ComputedValuesFFI::MaskValues const*>(style_record_group_payload<ComputedValues::MaskValues::style_group_index>(groups()));
+    auto tag = [](auto const& handle) { return static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer)->tag; };
+    return tag(mask.clip_path) == StyleValueFFI::StyleValueData::Tag::Url || tag(mask.mask_image) != StyleValueFFI::StyleValueData::Tag::Keyword;
+}
+
 bool InstalledStyle::display_is_none() const
 {
     if (!m_record)
@@ -281,29 +290,6 @@ bool ComputedValues::BackgroundValues::has_background_image() const
             return true;
     }
     return false;
-}
-
-static Optional<URL> resource_url(void const* pointer)
-{
-    auto const* value_data = static_cast<StyleValueFFI::StyleValueData const*>(pointer);
-    VERIFY(value_data);
-    if (value_data->tag == StyleValueFFI::StyleValueData::Tag::Url)
-        return url_from_rust_data(value_data->url._0->url, value_data->url._0->url_type, value_data->url._0->modifiers);
-    return {};
-}
-
-Optional<URL> ComputedValues::MaskValues::mask_source_url() const
-{
-    auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(mask_image.pointer);
-    VERIFY(value);
-    if (value->tag == StyleValueFFI::StyleValueData::Tag::ValueList && value->value_list.values.length() == 1)
-        return resource_url(value->value_list.values.pointer[0].pointer);
-    return resource_url(value);
-}
-
-Optional<URL> ComputedValues::MaskValues::clip_path_value() const
-{
-    return resource_url(clip_path.pointer);
 }
 
 ComputedValues::ComputedValues() = default;

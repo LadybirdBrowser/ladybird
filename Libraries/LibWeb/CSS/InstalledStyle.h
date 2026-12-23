@@ -87,6 +87,9 @@ public:
     bool display_is_none() const;
     bool display_is_none_ignoring_animations() const;
 
+    // Whether the record has a clip path or a mask that may name an SVG resource.
+    bool may_name_svg_resource() const;
+
 private:
     StyleEngineFFI::Record const* m_record { nullptr };
 };

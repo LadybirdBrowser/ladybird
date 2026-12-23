@@ -1,0 +1,6 @@
+element refers to the clip path: RECREATED
+element came back without the reference: PRESERVED
+element came back with the reference: RECREATED
+host refers to the clip path: RECREATED
+host came back without the reference: PRESERVED
+host came back with the reference: RECREATED

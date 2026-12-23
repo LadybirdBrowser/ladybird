@@ -39,7 +39,8 @@ use crate::html::speculative_html_parser::document_url;
 use crate::html::style_element::StyleCore;
 use crate::stage::MainThread;
 use crate::svg::referrers::{
-    DocumentReferrers, LayoutTreeRebuild, MarkerIds, set_referenced_marker_ids, web_svg_request_layout_tree_rebuild,
+    DocumentReferrers, LayoutTreeRebuild, ReferencingStyle, ResourceIds, set_referenced_resource_ids,
+    web_svg_request_layout_tree_rebuild,
 };
 use crate::svg::svg_image_element::ImageElementState;
 use crate::svg::svg_svg_element::ActiveSvgView;
@@ -1147,7 +1148,12 @@ pub unsafe extern "C" fn rust_svg_element_removed(element: &NodeCell, old_root: 
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The old root is live.
     let old_root = unsafe { NodeRef::from_cell(old_root, &main_thread) };
-    set_referenced_marker_ids(&mut main_thread, element, MarkerIds::default());
+    set_referenced_resource_ids(
+        &mut main_thread,
+        element,
+        ReferencingStyle::Element,
+        ResourceIds::default(),
+    );
 
     let root = element.root();
     // NB: The entry of any other element instance that leaves its shadow tree does nothing until a prune drops it.

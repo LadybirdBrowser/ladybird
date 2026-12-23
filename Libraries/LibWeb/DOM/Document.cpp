@@ -8411,49 +8411,11 @@ void Document::request_frame_for_pending_repaint()
         container->document().request_frame_for_pending_repaint();
 }
 
-// NB: libweb_rust republishes the patterns whose `href` chain passes through the ID, and keeps the elements whose
-//     markers the ID names, see Rust/src/svg/referrers.rs.
+// NB: libweb_rust republishes the patterns whose `href` chain passes through the ID, and keeps the elements whose style
+//     names the ID, see Rust/src/svg/referrers.rs.
 void Document::svg_resource_id_changed(Utf16FlyString const& id)
 {
-    rebuild_css_box_svg_resource_referrers(id);
     RustFFI::rust_svg_resource_id_changed(this, id.raw_identity());
-}
-
-static void remove_stale_css_box_svg_resource_referrers(Utf16FlyString const& id, GC::WeakHashSet<Element>& referrers)
-{
-    GC::RootVector<GC::Ref<Element>> stale_referrers;
-    for (auto& referrer : referrers) {
-        if (!Layout::css_box_references_svg_resource(referrer, id))
-            stale_referrers.append(referrer);
-    }
-    for (auto& referrer : stale_referrers)
-        referrers.remove(*referrer);
-}
-
-void Document::register_css_box_svg_resource_referrer(Utf16FlyString const& id, Element& element)
-{
-    m_css_box_svg_resource_referrers.ensure(id).set(element);
-    if (m_css_box_svg_resource_referrers.size() <= m_css_box_svg_resource_referrers_sweep_size)
-        return;
-    m_css_box_svg_resource_referrers.remove_all_matching([](auto const& id, auto& referrers_of_id) {
-        remove_stale_css_box_svg_resource_referrers(id, referrers_of_id);
-        return referrers_of_id.is_empty();
-    });
-    m_css_box_svg_resource_referrers_sweep_size = max<size_t>(64, m_css_box_svg_resource_referrers.size() * 2);
-}
-
-void Document::rebuild_css_box_svg_resource_referrers(Utf16FlyString const& id)
-{
-    auto referrers = m_css_box_svg_resource_referrers.find(id);
-    if (referrers == m_css_box_svg_resource_referrers.end())
-        return;
-    remove_stale_css_box_svg_resource_referrers(id, referrers->value);
-    for (auto& referrer : referrers->value) {
-        if (referrer.is_connected())
-            referrer.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange);
-    }
-    if (referrers->value.is_empty())
-        m_css_box_svg_resource_referrers.remove(referrers);
 }
 
 void Document::note_svg_paint_resources_changed()

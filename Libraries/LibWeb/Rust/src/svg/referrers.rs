@@ -5,7 +5,7 @@
  */
 
 //! The SVG elements of a document whose rendering depends on what an ID names: the patterns that inherit from the
-//! pattern their href names, and the elements whose markers their style names.
+//! pattern their href names, and the elements whose style names markers, masks or clip paths.
 
 use crate::dom::element::as_element;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -23,6 +23,7 @@ use crate::svg::paint_servers::referenced_id;
 use crate::svg::use_element::{document_references, ensure_document_references};
 use ak::{Utf16FlyString, Utf16StringUnits};
 use core::cell::{Cell, RefCell};
+use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -39,8 +40,24 @@ unsafe extern "C" {
     pub(crate) fn web_svg_request_layout_tree_rebuild(element: RawNodeRef, reason: LayoutTreeRebuild);
 }
 
-/// The marker IDs that the ‘marker-start’, ‘marker-mid’ and ‘marker-end’ of an element name.
-pub(crate) type MarkerIds = [Option<Utf16FlyString>; 3];
+/// The IDs of the resources that the style of an element names: its markers, and the masks and the clip path of its CSS
+/// box.
+pub(crate) type ResourceIds = SmallVec<[Utf16FlyString; 3]>;
+
+/// Whose style names resources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ReferencingStyle {
+    /// The style of the element.
+    Element,
+    /// The styles of the `::before` and `::after` of the element.
+    PseudoElements,
+}
+
+/// An element, by its address, and which of its styles is meant.
+type StyleKey = (NodePointer, ReferencingStyle);
+
+/// The elements whose styles name an ID.
+type StyleReferrers = HashMap<StyleKey, WeakNode>;
 
 /// The elements a document keeps track of, held weakly. A dead element leaves its entries, which the next prune drops.
 #[derive(Default)]
@@ -48,10 +65,10 @@ pub(crate) struct DocumentReferrers {
     /// The connected patterns of the document, shadow trees included: a pattern's href resolves in the document scope,
     /// so a pattern inside a use element's shadow tree can still inherit from a template in the document.
     patterns: RefCell<HashMap<NodePointer, WeakNode>>,
-    /// The marker IDs that each element that names markers names.
-    marker_ids: RefCell<HashMap<NodePointer, (WeakNode, MarkerIds)>>,
-    /// The elements that name each marker ID.
-    marker_referrers: RefCell<HashMap<Utf16FlyString, HashMap<NodePointer, WeakNode>>>,
+    /// The IDs that each style that names resources names.
+    resource_ids: RefCell<HashMap<StyleKey, (WeakNode, ResourceIds)>>,
+    /// The elements whose styles name each ID.
+    resource_referrers: RefCell<HashMap<Utf16FlyString, StyleReferrers>>,
     insertions_since_last_prune: Cell<usize>,
 }
 
@@ -62,17 +79,17 @@ fn is_live(entry: &WeakNode, node: NodeRef) -> bool {
 impl DocumentReferrers {
     fn note_insertion(&self) {
         let insertions = self.insertions_since_last_prune.get() + 1;
-        let size = self.patterns.borrow().len() + self.marker_ids.borrow().len();
+        let size = self.patterns.borrow().len() + self.resource_ids.borrow().len();
         if insertions < size.max(64) {
             self.insertions_since_last_prune.set(insertions);
             return;
         }
         self.insertions_since_last_prune.set(0);
         self.patterns.borrow_mut().retain(|_, pattern| pattern.get().is_some());
-        self.marker_ids
+        self.resource_ids
             .borrow_mut()
             .retain(|_, (element, _)| element.get().is_some());
-        self.marker_referrers.borrow_mut().retain(|_, referrers| {
+        self.resource_referrers.borrow_mut().retain(|_, referrers| {
             referrers.retain(|_, referrer| referrer.get().is_some());
             !referrers.is_empty()
         });
@@ -219,18 +236,24 @@ pub(crate) fn view_attribute_change_steps(
     });
 }
 
-/// Notes the marker IDs that the style of `element` names, `ids`.
-pub(crate) fn set_referenced_marker_ids(main_thread: &mut MainThread<'_>, element: NodeRef, ids: MarkerIds) {
+/// Notes the IDs of the resources that `style` of `element` names, `ids`.
+pub(crate) fn set_referenced_resource_ids(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    style: ReferencingStyle,
+    ids: ResourceIds,
+) {
     let document = element.document();
     let references = match document_references(document) {
         Some(references) => references,
-        None if ids.iter().all(Option::is_none) => return,
+        None if ids.is_empty() => return,
         None => ensure_document_references(main_thread, document),
     };
+    let key = (element.pointer(), style);
     let previous = references
-        .marker_ids
+        .resource_ids
         .borrow()
-        .get(&element.pointer())
+        .get(&key)
         .filter(|(entry, _)| is_live(entry, element))
         .map(|(_, previous)| previous.clone())
         .unwrap_or_default();
@@ -239,41 +262,36 @@ pub(crate) fn set_referenced_marker_ids(main_thread: &mut MainThread<'_>, elemen
     }
 
     {
-        let mut marker_referrers = references.marker_referrers.borrow_mut();
-        for previous_id in previous.iter().flatten() {
-            if ids.iter().flatten().any(|id| id == previous_id) {
-                continue;
-            }
-            if let Some(referrers) = marker_referrers.get_mut(previous_id) {
-                referrers.remove(&element.pointer());
+        let mut resource_referrers = references.resource_referrers.borrow_mut();
+        for previous_id in previous.iter().filter(|previous_id| !ids.contains(previous_id)) {
+            if let Some(referrers) = resource_referrers.get_mut(previous_id) {
+                referrers.remove(&key);
                 if referrers.is_empty() {
-                    marker_referrers.remove(previous_id);
+                    resource_referrers.remove(previous_id);
                 }
             }
         }
-        for id in ids.iter().flatten() {
-            if !previous.iter().flatten().any(|previous_id| previous_id == id) {
-                marker_referrers
-                    .entry(id.clone())
-                    .or_default()
-                    .insert(element.pointer(), WeakNode::new(element));
-            }
+        for id in ids.iter().filter(|id| !previous.contains(id)) {
+            resource_referrers
+                .entry(id.clone())
+                .or_default()
+                .insert(key, WeakNode::new(element));
         }
     }
 
-    if ids.iter().all(Option::is_none) {
-        references.marker_ids.borrow_mut().remove(&element.pointer());
+    if ids.is_empty() {
+        references.resource_ids.borrow_mut().remove(&key);
         return;
     }
     references
-        .marker_ids
+        .resource_ids
         .borrow_mut()
-        .insert(element.pointer(), (WeakNode::new(element), ids));
+        .insert(key, (WeakNode::new(element), ids));
     references.note_insertion();
 }
 
 /// Republishes the patterns whose `href` chain passes through `id`, and has the layout trees of the elements whose
-/// markers `id` names rebuilt, for `id` now names another element in the document `document`, or none.
+/// style names `id` rebuilt, for `id` now names another element in the document `document`, or none.
 ///
 /// # Safety
 ///
@@ -290,10 +308,16 @@ pub unsafe extern "C" fn rust_svg_resource_id_changed(document: &NodeCell, id: u
     republish_patterns_inheriting_from(&mut main_thread, references, id.as_units());
 
     let referrers: Vec<NodeRef> = references
-        .marker_referrers
+        .resource_referrers
         .borrow()
         .get(&id)
-        .map(|referrers| referrers.values().filter_map(WeakNode::get).collect())
+        .map(|referrers| {
+            referrers
+                .values()
+                .filter_map(WeakNode::get)
+                .filter(|referrer| referrer.is_connected())
+                .collect()
+        })
         .unwrap_or_default();
     for referrer in referrers {
         // SAFETY: The referrer is live.

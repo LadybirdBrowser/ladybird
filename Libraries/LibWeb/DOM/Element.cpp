@@ -960,7 +960,7 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
     if (value_changed == AttributeValueChanged::Yes) {
         // An SVG element's parsed attributes are layout input, published under its style node. Published here,
         // after the change steps, rather than from SVGElement's: each SVG element runs its base class's steps before it
-        // parses the new value itself. Only attributes read by Layout::publish_svg_attribute_facts() need republication.
+        // parses the new value itself. Only attributes read by rust_svg_publish_attribute_facts() need republication.
         if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
             auto affects_svg_attribute_facts = [&]() {
                 switch (local_name.raw_identity()) {
@@ -1521,10 +1521,8 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
     if (has_flag(effects, CSS::MainEffects::SvgReferences)) {
         // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
         // attributes for the layout tree build to resolve, so they follow every record the element takes.
-        if (Layout::element_publishes_svg_style_references(*this)) {
-            if (Layout::publish_svg_style_references(*this, old_style))
-                set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
-        }
+        if (Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, old_style.groups()))
+            set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
     }
 
     if (has_any_flag(effects, CSS::MainEffects::SvgReferences | CSS::MainEffects::HostBoxFacts)) {
@@ -1659,10 +1657,9 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     // retaining the record as the descendant's current computed style.
     if (auto* layout_node = unsafe_layout_node(read))
         layout_node->pin_style_record_for_cxx_consumers();
-    auto const had_css_box_svg_reference = !is<SVG::SVGElement>(*this) && Layout::references_svg_resource(m_installed_style);
-    m_installed_style = {};
-    if (had_css_box_svg_reference)
-        Layout::publish_svg_style_references(*this, {});
+    auto const held_before = exchange(m_installed_style, {});
+    if (!is<SVG::SVGElement>(*this) && held_before.may_name_svg_resource())
+        Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, held_before.groups());
 
     // NB: SVG resources can still affect rendering when a DOM ancestor has display:none.
     //     Restore their styles in this style update, so painting never needs to materialize
@@ -3100,16 +3097,11 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
         CSS::StyleEngineFFI::style_engine_record_waiting_children_may_be_revealed(this);
     // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
     // attributes for the layout tree build to resolve, so they follow every record the element takes.
-    // OPTIMIZATION: An element that takes no record, as one that leaves the tree, publishes none, so the records it
-    //               held are not read for that.
-    auto const style_names_svg_resources = [&] {
-        return is<SVG::SVGGraphicsElement>(*this)
-            || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::references_svg_resource(held_before)) || Layout::references_svg_resource(m_installed_style)));
-    };
-    if (!!style_record_identity && style_names_svg_resources()) {
-        if (Layout::publish_svg_style_references(*this, held_before))
-            set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
-    }
+    // OPTIMIZATION: An SVG element that takes no record, as one that leaves the tree, publishes none, so the records it
+    //               held are not read for that. A CSS box that named a mask or a clip path stops referring to it.
+    if ((is<SVG::SVGGraphicsElement>(*this) ? !!style_record_identity : (!is<SVG::SVGElement>(*this) && (held_before.may_name_svg_resource() || m_installed_style.may_name_svg_resource())))
+        && Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, held_before.groups()))
+        set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
     if (auto* svg_element = as_if<SVG::SVGElement>(*this))
         svg_element->update_boxes_clipped_by_enclosing_clip_path_after_style_change(read, held_before, m_installed_style);
     if (timeline_declarations_changed)
