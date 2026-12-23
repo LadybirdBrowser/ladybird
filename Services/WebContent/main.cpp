@@ -293,14 +293,14 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
 
     if (!echo_server_port_string_view.is_empty()) {
         if (auto maybe_echo_server_port = echo_server_port_string_view.to_number<u16>(); maybe_echo_server_port.has_value())
-            Web::Internals::Internals::set_echo_server_port(maybe_echo_server_port.value());
+            Web::Internals::set_echo_server_port(maybe_echo_server_port.value());
         else
             VERIFY_NOT_REACHED();
     }
 
     if (!https_echo_server_port_string_view.is_empty()) {
         if (auto maybe_https_echo_server_port = https_echo_server_port_string_view.to_number<u16>(); maybe_https_echo_server_port.has_value())
-            Web::Internals::Internals::set_https_echo_server_port(maybe_https_echo_server_port.value());
+            Web::Internals::set_https_echo_server_port(maybe_https_echo_server_port.value());
         else
             VERIFY_NOT_REACHED();
     }
