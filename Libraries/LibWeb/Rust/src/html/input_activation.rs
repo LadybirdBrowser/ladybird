@@ -23,7 +23,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
+use crate::dom::hooks::InputPicker;
 use crate::dom::hooks::SelectStep;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
@@ -263,7 +263,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
         // 5. Otherwise, update the file selection for element.
         // NB: The page runs the steps after the prompt once it closes, see HTML::did_select_files().
         set_is_open(input, true);
-        hooks::input_step(main_thread, input, InputStep::ShowFilePicker, false);
+        hooks::show_picker(main_thread, input, InputPicker::File);
     }
     // 6. Otherwise, the user agent should show the relevant user interface for selecting a value for element, in the
     //    way it normally would when the user interacts with the control.
@@ -274,10 +274,10 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     //    (If this closes a file selection picker, then per the above that will lead to firing either input and change
     //    events, or a cancel event.)
     else if type_state(input) == INPUT_TYPE_STATE_COLOR {
-        let shows = hooks::input_step(main_thread, input, InputStep::ShowColorPicker, false);
+        let shows = hooks::show_picker(main_thread, input, InputPicker::Color);
         set_is_open(input, shows);
     } else if facts & INPUT_FACT_HAS_DATE_PICKER != 0 {
-        let shows = hooks::input_step(main_thread, input, InputStep::ShowDatePicker, false);
+        let shows = hooks::show_picker(main_thread, input, InputPicker::Date);
         set_is_open(input, shows);
     } else {
         focus(

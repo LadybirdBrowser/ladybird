@@ -315,14 +315,6 @@ void Page::navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigab
     // NB: The tab's focused navigable outlives the documents it shows, and is cleared when it is itself destroyed.
     if (GC::Ref { navigable } == m_mouse_event_tracking_navigable.ptr())
         m_mouse_event_tracking_navigable = nullptr;
-
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select) {
-        auto target = m_pending_non_blocking_dialog_target.ptr();
-        if (!target || target->document().has_been_destroyed()) {
-            select_dropdown_closed(m_select_dropdown_request_id, {});
-            m_client->page_did_close_select_dropdown();
-        }
-    }
 }
 
 void Page::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Optional<UniqueNodeID> node_id, ScreenshotOrigin origin)
@@ -1512,170 +1504,36 @@ void Page::run_steps_after_dialog_closed()
         on_closed->function()();
 }
 
-bool Page::did_request_color_picker(HTML::HTMLInputElement& target, Color current_color)
-{
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
-        m_pending_non_blocking_dialog = PendingNonBlockingDialog::ColorPicker;
-        m_value_before_color_picker = HTML::input_value(target);
-        m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
-
-        m_client->page_did_request_color_picker(current_color);
-        return true;
-    }
-    // NB: Where another dialog is showing, no picker opens for this input.
-    return m_pending_non_blocking_dialog_target.ptr().ptr() == &target;
-}
-
 void Page::color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUpdateState state)
 {
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::ColorPicker) {
-        if (state == HTML::ColorPickerUpdateState::Closed)
-            m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
-
-        if (m_pending_non_blocking_dialog_target) {
-            auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
-            if (picked_color.has_value())
-                DOM::RustFFI::rust_html_input_did_pick_color(&input_element, picked_color->to_utf16_string_without_alpha().into_raw(), state == HTML::ColorPickerUpdateState::Closed);
-            else if (state == HTML::ColorPickerUpdateState::Closed)
-                DOM::RustFFI::rust_html_input_did_dismiss_color_picker(&input_element, m_value_before_color_picker.release_value().into_raw());
-            if (state == HTML::ColorPickerUpdateState::Closed)
-                m_pending_non_blocking_dialog_target = nullptr;
-        }
-    }
+    auto color = picked_color.map([](auto const& color) { return color.to_utf16_string_without_alpha().into_raw(); });
+    web_page_color_picker_update(m_state, color.has_value() ? &color.value() : nullptr, state == HTML::ColorPickerUpdateState::Closed);
 }
 
-bool Page::did_request_date_picker(HTML::HTMLInputElement& target, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
-{
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
-        m_pending_non_blocking_dialog = PendingNonBlockingDialog::DatePicker;
-        m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
-        m_pending_date_picker_input_type = input_type;
-
-        m_client->page_did_request_date_picker(move(input_type), move(value), move(minimum), move(maximum), GC::create_function(heap(), GC::captures(*this), [](Page& page, Optional<Utf16String> value) {
-            page.date_picker_closed(move(value));
-        }));
-        return true;
-    }
-    // NB: Where another dialog is showing, no picker opens for this input.
-    return m_pending_non_blocking_dialog_target.ptr().ptr() == &target;
-}
-
-void Page::date_picker_closed(Optional<Utf16String> picked_value)
-{
-    if (m_pending_non_blocking_dialog != PendingNonBlockingDialog::DatePicker)
-        return;
-    m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
-    auto requested_input_type = move(m_pending_date_picker_input_type);
-
-    if (m_pending_non_blocking_dialog_target) {
-        auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
-        m_pending_non_blocking_dialog_target = nullptr;
-        // NB: A picker opened for another type of input gives a value that does not apply to this one.
-        if (HTML::input_type_keyword(input_element) != requested_input_type)
-            picked_value = {};
-        DOM::RustFFI::rust_html_input_date_picker_closed(&input_element, picked_value.has_value(), picked_value.value_or({}).into_raw());
-    }
-}
-
-void Page::did_request_file_picker(HTML::HTMLInputElement& target, HTML::FileFilter const& accepted_file_types, HTML::AllowMultipleFiles allow_multiple_files)
-{
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
-        m_pending_non_blocking_dialog = PendingNonBlockingDialog::FilePicker;
-        m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
-
-        m_client->page_did_request_file_picker(accepted_file_types, allow_multiple_files, GC::create_function(heap(), GC::captures(*this), [](Page& page, Vector<Web::HTML::SelectedFile> value) {
-            page.file_picker_closed(value);
-        }));
-    }
-}
-
-void Page::file_picker_closed(Span<HTML::SelectedFile> selected_files)
-{
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::FilePicker) {
-        m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
-
-        if (m_pending_non_blocking_dialog_target) {
-            auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
-            HTML::input_did_select_files(input_element, selected_files);
-
-            m_pending_non_blocking_dialog_target = nullptr;
-        }
-    }
-}
-
-bool Page::did_request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items)
+CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, u64 request_id)
 {
     auto navigable = target.document().navigable();
-    if (!navigable)
-        return false;
     CSSPixelRect rect;
     DOM::RustFFI::rust_dom_element_bounding_client_rect(&target, &rect);
 
-    // A picker left pending by a select that's gone, or by one in a document that's no longer fully active, blocks
-    // nothing: That select can't take the choice.
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select) {
-        auto pending_target = m_pending_non_blocking_dialog_target.ptr();
-        if (!pending_target || !pending_target->document().is_fully_active()) {
-            m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
-            m_pending_non_blocking_dialog_target = nullptr;
-            m_select_dropdown_items.clear();
-        }
-    }
-
-    // The select whose picker shows sends its options again when they change.
-    bool updates_the_picker = m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select && m_pending_non_blocking_dialog_target.ptr().ptr() == &target;
-    if (m_pending_non_blocking_dialog != PendingNonBlockingDialog::None && !updates_the_picker)
-        return false;
     GC::Ptr<GC::Function<void(Optional<u32>)>> on_close;
-    if (!updates_the_picker) {
-        // A choice in a picker that has since closed must not reach the next select.
-        on_close = GC::create_function(heap(), GC::captures(*this, ++m_select_dropdown_request_id), [](Page& page, u64 id, Optional<u32> item) {
-            page.select_dropdown_closed(id, item);
+    if (request_id) {
+        on_close = GC::create_function(heap(), GC::captures(*this, request_id), [](Page& page, u64 id, Optional<u32> item) {
+            web_page_select_dropdown_closed(page.m_state, id, item.has_value() ? &item.value() : nullptr);
         });
     }
-    m_pending_non_blocking_dialog = PendingNonBlockingDialog::Select;
-    m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
-    m_select_dropdown_items = items;
     auto style = target.computed_style();
     auto item_font_size = style ? style->font_size() : CSS::InitialValues::font_size();
     auto select_rect = navigable->to_page_rect(rect);
+    DevicePixelRect device_rect;
     if (is<HTML::HTMLInputElement>(target)) {
-        m_last_select_dropdown_rect = Gfx::enclosing_int_rect(select_rect.to_type<float>() * client().device_pixels_per_css_pixel()).to_type<DevicePixels>();
+        device_rect = Gfx::enclosing_int_rect(select_rect.to_type<float>() * client().device_pixels_per_css_pixel()).to_type<DevicePixels>();
     } else {
-        m_last_select_dropdown_rect = css_to_device_rect(select_rect);
-        m_last_select_dropdown_rect.set_bottom(css_to_device_point(select_rect.bottom_left()).y());
+        device_rect = css_to_device_rect(select_rect);
+        device_rect.set_bottom(css_to_device_point(select_rect.bottom_left()).y());
     }
-    m_client->page_did_request_select_dropdown(navigable->local_root()->id(), m_last_select_dropdown_rect, item_font_size, move(items), on_close);
-    return true;
-}
-
-void Page::close_select_dropdown_of(HTML::HTMLElement const& select)
-{
-    if (m_pending_non_blocking_dialog != PendingNonBlockingDialog::Select || m_pending_non_blocking_dialog_target.ptr().ptr() != &select)
-        return;
-    m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
-    m_pending_non_blocking_dialog_target = nullptr;
-    m_select_dropdown_items.clear();
-    m_client->page_did_close_select_dropdown();
-}
-
-void Page::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id)
-{
-    if (m_pending_non_blocking_dialog != PendingNonBlockingDialog::Select || request_id != m_select_dropdown_request_id)
-        return;
-
-    m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
-    auto target = m_pending_non_blocking_dialog_target.ptr();
-    m_pending_non_blocking_dialog_target = nullptr;
-    m_select_dropdown_items.clear();
-    if (!target)
-        return;
-
-    if (auto* input = as_if<HTML::HTMLInputElement>(*target)) {
-        DOM::RustFFI::rust_html_input_data_list_suggestions_closed(input, selected_item_id.has_value(), selected_item_id.value_or(0));
-        return;
-    }
-    DOM::RustFFI::rust_html_select_did_select_item(&as<HTML::HTMLSelectElement>(*target), selected_item_id.has_value(), selected_item_id.value_or(0));
+    m_client->page_did_request_select_dropdown(navigable->local_root()->id(), device_rect, item_font_size, move(items), on_close);
+    return device_to_css_rect(device_rect);
 }
 
 void Page::replace_context_menu_misspelling(Utf16String const& replacement)
@@ -2419,6 +2277,9 @@ void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cel
 void web_page_client_request_spelling_menu_action_for_testing(PageClient&, SpellingMenuActionForTesting, u32 guess_index);
 void web_page_client_request_translation(PageClient&, ReadonlySpan<TranslationRunABI>, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*));
 void web_page_client_request_page_translation_for_testing(PageClient&, FlatPtr target_language);
+void web_page_client_close_select_dropdown(DOM::Node&);
+void web_page_client_request_color_picker(DOM::Node& input, u32 color);
+void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value);
 
 bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect)
 {
@@ -2556,6 +2417,26 @@ void web_page_client_request_text_replacement(PageClient& page_client, FlatPtr t
     page_client.page_did_request_text_replacement(Utf16String::from_raw(text), GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Optional<TextReplacement> replacement) {
         auto abi = replacement.map([](auto const& it) { return SuggestionABI { it.start, it.length, it.text.raw_identity() }; });
         on_answer(request.ptr(), abi.has_value() ? &abi.value() : nullptr);
+    }));
+}
+
+void web_page_client_close_select_dropdown(DOM::Node& document)
+{
+    document.document().page().client().page_did_close_select_dropdown();
+}
+
+void web_page_client_request_color_picker(DOM::Node& input, u32 color)
+{
+    input.document().page().client().page_did_request_color_picker(Color::from_bgra(color));
+}
+
+void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value)
+{
+    auto& element = as<DOM::Element>(input);
+    auto& page = input.document().page();
+    page.client().page_did_request_date_picker(Utf16FlyString::from_raw(input_type).to_utf16_string(), Utf16String::from_raw(value), element.get_attribute(HTML::AttributeNames::min).value_or({}), element.get_attribute(HTML::AttributeNames::max).value_or({}), GC::create_function(page.heap(), GC::captures(page.state()), [](auto& state, Optional<Utf16String> picked) {
+        auto value = picked.map([](auto const& value) { return Utf16String { value }.into_raw(); });
+        web_page_date_picker_closed(state, value.has_value() ? &value.value() : nullptr);
     }));
 }
 

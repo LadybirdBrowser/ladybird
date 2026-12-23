@@ -884,97 +884,9 @@ static void send_key(HTML::Window& window, HTML::HTMLElement& target, Utf16Strin
     window.page().handle_keyup(key_code, modifiers, 0, false);
 }
 
-static void for_each_select_picker_option(Vector<HTML::SelectItem> const& items, auto callback)
-{
-    for (auto const& item : items) {
-        item.visit(
-            [&](HTML::SelectItemOption const& option) { callback(option); },
-            [&](HTML::SelectItemOptionGroup const& group) {
-                for (auto const& option : group.items)
-                    callback(option);
-            },
-            [](HTML::DataListSuggestion const&) { },
-            [](HTML::SelectItemSeparator const&) { });
-    }
-}
-
-static String data_list_suggestions(HTML::Window& window)
-{
-    StringBuilder builder;
-    for (auto const& item : window.page().select_dropdown_items()) {
-        if (!item.has<HTML::DataListSuggestion>())
-            continue;
-        auto const& suggestion = item.get<HTML::DataListSuggestion>();
-        if (!builder.is_empty())
-            builder.append(", "sv);
-        if (suggestion.highlighted)
-            builder.append('*');
-        builder.append(suggestion.value);
-        if (!suggestion.label.is_empty())
-            builder.appendff(" ({})", suggestion.label);
-    }
-    return builder.to_string_without_validation();
-}
-
-static void choose_data_list_suggestion(HTML::Window& window, WebIDL::UnsignedLong index)
-{
-    auto const& items = window.page().select_dropdown_items();
-    if (index < items.size() && items[index].has<HTML::DataListSuggestion>())
-        window.page().select_dropdown_closed(window.page().select_dropdown_request_id(), items[index].get<HTML::DataListSuggestion>().id);
-}
-
-static String select_picker_items(HTML::Window& window)
-{
-    StringBuilder builder;
-    bool first = true;
-    for_each_select_picker_option(window.page().select_dropdown_items(), [&](HTML::SelectItemOption const& option) {
-        if (!exchange(first, false))
-            builder.append(" | "sv);
-        if (option.selected)
-            builder.append('*');
-        builder.append(option.label);
-    });
-    return builder.to_string_without_validation();
-}
-
-static CSSPixelRect last_select_picker_anchor(HTML::Window& window)
-{
-    return window.page().last_select_dropdown_rect();
-}
-
-static void choose_select_picker_item(HTML::Window& window, Utf16String const& label)
-{
-    Optional<u32> chosen_item_id;
-    for_each_select_picker_option(window.page().select_dropdown_items(), [&](HTML::SelectItemOption const& option) {
-        if (!chosen_item_id.has_value() && !option.disabled && option.label == label)
-            chosen_item_id = option.id;
-    });
-    window.page().select_dropdown_closed(window.page().select_dropdown_request_id(), chosen_item_id);
-}
-
-static WebIDL::UnsignedLong select_picker_item_id(HTML::Window& window, Utf16String const& label)
-{
-    WebIDL::UnsignedLong item_id = 0;
-    for_each_select_picker_option(window.page().select_dropdown_items(), [&](HTML::SelectItemOption const& option) {
-        if (!item_id && option.label == label)
-            item_id = option.id;
-    });
-    return item_id;
-}
-
 static WebIDL::UnsignedLongLong speculative_request_count()
 {
     return ResourceLoader::speculative_requests_for_testing();
-}
-
-static WebIDL::UnsignedLongLong select_picker_request_id(HTML::Window& window)
-{
-    return window.page().select_dropdown_request_id();
-}
-
-static void complete_select_picker(HTML::Window& window, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id)
-{
-    window.page().select_dropdown_closed(request_id, item_id);
 }
 
 static void send_key_at_position(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& position_key_name, Utf16String const& character, WebIDL::UnsignedShort modifiers, Utf16String const& unmodified_character)
@@ -3338,14 +3250,6 @@ void web_internals_commit_text(HTML::Window&);
 void web_internals_set_marked_text_from_input_method(HTML::Window&, FlatPtr text);
 void web_internals_commit_text_from_input_method(HTML::Window&, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length);
 void web_internals_unmark_text_from_input_method(HTML::Window&);
-FlatPtr web_internals_data_list_suggestions(HTML::Window&);
-void web_internals_choose_data_list_suggestion(HTML::Window&, WebIDL::UnsignedLong index);
-FlatPtr web_internals_select_picker_items(HTML::Window&);
-void web_internals_last_select_picker_anchor(HTML::Window&, double& x, double& y, double& width, double& height);
-void web_internals_choose_select_picker_item(HTML::Window&, FlatPtr label);
-WebIDL::UnsignedLong web_internals_select_picker_item_id(HTML::Window&, FlatPtr label);
-WebIDL::UnsignedLongLong web_internals_select_picker_request_id(HTML::Window&);
-void web_internals_complete_select_picker(HTML::Window&, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id);
 FlatPtr web_internals_hovered_link(HTML::Window&);
 FlatPtr web_internals_current_cursor(HTML::Window&);
 FlatPtr web_internals_current_cursor_pixel(HTML::Window&, i32 x, i32 y);
@@ -3621,50 +3525,6 @@ void web_internals_commit_text_from_input_method(HTML::Window& window, FlatPtr t
 void web_internals_unmark_text_from_input_method(HTML::Window& window)
 {
     unmark_text_from_input_method(window);
-}
-
-FlatPtr web_internals_data_list_suggestions(HTML::Window& window)
-{
-    return Utf16String::from_utf8(data_list_suggestions(window)).into_raw();
-}
-
-void web_internals_choose_data_list_suggestion(HTML::Window& window, WebIDL::UnsignedLong index)
-{
-    choose_data_list_suggestion(window, index);
-}
-
-FlatPtr web_internals_select_picker_items(HTML::Window& window)
-{
-    return Utf16String::from_utf8(select_picker_items(window)).into_raw();
-}
-
-void web_internals_last_select_picker_anchor(HTML::Window& window, double& x, double& y, double& width, double& height)
-{
-    auto rect = last_select_picker_anchor(window);
-    x = rect.x().to_double();
-    y = rect.y().to_double();
-    width = rect.width().to_double();
-    height = rect.height().to_double();
-}
-
-void web_internals_choose_select_picker_item(HTML::Window& window, FlatPtr label)
-{
-    choose_select_picker_item(window, Utf16String::from_raw(label));
-}
-
-WebIDL::UnsignedLong web_internals_select_picker_item_id(HTML::Window& window, FlatPtr label)
-{
-    return select_picker_item_id(window, Utf16String::from_raw(label));
-}
-
-WebIDL::UnsignedLongLong web_internals_select_picker_request_id(HTML::Window& window)
-{
-    return select_picker_request_id(window);
-}
-
-void web_internals_complete_select_picker(HTML::Window& window, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id)
-{
-    complete_select_picker(window, request_id, item_id);
 }
 
 // The raw word of the string, whose reference passes to the caller, or 0 for none.

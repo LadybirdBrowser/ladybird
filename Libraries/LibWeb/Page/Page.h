@@ -393,21 +393,10 @@ public:
     void add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
     void remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
 
-    bool did_request_color_picker(HTML::HTMLInputElement& target, Color current_color);
     void color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUpdateState state);
 
-    bool did_request_date_picker(HTML::HTMLInputElement& target, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum);
-    void date_picker_closed(Optional<Utf16String> picked_value);
-
-    void did_request_file_picker(HTML::HTMLInputElement& target, HTML::FileFilter const& accepted_file_types, HTML::AllowMultipleFiles);
-    void file_picker_closed(Span<HTML::SelectedFile> selected_files);
-
-    bool did_request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items);
-    void select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id);
-    u64 select_dropdown_request_id() const { return m_select_dropdown_request_id; }
-    void close_select_dropdown_of(HTML::HTMLElement const&);
-    Vector<HTML::SelectItem> const& select_dropdown_items() const { return m_select_dropdown_items; }
-    CSSPixelRect last_select_dropdown_rect() const { return device_to_css_rect(m_last_select_dropdown_rect); }
+    // Has the client show the items below the element, in the drop-down box that already shows if the ID is 0.
+    CSSPixelRect request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, u64 request_id);
 
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     bool spell_checking_available() const { return m_spell_checking_available; }
@@ -442,14 +431,6 @@ public:
     // https://w3c.github.io/geolocation/#dfn-emulated-position-data
     // NB: The top-level traversable's, which the UI process tells every page representing it.
     void set_emulated_position_data(Geolocation::GeolocationPositionResult const*);
-
-    enum class PendingNonBlockingDialog {
-        None,
-        ColorPicker,
-        DatePicker,
-        FilePicker,
-        Select,
-    };
 
     void register_media_element(Badge<HTML::HTMLMediaElement>, UniqueNodeID media_id);
     void unregister_media_element(Badge<HTML::HTMLMediaElement>, UniqueNodeID media_id);
@@ -699,14 +680,6 @@ private:
     // The checks if unloading is canceled that are still running. They wait on tasks and dialogs that may never come
     // back, so this page keeps them alive until they finish, if need be by timing out.
     HashTable<GC::Ref<HTML::CheckUnloadingCanceledState>> m_unloading_canceled_checks;
-
-    PendingNonBlockingDialog m_pending_non_blocking_dialog { PendingNonBlockingDialog::None };
-    GC::Weak<HTML::HTMLElement> m_pending_non_blocking_dialog_target;
-    Vector<HTML::SelectItem> m_select_dropdown_items;
-    DevicePixelRect m_last_select_dropdown_rect;
-    u64 m_select_dropdown_request_id { 0 };
-    Optional<Utf16String> m_value_before_color_picker;
-    Utf16String m_pending_date_picker_input_type;
 
     bool m_spell_checking_available { false };
     bool m_writing_suggestions_available { false };

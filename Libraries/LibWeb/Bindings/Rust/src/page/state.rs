@@ -19,6 +19,7 @@ use super::fullscreen::Fullscreen;
 use super::geolocation::GeolocationRequests;
 use super::notifications::Notifications;
 use super::page_client::CppPageClient;
+use super::pickers::Pickers;
 use super::text_services::TextServices;
 use super::translation::Translation;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -43,6 +44,7 @@ pub(crate) struct PageState {
     pub(super) fullscreen: Fullscreen,
     pub(super) geolocation: GeolocationRequests,
     pub(super) notifications: Notifications,
+    pub(super) pickers: Pickers,
     pub(super) text_services: TextServices,
     pub(super) translation: Translation,
 }
@@ -110,6 +112,7 @@ pub extern "C" fn web_page_state_create(
             fullscreen: Fullscreen::default(),
             geolocation: GeolocationRequests::default(),
             notifications: Notifications::default(),
+            pickers: Pickers::default(),
             text_services: TextServices::default(),
             translation: Translation::default(),
         })

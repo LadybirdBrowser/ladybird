@@ -372,21 +372,7 @@ unsafe extern "C" {
     );
     fn web_internals_unmark_text_from_input_method(window: *mut c_void);
     /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
-    fn web_internals_data_list_suggestions(window: *mut c_void) -> usize;
-    fn web_internals_choose_data_list_suggestion(window: *mut c_void, index: u32);
     /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
-    fn web_internals_select_picker_items(window: *mut c_void) -> usize;
-    fn web_internals_last_select_picker_anchor(
-        window: *mut c_void,
-        x: &mut f64,
-        y: &mut f64,
-        width: &mut f64,
-        height: &mut f64,
-    );
-    fn web_internals_choose_select_picker_item(window: *mut c_void, label: usize);
-    fn web_internals_select_picker_item_id(window: *mut c_void, label: usize) -> u32;
-    fn web_internals_select_picker_request_id(window: *mut c_void) -> u64;
-    fn web_internals_complete_select_picker(window: *mut c_void, request_id: u64, item_id: u32);
     /// The hovered link, an AK::Utf16String that the callee gives up, or 0 for none.
     fn web_internals_hovered_link(window: *mut c_void) -> usize;
     /// The name of the current cursor, an AK::Utf16String that the callee gives up.
@@ -2902,55 +2888,53 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn data_list_suggestions(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the labels.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_data_list_suggestions(self.window.as_ptr())) })
+    pub(crate) fn data_list_suggestions(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(page(cx).data_list_suggestions())
     }
 
-    pub(crate) fn choose_data_list_suggestion(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_choose_data_list_suggestion(self.window.as_ptr(), index) };
+    pub(crate) fn choose_data_list_suggestion(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
+        let page = self::page(cx);
+        if let Some(id) = page.data_list_suggestion_id(index as usize) {
+            page.select_dropdown_closed(cx.vm(), page.select_dropdown_request_id(), Some(id));
+        }
         Ok(())
     }
 
-    pub(crate) fn select_picker_items(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the labels.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_select_picker_items(self.window.as_ptr())) })
+    pub(crate) fn select_picker_items(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(page(cx).select_dropdown_options())
     }
 
     pub(crate) fn last_select_picker_anchor(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMRect>> {
-        let (mut x, mut y, mut width, mut height) = (0.0, 0.0, 0.0, 0.0);
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_last_select_picker_anchor(self.window.as_ptr(), &mut x, &mut y, &mut width, &mut height);
-        };
+        let [x, y, width, height] = page(cx).select_dropdown_anchor();
         Ok(allocate(cx.vm(), |_| DOMRect::new(x, y, width, height)))
     }
 
-    pub(crate) fn choose_select_picker_item(&self, _: &BrandedCallContext<'_>, label: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the label is lent for the call.
-        unsafe { web_internals_choose_select_picker_item(self.window.as_ptr(), label.raw_identity()) };
+    pub(crate) fn choose_select_picker_item(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        label: Utf16String,
+    ) -> WebIdlResult<()> {
+        let page = self::page(cx);
+        let chosen_id = page.select_dropdown_option_id(&label, true);
+        page.select_dropdown_closed(cx.vm(), page.select_dropdown_request_id(), chosen_id);
         Ok(())
     }
 
-    pub(crate) fn select_picker_item_id(&self, _: &BrandedCallContext<'_>, label: Utf16String) -> WebIdlResult<u32> {
-        // SAFETY: The window is live, and the label is lent for the call.
-        Ok(unsafe { web_internals_select_picker_item_id(self.window.as_ptr(), label.raw_identity()) })
+    pub(crate) fn select_picker_item_id(&self, cx: &BrandedCallContext<'_>, label: Utf16String) -> WebIdlResult<u32> {
+        Ok(page(cx).select_dropdown_option_id(&label, false).unwrap_or(0))
     }
 
-    pub(crate) fn select_picker_request_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_select_picker_request_id(self.window.as_ptr()) })
+    pub(crate) fn select_picker_request_id(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+        Ok(page(cx).select_dropdown_request_id())
     }
 
     pub(crate) fn complete_select_picker(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         request_id: u64,
         item_id: u32,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_complete_select_picker(self.window.as_ptr(), request_id, item_id) };
+        page(cx).select_dropdown_closed(cx.vm(), request_id, Some(item_id));
         Ok(())
     }
 

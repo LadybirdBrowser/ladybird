@@ -758,9 +758,13 @@ pub struct ElementStepHooks {
     pub remove_task: extern "C" fn(task_id: u64),
     /// See [`select_step`].
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef) -> bool,
+    /// See [`show_picker`].
+    pub show_picker: extern "C" fn(input: RawNodeRef, picker: InputPicker) -> bool,
     /// See [`request_select_dropdown`].
     pub request_select_dropdown:
         unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
+    /// See [`close_select_dropdown`].
+    pub close_select_dropdown: extern "C" fn(element: RawNodeRef),
     /// See [`select_type_ahead`].
     pub select_type_ahead: unsafe extern "C" fn(
         select: RawNodeRef,
@@ -1320,12 +1324,6 @@ pub enum InputStep {
     /// Listens for the click events at the other node, the picker indicator or the file selector button of the target,
     /// to show the picker of the target, if applicable.
     ListenForPickerIndicatorClick,
-    /// Asks the page to show the file picker of the target.
-    ShowFilePicker,
-    /// Asks the page to show the color picker of the target. Answers whether it shows.
-    ShowColorPicker,
-    /// Asks the page to show the date picker of the target. Answers whether it shows.
-    ShowDatePicker,
     /// Tells the page that the target, the focused area, takes other text from input methods.
     InputMethodContextChanged,
     /// Whether the style engine records the state changes of the target.
@@ -1333,8 +1331,6 @@ pub enum InputStep {
     /// Publishes what the type attribute state of the target, which just changed, decides for its painting, and also its
     /// presentational hints where the flag says so.
     TypeStateChanged,
-    /// Has the page close the drop-down box with the suggestions of the target.
-    CloseDataListSuggestions,
     /// Whether an input method is composing text in the node document of the target.
     IsInputMethodComposing,
 }
@@ -2352,8 +2348,6 @@ pub enum SelectStep {
     QueuePickerUpdate,
     /// Answers whether the node document of the element has a navigable and is fully active.
     IsInShownDocument,
-    /// Has the page close the drop-down box of the element, where it shows one, without a choice.
-    ClosePicker,
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,
@@ -2390,6 +2384,32 @@ pub(crate) fn select_step(
     (hooks(main_thread).element_steps.select_step)(select, step, other.into())
 }
 
+/// A picker that the page shows for an input element, see [`show_picker`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputPicker {
+    File,
+    Color,
+    Date,
+}
+
+/// Has the page show `picker` for `input`. Answers whether it shows, which it does not while another picker does.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef, picker: InputPicker) -> bool {
+    (hooks(main_thread).element_steps.show_picker)(input, picker)
+}
+
+/// Has the page close the drop-down box of `element`, a select or an input element, where it shows one, without a
+/// choice.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn close_select_dropdown(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    (hooks(main_thread).element_steps.close_select_dropdown)(element);
+}
+
 /// What an item of the drop-down box of a select or an input element is, see [`SelectPickerItem`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2406,7 +2426,7 @@ pub enum SelectPickerItemKind {
     DataListSuggestion,
 }
 
-/// An item of the drop-down box of a select or an input element, which C++ shows, see [`request_select_dropdown`].
+/// An item of the drop-down box of a select or an input element, which the page shows, see [`request_select_dropdown`].
 #[repr(C)]
 pub struct SelectPickerItem {
     pub kind: SelectPickerItemKind,
@@ -2414,9 +2434,9 @@ pub struct SelectPickerItem {
     pub disabled: bool,
     pub id: u32,
     /// The label of an option or a group, stripped and with its whitespace collapsed for an option, as a raw
-    /// AK::Utf16String that C++ adopts.
+    /// AK::Utf16String that the page adopts.
     pub label: usize,
-    /// The value of an option, as a raw AK::Utf16String that C++ adopts.
+    /// The value of an option, as a raw AK::Utf16String that the page adopts.
     pub value: usize,
 }
 

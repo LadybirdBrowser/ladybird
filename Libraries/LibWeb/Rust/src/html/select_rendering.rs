@@ -778,7 +778,7 @@ fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
     }
     set_is_open(main_thread, select, false);
     select_core(&select).picker_options.clear();
-    hooks::select_step(main_thread, select, SelectStep::ClosePicker, None);
+    hooks::close_select_dropdown(main_thread, select);
 }
 
 /// The removing steps of select elements.
@@ -867,7 +867,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, select: Node
 
 /// Chooses the option of the item whose id is `id` of the drop-down box of `select`, which the page closed, where the
 /// user chose one.
-fn did_select_item(main_thread: &mut MainThread<'_>, select: NodeRef, id: Option<u32>) {
+pub(crate) fn did_select_item(main_thread: &mut MainThread<'_>, select: NodeRef, id: Option<u32>) {
     set_is_open(main_thread, select, false);
 
     let core = select_core(&select);
@@ -1309,14 +1309,6 @@ pub extern "C" fn rust_html_select_update_picker(select: EntryNode<'_>) {
         return;
     }
     request_the_picker(&mut main_thread, select);
-}
-
-/// Chooses the option of the item whose id is `id` of the drop-down box of `select`, which the page closed, where
-/// `has_id` says the user chose one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_select_did_select_item(select: EntryNode<'_>, has_id: bool, id: u32) {
-    let (mut main_thread, select) = select.enter();
-    did_select_item(&mut main_thread, select, has_id.then_some(id));
 }
 
 /// Has the rendering of the select elements of `option` show its label, as text below one of its descendants changed.
