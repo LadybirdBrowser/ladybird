@@ -943,9 +943,13 @@ impl Procedures<'_> {
         // 7. If has finite timeline and auto-rewind is true:
         //    1. Set the flag auto align start time to true.
         //    2. Set the animation’s hold time to previous current time.
-        // AD-HOC: The flag is set when previous current time is unresolved, whatever auto-rewind is, and the hold time
-        //         is left as it is.
-        if has_finite_timeline && previous_current_time.is_none() {
+        if has_finite_timeline && auto_rewind == AutoRewind::Yes {
+            self.set_auto_align_start_time(true);
+            self.set_hold_time(previous_current_time);
+        }
+        // AD-HOC: An animation played without auto-rewind, as a CSS animation is, also gets an auto-aligned start
+        //         time where it has no current time yet, or it would never start on its finite timeline.
+        else if has_finite_timeline && previous_current_time.is_none() {
             self.set_auto_align_start_time(true);
         }
 
@@ -1190,7 +1194,8 @@ impl Procedures<'_> {
 
         // 3. Let animation’s pending playback rate be the additive inverse of its effective playback rate (i.e.
         //    -effective playback rate).
-        self.set_pending_playback_rate(Some(-self.playback().effective_playback_rate()));
+        // NB: Subtracting from zero keeps a playback rate of zero from becoming negative zero.
+        self.set_pending_playback_rate(Some(0.0 - self.playback().effective_playback_rate()));
 
         // 4. Run the steps to play an animation for animation with the auto-rewind flag set to true.
         //    If the steps to play an animation throw an exception, set animation’s pending playback rate to original
@@ -1481,7 +1486,10 @@ impl Procedures<'_> {
             self.set_start_time(Some(end_offset));
         }
 
-        // 8. Clear hold time.
+        // 8. Apply any pending playback rate on animation.
+        self.apply_any_pending_playback_rate();
+
+        // 9. Clear hold time.
         self.set_hold_time(None);
     }
 
@@ -2055,7 +2063,14 @@ impl Procedures<'_> {
     /// Plays a CSS animation as its animation-play-state asks.
     /// https://drafts.csswg.org/css-animations-1/#animation-play-state
     pub(crate) fn play_from_css(&mut self) -> Result<(), AnimationError> {
-        self.play_an_animation(AutoRewind::Yes, Invalidate::Yes)
+        // The animation is played with the auto-rewind flag set to false.
+        // AD-HOC: The first play of a CSS animation, before it has a current time, rewinds it so that it starts at all.
+        let auto_rewind = if self.current_time().is_none() {
+            AutoRewind::Yes
+        } else {
+            AutoRewind::No
+        };
+        self.play_an_animation(auto_rewind, Invalidate::Yes)
     }
 
     /// Pauses a CSS animation as its animation-play-state asks.
