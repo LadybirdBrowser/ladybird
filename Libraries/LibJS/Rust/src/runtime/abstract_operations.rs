@@ -2223,6 +2223,10 @@ fn get_substitution<'a>(
     // 4. Let templateRemainder be replacementTemplate.
     let mut template_remainder = replacement_template;
 
+    // OPTIMIZATION: A "$<" is literal text without named captures, and once no ">" is left. So from then on, step 5.g.i
+    //               doesn't search the rest of the template for one.
+    let mut should_search_for_greater_than = !named_captures.is_undefined();
+
     // 5. Repeat, while templateRemainder is not the empty String,
     while !template_remainder.is_empty() {
         // a. NOTE: The following steps isolate ref (a prefix of templateRemainder), determine refReplacement (its replacement), and then append that replacement to result.
@@ -2334,10 +2338,13 @@ fn get_substitution<'a>(
         else if template_remainder.starts_with(Utf16View::Ascii(b"$<")) {
             // i. Let gtPos be StringIndexOf(templateRemainder, ">", 0).
             // NOTE: We can actually start at index 2 because we know the string starts with "$<".
-            let greater_than_position = string_index_of(template_remainder, Utf16View::Ascii(b">"), 2);
+            let greater_than_position = should_search_for_greater_than
+                .then(|| string_index_of(template_remainder, Utf16View::Ascii(b">"), 2))
+                .flatten();
+            should_search_for_greater_than = greater_than_position.is_some();
 
             // ii. If gtPos = -1 or namedCaptures is undefined, then
-            match greater_than_position.filter(|_| !named_captures.is_undefined()) {
+            match greater_than_position {
                 None => {
                     // 1. Let ref be "$<".
                     ref_length = 2;

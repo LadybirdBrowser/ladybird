@@ -332,3 +332,12 @@ test("literal replacement chains survive eviction and collection", () => {
         if (i === 300) gc();
     }
 });
+
+test("many group references without an end or without named captures", () => {
+    const references = "$<".repeat(100_000);
+    expect("abc".replace("b", references) === `a${references}c`).toBeTrue();
+    expect("abc".replaceAll("b", references) === `a${references}c`).toBeTrue();
+    expect("abc".replace(/b/, `${references}>$&`) === `a${references}>bc`).toBeTrue();
+    expect("abc".replace(/(?<group>b)/, references) === `a${references}c`).toBeTrue();
+    expect("abc".replace(/(?<group>b)/, `$<group>$<group>${references}$&$1`) === `abb${references}bbc`).toBeTrue();
+});
