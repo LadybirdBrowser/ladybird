@@ -8,6 +8,7 @@
 
 use crate::TransportHandle;
 use crate::transport::Transport;
+#[cfg(windows)]
 use core::ffi::c_void;
 
 // One end of a connection as C++ hands it over, declared as LibIPC/TransportHandleFFI.h declares it. Whatever it is
@@ -155,63 +156,4 @@ unsafe fn bytes_of<'a>(data: *const u8, size: usize) -> &'a [u8] {
     }
     // SAFETY: The caller lends the bytes.
     unsafe { ak::slice_from_raw_parts(data, size) }
-}
-
-pub type ReceiveTransport = unsafe extern "C" fn(receiver: *mut c_void, handle: FfiTransportHandle);
-
-type ReceivedTransport = Option<std::io::Result<Transport>>;
-
-unsafe extern "C" fn receive_transport(receiver: *mut c_void, handle: FfiTransportHandle) {
-    // SAFETY: The receiver is the one that request_transport_from_cpp() lends for the call.
-    let received_transport = unsafe { &mut *receiver.cast::<ReceivedTransport>() };
-    // SAFETY: C++ hands over the handle, and lends its bytes and attachments for the call.
-    *received_transport = Some(unsafe { transport_from_ffi(handle) });
-}
-
-// The receiver must be the one that request_transport_from_cpp() lends to the request under way.
-#[allow(clippy::missing_safety_doc)]
-pub unsafe fn fail_transport_request(receiver: *mut c_void, error: std::io::Error) {
-    // SAFETY: The caller passes the receiver that is lent for the call.
-    let received_transport = unsafe { &mut *receiver.cast::<ReceivedTransport>() };
-    *received_transport = Some(Err(error));
-}
-
-// Lends the request a receiver, and the function that C++ hands a transport to with it, until the request returns.
-pub fn request_transport_from_cpp(
-    request: impl FnOnce(*mut c_void, ReceiveTransport),
-) -> Option<std::io::Result<Transport>> {
-    let mut received_transport: ReceivedTransport = None;
-    request((&raw mut received_transport).cast(), receive_transport);
-    received_transport
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_request_that_hands_nothing_over_gets_no_transport() {
-        assert!(request_transport_from_cpp(|_, _| {}).is_none());
-    }
-
-    #[test]
-    fn a_request_that_fails_gets_its_error() {
-        let transport = request_transport_from_cpp(|receiver, _| {
-            // SAFETY: The receiver is the one lent to this request.
-            unsafe { fail_transport_request(receiver, std::io::Error::other("No server was launched")) };
-        });
-        assert_eq!(transport.unwrap().err().unwrap().to_string(), "No server was launched");
-    }
-
-    #[test]
-    fn a_request_gets_the_transport_whose_handle_was_handed_over() {
-        let (_peer, handle) = Transport::create_paired().unwrap();
-        let transport = request_transport_from_cpp(|receiver, receive| {
-            with_transport_handle_for_cpp(TransportHandle(handle), |handle| {
-                // SAFETY: The receiver is the one lent to this request, and the handle owns what it names.
-                unsafe { receive(receiver, handle) };
-            });
-        });
-        assert!(transport.unwrap().is_ok());
-    }
 }
