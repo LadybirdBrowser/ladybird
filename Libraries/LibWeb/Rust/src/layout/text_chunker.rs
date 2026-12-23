@@ -975,6 +975,15 @@ fn word_prefix_to_skip(text: &[u16], word_characters: u128, uses_first_font: imp
             (word_characters >> 64) as u64
         };
         if word & (1 << (unit % 64)) == 0 {
+            // A word often ends with punctuation and a space. Keep scanning words
+            // in the first font if the ASCII line breaker keeps the mark with it.
+            if text.get(index + 1) == Some(&0x20)
+                && (unit as u8).is_ascii_punctuation()
+                && ascii_line_break_at(text, index) == Some(false)
+                && uses_first_font(index, unit)
+            {
+                return index + 1;
+            }
             return index;
         }
     }
@@ -2153,6 +2162,22 @@ mod tests {
         );
         let accented = "été".encode_utf16().collect::<Vec<_>>();
         assert_eq!(word_prefix_to_skip(&accented, 0, |_, _| true), 0);
+    }
+
+    #[test]
+    fn take_trailing_ascii_punctuation_only_with_a_known_boundary() {
+        let skip = |text: &str, extend| {
+            word_prefix_to_skip(&text.encode_utf16().collect::<Vec<_>>(), ASCII_ALPHANUMERIC, |_, _| {
+                extend
+            })
+        };
+        assert_eq!(skip("word, more", true), 5);
+        assert_eq!(skip("word. more", true), 5);
+        assert_eq!(skip("word! more", false), 4);
+        assert_eq!(skip("a.b", true), 1);
+        assert_eq!(skip("a.\u{301} ", true), 1);
+        assert_eq!(skip(". ", true), 0);
+        assert_eq!(skip("a\t ", true), 1);
     }
 
     #[test]
