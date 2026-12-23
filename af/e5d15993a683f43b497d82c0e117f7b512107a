@@ -1,0 +1,19 @@
+Ladybird goes on with a navigation once its beforeunload check comes
+back with “continue”, unless the navigable was destroyed, lost its
+window, or started a newer navigation. So a navigable whose active
+document changes during the check (an initial about:blank finishing
+its own navigation, e.g.) still goes on with the navigation.
+
+None of the other engines checks if the active document changed during
+the check. In Blink, Navigator::BeforeUnloadCompleted() takes the
+frame’s current NavigationRequest, and cancels only if the user declined
+or that request is gone. In Gecko, nsDocShell::InternalLoad() stops
+after PermitUnload() only if the user declined or the docshell is being
+destroyed. And WebKit’s FrameLoader::continueLoadAfterNavigationPolicy()
+goes on whenever its shouldClose() check allows it.
+
+In Chrome 159.0.8154.113, Firefox 151.0, and WebKit 26.5, a page that
+sets an iframe’s srcdoc right after creating it ends on the srcdoc
+document in every variant run: with no src, with src=about:blank,
+after a microtask, after setTimeout 0, and after first navigating its
+contentWindow.location to about:blank.
