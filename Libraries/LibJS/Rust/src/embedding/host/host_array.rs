@@ -65,7 +65,11 @@ impl Deref for HostArray {
 /// The internal methods of an Array exotic object, with overrides from the host class table.
 fn host_array_methods(table: &'static JSHostClass) -> &'static ObjectMethods {
     let hooks = table.host_array_hooks();
-    if hooks.define_own_property.is_none() && hooks.set.is_none() && hooks.delete_property.is_none() {
+    if hooks.define_own_property.is_none()
+        && hooks.set.is_none()
+        && hooks.delete_property.is_none()
+        && hooks.prevent_extensions.is_none()
+    {
         return &ARRAY_OBJECT_METHODS;
     }
     let mut methods = ObjectMethods { ..ARRAY_OBJECT_METHODS };
@@ -77,6 +81,9 @@ fn host_array_methods(table: &'static JSHostClass) -> &'static ObjectMethods {
     }
     if hooks.delete_property.is_some() {
         methods.internal_delete = Some(delete_through_hook);
+    }
+    if hooks.prevent_extensions.is_some() {
+        methods.internal_prevent_extensions = Some(prevent_extensions_through_hook);
     }
     Box::leak(Box::new(methods))
 }
@@ -141,6 +148,14 @@ fn delete_through_hook(object: &Object, _vm: &Vm, key: &PropertyKey) -> ThrowCom
         .expect("the class has a [[Delete]] hook");
     // SAFETY: The hook takes an array of its class and a key.
     bool_completion_from_hook(unsafe { hook(lend_object_to_hook(object), lend_property_key_to_abi(key)) })
+}
+
+fn prevent_extensions_through_hook(object: &Object, _vm: &Vm) -> ThrowCompletionOr<bool> {
+    let hook = hooks_of(object)
+        .prevent_extensions
+        .expect("the class has a [[PreventExtensions]] hook");
+    // SAFETY: The hook takes an array of its class.
+    bool_completion_from_hook(unsafe { hook(lend_object_to_hook(object)) })
 }
 
 impl HostArray {

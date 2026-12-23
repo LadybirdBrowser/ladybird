@@ -45,6 +45,7 @@ pub(crate) const fn observable_array_hooks<T: ObservableArrayType>() -> JSHostAr
         define_own_property: Some(define_own_property::<T>),
         set: Some(set::<T>),
         delete_property: Some(delete_property::<T>),
+        prevent_extensions: Some(prevent_extensions),
     }
 }
 
@@ -56,7 +57,6 @@ pub(crate) fn element_value(array: Gc<HostArray>, index: u32) -> Option<Value> {
 }
 
 /// Appends the value, which must convert to the type of the elements, as setting the indexed value at the end does.
-/// Unlike CreateDataProperty, this also appends to an array that script has made non-extensible or frozen.
 pub(crate) fn append<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<()> {
     let idl_value = T::convert_to_idl_value(vm, array, value)?;
     T::set_an_indexed_value(vm, array, &idl_value, array.indexed_array_like_size())?;
@@ -110,7 +110,7 @@ fn run_delete_an_indexed_value<T: ObservableArrayType>(
     }
 }
 
-/// Object.preventExtensions() can make the backing array refuse a store. Check before running the algorithms.
+/// Check whether the backing array accepts the store before running the algorithms.
 fn can_store(vm: &Vm, array: Gc<HostArray>, property_key: &PropertyKey) -> bool {
     match array.internal_get_own_property(vm, property_key).must() {
         None => array.extensible(),
@@ -242,6 +242,12 @@ fn define_own_property_steps<T: ObservableArrayType>(
 
     // 5. Return ? O.[[DefineOwnProperty]](P, descriptor).
     array.array_define_own_property(vm, property_key, descriptor, precomputed_get_own_property)
+}
+
+// https://webidl.spec.whatwg.org/#js-observable-array-preventExtensions
+unsafe extern "C" fn prevent_extensions(_: *mut JSObject) -> JSCompletion {
+    // 1. Return false.
+    completion_into_abi(Ok(false))
 }
 
 // https://webidl.spec.whatwg.org/#js-observable-array-set

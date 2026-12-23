@@ -207,6 +207,7 @@ typedef struct JSHostArrayHooks {
     JSCompletion (*define_own_property)(JSObject*, JSPropertyKey, JSPropertyDescriptor* descriptor, JSPropertyDescriptor const* precomputed_get_own_property);
     JSCompletion (*set)(JSObject*, JSPropertyKey, JSValue value, JSValue receiver, JSSetCacheMetadata*, uint8_t phase);
     JSCompletion (*delete_property)(JSObject*, JSPropertyKey);
+    JSCompletion (*prevent_extensions)(JSObject*);
 } JSHostArrayHooks;
 
 enum {
