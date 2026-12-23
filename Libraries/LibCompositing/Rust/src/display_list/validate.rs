@@ -584,7 +584,9 @@ fn validate_command_fields(
                 return Err("Canvas 2D pixels do not fill their size");
             }
             p.enum_at::<Canvas2DColorSpace>(offset_of!(Canvas2DPutPixels, color_space))?;
+            p.bool_at(offset_of!(Canvas2DPutPixels, replaces_every_pixel_of_canvas))?;
         }
+        T::Canvas2DPutImageFrame => p.bool_at(offset_of!(Canvas2DPutImageFrame, replaces_every_pixel_of_canvas))?,
         T::PaintOuterBoxShadow
         | T::PaintInnerBoxShadow
         | T::FillRectWithRoundedCorners
@@ -601,8 +603,7 @@ fn validate_command_fields(
         | T::Canvas2DSave
         | T::Canvas2DRestore
         | T::Canvas2DReset
-        | T::Canvas2DClearCanvas
-        | T::Canvas2DPutImageFrame => {}
+        | T::Canvas2DClearCanvas => {}
     }
     Ok(())
 }
