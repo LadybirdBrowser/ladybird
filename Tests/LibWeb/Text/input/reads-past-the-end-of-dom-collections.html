@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<style id="sheet">
+    p {
+        color: red;
+    }
+    div {
+        color: blue;
+    }
+</style>
+<div id="root" class="a b c" title="t" lang="en"><p>one</p><p>two</p><p>three</p></div>
+<div id="named"><span id="7">seven</span><span id="-1">minus one</span><span>plain</span></div>
+<div id="hosts"><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div></div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        // Reads at an index of a DOM collection at sites that run often enough to compile, most of them past its end.
+        // Each section has a site of its own, and each case keeps its own count of outcomes.
+        function tally(counts, outcome) {
+            counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+        }
+        function outcomes(counts) {
+            return [...counts].map(([outcome, count]) => outcome + " x" + count).join(", ");
+        }
+        function show(value) {
+            if (value instanceof Node) return value.nodeName + (value.id ? "#" + value.id : "");
+            if (value instanceof Attr) return "attr " + value.name;
+            if (value instanceof CSSRule) return "rule " + value.selectorText;
+            return String(value);
+        }
+        function run(title, reader, cases, rounds) {
+            const counts = cases.map(() => new Map());
+            for (let n = 0; n < rounds; ++n) {
+                for (let index = 0; index < cases.length; ++index) {
+                    const [, object, key] = cases[index];
+                    try {
+                        tally(counts[index], reader(object, key, n));
+                    } catch (error) {
+                        tally(counts[index], "threw " + error.name);
+                    }
+                }
+            }
+            for (let index = 0; index < cases.length; ++index)
+                println(title + ": " + cases[index][0] + " " + outcomes(counts[index]));
+        }
+
+        const root = document.getElementById("root");
+        const named = document.getElementById("named");
+
+        // The idiom: read until the read past the end gives undefined.
+        function countItems(list) {
+            let count = 0;
+            let item;
+            for (let i = 0; (item = list[i]); i++) count++;
+            return "count " + count;
+        }
+        run("idiom", countItems, [
+            ["children", root.children],
+            ["childNodes", root.childNodes],
+            ["querySelectorAll", document.querySelectorAll("p")],
+            ["getElementsByTagName", document.getElementsByTagName("span")],
+        ], 400);
+        run("idiom, other collections", countItems, [
+            ["classList", root.classList],
+            ["attributes", root.attributes],
+            ["cssRules", document.getElementById("sheet").sheet.cssRules],
+        ], 400);
+
+        // Live collections whose length changes during the loop: one removes its last item when it reads the first,
+        // the other gains one, and the round puts the tree back.
+        function countWhileChanging(list, change) {
+            let count = 0;
+            let item;
+            for (let i = 0; (item = list[i]); i++) {
+                if (i === 0) change();
+                count++;
+            }
+            return "count " + count;
+        }
+        let removed = null;
+        function removeLast(list) {
+            return countWhileChanging(list, () => {
+                removed = root.lastChild;
+                removed.remove();
+            });
+        }
+        run("length shrinks", (list) => {
+            const result = removeLast(list);
+            root.appendChild(removed);
+            return result;
+        }, [["children", root.children], ["childNodes", root.childNodes]], 400);
+        let added = null;
+        function addOne(list) {
+            return countWhileChanging(list, () => {
+                added = document.createElement("p");
+                root.appendChild(added);
+            });
+        }
+        run("length grows", (list) => {
+            const result = addOne(list);
+            added.remove();
+            return result;
+        }, [["children", root.children], ["childNodes", root.childNodes]], 400);
+
+        // Reads past the end while the prototype is an object that answers indices itself, without indexed storage,
+        // whose prototype is Object.prototype. Each object has a reader of its own.
+        const hostLists = [...document.getElementById("hosts").children].map((host) => host.children);
+        function answeringPrototypes() {
+            const collection = document.querySelectorAll("*");
+            Object.setPrototypeOf(collection, Object.prototype);
+            const dataset = document.createElement("div").dataset;
+            dataset[5] = "from a DOMStringMap";
+            Object.setPrototypeOf(dataset, Object.prototype);
+            const typedArray = new Uint8Array(10).fill(7);
+            Object.setPrototypeOf(typedArray, Object.prototype);
+            const string = new String("abcdefgh");
+            Object.setPrototypeOf(string, Object.prototype);
+            const argumentsObject = (function () {
+                return arguments;
+            })(0, 1, 2, 3, 4, "from an arguments object");
+            Object.setPrototypeOf(argumentsObject, Object.prototype);
+            const proxy = new Proxy(
+                {},
+                { get: (target, key) => (key === "5" ? "from a proxy" : undefined) }
+            );
+            return [collection, dataset, typedArray, string, argumentsObject, proxy];
+        }
+        const answering = answeringPrototypes();
+        function readCollectionAbove(list) {
+            return list[5];
+        }
+        function readDatasetAbove(list) {
+            return list[5];
+        }
+        function readTypedArrayAbove(list) {
+            return list[5];
+        }
+        function readStringAbove(list) {
+            return list[5];
+        }
+        function readArgumentsAbove(list) {
+            return list[5];
+        }
+        function readProxyAbove(list) {
+            return list[5];
+        }
+        const readers = [
+            readCollectionAbove,
+            readDatasetAbove,
+            readTypedArrayAbove,
+            readStringAbove,
+            readArgumentsAbove,
+            readProxyAbove,
+        ];
+        const names = ["NodeList", "DOMStringMap", "typed array", "String object", "arguments object", "Proxy"];
+        // NB: Each reader runs often enough to compile before its receiver gets the other prototype.
+        for (let k = 0; k < readers.length; ++k) {
+            const list = hostLists[k];
+            const counts = new Map();
+            // NB: The reads before the change only count what they find, which keeps the many of them cheap.
+            const reader = readers[k];
+            let undefinedBefore = 0;
+            for (let n = 0; n < 4000; ++n) {
+                if (reader(list) === undefined) undefinedBefore++;
+            }
+            counts.set("before undefined", undefinedBefore);
+            for (let n = 4000; n < 5000; ++n) {
+                if (n === 4000) Object.setPrototypeOf(list, answering[k]);
+                if (n === 4500) Object.setPrototypeOf(list, HTMLCollection.prototype);
+                tally(counts, (n < 4500 ? "during" : "after") + " " + show(reader(list)));
+            }
+            println("prototype that answers indices: " + names[k] + " " + outcomes(counts));
+        }
+
+        // Attempts to give a collection an own property at an array index that is past its end, or that falls past its
+        // end later, in sloppy and strict code. A collection has no indexed setter, so each attempt fails, and reads of
+        // the index past the end still find nothing. Each attempt runs often enough to compile.
+        function writeSloppy(list, index) {
+            for (let k = 0; k < 20; ++k) list[index] = "own";
+            return "done";
+        }
+        function writeStrict(list, index) {
+            "use strict";
+            for (let k = 0; k < 20; ++k) list[index] = "own";
+            return "done";
+        }
+        const attempts = [
+            ["sloppy assignment", writeSloppy],
+            ["strict assignment", writeStrict],
+            ["defineProperty", (list, index) => show(Object.defineProperty(list, index, { value: "own" }) === list)],
+            ["Reflect.defineProperty", (list, index) => Reflect.defineProperty(list, index, { value: "own" })],
+            ["Reflect.set", (list, index) => Reflect.set(list, index, "own")],
+            ["Reflect.set with it as the receiver", (list, index) => Reflect.set({}, index, "own", list)],
+            ["Object.assign", (list, index) => show(Object.assign(list, { [index]: "own" }) === list)],
+        ];
+        const ownHost = document.getElementById("hosts").children[6];
+        function readOwnAttempt(list, index) {
+            let item;
+            for (let k = 0; k < 20; ++k) item = list[index];
+            return show(item);
+        }
+        for (const [title, attempt] of attempts) {
+            for (const [name, list] of [
+                ["childNodes", ownHost.childNodes],
+                ["children", ownHost.children],
+            ]) {
+                const counts = new Map();
+                for (let n = 0; n < 200; ++n) {
+                    let outcome;
+                    try {
+                        outcome = attempt(list, 9);
+                    } catch (error) {
+                        outcome = "threw " + error.name;
+                    }
+                    tally(counts, outcome + ", own " + Object.hasOwn(list, 9) + ", reads " + readOwnAttempt(list, 9));
+                }
+                println("own property past the end: " + title + " on " + name + " " + outcomes(counts));
+            }
+        }
+        // NB: The collection has three items when the attempts run at index 2, and two when the reads run.
+        const shrinking = ownHost.children;
+        const shrinkCounts = new Map();
+        for (let n = 0; n < 200; ++n) {
+            let outcome;
+            try {
+                outcome = writeStrict(shrinking, 2);
+            } catch (error) {
+                outcome = "threw " + error.name;
+            }
+            Reflect.defineProperty(shrinking, 2, { value: "own" });
+            const last = shrinking[2];
+            last.remove();
+            const own = Object.hasOwn(shrinking, 2);
+            tally(shrinkCounts, outcome + ", own " + own + ", reads " + readOwnAttempt(shrinking, 2));
+            ownHost.appendChild(last);
+        }
+        println("own property past the end: after a shrink " + outcomes(shrinkCounts));
+
+        // Reads past the end while the prototype chain gains an indexed property for a while. Each reader loops, so it
+        // runs compiled code before the prototype chain changes.
+        function readAt(list, index) {
+            let item;
+            for (let k = 0; k < 20; ++k) item = list[index];
+            return show(item);
+        }
+        function phase(n) {
+            return n < 200 ? "before" : n < 300 ? "during" : "after";
+        }
+        run("collection prototype", (list, index, n) => {
+            if (n === 200) HTMLCollection.prototype[5] = "from the prototype";
+            if (n === 300) delete HTMLCollection.prototype[5];
+            return phase(n) + " " + readAt(list, index);
+        }, [["children[5]", root.children, 5], ["children[1]", root.children, 1]], 400);
+        function readAtAgain(list, index) {
+            let item;
+            for (let k = 0; k < 20; ++k) item = list[index];
+            return show(item);
+        }
+        run("Object.prototype", (list, index, n) => {
+            if (n === 200) Object.prototype[5] = "from Object.prototype";
+            if (n === 300) delete Object.prototype[5];
+            return phase(n) + " " + readAtAgain(list, index);
+        }, [["childNodes[5]", root.childNodes, 5], ["children[5]", root.children, 5]], 400);
+        function readFromOwnPrototype(list, index) {
+            let item;
+            for (let k = 0; k < 20; ++k) item = list[index];
+            return show(item);
+        }
+        const ownPrototype = Object.create(HTMLCollection.prototype);
+        ownPrototype[9] = "from a prototype of its own";
+        const withOwnPrototype = document.getElementsByTagName("p");
+        run("prototype of its own", (list, index, n) => {
+            if (n === 200) Object.setPrototypeOf(withOwnPrototype, ownPrototype);
+            if (n === 300) Object.setPrototypeOf(withOwnPrototype, HTMLCollection.prototype);
+            return phase(n) + " " + readFromOwnPrototype(list, index);
+        }, [["p[9]", withOwnPrototype, 9]], 400);
+
+        // An HTMLCollection whose elements have the ids "7" and "-1": an index is no name, a negative number is.
+        function readKey(list, key) {
+            return show(list[key]);
+        }
+        const spans = named.children;
+        run("names", readKey, [
+            ["spans[7]", spans, 7],
+            ["spans[-1]", spans, -1],
+            ["spans[\"7\"]", spans, "7"],
+            ["spans[2]", spans, 2],
+        ], 400);
+        function readIndexAsString(list, key) {
+            return show(list[key]);
+        }
+        run("index as string", readIndexAsString, [
+            ["children[\"1\"]", root.children, "1"],
+            ["children[\"3\"]", root.children, "3"],
+        ], 400);
+    });
+</script>

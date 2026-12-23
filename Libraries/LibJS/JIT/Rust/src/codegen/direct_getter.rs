@@ -92,7 +92,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Share the storage selection and validity checks between `length` and indexed reads.
-    /// Without an index, return the length. Otherwise return the unwrapped cell at that index.
+    /// Without an index, return the length. Otherwise return the unwrapped cell at that index,
+    /// or go to `past_end` where the collection knows its length and the index is not below it.
     fn load_indexed_storage(
         &mut self,
         getter: &DirectIndexedGetter,
@@ -100,6 +101,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         index: Option<Gpr>,
         output: Gpr,
         slow: Label,
+        past_end: Option<Label>,
     ) {
         let field = |offset: u32| Address::new(implementation, offset as i32);
         let scratch = self.pinned.scratch;
@@ -117,6 +119,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_memory(Condition::NotEqual, &field(getter.generation), output, slow);
         self.masm.bind(current);
         if let Some(index) = index {
+            if let Some(past_end) = past_end {
+                let unknown = self.masm.new_label();
+                self.masm
+                    .branch32_memory_imm(Condition::Equal, &field(getter.length), -1, unknown);
+                self.masm
+                    .branch32_memory(Condition::BelowOrEqual, &field(getter.length), index, past_end);
+                self.masm.bind(unknown);
+            }
             let array = self.masm.new_label();
             self.masm.load64(output, &field(getter.items));
             self.masm.branch64_imm(Condition::NotEqual, output, 0, array);
@@ -283,7 +293,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                         .expect("an indexed length needs indexed storage");
                     assert!(getter.classes.contains(&descriptor.class.host));
                     assert_eq!(descriptor.field.offset, getter.length);
-                    self.load_indexed_storage(getter, implementation, None, output, slow);
+                    self.load_indexed_storage(getter, implementation, None, output, slow, None);
                 } else {
                     self.masm.load32(output, &value);
                 }
@@ -313,7 +323,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Hit only for supported property indices. A miss can still find a property on the prototype.
-    pub(super) fn emit_direct_indexed_getter(&mut self, node: NodeId) {
+    /// With `reads_past_end`, an index past the known length reads undefined where the prototype
+    /// chain has no indexed property to find.
+    pub(super) fn emit_direct_indexed_getter(&mut self, node: NodeId, reads_past_end: bool) {
         let getter = self
             .runtime
             .direct_indexed_getter
@@ -347,9 +359,33 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             receiver,
             slow,
         );
-        self.load_indexed_storage(getter, implementation, Some(self.input(node, 1)), receiver, slow);
+        let past_end = reads_past_end.then(|| self.masm.new_label());
+        self.load_indexed_storage(
+            getter,
+            implementation,
+            Some(self.input(node, 1)),
+            receiver,
+            slow,
+            past_end,
+        );
         self.load_result_wrapper(receiver, getter.item_wrappers, output, slow);
         self.box_object(output);
+        if let Some(past_end) = past_end {
+            // NB: Legacy platform objects have no own properties at array indices
+            //     that are not supported property indices, nor look them up as
+            //     named properties, so such a read reads the prototype chain.
+            //     The registration vouches for that; an own indexed property in
+            //     the receiver's storage still takes the slow path.
+            //     %Object.prototype% is an immutable prototype exotic object, so
+            //     the chain ends there.
+            self.masm.jump(done);
+            self.masm.bind(past_end);
+            self.emit_unbox_cell(receiver, self.input(node, 0));
+            self.branch_if_indexed_properties(receiver, slow);
+            self.branch_unless_any_plain_prototype(receiver, implementation, slow);
+            self.branch_unless_plain_prototype(implementation, self.runtime.object_prototype, implementation, slow);
+            self.masm.move_imm64(output, value::UNDEFINED);
+        }
         self.bind_probe_failure(output, value::EMPTY, failure, done);
     }
 }

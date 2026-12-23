@@ -631,7 +631,8 @@ fn visit_value_branch<'f>(
             Op::ConcatenateStrings { .. } | Op::IntegerToString => {
                 not_empty.set_value_kind(inputs[0], ValueKind::String);
             }
-            Op::ProbeDirectIndexedGetter => not_empty.set_object(inputs[0]),
+            // NB: A read past the end gives undefined, which is no object.
+            Op::ProbeDirectIndexedGetter { reads_past_end: false } => not_empty.set_object(inputs[0]),
             _ => {}
         }
     }

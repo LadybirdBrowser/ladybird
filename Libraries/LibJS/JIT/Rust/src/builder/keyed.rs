@@ -234,10 +234,14 @@ impl<'a> GraphBuilder<'a, '_> {
         let named = bits & (STRING_KEY | SYMBOL_KEY) != 0;
         // NB: Holes and indices past the end read undefined where the
         //     prototype chain is the realm's default one, without indexed
-        //     properties. Sites that saw any are built to read them.
+        //     properties, and so do indices past the end of host objects
+        //     whose prototype's prototype is the realm's %Object.prototype%.
+        //     Sites that saw any are built to read them.
         let reads_missing_elements = bits & OUT_OF_BOUNDS != 0;
         if reads_missing_elements && !kinds.is_empty() {
             self.embed(self.runtime.array_prototype);
+        }
+        if reads_missing_elements && (!kinds.is_empty() || host_objects) {
             self.embed(self.runtime.object_prototype);
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
@@ -316,7 +320,10 @@ impl<'a> GraphBuilder<'a, '_> {
                     self.block = host;
                     string_path = Some(other);
                 }
-                let element = self.emit(Op::ProbeDirectIndexedGetter, &[object, index], Some(Repr::Tagged));
+                let probe = Op::ProbeDirectIndexedGetter {
+                    reads_past_end: reads_missing_elements,
+                };
+                let element = self.emit(probe, &[object, index], Some(Repr::Tagged));
                 let element = self.branch_if_empty(&mut slow_paths, element);
                 self.end_hot_path(&mut slow_paths, &[element]);
             }

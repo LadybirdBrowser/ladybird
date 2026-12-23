@@ -1,0 +1,43 @@
+idiom: children count 3 x400
+idiom: childNodes count 3 x400
+idiom: querySelectorAll count 3 x400
+idiom: getElementsByTagName count 3 x400
+idiom, other collections: classList count 3 x400
+idiom, other collections: attributes count 4 x400
+idiom, other collections: cssRules count 2 x400
+length shrinks: children count 2 x400
+length shrinks: childNodes count 2 x400
+length grows: children count 4 x400
+length grows: childNodes count 4 x400
+prototype that answers indices: NodeList before undefined x4000, during P x500, after undefined x500
+prototype that answers indices: DOMStringMap before undefined x4000, during from a DOMStringMap x500, after undefined x500
+prototype that answers indices: typed array before undefined x4000, during 7 x500, after undefined x500
+prototype that answers indices: String object before undefined x4000, during f x500, after undefined x500
+prototype that answers indices: arguments object before undefined x4000, during from an arguments object x500, after undefined x500
+prototype that answers indices: Proxy before undefined x4000, during from a proxy x500, after undefined x500
+own property past the end: sloppy assignment on childNodes done, own false, reads undefined x200
+own property past the end: sloppy assignment on children done, own false, reads undefined x200
+own property past the end: strict assignment on childNodes threw TypeError, own false, reads undefined x200
+own property past the end: strict assignment on children threw TypeError, own false, reads undefined x200
+own property past the end: defineProperty on childNodes threw TypeError, own false, reads undefined x200
+own property past the end: defineProperty on children threw TypeError, own false, reads undefined x200
+own property past the end: Reflect.defineProperty on childNodes false, own false, reads undefined x200
+own property past the end: Reflect.defineProperty on children false, own false, reads undefined x200
+own property past the end: Reflect.set on childNodes false, own false, reads undefined x200
+own property past the end: Reflect.set on children false, own false, reads undefined x200
+own property past the end: Reflect.set with it as the receiver on childNodes false, own false, reads undefined x200
+own property past the end: Reflect.set with it as the receiver on children false, own false, reads undefined x200
+own property past the end: Object.assign on childNodes threw TypeError, own false, reads undefined x200
+own property past the end: Object.assign on children threw TypeError, own false, reads undefined x200
+own property past the end: after a shrink threw TypeError, own false, reads undefined x200
+collection prototype: children[5] before undefined x200, during from the prototype x100, after undefined x100
+collection prototype: children[1] before P x200, during P x100, after P x100
+Object.prototype: childNodes[5] before undefined x200, during from Object.prototype x100, after undefined x100
+Object.prototype: children[5] before undefined x200, during from Object.prototype x100, after undefined x100
+prototype of its own: p[9] before undefined x200, during from a prototype of its own x100, after undefined x100
+names: spans[7] undefined x400
+names: spans[-1] SPAN#-1 x400
+names: spans["7"] undefined x400
+names: spans[2] SPAN x400
+index as string: children["1"] P x400
+index as string: children["3"] undefined x400

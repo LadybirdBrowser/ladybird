@@ -376,7 +376,7 @@ pub fn get_by_value(
         pc,
         get_by_value_impl(vm, instruction, values.base, values.property, KeyedSiteCache::Use)
     );
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
+    feedback::record_get_by_value_result(vm, instruction, values.property, values.dst);
     SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
 }
 
@@ -392,7 +392,7 @@ pub fn get_by_value_uncached(
         pc,
         get_by_value_impl(vm, instruction, values.base, values.property, KeyedSiteCache::Skip)
     );
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
+    feedback::record_get_by_value_result(vm, instruction, values.property, values.dst);
     SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
 }
 

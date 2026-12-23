@@ -313,19 +313,47 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             fail,
         );
         self.move_cell(dst, expected);
-        self.masm.load32(
-            scratch,
-            &Address::new(dst, layout.object_indexed_array_like_size as i32),
-        );
-        self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, fail);
+        self.branch_unless_plain_indexed_object(dst, fail);
+    }
+
+    /// Branches to `fail` unless the object at `object` has a prototype
+    /// that has no indexed properties and does not interfere with indexed
+    /// property access, which it leaves in `dst`.
+    pub(super) fn branch_unless_any_plain_prototype(&mut self, object: Gpr, dst: Gpr, fail: Label) {
+        let offsets = self.runtime.offsets;
+        let layout = self.runtime.layout;
+        self.emit_load_compressed_cell(dst, &Address::new(object, offsets.object_shape as i32));
+        self.emit_load_compressed_cell_or_branch(dst, &Address::new(dst, layout.shape_prototype as i32), fail);
+        self.branch_unless_plain_indexed_object(dst, fail);
+    }
+
+    /// Branches to `fail` if the object at `object` has indexed properties
+    /// or may interfere with indexed property access.
+    fn branch_unless_plain_indexed_object(&mut self, object: Gpr, fail: Label) {
+        let scratch = self.pinned.scratch;
+        let offsets = self.runtime.offsets;
+        let layout = self.runtime.layout;
+        self.branch_if_indexed_properties(object, fail);
         self.masm
-            .load16(scratch, &Address::new(dst, offsets.object_flags as i32));
+            .load16(scratch, &Address::new(object, offsets.object_flags as i32));
         self.masm.branch_test32(
             Condition::NonZero,
             scratch,
             u32::from(layout.object_flag_may_interfere),
             fail,
         );
+    }
+
+    /// Branches to `fail` if the object at `object` has indexed properties
+    /// in its own storage.
+    pub(super) fn branch_if_indexed_properties(&mut self, object: Gpr, fail: Label) {
+        let scratch = self.pinned.scratch;
+        let layout = self.runtime.layout;
+        self.masm.load32(
+            scratch,
+            &Address::new(object, layout.object_indexed_array_like_size as i32),
+        );
+        self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, fail);
     }
 
     /// `CallArrayPush`: calls `RuntimeInfo::array_push`, which grows the

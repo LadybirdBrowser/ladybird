@@ -156,6 +156,24 @@ pub fn record_get_by_value(vm: &Vm, instruction: &op::GetByValue, values: &op::G
     });
 }
 
+/// Records the result of a GetByValue whose access record_keyed() recorded, like record_cache_value(). A site whose
+/// keyed feedback saw host objects with an indexed getter and that read `undefined` at an int32 index, which their items
+/// never are, read past their end, which reads the prototype chain like a read past the end of an array.
+#[inline]
+pub fn record_get_by_value_result(vm: &Vm, instruction: &op::GetByValue, property: Value, value: Value) {
+    record_for_running_executable(vm, |feedback| {
+        feedback.record_cache_value(u32::from(instruction.cache), value.0);
+        if !value.is_undefined() || !property.is_int32() || property.as_i32() < 0 {
+            return;
+        }
+        let keyed = feedback.keyed_site(instruction.keyed_feedback);
+        let bits = keyed.bits.get();
+        if bits & keyed_feedback_bits::DIRECT_INDEXED_GETTER != 0 {
+            keyed.bits.set(bits | keyed_feedback_bits::OUT_OF_BOUNDS);
+        }
+    });
+}
+
 fn record_keyed_access(vm: &Vm, keyed: KeyedSite<'_>, base: Value, property: Value) {
     keyed.bits.set(keyed.bits.get() | keyed_bits(vm, keyed, base, property));
 }

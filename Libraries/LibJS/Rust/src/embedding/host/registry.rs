@@ -70,6 +70,19 @@ impl HostClassRegistry {
     /// The embedder registers the layout before the VM runs script.
     pub fn set_direct_indexed_getter(&mut self, getter: &'static DirectIndexedGetter) {
         assert!(self.direct_indexed_getter.is_none() && !getter.classes.is_empty());
+        for &class in getter.classes {
+            // SAFETY: The classes of a DirectIndexedGetter are the addresses of static host class tables.
+            let table = unsafe { &*(class as usize as *const JSHostClass) };
+            assert!(
+                table.kind == JS_HOST_CLASS_OBJECT,
+                "a direct indexed getter reads host objects"
+            );
+            let hooks = table.host_object_hooks();
+            assert!(
+                hooks.get_prototype_of.is_none() && hooks.get.is_none() && hooks.has_property.is_none(),
+                "compiled code walks the stored prototype chain of a direct indexed getter's receiver"
+            );
+        }
         self.direct_indexed_getter = Some(getter);
     }
 

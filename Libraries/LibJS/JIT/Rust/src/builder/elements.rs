@@ -304,7 +304,8 @@ impl GraphBuilder<'_, '_> {
             let object = self.read(base)?;
             let index = self.read_value(property)?;
             let index = self.int32(index);
-            let value = self.emit(Op::ProbeDirectIndexedGetter, &[object, index], Some(Repr::Tagged));
+            let probe = Op::ProbeDirectIndexedGetter { reads_past_end: false };
+            let value = self.emit(probe, &[object, index], Some(Repr::Tagged));
             let value = self.exit_if_empty(value, ExitKind::SlowPath);
             self.write(dst, value)?;
             return Ok(true);
