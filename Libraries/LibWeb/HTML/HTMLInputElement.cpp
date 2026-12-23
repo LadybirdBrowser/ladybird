@@ -141,9 +141,6 @@ static FileFilter accepted_file_types(HTMLInputElement const& input)
 bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
 {
     switch (step) {
-    case DOM::RustFFI::InputStep::RemoveShadowRoot:
-        input.set_shadow_root(nullptr);
-        return false;
     case DOM::RustFFI::InputStep::RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(input);
         return false;
