@@ -2981,6 +2981,16 @@ impl<'pass> GridFormattingContext<'pass> {
     // The sum of the max track sizing functions of the tracks the item spans in the axis, and the gutters between them,
     // if those functions are all fixed.
     fn fixed_track_span_size(&self, item: GridItem, axis: Axis) -> Option<CssPixels> {
+        self.fixed_track_span_size_with(item, axis, false)
+    }
+
+    /// The size of the fixed tracks `item` spans in `axis`, as `fixed_track_span_size`, with each fixed maximum floored
+    /// by a fixed minimum, as track sizing floors it.
+    fn floored_fixed_track_span_size(&self, item: GridItem, axis: Axis) -> Option<CssPixels> {
+        self.fixed_track_span_size_with(item, axis, true)
+    }
+
+    fn fixed_track_span_size_with(&self, item: GridItem, axis: Axis, floor_by_minimum: bool) -> Option<CssPixels> {
         let available = self.axis_available(axis);
         let tracks = self.axis_tracks(axis);
         let gaps = self.axis_gaps(axis);
@@ -2991,7 +3001,11 @@ impl<'pass> GridFormattingContext<'pass> {
             if !track.max_sizing.is_fixed(available) {
                 return None;
             }
-            size += track.max_sizing.resolve(available);
+            let mut track_size = track.max_sizing.resolve(available);
+            if floor_by_minimum && track.min_sizing.is_fixed(available) {
+                track_size = track_size.max(track.min_sizing.resolve(available));
+            }
+            size += track_size;
             if index + 1 < end {
                 size += gaps.get(index).map_or(CssPixels::default(), |gap| gap.base_size);
             }
@@ -4776,6 +4790,38 @@ impl<'pass> GridFormattingContext<'pass> {
 
     /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
     /// last baseline, as the item is laid out at its used inline size for its contribution to the rows.
+    /// The content block size of an item with a definite height, as its current padding and borders and its minimum
+    /// and maximum heights leave it.
+    fn constrained_content_block_size(&self, item: GridItem, metrics: &used_values::RootInputCells) -> CssPixels {
+        let sized = sizing_context::SizedBox::new(item.box_, metrics);
+        let mut available = self.item_available_space(item);
+        let mut constraints = self.intrinsic_contribution_constraints(item, Axis::Row);
+        // NB: Percentages resolve against the item's rows where they are fixed, as in final sizing.
+        if let Some(rows) = self
+            .floored_fixed_track_span_size(item, Axis::Row)
+            .map(|size| CssPixels::default().max(size - self.subgrid_edge_extra_margins_of(item, Axis::Row)))
+        {
+            constraints.percentage_basis_block_size = Some(rows);
+            available.block_size = AvailableSize::definite(clamp_to_max_dimension_value(rows));
+        }
+        let size_for = |property| {
+            self.sizing()
+                .calculate_inner_size_for_property(sized, SizingAxis::Block, property, available, constraints)
+        };
+        let style = self.item_style(item);
+        let mut size = size_for(SizingProperty::Height);
+        if !self
+            .sizing()
+            .should_treat_max_block_size_as_none(item.box_, available.block_size, constraints)
+        {
+            size = size.min(size_for(SizingProperty::MaxHeight));
+        }
+        if !sizing_context::is_plain_auto(style.min_height()) {
+            size = size.max(size_for(SizingProperty::MinHeight));
+        }
+        size
+    }
+
     fn measured_row_baseline(&self, item: GridItem, baseline_set: formatting_context::BaselineSet) -> CssPixels {
         let mut metrics = self.cells_of(item);
         let collapsed = metrics.uses_collapsing_borders_model;
@@ -4784,6 +4830,11 @@ impl<'pass> GridFormattingContext<'pass> {
                 self.sizing().content_baselines_at_inline_size(
                     item.box_,
                     metrics.content_inline_size,
+                    // NB: The stored block size predates the item's resolved padding and borders, which a border-box
+                    //     height leaves out.
+                    metrics
+                        .has_definite_block_size
+                        .then(|| self.constrained_content_block_size(item, &metrics)),
                     self.intrinsic_contribution_constraints(item, Axis::Row),
                 )
             })
