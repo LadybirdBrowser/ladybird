@@ -38,6 +38,7 @@
 #include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
 #include <LibIPC/Reply.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibMain/Main.h>
 #include <LibRequests/Forward.h>
 #include <LibURL/URL.h>
@@ -929,6 +930,8 @@ private:
         WeakPtr<WebContentClient> client;
         Web::PageId page_id;
         Function<void(Optional<Gfx::ShareableBitmap>)> callback;
+        // The request to the Compositor, if it was asked already.
+        OwnPtr<IPC::ReplyScope> request {};
     };
     void ask_compositor_for_screenshot(Compositing::ScreenshotRequestId, i32 web_content_connection_id);
     void did_take_screenshot(Compositing::ScreenshotRequestId, Optional<Gfx::ShareableBitmap>);

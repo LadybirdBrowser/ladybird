@@ -44,8 +44,8 @@ private:
     virtual void create_context(Web::CompositorContextId, Optional<u64> page_id, i32 web_content_connection_id) override;
     virtual void did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval) override;
     virtual void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility) override;
-    virtual void take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId) override;
-    virtual void cancel_screenshot(Compositing::ScreenshotRequestId) override;
+    virtual void take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId, IPC::Reply<Optional<Gfx::ShareableBitmap>>) override;
+    virtual void wait_for_earlier_messages() override { }
     virtual void crash() override;
 
     HashMap<i32, NonnullRefPtr<ConnectionFromWebContent>> m_web_content_connections;
