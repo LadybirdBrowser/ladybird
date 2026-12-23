@@ -13,6 +13,7 @@
 
 mod capture;
 mod contact;
+mod context_menu;
 mod dragging;
 mod exports;
 mod hover;

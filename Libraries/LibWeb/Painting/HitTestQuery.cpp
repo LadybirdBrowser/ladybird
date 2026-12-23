@@ -53,30 +53,4 @@ Optional<HitTestResult> HitTestQuery::hit_test(Layout::BegunRead const& read, CS
     return hit_test_result_for(hit);
 }
 
-TraversalDecision HitTestQuery::hit_test_all(Layout::BegunRead const& read, CSSPixelPoint point, Function<TraversalDecision(HitTestResult)> const& callback) const
-{
-    Layout::RustFFI::FfiPointHit topmost_hit;
-    if (!Layout::RustFFI::layout_hit_test_topmost_hit(m_arena->host(), &read, ffi_query(), point, &topmost_hit))
-        return TraversalDecision::Continue;
-    if (callback(hit_test_result_for(topmost_hit)) == TraversalDecision::Break)
-        return TraversalDecision::Break;
-
-    Vector<Layout::RustFFI::FfiPointHit> hits;
-    Layout::RustFFI::layout_hit_test_all_hits(m_arena->host(), &read, ffi_query(), point, &hits, [](void* sink, Layout::RustFFI::FfiPointHit const* hit) {
-        static_cast<Vector<Layout::RustFFI::FfiPointHit>*>(sink)->append(*hit);
-    });
-    for (size_t index_below_topmost_hit = 1; index_below_topmost_hit < hits.size(); ++index_below_topmost_hit) {
-        auto& hit = hits[index_below_topmost_hit];
-        // NB: Only a hit the callback gets to looks up the area of an image map it names.
-        if (hit.image_map_area_is_unresolved) {
-            if (auto area = Layout::RustFFI::layout_hit_image_map_area(m_arena->host(), &read, hit.paintable, hit.local))
-                hit.node = { .style_node = area, .is_document = false };
-        }
-        if (callback(hit_test_result_for(hit)) == TraversalDecision::Break)
-            return TraversalDecision::Break;
-    }
-
-    return TraversalDecision::Continue;
-}
-
 }

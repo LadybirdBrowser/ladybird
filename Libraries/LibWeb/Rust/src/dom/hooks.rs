@@ -745,7 +745,7 @@ pub struct ElementStepHooks {
     pub update_layout_if_needed_for_node: unsafe extern "C" fn(node: RawNodeRef, read: LayoutRead),
     /// See [`inline_style_declarations`].
     pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
-    /// See [`fire_a_synthetic_click_event`]. C++ registers the function of the bindings itself, so that the call goes from
+    /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
     /// Rust to Rust.
     pub fire_a_synthetic_pointer_event:
         unsafe extern "C" fn(element: RawNodeRef, event_type: usize, not_trusted: bool, modifiers: u32) -> bool,
@@ -1963,25 +1963,22 @@ pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRe
     }
 }
 
-/// Fires a synthetic pointer event named click at `element`, with the not trusted flag set as `not_trusted` says, while
-/// the UIEvents::KeyModifier keys `modifiers` are held.
+/// Fires a synthetic pointer event at `element`, whose type is the interned string with the raw word `event_type`, a
+/// constant, with the not trusted flag set as `not_trusted` says, while the UIEvents::KeyModifier keys `modifiers` are
+/// held. Answers whether it was not canceled.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
 ///
 /// Can run script, allocate and change the tree.
-pub(crate) fn fire_a_synthetic_click_event(
+pub(crate) fn fire_a_synthetic_pointer_event(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
+    event_type: usize,
     not_trusted: bool,
     modifiers: u32,
-) {
+) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and the raw word of a static string.
     unsafe {
-        (hooks(main_thread).element_steps.fire_a_synthetic_pointer_event)(
-            element,
-            ak::fly_string_raw!("click"),
-            not_trusted,
-            modifiers,
-        );
+        (hooks(main_thread).element_steps.fire_a_synthetic_pointer_event)(element, event_type, not_trusted, modifiers)
     }
 }
 

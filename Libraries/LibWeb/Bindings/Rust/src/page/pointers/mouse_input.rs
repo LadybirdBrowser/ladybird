@@ -18,7 +18,8 @@ use libweb_rust::html::key_input::EventResult;
 use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
 use libweb_rust::html::pointer_input;
 
-use super::contact::{ContentPointers, ContextMenuRequest, HitTarget, PointerInputOutcome, coordinates_at};
+use super::contact::{ContentPointers, HitTarget, PointerInputOutcome, coordinates_at};
+use super::context_menu::ContextMenu;
 use super::dragging::DragInputType;
 use super::legacy_mouse::MouseContext;
 use super::mouse::{DispatchedPointerEvent, MousePointerEvent, PointerEventDispatchResult, PointerEventType};
@@ -612,7 +613,8 @@ impl Pointers {
         }
 
         if self.is_active_document(document) {
-            outcome.context_menu = ContextMenuRequest {
+            outcome.context_menu = ContextMenu {
+                is_opened_by_mouse: true,
                 document: document.as_ptr(),
                 target: node.as_ptr(),
                 position: coordinates.visual_viewport,

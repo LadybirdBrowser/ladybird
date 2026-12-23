@@ -113,11 +113,30 @@ struct MouseState {
     bool press_is_drag_candidate { false };
 };
 
-struct MisspellingAtMouse {
-    // The text node of the word, or null for none.
-    GC::Ptr<DOM::Text> text;
-    u32 start { 0 };
-    u32 end { 0 };
+// A context menu that the user agent is to show.
+struct ContextMenu {
+    // The document that the menu opens in, or null for no menu.
+    GC::Ptr<DOM::Document> document;
+    GC::Ptr<DOM::Node> target;
+    // Where the mouse is, if it opened the menu.
+    CSSPixelPoint visual_viewport_position;
+    CSSPixelPoint viewport_position;
+    bool is_opened_by_mouse;
+};
+
+struct ContextMenuTarget {
+    // The node whose menu is shown.
+    GC::Ptr<DOM::Node> node;
+    GC::Ptr<HTML::HTMLImageElement> image;
+    GC::Ptr<DOM::Element> link;
+};
+
+struct ContextMenuText {
+    // The text node of the misspelled word at the mouse, or null for none.
+    GC::Ptr<DOM::Text> misspelled_text;
+    u32 misspelling_start { 0 };
+    u32 misspelling_end { 0 };
+    GC::Ptr<DOM::Range> selected_range;
 };
 
 // What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.
@@ -173,13 +192,7 @@ struct PointerInputOutcome {
     CSSPixelPoint position_in_remote_container;
     // The link that a click activates, if any.
     GC::Ptr<DOM::Node> activated_link;
-    // The context menu that the mouse opened in the document, if any.
-    struct ContextMenu {
-        GC::Ptr<DOM::Document> document;
-        GC::Ptr<DOM::Node> target;
-        CSSPixelPoint visual_viewport_position;
-        CSSPixelPoint viewport_position;
-    } context_menu;
+    ContextMenu context_menu;
     // The document in which a press started a middle button scroll, if any.
     GC::Ptr<DOM::Document> middle_button_scroll_document;
     bool requests_primary_paste;
@@ -207,7 +220,9 @@ void web_page_pointers_mouse_state(GC::ForeignCell const&, MouseState&);
 DOM::Node* web_page_pointers_last_press_target(GC::ForeignCell const&);
 DOM::Node* web_page_pointers_node_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
 DOM::Range* web_page_pointers_dictionary_lookup_range_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
-void web_page_pointers_select_text_for_context_menu(GC::ForeignCell&, CSSPixelPoint visual_viewport_position, CSSPixelPoint viewport_position, DOM::Node const* link, MisspellingAtMouse&);
+bool web_page_find_context_menu_target(ContextMenu const&, ContextMenuTarget&);
+void web_page_pointers_select_text_for_context_menu(GC::ForeignCell&, ContextMenu const&, DOM::Node const* link, ContextMenuText&);
+void web_page_pointers_open_keyboard_context_menu(GC::ForeignCell&, u32 modifiers, PointerInputOutcome&);
 void web_page_pointers_run_auto_scrolls(GC::ForeignCell&, double frame_timestamp);
 void web_page_pointers_selection_drag_for_lanes(GC::ForeignCell const&, SelectionDragForLanes&);
 void web_page_pointers_release_mouse(GC::ForeignCell&, MouseRelease);

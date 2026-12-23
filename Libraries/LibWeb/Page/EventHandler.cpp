@@ -26,9 +26,7 @@
 #include <LibWeb/HTML/EventLoop/ClockPlan.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
@@ -213,7 +211,7 @@ EventResult EventHandler::finish_pointer_input(EventResult result, PointerInputO
     }
     if (auto document = outcome.context_menu.document) {
         if (auto navigable = document->navigable())
-            navigable->event_handler().show_context_menu(*outcome.context_menu.target, outcome.context_menu.viewport_position, modifiers, outcome.context_menu.visual_viewport_position);
+            navigable->event_handler().show_context_menu(outcome.context_menu, modifiers);
     }
     return result;
 }
@@ -1024,10 +1022,11 @@ void EventHandler::key_input_state(EventHandler* handler, DOM::RustFFI::KeyInput
 DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 modifiers)
 {
     using Step = DOM::RustFFI::EventHandlerStep;
+    PointerInputOutcome outcome {};
     switch (step) {
     case Step::ShowKeyboardContextMenu:
-        handler->show_keyboard_context_menu(as<DOM::Document>(*document), modifiers);
-        return DOM::RustFFI::EventResult::Handled;
+        web_page_pointers_open_keyboard_context_menu(handler->pointers(), modifiers, outcome);
+        return to_rust(handler->finish_pointer_input(EventResult::Handled, outcome, 0, modifiers, nullptr));
     case Step::RequestFullyExitFullscreen:
         handler->m_navigable->page().client().page_did_request_fully_exit_fullscreen();
         return DOM::RustFFI::EventResult::Handled;
@@ -1167,59 +1166,6 @@ void EventHandler::run_activation_behavior(DOM::Node const& node, unsigned butto
     }
 }
 
-static bool range_contains_viewport_position(DOM::Range& range, CSSPixelPoint viewport_position)
-{
-    return DOM::RustFFI::rust_dom_range_client_rects_contain_point(&range, viewport_position.x().to_double(), viewport_position.y().to_double());
-}
-
-static bool node_or_ancestor_listens_for_contextmenu(DOM::Node const& node)
-{
-    for (auto const* current = &node; current; current = current->parent_or_shadow_host()) {
-        if (current->has_event_listener(UIEvents::EventNames::contextmenu))
-            return true;
-    }
-    return false;
-}
-
-// Media and editable content have menus of their own, which an image below them must not replace.
-static bool has_own_context_menu(DOM::Node const& node)
-{
-    return is<HTML::HTMLMediaElement>(node) || is<HTML::FormAssociatedTextControlElement>(node) || node.is_editable_or_editing_host();
-}
-
-// NB: A background image is not taken to hide anything, as we can't cheaply tell whether it is opaque, and overlays
-//     often draw a transparent one, such as a play icon.
-static bool box_hides_what_is_below_it(Layout::NodeWithStyle const& box)
-{
-    return box.opacity() == 1 && box.background_color().alpha() == 255;
-}
-
-// Sites often cover an image with a transparent layer, or a caption, so the topmost box at a position may not be what
-// the user is pointing at. This looks through such layers for an image, but stops at one that hides what is below it,
-// and at one whose page may be handling context menus itself.
-static HTML::HTMLImageElement* image_beneath_overlays(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint position)
-{
-    HTML::HTMLImageElement* image = nullptr;
-    (void)document.hit_test_all(read, position, [&](Painting::HitTestResult result) {
-        auto* layout_node = result.layout_node(read);
-        if (!layout_node)
-            return TraversalDecision::Continue;
-        // NB: A pseudo-element's box has no DOM node, but it can hide what is below it all the same.
-        if (auto* node = layout_node->dom_node()) {
-            if (node_or_ancestor_listens_for_contextmenu(*node) || has_own_context_menu(*node) || is<HTML::HTMLCanvasElement>(*node) || is<HTML::NavigableContainer>(*node))
-                return TraversalDecision::Break;
-            if (auto* image_element = as_if<HTML::HTMLImageElement>(*node); image_element && !image_element->current_src().is_empty()) {
-                image = image_element;
-                return TraversalDecision::Break;
-            }
-        }
-        if (auto const* box = as_if<Layout::NodeWithStyle>(*layout_node); box && box_hides_what_is_below_it(*box))
-            return TraversalDecision::Break;
-        return TraversalDecision::Continue;
-    });
-    return image;
-}
-
 // A URL for the blob of a revoked URL that an element loaded, until the browser process holds the blob.
 class BlobURLForContextMenu {
     AK_MAKE_NONCOPYABLE(BlobURLForContextMenu);
@@ -1250,76 +1196,28 @@ private:
     Optional<Utf16String> m_url;
 };
 
-void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint viewport_position, unsigned modifiers, Optional<CSSPixelPoint> visual_viewport_position)
+void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers)
 {
     auto document = m_navigable->active_document();
     if (!document)
         return;
 
     // NB: Event dispatches above may have run JS that invalidated layout.
-    Layout::ForcedReadScope read { *document };
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerShowContextMenu);
 
-    auto context_menu_node = target;
-
-    if (visual_viewport_position.has_value()) {
-        // AD-HOC: Retarget the user-agent context menu now that layout has potentially changed.
-        //
-        //         We also prioritize the layout node's DOM node. This gives us the parent of a text fragment instead of
-        //         the containing block. It also gives us the <img> element instead of an associated <map> element that
-        //         other events target, matching how Chromium and WebKit behave.
-        //
-        //         Firefox does not do this retargeting, and also opts not to target an <img> element when the cursor is
-        //         above a <map> element.
-        auto hit = document->hit_test(read, *visual_viewport_position);
-        if (!hit.has_value())
-            return;
-        auto* hit_layout_node = hit->layout_node(read);
-        if (!hit_layout_node)
-            return;
-        target = *hit->dom_node();
-        context_menu_node = target;
-        if (auto* dom_node = hit_layout_node->dom_node())
-            context_menu_node = *dom_node;
-        else if (!is<DOM::Element>(*target)) {
-            if (auto* parent_element = target->parent_or_shadow_host_element())
-                context_menu_node = *parent_element;
-        }
-    }
+    ContextMenuTarget target {};
+    if (!web_page_find_context_menu_target(menu, target))
+        return;
+    auto [context_menu_node, image_element, link] = target;
 
     auto local_root_id = m_navigable->local_root()->id();
-    auto page_viewport_position = m_navigable->to_page_position(viewport_position);
-    auto selected_range_at_context_menu_position = [&]() -> GC::Ptr<DOM::Range> {
-        auto selection = document->get_selection();
-        if (!selection || selection->is_collapsed())
+    auto page_viewport_position = m_navigable->to_page_position(menu.viewport_position);
+    auto text_range_for = [&](ContextMenuText const& text) -> GC::Ptr<DOM::Range> {
+        if (!text.selected_range || !m_navigable->is_top_level_traversable() || !document->selection_is_eligible_for_text_fragment_generation(*text.selected_range))
             return nullptr;
-
-        auto range = selection->range();
-        if (!range || (visual_viewport_position.has_value() && !range_contains_viewport_position(*range, viewport_position)))
-            return nullptr;
-        return range;
-    };
-    auto selected_text_range_at_context_menu_position = [&]() -> GC::Ptr<DOM::Range> {
-        if (!m_navigable->is_top_level_traversable())
-            return nullptr;
-
-        auto range = selected_range_at_context_menu_position();
-        if (!range || !document->selection_is_eligible_for_text_fragment_generation(*range))
-            return nullptr;
-        return range->clone_range();
+        return text.selected_range->clone_range();
     };
 
-    // AD-HOC: Skip up the tree to the first ancestor that is not a UA shadow DOM node, and use its context menu.
-    //         Media elements' controls' shadow DOM nodes should not have their own context menu, but rather
-    //         activate their parent media element's menu.
-    while (auto shadow_root = context_menu_node->containing_shadow_root()) {
-        if (!shadow_root->is_user_agent_internal())
-            break;
-        VERIFY(shadow_root->host() != nullptr);
-        context_menu_node = *shadow_root->host();
-    }
-
-    auto const* link = target->enclosing_link_element();
     Optional<URL::URL> link_url;
     Optional<ByteString> link_download_filename;
     if (link) {
@@ -1328,14 +1226,6 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
             return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
         });
     }
-
-    // NB: An image without a source has nothing for the image menu to act on.
-    auto* image_element = as_if<HTML::HTMLImageElement>(*context_menu_node);
-    if (image_element && image_element->current_src().is_empty())
-        image_element = nullptr;
-    // NB: Selected text keeps its menu too, wherever it is and whatever it spans.
-    if (visual_viewport_position.has_value() && !image_element && !has_own_context_menu(*context_menu_node) && !selected_range_at_context_menu_position())
-        image_element = image_beneath_overlays(read, *document, *visual_viewport_position);
 
     Optional<URL::URL> image_url;
     if (image_element)
@@ -1364,13 +1254,12 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
         m_navigable->page().client().page_did_request_image_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(link_download_filename), move(image_mime_type), image_element->request_settings());
     } else if (link) {
         // A selected range is only offered when the click lands within it.
-        if (MisspellingAtMouse misspelling_at_mouse {}; visual_viewport_position.has_value())
-            web_page_pointers_select_text_for_context_menu(pointers(), *visual_viewport_position, viewport_position, link, misspelling_at_mouse);
+        ContextMenuText text;
+        web_page_pointers_select_text_for_context_menu(pointers(), menu, link.ptr(), text);
         if (link_url.has_value()) {
-            auto const& element = *link;
-            auto navigation = HTML::prepare_navigation_from_document(*document, link_url.release_value(), element.hyperlink_referrer_policy());
-            m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Link, .target = const_cast<DOM::Element&>(element), .position = page_viewport_position });
-            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers, selected_text_range_at_context_menu_position(), move(link_download_filename));
+            auto navigation = HTML::prepare_navigation_from_document(*document, link_url.release_value(), link->hyperlink_referrer_policy());
+            m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Link, .target = *link, .position = page_viewport_position });
+            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers, text_range_for(text), move(link_download_filename));
         }
     } else if (is<HTML::HTMLMediaElement>(*context_menu_node)) {
         auto& media_element = as<HTML::HTMLMediaElement>(*context_menu_node);
@@ -1411,58 +1300,19 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
         m_navigable->page().did_request_media_context_menu(media_element.unique_id(), local_root_id, m_navigable->id(), page_viewport_position, "", modifiers, menu, move(navigation), { .cors_setting = media_element.crossorigin() });
     } else {
         Optional<ContextMenuMisspelling> misspelling;
-        if (visual_viewport_position.has_value()) {
-            MisspellingAtMouse misspelling_at_mouse {};
-            web_page_pointers_select_text_for_context_menu(pointers(), *visual_viewport_position, viewport_position, nullptr, misspelling_at_mouse);
-            if (auto [text, start, end] = misspelling_at_mouse; text) {
-                misspelling = ContextMenuMisspelling { *text, start, end, Utf16String::from_utf16(text->data().utf16_view().substring_view(start, end - start)) };
-            }
-        }
+        ContextMenuText text;
+        web_page_pointers_select_text_for_context_menu(pointers(), menu, nullptr, text);
+        if (auto [node, start, end, _] = text; node)
+            misspelling = ContextMenuMisspelling { *node, start, end, Utf16String::from_utf16(node->data().utf16_view().substring_view(start, end - start)) };
         Optional<Utf16String> misspelled_word;
         if (misspelling.has_value())
             misspelled_word = misspelling->word;
         m_navigable->page().record_context_menu_misspelling({}, move(misspelling));
 
         auto for_input_events_target = DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr) ? ContextMenuForInputEventsTarget::Yes : ContextMenuForInputEventsTarget::No;
-        m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Page, .target = context_menu_node, .position = page_viewport_position });
-        m_navigable->page().client().page_did_request_context_menu(local_root_id, m_navigable->id(), page_viewport_position, for_input_events_target, move(misspelled_word), selected_text_range_at_context_menu_position());
+        m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Page, .target = *context_menu_node, .position = page_viewport_position });
+        m_navigable->page().client().page_did_request_context_menu(local_root_id, m_navigable->id(), page_viewport_position, for_input_events_target, move(misspelled_word), text_range_for(text));
     }
-}
-
-void EventHandler::show_keyboard_context_menu(DOM::Document& document, unsigned modifiers)
-{
-    auto* element = as_if<DOM::Element>(document.focused_area().ptr());
-    if (!element)
-        element = document.body();
-    if (!element)
-        element = document.document_element();
-    if (!element)
-        return;
-
-    // https://w3c.github.io/pointerevents/#maybe-show-context-menu
-    if (!UIEvents::web_ui_events_fire_a_synthetic_pointer_event(element, UIEvents::EventNames::contextmenu.raw_identity(), false, modifiers))
-        return;
-    if (!element->is_connected() || &element->document() != &document || m_navigable->active_document().ptr() != &document || !document.is_fully_active())
-        return;
-
-    auto position = document.visual_viewport_offset();
-
-    if (document.focused_area().ptr() == element) {
-        auto visual_viewport = DOM::RustFFI::rust_dom_visual_viewport_metrics(&document);
-        CSSPixelSize viewport_size {
-            CSSPixels::nearest_value_for(visual_viewport.width),
-            CSSPixels::nearest_value_for(visual_viewport.height),
-        };
-
-        CSSPixelRect viewport_rect { position, viewport_size };
-
-        CSSPixelRect element_rect;
-        DOM::RustFFI::rust_dom_element_bounding_client_rect(element, &element_rect);
-        if (auto visible_element_rect = element_rect.intersected(viewport_rect); !visible_element_rect.is_empty())
-            position = visible_element_rect.bottom_left();
-    }
-
-    show_context_menu(*element, position, modifiers);
 }
 
 SelectionDragForLanes EventHandler::selection_drag_for_lanes() const

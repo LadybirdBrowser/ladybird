@@ -1,0 +1,164 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the context menu that a pointer or the keyboard opens is about. Page/EventHandler.cpp describes the menu to the UI.
+
+use core::ffi::c_void;
+use core::ptr::{NonNull, null_mut};
+
+use libcompositing_rust::css_pixels::FfiCssPixelPoint;
+use libjs_rust::api::Vm;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::context_menu::{self, ContextMenuPosition};
+use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
+
+use super::contact::PointerInputOutcome;
+use super::{Pointers, dom_node, is_fully_active};
+use crate::bindings::world::on_main_thread;
+
+/// A context menu that the user agent is to show. Laid out as ContextMenu in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct ContextMenu {
+    /// The document that the menu opens in, or null for no menu.
+    pub(super) document: *mut c_void,
+    /// The node that the contextmenu event went to.
+    pub(super) target: *mut c_void,
+    /// Where the mouse is in the visual viewport, if it opened the menu.
+    pub(super) position: FfiCssPixelPoint,
+    /// Where the menu opens in the layout viewport.
+    pub(super) viewport_position: FfiCssPixelPoint,
+    pub(super) is_opened_by_mouse: bool,
+}
+
+/// Laid out as ContextMenuTarget in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct ContextMenuTarget {
+    node: *mut c_void,
+    image: *mut c_void,
+    link: *mut c_void,
+}
+
+/// The text that a context menu is about. Laid out as ContextMenuText in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct ContextMenuText {
+    /// The text node of the misspelled word at the mouse, or null for none.
+    misspelled_text: *mut c_void,
+    misspelling_start: u32,
+    misspelling_end: u32,
+    /// The range of the selection where the menu opens, or null.
+    selected_range: *mut c_void,
+}
+
+impl ContextMenu {
+    fn none() -> Self {
+        Self {
+            document: null_mut(),
+            target: null_mut(),
+            position: FfiCssPixelPoint::default(),
+            viewport_position: FfiCssPixelPoint::default(),
+            is_opened_by_mouse: false,
+        }
+    }
+
+    fn position_of_mouse(&self) -> Option<ContextMenuPosition> {
+        self.is_opened_by_mouse.then(|| ContextMenuPosition {
+            in_visual_viewport: self.position.into(),
+            in_layout_viewport: self.viewport_position.into(),
+        })
+    }
+
+    /// See [`context_menu::context_menu_target`].
+    pub(super) fn find_target(&self, vm: &Vm) -> Option<ContextMenuTarget> {
+        let (document, target) = (NonNull::new(self.document.cast())?, NonNull::new(self.target.cast())?);
+        // SAFETY: The document and the target of a menu are live.
+        let (document, target) = unsafe { (dom_node(document), dom_node(target)) };
+        let menu = context_menu::context_menu_target(
+            on_main_thread(vm),
+            document.cell(),
+            target.cell(),
+            self.position_of_mouse(),
+        )?;
+        let as_ptr = |node: Option<NonNull<NodeCell>>| node.map_or(null_mut(), |node| node.as_ptr().cast());
+        Some(ContextMenuTarget {
+            node: menu.node.as_ptr().cast(),
+            image: as_ptr(menu.image),
+            link: as_ptr(menu.link),
+        })
+    }
+}
+
+impl Pointers {
+    /// Selects what `menu` is about where the mouse opened it: the text of `link`, if there is one, or else the misspelled
+    /// word or the text there. Runs script.
+    pub(super) fn select_text_for_context_menu(
+        &self,
+        vm: &Vm,
+        menu: &ContextMenu,
+        link: Option<&NodeCell>,
+    ) -> ContextMenuText {
+        let mut text = ContextMenuText {
+            misspelled_text: null_mut(),
+            misspelling_start: 0,
+            misspelling_end: 0,
+            selected_range: null_mut(),
+        };
+        let Some(document) = self.active_document.get() else {
+            return text;
+        };
+        let position = menu.position_of_mouse();
+        if let Some(position) = position {
+            let input = MouseSelectionInput {
+                point: position.in_visual_viewport,
+                viewport_point: position.in_layout_viewport,
+                link,
+                ..MouseSelectionInput::default()
+            };
+            let mut selects_misspelling = false;
+            if link.is_none() {
+                let step = MouseSelectionStep::SelectContextMenuMisspelling;
+                let outcome = self.take_selection_step(vm, document, step, &input);
+                selects_misspelling = outcome.answer;
+                if let Some((node, start, end)) = outcome.misspelling.filter(|_| selects_misspelling) {
+                    text.misspelled_text = node.as_ptr().cast();
+                    text.misspelling_start = start;
+                    text.misspelling_end = end;
+                }
+            }
+            if !selects_misspelling {
+                self.take_selection_step(vm, document, MouseSelectionStep::SelectContextMenuText, &input);
+            }
+        }
+        let viewport_position = position.map(|position| position.in_layout_viewport);
+        if let Some(range) = context_menu::selected_range(on_main_thread(vm), document.cell(), viewport_position) {
+            text.selected_range = range.as_ptr().cast();
+        }
+        text
+    }
+
+    /// Opens the context menu that the keyboard asks for. Runs script.
+    pub(super) fn open_keyboard_context_menu(&self, vm: &Vm, modifiers: u32, outcome: &mut PointerInputOutcome) {
+        let cx = on_main_thread(vm);
+        let Some(document) = self.active_document.get() else {
+            return;
+        };
+        let Some(element) = context_menu::maybe_open_keyboard_context_menu(cx, document.cell(), modifiers) else {
+            return;
+        };
+        // SAFETY: The element is connected, so the document keeps it alive.
+        let element = unsafe { dom_node(element) };
+
+        if !self.is_active_document(document) || !is_fully_active(document) {
+            return;
+        }
+
+        outcome.context_menu = ContextMenu {
+            document: document.as_ptr(),
+            target: element.as_ptr(),
+            viewport_position: context_menu::keyboard_context_menu_position(cx, document.cell(), element.cell()).into(),
+            ..ContextMenu::none()
+        };
+    }
+}
