@@ -297,6 +297,7 @@ public:
     Optional<Web::PageId> page_id_for_compositor_context_id(Web::CompositorContextId) const;
     bool has_requested_close() const { return m_requested_close; }
     void close_server_if_unused();
+    void render_svg_icon(Core::AnonymousBuffer const&, Gfx::IntSize, Web::CSS::PreferredColorScheme, IPC::ReplyCallback<Optional<Gfx::ShareableBitmap>>);
 
     pid_t pid() const { return m_child_identity.pid; }
     u64 child_id() const { return m_child_identity.child_id; }

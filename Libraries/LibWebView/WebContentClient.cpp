@@ -854,6 +854,11 @@ Optional<CanonicalNavigable&> WebContentClient::hosted_navigable(Web::HTML::Cros
     return result;
 }
 
+void WebContentClient::render_svg_icon(Core::AnonymousBuffer const& data, Gfx::IntSize size, Web::CSS::PreferredColorScheme color_scheme, IPC::ReplyCallback<Optional<Gfx::ShareableBitmap>> reply)
+{
+    async_render_svg_icon(m_unassigned_initial_page_id.value(), data, size, color_scheme, move(reply));
+}
+
 void WebContentClient::close_server_if_unused()
 {
     if (m_requested_close)
