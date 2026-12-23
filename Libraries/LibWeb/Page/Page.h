@@ -428,17 +428,14 @@ public:
     using DisplayCaptureCallback = GC::Ref<GC::Function<void(DisplayCaptureOutcome)>>;
     void request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions, bool show_cursor, DisplayCaptureCallback);
 
-    // The list of notifications (https://notifications.spec.whatwg.org/#list-of-notifications) this page has asked
-    // the UI process to show, by the id that names each one across the bridge.
-    u64 allocate_notification_id() { return m_next_notification_id++; }
-    void register_showing_notification(u64 notification_id, GC::Ref<NotificationsAPI::Notification>);
-    void unregister_notification(u64 notification_id);
-    void notification_shown(u64 notification_id, bool shown);
-    void notification_clicked(u64 notification_id);
-    void notification_closed(u64 notification_id, bool by_user);
-    // The document whose script created notifications is gone: Their objects can't get events any more, and the UI
-    // process hears that, so a later click opens the site instead.
-    void notifications_document_destroyed(DOM::Document const&);
+    // What the UI process reports back about a notification that it was asked to show.
+    enum class NotificationReport : u8 {
+        Shown,
+        FailedToShow,
+        Clicked,
+        Closed,
+    };
+    void receive_notification_report(u64 notification_id, NotificationReport);
 
     // https://w3c.github.io/geolocation/#dfn-emulated-position-data
     // NB: The top-level traversable's, which the UI process tells every page representing it.
@@ -710,9 +707,6 @@ private:
 
     bool m_spell_checking_available { false };
     bool m_writing_suggestions_available { false };
-    HashMap<u64, GC::Ref<NotificationsAPI::Notification>> m_notifications_list;
-    u64 m_next_notification_id { 0 };
-
     Vector<UniqueNodeID> m_media_elements;
     NonnullOwnPtr<MediaSession::ActiveMediaSessionTracker> m_active_media_session_tracker;
     Vector<UniqueNodeID> m_canvas_elements;

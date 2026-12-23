@@ -3681,13 +3681,13 @@ void ConnectionFromClient::geolocation_position_response(Web::PageId page_id, u6
 void ConnectionFromClient::notification_clicked(Web::PageId page_id, u64 notification_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_clicked(notification_id);
+        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Clicked);
 }
 
-void ConnectionFromClient::notification_closed(Web::PageId page_id, u64 notification_id, bool by_user)
+void ConnectionFromClient::notification_closed(Web::PageId page_id, u64 notification_id, bool)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().notification_closed(notification_id, by_user);
+        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Closed);
 }
 
 void ConnectionFromClient::set_has_focus(Web::PageId page_id, bool has_focus)

@@ -66,18 +66,10 @@ struct NotificationDataAbi {
 
 extern "C" {
 // Defined in Bindings/Rust/src/notifications_api/notification.rs.
-DOM::Document* web_rust_notifications_api_document(Notification*);
 bool web_rust_notifications_api_is_pending(Notification*);
 void web_rust_notifications_api_icon_bytes_arrived(Notification*);
 void web_rust_notifications_api_icon_fetched(Notification*);
-void web_rust_notifications_api_abandon(Notification*);
-void web_rust_notifications_api_did_show(Notification*);
-void web_rust_notifications_api_did_fail_to_show(Notification*);
-void web_rust_notifications_api_did_click(Notification*);
-void web_rust_notifications_api_did_close(Notification*);
 
-u64 web_notifications_api_register_notification(HTML::Window*, Notification*);
-void web_notifications_api_unregister_notification(HTML::Window*, u64 notification_id);
 NotificationIcon* web_notifications_api_fetch_icon(Notification*, HTML::EnvironmentSettingsObject*, URL::FFI::RustUrl const*);
 void web_notifications_api_stop_icon_fetch(NotificationIcon*);
 void web_notifications_api_show_notification(HTML::Window*, u64 notification_id, NotificationDataAbi const*, NotificationIcon*);
@@ -89,49 +81,6 @@ void web_notifications_api_handle_notification_click(HTML::Window*, u64 notifica
 static_assert(to_underlying(Bindings::NotificationDirection::Auto) == 0);
 static_assert(to_underlying(Bindings::NotificationDirection::Ltr) == 1);
 static_assert(to_underlying(Bindings::NotificationDirection::Rtl) == 2);
-
-DOM::Document const* Notification::document() const
-{
-    return web_rust_notifications_api_document(const_cast<Notification*>(this));
-}
-
-void Notification::abandon()
-{
-    web_rust_notifications_api_abandon(this);
-}
-
-void Notification::did_show()
-{
-    web_rust_notifications_api_did_show(this);
-}
-
-void Notification::did_fail_to_show()
-{
-    web_rust_notifications_api_did_fail_to_show(this);
-}
-
-void Notification::did_click()
-{
-    web_rust_notifications_api_did_click(this);
-}
-
-void Notification::did_close(bool)
-{
-    web_rust_notifications_api_did_close(this);
-}
-
-u64 web_notifications_api_register_notification(HTML::Window* window, Notification* notification)
-{
-    auto& page = window->page();
-    auto notification_id = page.allocate_notification_id();
-    page.register_showing_notification(notification_id, *notification);
-    return notification_id;
-}
-
-void web_notifications_api_unregister_notification(HTML::Window* window, u64 notification_id)
-{
-    window->page().unregister_notification(notification_id);
-}
 
 // The longest side an icon is sent to the platform at; both desktop platforms show icons smaller than this.
 static constexpr int icon_maximum_side = 128;
@@ -242,7 +191,7 @@ void web_notifications_api_show_notification(HTML::Window* window, u64 notificat
     RefPtr<Gfx::Bitmap const> icon_resource = icon ? icon->m_resource : nullptr;
     window->page().client().page_did_request_show_notification(notification_id, window->associated_document().id(), notification_data, icon_resource,
         GC::create_function(window->heap(), GC::captures(window->page(), notification_id), [](auto& page, auto id, bool shown) {
-            page.notification_shown(id, shown);
+            page.receive_notification_report(id, shown ? Page::NotificationReport::Shown : Page::NotificationReport::FailedToShow);
         }));
 }
 
