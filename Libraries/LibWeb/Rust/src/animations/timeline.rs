@@ -574,7 +574,7 @@ fn computed_scroll_axis(axis: u8, writing_mode: u8, used_direction: u8) -> (bool
 
 /// The host's `ScrollAxis`.
 /// https://drafts.csswg.org/scroll-animations-1/#enumdef-scrollaxis
-const SCROLL_AXIS_BLOCK: u8 = 0;
+pub(crate) const SCROLL_AXIS_BLOCK: u8 = 0;
 const SCROLL_AXIS_INLINE: u8 = 1;
 const SCROLL_AXIS_X: u8 = 2;
 const SCROLL_AXIS_Y: u8 = 3;
