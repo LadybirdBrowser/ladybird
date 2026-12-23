@@ -15,7 +15,7 @@ use crate::decoders::raw_yuv_video_decoder::{RawYUVVideoDecoder, VideoFramePool}
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::decoders::registry::{create_video_decoder, install_video_decoders};
 use crate::ipc_types::video_decoder_server::messages::{
-    CreateDecoder, CreateDecoderResponse, SignalEndOfStream, SignalEndOfStreamResponse,
+    CreateDecoder, CreateDecoderResponse, SignalEndOfStream, SignalEndOfStreamResponse, SubmitCodedFrameResponse,
 };
 use crate::tests::withholding_video_decoder::{WithheldOutputs, WithholdingVideoDecoder};
 use crate::tests::{HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker, TimeLimit};
@@ -233,7 +233,7 @@ struct Submission {
 }
 
 enum Command {
-    Submission(Submission),
+    Submission(Submission, Reply<SubmitCodedFrameResponse>),
     EndOfStream(Reply<SignalEndOfStreamResponse>),
     Flush { generation: u32 },
     ReplaceRing { ring: AnonymousBuffer },
@@ -364,7 +364,11 @@ impl DecoderSessionThread {
                 self.take_outputs();
             }
             match command {
-                Some(Command::Submission(submission)) => self.decode_submission(&submission),
+                Some(Command::Submission(submission, reply)) => {
+                    self.decode_submission(&submission);
+                    self.report_whether_any_decode_is_in_progress();
+                    reply.send(SubmitCodedFrameResponse);
+                }
                 Some(Command::EndOfStream(reply)) => self.drain_to_end_of_stream(reply),
                 Some(Command::Flush { generation }) => self.apply_flush(generation),
                 Some(Command::ReplaceRing { ring }) => self.ring = ring.map_read_only().ok(),
@@ -466,13 +470,6 @@ impl DecoderSessionThread {
         });
     }
 
-    fn acknowledge_submission(&mut self) {
-        self.report_whether_any_decode_is_in_progress();
-        self.server.post(video_decoder_client::messages::CodedFrameConsumed {
-            decoder_id: self.decoder_id,
-        });
-    }
-
     fn coded_frame_for_submission(&self, submission: &Submission) -> DecoderErrorOr<CodedFrame> {
         let end = submission.ring_offset.checked_add(submission.size);
         let ring = self
@@ -516,7 +513,6 @@ impl DecoderSessionThread {
 
     fn decode_submission(&mut self, submission: &Submission) {
         if self.failure.is_some() || self.is_superseded_by_flush(submission.generation) {
-            self.acknowledge_submission();
             return;
         }
 
@@ -524,7 +520,6 @@ impl DecoderSessionThread {
             Ok(coded_frame) => coded_frame,
             Err(error) => {
                 self.fail(error);
-                self.acknowledge_submission();
                 return;
             }
         };
@@ -541,7 +536,6 @@ impl DecoderSessionThread {
             self.output_target = submission.output_target;
             self.take_outputs();
         }
-        self.acknowledge_submission();
     }
 
     fn drain_to_end_of_stream(&mut self, reply: Reply<SignalEndOfStreamResponse>) {
@@ -817,12 +811,13 @@ impl video_decoder_server::Handler for ServerHandler {
     fn submit_coded_frame(
         &mut self,
         message: video_decoder_server::messages::SubmitCodedFrame,
+        reply: Reply<SubmitCodedFrameResponse>,
     ) -> Result<(), Misbehavior> {
         let sessions = self.server.sessions.lock().unwrap();
         let Some(session) = sessions.get(&message.decoder_id) else {
             return Ok(());
         };
-        session.enqueue(Command::Submission(Submission {
+        let submission = Submission {
             generation: message.generation,
             ring_offset: message.ring_offset,
             size: message.size,
@@ -834,7 +829,8 @@ impl video_decoder_server::Handler for ServerHandler {
             new_codec_configuration: message.new_codec_configuration,
             intent: message.intent,
             output_target: message.output_target,
-        }));
+        };
+        session.enqueue(Command::Submission(submission, reply));
         Ok(())
     }
 

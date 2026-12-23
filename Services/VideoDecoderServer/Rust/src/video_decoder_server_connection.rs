@@ -5,7 +5,7 @@
  */
 
 use crate::ipc_types::video_decoder_server::messages::{
-    CreateDecoder, CreateDecoderResponse, SignalEndOfStream, SignalEndOfStreamResponse,
+    CreateDecoder, CreateDecoderResponse, SignalEndOfStream, SignalEndOfStreamResponse, SubmitCodedFrameResponse,
 };
 use crate::ipc_types::{video_decoder_client, video_decoder_server};
 use ak::time::Duration;
@@ -57,7 +57,7 @@ struct Submission {
 }
 
 enum Command {
-    Submission(Submission),
+    Submission(Submission, Reply<SubmitCodedFrameResponse>),
     EndOfStream(Reply<SignalEndOfStreamResponse>),
     Flush { generation: u32 },
     ReplaceRing { ring: Option<SharedMemoryMapping> },
@@ -207,7 +207,11 @@ impl DecoderSessionThread {
                 self.take_outputs();
             }
             match command {
-                Some(Command::Submission(mut submission)) => self.decode_submission(&mut submission),
+                Some(Command::Submission(mut submission, reply)) => {
+                    self.decode_submission(&mut submission);
+                    self.report_whether_any_decode_is_in_progress();
+                    reply.send(SubmitCodedFrameResponse);
+                }
                 Some(Command::EndOfStream(reply)) => self.drain_to_end_of_stream(reply),
                 Some(Command::Flush { generation }) => self.apply_flush(generation),
                 Some(Command::ReplaceRing { ring }) => self.ring = ring,
@@ -309,13 +313,6 @@ impl DecoderSessionThread {
         });
     }
 
-    fn acknowledge_submission(&mut self) {
-        self.report_whether_any_decode_is_in_progress();
-        self.post(video_decoder_client::messages::CodedFrameConsumed {
-            decoder_id: self.decoder_id,
-        });
-    }
-
     fn coded_frame_for_submission(&self, submission: &mut Submission) -> DecoderErrorOr<CodedFrame> {
         let end = submission.ring_offset.checked_add(submission.size);
         let ring = self
@@ -366,7 +363,6 @@ impl DecoderSessionThread {
 
     fn decode_submission(&mut self, submission: &mut Submission) {
         if self.session_failure.is_some() || self.is_superseded_by_flush(submission.generation) {
-            self.acknowledge_submission();
             return;
         }
 
@@ -374,7 +370,6 @@ impl DecoderSessionThread {
             Ok(coded_frame) => coded_frame,
             Err(error) => {
                 self.fail(error);
-                self.acknowledge_submission();
                 return;
             }
         };
@@ -396,7 +391,6 @@ impl DecoderSessionThread {
             self.output_target = submission.output_target;
             self.take_outputs();
         }
-        self.acknowledge_submission();
     }
 
     fn drain_to_end_of_stream(&mut self, reply: Reply<SignalEndOfStreamResponse>) {
@@ -780,12 +774,13 @@ impl video_decoder_server::Handler for Arc<VideoDecoderServerConnection> {
     fn submit_coded_frame(
         &mut self,
         message: video_decoder_server::messages::SubmitCodedFrame,
+        reply: Reply<SubmitCodedFrameResponse>,
     ) -> Result<(), Misbehavior> {
         let sessions = self.sessions.lock().unwrap();
         let Some(session) = sessions.get(&message.decoder_id) else {
             return Ok(());
         };
-        session.enqueue(Command::Submission(Submission {
+        let submission = Submission {
             generation: message.generation,
             ring_offset: message.ring_offset,
             size: message.size,
@@ -798,7 +793,8 @@ impl video_decoder_server::Handler for Arc<VideoDecoderServerConnection> {
             new_codec_configuration: message.new_codec_configuration,
             intent: message.intent,
             output_target: message.output_target,
-        }));
+        };
+        session.enqueue(Command::Submission(submission, reply));
         Ok(())
     }
 

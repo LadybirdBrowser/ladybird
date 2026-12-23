@@ -680,20 +680,6 @@ impl video_decoder_client::Handler for Arc<VideoDecoderClientConnection> {
         Ok(())
     }
 
-    fn coded_frame_consumed(
-        &mut self,
-        message: video_decoder_client::messages::CodedFrameConsumed,
-    ) -> Result<(), Misbehavior> {
-        self.with_decoder(message.decoder_id, |state| {
-            if !state.submissions_in_flight.is_empty() {
-                state.submissions_in_flight.pop_front();
-            }
-            state.note_progress_while_locked();
-            CallerWakeup::default()
-        });
-        Ok(())
-    }
-
     fn any_decode_in_progress_changed(
         &mut self,
         message: video_decoder_client::messages::AnyDecodeInProgressChanged,
@@ -1229,24 +1215,37 @@ impl VideoDecoder for RemoteVideoDecoder {
             generation,
         });
         state.note_progress_while_locked();
+        let decoder_id = state.decoder_id;
+        let submission = video_decoder_server::messages::SubmitCodedFrame {
+            decoder_id,
+            generation,
+            ring_offset,
+            size: frame_to_send.data().len() as u64,
+            presentation_timestamp: coded_frame.presentation_timestamp(),
+            decode_timestamp: coded_frame.decode_timestamp(),
+            duration: coded_frame.duration(),
+            flags: coded_frame.flags(),
+            maximum_scene_luminance: coded_frame.maximum_scene_luminance(),
+            bitstream_metadata: analyzed_frame.bitstream_metadata,
+            new_codec_configuration,
+            intent,
+            output_target: self.output_target,
+        };
         state.connection.with_target(|connection| {
-            let _ = connection
-                .connection
-                .post(video_decoder_server::messages::SubmitCodedFrame {
-                    decoder_id: state.decoder_id,
-                    generation: state.generation,
-                    ring_offset,
-                    size: frame_to_send.data().len() as u64,
-                    presentation_timestamp: coded_frame.presentation_timestamp(),
-                    decode_timestamp: coded_frame.decode_timestamp(),
-                    duration: coded_frame.duration(),
-                    flags: coded_frame.flags(),
-                    maximum_scene_luminance: coded_frame.maximum_scene_luminance(),
-                    bitstream_metadata: analyzed_frame.bitstream_metadata,
-                    new_codec_configuration,
-                    intent,
-                    output_target: self.output_target,
+            let _ = connection.connection.call(submission, move |response| {
+                // Connection loss wakes all decoders, and a decoder that is gone answers nothing.
+                if response.is_err() {
+                    return;
+                }
+                let Some(connection) = VideoDecoderClientConnection::current_on_connection_thread() else {
+                    return;
+                };
+                connection.with_decoder(decoder_id, |state| {
+                    state.submissions_in_flight.pop_front();
+                    state.note_progress_while_locked();
+                    CallerWakeup::default()
                 });
+            });
         });
         Ok(())
     }
