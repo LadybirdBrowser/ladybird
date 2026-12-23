@@ -15,7 +15,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, wrappable_of,
+    ErrorKind, ErrorType, Gc, JS_HOST_OBJECT_WRAPPABLE_OFFSET, NodeClassIds, Object, Realm, Throw, ThrowCompletionOr,
+    Trace, Value, Visitor, Vm, wrappable_of,
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, KeptObject, NodeOrString, NodeOrStringKind,
@@ -128,11 +129,26 @@ impl DomNode {
     /// one.
     #[inline(always)]
     pub(crate) fn of_wrapper(object: &Object, class: NodeClassId) -> Option<Self> {
+        Self::of_wrapper_whose_class_id(object, |class_id| class_id.is_a(class))
+    }
+
+    /// Whether the object is a wrapper of a node whose class id is one of the ids.
+    #[inline(always)]
+    #[cfg_attr(
+        not(web_idl_bindings),
+        allow(dead_code, reason = "only the generated bindings use the function")
+    )]
+    pub(crate) fn is_wrapper_with_class_id_in(object: &Object, ids: NodeClassIds) -> bool {
+        Self::of_wrapper_whose_class_id(object, |class_id| ids.contains(class_id.index() as u16)).is_some()
+    }
+
+    #[inline(always)]
+    fn of_wrapper_whose_class_id(object: &Object, test: impl FnOnce(NodeClassId) -> bool) -> Option<Self> {
         let wrappable = wrappable_of(object)?;
         // SAFETY: The wrappable slot of a platform object holds a live Bindings::Wrappable, which its wrapper keeps
         //         alive.
         let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
-        class_id.is_a(class).then(|| Self(wrappable.cast(), PhantomData))
+        test(class_id).then(|| Self(wrappable.cast(), PhantomData))
     }
 
     #[inline(always)]
@@ -140,6 +156,31 @@ impl DomNode {
         // SAFETY: A DomNode holds a live node, see above.
         let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(self.0.cast()) };
         class_id.is_a(Class::ID).then_some(DomNode(self.0, PhantomData))
+    }
+}
+
+impl<Class: NodeClass> DomNode<Class> {
+    /// The node that a wrapper wraps, whose class the caller has checked, read without checking it again.
+    ///
+    /// # Safety
+    ///
+    /// `object` must be a wrapper of a node of the class or of a class that descends from it, as the receiver check of
+    /// a host member finds it (see bindings/host_member.rs). Only the generated entries of members call this.
+    #[inline(always)]
+    #[cfg_attr(
+        not(web_idl_bindings),
+        allow(dead_code, reason = "only the generated bindings use the function")
+    )]
+    pub(crate) unsafe fn of_checked_wrapper(object: &Object) -> Self {
+        // SAFETY: A wrapper of a node is a host object, whose wrappable slot holds the node, as the caller guarantees.
+        let wrappable = unsafe {
+            core::ptr::from_ref(object)
+                .byte_add(JS_HOST_OBJECT_WRAPPABLE_OFFSET)
+                .cast::<*mut c_void>()
+                .read()
+        };
+        // SAFETY: The wrappable slot of a wrapper of a node is not empty, as the caller guarantees.
+        Self(unsafe { NonNull::new_unchecked(wrappable.cast()) }, PhantomData)
     }
 }
 
