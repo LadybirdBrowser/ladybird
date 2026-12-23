@@ -397,10 +397,10 @@ struct BeforeInputEventDescription {
 /// An edit that the InputEventsTarget of a document makes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InputEventsTargetEdit {
-    /// Inserts the data, and then runs Editing::replace_word_after_typing() for the typed code point if it is not zero.
+    /// Inserts the data, and then asks for a replacement of the word that the typed code point ended, if it is not zero.
     Insert,
-    /// Runs what the Enter key does, inserts the data where that did not handle the key, and then runs
-    /// Editing::replace_word_after_typing() for the typed code point.
+    /// Runs what the Enter key does, inserts the data where that did not handle the key, and then asks for a replacement
+    /// of the word that the typed code point ended.
     ReturnKey,
     Delete,
     /// Inserts the data as plain text, or its HTML, if any, where the target takes rich text.
@@ -621,8 +621,8 @@ fn event_handler_answers(main_thread: &mut MainThread<'_>, handler: EventHandler
     hooks::event_handler_step(main_thread, handler, step, None, 0) == EventResult::Handled
 }
 
-/// Whether typing the code point ends a word, after which Editing::replace_word_after_typing() looks for a replacement.
-fn ends_a_word(code_point: u32) -> bool {
+/// Whether typing the code point ends a word, for which the user may have a replacement, see editing/text_replacement.rs.
+pub(crate) fn ends_a_word(code_point: u32) -> bool {
     matches!(
         code_point,
         0x20 | 0x09 | 0x0a | 0xa0 | 0x2e | 0x2c | 0x3b | 0x3a | 0x21 | 0x3f
@@ -686,8 +686,7 @@ impl InputEventsTarget {
         }
     }
 
-    /// Runs Editing::replace_word_after_typing() for the typed code point, which does nothing for one that does not end
-    /// a word.
+    /// Asks the page for a replacement of the word that the typed code point ended, if it did.
     fn replace_word_after_typing(self, main_thread: &mut MainThread<'_>, typed_code_point: u32) {
         if ends_a_word(typed_code_point)
             && active_input_events_target(main_thread, self.node.document(), None)

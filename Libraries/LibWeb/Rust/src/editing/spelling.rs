@@ -1141,14 +1141,14 @@ pub(crate) fn did_adopt_text(main_thread: &mut MainThread<'_>, old_document: Nod
 
 /// Hands the misspellings of the spell check request `request_id` of `document`, `errors`, to its spellchecker, and
 /// answers the tasks it wants queued.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_did_check_spelling(
-    document: EntryNode<'_>,
+pub fn did_receive_spelling_errors(
+    cx: impl OnMainThread,
+    document: &NodeCell,
     request_id: u64,
-    errors: ak::Span<'_, SpellingError>,
+    errors: &[SpellingError],
 ) -> u8 {
-    let (mut main_thread, document) = document.enter();
-    let tasks = did_check_spelling(&mut main_thread, document, request_id, errors.as_slice());
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let tasks = did_check_spelling(&mut main_thread, document, request_id, errors);
     crate::editing::document_editing::update_follows_caret(document);
     tasks
 }
@@ -1161,10 +1161,8 @@ pub extern "C" fn rust_editing_did_change_checking_state(element: EntryNode<'_>)
 }
 
 /// Whether the spellchecker of `document` has nothing queued or in flight.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_spell_checking_is_settled(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    is_settled(document)
+pub fn spell_checking_is_settled(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    is_settled(crate::dom::bindings::node(cx, document))
 }
 
 /// Calls `callback` with each live text node of `document` that holds spelling markers and its markers. `callback`
@@ -1216,17 +1214,10 @@ pub(crate) fn spelling_marker_containing(text: NodeRef, offset: usize) -> Option
     })
 }
 
-/// Removes the spelling markers of the text of `document` that flag the word whose raw word is `word`, which the user
-/// told the spellchecker to ignore or learn.
-///
-/// # Safety
-///
-/// The document must be live, `word` the raw word of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document: EntryNode<'_>, word: usize) {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let word = unsafe { Utf16String::from_raw_borrowed(word) };
+/// Removes the spelling markers of the text of `document` that flag `word`, which the user told the spellchecker to
+/// ignore or learn.
+pub fn remove_spelling_markers_for_word(cx: impl OnMainThread, document: &NodeCell, word: &Utf16String) {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     let Some(spelling) = spelling_of(&document) else {
         return;
     };

@@ -132,10 +132,8 @@ struct ContextMenuTarget {
 };
 
 struct ContextMenuText {
-    // The text node of the misspelled word at the mouse, or null for none.
-    GC::Ptr<DOM::Text> misspelled_text;
-    u32 misspelling_start { 0 };
-    u32 misspelling_end { 0 };
+    // The raw misspelled word at the mouse, whose reference this holds, or 0 for none.
+    FlatPtr misspelled_word { 0 };
     GC::Ptr<DOM::Range> selected_range;
 };
 

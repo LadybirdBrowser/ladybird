@@ -41,7 +41,7 @@ use crate::bindings::interface::{
     Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
     wrap,
 };
-use crate::bindings::promise::{promise_from_abi, promise_object};
+use crate::bindings::promise::{OnceSteps, promise_from_abi, promise_object};
 use crate::bindings::world::{
     self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds, with_call_context,
 };
@@ -69,6 +69,8 @@ use crate::internals::internal_gamepad::InternalGamepad;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
+use crate::page::state::{PageState, PageStateRef};
+use crate::page::text_services::{TextService, editing_services};
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
@@ -82,6 +84,7 @@ use crate::xhr::xml_http_request::XMLHttpRequest;
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
+use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::spelling;
 use libweb_rust::html::bitmap_image::set_delay_before_decoding_smaller;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
@@ -571,19 +574,8 @@ unsafe extern "C" {
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
     fn web_internals_viewport_overflow_x(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
-    fn web_internals_check_spelling_for_testing(window: *mut c_void, text: usize) -> *mut c_void;
-    fn web_internals_spell_check_settled(window: *mut c_void) -> *mut c_void;
     fn web_internals_translate_page(window: *mut c_void, target_language: usize);
     fn web_internals_translation_settled(window: *mut c_void) -> *mut c_void;
-    fn web_internals_request_writing_suggestion_for_testing(
-        window: *mut c_void,
-        text: usize,
-        caret_offset: u32,
-    ) -> *mut c_void;
-    fn web_internals_writing_suggestion(window: *mut c_void) -> usize;
-    fn web_internals_writing_suggestion_settled(window: *mut c_void) -> *mut c_void;
-    fn web_internals_writing_suggestion_request_sent(window: *mut c_void) -> *mut c_void;
-    fn web_internals_text_replacement_settled(window: *mut c_void) -> *mut c_void;
     safe fn web_internals_gc();
     safe fn web_internals_release_memory();
     fn web_internals_gc_async(move_cells: bool, promise: *mut c_void);
@@ -597,11 +589,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_internals_generate_text_fragment_url(window: *mut c_void, range: *mut c_void, current_url: usize) -> usize;
     fn web_internals_current_caret_rect(window: *mut c_void) -> *mut c_void;
-    fn web_internals_activate_spelling_menu_item(
-        window: *mut c_void,
-        item: SpellingMenuItem,
-        guess_index: u32,
-    ) -> *mut c_void;
     fn web_internals_grant_transient_activation(window: *mut c_void);
     fn web_internals_set_blocks_pop_ups(window: *mut c_void, blocks: bool);
     fn web_internals_spoof_current_url(window: *mut c_void, url: usize);
@@ -985,9 +972,13 @@ fn node_of(node: &CppInterface) -> &NodeCell {
     unsafe { node.cell_ptr().cast::<NodeCell>().as_ref() }
 }
 
-fn font_computer(cx: &BrandedCallContext<'_>) -> FontComputerRef {
+fn document(cx: &BrandedCallContext<'_>) -> CppDocument {
     // SAFETY: The window keeps its associated Document alive.
-    unsafe { CppDocument::from_raw(realm_window_associated_document(cx.realm())) }.font_computer()
+    unsafe { CppDocument::from_raw(realm_window_associated_document(cx.realm())) }
+}
+
+fn font_computer(cx: &BrandedCallContext<'_>) -> FontComputerRef {
+    document(cx).font_computer()
 }
 
 /// The time `frame_time_ms` milliseconds after the time origin of the window of the Internals object, in nanoseconds.
@@ -1024,8 +1015,8 @@ fn request<const N: usize>(cx: &BrandedCallContext<'_>, action: &str, arguments:
 
 /// A promise in the realm of the window of the Internals object that the answer of the browser to a request of a test
 /// resolves, with an execution context of that realm on the stack.
-#[derive(Trace)]
-struct PendingAnswer {
+#[derive(Clone, Trace)]
+pub(crate) struct PendingAnswer {
     realm: Gc<Realm>,
     promise: StoredPromise,
 }
@@ -1046,7 +1037,7 @@ impl PendingAnswer {
         }
     }
 
-    fn resolve(&self, vm: &Vm, answer: Utf16String) {
+    pub(crate) fn resolve(&self, vm: &Vm, answer: impl ToWorldValue) {
         with_temporary_execution_context(self.realm, || self.promise.resolve(vm, answer));
     }
 }
@@ -1085,6 +1076,42 @@ fn ask_with_action<'w>(cx: &BrandedCallContext<'w>, action: Utf16String, argumen
         );
     }
     promise.load(cx)
+}
+
+/// The state of the page of the window of the Internals object.
+fn page(cx: &BrandedCallContext<'_>) -> PageStateRef {
+    PageState::of_document(&document(cx))
+}
+
+/// The promise that the steps resolve, which `wait` holds on to until then.
+fn promise_of_steps<'w>(cx: &BrandedCallContext<'w>, wait: impl FnOnce(OnceSteps)) -> world::Promise<'w> {
+    let pending = PendingAnswer::new(cx);
+    let promise = pending.promise;
+    wait(OnceSteps::new(cx.vm(), pending, |vm, pending| {
+        pending.resolve(vm, Value::UNDEFINED);
+    }));
+    promise.load_as_operation_result(cx)
+}
+
+fn text_service_settled<'w>(cx: &BrandedCallContext<'w>, service: TextService) -> world::Promise<'w> {
+    promise_of_steps(cx, |steps| page(cx).when_settled(cx.vm(), service, steps))
+}
+
+/// The promise that the answer to a request of a text service resolves, if the page has the service.
+fn ask_text_service<'w>(
+    cx: &BrandedCallContext<'w>,
+    is_available: bool,
+    error: &str,
+    ask: impl FnOnce(PageStateRef, PendingAnswer),
+) -> world::Promise<'w> {
+    let pending = PendingAnswer::new(cx);
+    let promise = pending.promise;
+    if is_available {
+        ask(page(cx), pending);
+    } else {
+        promise.reject(cx.vm(), Utf16String::from_utf8(error));
+    }
+    promise.load_as_operation_result(cx)
 }
 
 /// Runs steps of the Internals object that can throw, which put what they threw into the slot.
@@ -4193,15 +4220,19 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         text: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        let promise = unsafe { web_internals_check_spelling_for_testing(self.window.as_ptr(), text.raw_identity()) };
-        Ok(cpp_promise(cx, promise))
+        let is_available = editing_services(&document(cx)) & EDITING_SERVICE_SPELL_CHECKING != 0;
+        Ok(ask_text_service(
+            cx,
+            is_available,
+            "Spellchecking is unavailable",
+            |page, answer| {
+                PageState::check_spelling_for_testing(page, cx.vm(), &text, answer);
+            },
+        ))
     }
 
     pub(crate) fn spell_check_settled<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_spell_check_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(text_service_settled(cx, TextService::SpellChecking))
     }
 
     pub(crate) fn translate_page(&self, _: &BrandedCallContext<'_>, target_language: Utf16String) -> WebIdlResult<()> {
@@ -4222,47 +4253,43 @@ impl Internals {
         text: Utf16String,
         caret_offset: u32,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        let promise = unsafe {
-            web_internals_request_writing_suggestion_for_testing(
-                self.window.as_ptr(),
-                text.raw_identity(),
-                caret_offset,
-            )
-        };
-        Ok(cpp_promise(cx, promise))
+        let is_available = editing_services(&document(cx)) & EDITING_SERVICE_WRITING_SUGGESTIONS != 0;
+        Ok(ask_text_service(
+            cx,
+            is_available,
+            "Writing suggestions are unavailable",
+            |page, answer| {
+                PageState::suggest_writing_for_testing(page, cx.vm(), &text, caret_offset, answer);
+            },
+        ))
     }
 
-    pub(crate) fn writing_suggestion(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_writing_suggestion(self.window.as_ptr())) })
+    pub(crate) fn writing_suggestion(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        let suggestion = page(cx).showing_writing_suggestion(cx.vm());
+        Ok(suggestion.unwrap_or_else(|| Utf16String::from_utf8("(none)")))
     }
 
     pub(crate) fn writing_suggestion_settled<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_writing_suggestion_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(text_service_settled(cx, TextService::WritingSuggestions))
     }
 
     pub(crate) fn writing_suggestion_request_sent<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_writing_suggestion_request_sent(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(promise_of_steps(cx, |steps| {
+            page(cx).when_writing_suggestion_requested(cx.vm(), steps);
+        }))
     }
 
     pub(crate) fn text_replacement_settled<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_text_replacement_settled(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        Ok(text_service_settled(cx, TextService::TextReplacement))
     }
 
     pub(crate) fn gc(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
@@ -4363,9 +4390,10 @@ impl Internals {
         item: SpellingMenuItem,
         guess_index: u32,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_activate_spelling_menu_item(self.window.as_ptr(), item, guess_index) };
-        Ok(cpp_promise(cx, promise))
+        let pending = PendingAnswer::new(cx);
+        let promise = pending.promise;
+        page(cx).activate_spelling_menu_item(cx.vm(), item as u8, guess_index, pending);
+        Ok(promise.load_as_operation_result(cx))
     }
 
     pub(crate) fn grant_transient_activation(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {

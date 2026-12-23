@@ -56,6 +56,7 @@
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -91,6 +92,7 @@ GC::Ref<Page> Page::create(GC::Ref<PageClient> page_client)
 
 Page::Page(GC::Ref<PageClient> client)
     : m_client(client)
+    , m_state(*web_page_state_create(*this, client))
     , m_history_executor(GC::Heap::the().allocate<HTML::HistoryExecutor>(*this))
     , m_picture_in_picture_controller(GC::Heap::the().allocate<PictureInPicture::PictureInPictureController>(*this))
     , m_hover_link(DOM::RustFFI::rust_page_hover_link_create())
@@ -182,15 +184,11 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_history_executor);
     visitor.visit(m_picture_in_picture_controller);
     visitor.visit(m_client);
+    visitor.visit(m_state);
     visitor.visit(m_find_in_page_session);
     m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_on_pending_dialog_closed);
-    visitor.visit(m_spell_checking_settled_callbacks);
     visitor.visit(m_translation_settled_callbacks);
-    visitor.visit(m_writing_suggestions_settled_callbacks);
-    visitor.visit(m_writing_suggestion_requested_callbacks);
-    visitor.visit(m_text_replacements_settled_callbacks);
-    visitor.visit(m_on_spelling_menu_action_for_testing);
     visitor.visit(m_emulated_position_data);
     visitor.visit(m_emulated_position_data_observers);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
@@ -1744,181 +1742,24 @@ void Page::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_
     DOM::RustFFI::rust_html_select_did_select_item(&as<HTML::HTMLSelectElement>(*target), selected_item_id.has_value(), selected_item_id.value_or(0));
 }
 
-void Page::request_spell_check(Utf16String const& text, SpellCheckRequest request)
-{
-    ++m_pending_spell_check_requests;
-    client().page_did_request_spell_check(text, GC::create_function(heap(), GC::captures(*this, request), [](auto& page, auto& request, Vector<SpellingError> errors) {
-        --page.m_pending_spell_check_requests;
-        request->function()(move(errors));
-        page.notify_spell_check_progress();
-    }));
-}
-
-void Page::request_writing_suggestion(Utf16String const& text, u32 caret_offset, WritingSuggestionRequest request)
-{
-    ++m_pending_writing_suggestion_requests;
-    client().page_did_request_writing_suggestion(text, caret_offset, GC::create_function(heap(), GC::captures(*this, request), [](auto& page, auto& request, Optional<WritingSuggestion> suggestion) {
-        --page.m_pending_writing_suggestion_requests;
-        request->function()(move(suggestion));
-        page.notify_writing_suggestion_progress();
-    }));
-    GC::RootVector callbacks { exchange(m_writing_suggestion_requested_callbacks, {}) };
-    for (auto& callback : callbacks)
-        callback->function()();
-}
-
-void Page::when_writing_suggestion_requested(GC::Ref<GC::Function<void()>> callback)
-{
-    m_writing_suggestion_requested_callbacks.append(callback);
-}
-
-void Page::request_text_replacement(Utf16String const& text, TextReplacementRequest request)
-{
-    ++m_pending_text_replacement_requests;
-    client().page_did_request_text_replacement(text, GC::create_function(heap(), GC::captures(*this, request), [](auto& page, auto& request, Optional<TextReplacement> replacement) {
-        --page.m_pending_text_replacement_requests;
-        request->function()(move(replacement));
-        if (page.m_pending_text_replacement_requests != 0)
-            return;
-        // No answer is left to find a word that a replacement moved.
-        page.m_text_replacement_shifts.clear();
-        GC::RootVector callbacks { exchange(page.m_text_replacements_settled_callbacks, {}) };
-        for (auto& callback : callbacks)
-            callback->function()();
-    }));
-}
-
-void Page::record_text_replacement(DOM::Text const& text, size_t old_end, i64 delta)
-{
-    m_text_replacement_shifts.append({ text, old_end, delta, ++m_text_replacement_serial });
-}
-
-// Each recorded replacement is in the text as the ones before it left it, so they're applied in order.
-i64 Page::text_replacement_shift_since(DOM::Text const& text, u64 serial, size_t position) const
-{
-    auto moved = static_cast<i64>(position);
-    for (auto const& recorded : m_text_replacement_shifts) {
-        if (recorded.serial > serial && recorded.text.ptr().ptr() == &text && static_cast<i64>(recorded.old_end) <= moved)
-            moved += recorded.delta;
-    }
-    return moved - static_cast<i64>(position);
-}
-
-void Page::when_text_replacements_settled(GC::Ref<GC::Function<void()>> callback)
-{
-    if (m_pending_text_replacement_requests != 0) {
-        m_text_replacements_settled_callbacks.append(callback);
-        return;
-    }
-    callback->function()();
-}
-
-static bool writing_suggestions_are_settled(Page& page)
-{
-    if (page.has_pending_writing_suggestions())
-        return false;
-    for (auto const& navigable : page.hosted_navigables()) {
-        if (auto document = navigable->active_document()) {
-            if (!DOM::RustFFI::rust_editing_writing_suggestions_are_settled(document.ptr()))
-                return false;
-        }
-    }
-    return true;
-}
-
-void Page::when_writing_suggestions_settled(GC::Ref<GC::Function<void()>> callback)
-{
-    m_writing_suggestions_settled_callbacks.append(callback);
-    notify_writing_suggestion_progress();
-}
-
-void Page::notify_writing_suggestion_progress()
-{
-    if (m_writing_suggestions_settled_callbacks.is_empty() || !writing_suggestions_are_settled(*this))
-        return;
-    GC::RootVector callbacks { exchange(m_writing_suggestions_settled_callbacks, {}) };
-    for (auto& callback : callbacks)
-        callback->function()();
-}
-
-static bool spell_checking_is_settled(Page& page)
-{
-    if (page.has_pending_spell_checks())
-        return false;
-    for (auto const& navigable : page.hosted_navigables()) {
-        if (auto document = navigable->active_document()) {
-            if (!DOM::RustFFI::rust_editing_spell_checking_is_settled(document.ptr()))
-                return false;
-        }
-    }
-    return true;
-}
-
 void Page::replace_context_menu_misspelling(Utf16String const& replacement)
 {
-    // A menu takes one action, so the misspelling it was opened on is used up here.
-    if (!m_context_menu_misspelling.has_value())
-        return;
-    auto misspelling = m_context_menu_misspelling.release_value();
-    auto text = misspelling.text.ptr();
-    if (!text)
-        return;
-    // The text may have changed while the menu was open; replace only the word the menu was for.
-    auto data = text->data().utf16_view();
-    if (misspelling.end > data.length_in_code_units()
-        || data.substring_view(misspelling.start, misspelling.end - misspelling.start) != misspelling.word.utf16_view())
-        return;
-    auto& document = text->document();
-    auto* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr());
-    GC::Ptr<DOM::Node> target = DOM::RustFFI::rust_html_active_input_events_target(&document, text.ptr());
-    if (!navigable || !target)
-        return;
-    DOM::RustFFI::rust_html_input_events_target_edit(target.ptr(), DOM::RustFFI::InputEventsTargetCommand::SetSelectionAnchor, text.ptr(), static_cast<u32>(misspelling.start), nullptr, nullptr, 0);
-    DOM::RustFFI::rust_html_input_events_target_edit(target.ptr(), DOM::RustFFI::InputEventsTargetCommand::SetSelectionFocus, text.ptr(), static_cast<u32>(misspelling.end), nullptr, nullptr, 0);
-    (void)navigable->event_handler().insert_replacement_text(replacement);
+    web_page_replace_context_menu_misspelling(m_state, replacement.raw_identity());
 }
 
-// The user told the spellchecker to ignore or learn a word. Its markers come off, and no answer marks it again, including
-// the answers to checks that ran before the spellchecker knew.
 void Page::accept_spelling_word(Utf16String const& word)
 {
-    m_accepted_spelling_words.set(word);
-    for (auto const& navigable : hosted_navigables()) {
-        if (auto document = navigable->active_document(); document && document->has_spelling_markers())
-            DOM::RustFFI::rust_editing_remove_spelling_markers_for_word(document.ptr(), word.raw_identity());
-    }
+    web_page_accept_spelling_word(m_state, word.raw_identity());
 }
 
-bool Page::is_accepted_spelling_word(Utf16View word) const
+void Page::forget_accepted_spelling_words()
 {
-    return m_accepted_spelling_words.contains(Utf16String::from_utf16(word));
+    web_page_forget_accepted_spelling_words(m_state);
 }
 
-void Page::request_spelling_menu_action_for_testing(SpellingMenuActionForTesting action, u32 guess_index, GC::Ref<GC::Function<void(String)>> on_complete)
+void Page::did_complete_spelling_menu_action_for_testing(String const& menu)
 {
-    m_on_spelling_menu_action_for_testing = on_complete;
-    client().page_did_request_spelling_menu_action_for_testing(action, guess_index);
-}
-
-void Page::did_complete_spelling_menu_action_for_testing(String menu)
-{
-    if (auto callback = exchange(m_on_spelling_menu_action_for_testing, nullptr))
-        callback->function()(move(menu));
-}
-
-void Page::when_spell_checking_settled(GC::Ref<GC::Function<void()>> callback)
-{
-    m_spell_checking_settled_callbacks.append(callback);
-    notify_spell_check_progress();
-}
-
-void Page::notify_spell_check_progress()
-{
-    if (m_spell_checking_settled_callbacks.is_empty() || !spell_checking_is_settled(*this))
-        return;
-    GC::RootVector callbacks { exchange(m_spell_checking_settled_callbacks, {}) };
-    for (auto& callback : callbacks)
-        callback->function()();
+    web_page_did_complete_spelling_menu_action_for_testing(m_state, Utf16String::from_utf8(menu).raw_identity());
 }
 
 // https://w3c.github.io/geolocation/#dfn-emulated-position-data
@@ -2570,6 +2411,13 @@ struct FindInPageQueryABI {
     bool dims_page;
 };
 
+// Mirrors LentSuggestion in Bindings/Rust/src/page/text_services.rs.
+struct SuggestionABI {
+    u32 start;
+    u32 length;
+    FlatPtr text;
+};
+
 // Mirrors FindInPageResult in Bindings/Rust/src/page/find_in_page.rs.
 struct FindInPageResultABI {
     size_t current_match_index;
@@ -3069,6 +2917,10 @@ void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandl
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
+void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
+void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
+void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
+void web_page_client_request_spelling_menu_action_for_testing(PageClient&, SpellingMenuActionForTesting, u32 guess_index);
 
 u64 web_page_allocate_translation_unit_id(DOM::Node const* document)
 {
@@ -3167,6 +3019,55 @@ void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatP
     }
 
     page_client.received_message_from_web_ui(Utf16String::from_raw(name), data.release_value());
+}
+
+void web_page_client_request_spell_check(PageClient& page_client, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>))
+{
+    page_client.page_did_request_spell_check(Utf16String::from_raw(text), GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Vector<SpellingError> errors) {
+        on_answer(request.ptr(), errors.span());
+    }));
+}
+
+void web_page_client_request_writing_suggestion(PageClient& page_client, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*))
+{
+    page_client.page_did_request_writing_suggestion(Utf16String::from_raw(text), caret_offset, GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Optional<WritingSuggestion> suggestion) {
+        auto abi = suggestion.map([](auto const& it) { return SuggestionABI { it.replacement_start, it.replacement_length, it.text.raw_identity() }; });
+        on_answer(request.ptr(), abi.has_value() ? &abi.value() : nullptr);
+    }));
+}
+
+void web_page_client_request_text_replacement(PageClient& page_client, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*))
+{
+    page_client.page_did_request_text_replacement(Utf16String::from_raw(text), GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Optional<TextReplacement> replacement) {
+        auto abi = replacement.map([](auto const& it) { return SuggestionABI { it.start, it.length, it.text.raw_identity() }; });
+        on_answer(request.ptr(), abi.has_value() ? &abi.value() : nullptr);
+    }));
+}
+
+void web_page_client_request_spelling_menu_action_for_testing(PageClient& page_client, SpellingMenuActionForTesting action, u32 guess_index)
+{
+    page_client.page_did_request_spelling_menu_action_for_testing(action, guess_index);
+}
+
+// Called by Bindings/Rust/src/page/state.rs.
+GC::ForeignCell* web_page_state_of_document(DOM::Document& document)
+{
+    return document.page().state().ptr();
+}
+
+void web_page_for_each_hosted_document(Page& page, void* context, void (*append)(void*, DOM::Document*))
+{
+    for (auto const& navigable : page.hosted_navigables()) {
+        if (auto document = navigable->active_document())
+            append(context, document.ptr());
+    }
+}
+
+// Called by Bindings/Rust/src/page/text_services.rs.
+bool web_page_insert_replacement_text(DOM::Document& document, FlatPtr text)
+{
+    auto* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr());
+    return navigable && navigable->event_handler().insert_replacement_text(Utf16String::from_raw(text)) == EventResult::Handled;
 }
 }
 

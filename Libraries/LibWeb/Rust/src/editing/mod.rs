@@ -20,5 +20,6 @@ pub mod history;
 pub(crate) mod insertion;
 pub(crate) mod replacement;
 pub mod spelling;
+pub mod text_replacement;
 pub(crate) mod visible_position;
 pub mod writing_suggestions;

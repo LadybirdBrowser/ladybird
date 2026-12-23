@@ -519,7 +519,7 @@ pub struct KeyInputHooks {
     /// See [`input_type_name`].
     pub input_type_name: extern "C" fn(input_type: InputType) -> usize,
     /// See [`replace_word_after_typing`].
-    pub replace_word_after_typing: extern "C" fn(document: RawNodeRef, target: RawNodeRef, typed_code_point: u32),
+    pub replace_word_after_typing: extern "C" fn(target: RawNodeRef, typed_code_point: u32),
     /// See [`event_handler_step`].
     pub event_handler_step: unsafe extern "C" fn(
         handler: EventHandlerRef,
@@ -584,7 +584,7 @@ pub struct EditingHooks {
     /// See [`queue_user_edit_tasks`].
     pub queue_user_edit_tasks: extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`finish_editing_command`].
-    pub finish_editing_command: extern "C" fn(document: RawNodeRef, tasks: u8),
+    pub scroll_selection_focus_into_view: extern "C" fn(document: RawNodeRef),
     /// See [`request_spell_check`].
     pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
     /// See [`is_accepted_spelling_word`].
@@ -4354,7 +4354,9 @@ pub(crate) fn text_content_of_html_fragment(
 /// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn queue_user_edit_tasks(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
-    (hooks(main_thread).editing.queue_user_edit_tasks)(document, tasks);
+    if tasks != 0 {
+        (hooks(main_thread).editing.queue_user_edit_tasks)(document, tasks);
+    }
 }
 
 /// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_user_edit_tasks`]
@@ -4363,11 +4365,12 @@ pub(crate) fn queue_user_edit_tasks(main_thread: &mut MainThread<'_>, document: 
 /// Runs no script.
 #[inline]
 pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
-    (hooks(main_thread).editing.finish_editing_command)(document, tasks);
+    queue_user_edit_tasks(main_thread, document, tasks);
+    (hooks(main_thread).editing.scroll_selection_focus_into_view)(document);
 }
 
 /// Asks the user interface of the page of `document` to check the spelling of `text`, and to hand the misspellings it
-/// finds to rust_editing_did_check_spelling() with `request_id`, unless the document is gone by then.
+/// finds to spelling::did_receive_spelling_errors() with `request_id`, unless the document is gone by then.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -4395,7 +4398,7 @@ pub(crate) fn is_accepted_spelling_word(
 }
 
 /// Asks the user interface of the page of `document` to predict how `text` continues at `caret_offset`, and to hand the
-/// answer to rust_editing_did_receive_writing_suggestion() with `request_id`, unless the document is gone by then.
+/// answer to writing_suggestions::did_receive_writing_suggestion() with `request_id`, unless the document is gone by then.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -4581,10 +4584,10 @@ pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: Inpu
     (hooks(main_thread).key_input.input_type_name)(input_type)
 }
 
-/// Runs Editing::replace_word_after_typing() for the InputEventsTarget whose node is `target`, the active one of its
-/// document, which asks the page for a replacement of the word that typing `typed_code_point` ended. Runs no script.
+/// Asks the page for a replacement of the word that typing `typed_code_point` ended in the InputEventsTarget whose node
+/// is `target`, the active one of its document. Runs no script.
 pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target: NodeRef, typed_code_point: u32) {
-    (hooks(main_thread).key_input.replace_word_after_typing)(target.document(), target, typed_code_point);
+    (hooks(main_thread).key_input.replace_word_after_typing)(target, typed_code_point);
 }
 
 /// Takes the step of the event handler `handler`, which answers as the step says. Can run script.

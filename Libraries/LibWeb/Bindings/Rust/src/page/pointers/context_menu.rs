@@ -9,6 +9,7 @@
 use core::ffi::c_void;
 use core::ptr::{NonNull, null_mut};
 
+use ak::Utf16String;
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libjs_rust::api::Vm;
 use libweb_rust::dom::node::NodeCell;
@@ -18,6 +19,8 @@ use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep
 use super::contact::PointerInputOutcome;
 use super::{Pointers, dom_node, is_fully_active};
 use crate::bindings::world::on_main_thread;
+use crate::dom::document::CppDocument;
+use crate::page::state::PageState;
 
 /// A context menu that the user agent is to show. Laid out as ContextMenu in Page/Pointers.h.
 #[repr(C)]
@@ -44,10 +47,8 @@ pub(crate) struct ContextMenuTarget {
 /// The text that a context menu is about. Laid out as ContextMenuText in Page/Pointers.h.
 #[repr(C)]
 pub(crate) struct ContextMenuText {
-    /// The text node of the misspelled word at the mouse, or null for none.
-    misspelled_text: *mut c_void,
-    misspelling_start: u32,
-    misspelling_end: u32,
+    /// The raw word of the misspelled word at the mouse, whose reference passes to C++, or 0 for none.
+    misspelled_word: usize,
     /// The range of the selection where the menu opens, or null.
     selected_range: *mut c_void,
 }
@@ -100,15 +101,14 @@ impl Pointers {
         link: Option<&NodeCell>,
     ) -> ContextMenuText {
         let mut text = ContextMenuText {
-            misspelled_text: null_mut(),
-            misspelling_start: 0,
-            misspelling_end: 0,
+            misspelled_word: 0,
             selected_range: null_mut(),
         };
         let Some(document) = self.active_document.get() else {
             return text;
         };
         let position = menu.position_of_mouse();
+        let mut misspelling = None;
         if let Some(position) = position {
             let input = MouseSelectionInput {
                 point: position.in_visual_viewport,
@@ -121,15 +121,17 @@ impl Pointers {
                 let step = MouseSelectionStep::SelectContextMenuMisspelling;
                 let outcome = self.take_selection_step(vm, document, step, &input);
                 selects_misspelling = outcome.answer;
-                if let Some((node, start, end)) = outcome.misspelling.filter(|_| selects_misspelling) {
-                    text.misspelled_text = node.as_ptr().cast();
-                    text.misspelling_start = start;
-                    text.misspelling_end = end;
-                }
+                misspelling = outcome.misspelling.filter(|_| selects_misspelling);
             }
             if !selects_misspelling {
                 self.take_selection_step(vm, document, MouseSelectionStep::SelectContextMenuText, &input);
             }
+        }
+        if link.is_none() {
+            // SAFETY: The active document is live.
+            let page = PageState::of_document(&unsafe { CppDocument::from_raw(document.as_ptr()) });
+            let word = page.set_context_menu_misspelling(vm, misspelling);
+            text.misspelled_word = word.map_or(0, Utf16String::into_raw);
         }
         let viewport_position = position.map(|position| position.in_layout_viewport);
         if let Some(range) = context_menu::selected_range(on_main_thread(vm), document.cell(), viewport_position) {

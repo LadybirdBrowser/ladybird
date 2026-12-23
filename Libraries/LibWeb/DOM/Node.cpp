@@ -59,7 +59,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -114,6 +113,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/Scrolling.h>
@@ -3838,19 +3838,19 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .perform_clipboard_action = Editing::RustEditingHooks::perform_clipboard_action,
         .text_content_of_html_fragment = Editing::RustEditingHooks::text_content_of_html_fragment,
-        .queue_user_edit_tasks = Editing::RustEditingHooks::queue_user_edit_tasks,
-        .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
-        .request_spell_check = Editing::RustEditingHooks::request_spell_check,
-        .is_accepted_spelling_word = Editing::RustEditingHooks::is_accepted_spelling_word,
-        .request_writing_suggestion = Editing::RustEditingHooks::request_writing_suggestion,
+        .queue_user_edit_tasks = web_page_queue_editing_tasks,
+        .scroll_selection_focus_into_view = Editing::RustEditingHooks::scroll_selection_focus_into_view,
+        .request_spell_check = web_page_request_spell_check,
+        .is_accepted_spelling_word = web_page_is_accepted_spelling_word,
+        .request_writing_suggestion = web_page_request_writing_suggestion,
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
         .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
     },
     .key_input = {
         .state = Web::EventHandler::key_input_state,
-        .editing_services = Editing::editing_services,
+        .editing_services = Editing::web_page_editing_services,
         .input_type_name = UIEvents::InputTypes::input_type_name,
-        .replace_word_after_typing = Editing::replace_word_after_typing,
+        .replace_word_after_typing = web_page_replace_word_after_typing,
         .event_handler_step = Web::EventHandler::key_input_step,
         .content_navigable_event_handler = Web::EventHandler::content_navigable_event_handler,
         .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,

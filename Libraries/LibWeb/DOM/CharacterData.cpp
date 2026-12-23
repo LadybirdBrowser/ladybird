@@ -17,7 +17,7 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Selection/Selection.h>
 
 namespace Web::DOM {
@@ -138,7 +138,7 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
     }
 
     if (steps & RustFFI::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK)
-        Editing::queue_editing_tasks(character_data.document(), RustFFI::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);
+        web_page_queue_editing_tasks(&character_data.document(), RustFFI::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);
 
     if (steps & RustFFI::CHARACTER_DATA_DATA_CHANGED)
         character_data.did_replace_data(old_data);

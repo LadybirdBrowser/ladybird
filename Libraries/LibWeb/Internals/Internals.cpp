@@ -3100,40 +3100,6 @@ static void take_context_menu_request(HTML::Window& window, void* context, WebDr
     WebDriver::lend_json_nodes(object, context, steps);
 }
 
-// The text node a spellchecking test names: the node itself, or the inner text node of a text control.
-static GC::Ref<WebIDL::Promise> check_spelling_for_testing(HTML::Window& window, Utf16String const& text)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    auto& page = window.page();
-    if (!page.spell_checking_available()) {
-        WebIDL::reject_promise(promise, "Spellchecking is unavailable"_utf16);
-        return promise;
-    }
-    page.request_spell_check(text, GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise, Vector<SpellingError> errors) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        StringBuilder builder;
-        for (auto const& error : errors) {
-            if (!builder.is_empty())
-                builder.append(' ');
-            builder.appendff("{}-{}", error.offset, error.offset + error.length);
-        }
-        WebIDL::resolve_promise(promise, Utf16String::from_utf8(builder.string_view()));
-    }));
-    return promise;
-}
-
-static GC::Ref<WebIDL::Promise> spell_check_settled(HTML::Window& window)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    window.page().when_spell_checking_settled(GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise);
-    }));
-    return promise;
-}
-
 static void translate_page(HTML::Window& window, Utf16String const& target_language)
 {
     window.page().request_translation_for_testing(target_language.to_utf8_but_should_be_ported_to_utf16());
@@ -3146,96 +3112,6 @@ static GC::Ref<WebIDL::Promise> translation_settled(HTML::Window& window)
     window.page().when_translation_settled(GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
         HTML::TemporaryExecutionContext execution_context { settings_object };
         WebIDL::resolve_promise(promise);
-    }));
-    return promise;
-}
-
-static GC::Ref<WebIDL::Promise> request_writing_suggestion_for_testing(HTML::Window& window, Utf16String const& text, WebIDL::UnsignedLong caret_offset)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    auto& page = window.page();
-    if (!page.writing_suggestions_available()) {
-        WebIDL::reject_promise(promise, "Writing suggestions are unavailable"_utf16);
-        return promise;
-    }
-    page.request_writing_suggestion(text, caret_offset, GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise, Optional<WritingSuggestion> suggestion) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        auto result = suggestion.has_value()
-            ? Utf16String::formatted("{}-{}:{}", suggestion->replacement_start, suggestion->replacement_length, suggestion->text)
-            : "(none)"_utf16;
-        WebIDL::resolve_promise(promise, move(result));
-    }));
-    return promise;
-}
-
-// The writing suggestion showing in any document of the page.
-static Utf16String writing_suggestion(HTML::Window& window)
-{
-    for (auto const& navigable : window.page().hosted_navigables()) {
-        auto* local_navigable = as_if<HTML::LocalNavigable>(*navigable);
-        if (!local_navigable || !local_navigable->active_document())
-            continue;
-        auto document = local_navigable->active_document();
-        if (size_t remainder = 0; DOM::RustFFI::rust_editing_showing_writing_suggestion(document.ptr(), &remainder))
-            return Utf16String::adopt_raw(remainder);
-    }
-    return "(none)"_utf16;
-}
-
-static GC::Ref<WebIDL::Promise> writing_suggestion_settled(HTML::Window& window)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    window.page().when_writing_suggestions_settled(GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise);
-    }));
-    return promise;
-}
-
-static GC::Ref<WebIDL::Promise> text_replacement_settled(HTML::Window& window)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    window.page().when_text_replacements_settled(GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise);
-    }));
-    return promise;
-}
-
-static GC::Ref<WebIDL::Promise> writing_suggestion_request_sent(HTML::Window& window)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    window.page().when_writing_suggestion_requested(GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise);
-    }));
-    return promise;
-}
-
-static GC::Ref<WebIDL::Promise> activate_spelling_menu_item(HTML::Window& window, Bindings::SpellingMenuItem item, WebIDL::UnsignedLong guess_index)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto promise = WebIDL::create_promise_for(window);
-    auto action = [&] {
-        switch (item) {
-        case Bindings::SpellingMenuItem::None:
-            return SpellingMenuActionForTesting::None;
-        case Bindings::SpellingMenuItem::Guess:
-            return SpellingMenuActionForTesting::Guess;
-        case Bindings::SpellingMenuItem::Ignore:
-            return SpellingMenuActionForTesting::IgnoreSpelling;
-        case Bindings::SpellingMenuItem::Learn:
-            return SpellingMenuActionForTesting::LearnSpelling;
-        }
-        VERIFY_NOT_REACHED();
-    }();
-    window.page().request_spelling_menu_action_for_testing(action, guess_index, GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise, String menu) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise, Utf16String::from_utf8(menu));
     }));
     return promise;
 }
@@ -3624,15 +3500,8 @@ u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
 FlatPtr web_internals_viewport_overflow_x(HTML::Window&);
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
-WebIDL::Promise* web_internals_check_spelling_for_testing(HTML::Window&, FlatPtr text);
-WebIDL::Promise* web_internals_spell_check_settled(HTML::Window&);
 void web_internals_translate_page(HTML::Window&, FlatPtr target_language);
 WebIDL::Promise* web_internals_translation_settled(HTML::Window&);
-WebIDL::Promise* web_internals_request_writing_suggestion_for_testing(HTML::Window&, FlatPtr text, u32 caret_offset);
-FlatPtr web_internals_writing_suggestion(HTML::Window&);
-WebIDL::Promise* web_internals_writing_suggestion_settled(HTML::Window&);
-WebIDL::Promise* web_internals_writing_suggestion_request_sent(HTML::Window&);
-WebIDL::Promise* web_internals_text_replacement_settled(HTML::Window&);
 void web_internals_gc();
 void web_internals_release_memory();
 void web_internals_gc_async(bool move_cells, WebIDL::Promise&);
@@ -3642,7 +3511,6 @@ u64 web_internals_speculative_request_count();
 bool web_internals_set_time_zone(DOM::RustFFI::HookException*, FlatPtr time_zone, FlatPtr& previous_time_zone);
 FlatPtr web_internals_generate_text_fragment_url(HTML::Window&, DOM::Range& range, FlatPtr current_url);
 Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window&);
-WebIDL::Promise* web_internals_activate_spelling_menu_item(HTML::Window&, Bindings::SpellingMenuItem item, u32 guess_index);
 void web_internals_grant_transient_activation(HTML::Window&);
 void web_internals_set_blocks_pop_ups(HTML::Window&, bool blocks);
 void web_internals_spoof_current_url(HTML::Window&, FlatPtr url);
@@ -4458,16 +4326,6 @@ FlatPtr web_internals_dictionary_lookup_at(HTML::Window& window, double x, doubl
     return raw_nullable_string(dictionary_lookup_at(window, x, y));
 }
 
-WebIDL::Promise* web_internals_check_spelling_for_testing(HTML::Window& window, FlatPtr text)
-{
-    return check_spelling_for_testing(window, Utf16String::from_raw(text)).ptr();
-}
-
-WebIDL::Promise* web_internals_spell_check_settled(HTML::Window& window)
-{
-    return spell_check_settled(window).ptr();
-}
-
 void web_internals_translate_page(HTML::Window& window, FlatPtr target_language)
 {
     translate_page(window, Utf16String::from_raw(target_language));
@@ -4476,31 +4334,6 @@ void web_internals_translate_page(HTML::Window& window, FlatPtr target_language)
 WebIDL::Promise* web_internals_translation_settled(HTML::Window& window)
 {
     return translation_settled(window).ptr();
-}
-
-WebIDL::Promise* web_internals_request_writing_suggestion_for_testing(HTML::Window& window, FlatPtr text, u32 caret_offset)
-{
-    return request_writing_suggestion_for_testing(window, Utf16String::from_raw(text), caret_offset).ptr();
-}
-
-FlatPtr web_internals_writing_suggestion(HTML::Window& window)
-{
-    return writing_suggestion(window).into_raw();
-}
-
-WebIDL::Promise* web_internals_writing_suggestion_settled(HTML::Window& window)
-{
-    return writing_suggestion_settled(window).ptr();
-}
-
-WebIDL::Promise* web_internals_writing_suggestion_request_sent(HTML::Window& window)
-{
-    return writing_suggestion_request_sent(window).ptr();
-}
-
-WebIDL::Promise* web_internals_text_replacement_settled(HTML::Window& window)
-{
-    return text_replacement_settled(window).ptr();
 }
 
 void web_internals_gc()
@@ -4550,11 +4383,6 @@ FlatPtr web_internals_generate_text_fragment_url(HTML::Window& window, DOM::Rang
 Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window& window)
 {
     return current_caret_rect(window).ptr();
-}
-
-WebIDL::Promise* web_internals_activate_spelling_menu_item(HTML::Window& window, Bindings::SpellingMenuItem item, u32 guess_index)
-{
-    return activate_spelling_menu_item(window, item, guess_index).ptr();
 }
 
 void web_internals_grant_transient_activation(HTML::Window& window)

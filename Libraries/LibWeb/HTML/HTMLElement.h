@@ -59,11 +59,6 @@ public:
     //     built on, see Rust/src/html/html_element.rs.
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
     bool spellcheck() const;
-    // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
-
-    using AutocorrectionState = DOM::RustFFI::AutocorrectionState;
-    // https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
-    AutocorrectionState used_autocorrection_state() const;
 
     // NB: A form-associated custom element is in the categories of form-associated elements but for that of
     //     autocapitalize-and-autocorrect inheriting elements, and its class is in none of them.

@@ -702,11 +702,6 @@ bool HTMLElement::spellcheck() const
     return DOM::RustFFI::rust_html_spellcheck(this);
 }
 
-HTMLElement::AutocorrectionState HTMLElement::used_autocorrection_state() const
-{
-    return DOM::RustFFI::rust_html_used_autocorrection_state(this);
-}
-
 WebIDL::UnsignedLong HTMLElement::computed_heading_level() const
 {
     return DOM::RustFFI::rust_html_computed_heading_level(this);
