@@ -50,11 +50,6 @@ Selector::~Selector()
     SelectorFFI::rust_selector_destroy(m_rust_selector);
 }
 
-bool Selector::contains_named_namespace() const
-{
-    return SelectorFFI::rust_selector_contains_named_namespace(m_rust_selector);
-}
-
 u32 Selector::specificity() const
 {
     return SelectorFFI::rust_selector_specificity(m_rust_selector);

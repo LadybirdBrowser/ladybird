@@ -3246,6 +3246,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // NB: The declarations of an element's style attribute, which its data keeps, as the value parser header
         //     declares them.
         ("DeclarationBlock", "Web::CSS::Parser::ValueParserFFI::DeclarationBlock"),
+        ("RustSelector", "Web::CSS::SelectorFFI::RustSelector"),
         // NB: What a sheet's rules define, which its engine state keeps, as the style engine header declares it.
         ("StyleRuleCache", "Web::CSS::StyleEngineFFI::StyleRuleCache"),
         // NB: The style sheets of a document or shadow root, which only Rust reads.
@@ -3279,7 +3280,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     }
     expose_css_pixel_types_as_web_types(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }\nnamespace Web::CSS::SelectorFFI { struct RustSelector; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -3335,6 +3336,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/sheet_owners.rs"),
             manifest_dir.join("src/dom/top_layer.rs"),
             manifest_dir.join("src/dom/id_map.rs"),
+            manifest_dir.join("src/dom/selector_query.rs"),
             manifest_dir.join("src/dom/language.rs"),
             manifest_dir.join("src/dom/element_tree_positions.rs"),
             manifest_dir.join("src/dom/adopt.rs"),
@@ -3491,7 +3493,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/selector_parser.rs"),
             manifest_dir.join("src/css/selector_operations.rs"),
             manifest_dir.join("src/css/selector_serialization.rs"),
-            manifest_dir.join("src/css/dom_selector_matching.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
         out_dir,

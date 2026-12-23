@@ -12,14 +12,15 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ChildCollection, CollectionRecipe, HookException, KeptObject, OnMainThread,
+    self as dom_bindings, ChildCollection, Collection, CollectionRecipe, HookException, InvalidSelectors, KeptObject,
+    OnMainThread,
 };
 
-use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::{DomNode, discard_hook_exception, hook_exception, kept_object};
+use crate::bindings::dom_node::{DomNode, dom_exception, hook_exception, kept_object};
 use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::style_sheet_list::StyleSheetList;
 use crate::dom::collection::{new_collection, nodes_of};
 use crate::dom::element::CppElement;
@@ -53,13 +54,6 @@ unsafe extern "C" {
         parent: *mut c_void,
         node: *mut c_void,
         child: *mut c_void,
-    ) -> bool;
-    fn web_dom_parent_node_query_selector(
-        exception: *mut HookException,
-        node: *mut c_void,
-        selectors: usize,
-        all: bool,
-        result: *mut *mut c_void,
     ) -> bool;
 }
 
@@ -210,28 +204,10 @@ pub(crate) fn move_before(
     Ok(())
 }
 
-fn query_selector_result(
-    this: &DomNode,
-    cx: &BrandedCallContext<'_>,
-    selectors: &Utf16String,
-    all: bool,
-) -> WebIdlResult<*mut c_void> {
-    let mut exception = HookException::new();
-    let mut result = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live parent node, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_parent_node_query_selector(
-            &raw mut exception,
-            this.as_ptr(),
-            selectors.raw_identity(),
-            all,
-            &raw mut result,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(result)
+/// The exception for a selectors string that does not parse.
+#[cold]
+pub(crate) fn invalid_selectors(_: InvalidSelectors) -> Exception {
+    dom_exception("SyntaxError", "Failed to parse selector")
 }
 
 /// The nodes that querySelectorAll() with the parent node as this returns, or none if it throws.
@@ -240,25 +216,14 @@ pub(crate) fn query_selector_all_nodes<'v>(
     node: DomNode,
     selectors: &Utf16String,
 ) -> Option<MarkedVec<'v, DomNode>> {
-    let mut exception = HookException::new();
-    let mut node_list = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live parent node, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_parent_node_query_selector(
-            &raw mut exception,
-            node.as_ptr(),
-            selectors.raw_identity(),
-            true,
-            &raw mut node_list,
-        )
-    };
-    if !completed {
-        discard_hook_exception(&mut exception);
-        return None;
-    }
-    // SAFETY: LibWeb returns the live cell of a NodeList where the call completed normally.
-    let node_list = unsafe { cell_from_abi::<NodeList>(node_list) };
-    Some(nodes_of(vm, node_list.collection()))
+    dom_bindings::with_query_selector_all(on_main_thread(vm), node.cell(), selectors, |elements| {
+        let nodes = MarkedVec::with_capacity(vm, elements.len());
+        for element in elements.as_slice() {
+            nodes.push(node_of(element.cell()));
+        }
+        nodes
+    })
+    .ok()
 }
 
 /// The elements that getElementsByTagName() with the parent node as this returns.
@@ -277,9 +242,9 @@ pub(crate) fn query_selector(
     cx: &BrandedCallContext<'_>,
     selectors: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    let element = query_selector_result(this, cx, &selectors, false)?;
-    // SAFETY: LibWeb returns null or a live element.
-    Ok(unsafe { DomNode::from_ptr(element) })
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let element = unsafe { dom_bindings::query_selector(cx, this.cell(), &selectors) };
+    Ok(element.map_err(invalid_selectors)?.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
@@ -288,9 +253,14 @@ pub(crate) fn query_selector_all(
     cx: &BrandedCallContext<'_>,
     selectors: Utf16String,
 ) -> WebIdlResult<Ref<NodeList>> {
-    let node_list = query_selector_result(this, cx, &selectors, true)?;
-    // SAFETY: LibWeb returns the live cell of a NodeList where the call completed normally.
-    Ok(unsafe { cell_from_abi(node_list) })
+    dom_bindings::with_query_selector_all(cx, this.cell(), &selectors, |elements| {
+        allocate(cx.vm(), |_| {
+            let elements = elements.as_slice().iter().map(|element| element.cell());
+            // SAFETY: The elements are live, and this runs on the main thread.
+            NodeList::new(unsafe { Collection::new_static(elements) })
+        })
+    })
+    .map_err(invalid_selectors)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-getelementsbytagname

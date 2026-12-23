@@ -15,6 +15,9 @@ use ak::Utf16StringUnits;
 
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
+use crate::css::rule::{NativeRuleList, NativeRuleType};
+use crate::css::style::scope_sheets::{FfiScopeSheets, for_each_sheet};
+use crate::css::style_sheet::NativeStyleSheetFlag;
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
@@ -22,6 +25,7 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
+use crate::dom::selector_query;
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, block_extend_a_range, block_node_of_node,
     canonicalize_whitespace, child_at_index, child_before_offset, create_html_element, editing_ignores_content,
@@ -228,6 +232,47 @@ fn element_establishing_white_space(main_thread: &mut MainThread<'_>, node: Node
     establishing_node.filter(|node| node.is_element())
 }
 
+/// Whether a style rule of a style sheet of the document sets the white-space style of `element`.
+///
+/// NB: This looks at the rules that match element, and not at the cascade, so it also finds rules that are overridden.
+fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    fn rule_list_sets_white_space(
+        main_thread: &mut MainThread<'_>,
+        element: NodeRef,
+        rules: &NativeRuleList,
+        sheet_rules: &NativeRuleList,
+    ) -> bool {
+        (0..rules.len()).any(|index| {
+            let rule = rules.rule_at(index);
+            let sets_white_space = rule.cssom_type() == NativeRuleType::Style
+                && rule.cascade_declarations().is_some_and(|declarations| {
+                    declarations
+                        .properties()
+                        .iter()
+                        .any(|property| property.property_id == property_id::WHITE_SPACE_COLLAPSE)
+                });
+            (sets_white_space
+                && selector_query::matches(main_thread, element, &rule.style_selector_text(Some(sheet_rules)))
+                    .is_ok_and(|matches| matches))
+                || rule
+                    .child_rules()
+                    .is_some_and(|children| rule_list_sets_white_space(main_thread, element, children, sheet_rules))
+        })
+    }
+
+    let mut sets_white_space = false;
+    for_each_sheet(element.document(), FfiScopeSheets::List, &mut |sheet| {
+        if !sets_white_space
+            && !sheet.flag(NativeStyleSheetFlag::Disabled)
+            && sheet.flag(NativeStyleSheetFlag::OriginClean)
+        {
+            let rules = sheet.native_rules();
+            sets_white_space = rule_list_sets_white_space(main_thread, element, &rules, &rules);
+        }
+    });
+    sets_white_space
+}
+
 /// INTEROP: Browsers do not keep white-space styles that come from the default style of elements such as pre, and do not
 ///          add white-space styles to content that is joined into such an element. They do keep white-space styles that
 ///          the style attribute or author style sheets set on such elements.
@@ -237,7 +282,7 @@ pub(crate) fn white_space_is_from_default_style(main_thread: &mut MainThread<'_>
     };
     has_local_name(element, &["pre", "listing", "xmp", "plaintext"])
         && !sets_white_space_in_style_attribute(main_thread, element)
-        && !hooks::author_style_sheet_sets_white_space(main_thread, element)
+        && !author_style_sheet_sets_white_space(main_thread, element)
 }
 
 /// Record the white-space style of nodes, which are about to be joined into another block, into `recorded_nodes` and

@@ -40,7 +40,6 @@ extern "C" {
 Element* web_dom_node_element(Node*, NodeElement);
 void* web_dom_node_object(Node*, NodeObject);
 bool web_dom_parent_node_move_before(RustFFI::HookException*, Node*, Node* node, Node* child);
-bool web_dom_parent_node_query_selector(RustFFI::HookException*, Node*, FlatPtr selectors, bool all, void** result);
 
 Element* web_dom_node_element(Node* node, NodeElement which)
 {
@@ -80,25 +79,6 @@ bool web_dom_parent_node_move_before(RustFFI::HookException* exception, Node* pa
 {
     auto result = as<ParentNode>(*parent).move_before(*node, child);
     return completed_normally(*exception, result);
-}
-
-bool web_dom_parent_node_query_selector(RustFFI::HookException* exception, Node* node, FlatPtr raw_selectors, bool all, void** result)
-{
-    *result = nullptr;
-    auto& parent_node = as<ParentNode>(*node);
-    auto selectors = Utf16String::from_raw(raw_selectors);
-    if (all) {
-        auto node_list = parent_node.query_selector_all(selectors);
-        if (!completed_normally(*exception, node_list))
-            return false;
-        *result = node_list.release_value().ptr();
-    } else {
-        auto element = parent_node.query_selector(selectors);
-        if (!completed_normally(*exception, element))
-            return false;
-        *result = element.release_value().ptr();
-    }
-    return true;
 }
 }
 

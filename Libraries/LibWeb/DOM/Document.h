@@ -1664,9 +1664,6 @@ public:
     void invalidate_content_blocker_style_sheet();
     bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
-    RefPtr<SelectorQuery const> selector_query_for(Utf16String const&) const;
-    QuerySelectorResultCache& query_selector_result_cache();
-
     // Whether the aria-labelledby or aria-describedby of an element in the tree of root references id.
     bool tree_references_element_from_aria(Node const& root, Element const&) const;
 
@@ -2322,16 +2319,6 @@ private:
     void const* m_rust_custom_property_registry { nullptr };
     bool m_rust_custom_property_registry_synced { false };
     bool m_custom_property_environments_need_republishing { false };
-
-    // Cache of parsed selector queries for querySelectorAll/querySelector/matches/closest.
-    // A null value means the selector string failed to parse.
-    mutable OrderedHashMap<Utf16String, RefPtr<SelectorQuery const>> m_selector_query_cache;
-    // The text and the query of the cache entry that the last lookup found, until the cache next changes.
-    mutable Utf16String const* m_last_selector_query_text { nullptr };
-    mutable SelectorQuery const* m_last_selector_query { nullptr };
-
-    // Cache of querySelectorAll results, validated lazily against the query root's dom_tree_version/character_data_version.
-    GC::Ptr<QuerySelectorResultCache> m_query_selector_result_cache;
 
     // The ids that aria-labelledby and aria-describedby reference in a tree, validated lazily against the tree's
     // dom_tree_version. Computing accessible names asks this for the parent and the ancestors of every text node.

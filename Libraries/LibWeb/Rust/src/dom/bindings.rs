@@ -173,8 +173,11 @@ use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
 use super::replace::replace_all_collecting;
+pub use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
 use super::rooted_nodes::with_rooted_nodes;
+use super::selector_query;
+pub use super::selector_query::InvalidSelectors;
 use super::slots;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
@@ -4357,6 +4360,59 @@ pub unsafe fn get_element_by_id<'a>(
     // The getElementById(elementId) method steps are to return the result of getting an element by ID given this and
     // elementId.
     get_an_element_by_id(node, element_id.as_units()).map(|element| cell_of(this, element))
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn query_selector<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    selectors: &ak::Utf16String,
+) -> Result<Option<&'a NodeCell>, InvalidSelectors> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    // The querySelector(selectors) method steps are to return the first result of running scope-match a selectors
+    // string selectors against this, if the result is not an empty list; otherwise null.
+    let element = selector_query::query_selector(&mut main_thread, node, selectors)?;
+    Ok(element.map(|element| cell_of(this, element)))
+}
+
+/// Runs `steps` with the elements that querySelectorAll() returns the static result of, which stay alive for the call.
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+pub fn with_query_selector_all<R>(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    selectors: &ak::Utf16String,
+    steps: impl FnOnce(&RootedNodes<'_>) -> R,
+) -> Result<R, InvalidSelectors> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    // The querySelectorAll(selectors) method steps are to return the static result of running scope-match a selectors
+    // string selectors against this.
+    selector_query::with_query_selector_all(&mut main_thread, node, selectors, steps)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-matches
+pub fn matches(cx: impl OnMainThread, this: &NodeCell, selectors: &ak::Utf16String) -> Result<bool, InvalidSelectors> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    selector_query::matches(&mut main_thread, element, selectors)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-closest
+///
+/// # Safety
+///
+/// As for [`query_selector`].
+pub unsafe fn closest<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    selectors: &ak::Utf16String,
+) -> Result<Option<&'a NodeCell>, InvalidSelectors> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let found = selector_query::closest(&mut main_thread, element, selectors)?;
+    Ok(found.map(|element| cell_of(this, element)))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-doctype

@@ -61,7 +61,7 @@ pub(crate) mod scope_selectors;
 pub mod scroll_state;
 pub(crate) mod selector;
 pub(crate) mod selector_arena;
-mod selector_operations;
+pub(crate) mod selector_operations;
 pub(crate) mod selector_parser;
 pub(crate) mod selector_serialization;
 pub(crate) mod selector_tree;

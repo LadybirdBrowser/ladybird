@@ -19,25 +19,24 @@ use libjs_rust::api::{
     NativeFunction, Object, PropertyAttributes, PropertyKey, Realm, ThrowCompletionOr, Trace, Utf16StringBuilder,
     Utf16View, Value, Vm, new_object_environment,
 };
+use libweb_rust::dom::bindings::{self as dom_bindings, InvalidSelectors};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm};
+use crate::bindings::dom_node::{DomNode, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::global_object::realm_window_associated_document;
-use crate::bindings::interface::{cell_from_abi, with_temporary_execution_context};
-use crate::bindings::world::with_call_context;
-use crate::dom::collection::nodes_of;
+use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::dom::document::CppDocument;
-use crate::dom::node_list::NodeList;
+use crate::dom::document_or_shadow_root::invalid_selectors;
 use crate::html::devtools_object_table::{
     DebuggerObjectProperties, DebuggerValue, LoggedObjects, OwnedObjectTable, PropertiesError, compact_text,
     preview_text,
 };
 use crate::html::running_scripts::run_a_classic_script;
-use crate::webdriver::bidi::marked_values;
 use crate::webdriver::json::{ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonObject, json_clone_steps};
-use libweb_rust::dom::bindings::HookException;
 
 /// Where a console message goes, as HTML/Scripting/DevToolsConsole.cpp names it.
 #[repr(u8)]
@@ -94,13 +93,6 @@ unsafe extern "C" {
         on_text: unsafe extern "C" fn(*mut c_void, Span<'_, u8>),
     );
     fn web_html_devtools_console_inspected_node(document: *mut c_void) -> *mut c_void;
-    fn web_dom_parent_node_query_selector(
-        exception: *mut HookException,
-        node: *mut c_void,
-        selectors: usize,
-        all: bool,
-        result: *mut *mut c_void,
-    ) -> bool;
 }
 
 /// The DevTools console of a document, which the document holds.
@@ -593,38 +585,15 @@ fn parent_node_argument(vm: &Vm, console: &DevToolsConsole) -> ThrowCompletionOr
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Node"])
 }
 
-/// What querySelector() or querySelectorAll() of the node returns, or else what it threw, thrown in the realm of the
-/// helpers.
-fn query_selector(vm: &Vm, console: &DevToolsConsole, all: bool) -> ThrowCompletionOr<*mut c_void> {
-    let selectors = vm.argument(0).to_utf16_string(vm)?;
-    let node = parent_node_argument(vm, console)?;
-    let mut exception = HookException::new();
-    let mut result = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live parent node, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_parent_node_query_selector(
-            &raw mut exception,
-            node.as_ptr(),
-            selectors.raw_identity(),
-            all,
-            &raw mut result,
-        )
-    };
-    if !completed {
-        let realm = console.binding_object.shape().realm();
-        return Err(with_call_context(vm, realm, |cx| {
-            hook_exception(vm, &mut exception).throw(cx)
-        }));
-    }
-    Ok(result)
+/// Throws the exception for a selectors string that does not parse in the realm of the helpers.
+#[cold]
+fn throw_invalid_selectors<T>(vm: &Vm, console: &DevToolsConsole, error: InvalidSelectors) -> ThrowCompletionOr<T> {
+    let realm = console.binding_object.shape().realm();
+    Err(with_call_context(vm, realm, |cx| invalid_selectors(error).throw(cx)))
 }
 
-fn wrap_node(console: &DevToolsConsole, node: *mut c_void) -> Value {
-    // SAFETY: LibWeb returns null or a live node.
-    match unsafe { DomNode::from_ptr(node) } {
-        Some(node) => Value::from_object(wrap_node_in_realm(console.binding_object.shape().realm(), node.cell())),
-        None => Value::NULL,
-    }
+fn wrap_node(console: &DevToolsConsole, node: &NodeCell) -> Value {
+    Value::from_object(wrap_node_in_realm(console.binding_object.shape().realm(), node))
 }
 
 // $0, the DOM node currently selected in the inspector
@@ -636,7 +605,9 @@ fn inspected_node_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompleti
     if node.is_null() {
         return Ok(Value::UNDEFINED);
     }
-    Ok(wrap_node(&console, node))
+    // SAFETY: LibWeb returns a live node.
+    let node = unsafe { DomNode::from_ptr(node) }.expect("the node is not null");
+    Ok(wrap_node(&console, node.cell()))
 }
 
 // $_, the value of the most recent expression entered into the console
@@ -648,19 +619,28 @@ fn most_recent_result_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowComp
 // $(selector, element), equivalent to `(element || document).querySelector(selector)`
 fn query_selector_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
     let console = this_console(vm, *console)?;
-    let element = query_selector(vm, &console, false)?;
-    Ok(wrap_node(&console, element))
+    let selectors = vm.argument(0).to_utf16_string(vm)?;
+    let node = parent_node_argument(vm, &console)?;
+    // SAFETY: The node is wrapped before anything calls into C++.
+    match unsafe { dom_bindings::query_selector(on_main_thread(vm), node.cell(), &selectors) } {
+        Ok(element) => Ok(element.map_or(Value::NULL, |element| wrap_node(&console, element))),
+        Err(error) => throw_invalid_selectors(vm, &console, error),
+    }
 }
 
 // $$(selector, element), equivalent to `(element || document).querySelectorAll(selector)`
 fn query_selector_all_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
     let console = this_console(vm, *console)?;
-    let node_list = query_selector(vm, &console, true)?;
-    // SAFETY: LibWeb returns the live cell of a NodeList where the call completed normally.
-    let node_list = unsafe { cell_from_abi::<NodeList>(node_list) };
+    let selectors = vm.argument(0).to_utf16_string(vm)?;
+    let node = parent_node_argument(vm, &console)?;
     let wrapped_nodes = MarkedVec::new(vm);
-    for node in marked_values(&nodes_of(vm, node_list.collection())) {
-        wrapped_nodes.push(wrap_node(&console, node.as_ptr()));
+    let result = dom_bindings::with_query_selector_all(on_main_thread(vm), node.cell(), &selectors, |elements| {
+        for element in elements.as_slice() {
+            wrapped_nodes.push(wrap_node(&console, element.cell()));
+        }
+    });
+    if let Err(error) = result {
+        return throw_invalid_selectors(vm, &console, error);
     }
     let realm = console.binding_object.shape().realm();
     Ok(Value::from_object(Array::create_from_list(vm, realm, &wrapped_nodes)))

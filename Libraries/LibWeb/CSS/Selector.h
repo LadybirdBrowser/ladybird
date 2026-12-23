@@ -63,7 +63,6 @@ public:
     static NonnullRefPtr<Selector> create(SelectorFFI::RustSelector*);
     ~Selector();
 
-    bool contains_named_namespace() const;
     u32 specificity() const;
     Utf16String serialize() const;
     void serialize_to(Utf16StringBuilder&, StyleSheetState const* = nullptr) const;

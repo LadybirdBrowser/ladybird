@@ -250,9 +250,6 @@ public:
     WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> attach_shadow(ShadowRootOptions const&);
     WebIDL::ExceptionOr<void> attach_a_shadow_root(ShadowRootMode mode, bool clonable, bool serializable, bool delegates_focus, SlotAssignmentMode slot_assignment, GC::Ptr<HTML::CustomElementRegistry> registry);
 
-    WebIDL::ExceptionOr<bool> matches(Utf16String const& selectors) const;
-    WebIDL::ExceptionOr<DOM::Element const*> closest(Utf16String const& selectors) const;
-
     int client_top() const;
     int client_left() const;
     [[nodiscard]] double current_css_zoom() const;

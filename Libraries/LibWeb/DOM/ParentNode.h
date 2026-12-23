@@ -24,9 +24,6 @@ public:
 
     GC::Ptr<Element> first_element_child();
 
-    WebIDL::ExceptionOr<GC::Ptr<Element>> query_selector(Utf16String const&);
-    WebIDL::ExceptionOr<GC::Ref<NodeList>> query_selector_all(Utf16String const&);
-
     WebIDL::ExceptionOr<void> move_before(GC::Ref<Node> node, GC::Ptr<Node> child);
 
     GC::Ptr<Element> get_element_by_id(Utf16View id) const;
@@ -35,15 +32,6 @@ protected:
     explicit ParentNode(VtableProbe);
     explicit ParentNode(RustMadePrefix);
 };
-
-enum class InTreeOrder : u8 {
-    No,
-    Yes,
-};
-
-// Appends the elements of the connected tree whose root is scope_root, a document or a shadow root, whose ID is id to
-// result, which libweb_rust looks up in the tree's map of elements by ID.
-void elements_with_id(Node const& scope_root, Utf16View id, InTreeOrder, RootedNodeList& result);
 
 template<typename U>
 inline U* Node::first_flat_tree_ancestor_of_type()
