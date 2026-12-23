@@ -191,8 +191,7 @@ impl DragAndDropOperation {
         //     relatedTarget attribute to related target, and its dataTransfer attribute to dataTransfer.
         //     If e is not dragleave or dragend, then initialize event's cancelable attribute to true.
         // NB: The event is composed, as the "create an event" AO in step 9 should make it.
-        // SAFETY: The document is live.
-        let time_stamp = unsafe { current_high_resolution_time_of_node_document(document.as_ptr()) };
+        let time_stamp = current_high_resolution_time_of_node_document(document.cell());
         let r#type = Utf16FlyString::from_utf8(name);
         let cancelable = name != "dragleave" && name != "dragend";
         let event = UIEventData {

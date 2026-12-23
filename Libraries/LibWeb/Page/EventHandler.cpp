@@ -18,7 +18,6 @@
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
@@ -691,7 +690,7 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
         event_target = document->body() ?: &document->root();
     bool has_blocking_keyboard_listeners = false;
     auto& origin = *event_target;
-    for (; event_target; event_target = DOM::get_the_parent(*event_target, *event, origin)) {
+    for (; event_target; event_target = const_cast<DOM::EventTarget*>(DOM::RustFFI::rust_dom_get_the_parent(event.ptr(), event_target, &origin, false))) {
         snapshot.event_path.append(event_target);
         // NB: A passive listener can't cancel the key's default action, so the compositor scrolls ahead of it. One that
         //     moves focus or adds a blocking listener only changes what the next key does.

@@ -37,6 +37,7 @@ use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::dom::event::EventInit;
+use crate::dom::event_hooks;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::port_channel::give_up_on_parked_end;
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
@@ -219,6 +220,7 @@ unsafe extern "C" {
 /// web_rust_release_agent_vm().
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_create_agent_vm() {
+    event_hooks::register();
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };
 }

@@ -58,10 +58,13 @@ pub use super::collection::{ChildCollection, CollectionRecipe};
 pub use super::collection::{elements_by_name_recipe, elements_by_tag_name_ns_recipe};
 pub use super::dispatch::EVENT_INIT_BUBBLES;
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
+pub use super::dispatch::EventHooks;
+pub use super::dispatch::EventTimingEntry;
 pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
 pub use super::dispatch::UserInputEventType;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
+pub use super::dispatch::register_event_hooks;
 use super::dispatch::retarget;
 use super::dispatch::retarget_node;
 use super::document as document_steps;
@@ -75,8 +78,9 @@ pub use super::element_interface::valid_local_names_for_given_html_element_inter
 use super::element_objects::create_element_of_class;
 pub use super::event::EventCell;
 use super::event::EventCore;
-use super::event::EventRef;
+pub use super::event::EventRef;
 use super::event_handlers::erase_all_event_listeners_and_handlers;
+pub use super::event_listeners::ListenerCallback;
 use super::event_listeners::callback_object_identity;
 use super::event_listeners::contains_matching_event_listener;
 use super::event_listeners::default_passive_value_of_type;
@@ -488,6 +492,12 @@ pub unsafe fn wrappable_as_window(
 pub fn event_target_is_window(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
     let target = event_target(cx, this);
     target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
+}
+
+/// The relevant global object of the event target, a node or a Window, if that is a Window.
+pub fn relevant_window(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NonNull<EventTargetCell>> {
+    let window = super::dispatch::relevant_window(&mut main_thread(cx), event_target(cx, this))?;
+    Some(NonNull::from(window.cell()))
 }
 
 /// Whether the event target's core has the flag, one of the EVENT_TARGET_* flags.

@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The steps of dispatching an event that the bindings have, which the dispatch in libweb_rust calls.
+
+use libweb_rust::dom::bindings::{EventHooks, register_event_hooks};
+
+use crate::dom::event::create_trusted_event;
+use crate::dom::event_listener_invocation::{listener_is_of_world_of_event, run_listener};
+use crate::event_timing::event_timing::{finalize_event_timing_of_dispatch, initialize_event_timing_of_dispatch};
+use crate::ui_events::focus_event::create_focus_event;
+use crate::ui_events::input_event::{create_beforeinput_event, create_input_event};
+use crate::ui_events::keyboard_event::create_keyboard_event;
+use crate::ui_events::pointer_event::{is_mouse_pointer_event, set_target_of_coalesced_events};
+use crate::ui_events::text_event::create_text_input_event;
+use crate::ui_events::touch_event::retarget_touch_lists;
+
+/// Registers the steps, which each agent does as it starts.
+pub(crate) fn register() {
+    register_event_hooks(EventHooks {
+        run_listener,
+        listener_is_of_world_of_event,
+        is_mouse_pointer_event,
+        retarget_touch_lists,
+        set_target_of_coalesced_events,
+        initialize_event_timing: initialize_event_timing_of_dispatch,
+        finalize_event_timing: finalize_event_timing_of_dispatch,
+        create_keyboard_event,
+        create_text_input_event,
+        create_beforeinput_event,
+        create_input_event,
+        create_event: create_trusted_event,
+        create_focus_event,
+    });
+}

@@ -7,15 +7,15 @@
 //! TextEvent, https://w3c.github.io/uievents/#textevent
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::mem::offset_of;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
+use crate::dom::event::AnyEvent;
+use libweb_rust::dom::bindings::EventRef;
 use libweb_rust::dom::bindings::{InputType, UserInputEventType};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
@@ -87,15 +87,12 @@ impl TextEvent {
 
 /// Creates the trusted textInput event of user input whose data is the string whose raw word is `data`, which is to be
 /// fired at `target`, and which the dispatch in libweb_rust calls through its event hooks.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_create_text_input_event(target: &NodeCell, data: usize) -> NonNull<c_void> {
+pub(crate) fn create_text_input_event(target: &NodeCell, data: &Utf16String) -> EventRef {
     let (ui_event, _) =
         UIEvent::new_for_user_input::<TextEvent>(target, UserInputEventType::TextInput, InputType::InsertText, false);
-    // SAFETY: libweb_rust keeps the data alive for the call.
-    let data = unsafe { Utf16String::from_raw_borrowed(data) };
     let object = allocate(Vm::of_this_thread(), |_| TextEvent {
         ui_event,
-        data: RefCell::new(data),
+        data: RefCell::new(data.clone()),
     });
-    object.as_non_null().cast()
+    AnyEvent::from(object).event_ref()
 }

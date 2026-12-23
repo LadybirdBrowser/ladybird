@@ -24,7 +24,6 @@
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -367,7 +366,7 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::FireLoadEventAtWindow: {
         auto& window = relevant_window(document);
-        DOM::EventDispatcher::dispatch(window, DOM::Event::create(EventNames::load, current_high_resolution_time_of(window)), true);
+        window.dispatch_event_with_legacy_target_override(DOM::Event::create(EventNames::load, current_high_resolution_time_of(window)));
         return;
     }
     case TheEndOperation::ClearPendingTextDirectives:

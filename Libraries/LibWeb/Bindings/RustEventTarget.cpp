@@ -8,7 +8,6 @@
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortSignal.h>
-#include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -121,7 +120,7 @@ bool web_bindings_dispatch_event(DOM::EventTarget* target, DOM::Event* event)
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget* target, DOM::Event* event)
 {
     bool legacy_output_did_listeners_throw_flag = false;
-    DOM::EventDispatcher::dispatch(*target, *event, false, legacy_output_did_listeners_throw_flag);
+    DOM::RustFFI::rust_dom_dispatch(event, target, target, &legacy_output_did_listeners_throw_flag);
     return legacy_output_did_listeners_throw_flag;
 }
 

@@ -50,6 +50,7 @@ unsafe extern "C" {
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
 fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDataStore>) -> bool {
     let vm = Vm::of_this_thread();
+    let time_stamp = current_high_resolution_time_of_node_document(target);
     let target = core::ptr::from_ref(target).cast_mut().cast();
     let event_init = EventInit {
         bubbles: true,
@@ -58,8 +59,7 @@ fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDa
     };
     let event = ClipboardEvent::create(
         vm,
-        // SAFETY: The target is live.
-        unsafe { current_high_resolution_time_of_node_document(target) },
+        time_stamp,
         &Utf16String::from_utf8(event_name),
         &event_init,
         Some(DataTransfer::create(vm, store.clone())),

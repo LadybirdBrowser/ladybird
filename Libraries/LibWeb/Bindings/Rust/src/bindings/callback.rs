@@ -33,6 +33,7 @@ use crate::html::environments::{
     prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_of_world,
 };
 use crate::html::microtask_queue::verify_script_is_allowed;
+use libweb_rust::dom::bindings::ListenerCallback;
 
 unsafe extern "C" {
     /// Whether the origins of the settings objects are same origin-domain.
@@ -69,6 +70,14 @@ const _: () = assert!(core::mem::offset_of!(CallbackTypeData, callback) == 4);
 pub(crate) struct CallbackTypeData {
     callback_context: ForeignCellMember,
     callback: Member<Object>,
+}
+
+impl CallbackTypeData {
+    /// The callback of a listener.
+    pub(crate) fn of_listener<'a>(callback: &'a ListenerCallback<'_>) -> &'a Self {
+        // SAFETY: The listener keeps its live CallbackTypeData alive, whose layout is asserted above.
+        unsafe { &*callback.as_ptr().cast() }
+    }
 }
 
 static CALLBACK_TYPE_CLASS: EmbedderClass<CallbackTypeData> = EmbedderClass::new("CallbackType");

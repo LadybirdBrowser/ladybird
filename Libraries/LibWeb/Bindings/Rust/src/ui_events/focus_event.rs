@@ -8,7 +8,6 @@
 
 use core::ffi::c_void;
 use core::mem::offset_of;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -24,7 +23,9 @@ use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::AnyEvent;
 use crate::dom::event::EventInterface;
+use libweb_rust::dom::bindings::EventRef;
 
 unsafe extern "C" {
     /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
@@ -94,22 +95,19 @@ const FOCUSIN: usize = ak::fly_string_raw!("focusin");
 const FOCUSOUT: usize = ak::fly_string_raw!("focusout");
 
 /// Creates the trusted FocusEvent of the type `event_type` that is to be fired at `target` or at the relevant global
-/// object of its node document, a Window, which it writes to `window`, and which the dispatch in libweb_rust calls
-/// through its event hooks. https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_create_focus_event(
+/// object of its node document, a Window, for the dispatch in libweb_rust.
+/// https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
+pub(crate) fn create_focus_event(
     target: &NodeCell,
     event_type: FocusEventType,
     related_target: Option<&NodeCell>,
-    window: &mut *mut c_void,
-) -> NonNull<c_void> {
-    let target = core::ptr::from_ref(target).cast_mut().cast::<c_void>();
+) -> EventRef {
     // NB: The view of a focus event is the relevant global object of target's node document either way, and the
     //     event's view attribute is initialized to its WindowProxy.
-    // SAFETY: The target is live, and LibWeb returns the live relevant Window and WindowProxy of its node document.
-    let view = unsafe { web_html_relevant_window_proxy(target, window) };
-    // SAFETY: The target is live.
-    let time_stamp = unsafe { current_high_resolution_time_of_node_document(target) };
+    // SAFETY: The target is live, and LibWeb returns the live relevant WindowProxy of its node document.
+    let view =
+        unsafe { web_html_relevant_window_proxy(core::ptr::from_ref(target).cast_mut().cast(), core::ptr::null_mut()) };
+    let time_stamp = current_high_resolution_time_of_node_document(target);
     let (r#type, bubbles) = match event_type {
         FocusEventType::Focus => (FOCUS, false),
         FocusEventType::Blur => (BLUR, false),
@@ -132,5 +130,5 @@ pub(crate) extern "C" fn web_dom_create_focus_event(
     object
         .event()
         .set_related_target(related_target.map(event_target_of_node));
-    object.as_non_null().cast()
+    AnyEvent::from(object).event_ref()
 }
