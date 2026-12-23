@@ -1260,6 +1260,7 @@ pub unsafe extern "C" fn render_state_decode_images_at_sizes_drawn(
     device_pixel_scale: f64,
 ) {
     crate::html::bitmap_image::decode_images_at_sizes_drawn(
+        host.document_id(),
         &host.image_draw_scales_of_landed_recording(),
         device_pixel_scale,
     );

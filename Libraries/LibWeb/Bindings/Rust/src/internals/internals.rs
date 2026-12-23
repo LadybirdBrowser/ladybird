@@ -1849,6 +1849,10 @@ impl Internals {
         Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64)
     }
 
+    pub(crate) fn discard_unneeded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+        Ok(libweb_rust::html::bitmap_image::discard_unneeded_frames(cx) as u64)
+    }
+
     pub(crate) fn inject_clock_tick(
         &self,
         cx: &BrandedCallContext<'_>,

@@ -19,11 +19,14 @@ use core::ops::Bound;
 use core::ptr::NonNull;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use libgfx_rust::image_frame::ImageFrameHandle;
 
 use super::decoded_image::ImageClients;
+use crate::painting::record::image_draw_scales::ImageDrawScale;
+use crate::render_state::DocumentId;
 
 unsafe extern "C" {
     /// Moves the C++ ByteBuffer at `encoded_data` into one allocated with new for the caller to own, without the room
@@ -93,6 +96,8 @@ struct Images {
     /// it draws them.
     images_decoded_for_draws: HashMap<u64, Weak<BitmapImage>>,
     next_image_id: u64,
+    /// How large the recording that each document took in last draws images, in order of image id.
+    drawn_by_documents: HashMap<DocumentId, Arc<[ImageDrawScale]>>,
     decodes_in_flight: usize,
     delay_before_decoding_smaller: Duration,
     /// When the idle frames are next discarded, if they are to be.
@@ -111,6 +116,7 @@ thread_local! {
         next_use_serial: 1,
         images_decoded_for_draws: HashMap::new(),
         next_image_id: 1,
+        drawn_by_documents: HashMap::new(),
         decodes_in_flight: 0,
         delay_before_decoding_smaller: DEFAULT_DELAY_BEFORE_DECODING_SMALLER,
         next_discard_of_idle_frames: None,
@@ -252,6 +258,43 @@ impl BitmapImage {
         }
     }
 
+    /// Whether the recording that a document took in last draws the image.
+    fn is_drawn(&self) -> bool {
+        with_images(|images| {
+            images.drawn_by_documents.values().any(|drawn| {
+                drawn
+                    .binary_search_by_key(&self.image_id, |scale| scale.image_id.get())
+                    .is_ok()
+            })
+        })
+    }
+
+    /// Counts the end of the draws of the image as a use of its frame, which is discarded once it is idle from now on.
+    fn is_no_longer_drawn(&self) {
+        self.last_used.set(Instant::now());
+        if self.discardable_frame_serial.get().is_some() {
+            self.leave_discardable_frames();
+            self.did_decode_frame();
+        }
+    }
+
+    /// Whether discarding the frame would save nothing, as something needs it or holds its pixels.
+    fn frame_is_held(&self) -> bool {
+        let may_render = self.clients.have_clients_that_may_render();
+        // NB: The clients that would paint the image hold its frame, which they let go of as it is discarded. They are
+        //     off screen while no recording draws the image, and have it decoded again once one does.
+        if self.image_id != 0 && may_render {
+            return self.is_drawn();
+        }
+        // NB: The frame of an image that may be painted is needed by the next paint, which would decode it again. Pixels
+        //     that something else still holds, e.g. a display list or a pending texture upload, would stay in memory.
+        may_render
+            || self.frame.borrow().as_ref().is_some_and(|frame| {
+                // SAFETY: The image keeps its frame alive for the call.
+                unsafe { web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame.as_raw()) }
+            })
+    }
+
     fn discard_frame(&self) {
         debug_assert!(self.discardable_frame_serial.get().is_some());
         self.leave_discardable_frames();
@@ -259,6 +302,10 @@ impl BitmapImage {
         // NB: A frame that is not in use is not decoded at another size either.
         self.wanted_reduction_denominator.set(self.reduction_denominator.get());
         self.stop_decode_again_hold();
+        // NB: An image that is not decoded for the recordings that draw it is decoded as its clients paint it.
+        if self.image_id != 0 {
+            self.clients.notify();
+        }
     }
 
     /// The frame the image has, or null.
@@ -645,9 +692,12 @@ fn schedule_discard_of_idle_frames(delay: Duration) {
     }
 }
 
-fn discard_idle_frames() {
+/// Discards the frames that nothing needs and that have not been used for `idle_time`, least recently used first, until
+/// the frames that can be discarded take up no more than `budget`, and answers how many it discarded.
+fn discard_idle_frames(budget: usize, idle_time: Duration) -> usize {
     let now = Instant::now();
-    let mut has_frames_that_become_idle_later = false;
+    let mut discarded = 0;
+    let mut time_until_next_frame_is_idle = None;
     let mut has_held_frames = false;
     // NB: The candidates are read one at a time, from the least recently used on, so that a scan that discards
     //     nothing looks at one frame only. The list of images is not borrowed while a candidate is looked at, as that
@@ -655,7 +705,7 @@ fn discard_idle_frames() {
     let mut after_use_serial = None;
     loop {
         let candidate = with_images(|images| {
-            if images.discardable_frame_bytes <= DISCARDABLE_FRAME_BUDGET {
+            if images.discardable_frame_bytes <= budget {
                 return None;
             }
             let lower_bound = after_use_serial.map_or(Bound::Unbounded, Bound::Excluded);
@@ -673,31 +723,27 @@ fn discard_idle_frames() {
             continue;
         };
         // NB: The list is in order of last use, so once a frame is in use, all the frames after it are as well.
-        if now.saturating_duration_since(image.last_used.get()) < FRAME_IDLE_TIME_BEFORE_DISCARD {
-            has_frames_that_become_idle_later = true;
+        let time_since_last_use = now.saturating_duration_since(image.last_used.get());
+        if time_since_last_use < idle_time {
+            time_until_next_frame_is_idle = Some(idle_time - time_since_last_use);
             break;
         }
-        // NB: The frame of an image that may be painted is needed by the next paint, which would decode it again.
-        //     Pixels that something else still holds, e.g. a display list or a pending texture upload, would stay in
-        //     memory. Discarding either would save nothing.
-        let frame = image.frame.borrow().as_ref().map(ImageFrameHandle::as_raw);
-        // SAFETY: The image keeps its frame alive for the call.
-        let is_held = image.clients.have_clients_that_may_render()
-            || frame.is_some_and(|frame| unsafe { web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame) });
-        if is_held {
+        if image.frame_is_held() {
             has_held_frames = true;
             continue;
         }
         image.discard_frame();
+        discarded += 1;
     }
     if with_images(|images| images.discardable_frame_bytes <= DISCARDABLE_FRAME_BUDGET) {
-        return;
+        return discarded;
     }
-    if has_frames_that_become_idle_later {
-        schedule_discard_of_idle_frames(FRAME_IDLE_TIME_BEFORE_DISCARD);
+    if let Some(delay) = time_until_next_frame_is_idle {
+        schedule_discard_of_idle_frames(delay);
     } else if has_held_frames {
         schedule_discard_of_idle_frames(HELD_FRAME_RECHECK_DELAY);
     }
+    discarded
 }
 
 /// Makes the image of decoded image data with the clients, which shows `frame`, the first of the `frame_count` frames the
@@ -865,7 +911,7 @@ pub unsafe extern "C" fn rust_bitmap_images_timer_fired() {
         due
     });
     if discard_is_due {
-        discard_idle_frames();
+        discard_idle_frames(DISCARDABLE_FRAME_BUDGET, FRAME_IDLE_TIME_BEFORE_DISCARD);
     }
 
     loop {
@@ -906,6 +952,12 @@ pub fn discard_all_discardable_frames(_: impl crate::stage::OnMainThread) -> usi
     images.len()
 }
 
+/// For tests: discards the frame of every image that can be decoded again and that nothing needs, however little there is
+/// to discard and however recently it was used, and answers how many it discarded.
+pub fn discard_unneeded_frames(_: impl crate::stage::OnMainThread) -> usize {
+    discard_idle_frames(0, Duration::ZERO)
+}
+
 pub fn set_delay_before_decoding_smaller(_: impl crate::stage::OnMainThread, delay: Duration) {
     with_images(|images| images.delay_before_decoding_smaller = delay);
 }
@@ -939,6 +991,28 @@ pub unsafe extern "C" fn rust_bitmap_images_set_delay_before_decoding_smaller_fo
     with_images(|images| images.delay_before_decoding_smaller = delay);
 }
 
+/// Takes note of the images that the recording `document` took in last draws, or that the document is gone.
+fn set_images_drawn_by_document(document: DocumentId, scales: Option<&Arc<[ImageDrawScale]>>) {
+    let drawn_before = with_images(|images| match scales {
+        Some(scales) => images.drawn_by_documents.insert(document, Arc::clone(scales)),
+        None => images.drawn_by_documents.remove(&document),
+    });
+    let Some(drawn_before) = drawn_before.filter(|before| scales.is_none_or(|scales| !Arc::ptr_eq(before, scales)))
+    else {
+        return;
+    };
+    for image in drawn_before.iter().filter_map(|scale| image_with_id(scale.image_id)) {
+        if !image.is_drawn() {
+            image.is_no_longer_drawn();
+        }
+    }
+}
+
+/// Lets go of what a document that is destroyed draws.
+pub(crate) fn document_was_destroyed(document: DocumentId) {
+    set_images_drawn_by_document(document, None);
+}
+
 /// The image with the id by which a recording reports how large it draws it.
 fn image_with_id(id: NonZeroU64) -> Option<Rc<BitmapImage>> {
     // NB: A recording may still draw an image that has been collected since.
@@ -948,10 +1022,12 @@ fn image_with_id(id: NonZeroU64) -> Option<Rc<BitmapImage>> {
 /// Decodes the images that the draws report as drawn without a frame, or at another size than their frames hold pixels
 /// for, at the size their draws need, where the device pixels the draws are in are shown at `device_pixel_scale` times their size.
 pub(crate) fn decode_images_at_sizes_drawn(
-    scales: &[crate::painting::record::image_draw_scales::ImageDrawScale],
+    document: DocumentId,
+    scales: &Arc<[ImageDrawScale]>,
     device_pixel_scale: f64,
 ) {
-    for scale in scales {
+    set_images_drawn_by_document(document, Some(scales));
+    for scale in scales.iter() {
         if let Some(image) = image_with_id(scale.image_id) {
             image.was_drawn_at(scale.device_pixels_per_image_pixel * device_pixel_scale as f32);
         }
@@ -960,9 +1036,7 @@ pub(crate) fn decode_images_at_sizes_drawn(
 
 /// Decodes the images that the draws report and that have no frame while the caller waits, and answers whether there
 /// were any, whose clients then paint them. Counts one that was decoded since the draws, too.
-pub(crate) fn decode_drawn_images_without_frames(
-    scales: &[crate::painting::record::image_draw_scales::ImageDrawScale],
-) -> bool {
+pub(crate) fn decode_drawn_images_without_frames(scales: &[ImageDrawScale]) -> bool {
     scales
         .iter()
         .filter_map(|scale| image_with_id(scale.image_id))
