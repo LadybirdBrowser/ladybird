@@ -547,6 +547,11 @@ fn compile(vm: &Vm, executable: Gc<Executable>, target: CompileTarget, osr_pc: O
     vm.jit.compile_queue().submit(job_id, snapshot);
 }
 
+/// Whether the JIT compiles functions in this VM.
+pub fn compiles(vm: &Vm) -> bool {
+    vm.jit.options.enabled && !vm.debugging_enabled()
+}
+
 /// Compiles the executable of `function` right away, from the feedback it has, unless it has code, is being compiled or
 /// is never compiled. Returns whether it has code afterwards. For tests (see `jit::testing`).
 pub fn compile_now(vm: &Vm, function: Gc<EcmascriptFunctionObject>) -> bool {

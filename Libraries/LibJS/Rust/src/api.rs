@@ -29,7 +29,7 @@ pub use crate::embedding::abi_types::{
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
 pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram, clear_jit_hints};
 pub use crate::embedding::completion::{log_exception_if_enabled, set_log_all_exceptions};
-pub use crate::embedding::function::functions_share_code;
+pub use crate::embedding::function::{compile_function_now, functions_share_code};
 pub use crate::embedding::host::hook_arguments::{
     append_to_sink_of_hook, get_cache_metadata_lent_to_hook, lookup_phase_lent_to_hook, property_descriptor_for_hook,
     property_descriptor_lent_to_hook, property_key_lent_to_hook, set_cache_metadata_lent_to_hook,

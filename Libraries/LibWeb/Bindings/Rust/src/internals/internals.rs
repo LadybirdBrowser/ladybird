@@ -18,7 +18,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
     MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
-    functions_share_code as js_functions_share_code, wrappable_of,
+    compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
@@ -1604,6 +1604,19 @@ impl Internals {
             return Ok(false);
         }
         Ok(js_functions_share_code(cx.vm(), a.as_function(), b.as_function()))
+    }
+
+    /// Compiles the function right away, unless it has code, and returns whether it has code afterwards.
+    pub(crate) fn compile_function<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        function: world::Value<'w>,
+    ) -> WebIdlResult<bool> {
+        let function = function.raw();
+        if !function.is_function() {
+            return Ok(false);
+        }
+        Ok(js_compile_function_now(cx.vm(), function.as_function()))
     }
 
     /// Whether the object is in the realm of a window whose associated document has been destroyed.
