@@ -330,6 +330,10 @@ function(_cargo_replay_generate)
         string(REPLACE "=" ";" entry "${entry}")
         list(GET entry 0 package)
         list(GET entry 1 build_target)
+        # The builds of test binaries order only those after what they link; see _rust_crate_add_tests().
+        if (build_target STREQUAL "NONE")
+            continue()
+        endif()
         get_target_property(dependencies ${build_target} MANUALLY_ADDED_DEPENDENCIES)
         if (dependencies AND CARGO_REPLAY_OUTPUTS_${package})
             add_custom_target(cargo-replay-${package})
@@ -598,6 +602,24 @@ function(add_rust_test_dependencies crate)
     endif()
 endfunction()
 
+# The file of the library target, which an imported one names before CMake generates the build, as recording the
+# builds of LADYBIRD_CARGO_REPLAY needs.
+function(_rust_crate_library_file target out_var)
+    set(file "$<TARGET_LINKER_FILE:${target}>")
+    get_target_property(imported ${target} IMPORTED)
+    if (imported)
+        string(TOUPPER "${CMAKE_BUILD_TYPE}" config)
+        foreach(property IMPORTED_LOCATION_${config} IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION)
+            get_target_property(location ${target} ${property})
+            if (location)
+                set(file "${location}")
+                break()
+            endif()
+        endforeach()
+    endif()
+    set(${out_var} "${file}" PARENT_SCOPE)
+endfunction()
+
 # Saves how import_rust_crate() builds the crate, for test_rust_crate().
 function(_rust_crate_save_test_host crate)
     set_property(GLOBAL PROPERTY RUST_TEST_HOST_${crate}_ENVIRONMENT "${cargo_env}")
@@ -630,7 +652,8 @@ function(_rust_crate_add_tests)
         "LADYBIRD_TEST_RUSTC_WRAPPER=${RUSTC_WRAPPER}"
     )
     if (TARGET harfbuzz)
-        list(APPEND test_environment "LADYBIRD_HARFBUZZ_LIBRARY=$<TARGET_FILE:harfbuzz>")
+        _rust_crate_library_file(harfbuzz harfbuzz_library)
+        list(APPEND test_environment "LADYBIRD_HARFBUZZ_LIBRARY=${harfbuzz_library}")
     endif()
     if (OPENSSL_CRYPTO_LIBRARY)
         list(APPEND test_environment "LADYBIRD_OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}")
@@ -639,7 +662,8 @@ function(_rust_crate_add_tests)
         list(APPEND test_environment "LADYBIRD_SQLITE_LIBRARY=${SQLite3_LIBRARY}")
     endif()
     if (TARGET yuv)
-        list(APPEND test_environment "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
+        _rust_crate_library_file(yuv yuv_library)
+        list(APPEND test_environment "LADYBIRD_LIBYUV_LIBRARY=${yuv_library}")
     endif()
     # The tests that call into the C++ of the build, of the crates that ask for test-support, link the libraries here.
     # Where they can't, an empty directory leaves those tests out, as a dev-dependency can ask for the feature anyway.
@@ -788,6 +812,27 @@ function(_rust_crate_add_tests)
                 set(rustc_flags -Cdebug-assertions=on -Cforce-unwind-tables=yes -Adead_code
                     -Aunfulfilled_lint_expectations ${rpaths} ${sanitizer_link_flags} ${link_ak})
                 list(APPEND tests "${kind}-${name}:${binary}")
+            endif()
+            if (LADYBIRD_CARGO_REPLAY)
+                # The libraries the test binary links, by their files, which only it waits for.
+                set(library_files "")
+                foreach(dependency IN ITEMS AK ${DEPENDS})
+                    get_target_property(type ${dependency} TYPE)
+                    if (type MATCHES "LIBRARY$")
+                        list(APPEND library_files "$<TARGET_LINKER_FILE:${dependency}>")
+                    endif()
+                endforeach()
+                _cargo_replay_add_invocation(
+                    PACKAGE ${crate}
+                    BUILD_TARGET NONE
+                    OUTPUT "${binary}"
+                    ENVIRONMENT ${cargo_env} ${test_environment} ${ENVIRONMENT}
+                    DEPENDS ${library_files}
+                    COMMAND "${RUST_CARGO}" rustc ${selection} ${target_features} "--target=${RUST_TARGET_TRIPLE}"
+                        --package ${crate} --manifest-path "${MANIFEST}" --target-dir "${target_dir}" -- ${rustc_flags}
+                )
+                list(APPEND binaries "${binary}")
+                continue()
             endif()
             add_custom_command(
                 OUTPUT "${binary}"
