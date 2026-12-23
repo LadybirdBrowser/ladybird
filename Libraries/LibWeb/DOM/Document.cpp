@@ -78,7 +78,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/Position.h>
@@ -5437,7 +5436,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
         auto event = DOM::Event::create(
             HTML::EventNames::unload,
             HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-        EventDispatcher::dispatch(HTML::relevant_window(*this), event, true);
+        HTML::relevant_window(*this).dispatch_event_with_legacy_target_override(event);
     }
 
     // 13. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event end time to the current high

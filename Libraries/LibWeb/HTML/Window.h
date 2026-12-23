@@ -68,6 +68,7 @@ public:
 
     // ^DOM::EventTarget
     virtual bool dispatch_event(DOM::Event&) override;
+    bool dispatch_event_with_legacy_target_override(DOM::Event&);
 
     // ^WindowOrWorkerGlobalScopeMixin
     virtual DOM::EventTarget& this_impl() override { return *this; }

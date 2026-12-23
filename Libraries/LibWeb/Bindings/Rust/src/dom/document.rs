@@ -1406,8 +1406,7 @@ pub(crate) fn create_event(
     interface: Utf16String,
 ) -> WebIdlResult<AnyEvent> {
     let vm = cx.vm();
-    // SAFETY: The node is a live document.
-    let time_stamp = unsafe { current_high_resolution_time_of_node_document(document_ptr(this)) };
+    let time_stamp = current_high_resolution_time_of_node_document(this.cell());
 
     // NB: This is named event here, since we do step 5 and 6 as soon as possible for each case.
     // 1. Let constructor be null.

@@ -101,7 +101,6 @@ set(SOURCES
     DOM/ElementFactory.cpp
     DOM/ElementObjects.cpp
     DOM/Event.cpp
-    DOM/EventDispatcher.cpp
     DOM/EventTarget.cpp
     DOM/MutationType.cpp
     DOM/NamedNodeMap.cpp

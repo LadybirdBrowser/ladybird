@@ -835,7 +835,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NodeClassFacts".to_string(),
         "ElementObjectHooks".to_string(),
         "EventCore".to_string(),
-        "EventHooks".to_string(),
+        "UserInputEventType".to_string(),
         "InsertionKind".to_string(),
         "RangeCore".to_string(),
         "RootedNodeListCore".to_string(),

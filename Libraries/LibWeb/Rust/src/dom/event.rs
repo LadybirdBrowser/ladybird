@@ -24,6 +24,7 @@ use super::node_ref::NodeRef;
 use super::raw_buffer::{RawBuffer, reallocate};
 use super::strings::FlyStringField;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 /// Where the cell of an event holds its core, in bytes from its start, which the bindings assert.
 pub const EVENT_CORE_OFFSET: usize = 24;
@@ -678,6 +679,21 @@ impl EventRef {
         Self {
             cell: NonNull::from(cell),
         }
+    }
+
+    /// The event `cell` is, which the caller holds on the stack for as long as it holds the reference.
+    #[inline(always)]
+    pub fn of(_: impl OnMainThread, cell: &EventCell) -> Self {
+        Self {
+            cell: NonNull::from(cell),
+        }
+    }
+
+    /// The start of the event's cell, as the bindings take it.
+    #[inline(always)]
+    pub(crate) fn cell(&self) -> &EventCell {
+        // SAFETY: The event is alive for as long as the reference is held.
+        unsafe { self.cell.as_ref() }
     }
 
     /// Whether the event's isTrusted attribute is initialized to true.

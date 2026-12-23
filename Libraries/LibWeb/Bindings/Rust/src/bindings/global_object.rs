@@ -18,15 +18,18 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
+use crate::bindings::realm_data::WrapperWorld;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::principal_realm_of_window;
 #[cfg(web_idl_bindings)]
 use crate::bindings::wrapper::web_bindings_wrappable_interface_name;
 use crate::dom::document::CppDocument;
+use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page_client::CppPageClient;
+use libweb_rust::dom::bindings::{EventCell, OnMainThread};
 
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
@@ -42,6 +45,8 @@ unsafe extern "C" {
     fn web_bindings_window_give_transient_activation(window: *mut c_void);
     fn web_bindings_wrappable_is_dedicated_worker_global_scope(wrappable: *mut c_void) -> bool;
     fn web_bindings_wrappable_is_service_worker_global_scope(wrappable: *mut c_void) -> bool;
+    fn web_html_window_current_event<'a>(window: *mut c_void, world: *mut c_void) -> Option<&'a EventCell>;
+    fn web_html_window_set_current_event(window: *mut c_void, world: *mut c_void, event: Option<&EventCell>);
     fn web_bindings_wrappable_as_worker_global_scope(wrappable: *mut c_void) -> *mut c_void;
     fn web_bindings_worker_global_scope_is_closing(worker_global_scope: *mut c_void) -> bool;
     fn web_bindings_worker_global_scope_url(worker_global_scope: *mut c_void) -> liburl_rust::RustUrl;
@@ -262,6 +267,28 @@ impl CppWindow {
     pub(crate) fn give_transient_activation(&self) {
         // SAFETY: The Window is live.
         unsafe { web_bindings_window_give_transient_activation(self.0.as_ptr()) };
+    }
+
+    /// The Window that the event target is, if it is one.
+    pub(crate) fn of_event_target(cx: impl OnMainThread, target: &EventTargetCell) -> Option<Self> {
+        dom_bindings::event_target_is_window(cx, target).then(|| {
+            // SAFETY: The event target is a live Window, whose cell starts where its EventTarget does.
+            Self(unsafe { CppCell::from_raw(core::ptr::from_ref(target).cast_mut().cast()) })
+        })
+    }
+
+    /// The current event of the Window in the world. https://dom.spec.whatwg.org/#window-current-event
+    pub(crate) fn current_event(&self, world: &WrapperWorld) -> Option<AnyEvent> {
+        // SAFETY: The Window and the world are live, and the Window keeps its current event alive.
+        unsafe { web_html_window_current_event(self.0.as_ptr(), world.as_ptr()) }.map(AnyEvent::of_cell)
+    }
+
+    /// Sets the current event of the Window in the world. https://dom.spec.whatwg.org/#window-current-event
+    pub(crate) fn set_current_event(&self, world: &WrapperWorld, event: Option<AnyEvent>) {
+        // SAFETY: The Window, the world and the event are live.
+        unsafe {
+            web_html_window_set_current_event(self.0.as_ptr(), world.as_ptr(), event.as_ref().map(AnyEvent::cell));
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window

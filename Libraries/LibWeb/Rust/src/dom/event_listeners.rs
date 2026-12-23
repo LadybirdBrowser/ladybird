@@ -172,15 +172,40 @@ impl EventListenerFields {
         member_cell_address(self.callback.get()).map(|callback| unsafe { callback_identity(callback) })
     }
 
+    /// The callback of the listener, which is in a list.
+    #[inline(always)]
+    pub(super) fn callback(&self) -> ListenerCallback<'_> {
+        ListenerCallback {
+            data: self.callback_data(),
+            listener: PhantomData,
+        }
+    }
+
     /// https://dom.spec.whatwg.org/#event-listener-callback
     #[inline(always)]
-    pub(super) fn callback_data(&self) -> *const c_void {
+    fn callback_data(&self) -> *const c_void {
         if self.inline_callback.object.get() != 0 {
             return core::ptr::from_ref(&self.inline_callback).cast();
         }
         let callback = member_cell_address(self.callback.get()).expect("a listener in a list has a callback");
         // SAFETY: The listener keeps this cell alive. The bindings check the offset of CallbackTypeData.
         unsafe { callback.as_ptr().byte_add(CALLBACK_TYPE_CONTEXT_OFFSET) }
+    }
+}
+
+/// The callback of a listener, which the listener keeps alive: a CallbackTypeData of the bindings, which is inline in the
+/// listener or in the callback's cell.
+#[derive(Clone, Copy)]
+pub struct ListenerCallback<'a> {
+    data: *const c_void,
+    listener: PhantomData<&'a EventListenerFields>,
+}
+
+impl ListenerCallback<'_> {
+    /// The start of the live CallbackTypeData.
+    #[inline(always)]
+    pub fn as_ptr(self) -> *const c_void {
+        self.data
     }
 }
 

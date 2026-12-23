@@ -243,8 +243,7 @@ pub(crate) fn create_touch_event_for_create_event(vm: &Vm, time_stamp: f64) -> R
     TouchEvent::create(vm, ui_event, &[], &[], &[], modifiers)
 }
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_retarget_touch_lists(event: &EventCell) {
+pub(crate) fn retarget_touch_lists(event: &EventCell) {
     if let Some(event) = AnyEvent::of_cell(event).downcast::<TouchEvent>() {
         event.retarget_touch_lists(Vm::of_this_thread());
     }

@@ -422,15 +422,15 @@ pub(crate) extern "C" fn web_ui_events_pointer_event_pointer_type(event: &EventC
     true
 }
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_is_mouse_pointer_event(event: &EventCell) -> bool {
+/// Whether the event is a PointerEvent whose pointerType is "mouse".
+pub(crate) fn is_mouse_pointer_event(event: &EventCell) -> bool {
     AnyEvent::of_cell(event)
         .downcast::<PointerEvent>()
         .is_some_and(|event| Utf16String::from(&event.pointer_type) == "mouse")
 }
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_set_target_of_coalesced_events(event: &EventCell) {
+/// Gives the coalesced events of the event, a PointerEvent, its target.
+pub(crate) fn set_target_of_coalesced_events(event: &EventCell) {
     let event = AnyEvent::of_cell(event)
         .downcast::<PointerEvent>()
         .expect("the event is a pointer event");

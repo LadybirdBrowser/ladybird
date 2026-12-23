@@ -27,8 +27,12 @@ use crate::bindings::conversions::{CppInterface, ToJs, window_proxy_in_realm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::event_target::current_high_resolution_time;
+use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::interface::{Interface, InterfaceWrapper, Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
+use libweb_rust::dom::bindings::EventRef;
+use libweb_rust::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, EVENT_INIT_COMPOSED};
+use libweb_rust::dom::node::NodeCell;
 
 /// https://dom.spec.whatwg.org/#dictdef-eventinit
 #[derive(Clone, Copy, Default)]
@@ -506,6 +510,11 @@ impl AnyEvent {
         unsafe { self.0.as_non_null().cast().as_ref() }
     }
 
+    /// The event as the dispatch in libweb_rust holds it.
+    pub(crate) fn event_ref(&self) -> EventRef {
+        EventRef::of(on_main_thread(), self.cell())
+    }
+
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         cell_into_abi(self.0)
     }
@@ -541,6 +550,21 @@ pub(crate) unsafe extern "C" fn web_dom_event_create(
     cell_into_abi(allocate(Vm::of_this_thread(), |_| {
         Event::new_of_kind::<Event>(EventKind::Other, r#type, &init, time_stamp)
     }))
+}
+
+/// Creates a trusted event in the relevant realm of `target`, for the dispatch in libweb_rust, whose bubbles, cancelable
+/// and composed attributes are as the EVENT_INIT_* bits `init` say. https://dom.spec.whatwg.org/#concept-event-create
+pub(crate) fn create_trusted_event(target: &NodeCell, event_type: Utf16FlyString, init: u8) -> EventRef {
+    let init = EventInit {
+        bubbles: init & EVENT_INIT_BUBBLES != 0,
+        cancelable: init & EVENT_INIT_CANCELABLE != 0,
+        composed: init & EVENT_INIT_COMPOSED != 0,
+    };
+    let time_stamp = current_high_resolution_time_of_node_document(target);
+    let event = allocate(Vm::of_this_thread(), |_| {
+        Event::new_of_kind::<Event>(EventKind::Other, event_type, &init, time_stamp)
+    });
+    AnyEvent::from(event).event_ref()
 }
 
 /// Dispatches `event`, which must not be an activation triggering input event, to `target`, a node, and answers whether

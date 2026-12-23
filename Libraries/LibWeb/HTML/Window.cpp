@@ -25,7 +25,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -411,7 +410,18 @@ WebIDL::ExceptionOr<Window::OpenedWindow> Window::window_open_steps_internal(Utf
 
 bool Window::dispatch_event(DOM::Event& event)
 {
-    return DOM::EventDispatcher::dispatch(*this, event);
+    bool legacy_output_did_listeners_throw = false;
+    return DOM::RustFFI::rust_dom_dispatch(&event, this, this, &legacy_output_did_listeners_throw);
+}
+
+// https://dom.spec.whatwg.org/#concept-event-dispatch
+bool Window::dispatch_event_with_legacy_target_override(DOM::Event& event)
+{
+    // 2. Let targetOverride be target, if legacy target override flag is not given, and target's associated Document
+    //    otherwise. [HTML]
+    // NOTE: legacy target override flag is only used by HTML and only when target is a Window object.
+    bool legacy_output_did_listeners_throw = false;
+    return DOM::RustFFI::rust_dom_dispatch(&event, this, &associated_document(), &legacy_output_did_listeners_throw);
 }
 
 Page& Window::page()
@@ -475,7 +485,7 @@ void Window::fire_a_page_transition_event(Utf16FlyString const& event_name, bool
     auto event = create_page_transition_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), event_name, { .bubbles = true, .cancelable = true }, persisted);
 
     // and legacy target override flag set.
-    DOM::EventDispatcher::dispatch(*this, event, true);
+    dispatch_event_with_legacy_target_override(event);
 }
 
 // https://html.spec.whatwg.org/multipage/webstorage.html#dom-localstorage
@@ -708,6 +718,30 @@ void Window::set_associated_document(DOM::Document& document)
 void Window::set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject& settings_object)
 {
     m_environment_settings_object = &settings_object;
+}
+
+// Called by Bindings/Rust/src/bindings/global_object.rs.
+extern "C" {
+DOM::Event* web_html_window_current_event(Window*, Bindings::WrapperWorld*);
+void web_html_window_set_current_event(Window*, Bindings::WrapperWorld*, DOM::Event*);
+}
+
+DOM::Event* web_html_window_current_event(Window* window, Bindings::WrapperWorld* world)
+{
+    return window->current_event(*world);
+}
+
+void web_html_window_set_current_event(Window* window, Bindings::WrapperWorld* world, DOM::Event* event)
+{
+    window->set_current_event(*world, event);
+}
+
+// Called by the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
+extern "C" void web_html_window_set_has_dispatched_scroll_event(DOM::EventTarget*);
+
+void web_html_window_set_has_dispatched_scroll_event(DOM::EventTarget* window)
+{
+    as<Window>(*window).set_has_dispatched_scroll_event();
 }
 
 DOM::Event* Window::current_event(Bindings::WrapperWorld const& world) const

@@ -329,6 +329,13 @@ impl EventTargetRef {
         Some(unsafe { NodeRef::from_cell_unchecked(self.cell.cast::<NodeCell>()) })
     }
 
+    /// The start of the target's cell, as the bindings take it.
+    #[inline(always)]
+    pub(crate) fn cell(&self) -> &EventTargetCell {
+        // SAFETY: The target is alive for as long as the reference is held.
+        unsafe { &*self.pinned_cell() }
+    }
+
     /// The start of the target's cell, as C++ takes it.
     #[inline(always)]
     pub(super) fn as_ptr(self) -> *const EventTargetCell {

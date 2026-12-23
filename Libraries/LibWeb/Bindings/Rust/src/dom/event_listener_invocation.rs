@@ -8,16 +8,15 @@
 //! https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke, which the dispatch in libweb_rust runs for each
 //! listener it gets to, and the callback of an event handler, which the event handler processing algorithm invokes.
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Value, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell, ListenerCallback};
 
 use crate::bindings::Exception;
 use crate::bindings::callback::{CallbackFunction, CallbackTypeData};
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::global_object::window_cell_of_global_object;
+use crate::bindings::global_object::{CppWindow, window_cell_of_global_object, window_from_global_object};
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::world;
@@ -26,23 +25,6 @@ use crate::bindings::world::with_call_context;
 use crate::dom::event::AnyEvent;
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
-
-unsafe extern "C" {
-    /// Steps 8 to 15 of inner invoke where the listener's callback's associated realm's global object is the Window
-    /// `listener_window`, whose wrapper world is `listener_world`, or where the event's currentTarget is a node, or
-    /// where its relevant global object is the Window `target_global`: those that need the state of a Window and of
-    /// its associated Document, which LibWeb's C++ code keeps, in DOM/EventDispatcher.cpp. It calls
-    /// web_dom_invoke_event_listener() for step 13, and answers whether the callback threw.
-    fn web_dom_run_listener_with_window(
-        event: &EventCell,
-        callback: &CallbackTypeData,
-        listener_window: Option<NonNull<EventTargetCell>>,
-        listener_world: *mut c_void,
-        target_global: Option<NonNull<EventTargetCell>>,
-        invocation_target_in_shadow_tree: bool,
-        passive: bool,
-    ) -> bool;
-}
 
 /// targetGlobal of inner invoke for an event whose currentTarget, `current_target`, is not a node, if it is a Window:
 /// the currentTarget's relevant global object. That of a target other than a Window is the global object of the realm
@@ -63,63 +45,79 @@ fn non_node_target_global(
     window_cell_of_global_object(wrapper.shape().realm().global_object())
 }
 
-/// Steps 6 to 15 of inner invoke for a listener with the callback data `callback`, for the dispatch
-/// in libweb_rust, which ran steps 1 to 5, and which DOM/EventDispatcher.cpp registers this with. Answers whether the
-/// callback threw.
+/// Whether the global object of a listener or of its target, if it is the Window `window`, lets the listener run: that is
+/// unless the Window's associated Document is not fully active.
+fn is_fully_active_window(window: &CppWindow) -> bool {
+    window.associated_document().is_fully_active()
+}
+
+/// Steps 6 to 15 of inner invoke for a listener with the callback `callback`, for the dispatch in libweb_rust, which ran
+/// steps 1 to 5. Answers whether the callback threw.
 /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
-///
-/// # Safety
-///
-/// The event and the callback must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_dom_run_listener(
+pub(crate) fn run_listener(
     event: &EventCell,
-    callback: &CallbackTypeData,
+    callback: ListenerCallback<'_>,
     invocation_target_in_shadow_tree: bool,
     passive: bool,
 ) -> bool {
     let vm = Vm::of_this_thread();
     let cx = on_main_thread(vm);
+    let callback = CallbackTypeData::of_listener(&callback);
     let callback_realm = callback.associated_realm();
+    let event = AnyEvent::of_cell(event);
 
     // 6. Let targetGlobal be event's currentTarget's node document's relevant global object if event's currentTarget
     //    is a node; otherwise event's currentTarget's relevant global object.
-    // NB: LibWeb's C++ code finds that of a node, see web_dom_run_listener_with_window().
-    let event = AnyEvent::of_cell(event);
-    let current_target = dom_bindings::event_current_target(cx, event.core());
     // SAFETY: The event keeps its current target alive.
-    let current_target_is_node = current_target
-        .is_some_and(|current_target| unsafe { dom_bindings::event_target_is_node(cx, current_target.as_ref()) });
-    let target_global = match current_target {
-        Some(current_target) if !current_target_is_node => non_node_target_global(vm, callback_realm, current_target),
-        _ => None,
-    };
+    let current_target =
+        dom_bindings::event_current_target(cx, event.core()).map(|target| unsafe { (target, target.as_ref()) });
+    let target_global = current_target.and_then(|(target, target_cell)| {
+        if dom_bindings::event_target_is_node(cx, target_cell) {
+            dom_bindings::relevant_window(cx, target_cell)
+        } else {
+            non_node_target_global(vm, callback_realm, target)
+        }
+    });
 
     // 7. Let listenerGlobal be listener callback's associated realm's global object.
-    let listener_window = window_cell_of_global_object(callback_realm.global_object());
+    let listener_window = window_from_global_object(callback_realm.global_object());
 
-    if listener_window.is_some() || current_target_is_node || target_global.is_some() {
-        let listener_world = match listener_window {
-            Some(_) => wrapper_world_of(vm, callback_realm).as_ptr(),
-            None => core::ptr::null_mut(),
-        };
-        // SAFETY: The event and the callback are live, the callback's realm keeps the listener's Window alive, and the
-        //         event keeps its current target alive, whose wrapper's realm keeps the target's Window alive.
-        return unsafe {
-            web_dom_run_listener_with_window(
-                event.cell(),
-                callback,
-                listener_window,
-                listener_world,
-                target_global,
-                invocation_target_in_shadow_tree,
-                passive,
-            )
-        };
+    // 8. If targetGlobal or listenerGlobal is a Window object whose associated Document is not fully active, then
+    //    continue.
+    if listener_window
+        .as_ref()
+        .is_some_and(|window| !is_fully_active_window(window))
+    {
+        return false;
+    }
+    // NB: Mostly, targetGlobal is listenerGlobal, which was just checked.
+    if target_global.map(|target_global| target_global.as_ptr().cast())
+        != listener_window.as_ref().map(CppWindow::as_ptr)
+        && target_global
+            .and_then(|target_global| {
+                // SAFETY: The target, or the realm of its wrapper, keeps its relevant global object alive.
+                CppWindow::of_event_target(cx, unsafe { target_global.as_ref() })
+            })
+            .is_some_and(|window| !is_fully_active_window(&window))
+    {
+        return false;
     }
 
-    // NB: Neither targetGlobal nor listenerGlobal is a Window object, so steps 8, 10 and 15 do nothing, and currentEvent
-    //     of step 9 is never read.
+    // 9. Let currentEvent be undefined.
+    // 10. If listenerGlobal is a Window object:
+    // NB: Each world has a current event of its own.
+    let restore_current_event = listener_window.map(|window| {
+        let world = wrapper_world_of(vm, callback_realm);
+
+        // 1. Set currentEvent to listenerGlobal's current event.
+        let current_event = window.current_event(&world);
+
+        // 2. If invocationTargetInShadowTree is false, then set listenerGlobal's current event to event.
+        if !invocation_target_in_shadow_tree {
+            window.set_current_event(&world, Some(event));
+        }
+        (window, world, current_event)
+    });
 
     // 11. If listener's passive is true, then set event's in passive listener flag.
     if passive {
@@ -139,14 +137,19 @@ pub(crate) unsafe extern "C" fn web_dom_run_listener(
     // 14. Unset event's in passive listener flag.
     event.core().set_in_passive_listener(false);
 
+    // 15. If listenerGlobal is a Window object, then set listenerGlobal's current event to currentEvent.
+    if let Some((window, world, current_event)) = restore_current_event {
+        window.set_current_event(&world, current_event);
+    }
+
     threw
 }
 
 /// Whether the callback of a listener is of the wrapper world that an event for one world is dispatched in. The events
 /// that report an exception or a promise rejection of script of one world are for that world, so that script of another
 /// world never sees what that script threw or rejected with, nor where.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_listener_is_of_world_of_event(event: &EventCell, callback: &CallbackTypeData) -> bool {
+pub(crate) fn listener_is_of_world_of_event(event: &EventCell, callback: ListenerCallback<'_>) -> bool {
+    let callback = CallbackTypeData::of_listener(&callback);
     let event = AnyEvent::of_cell(event);
     let world_realm = if let Some(error_event) = event.downcast::<ErrorEvent>() {
         error_event.world_realm()
@@ -159,12 +162,6 @@ pub(crate) extern "C" fn web_dom_listener_is_of_world_of_event(event: &EventCell
         return true;
     };
     !is_of_another_world(Vm::of_this_thread(), callback.associated_realm(), world_realm)
-}
-
-/// Step 13 of inner invoke, for LibWeb's C++ code, see invoke_event_listener().
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_dom_invoke_event_listener(callback: &CallbackTypeData, event: &EventCell) -> bool {
-    invoke_event_listener(Vm::of_this_thread(), callback, AnyEvent::of_cell(event))
 }
 
 /// Step 13 of inner invoke: calls a user object's operation with the listener's callback, "handleEvent", « event », and
