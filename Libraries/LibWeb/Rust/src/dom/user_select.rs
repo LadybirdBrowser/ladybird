@@ -10,7 +10,6 @@
 
 use super::box_description::dom_node_of_row;
 use super::editability::is_editing_host;
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -20,10 +19,8 @@ use crate::editing::exec_command::is_mutable;
 use crate::html::focus::is_inert;
 use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, NodeFlag, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
-use crate::render_state::{BegunRead, DocumentHost};
-use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!();
+use crate::stage::MainThread;
 
 /// The used value of `user-select` of `node`, as CSS::UserSelect numbers it.
 /// https://drafts.csswg.org/css-ui/#propdef-user-select
@@ -160,28 +157,6 @@ impl BoxReads<'_, '_> {
 
         user_select::TEXT
     }
-}
-
-/// The used value of `user-select` of the box of the row `id` of the layout of `document`, as CSS::UserSelect numbers
-/// it. Runs no script.
-///
-/// # Safety
-///
-/// `host` must be the host of the live document `document`, the row must be one a layout node the caller holds
-/// stands for, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_layout_user_select_used_value(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    id: NodeSlotId,
-) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    let rows = host.fresh_rows(read);
-    box_user_select_used_value(&mut main_thread, document, &rows, id)
 }
 
 /// The used value of `user-select` of the box of the row `id` of `rows`, the layout of `document`, as CSS::UserSelect

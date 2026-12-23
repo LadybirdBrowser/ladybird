@@ -8,14 +8,12 @@
 //! https://w3c.github.io/pointerevents/#mapping-for-devices-that-support-hover
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::Vm;
 use libweb_rust::dom::cssom_view::{self, ResizerPointerEvent};
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::pointer_input::{self, LightDismissEventType, run_light_dismiss_activities};
 
 use super::capture::PointerCaptureEventsFired;
@@ -23,7 +21,7 @@ use super::legacy_mouse::{MouseContext, movement_to};
 use super::slider_drag::SliderMouseEvent;
 use super::{
     MouseEventCoordinates, NO_BUTTON, PRIMARY_BUTTON, PointerEventPosition, Pointers, dispatch, dispatch_to_window,
-    dom_node, is_connected, node_document,
+    is_connected, node_document,
 };
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
@@ -32,9 +30,6 @@ use crate::ui_events::platform_event::{
     PlatformPointerInput, create_platform_mouse_event, create_platform_pointer_event,
 };
 
-/// Laid out as PointerEventType in Page/Pointers.h.
-#[repr(u8)]
-#[allow(dead_code, reason = "C++ passes the variants")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointerEventType {
     Down,
@@ -43,8 +38,7 @@ pub(crate) enum PointerEventType {
     Cancel,
 }
 
-/// What the page let the mouse event of a pointer event do. Laid out as PointerEventDispatchResult in Page/Pointers.h.
-#[repr(u8)]
+/// What the page let the mouse event of a pointer event do.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointerEventDispatchResult {
     RunDefaultActions,
@@ -52,38 +46,34 @@ pub(crate) enum PointerEventDispatchResult {
     MouseEventPrevented,
 }
 
-/// An event of the mouse, with what a hit test found under it. Laid out as MousePointerEvent in Page/Pointers.h.
-#[repr(C)]
+/// An event of the mouse, with what a hit test found under it.
 pub(crate) struct MousePointerEvent {
-    pub(super) hit_test_target: NonNull<NodeCell>,
-    /// The node that the press that is going on began at, or null.
-    pub(super) mousedown_target: *mut c_void,
+    pub(super) hit_test_target: DomNode,
+    /// The node that the press that is going on began at, if one is.
+    pub(super) mousedown_target: Option<DomNode>,
     pub(super) coordinates: MouseEventCoordinates,
     pub(super) screen_position: FfiCssPixelPoint,
-    /// How far a locked pointer moved.
-    pub(super) locked_movement: FfiCssPixelPoint,
     /// The box whose resize handle is under the mouse, or the invalid slot.
     pub(super) resize_handle: NodeSlotId,
     pub(super) button: u32,
     pub(super) buttons: u32,
+    pub(super) modifiers: u32,
     pub(super) click_count: i32,
     pub(super) event_type: PointerEventType,
 }
 
-/// Laid out as DispatchedPointerEvent in Page/Pointers.h.
-#[repr(C)]
 pub(crate) struct DispatchedPointerEvent {
     /// The node that captured the pointer as the event fired, which the event went to instead of the hit test target,
-    /// or null.
-    pointer_capture_target: *mut c_void,
-    result: PointerEventDispatchResult,
+    /// if any.
+    pub(super) pointer_capture_target: Option<DomNode>,
+    pub(super) result: PointerEventDispatchResult,
     /// Whether the event ended a resize, which leaves the hover where the resize began.
-    ended_resize: bool,
+    pub(super) ended_resize: bool,
 }
 
 impl DispatchedPointerEvent {
     const DOCUMENT_REPLACED: Self = Self {
-        pointer_capture_target: core::ptr::null_mut(),
+        pointer_capture_target: None,
         result: PointerEventDispatchResult::CancelledByPage,
         ended_resize: false,
     };
@@ -92,7 +82,7 @@ impl DispatchedPointerEvent {
 unsafe extern "C" {
     /// Marks `node` and its ancestors in the flat tree as being activated, up to the first in the top layer, or not.
     /// https://drafts.csswg.org/selectors-4/#useraction-pseudos
-    fn web_page_set_node_and_ancestors_being_activated(node: *mut c_void, activated: bool);
+    pub(super) fn web_page_set_node_and_ancestors_being_activated(node: *mut c_void, activated: bool);
 }
 
 impl Pointers {
@@ -127,17 +117,17 @@ impl Pointers {
             return DispatchedPointerEvent::DOCUMENT_REPLACED;
         };
         let mouse = &self.mouse;
-        // SAFETY: C++ lends the live target.
-        let hit_test_target = unsafe { dom_node(event.hit_test_target) };
         let MousePointerEvent {
+            hit_test_target,
             event_type,
             screen_position,
             button,
             buttons,
+            modifiers,
             ..
         } = *event;
         let input_at = |coordinates: &MouseEventCoordinates, button| {
-            coordinates.input(screen_position, button, buttons, context.modifiers)
+            coordinates.input(screen_position, button, buttons, modifiers)
         };
 
         let movement = if event_type == PointerEventType::Move {
@@ -146,7 +136,7 @@ impl Pointers {
             // But movementX and movementY must continue to provide the change in position of the pointer as when the
             // pointer is unlocked.
             if pointer_lock_target(context.page_id).is_some() {
-                event.locked_movement
+                context.locked_movement
             } else {
                 movement_to(screen_position, previous_screen_position)
             }
@@ -155,7 +145,7 @@ impl Pointers {
         };
 
         // The capture events that no input makes tell of the modifiers of the last one.
-        mouse.modifiers.set(context.modifiers);
+        mouse.modifiers.set(modifiers);
 
         // INTEROP: Other engines fire lostpointercapture at an element that loses the capture to another before the pointer
         //          moves onto the other, so a listener of the event can still take the capture away from it.
@@ -273,10 +263,10 @@ impl Pointers {
         // AD-HOC: Update the activated state for the pointed-to element.
         if button == PRIMARY_BUTTON && event_type != PointerEventType::Move {
             let is_down = event_type == PointerEventType::Down;
-            let activated_node = if is_down { node.as_ptr() } else { event.mousedown_target };
-            if !activated_node.is_null() {
-                // SAFETY: The node is live, as C++ keeps the target of the press alive for the call.
-                unsafe { web_page_set_node_and_ancestors_being_activated(activated_node, is_down) };
+            let activated_node = if is_down { Some(node) } else { event.mousedown_target };
+            if let Some(activated_node) = activated_node {
+                // SAFETY: The node is live.
+                unsafe { web_page_set_node_and_ancestors_being_activated(activated_node.as_ptr(), is_down) };
             }
         }
 
@@ -413,7 +403,7 @@ impl Pointers {
         }
 
         DispatchedPointerEvent {
-            pointer_capture_target: pointer_capture_target.map_or(core::ptr::null_mut(), |target| target.as_ptr()),
+            pointer_capture_target,
             result,
             ended_resize,
         }
@@ -460,7 +450,7 @@ impl Pointers {
 
     /// Suppresses the pointer event stream of the mouse, whose press the browser takes over, and answers whether there was
     /// one to suppress. https://w3c.github.io/pointerevents/#dfn-suppress-a-pointer-event-stream
-    pub(super) fn cancel_mouse(&self, vm: &Vm, context: &MouseContext<'_>, mousedown_target: *mut c_void) -> bool {
+    pub(super) fn cancel_mouse(&self, vm: &Vm, context: &MouseContext<'_>, mousedown_target: DomNode) -> bool {
         // NB: The last pointer event's target is the effective position of the legacy mouse pointer. Once that target is
         //     removed, the pointer is over its nearest connected ancestor.
         let legacy_mouse = &self.legacy_mouse;
@@ -482,14 +472,14 @@ impl Pointers {
             vm,
             context,
             &MousePointerEvent {
-                hit_test_target: NonNull::from(target.cell()),
-                mousedown_target,
+                hit_test_target: target,
+                mousedown_target: Some(mousedown_target),
                 coordinates: last_position.coordinates,
                 screen_position: last_position.screen,
-                locked_movement: FfiCssPixelPoint::default(),
                 resize_handle: NodeSlotId::INVALID,
                 button: PRIMARY_BUTTON,
                 buttons: self.mouse.buttons.get(),
+                modifiers: self.mouse_position.modifiers.get(),
                 click_count: 0,
                 event_type: PointerEventType::Cancel,
             },

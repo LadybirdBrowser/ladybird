@@ -102,11 +102,8 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/ui_events/platform_event.rs. Each makes an event with the raw identity of its
 // type. All of them bubble, are cancelable unless said otherwise, and are composed.
-DOM::Event* web_ui_events_create_platform_contextmenu_event(DOM::Document&, PlatformPointerInput const&);
-DOM::Event* web_ui_events_create_platform_wheel_event(HTML::WindowProxy*, FlatPtr type, PlatformPointerInput const&, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, bool cancelable, HighResolutionTime::DOMHighResTimeStamp);
 // https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
 bool web_ui_events_fire_a_synthetic_pointer_event(DOM::Node* target, size_t type, bool not_trusted, u32 modifiers);
-bool web_ui_events_fire_click_events(DOM::Node&, PlatformPointerInput const&);
 }
 
 }

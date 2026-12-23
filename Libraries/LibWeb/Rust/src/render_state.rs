@@ -23,8 +23,8 @@ mod owner;
 pub(crate) use owner::{process_style, release_unused_memory_of_style_layout_threads};
 mod wait;
 
-pub use clock::hover::FfiHoverPlanInputs;
-pub(crate) use clock::hover::{HoverPlan, StandardCursor, standard_cursor_for_css_cursor};
+pub use clock::hover::{FfiHoverPlanInputs, FfiPageCursor, StandardCursor};
+pub(crate) use clock::hover::{HoverPlan, resolve_predefined_cursor, standard_cursor_for_css_cursor};
 pub(crate) use clock::hover::{inject_pointer_left_for_testing, inject_pointer_rest_for_testing};
 pub(crate) use clock::{ClockPlan, CommittedContent, CommittedFrame, LaneDelivery, SampledFrame};
 pub(crate) use clock::{

@@ -77,7 +77,6 @@ unsafe extern "C" {
 /// The cursors a page can ask its client to show, as Gfx::StandardCursor numbers them.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "the client shows the cursors that no CSS cursor maps to")]
 pub enum StandardCursor {
     None,
     Hidden,
@@ -147,7 +146,8 @@ pub(crate) fn standard_cursor_for_css_cursor(css_cursor: u8) -> StandardCursor {
     }
 }
 
-fn resolve_predefined_cursor(cursor: u8, shows_text: bool, writing_mode: u8) -> u8 {
+/// The CSS predefined cursor that `cursor` stands for over text, or over anything else.
+pub(crate) fn resolve_predefined_cursor(cursor: u8, shows_text: bool, writing_mode: u8) -> u8 {
     use crate::css::css_enums::{cursor_predefined, writing_mode};
     match cursor {
         cursor_predefined::AUTO if !shows_text => cursor_predefined::DEFAULT,
@@ -162,15 +162,6 @@ fn resolve_predefined_cursor(cursor: u8, shows_text: bool, writing_mode: u8) -> 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_standard_cursor_for_css_cursor(
-    css_cursor: u8,
-    shows_text: bool,
-    writing_mode: u8,
-) -> StandardCursor {
-    standard_cursor_for_css_cursor(resolve_predefined_cursor(css_cursor, shows_text, writing_mode))
-}
-
 /// The cursor of a page, which the host hands a hover with its plan: what the page asks its client to show, and the
 /// calls that reach it from any thread. The cursor is retained for as long as a plan holds it.
 #[repr(C)]
@@ -181,6 +172,16 @@ pub struct FfiPageCursor {
     pub release: Option<unsafe extern "C" fn(*const std::ffi::c_void)>,
     /// Asks the page to show a cursor.
     pub request: Option<unsafe extern "C" fn(*const std::ffi::c_void, StandardCursor)>,
+}
+
+impl FfiPageCursor {
+    /// Asks the live cursor of the page to show `cursor`, as an event of the main thread does.
+    pub fn request_on_main_thread(&self, cursor: StandardCursor) {
+        if let Some(request) = self.request {
+            // SAFETY: C++ lends the live cursor of the page.
+            unsafe { request(self.cursor, cursor) };
+        }
+    }
 }
 
 /// The cursor of a page a plan holds a reference to.

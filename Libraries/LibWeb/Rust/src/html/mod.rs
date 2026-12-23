@@ -26,6 +26,7 @@ pub(crate) mod button;
 pub(crate) mod close_watcher;
 pub(crate) mod color_well;
 pub(crate) mod constraint_validation;
+pub mod cursor;
 pub mod custom_element_algorithms;
 pub mod custom_element_reactions;
 pub mod custom_element_registry;

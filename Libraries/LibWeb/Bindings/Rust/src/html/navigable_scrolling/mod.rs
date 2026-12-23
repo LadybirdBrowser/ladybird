@@ -13,6 +13,7 @@
 mod adopt;
 mod auto_scrolls;
 mod exports;
+pub(crate) mod for_pointers;
 mod gestures;
 mod perform;
 mod requests;

@@ -12,10 +12,13 @@ use core::cell::Cell;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
+use libgc_api::{Trace, Visitor};
+
 use crate::css::css_enums::{positioning, user_select};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelRect};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::{describe_box, describe_node};
 use crate::dom::cssom_view::{
     ClientRect, document_element, forced_read, range_get_bounding_client_rect, range_get_client_rects,
@@ -27,7 +30,7 @@ use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageS
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
-use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{is_before, is_shadow_including_inclusive_descendant_of};
 use crate::dom::range::{RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points};
 use crate::dom::user_select::box_user_select_used_value;
@@ -39,7 +42,10 @@ use crate::html::focus::{
 use crate::html::hyperlink::{creates_a_hyperlink, publish_image_map_areas_if_needed};
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetKind, active_input_events_target};
-use crate::html::press_targets::{PressTargetQuery, context_menu_url_token, press_target_query, select_for_press};
+use crate::html::press_targets::{
+    context_menu_url_token, is_inside_button, is_inside_non_editable_draggable_element, is_middle_click_paste_target,
+    select_for_press,
+};
 use crate::html::text_control::{is_text_control, text_control_core, text_node};
 use crate::html::text_control_editing;
 use crate::layout::node_data::{FfiNodeIdentity, NodeSlotId};
@@ -61,23 +67,22 @@ use crate::selection::user_selection::{
 };
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
+/// How a selection follows the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MouseSelectionMode {
+    /// No selection follows the mouse.
+    None,
+    /// The selection follows the mouse by characters.
+    Character,
+    /// The selection follows the mouse by whole words, as a double click starts it.
+    Word,
+    /// The selection follows the mouse by whole paragraphs, or lines in a text control, as a triple click starts it.
+    Paragraph,
+}
 
-/// No selection follows the mouse.
-pub const MOUSE_SELECTION_MODE_NONE: u8 = 0;
-/// The selection follows the mouse by characters.
-pub const MOUSE_SELECTION_MODE_CHARACTER: u8 = 1;
-/// The selection follows the mouse by whole words, as a double click starts it.
-pub const MOUSE_SELECTION_MODE_WORD: u8 = 2;
-/// The selection follows the mouse by whole paragraphs, or lines in a text control, as a triple click starts it.
-pub const MOUSE_SELECTION_MODE_PARAGRAPH: u8 = 3;
-
-/// The selection that follows the mouse while the primary button stays pressed, which C++ embeds in the event handler of
-/// a navigable, and traces.
-#[repr(C)]
+/// The selection that follows the mouse while the primary button stays pressed, which the pointers of a navigable hold.
 pub struct MouseSelection {
-    /// One of the MOUSE_SELECTION_MODE_* values.
-    mode: Cell<u8>,
+    mode: Cell<MouseSelectionMode>,
     /// The kind of the InputEventsTarget whose node `target` holds.
     target_kind: Cell<InputEventsTargetKind>,
     /// The node of the InputEventsTarget, a text control or an editing host, whose scope the selection keeps to, or
@@ -87,11 +92,30 @@ pub struct MouseSelection {
     origin: RangeMember,
 }
 
+// SAFETY: Visits the node and the range in place, in the cell that holds the selection.
+unsafe impl Trace for MouseSelection {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.target.trace(visitor);
+        self.origin.trace(visitor);
+    }
+}
+
+/// What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.
+pub struct SelectionDrag {
+    /// The StyleNodeID of the node of the anchor.
+    pub anchor: u32,
+    /// Where the anchor is a text node, the offset in its text.
+    pub anchor_offset: u32,
+    /// Where the anchor is an element, the StyleNodeID of the first child after the boundary point that the lane knows
+    /// of, or 0.
+    pub anchor_child: u32,
+}
+
 impl MouseSelection {
-    /// A selection that follows no mouse, for the steps that only hit test.
-    fn idle() -> Self {
+    /// A selection that follows no mouse.
+    pub fn idle() -> Self {
         Self {
-            mode: Cell::new(MOUSE_SELECTION_MODE_NONE),
+            mode: Cell::new(MouseSelectionMode::None),
             target_kind: Cell::new(InputEventsTargetKind::EditingHost),
             target: NodeMember::null(),
             origin: RangeMember::null(),
@@ -101,7 +125,7 @@ impl MouseSelection {
     fn target(&self) -> Option<InputEventsTarget> {
         self.target.get().map(|node| InputEventsTarget {
             kind: self.target_kind.get(),
-            // SAFETY: The event handler traces the node.
+            // SAFETY: The cell that holds the selection traces the node.
             node: unsafe { NodeRef::from_pointer(node) },
         })
     }
@@ -113,10 +137,43 @@ impl MouseSelection {
         self.target.set(target.map(|target| target.node.pointer()));
     }
 
-    fn stop(&self) {
-        self.mode.set(MOUSE_SELECTION_MODE_NONE);
+    /// Has the selection stop following the mouse.
+    pub fn stop(&self) {
+        self.mode.set(MouseSelectionMode::None);
         self.origin.set(None);
         self.target.set(None);
+    }
+
+    /// Whether the selection follows the mouse.
+    pub fn is_going_on(&self) -> bool {
+        self.mode.get() != MouseSelectionMode::None
+    }
+
+    /// What a clock lane reads of the drag of the selection in `document`, if it is one that a lane can show.
+    pub fn drag_for_lanes(&self, cx: impl OnMainThread, document: &NodeCell) -> Option<SelectionDrag> {
+        if self.mode.get() != MouseSelectionMode::Character || self.target.get().is_some() {
+            return None;
+        }
+        let (main_thread, document) = main_thread_and_node(cx, document);
+        let (anchor, anchor_offset) = get_selection(document)?.anchor_point(&main_thread)?;
+        let style_node_of = |node: NodeRef| {
+            (node.is_element() || node.class_id().is_a(NodeClassId::Text))
+                .then(|| node.read(&main_thread).core().style_node_id())
+                .flatten()
+                .map(StyleNodeID::raw)
+        };
+        if !anchor.is_connected() {
+            return None;
+        }
+        Some(SelectionDrag {
+            anchor: style_node_of(anchor)?,
+            anchor_offset,
+            anchor_child: anchor
+                .children()
+                .skip(anchor_offset as usize)
+                .find_map(style_node_of)
+                .unwrap_or(0),
+        })
     }
 }
 
@@ -128,16 +185,12 @@ enum HitWalk {
     All,
 }
 
-/// What C++ asks of the mouse selection, see rust_html_mouse_selection_step().
-#[repr(u8)]
+/// What the input of the mouse asks of its selection, see [`mouse_selection_step`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MouseSelectionStep {
     /// The default actions of a press of the primary button: focuses what it lands on and starts a selection there,
     /// by the characters, words or paragraphs of its click count. Answers whether a selection started.
     Press,
-    /// Focuses what a press of a touch or a pen lands on, as a press of the primary button of a mouse does, without
-    /// starting a selection.
-    FocusPress,
     /// Focuses what a press that opens a context menu lands on, and moves the caret there. Answers whether the
     /// document is still active and rendered.
     ContextMenuPress,
@@ -165,42 +218,40 @@ pub enum MouseSelectionStep {
     CaretHitTestOverlay,
 }
 
-/// What C++ hands a step of the mouse selection.
-#[repr(C)]
-pub struct MouseSelectionInput {
+/// What a step of the mouse selection reads.
+#[derive(Clone, Copy, Default)]
+pub struct MouseSelectionInput<'a> {
     /// Where the pointer is, in the coordinates of the visual viewport.
-    point: crate::css::css_pixels::FfiCssPixelPoint,
+    pub point: CssPixelPoint,
     /// Where the pointer is, in the coordinates of the layout viewport.
-    viewport_point: crate::css::css_pixels::FfiCssPixelPoint,
-    click_count: i32,
-    modifiers: u32,
+    pub viewport_point: CssPixelPoint,
+    pub click_count: i32,
+    pub modifiers: u32,
     /// Whether the press may start a drag and drop.
-    press_is_drag_candidate: bool,
-    pressed_node: NullableNodeRef,
+    pub press_is_drag_candidate: bool,
+    pub pressed_node: Option<&'a NodeCell>,
     /// The link whose text a context menu press selects, if any.
-    link: NullableNodeRef,
+    pub link: Option<&'a NodeCell>,
 }
 
 /// What a step of the mouse selection answers.
-#[repr(C)]
+#[derive(Default)]
 pub struct MouseSelectionOutcome {
     /// What the step answers, as MouseSelectionStep says.
-    answer: bool,
+    pub answer: bool,
     /// Whether the selection stopped following the mouse.
-    stopped: bool,
+    pub stopped: bool,
     /// Whether a press inside the selection put the selection off.
-    preserved: bool,
+    pub preserved: bool,
     /// The paintable of the caret where a selection started, whose scrollable ancestor the selection scrolls as it
-    /// follows the mouse, or the invalid slot.
-    caret_paintable: NodeSlotId,
+    /// follows the mouse, if one did.
+    pub caret_paintable: Option<NodeSlotId>,
     /// The range that a dictionary lookup step found, if any.
-    lookup_range: RangeMember,
+    pub lookup_range: Option<NonNull<RangeCell>>,
     /// The text of the misspelling that the step selected, with its offsets, if any.
-    misspelling: NullableNodeRef,
-    misspelling_start: u32,
-    misspelling_end: u32,
+    pub misspelling: Option<(NonNull<NodeCell>, u32, u32)>,
     /// For [`MouseSelectionStep::CaretHitTestOverlay`], the rect of the caret.
-    debug_rect: FfiCssPixelRect,
+    pub debug_rect: Option<FfiCssPixelRect>,
 }
 
 const MODIFIER_ALT: u32 = 1 << 0;
@@ -219,10 +270,14 @@ struct Caret {
 
 /// The topmost hit at a point.
 #[derive(Clone, Copy)]
-struct Hit {
-    node: Option<NodeRef>,
-    row: Option<NodeSlotId>,
-    is_text_fragment: bool,
+pub(super) struct Hit {
+    pub(super) node: Option<NodeRef>,
+    /// The box that was hit, if it is committed.
+    pub(super) row: Option<NodeSlotId>,
+    pub(super) is_text_fragment: bool,
+    /// The box whose resize handle was hit, if one was.
+    pub(super) resize_handle: Option<NodeSlotId>,
+    pub(super) is_scrollbar: bool,
 }
 
 struct MouseSelector<'a, 'm> {
@@ -242,17 +297,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             state,
             document,
             facts: GeometryReadFacts::default(),
-            outcome: MouseSelectionOutcome {
-                answer: false,
-                stopped: false,
-                preserved: false,
-                caret_paintable: NodeSlotId::INVALID,
-                lookup_range: RangeMember::null(),
-                misspelling: None.into(),
-                misspelling_start: 0,
-                misspelling_end: 0,
-                debug_rect: FfiCssPixelRect::default(),
-            },
+            outcome: MouseSelectionOutcome::default(),
         };
         selector.prepare(GeometryRead::DocumentState);
         selector
@@ -275,7 +320,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The hit test query of the document, after it published its image map areas and prepared its paint properties,
     /// as Document::prepare_hit_test_query() makes it.
-    fn hit_test_query(&mut self) -> Option<FfiHitTestQuery> {
+    fn hit_test_query(&mut self, visual_animation_sample_time_ns: Option<i64>) -> Option<FfiHitTestQuery> {
         if !self.facts.is_rendered {
             return None;
         }
@@ -291,8 +336,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         Some(FfiHitTestQuery {
             device_pixels_per_css_pixel: self.facts.device_pixels_per_css_pixel,
             chrome_metrics: chrome_metrics(self.facts.zoom_level),
-            has_visual_animation_sample_time: false,
-            visual_animation_sample_time_ns: 0,
+            has_visual_animation_sample_time: visual_animation_sample_time_ns.is_some(),
+            visual_animation_sample_time_ns: visual_animation_sample_time_ns.unwrap_or(0),
             root_element,
         })
     }
@@ -311,9 +356,15 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         Some((self.resolve(boundary.node)?, boundary.offset))
     }
 
-    /// https://w3c.github.io/pointerevents/#hit-test
+    /// See [`Self::hit_test_at_time`].
     fn hit_test(&mut self, point: CssPixelPoint) -> Option<Hit> {
-        let query = self.hit_test_query()?;
+        self.hit_test_at_time(point, None)
+    }
+
+    /// The topmost hit at `point`, with the animations that the compositor runs as they were at the time, if one is given.
+    /// https://w3c.github.io/pointerevents/#hit-test
+    fn hit_test_at_time(&mut self, point: CssPixelPoint, visual_animation_sample_time_ns: Option<i64>) -> Option<Hit> {
+        let query = self.hit_test_query(visual_animation_sample_time_ns)?;
         let host = self.host()?;
         let read = host.begun_read_of_script_call(forced_read());
         let hit = topmost_point_hit(host, read, &query, point.into())?;
@@ -323,14 +374,17 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             })
             .then_some(hit.hit_node);
         let node = self.resolve(hit.node);
-        let names_chrome = matches!(
+        let resize_handle = (hit.chrome_widget_kind == CHROME_WIDGET_RESIZE_HANDLE).then_some(hit.paintable);
+        let is_scrollbar = matches!(
             hit.chrome_widget_kind,
-            CHROME_WIDGET_RESIZE_HANDLE | CHROME_WIDGET_HORIZONTAL_SCROLLBAR | CHROME_WIDGET_VERTICAL_SCROLLBAR
+            CHROME_WIDGET_HORIZONTAL_SCROLLBAR | CHROME_WIDGET_VERTICAL_SCROLLBAR
         );
-        (names_chrome || node.is_some()).then_some(Hit {
+        (resize_handle.is_some() || is_scrollbar || node.is_some()).then_some(Hit {
             node,
             row,
             is_text_fragment: hit.resolved.is_text_fragment,
+            resize_handle,
+            is_scrollbar,
         })
     }
 
@@ -340,7 +394,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The caret position at `point`, constrained to the subtree of the layout node of `scope`, if any.
     fn caret_position_from_point(&mut self, point: CssPixelPoint, scope: Option<NodeRef>) -> Option<Caret> {
-        let query = self.hit_test_query()?;
+        let query = self.hit_test_query(None)?;
         let scope = match scope {
             Some(scope) => self.bound_row(scope).unwrap_or(NodeSlotId::INVALID),
             None => NodeSlotId::INVALID,
@@ -444,6 +498,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         })
         .iter()
         .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+    }
+
+    fn node_of_input(&self, cell: Option<&NodeCell>) -> Option<NodeRef> {
+        // SAFETY: The input lends a live node.
+        cell.map(|cell| unsafe { NodeRef::from_cell(cell, self.main_thread) })
     }
 
     fn is_active(&mut self) -> bool {
@@ -868,7 +927,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             }
         }
 
-        self.state.mode.set(MOUSE_SELECTION_MODE_CHARACTER);
+        self.state.mode.set(MouseSelectionMode::Character);
         true
     }
 
@@ -934,7 +993,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             self.set_user_selection(start, end, user_select);
         }
 
-        self.state.mode.set(MOUSE_SELECTION_MODE_WORD);
+        self.state.mode.set(MouseSelectionMode::Word);
         true
     }
 
@@ -965,13 +1024,13 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             self.set_user_selection(start, end, user_select);
         }
 
-        self.state.mode.set(MOUSE_SELECTION_MODE_PARAGRAPH);
+        self.state.mode.set(MouseSelectionMode::Paragraph);
         true
     }
 
-    fn press(&mut self, input: &MouseSelectionInput) -> bool {
-        let point = CssPixelPoint::from(input.point);
-        let pressed_select = Option::<NodeRef>::from(input.pressed_node).and_then(select_for_press);
+    fn press(&mut self, input: &MouseSelectionInput<'_>) -> bool {
+        let point = input.point;
+        let pressed_select = self.node_of_input(input.pressed_node).and_then(select_for_press);
         let previous_focus = focused_area(self.document);
         let caret = self.prepare_mouse_selection(point);
         if let Some(select) = pressed_select
@@ -987,15 +1046,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // NB: Pressing a button activates it, so a drag that starts on one does not select its label or the page around
         //     it.
         if let Some(hit_node) = self.hit_node(point) {
-            if press_target_query(self.main_thread, hit_node, PressTargetQuery::IsInsideButton) {
+            if is_inside_button(hit_node) {
                 return false;
             }
             if input.modifiers & MODIFIER_ALT == 0
-                && press_target_query(
-                    self.main_thread,
-                    hit_node,
-                    PressTargetQuery::IsInsideNonEditableDraggableElement,
-                )
+                && is_inside_non_editable_draggable_element(self.main_thread, hit_node)
             {
                 return false;
             }
@@ -1039,7 +1094,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 self.state.set_target(Some(target));
                 self.set_caret_for_auto_scroll(&caret);
                 if !preserve_selection {
-                    self.state.mode.set(MOUSE_SELECTION_MODE_CHARACTER);
+                    self.state.mode.set(MouseSelectionMode::Character);
                     return true;
                 }
             }
@@ -1062,7 +1117,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         if !selection_started {
             return false;
         }
-        debug_assert_ne!(self.state.mode.get(), MOUSE_SELECTION_MODE_NONE);
+        debug_assert_ne!(self.state.mode.get(), MouseSelectionMode::None);
         self.set_caret_for_auto_scroll(&caret);
         true
     }
@@ -1071,20 +1126,20 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // NB: Initiating the selection may run script (setting a selection inside an editing host runs the focusing
         //     steps on it), which may have rebuilt the layout tree and invalidated the caret position's box.
         if self.is_populated(caret.paintable) {
-            self.outcome.caret_paintable = caret.paintable;
+            self.outcome.caret_paintable = Some(caret.paintable);
         }
     }
 
-    fn preserved_press_dragged(&mut self, input: &MouseSelectionInput) -> bool {
+    fn preserved_press_dragged(&mut self, input: &MouseSelectionInput<'_>) -> bool {
         if let Some(target) = self.state.target() {
             if self.active_input_events_target(target.node) != Some(target) {
                 return false;
             }
-            self.state.mode.set(MOUSE_SELECTION_MODE_CHARACTER);
+            self.state.mode.set(MouseSelectionMode::Character);
             return true;
         }
 
-        let point = CssPixelPoint::from(input.point);
+        let point = input.point;
         let Some(caret) = self.prepare_mouse_selection(point) else {
             return false;
         };
@@ -1101,11 +1156,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         true
     }
 
-    fn preserved_press_released(&mut self, input: &MouseSelectionInput) {
+    fn preserved_press_released(&mut self, input: &MouseSelectionInput<'_>) {
         if self.state.target().is_some() {
             return;
         }
-        let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
+        let Some(caret) = self.caret_position_from_point(input.point, None) else {
             return;
         };
         let Some(boundary_node) = self.resolve(caret.boundary.node) else {
@@ -1203,8 +1258,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         }
     }
 
-    fn context_menu_press(&mut self, input: &MouseSelectionInput) -> bool {
-        let point = CssPixelPoint::from(input.point);
+    fn context_menu_press(&mut self, input: &MouseSelectionInput<'_>) -> bool {
+        let point = input.point;
         // Focus the clicked control before dispatching contextmenu so the menu acts on that control.
         if !self.update_layout() {
             return false;
@@ -1271,9 +1326,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         caret.boundary
     }
 
-    fn extend(&mut self, input: &MouseSelectionInput) {
-        let point = CssPixelPoint::from(input.point);
-        if self.state.mode.get() == MOUSE_SELECTION_MODE_NONE {
+    fn extend(&mut self, input: &MouseSelectionInput<'_>) {
+        let point = input.point;
+        if self.state.mode.get() == MouseSelectionMode::None {
             return;
         }
 
@@ -1324,13 +1379,13 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // In word and paragraph selection modes, extend selection by whole words and lines/paragraphs.
         let mode = self.state.mode.get();
         let target = target.filter(|target| {
-            mode != MOUSE_SELECTION_MODE_PARAGRAPH || target.kind == InputEventsTargetKind::TextControl
+            mode != MouseSelectionMode::Paragraph || target.kind == InputEventsTargetKind::TextControl
         });
-        if mode != MOUSE_SELECTION_MODE_CHARACTER
+        if mode != MouseSelectionMode::Character
             && let Some(origin) = self.state.origin.get()
             && focus_node.class_id().is_a(NodeClassId::Text)
         {
-            let extended = if mode == MOUSE_SELECTION_MODE_WORD {
+            let extended = if mode == MouseSelectionMode::Word {
                 let Some(text_row) = self.boundary_text_row(&Caret {
                     boundary: focus_boundary,
                     ..caret
@@ -1377,7 +1432,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             }
             // The hit test affinity only applies when the focus is exactly the hit position; word and paragraph selection
             // modes override the focus with segment boundaries.
-            let focus_affinity_is_upstream = mode == MOUSE_SELECTION_MODE_CHARACTER
+            let focus_affinity_is_upstream = mode == MouseSelectionMode::Character
                 && focus_boundary.node == caret.boundary.node
                 && focus_index == caret.boundary.offset
                 && caret.affinity_is_upstream;
@@ -1400,8 +1455,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         }
     }
 
-    fn dictionary_lookup_range(&mut self, input: &MouseSelectionInput) -> Option<NonNull<RangeCell>> {
-        let caret = self.caret_position_from_point(input.point.into(), None)?;
+    fn dictionary_lookup_range(&mut self, input: &MouseSelectionInput<'_>) -> Option<NonNull<RangeCell>> {
+        let caret = self.caret_position_from_point(input.point, None)?;
         let (text, offset) = self.resolve_boundary(caret.boundary)?;
         if !text.class_id().is_a(NodeClassId::Text)
             || text.read(self.main_thread).core().is_password_input_text()
@@ -1410,7 +1465,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             return None;
         }
 
-        let point = input.viewport_point.into();
+        let point = input.viewport_point;
         if let Some(target) = self.active_input_events_target(text)
             && target.kind == InputEventsTargetKind::TextControl
             && text_node(&target.node) == Some(text)
@@ -1441,7 +1496,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     /// A right-click on a misspelled word selects exactly the misspelling, so the menu's guesses replace just that.
-    fn select_context_menu_misspelling(&mut self, input: &MouseSelectionInput) -> bool {
+    fn select_context_menu_misspelling(&mut self, input: &MouseSelectionInput<'_>) -> bool {
         if !self
             .document
             .document_core()
@@ -1449,7 +1504,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         {
             return false;
         }
-        let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
+        let Some(caret) = self.caret_position_from_point(input.point, None) else {
             return false;
         };
         let Some(text) = self
@@ -1463,7 +1518,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         };
         let (start, end) = (marker.start as u32, marker.end as u32);
         let range = self.create_range((text, start), (text, end));
-        if !self.range_contains_point(range, input.viewport_point.into()) {
+        if !self.range_contains_point(range, input.viewport_point) {
             return false;
         }
 
@@ -1475,19 +1530,17 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         target.set_selection_focus(self.main_thread, text, end, false);
         self.stop_updating_selection();
 
-        self.outcome.misspelling = Some(text).into();
-        self.outcome.misspelling_start = start;
-        self.outcome.misspelling_end = end;
+        self.outcome.misspelling = Some((NonNull::from(text.cell()), start, end));
         true
     }
 
-    fn select_context_menu_text(&mut self, input: &MouseSelectionInput) {
+    fn select_context_menu_text(&mut self, input: &MouseSelectionInput<'_>) {
         if !cfg!(target_os = "macos") {
             return;
         }
 
-        let viewport_point = CssPixelPoint::from(input.viewport_point);
-        let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
+        let viewport_point = input.viewport_point;
+        let Some(caret) = self.caret_position_from_point(input.point, None) else {
             return;
         };
         if self.selection_contains_position(&caret) {
@@ -1508,7 +1561,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
         // A link's text selects the whole link, unless the link is editable. Text that reaches the link through a shadow tree
         // is not among the link's descendants, so it selects as a word.
-        if let Some(link) = Option::<NodeRef>::from(input.link)
+        if let Some(link) = self.node_of_input(input.link)
             && link.is_ancestor_of(hit_node)
             && !is_editable_or_editing_host(self.main_thread, hit_node)
         {
@@ -1597,11 +1650,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         self.stop_updating_selection();
     }
 
-    fn caret_hit_test_overlay(&mut self, input: &MouseSelectionInput) -> bool {
+    fn caret_hit_test_overlay(&mut self, input: &MouseSelectionInput<'_>) -> bool {
         if !self.update_layout() {
             return false;
         }
-        let point = CssPixelPoint::from(input.point);
+        let point = input.point;
         let Some(caret) = self.caret_position_from_point(point, None) else {
             ak::dbgln!(
                 "Caret hit test: point=({}, {}) no caret position",
@@ -1631,7 +1684,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             layout_node,
             caret.debug_rect
         );
-        self.outcome.debug_rect = caret.debug_rect.unwrap_or_default();
+        self.outcome.debug_rect = caret.debug_rect;
         caret.debug_rect.is_some()
     }
 
@@ -1658,7 +1711,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         walk: HitWalk,
         mut visit: impl FnMut(NodeRef) -> ControlFlow<()>,
     ) {
-        let Some(query) = self.hit_test_query() else {
+        let Some(query) = self.hit_test_query(None) else {
             return;
         };
         let document = self.document;
@@ -1775,15 +1828,15 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         Some((start_node, start_offset, client_rect))
     }
 
-    fn paste_for_middle_click(&mut self, input: &MouseSelectionInput) -> bool {
-        let point = CssPixelPoint::from(input.point);
+    fn paste_for_middle_click(&mut self, input: &MouseSelectionInput<'_>) -> bool {
+        let point = input.point;
         let Some(caret) = self.caret_position_from_point(point, None) else {
             return false;
         };
 
         let Some(hit_node) = self
             .resolve(caret.boundary.node)
-            .filter(|&node| press_target_query(self.main_thread, node, PressTargetQuery::IsMiddleClickPasteTarget))
+            .filter(|&node| is_middle_click_paste_target(self.main_thread, node))
         else {
             return false;
         };
@@ -1838,15 +1891,15 @@ fn chrome_metrics(zoom_level: f64) -> FfiChromeMetrics {
     }
 }
 
-/// What a hit test of `document` at `point` in its visual viewport finds: the node, and the box if it is committed.
+/// See [`MouseSelector::hit_test_at_time`].
 pub(super) fn hit_test(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     point: CssPixelPoint,
-) -> Option<(Option<NodeRef>, Option<NodeSlotId>)> {
+    visual_animation_sample_time_ns: Option<i64>,
+) -> Option<Hit> {
     MouseSelector::new(main_thread, &MouseSelection::idle(), document)
-        .hit_test(point)
-        .map(|hit| (hit.node, hit.row))
+        .hit_test_at_time(point, visual_animation_sample_time_ns)
 }
 
 /// Focuses what a press at `point` in the visual viewport of `document` lands on, as a press of the mouse does.
@@ -1854,30 +1907,19 @@ pub(super) fn focus_for_press(main_thread: &mut MainThread<'_>, document: NodeRe
     MouseSelector::new(main_thread, &MouseSelection::idle(), document).focus_for_press(point);
 }
 
-/// Takes `step` of the selection `state` that follows the mouse in `document`, the active document of the event
-/// handler that embeds the state, for C++, and writes what the step answers to `outcome`.
-///
-/// # Safety
-///
-/// The document and the nodes of the state and the input must be live, and the call must be made on the main thread.
-/// Runs script.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_mouse_selection_step(
+/// Takes `step` of the selection `state` that follows the mouse in `document`, the active document of the navigable whose
+/// pointers hold the state. Runs script.
+pub fn mouse_selection_step(
+    cx: impl OnMainThread,
     state: &MouseSelection,
-    document: &crate::dom::node::NodeCell,
+    document: &NodeCell,
     step: MouseSelectionStep,
-    input: &MouseSelectionInput,
-    outcome: &mut MouseSelectionOutcome,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    input: &MouseSelectionInput<'_>,
+) -> MouseSelectionOutcome {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
     let mut selector = MouseSelector::new(&mut main_thread, state, document);
     let answer = match step {
         MouseSelectionStep::Press => selector.press(input),
-        MouseSelectionStep::FocusPress => {
-            selector.focus_for_press(CssPixelPoint::from(input.point));
-            false
-        }
         MouseSelectionStep::ContextMenuPress => selector.context_menu_press(input),
         MouseSelectionStep::PreservedPressDragged => selector.preserved_press_dragged(input),
         MouseSelectionStep::PreservedPressReleased => {
@@ -1890,7 +1932,7 @@ pub unsafe extern "C" fn rust_html_mouse_selection_step(
         }
         MouseSelectionStep::DictionaryLookup => {
             let range = selector.dictionary_lookup_range(input);
-            selector.outcome.lookup_range.set(range);
+            selector.outcome.lookup_range = range;
             range.is_some()
         }
         MouseSelectionStep::SelectContextMenuMisspelling => selector.select_context_menu_misspelling(input),
@@ -1902,7 +1944,7 @@ pub unsafe extern "C" fn rust_html_mouse_selection_step(
         MouseSelectionStep::CaretHitTestOverlay => selector.caret_hit_test_overlay(input),
     };
     selector.outcome.answer = answer;
-    *outcome = selector.outcome;
+    selector.outcome
 }
 
 /// What caretPositionFromPoint() answers for `document`: the offset node, the offset, and the client rect of the caret

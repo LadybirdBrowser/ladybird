@@ -12,39 +12,70 @@ use core::ptr::NonNull;
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::cssom_view;
+use libweb_rust::html::cursor::{FfiPageCursor, StandardCursor};
 use libweb_rust::html::hover_link::{HoverReport, PageHoverLink, report_hovered_node};
 use libweb_rust::html::pointer_input;
 
+use super::contact::ContentPointers;
 use super::{NodeSlot, Pointers, is_connected};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
+use crate::html::navigable_scrolling::for_pointers as scrolls;
 use crate::pointer_lock::pointer_lock_target;
 use crate::ui_events::boundary_events::{BoundaryCrossing, BoundaryEventTypes, move_mouse_boundary};
 use crate::ui_events::platform_event::{PlatformPointerInput, PointerType};
 
 /// The page that the mouse is on and the input event being handled. Laid out as MouseContext in Page/Pointers.h.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub(crate) struct MouseContext<'a> {
     pub(super) page_id: u64,
     page_client: NonNull<c_void>,
     hover_link: &'a PageHoverLink,
+    page_cursor: FfiPageCursor,
     /// The id of the input event being handled, or 0.
-    input_event_id: u64,
-    /// UIEvents::KeyModifier flags.
-    pub(super) modifiers: u32,
+    pub(super) input_event_id: u64,
+    /// How far a locked pointer moved.
+    pub(super) locked_movement: FfiCssPixelPoint,
     /// Whether the event is older than a pointer move whose hover the screen showed.
-    handles_outdated_input: bool,
-    /// Whether no navigable around that of the event handler is in this process.
+    pub(super) handles_outdated_input: bool,
+    /// Whether no navigable around that of the pointers is in this process.
     is_local_root: bool,
+    /// Whether a scroll of the user's is in flight in the navigable.
+    has_user_scroll_in_flight: bool,
 }
 
 impl MouseContext<'_> {
+    /// The context of input that goes on to the content navigable of `container`, which this process hosts.
+    pub(super) fn for_content(&self, vm: &Vm, container: DomNode, content: &ContentPointers) -> Self {
+        Self {
+            input_event_id: self.input_event_id_or_last_handled(vm, super::node_document(vm, container)),
+            is_local_root: false,
+            has_user_scroll_in_flight: content.has_user_scroll_in_flight,
+            ..*self
+        }
+    }
+
+    fn input_event_id_or_last_handled(&self, vm: &Vm, document: DomNode) -> u64 {
+        match self.input_event_id {
+            0 => pointer_input::last_handled_pointer_input_event(on_main_thread(vm), document.cell()),
+            id => id,
+        }
+    }
+
+    pub(super) fn request_cursor(&self, cursor: StandardCursor) {
+        self.page_cursor.request_on_main_thread(cursor);
+    }
+
+    /// Whether a scroll of the user's in `document` is in flight, whose end then has the hover follow what is under the
+    /// mouse.
+    pub(super) fn leaves_hover_to_end_of_user_scroll(&self, document: DomNode) -> bool {
+        self.has_user_scroll_in_flight && scrolls::leave_hover_update_to_end_of_user_scroll(document.cell())
+    }
+
     fn report_hovered_node(&self, vm: &Vm, document: DomNode, target: Option<DomNode>, report: HoverReport) {
         let cx = on_main_thread(vm);
-        let input_event_id = match self.input_event_id {
-            0 => pointer_input::last_handled_pointer_input_event(cx, document.cell()),
-            id => id,
-        };
+        let input_event_id = self.input_event_id_or_last_handled(vm, document);
         // SAFETY: C++ lends the live PageClient of the page.
         unsafe {
             report_hovered_node(
@@ -239,6 +270,7 @@ impl Pointers {
     /// dispatching events into it.
     // NB: The pointer did not move: The document under it is going away. A capture in it ends with it.
     pub(super) fn forget_active_document(&self, vm: &Vm) {
+        self.drop_drag_feedback();
         self.legacy_mouse.reset();
         self.mouse.pending_capture_target.set(None);
         self.mouse.capture_target.set(None);

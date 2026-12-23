@@ -28,14 +28,13 @@ fn read_measured_rows<R>(
 
 /// The cursor over the resizer of the box in `slot`, or none where the box has no committed box.
 /// https://drafts.csswg.org/css-ui#resize
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_resizer_cursor(
+pub(crate) fn resizer_cursor(
     host: &crate::render_state::DocumentHost,
     slot: NodeSlotId,
-) -> crate::render_state::StandardCursor {
+) -> Option<crate::render_state::StandardCursor> {
     use crate::css::css_enums::cursor_predefined;
     use crate::painting::chrome_geometry::{is_chrome_mirrored, physical_resize_axes};
-    let cursor = read_measured_rows(host, super::node_read(), |rows| {
+    read_measured_rows(host, super::node_read(), |rows| {
         if !rows.paintable_row_is_populated(slot) {
             return None;
         }
@@ -46,11 +45,8 @@ pub extern "C" fn render_state_resizer_cursor(
             (false, true) => cursor_predefined::NS_RESIZE,
             _ => cursor_predefined::EW_RESIZE,
         })
-    });
-    cursor.map_or(
-        crate::render_state::StandardCursor::None,
-        crate::render_state::standard_cursor_for_css_cursor,
-    )
+    })
+    .map(crate::render_state::standard_cursor_for_css_cursor)
 }
 
 #[unsafe(no_mangle)]
@@ -1333,13 +1329,11 @@ pub extern "C" fn layout_hit_test_items_on_screen_generation(host: &crate::rende
 }
 
 /// The DOM node a hit on the paintable dispatches events to.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_paintable_event_dispatch_target(
+pub(crate) fn event_dispatch_target_of_paintable(
     host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
     slot: NodeSlotId,
 ) -> crate::painting::host::FfiNodeIdentity {
-    read_measured_rows(host, read, |rows| {
+    read_measured_rows(host, super::node_read(), |rows| {
         crate::painting::hit_test::resolve::event_dispatch_target_of_paintable(rows, slot)
     })
 }

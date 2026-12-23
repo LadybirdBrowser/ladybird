@@ -42,9 +42,9 @@ void web_pointer_lock_mouse_position(DOM::Document* document, double* visual_vie
 {
     auto navigable = document->navigable();
     VERIFY(navigable);
-    auto position = navigable->event_handler().last_known_mouse_position();
+    auto position = navigable->event_handler().mouse_state();
     // NB: Every navigable hears of the screen position, but the root of the process hears of each move.
-    auto screen_position = navigable->local_root()->event_handler().last_known_mouse_position().screen_position;
+    auto screen_position = navigable->local_root()->event_handler().mouse_state().screen_position;
     *visual_viewport_x = position.visual_viewport_position.x().to_double();
     *visual_viewport_y = position.visual_viewport_position.y().to_double();
     *screen_x = screen_position.x().to_double();

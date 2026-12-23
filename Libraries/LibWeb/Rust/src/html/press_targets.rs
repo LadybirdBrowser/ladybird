@@ -10,9 +10,8 @@ use std::collections::HashSet;
 
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::html::drag_and_drop::first_draggable_inclusive_ancestor;
 use crate::html::form_controls::is_actually_disabled;
@@ -21,8 +20,6 @@ use crate::html::input_state;
 use crate::html::input_state::{INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_USES_BUTTON_LAYOUT};
 use crate::html::text_control::is_text_control;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// `node` and its shadow-including ancestors.
 fn shadow_including_inclusive_ancestors(node: NodeRef) -> impl Iterator<Item = NodeRef> {
@@ -49,7 +46,7 @@ pub(super) fn select_for_press(node: NodeRef) -> Option<NodeRef> {
 }
 
 /// Whether `node` is inside an element that is laid out as a button, which a press activates rather than selects.
-fn is_inside_button(node: NodeRef) -> bool {
+pub(super) fn is_inside_button(node: NodeRef) -> bool {
     shadow_including_inclusive_ancestors(node).any(|node| {
         node.class_id() == NodeClassId::HTMLButtonElement || is_input_with(node, INPUT_FACT_USES_BUTTON_LAYOUT)
     })
@@ -57,7 +54,7 @@ fn is_inside_button(node: NodeRef) -> bool {
 
 /// Whether `node` is inside a draggable element that is not editable, where a press starts a drag rather than a
 /// selection.
-fn is_inside_non_editable_draggable_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+pub(super) fn is_inside_non_editable_draggable_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     if is_editable_or_editing_host(main_thread, node)
         || node.class_id() == NodeClassId::HTMLTextAreaElement
         || is_input_with(node, INPUT_FACT_HAS_SELECTABLE_TEXT)
@@ -70,7 +67,7 @@ fn is_inside_non_editable_draggable_element(main_thread: &MainThread<'_>, node: 
 
 /// Whether the text at `node` has words that a dictionary lookup can find: whether `node` is outside buttons and file
 /// upload controls, which have only labels.
-fn has_words_to_look_up(node: NodeRef) -> bool {
+pub(super) fn has_words_to_look_up(node: NodeRef) -> bool {
     !shadow_including_inclusive_ancestors(node).any(|node| {
         node.class_id() == NodeClassId::HTMLInputElement
             && input_state::type_state(node) == INPUT_TYPE_STATE_FILE_UPLOAD
@@ -79,7 +76,7 @@ fn has_words_to_look_up(node: NodeRef) -> bool {
 
 /// Whether a press of the middle button on `node` may start a middle button scroll: whether `node` is outside editable
 /// content, text controls and links, which the middle button pastes into or opens.
-fn middle_press_may_scroll(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+pub(super) fn middle_press_may_scroll(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     !shadow_including_inclusive_ancestors(node).any(|node| {
         is_editable_or_editing_host(main_thread, node)
             || is_text_control(&node)
@@ -88,7 +85,7 @@ fn middle_press_may_scroll(main_thread: &MainThread<'_>, node: NodeRef) -> bool 
 }
 
 /// Whether a click of the middle button on `node` pastes the primary selection into it.
-fn is_middle_click_paste_target(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+pub(super) fn is_middle_click_paste_target(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     // NB: A disabled input or textarea takes no paste, not even into the editable text inside it.
     if shadow_including_inclusive_ancestors(node)
         .find(is_text_control)
@@ -127,61 +124,6 @@ pub(super) fn link_reached_by_click(main_thread: &MainThread<'_>, click_target: 
     None
 }
 
-/// A question that the default actions of a press or a click ask of the node they land on, see
-/// rust_html_press_target_query().
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum PressTargetQuery {
-    /// Whether the node is inside an element that is laid out as a button.
-    IsInsideButton,
-    /// Whether the node is inside a draggable element that is not editable.
-    IsInsideNonEditableDraggableElement,
-    /// Whether the text at the node has words that a dictionary lookup can select.
-    HasWordsToLookUp,
-    /// Whether a press of the middle button on the node may start a middle button scroll.
-    MiddlePressMayScroll,
-    /// Whether a click of the middle button on the node pastes the primary selection into it.
-    IsMiddleClickPasteTarget,
-}
-
-/// The answer to `query` for `node`.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_press_target_query(node: &NodeCell, query: PressTargetQuery) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
-    press_target_query(&main_thread, node, query)
-}
-
-/// The answer to `query` for `node`.
-pub(crate) fn press_target_query(main_thread: &MainThread<'_>, node: NodeRef, query: PressTargetQuery) -> bool {
-    match query {
-        PressTargetQuery::IsInsideButton => is_inside_button(node),
-        PressTargetQuery::IsInsideNonEditableDraggableElement => {
-            is_inside_non_editable_draggable_element(main_thread, node)
-        }
-        PressTargetQuery::HasWordsToLookUp => has_words_to_look_up(node),
-        PressTargetQuery::MiddlePressMayScroll => middle_press_may_scroll(main_thread, node),
-        PressTargetQuery::IsMiddleClickPasteTarget => is_middle_click_paste_target(main_thread, node),
-    }
-}
-
-/// The link that a click on `click_target` activates, or null.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_reached_by_click(click_target: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, click_target) = unsafe { main_thread_and_node(click_target) };
-    link_reached_by_click(&main_thread, click_target).map_or(core::ptr::null(), |link| core::ptr::from_ref(link.cell()))
-}
-
 /// The target of the click that a press on `mouse_down_target` and a release on `mouse_up_target` make, where the
 /// pointer was captured by `pointer_capture_target` as the pointerup event fired, if it was.
 pub(super) fn target_for_click_event(
@@ -214,29 +156,6 @@ pub(super) fn target_for_click_event(
         core::iter::successors(Some(mouse_down_target), |node| flat_tree_parent(*node)).collect();
     core::iter::successors(Some(mouse_up_target), |node| flat_tree_parent(*node))
         .find(|ancestor| ancestors.contains(ancestor))
-}
-
-/// See [`target_for_click_event`], for C++, which answers null for none.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_target_for_click_event(
-    mouse_down_target: Option<&NodeCell>,
-    mouse_up_target: &NodeCell,
-    pointer_capture_target: Option<&NodeCell>,
-) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
-    target_for_click_event(
-        mouse_down_target.map(node),
-        node(mouse_up_target),
-        pointer_capture_target.map(node),
-    )
-    .into()
 }
 
 /// The URL-like token around `offset` in the data of the Text node `text`, which a context menu press selects as a

@@ -9,17 +9,25 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint};
+use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::{EmbedderCell, Vm};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::drag_and_drop::draggable_inclusive_ancestor;
 use libweb_rust::html::key_input::EventResult;
+use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
 
 use super::contact::{PointerInput, PointerInputOutcome};
+use super::dragging::DragInputType;
+use super::hover::HoverUpdate;
 use super::legacy_mouse::MouseContext;
-use super::mouse::{DispatchedPointerEvent, MousePointerEvent};
-use super::{POINTERS_CLASS, Pointers, dom_node};
+use super::mouse_input::MouseInput;
+use super::wheel::WheelInput;
+use super::{POINTERS_CLASS, Pointers};
 use crate::bindings::dom_node::DomNode;
-use crate::ui_events::platform_event::{PlatformPointerInput, PointerType};
+use crate::bindings::world::on_main_thread;
+use crate::html::drag_and_drop::DraggedFile;
+use crate::html::navigable_scrolling::for_pointers as scrolls;
 
 type LentPointers = EmbedderCell<Pointers>;
 
@@ -52,109 +60,268 @@ pub(crate) unsafe extern "C" fn web_page_pointers_set_active_document(
         .set(unsafe { DomNode::from_ptr(active_document) });
 }
 
-/// See [`Pointers::dispatch_a_pointer_event_for_a_device_that_supports_hover`].
+/// See [`Pointers::handle_mouse_input`].
 ///
 /// # Safety
 ///
-/// The nodes of the event must be live. Runs script.
+/// The nodes of the input must be live. Runs script.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_pointers_dispatch_mouse_event(
+pub(crate) unsafe extern "C" fn web_page_pointers_handle_mouse_input(
     pointers: &LentPointers,
     context: &MouseContext<'_>,
-    event: &MousePointerEvent,
-) -> DispatchedPointerEvent {
-    pointers.dispatch_a_pointer_event_for_a_device_that_supports_hover(Vm::of_this_thread(), context, event)
+    input: &MouseInput,
+    outcome: &mut PointerInputOutcome,
+) -> EventResult {
+    pointers.handle_mouse_input(Vm::of_this_thread(), context, input, outcome)
 }
 
-/// See [`Pointers::track_the_effective_position_of_the_legacy_mouse_pointer`].
-///
-/// # Safety
-///
-/// `target` must be a live node or null. Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_pointers_track_mouse(
-    pointers: &LentPointers,
-    context: &MouseContext<'_>,
-    target: *mut c_void,
-    input: Option<&PlatformPointerInput>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { DomNode::from_ptr(target) };
-    pointers.track_the_effective_position_of_the_legacy_mouse_pointer(Vm::of_this_thread(), context, target, input);
-}
-
-/// See [`Pointers::cancel_mouse`].
-///
-/// # Safety
-///
-/// `mousedown_target` must be a live node or null. Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_pointers_cancel_mouse(
-    pointers: &LentPointers,
-    context: &MouseContext<'_>,
-    mousedown_target: *mut c_void,
-) -> bool {
-    pointers.cancel_mouse(Vm::of_this_thread(), context, mousedown_target)
-}
-
-/// What the hover of the mouse depends on. Laid out as MouseHoverState in Page/Pointers.h.
-#[repr(C)]
-pub(crate) struct MouseHoverState {
-    /// Whether the mouse, rather than a touch or a pen, moved the effective legacy mouse pointer position last.
-    follows_mouse: bool,
-    is_captured: bool,
-    /// Whether what the mouse was over was removed, which leaves it over an ancestor of that.
-    left_a_removed_node: bool,
-}
-
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_mouse_hover_state(pointers: &LentPointers) -> MouseHoverState {
-    MouseHoverState {
-        follows_mouse: pointers.legacy_mouse.pointer_type.get() == PointerType::Mouse,
-        is_captured: pointers.mouse.is_captured(),
-        left_a_removed_node: pointers.mouse_left_a_removed_node(),
-    }
-}
-
-/// Whether both the pointer events and the mouse events of the mouse went to `node` last.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_mouse_is_over(pointers: &LentPointers, node: &NodeCell) -> bool {
-    let is_node = |target: Option<DomNode>| target.is_some_and(|target| core::ptr::eq(target.cell(), node));
-    is_node(pointers.legacy_mouse.effective_position.get()) && is_node(pointers.legacy_mouse.pointer_target.get())
-}
-
-/// See [`Pointers::next_mouse_event_is_captured`].
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_next_mouse_event_is_captured(pointers: &LentPointers, page_id: u64) -> bool {
-    pointers.next_mouse_event_is_captured(Vm::of_this_thread(), page_id)
-}
-
-/// See `Pointer::start_slider_drag_for_press`.
+/// See [`Pointers::dispatch_wheel_event`].
 ///
 /// # Safety
 ///
 /// Runs script.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_pointers_start_slider_drag_for_mouse_press(
+pub(crate) unsafe extern "C" fn web_page_pointers_dispatch_wheel_event(
     pointers: &LentPointers,
-    pressed_node: NonNull<NodeCell>,
-    viewport_position: FfiCssPixelPoint,
-    button: u32,
-    modifiers: u32,
-) {
-    // SAFETY: C++ lends a live node.
-    let pressed_node = unsafe { dom_node(pressed_node) };
-    pointers.mouse.start_slider_drag_for_press(
-        Vm::of_this_thread(),
-        pressed_node,
-        viewport_position.into(),
-        button,
-        modifiers,
-    );
+    page_id: u64,
+    hit: NodeSlotId,
+    input: &WheelInput,
+) -> EventResult {
+    pointers.dispatch_wheel_event(Vm::of_this_thread(), page_id, hit, input)
 }
 
-/// Why the mouse loses its capture and the drag of a slider without an event of its own. Laid out as MouseRelease in
-/// Page/Pointers.h.
+/// See [`Pointers::handle_pinch`].
+///
+/// # Safety
+///
+/// Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_pointers_handle_pinch(
+    pointers: &LentPointers,
+    context: &MouseContext<'_>,
+    input: &WheelInput,
+    outcome: &mut PointerInputOutcome,
+) -> EventResult {
+    pointers.handle_pinch(Vm::of_this_thread(), context, input, outcome)
+}
+
+/// See [`Pointers::update_hover`].
+///
+/// # Safety
+///
+/// The nodes of the update must be live. Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_pointers_update_hover(
+    pointers: &LentPointers,
+    context: &MouseContext<'_>,
+    update: &HoverUpdate,
+) {
+    pointers.update_hover(Vm::of_this_thread(), context, update);
+}
+
+/// See [`Pointers::handle_drag_and_drop`].
+///
+/// # Safety
+///
+/// `files` must point to `file_count` files, whose contents pass to the call. Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_pointers_handle_drag_and_drop(
+    pointers: &LentPointers,
+    context: &MouseContext<'_>,
+    input_type: DragInputType,
+    input: &MouseInput,
+    files: *mut DraggedFile<'_>,
+    file_count: usize,
+) -> EventResult {
+    // SAFETY: Guaranteed by the caller.
+    let files = (0..file_count)
+        .map(|index| unsafe { files.add(index).read() })
+        .collect();
+    pointers.handle_drag_and_drop(Vm::of_this_thread(), context, input_type, input, files)
+}
+
+/// Records where the mouse is, which input that is not handled here tells of. Where `is_from_wheel`, the mouse is only
+/// over the navigable if it was before. Answers whether the input is ignored, as a drag-and-drop operation goes on.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_record_mouse_position(
+    pointers: &LentPointers,
+    input: &MouseInput,
+    handles_outdated_input: bool,
+    is_from_wheel: bool,
+) -> bool {
+    if !is_from_wheel || pointers.mouse_position.last.get().is_some() {
+        pointers.record_mouse_position(handles_outdated_input, input);
+    }
+    pointers.is_dragging_and_dropping()
+}
+
+/// What C++ asks of the mouse. Laid out as MouseState in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct MouseState {
+    /// Where the mouse was seen last, in the visual viewport.
+    position: FfiCssPixelPoint,
+    screen_position: FfiCssPixelPoint,
+    /// Whether the mouse is over the navigable.
+    has_position: bool,
+    is_selecting: bool,
+    is_dragging_and_dropping: bool,
+    /// Whether the press that is going on may start, or started, a drag and drop.
+    press_is_drag_candidate: bool,
+}
+
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_mouse_state(pointers: &LentPointers, state: &mut MouseState) {
+    let mouse = &pointers.mouse_position;
+    *state = MouseState {
+        position: mouse.last.get().unwrap_or_default(),
+        screen_position: mouse.screen.get(),
+        has_position: mouse.last.get().is_some(),
+        is_selecting: pointers.selection.is_going_on(),
+        is_dragging_and_dropping: pointers.is_dragging_and_dropping(),
+        press_is_drag_candidate: pointers.press.is_drag_candidate.get(),
+    };
+}
+
+/// The node that the last press went to, or null.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_last_press_target(pointers: &LentPointers) -> *mut c_void {
+    as_ptr(pointers.press.last_target.get())
+}
+
+fn as_ptr(node: Option<DomNode>) -> *mut c_void {
+    node.map_or(core::ptr::null_mut(), |node| node.as_ptr())
+}
+
+/// See [`Pointers::node_at`].
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_node_at(pointers: &LentPointers, position: FfiCssPixelPoint) -> *mut c_void {
+    as_ptr(pointers.node_at(Vm::of_this_thread(), position.into()))
+}
+
+/// See [`Pointers::dictionary_lookup_range_at`].
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_dictionary_lookup_range_at(
+    pointers: &LentPointers,
+    position: FfiCssPixelPoint,
+) -> Option<NonNull<c_void>> {
+    pointers.dictionary_lookup_range_at(Vm::of_this_thread(), position.into())
+}
+
+/// A misspelled word. Laid out as MisspellingAtMouse in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct Misspelling {
+    text: *mut c_void,
+    start: u32,
+    end: u32,
+}
+
+/// Selects what a context menu opened at `position` in the visual viewport is about: the text of `link`, if there is one,
+/// or else the misspelled word there, which it writes to `misspelling`, or the text there.
+///
+/// # Safety
+///
+/// `link` must be a live node or null. Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_pointers_select_text_for_context_menu(
+    pointers: &LentPointers,
+    position: FfiCssPixelPoint,
+    viewport_position: FfiCssPixelPoint,
+    link: Option<&NodeCell>,
+    misspelling: &mut Misspelling,
+) {
+    let vm = Vm::of_this_thread();
+    let Some(document) = pointers.active_document.get() else {
+        return;
+    };
+    let input = MouseSelectionInput {
+        point: position.into(),
+        viewport_point: viewport_position.into(),
+        link,
+        ..MouseSelectionInput::default()
+    };
+    if link.is_none() {
+        let step = MouseSelectionStep::SelectContextMenuMisspelling;
+        let outcome = pointers.take_selection_step(vm, document, step, &input);
+        if outcome.answer {
+            if let Some((text, start, end)) = outcome.misspelling {
+                *misspelling = Misspelling {
+                    text: text.as_ptr().cast(),
+                    start,
+                    end,
+                };
+            }
+            return;
+        }
+    }
+    pointers.take_selection_step(vm, document, MouseSelectionStep::SelectContextMenuText, &input);
+}
+
+/// Runs a tick of the auto scrolls of the navigable, and has the selection that the mouse makes follow.
+///
+/// # Safety
+///
+/// Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_pointers_run_auto_scrolls(pointers: &LentPointers, frame_timestamp: f64) {
+    if let Some(document) = pointers.active_document.get()
+        && let Some(point) =
+            scrolls::run_auto_scrolls(document.cell(), frame_timestamp, pointers.selection.is_going_on())
+    {
+        pointers.extend_selection(Vm::of_this_thread(), document, point);
+    }
+}
+
+/// What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task. Laid out as
+/// SelectionDragForLanes in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct SelectionDragForLanes {
+    /// See [`libweb_rust::html::mouse_selection::SelectionDrag`]. No drag has an anchor of 0.
+    anchor: u32,
+    anchor_offset: u32,
+    anchor_child: u32,
+    /// The scrollport that an auto scroll keeps the mouse in, or an empty one.
+    scrollport: FfiCssPixelRect,
+}
+
+/// Writes the drag to `lanes_drag`, if there is one.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_selection_drag_for_lanes(
+    pointers: &LentPointers,
+    lanes_drag: &mut SelectionDragForLanes,
+) {
+    let vm = Vm::of_this_thread();
+    let Some(document) = pointers.active_document.get() else {
+        return;
+    };
+    // NB: A press on something draggable drags it once the pointer leaves the drag threshold, which ends the selection.
+    let drags_something_else = || {
+        pointers.press.is_drag_candidate.get()
+            && pointers.press.target.get().is_some_and(|target| {
+                // SAFETY: Only whether there is an element is asked.
+                unsafe { draggable_inclusive_ancestor(on_main_thread(vm), target.cell()) }.is_some()
+            })
+    };
+    let Some(drag) = pointers
+        .selection
+        .drag_for_lanes(on_main_thread(vm), document.cell())
+        .filter(|_| !drags_something_else())
+    else {
+        return;
+    };
+    let scrollport = pointers
+        .has_started_auto_scroll
+        .get()
+        .then(|| scrolls::auto_scroll_scrollport(document.cell()))
+        .flatten();
+    *lanes_drag = SelectionDragForLanes {
+        anchor: drag.anchor,
+        anchor_offset: drag.anchor_offset,
+        anchor_child: drag.anchor_child,
+        scrollport: scrollport.map(Into::into).unwrap_or_default(),
+    };
+}
+
+/// Why the mouse loses what it holds without an event of its own. Laid out as MouseRelease in Page/Pointers.h.
 #[repr(u8)]
 #[allow(dead_code, reason = "C++ passes the variants")]
 #[derive(Clone, Copy)]
@@ -164,6 +331,15 @@ pub(crate) enum MouseRelease {
     /// The press ended in another document, so no pointerup here releases a capture it set, and the mouse holds no button
     /// that a capture needs.
     PressEndedElsewhere,
+    /// The primary button was released during a press of several buttons, maybe where its mouseup could not reach this
+    /// document. What only the primary button does ends, while the press goes on for the buttons still held.
+    PrimaryButtonReleasedElsewhere,
+    /// A press anywhere ends a middle button scroll, which keeps the count of the clicks.
+    MiddleButtonScrollEnds,
+    /// The navigable is gone, and with it the image of what is dragged.
+    NavigableDestroyed,
+    /// A test starts afresh.
+    TestEnded,
 }
 
 /// # Safety
@@ -172,14 +348,29 @@ pub(crate) enum MouseRelease {
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentPointers, release: MouseRelease) {
     let mouse = &pointers.mouse;
-    mouse.slider_drag.replace(None);
     match release {
-        MouseRelease::PointerLock => mouse.pending_capture_target.set(None),
+        MouseRelease::PointerLock => {
+            mouse.slider_drag.replace(None);
+            mouse.pending_capture_target.set(None);
+        }
         MouseRelease::PressEndedElsewhere => {
+            pointers.end_press_elsewhere();
+            mouse.slider_drag.replace(None);
             mouse.buttons.set(0);
             if mouse.is_captured() && pointers.active_document.get().is_some() {
                 pointers.release_pointer_capture_implicitly(Vm::of_this_thread(), mouse);
             }
+        }
+        MouseRelease::PrimaryButtonReleasedElsewhere => {
+            pointers.press.is_drag_candidate.set(false);
+            pointers.stop_selection();
+        }
+        MouseRelease::MiddleButtonScrollEnds => pointers.clear_press(pointers.press.click_count.get()),
+        MouseRelease::NavigableDestroyed => pointers.drop_drag_feedback(),
+        MouseRelease::TestEnded => {
+            pointers.clear_press(0);
+            pointers.stop_selection();
+            pointers.abandon_drag_and_drop();
         }
     }
 }
@@ -199,25 +390,33 @@ pub(crate) extern "C" fn web_page_pointers_clear_hover_for_next_test(
     pointers.clear_hover_for_next_test(Vm::of_this_thread(), context);
 }
 
-/// Has the movement of the next move of each pointer start from the same place on the screen, as the zoom of the browser
-/// changes how many device pixels a CSS pixel is.
+/// Has the movement of the next move of each pointer start from the same place on the screen, and the mouse rest where it
+/// is on it, as the zoom of the browser changes how many device pixels a CSS pixel is.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_page_pointers_did_change_browser_zoom(
     pointers: &LentPointers,
     previous_device_pixels_per_css_pixel: f64,
     device_pixels_per_css_pixel: f64,
+    is_top_level_traversable: bool,
 ) {
-    let rescale = |coordinate: CssPixels| {
+    let rescale_coordinate = |coordinate: CssPixels| {
         let device_coordinate = ((coordinate.to_double() * previous_device_pixels_per_css_pixel) as f32).round();
         CssPixels::nearest_value_for(f64::from(device_coordinate) / device_pixels_per_css_pixel)
     };
+    let rescale = |position: FfiCssPixelPoint| FfiCssPixelPoint {
+        x: rescale_coordinate(position.x),
+        y: rescale_coordinate(position.y),
+    };
     pointers.for_each_pointer(|pointer| {
-        let position = pointer.previous_screen_position.get().map(|position| FfiCssPixelPoint {
-            x: rescale(position.x),
-            y: rescale(position.y),
-        });
-        pointer.previous_screen_position.set(position);
+        let position = &pointer.previous_screen_position;
+        position.set(position.get().map(rescale));
     });
+    let mouse = &pointers.mouse_position;
+    mouse.screen.set(rescale(mouse.screen.get()));
+    mouse
+        .last
+        .set(mouse.last.get().filter(|_| is_top_level_traversable).map(rescale));
+    pointers.note_hover_may_be_stale();
 }
 
 /// See [`Pointers::did_remove_nodes_from`].

@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::time::MonotonicTime;
-use libcompositing_rust::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libcompositing_rust::scrolling::ScrollRequest;
 use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
 use libipc_rust::wire::{Decoder, Encoder};
@@ -338,9 +338,7 @@ pub extern "C" fn web_navigable_scrolling_snap_user_scroll_gestures_that_awaited
 }
 
 /// Only a navigable with a scroll of the user's in flight needs this called, see ScrollingWork.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_leave_hover_update_to_end_of_user_scroll(scrolling: &Scrolling) -> bool {
-    let _call_in = scrolling.call_in(None);
+pub(super) fn leave_hover_update_to_end_of_user_scroll(scrolling: &Scrolling) -> bool {
     // A user's scroll of a document this navigable no longer shows may never be reported as ended, since its scroll
     // node is gone: It holds back no hover of the active document.
     let Some(document) = scrolling.active_document() else {
@@ -559,76 +557,6 @@ pub extern "C" fn web_navigable_scrolling_scroll_by_wheel_step(
         delta_y,
         performed_default_action,
     );
-}
-
-/// Starts an auto scroll of the selection whose caret is in the box in the row `caret_slot` of `document`.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_start_auto_scroll(
-    scrolling: &Scrolling,
-    document: &NodeCell,
-    caret_slot: u32,
-) {
-    let _call_in = scrolling.call_in(None);
-    scrolling.start_auto_scroll(layout_box(document, caret_slot));
-}
-
-/// Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_move_auto_scroll_pointer(
-    scrolling: &Scrolling,
-    mouse: &mut FfiCssPixelPoint,
-) {
-    let _call_in = scrolling.call_in(None);
-    *mouse = scrolling.move_auto_scroll_pointer((*mouse).into()).into();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_auto_scroll_scrollport(
-    scrolling: &Scrolling,
-    rect: &mut FfiCssPixelRect,
-) -> bool {
-    let _call_in = scrolling.call_in(None);
-    let Some(scrollport) = scrolling.auto_scroll_scrollport() else {
-        return false;
-    };
-    *rect = scrollport.into();
-    true
-}
-
-/// Runs a tick of the auto scroll and the middle button scroll, and answers whether to extend the selection to
-/// `selection_point` after the auto scroll scrolled.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_run_auto_scrolls(
-    scrolling: &Scrolling,
-    frame_timestamp: f64,
-    is_handling_mouse_selection: bool,
-    selection_point: &mut FfiCssPixelPoint,
-) -> bool {
-    let _call_in = scrolling.call_in(None);
-    let Some(point) = scrolling.run_auto_scrolls(frame_timestamp, is_handling_mouse_selection) else {
-        return false;
-    };
-    *selection_point = point.into();
-    true
-}
-
-/// Starts a middle button scroll from the box in the row `hit_slot` of `document`, and answers whether it found a
-/// scroller around it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_start_middle_button_scroll(
-    scrolling: &Scrolling,
-    document: &NodeCell,
-    hit_slot: u32,
-    origin: &FfiCssPixelPoint,
-    screen_origin: &FfiCssPixelPoint,
-) -> bool {
-    let _call_in = scrolling.call_in(None);
-    scrolling.start_middle_button_scroll(
-        document,
-        layout_box(document, hit_slot),
-        (*origin).into(),
-        (*screen_origin).into(),
-    )
 }
 
 #[unsafe(no_mangle)]

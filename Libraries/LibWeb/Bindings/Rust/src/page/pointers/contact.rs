@@ -72,16 +72,33 @@ pub(crate) struct PointerInputOutcome {
     /// Where the pointer is in the viewport of that navigable.
     position_in_remote_container: FfiCssPixelPoint,
     /// The link that a click activates, or null.
-    activated_link: *mut c_void,
+    pub(super) activated_link: *mut c_void,
+    pub(super) context_menu: ContextMenuRequest,
+    /// The document in which a press started a middle button scroll, or null.
+    pub(super) middle_button_scroll_document: *mut c_void,
+    /// Whether a click pastes the primary selection.
+    pub(super) requests_primary_paste: bool,
+}
+
+/// A context menu that the user agent is to show. Laid out as PointerInputOutcome::ContextMenu in Page/Pointers.h.
+#[repr(C)]
+pub(crate) struct ContextMenuRequest {
+    /// The document that the mouse opened the menu in, or null for no menu.
+    pub(super) document: *mut c_void,
+    pub(super) target: *mut c_void,
+    /// Where the mouse is in the visual viewport.
+    pub(super) position: FfiCssPixelPoint,
+    /// Where the mouse is in the layout viewport.
+    pub(super) viewport_position: FfiCssPixelPoint,
 }
 
 /// The content navigable of a navigable container. Laid out as ContentPointers in Page/Pointers.h.
 #[repr(C)]
-struct ContentPointers {
+pub(super) struct ContentPointers {
     /// The cell of the pointers of the navigable, or null if this process does not host it.
     pointers: *mut c_void,
-    /// Whether the navigable takes no input of a device, as a drag-and-drop operation of it goes on.
-    ignores_input: bool,
+    /// Whether a scroll of the user's is in flight in the navigable, if this process hosts it.
+    pub(super) has_user_scroll_in_flight: bool,
     is_in_another_process: bool,
 }
 
@@ -91,10 +108,10 @@ unsafe extern "C" {
 }
 
 impl ContentPointers {
-    fn of(container: DomNode) -> Self {
+    pub(super) fn of(container: DomNode) -> Self {
         let mut content = Self {
             pointers: core::ptr::null_mut(),
-            ignores_input: false,
+            has_user_scroll_in_flight: false,
             is_in_another_process: false,
         };
         // SAFETY: The node is live.
@@ -102,7 +119,7 @@ impl ContentPointers {
         content
     }
 
-    fn local(&self) -> Option<PointersRef> {
+    pub(super) fn local(&self) -> Option<PointersRef> {
         // SAFETY: LibWeb answers the live cell of the pointers of the navigable.
         NonNull::new(self.pointers).map(|pointers| unsafe { Gc::from_non_null(pointers.cast()) })
     }
@@ -116,15 +133,26 @@ impl ContentPointers {
         outcome: Option<&mut PointerInputOutcome>,
     ) -> EventResult {
         if let Some(pointers) = self.local() {
-            if self.ignores_input {
-                return EventResult::Dropped;
-            }
             return pointers.handle_pointer_input(vm, input, outcome);
         }
+        self.leave_to_another_process(container, input.position, outcome)
+    }
+
+    pub(super) fn is_in_another_process(&self) -> bool {
+        self.is_in_another_process
+    }
+
+    /// Has the caller of the input forward it to the process that hosts the content of `container`, if one does.
+    pub(super) fn leave_to_another_process(
+        &self,
+        container: DomNode,
+        position: FfiCssPixelPoint,
+        outcome: Option<&mut PointerInputOutcome>,
+    ) -> EventResult {
         match outcome {
             Some(outcome) if self.is_in_another_process => {
                 outcome.remote_container = container.as_ptr();
-                outcome.position_in_remote_container = input.position;
+                outcome.position_in_remote_container = position;
                 EventResult::Handled
             }
             _ => EventResult::Dropped,
@@ -134,22 +162,51 @@ impl ContentPointers {
 
 /// What a hit test found under a pointer.
 #[derive(Clone, Copy, Default)]
-struct HitTarget {
-    node: Option<DomNode>,
-    slot: Option<NodeSlotId>,
+pub(super) struct HitTarget {
+    pub(super) node: Option<DomNode>,
+    pub(super) slot: Option<NodeSlotId>,
+    /// The box whose resize handle was hit, if one was.
+    pub(super) resize_handle: Option<NodeSlotId>,
+    pub(super) is_scrollbar: bool,
+    pub(super) is_text_fragment: bool,
 }
 
 impl HitTarget {
-    fn at(vm: &Vm, document: DomNode, position: CssPixelPoint) -> Self {
-        pointer_input::hit_test(on_main_thread(vm), document.cell(), position).map_or_else(Self::default, |hit| Self {
+    /// What a hit test finds at `position`, if it hits anything, with the animations that the compositor runs as they were at
+    /// the time, if one is given.
+    pub(super) fn find(
+        vm: &Vm,
+        document: DomNode,
+        position: CssPixelPoint,
+        visual_animation_sample_time_ns: Option<i64>,
+    ) -> Option<Self> {
+        let cx = on_main_thread(vm);
+        let hit = pointer_input::hit_test(cx, document.cell(), position, visual_animation_sample_time_ns)?;
+        Some(Self {
             // SAFETY: The hit test answers a live node.
             node: hit.node.map(|node| unsafe { dom_node(node) }),
             slot: hit.slot,
+            resize_handle: hit.resize_handle,
+            is_scrollbar: hit.is_scrollbar,
+            is_text_fragment: hit.is_text_fragment,
         })
     }
 
+    pub(super) fn at(vm: &Vm, document: DomNode, position: CssPixelPoint) -> Self {
+        Self::find(vm, document, position, None).unwrap_or_default()
+    }
+
+    /// The box of the element `node`, as if it was hit.
+    pub(super) fn of_node(vm: &Vm, node: DomNode) -> Self {
+        Self {
+            node: Some(node),
+            slot: pointer_input::box_of_element(on_main_thread(vm), node.cell()),
+            ..Self::default()
+        }
+    }
+
     /// The target that events are dispatched to, with the box that their coordinates are relative to.
-    fn for_event_dispatch(self, vm: &Vm) -> Self {
+    pub(super) fn for_event_dispatch(self, vm: &Vm) -> Self {
         let (Some(node), Some(slot)) = (self.node, self.slot) else {
             return self;
         };
@@ -158,20 +215,26 @@ impl HitTarget {
                 // SAFETY: The target of a live node is live.
                 node: Some(unsafe { dom_node(node) }),
                 slot: Some(slot),
+                ..self
             },
             None => Self { node: None, ..self },
         }
     }
 
     /// The navigable container whose content was hit, with the position in the viewport of the content.
-    fn content(self, vm: &Vm, document: DomNode, position: CssPixelPoint) -> Option<(DomNode, CssPixelPoint)> {
+    pub(super) fn content(
+        self,
+        vm: &Vm,
+        document: DomNode,
+        position: CssPixelPoint,
+    ) -> Option<(DomNode, CssPixelPoint)> {
         let position =
             pointer_input::position_in_content_navigable(on_main_thread(vm), document.cell(), self.slot?, position)?;
         Some((self.node?, position))
     }
 }
 
-fn coordinates_at(
+pub(super) fn coordinates_at(
     vm: &Vm,
     document: DomNode,
     position: CssPixelPoint,
@@ -476,10 +539,10 @@ impl Pointers {
     ) -> EventResult {
         let cx = on_main_thread(vm);
         let pointer_id = input.properties.pointer_id;
-        let Some(document) = self.active_document.get().filter(|document| {
-            // SAFETY: The node is a live document.
-            unsafe { CppDocument::from_raw(document.as_ptr()) }.is_fully_active()
-        }) else {
+        if self.is_dragging_and_dropping() {
+            return EventResult::Dropped;
+        }
+        let Some(document) = self.fully_active_document() else {
             return EventResult::Dropped;
         };
 
@@ -560,12 +623,8 @@ impl Pointers {
             if let Some(child) = content.local()
                 && (is_touch || child.has_pointer_capture_in_subtree(pointer_id))
             {
-                let slot = pointer_input::box_of_element(cx, container.cell());
-                if slot.is_some() {
-                    let container_box = HitTarget {
-                        node: Some(container),
-                        slot,
-                    };
+                let container_box = HitTarget::of_node(vm, container);
+                if container_box.slot.is_some() {
                     if let Some((_, position)) = container_box.content(vm, document, position) {
                         let input = PointerInput {
                             position: position.into(),
@@ -607,11 +666,8 @@ impl Pointers {
             && Some(previous_nested_target) != nested_target
         {
             pointer.nested_target.set(None);
-            if let Some(slot) = pointer_input::box_of_element(cx, previous_nested_target.cell()) {
-                let container_box = HitTarget {
-                    node: Some(previous_nested_target),
-                    slot: Some(slot),
-                };
+            let container_box = HitTarget::of_node(vm, previous_nested_target);
+            if container_box.slot.is_some() {
                 if let Some((container, position)) = container_box.content(vm, document, position) {
                     let content = ContentPointers::of(container);
                     if let Some(child_pointer) = content.local().and_then(|child| child.contact(pointer_id)) {
