@@ -8,7 +8,6 @@
 
 #include <AK/Atomic.h>
 #include <AK/AtomicRefCounted.h>
-#include <AK/Badge.h>
 #include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/HashMap.h>
@@ -102,8 +101,7 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     Function<void()> on_output_change;
 };
 
-// What a track that MediaDevices made captures from. What follows from the kind, such as the permission it needs, is
-// stated in MediaDevices.cpp, by properties_of().
+// What a track that MediaDevices made captures from. Bindings/Rust/src/media_capture/media_devices.rs shares the values.
 enum class CaptureDeviceKind : u8 {
     Microphone,
     Camera,
@@ -135,7 +133,7 @@ public:
 
     // Ties a device-backed track to the MediaDevices that made it, which ends the track, and any clone of it, with the
     // permission. A display that the user selected has no device id.
-    void set_media_devices(Badge<MediaDevices>, MediaDevices&, CaptureDeviceKind, Optional<Utf16String> platform_device_id);
+    void set_media_devices(MediaDevices&, CaptureDeviceKind, Optional<Utf16String> platform_device_id);
     Optional<CaptureDeviceKind> capture_device_kind() const { return m_capture_device_kind; }
     Optional<Utf16String> const& device_id() const { return m_platform_device_id; }
 
