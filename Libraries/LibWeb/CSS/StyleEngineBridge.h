@@ -136,6 +136,7 @@ public:
     void note_element_awaiting_preparation_for_style_computation(DOM::Element&);
     // Whether any element waits to have its initial features published, or to be prepared for style computation.
     [[nodiscard]] bool has_elements_awaiting_initial_style_work() const { return StyleEngineFFI::style_engine_has_elements_awaiting_initial_style_work(host()); }
+    [[nodiscard]] bool has_pending_list_box_updates() const { return StyleEngineFFI::style_engine_has_pending_list_box_updates(host()); }
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
 
     // Which longhand properties one of an element's own declarations covers, their canonical

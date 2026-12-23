@@ -2101,9 +2101,6 @@ pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, ste
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectStep {
-    /// Queues an element task on the DOM manipulation task source given the element, which builds the rows of its
-    /// list box again, see rust_html_select_update_list_box().
-    QueueListBoxUpdate,
     /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
     /// drop-down box again, see rust_html_select_update_picker().
     QueuePickerUpdate,
