@@ -361,7 +361,7 @@ fn compared_int32(graph: &mut Graph, double: NodeId) -> Option<NodeId> {
 }
 
 /// The number a tagged constant is, if it is one.
-fn constant_number(graph: &Graph, node: NodeId) -> Option<f64> {
+pub(super) fn constant_number(graph: &Graph, node: NodeId) -> Option<f64> {
     if graph.node(node).repr != Some(Repr::Tagged) {
         return None;
     }

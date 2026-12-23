@@ -9,12 +9,20 @@ function compareUnsigned(a, b) {
     if (((a - 8) | 0) >>> 0 < 20) result = (result + 2) | 0;
     return result;
 }
+const words = new Uint16Array(8);
+function compareWithElement(a, i) {
+    return a >>> 0 < words[i & 7] ? 1 : 2;
+}
 jit.prepare(compareUnsigned);
 for (let i = 0; i < 10; ++i) {
     compareUnsigned(i, 3);
     compareUnsigned(-i, 3);
 }
 jit.compile(compareUnsigned);
+jit.prepare(compareWithElement);
+for (let i = 0; i < 40; ++i) compareWithElement(i - 20, i);
+jit.compile(compareWithElement);
+if (compareWithElement(-1, 0) !== 2) throw new Error("wrong comparison");
 
 // CHECK-FUNCTION: compareUnsigned
 // CHECK-PASS: graph building
@@ -27,3 +35,9 @@ jit.compile(compareUnsigned);
 // CHECK-NOT: Uint32
 // CHECK-NOT: UnsignedRightShift
 // CHECK: frame states:
+
+// An operand that is never negative takes part as it is.
+// CHECK-FUNCTION: compareWithElement
+// CHECK-PASS: truncation
+// CHECK: [[WORD:v[0-9]+]]:int32 = LoadElementAt TypedArray(Uint16)
+// CHECK: Int32Below ({{v[0-9]+}}, [[WORD]])
