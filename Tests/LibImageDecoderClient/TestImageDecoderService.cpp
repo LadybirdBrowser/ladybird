@@ -51,7 +51,7 @@ TEST_CASE(animation_frames_are_decoded_from_a_copy_of_the_shared_buffer)
 
     auto shared_buffer = MUST(Core::AnonymousBuffer::create_with_size(image_file->bytes().size()));
     image_file->bytes().copy_to({ shared_buffer.data<u8>(), shared_buffer.size() });
-    client->async_decode_image(shared_buffer, {}, {}, [&](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+    client->async_decode_image(shared_buffer, {}, {}, {}, [&](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
         if (response.is_error() || response.value().has<String>())
             client->failed = true;
         else

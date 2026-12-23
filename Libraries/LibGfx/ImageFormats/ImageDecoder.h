@@ -93,6 +93,10 @@ public:
     // Whether frame() decodes this image at a reduced size when the ideal size given lets it.
     virtual bool can_decode_at_reduced_sizes() { return false; }
 
+    // Whether the header alone tells that this is a still image, whose frame has the size that size() gives unless it is
+    // decoded at a reduced size.
+    virtual bool header_tells_still_image() { return false; }
+
     // Returns the duration of a frame in milliseconds without decoding pixel data.
     // Not all formats support this; the default returns 0.
     virtual int frame_duration(size_t index)
@@ -131,6 +135,7 @@ public:
 
     ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) const { return m_plugin->frame(index, ideal_size); }
     bool can_decode_at_reduced_sizes() const { return m_plugin->can_decode_at_reduced_sizes(); }
+    bool header_tells_still_image() const { return m_plugin->header_tells_still_image(); }
     ErrorOr<Optional<GainMap>> gain_map() const { return m_plugin->gain_map(); }
     int frame_duration(size_t index) const { return m_plugin->frame_duration(index); }
 

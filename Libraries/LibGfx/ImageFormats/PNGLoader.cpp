@@ -178,6 +178,11 @@ int PNGImageDecoderPlugin::frame_duration(size_t index)
     return m_context->frame_descriptors[index].duration;
 }
 
+bool PNGImageDecoderPlugin::header_tells_still_image()
+{
+    return !m_context->has_animation;
+}
+
 ErrorOr<ImageFrameDescriptor> PNGImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
 {
     if (index >= frame_count())

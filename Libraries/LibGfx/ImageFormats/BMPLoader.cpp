@@ -102,6 +102,11 @@ ErrorOr<NonnullOwnPtr<BMPImageDecoderPlugin>> BMPImageDecoderPlugin::create_as_i
     return create_impl(data, ico_height);
 }
 
+bool BMPImageDecoderPlugin::header_tells_still_image()
+{
+    return true;
+}
+
 ErrorOr<ImageFrameDescriptor> BMPImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
 {
     if (index > 0)

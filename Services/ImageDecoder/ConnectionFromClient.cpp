@@ -93,7 +93,18 @@ static Optional<Gfx::GainMap> gain_map_for_single_frame(Gfx::ImageDecoder const&
     return gain_map.is_error() ? Optional<Gfx::GainMap> {} : gain_map.release_value();
 }
 
-static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> const& known_mime_type)
+static bool leaves_out_frame(Gfx::ImageDecoder const& decoder, Optional<u64> still_frame_byte_limit)
+{
+    if (!still_frame_byte_limit.has_value() || !decoder.header_tells_still_image())
+        return false;
+    auto size = decoder.size();
+    // NB: An image too large to be decoded is decoded anyway, which fails it now rather than once its frame is needed.
+    if (size.is_empty() || Gfx::Bitmap::size_would_overflow(Gfx::BitmapFormat::BGRA8888, size))
+        return false;
+    return Gfx::Bitmap::size_in_bytes(Gfx::Bitmap::minimum_pitch(size.width(), Gfx::BitmapFormat::BGRA8888), size.height()) >= *still_frame_byte_limit;
+}
+
+static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> const& known_mime_type, Optional<u64> still_frame_byte_limit)
 {
     auto decoder = TRY(Gfx::ImageDecoder::try_create_for_raw_bytes(ReadonlyBytes { encoded_buffer.data<u8>(), encoded_buffer.size() }, known_mime_type));
 
@@ -104,6 +115,12 @@ static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core:
         return Error::from_string_literal("Could not decode image from encoded data");
 
     ConnectionFromClient::DecodeResult result;
+    if (leaves_out_frame(*decoder, still_frame_byte_limit)) {
+        result.natural_size = decoder->size();
+        result.can_decode_at_reduced_sizes = decoder->can_decode_at_reduced_sizes();
+        return result;
+    }
+
     result.is_animated = decoder->is_animated();
     result.loop_count = decoder->loop_count();
     result.frame_count = decoder->frame_count();
@@ -165,7 +182,7 @@ static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core:
     return result;
 }
 
-void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, IPC::Reply<ImageResult> reply)
+void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult> reply)
 {
     auto encoded_buffer = encoded_data.buffer();
     if (!encoded_buffer.is_valid()) {
@@ -175,8 +192,8 @@ void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data,
 
     auto& main_thread_event_loop = Core::EventLoop::current();
     Threading::ThreadPool::the().submit(
-        [strong_this = NonnullRefPtr(*this), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type)]() mutable {
-            auto result = decode_image_to_details(move(encoded_buffer), ideal_size, mime_type);
+        [strong_this = NonnullRefPtr(*this), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type), still_frame_byte_limit]() mutable {
+            auto result = decode_image_to_details(move(encoded_buffer), ideal_size, mime_type, still_frame_byte_limit);
 
             main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply), result = move(result)] mutable {
                 if (!strong_this->is_open())
