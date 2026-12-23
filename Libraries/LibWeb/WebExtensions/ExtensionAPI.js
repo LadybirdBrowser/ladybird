@@ -2888,7 +2888,15 @@
         const userScriptsKey = bootstrap.manifest.user_scripts;
         if (bootstrap.manifest.manifest_version === 2 && typeof userScriptsKey === "object" && userScriptsKey !== null)
             api.userScripts = buildUserScripts(isChrome);
-        if (bootstrap.manifest.manifest_version === 3 && hasPermission("userScripts")) api.userScripts = {};
+        if (bootstrap.manifest.manifest_version === 3 && hasPermission("userScripts")) {
+            const userScriptFunction = hubFunctions("userScripts");
+            api.userScripts = {
+                configureWorld: userScriptFunction("configureWorld", firstArgument, nothing),
+                register: userScriptFunction("register", firstArgument, nothing),
+                unregister: userScriptFunction("unregister", firstArgument, nothing),
+                getScripts: userScriptFunction("getScripts"),
+            };
+        }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
         if (hasPermission("cookies")) {
             const cookiesFunction = hubFunctions("cookies");

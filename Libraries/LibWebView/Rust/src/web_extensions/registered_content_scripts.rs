@@ -14,6 +14,9 @@
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/register
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/register
 
+mod user_scripts;
+pub use user_scripts::UserScripts;
+
 use std::path::{Path, PathBuf};
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
@@ -66,25 +69,30 @@ const MAX_SAVED_LENGTH: u64 = 16 * 1024 * 1024;
 
 const FILE_NAME: &str = "registered-content-scripts.json";
 
+/// The scripts that a file keeps, and the configuration of the world of user scripts, if it has one.
+type SavedScripts = (Vec<Value>, Option<Value>);
+
+/// What the file keeps for the version: Some(None) for a file of another version, and None if there is no file.
+fn read_version(file: &Path, version: &str) -> Option<Option<SavedScripts>> {
+    let text = resource_path::read_at_most(file, MAX_SAVED_LENGTH).ok()?;
+    let Ok(Value::Object(mut object)) = serde_json::from_slice::<Value>(&text) else {
+        return Some(None);
+    };
+    if object.get("version") != Some(&json!(version)) {
+        return Some(None);
+    }
+    match object.remove("scripts") {
+        Some(Value::Array(saved)) => Some(Some((saved, object.remove("world")))),
+        _ => Some(None),
+    }
+}
+
 /// The registrations in the file, if it keeps those of the version. The browser that owns the profile marks a file of
 /// another version as one of this version with none, so that a change back to that version does not bring them back.
 /// NB: A file that cannot be marked stays as it is, and the next load of another version by the owner tries again.
-fn read_saved(file: &Path, version: &str, ownership: ProfileOwnership) -> Option<Vec<Value>> {
-    let read = || {
-        let text = resource_path::read_at_most(file, MAX_SAVED_LENGTH).ok()?;
-        let Ok(Value::Object(mut object)) = serde_json::from_slice::<Value>(&text) else {
-            return Some(None);
-        };
-        if object.get("version") != Some(&json!(version)) {
-            return Some(None);
-        }
-        match object.remove("scripts") {
-            Some(Value::Array(saved)) => Some(Some(saved)),
-            _ => Some(None),
-        }
-    };
+fn read_saved(file: &Path, version: &str, ownership: ProfileOwnership) -> Option<SavedScripts> {
     // NB: No file is nothing to forget.
-    if let Some(saved) = read()? {
+    if let Some(saved) = read_version(file, version)? {
         return Some(saved);
     }
     if ownership != ProfileOwnership::Owner {
@@ -92,7 +100,7 @@ fn read_saved(file: &Path, version: &str, ownership: ProfileOwnership) -> Option
     }
     let _lock = profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Fail).ok()?;
     // NB: Another browser of the profile may have saved those of this version meanwhile.
-    if let Some(saved) = read()? {
+    if let Some(saved) = read_version(file, version)? {
         return Some(saved);
     }
     let marked = json!({ "version": version, "scripts": [] }).to_string();
@@ -398,7 +406,7 @@ impl RegisteredContentScripts {
         let Some(file) = &scripts.file else {
             return scripts;
         };
-        let Some(saved) = read_saved(file, version, ownership) else {
+        let Some((saved, _)) = read_saved(file, version, ownership) else {
             return scripts;
         };
         let mut budget = MAX_FILES_LENGTH;
@@ -929,6 +937,139 @@ impl RegisteredContentScripts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_scripts_and_their_world_last_for_one_extension_version() {
+        let directory = super::super::resource_path::tests::TemporaryDirectory::new("user-scripts");
+        let load = |version| UserScripts::load(Some(directory.path.clone()), version, ProfileOwnership::Owner, &Files);
+        let mut scripts = load("1");
+        let script = json!({"id":"shared","matches":["<all_urls>"],"js":[{"file":"one.js"},{"code":"void 0"}]});
+        let world = json!({"csp":"script-src 'unsafe-eval'","messaging":true});
+        scripts.handle("register", &[json!([script])], &Files).unwrap();
+        scripts
+            .handle("configureWorld", std::slice::from_ref(&world), &Files)
+            .unwrap();
+        let mut restored = load("1");
+        assert_eq!(restored.world, world);
+        let listed: Value = serde_json::from_str(&restored.handle("getScripts", &[], &Files).unwrap()).unwrap();
+        assert_eq!(listed[0]["id"], "shared");
+        assert_eq!(listed[0]["js"], script["js"]);
+        for version in ["2", "1"] {
+            let mut next = load(version);
+            assert_eq!(next.handle("getScripts", &[], &Files).unwrap(), "[]");
+            assert_eq!(next.world, json!({}));
+        }
+    }
+
+    #[test]
+    fn user_scripts_of_two_browsers_of_a_profile_are_all_kept() {
+        let directory = super::super::resource_path::tests::TemporaryDirectory::new("user-scripts");
+        let load = |ownership| UserScripts::load(Some(directory.path.clone()), "1", ownership, &Files);
+        let script = |id| json!([{"id":id,"matches":["<all_urls>"],"js":[{"file":"one.js"}]}]);
+        let ids = |scripts: &mut UserScripts| -> Vec<String> {
+            let listed = scripts.handle("getScripts", &[], &Files).unwrap();
+            let listed: Vec<Value> = serde_json::from_str(&listed).unwrap();
+            listed
+                .iter()
+                .map(|entry| entry["id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let mut owner = load(ProfileOwnership::Owner);
+        owner.handle("register", &[script("removed")], &Files).unwrap();
+        let mut other = load(ProfileOwnership::NotOwner);
+        owner.handle("unregister", &[], &Files).unwrap();
+        owner.handle("register", &[script("added")], &Files).unwrap();
+        other
+            .handle("configureWorld", &[json!({"messaging":true})], &Files)
+            .unwrap();
+        assert_eq!(ids(&mut other), ["added"]);
+        owner.handle("register", &[script("last")], &Files).unwrap();
+        assert_eq!(owner.world, json!({"messaging":true}));
+
+        let mut restarted = load(ProfileOwnership::Owner);
+        assert_eq!(ids(&mut restarted), ["added", "last"]);
+        assert_eq!(restarted.world, json!({"messaging":true}));
+        assert!(other.handle("register", &[script("last")], &Files).is_err());
+    }
+
+    #[test]
+    fn user_scripts_of_another_version_in_another_browser_are_kept() {
+        let directory = super::super::resource_path::tests::TemporaryDirectory::new("user-scripts");
+        let load = |version, ownership| UserScripts::load(Some(directory.path.clone()), version, ownership, &Files);
+        let script = |id| json!([{"id":id,"matches":["<all_urls>"],"js":[{"file":"one.js"}]}]);
+        let ids = |scripts: &mut UserScripts| {
+            let listed = scripts.handle("getScripts", &[], &Files).unwrap();
+            let listed: Value = serde_json::from_str(&listed).unwrap();
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["id"].clone())
+                .collect::<Vec<_>>()
+        };
+        load("1", ProfileOwnership::Owner)
+            .handle("register", &[script("old")], &Files)
+            .unwrap();
+        let mut other = load("1", ProfileOwnership::NotOwner);
+        load("2", ProfileOwnership::Owner)
+            .handle("register", &[script("new")], &Files)
+            .unwrap();
+
+        other.handle("register", &[script("late")], &Files).unwrap();
+        other
+            .handle("configureWorld", &[json!({"messaging":true})], &Files)
+            .unwrap();
+        other.handle("unregister", &[json!({"ids":["old"]})], &Files).unwrap();
+        assert_eq!(ids(&mut other), ["late"]);
+
+        let mut restarted = load("2", ProfileOwnership::Owner);
+        assert_eq!(ids(&mut restarted), ["new"]);
+        assert_eq!(restarted.world, json!({}));
+    }
+
+    #[test]
+    fn user_scripts_are_kept_after_those_of_another_version_could_not_be_forgotten() {
+        let directory = super::super::resource_path::tests::TemporaryDirectory::new("user-scripts");
+        let load = |version| UserScripts::load(Some(directory.path.clone()), version, ProfileOwnership::Owner, &Files);
+        let script = |id| json!([{"id":id,"matches":["<all_urls>"],"js":[{"file":"one.js"}]}]);
+        load("1").handle("register", &[script("old")], &Files).unwrap();
+
+        let lock_path = directory.path.join("user-scripts.json.lock");
+        std::fs::remove_file(&lock_path).unwrap();
+        std::fs::create_dir(&lock_path).unwrap();
+        let mut updated = load("2");
+        std::fs::remove_dir(&lock_path).unwrap();
+        updated.handle("register", &[script("new")], &Files).unwrap();
+
+        let listed = load("2").handle("getScripts", &[], &Files).unwrap();
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["id"], "new");
+    }
+
+    #[test]
+    fn a_saved_user_script_whose_file_is_missing_is_left_out() {
+        let directory = super::super::resource_path::tests::TemporaryDirectory::new("user-scripts");
+        let load = || UserScripts::load(Some(directory.path.clone()), "1", ProfileOwnership::Owner, &Files);
+        let script = |id, file| json!({"id":id,"matches":["<all_urls>"],"js":[{"file":file}]});
+        load()
+            .handle(
+                "register",
+                &[json!([
+                    script("first", "one.js"),
+                    script("gone", "gone.js"),
+                    script("last", "two.js")
+                ])],
+                &Files,
+            )
+            .unwrap();
+        let saved = directory.path.join("user-scripts.json");
+        let contents = std::fs::read_to_string(&saved).unwrap();
+        std::fs::write(&saved, contents.replace("gone.js", "missing.js")).unwrap();
+        let listed: Value = serde_json::from_str(&load().handle("getScripts", &[], &Files).unwrap()).unwrap();
+        let ids: Vec<_> = listed.as_array().unwrap().iter().map(|entry| &entry["id"]).collect();
+        assert_eq!(ids, ["first", "last"]);
+    }
 
     struct Files;
 

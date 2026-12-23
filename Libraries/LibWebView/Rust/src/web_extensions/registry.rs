@@ -23,6 +23,7 @@ use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestEr
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::permission_text::{Grants, PermissionGroup, describe_grants};
 use super::permissions;
+use super::registered_content_scripts::{self, UserScripts};
 use super::resource_path::{self, ResourcePathError};
 use super::signature;
 use super::storage;
@@ -2266,6 +2267,14 @@ impl ExtensionRegistry {
         let (installed, path) = self.installed.install(&package, &pending.prompt, now)?;
         let id = pending.prompt.id;
         self.installed_load_errors.remove(&id);
+        // NB: A disabled extension does not load at this version, which is when it would forget these otherwise.
+        if pending.state.installed_version.is_some()
+            && let Some(root) = &self.storage_root
+        {
+            let directory = root.join(&installed.uuid);
+            registered_content_scripts::forget_other_versions(&directory, &installed.version, self.ownership);
+            UserScripts::forget_other_versions(&directory, &installed.version, self.ownership);
+        }
         // Keep the old binding until the package commits. A failed transfer leaves the
         // installed package blocked, so the user can explicitly retry the replacement.
         if pending.prompt.replaces_folder_copy {
@@ -4165,6 +4174,46 @@ mod tests {
         let restored = profile_registry(&profile).load_installed(&id).unwrap();
         assert!(restored.manifest.permissions.has("storage"));
         assert!(!restored.manifest.permissions.has("userScripts"));
+    }
+
+    #[test]
+    fn updates_of_a_disabled_extension_forget_its_registered_scripts() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let install = |registry: &mut ExtensionRegistry, version: &str| {
+            let package = write_package(
+                &downloads,
+                &format!("scripts-{version}.xpi"),
+                &format!(
+                    r#"{{"manifest_version":3,"name":"Scripts","version":"{version}",
+                        "browser_specific_settings":{{"gecko":{{"id":"scripts@example.com"}}}},
+                        "optional_permissions":["userScripts"]}}"#
+                ),
+            );
+            let (request, _) = registry.begin_install(&package).unwrap();
+            registry.answer_install(request, true, 10).unwrap().unwrap().0
+        };
+        let id = install(&mut registry, "1");
+        let uuid = registry.installed_entry(&id).unwrap().uuid.clone();
+        registry.set_installed_enabled(&id, false).unwrap();
+        let directory = registry.storage_directory(&uuid).unwrap();
+        std::fs::create_dir_all(&directory).unwrap();
+        let files = ["user-scripts.json", "registered-content-scripts.json"].map(|name| directory.join(name));
+        for file in &files {
+            std::fs::write(file, r#"{"version":"1","scripts":[{"id":"kept"}]}"#).unwrap();
+        }
+        install(&mut registry, "2");
+        install(&mut registry, "1");
+        for file in &files {
+            let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+            assert_eq!(
+                saved,
+                serde_json::json!({"version":"1","scripts":[]}),
+                "{}",
+                file.display()
+            );
+        }
     }
 
     #[test]
