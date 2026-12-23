@@ -96,7 +96,7 @@
                     }
                 },
                 "MathML::MathMLElement": {
-                    "MathML::MathMLAnchorElement": ["shell", "activation behavior"],
+                    "MathML::MathMLAnchorElement": ["shell", "activation behavior", "focusability"],
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"
                 },

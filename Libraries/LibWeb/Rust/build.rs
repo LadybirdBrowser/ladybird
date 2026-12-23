@@ -2514,6 +2514,7 @@ enum ForwardedStep {
     ChildrenChanged,
     Adopting,
     ActivationBehavior,
+    Focusability,
 }
 
 impl ForwardedStep {
@@ -2526,6 +2527,7 @@ impl ForwardedStep {
             "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
+            "focusability" => Some(Self::Focusability),
             _ => None,
         }
     }
@@ -2540,6 +2542,7 @@ impl ForwardedStep {
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
+            Self::Focusability => "NODE_CLASS_HAS_FOCUSABILITY",
         }
     }
 
@@ -2594,6 +2597,12 @@ impl ForwardedStep {
                 "    virtual bool has_activation_behavior() const override\n    \
                  {\n        \
                  return DOM::RustFFI::rust_dom_has_activation_behavior(this);\n    \
+                 }\n"
+            }
+            Self::Focusability => {
+                "    virtual bool is_focusable() const override\n    \
+                 {\n        \
+                 return DOM::RustFFI::rust_dom_is_class_focusable(this);\n    \
                  }\n"
             }
         }

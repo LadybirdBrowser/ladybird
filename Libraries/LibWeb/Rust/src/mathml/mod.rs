@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2023, Jonah Shafran <jonahshafran@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -6,20 +7,30 @@
 
 //! The steps of MathML elements that Rust runs, see dom/element_steps.rs.
 
+pub(crate) mod math_ml_anchor_element;
 pub(crate) mod presentational_hints;
+
+use ak::Utf16StringUnits;
 
 use crate::css::parser::value_parser::parse_attribute_as_css_type;
 use crate::css::style_compute::{absolute_length_to_px, em_length_unit, ex_length_unit, length_unit_is_absolute};
 use crate::css::style_value::StyleValueData;
 use crate::css::value_codes::VALUE_TYPE_LENGTH_PERCENTAGE;
+use crate::dom::attributes::changed_attribute_value;
+use crate::dom::cssom_view::host_of;
 use crate::dom::element::Element;
-use crate::dom::node::NodeCell;
+use crate::dom::event_handlers::{EventHandlerContentAttributes, element_event_handler_attribute_changed};
+use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
+use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::strings::BorrowedString;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::layout::layout_changes::set_math_attribute_facts;
 use crate::layout::math_formatting_context::{MathAttributeFacts, MathLength, math_boolean, math_length_unit};
 use crate::render_state::DocumentHost;
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -87,8 +98,61 @@ fn math_form_attribute(element: Element<'_>) -> u8 {
     0
 }
 
-/// Publishes the MathML attributes of `element`, which the layout of its box reads, keyed by its style node. An element
-/// with no style node has no box and publishes nothing.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    _old_value: Option<BorrowedString>,
+    value_changed: bool,
+) {
+    if name.namespace().is_some() {
+        return;
+    }
+    let local_name = name.local_name().raw_identity();
+
+    // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
+    if matches!(name.local_name().units(), Utf16StringUnits::Ascii(units) if units.starts_with(b"on")) {
+        let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
+        element_event_handler_attribute_changed(
+            main_thread,
+            element,
+            EventHandlerContentAttributes::Global,
+            local_name,
+            value,
+        );
+    }
+
+    if value_changed && layout_reads_attribute(local_name) {
+        if let Some(host) = host_of(main_thread, element) {
+            publish_attribute_facts(host, element.read(main_thread));
+        }
+        set_needs_layout_update(main_thread, element, LayoutUpdateReason::MathMLAttributeChange);
+    }
+}
+
+fn layout_reads_attribute(name: usize) -> bool {
+    [
+        ak::fly_string_raw!("width"),
+        ak::fly_string_raw!("height"),
+        ak::fly_string_raw!("depth"),
+        ak::fly_string_raw!("lspace"),
+        ak::fly_string_raw!("rspace"),
+        ak::fly_string_raw!("voffset"),
+        ak::fly_string_raw!("linethickness"),
+        ak::fly_string_raw!("minsize"),
+        ak::fly_string_raw!("maxsize"),
+        ak::fly_string_raw!("form"),
+        ak::fly_string_raw!("stretchy"),
+        ak::fly_string_raw!("symmetric"),
+        ak::fly_string_raw!("largeop"),
+        ak::fly_string_raw!("movablelimits"),
+        ak::fly_string_raw!("accent"),
+        ak::fly_string_raw!("accentunder"),
+    ]
+    .contains(&name)
+}
+
+/// Publishes the MathML attributes of `element`, for C++.
 ///
 /// # Safety
 ///
@@ -100,6 +164,11 @@ pub unsafe extern "C" fn rust_mathml_publish_attribute_facts(host: &DocumentHost
     let main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let node = unsafe { NodeRef::from_cell(element, &main_thread) }.read(&main_thread);
+    publish_attribute_facts(host, node);
+}
+
+/// Publishes the MathML attributes of `node` that the layout of its box reads.
+fn publish_attribute_facts(host: &DocumentHost, node: Node<'_>) {
     let Some(style_node) = node.core().style_node_id() else {
         return;
     };

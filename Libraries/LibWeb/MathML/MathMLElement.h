@@ -18,10 +18,6 @@ class AK_COMPACT_EMPTY_BASES MathMLElement : public DOM::Element
     WEB_WRAPPABLE(MathMLElement, DOM::Element);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    // ^EventTarget
-    virtual bool is_focusable() const override;
-
 protected:
     explicit MathMLElement(DOM::RustMadePrefix);
     explicit MathMLElement(DOM::VtableProbe);

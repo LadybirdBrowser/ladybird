@@ -1163,18 +1163,3 @@ pub unsafe extern "C" fn rust_html_hyperlink_lend_url(
         unsafe { on_url(context, (&raw const url).cast()) };
     }
 }
-
-/// Runs the steps for a change to the href attribute of `element`, an SVG a or MathML a element, whose C++ classes have
-/// attribute change steps of their own.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_hyperlink_href_attribute_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    href_attribute_changed(&mut main_thread, element);
-}

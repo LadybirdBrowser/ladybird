@@ -51,6 +51,7 @@ fn mathml_element_is_presentational_hint(element: Element<'_>, name: usize) -> b
 pub(crate) const MATHML_ELEMENT: ElementSteps = ElementSteps {
     is_presentational_hint: Some(mathml_element_is_presentational_hint),
     presentational_hints: Some(mathml_element_presentational_hints),
+    attribute_change_steps: Some(super::attribute_change_steps),
     ..ElementSteps::NONE
 };
 
@@ -168,7 +169,7 @@ pub(crate) const MI: ElementSteps = ElementSteps {
         mathml_element_is_presentational_hint(element, name) || name == ak::fly_string_raw!("mathvariant")
     }),
     presentational_hints: Some(mi_presentational_hints),
-    ..ElementSteps::NONE
+    ..MATHML_ELEMENT
 };
 
 fn mi_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -193,7 +194,7 @@ pub(crate) const MSPACE: ElementSteps = ElementSteps {
             )
     }),
     presentational_hints: Some(mspace_presentational_hints),
-    ..ElementSteps::NONE
+    ..MATHML_ELEMENT
 };
 
 fn mspace_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {

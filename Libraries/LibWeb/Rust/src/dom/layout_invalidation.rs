@@ -15,6 +15,7 @@ use crate::stage::MainThread;
 #[derive(Clone, Copy)]
 pub enum LayoutUpdateReason {
     CanvasWidthOrHeightChange,
+    MathMLAttributeChange,
 }
 
 unsafe extern "C" {
