@@ -11,6 +11,7 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixel
 use crate::layout::geometry::{Frame, Side};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::host::FfiVisualContextTreeInputs;
+use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::PaintableRowsRead;
@@ -27,8 +28,8 @@ pub(crate) struct ResolvedStickyInsets {
 
 // https://drafts.csswg.org/css-position/#stickypos-insets
 // The sticky view rectangle comes from the nearest scroll container, even one without scrollable overflow.
-fn nearest_scroll_container_along_containing_blocks(
-    layout_arena: &impl PaintableRowsRead,
+pub(crate) fn nearest_scroll_container_along_containing_blocks(
+    layout_arena: &impl PaintRead,
     slot: NodeSlotId,
 ) -> Option<NodeSlotId> {
     let mut block = layout_arena.paintable_data(slot).containing_block;
@@ -48,8 +49,8 @@ fn nearest_scroll_container_along_containing_blocks(
 }
 
 // https://drafts.csswg.org/css-position/#insets
-fn resolve_sticky_insets_in_css_pixels(
-    layout_arena: &impl PaintableRowsRead,
+pub(crate) fn resolve_sticky_insets_in_css_pixels(
+    layout_arena: &impl PaintRead,
     slot: NodeSlotId,
     scrollport_size: CssPixelSize,
     border_box_size: CssPixelSize,
@@ -127,7 +128,7 @@ fn resolve_sticky_insets_in_css_pixels(
 
 // NB: The computed margins, with auto as zero. The used margins of a block include the space its width leaves free.
 fn computed_margins_in_css_pixels(
-    layout_arena: &impl PaintableRowsRead,
+    layout_arena: &impl PaintRead,
     slot: NodeSlotId,
     percentage_basis: CssPixels,
 ) -> FfiPixelBox {
@@ -202,6 +203,46 @@ fn nearest_sticky_holding_containing_block(
     None
 }
 
+/// The containing block that the sticky box in `slot` moves within, past any anonymous flow wrappers, and the region it
+/// moves in, in absolute coordinates, where the scroll container it sticks to is `scroller`. None while the row of that
+/// containing block has been replaced by a subtree relayout.
+pub(crate) fn sticky_containing_block_region(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    scroller: NodeSlotId,
+) -> Option<(NodeSlotId, CssPixelRect)> {
+    let mut containing_block = layout_arena.paintable_data(slot).containing_block;
+    // https://drafts.csswg.org/css2/#anonymous-block-level
+    // Anonymous flow wrappers group inline content, but their bounds don't constrain sticky movement.
+    while style_queries::is_anonymous(layout_arena, containing_block)
+        && style_queries::display(layout_arena, containing_block).is_flow_inside()
+        && !layout_arena.node_is_generated_for_pseudo_element(containing_block)
+    {
+        containing_block = layout_arena.paintable_data(containing_block).containing_block;
+        if !layout_arena.paintable_row_is_populated(containing_block) {
+            return None;
+        }
+    }
+    // NB: The box moves within the content box of its containing block, less its own margins. For the scroll
+    //     container itself, that is its scrollable overflow rectangle less its padding. This matches other engines.
+    let containing_block_content_box = if containing_block == scroller {
+        let overflow_rect = paintable_geometry::scrollable_overflow_rect(layout_arena, containing_block)
+            .unwrap_or_else(|| paintable_geometry::absolute_padding_box_rect(layout_arena, containing_block));
+        let padding = paintable_geometry::committed_padding(layout_arena, containing_block);
+        deflated(overflow_rect, padding)
+    } else {
+        paintable_geometry::absolute_rect(layout_arena, containing_block)
+    };
+    let containing_block_width = paintable_geometry::absolute_rect(layout_arena, containing_block).width;
+    Some((
+        containing_block,
+        deflated(
+            containing_block_content_box,
+            computed_margins_in_css_pixels(layout_arena, slot, containing_block_width),
+        ),
+    ))
+}
+
 // The geometry stays zero while either row has been replaced by a subtree relayout: the pending
 // tree rebuild recreates the node before anything reads it.
 pub(crate) fn compute_sticky_data(
@@ -245,36 +286,17 @@ pub(crate) fn compute_sticky_data(
     }
 
     let sticky_border_box_rect = paintable_geometry::absolute_border_box_rect(layout_arena, paintable);
-    let mut containing_block = layout_arena.paintable_data(paintable).containing_block;
-    // https://drafts.csswg.org/css2/#anonymous-block-level
-    // Anonymous flow wrappers group inline content, but their bounds don't constrain sticky movement.
-    while style_queries::is_anonymous(layout_arena, containing_block)
-        && style_queries::display(layout_arena, containing_block).is_flow_inside()
-        && !layout_arena.node_is_generated_for_pseudo_element(containing_block)
-    {
-        containing_block = layout_arena.paintable_data(containing_block).containing_block;
-        if !layout_arena.paintable_row_is_populated(containing_block) {
-            return data;
-        }
-    }
-    let scroller_rect = paintable_geometry::absolute_rect(layout_arena, scroller);
-    // NB: The box moves within the content box of its containing block, less its own margins. For the scroll
-    //     container itself, that is its scrollable overflow rectangle less its padding. This matches other engines.
-    let containing_block_content_box = if containing_block == scroller {
-        let overflow_rect = paintable_geometry::scrollable_overflow_rect(layout_arena, containing_block)
-            .unwrap_or_else(|| paintable_geometry::absolute_padding_box_rect(layout_arena, containing_block));
-        let padding = paintable_geometry::committed_padding(layout_arena, containing_block);
-        deflated(overflow_rect, padding)
-    } else {
+    let Some((containing_block, containing_block_region)) =
+        sticky_containing_block_region(layout_arena, paintable, scroller)
+    else {
+        return data;
+    };
+    if containing_block != scroller {
         data.containing_block_sticky =
             nearest_sticky_holding_containing_block(layout_arena, scroll_state, sticky_slot, containing_block);
-        paintable_geometry::absolute_rect(layout_arena, containing_block)
-    };
-    let containing_block_width = paintable_geometry::absolute_rect(layout_arena, containing_block).width;
-    let containing_block_region = deflated(
-        containing_block_content_box.translated(-scroller_rect.x, -scroller_rect.y),
-        computed_margins_in_css_pixels(layout_arena, paintable, containing_block_width),
-    );
+    }
+    let scroller_rect = paintable_geometry::absolute_rect(layout_arena, scroller);
+    let containing_block_region = containing_block_region.translated(-scroller_rect.x, -scroller_rect.y);
 
     let scale = device_pixels_per_css_pixel as f32;
     let device_point = |point: CssPixelPoint| FloatPoint {

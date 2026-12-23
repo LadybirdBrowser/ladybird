@@ -13,13 +13,14 @@ use super::animation::{
 use super::snapshot::{TimelineClock, TimelineClockSource};
 use super::timeline_state::TimelineState;
 use super::timing::{TimeValue, TimelineSample};
-use crate::css::css_enums::{direction, writing_mode};
+use crate::css::css_enums::{direction, positioning, writing_mode};
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, optional_style_values_equal};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::paint_read::{GeometryRead, PaintRow};
+use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
+use crate::painting::paintable_geometry;
 use crate::painting::paintable_geometry::{
     first_fragment_border_box_rect, first_fragment_padding_box_rect, has_scrollable_overflow, scrollable_overflow_rect,
     unbroken_content_size,
@@ -298,11 +299,207 @@ impl ScrollerMetrics {
 pub(crate) struct SubjectMetrics {
     pub(crate) start: f64,
     pub(crate) size: f64,
+    pub(crate) sticky: StickyAdjustments,
+}
+
+/// How far a sticky positioned box, the subject of a view timeline or a box around it, moves the ranges of the view
+/// timeline, in CSS pixels along its axis.
+/// https://drafts.csswg.org/scroll-animations-1/#view-timelines-ranges
+/// For sticky-positioned boxes the 0% and 100% progress conditions can sometimes be satisfied by a range of scroll
+/// positions rather than just one. Each range therefore indicates whether to use the earliest or latest qualifying
+/// position.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct StickyAdjustments {
+    /// How much later the cover range starts, and ends.
+    pub(crate) cover_start: f64,
+    pub(crate) cover_end: f64,
+    /// How much further the scroller scrolls while the subject crosses the end edge, and the start edge, of its view
+    /// progress visibility range.
+    pub(crate) entry_crossing: f64,
+    pub(crate) exit_crossing: f64,
+}
+
+/// Where a subject is, relative to the ranges of its view timeline, while the sticky box that holds it is stuck.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stickiness {
+    WhileContained,
+    WhileCovering,
+    BeforeEntry,
+    DuringEntry,
+    DuringExit,
+    AfterExit,
+}
+
+impl Stickiness {
+    /// Where a subject of size `subject_size` that starts at `subject_start` is in a scrollport of size
+    /// `scrollport_size`, while the sticky box that holds it, which starts at `sticky_start`, is stuck at
+    /// `stuck_position` in the scrollport.
+    fn of(stuck_position: f64, sticky_start: f64, scrollport_size: f64, subject_start: f64, subject_size: f64) -> Self {
+        let subject_start = stuck_position + subject_start - sticky_start;
+        let subject_end = subject_start + subject_size;
+        if subject_start < 0.0 && subject_end > scrollport_size {
+            Self::WhileCovering
+        } else if subject_start > scrollport_size {
+            Self::BeforeEntry
+        } else if subject_end > scrollport_size {
+            Self::DuringEntry
+        } else if subject_end < 0.0 {
+            Self::AfterExit
+        } else if subject_start < 0.0 {
+            Self::DuringExit
+        } else {
+            Self::WhileContained
+        }
+    }
+}
+
+impl StickyAdjustments {
+    /// How the nearest sticky positioned box around the subject in `subject`, inclusive, moves its view timeline ranges
+    /// along the axis of `scroller`, whose box is `scroller_box`, where the subject starts at `subject_start` and has the
+    /// size `subject_size`. Only a sticky box that sticks to that scroller counts.
+    /// INTEROP: Only the nearest sticky box is accounted for, and not one along a reversed axis, like in other engines.
+    fn measure(
+        arena: &LayoutNodeArena,
+        subject: NodeSlotId,
+        scroller_box: NodeSlotId,
+        scroller: &ScrollerMetrics,
+        subject_start: f64,
+        subject_size: f64,
+    ) -> Self {
+        use crate::painting::visual_context::refresh;
+        if scroller.is_reversed {
+            return Self::default();
+        }
+        // NB: A scroll container around the subject is where the search stops, since a sticky box around it moves the
+        //     scrollport it holds along with the subject. The subject itself may be both.
+        let mut sticky = subject;
+        loop {
+            if sticky.is_invalid() || !arena.paintable_row_is_populated(sticky) {
+                return Self::default();
+            }
+            if sticky != subject && crate::painting::style_queries::is_scroll_container(arena, sticky) {
+                return Self::default();
+            }
+            if arena
+                .node_style_if_live(sticky)
+                .is_some_and(crate::painting::style_queries::is_sticky_position)
+            {
+                break;
+            }
+            // NB: An inline box holds the in-flow boxes inside it without being their containing block, and moves them
+            //     when it sticks. An absolutely positioned box moves with its containing block instead, which may be an
+            //     inline box around it, but the containing block link of the box only names a block container.
+            let position = crate::painting::style_queries::position(arena, sticky);
+            let containing_block = arena.paintable_data(sticky).containing_block;
+            let is_inline = |slot| crate::painting::node_painting::is_fragmented_inline(arena, slot);
+            sticky = match position {
+                positioning::FIXED => containing_block,
+                positioning::ABSOLUTE => std::iter::successors(arena.node_parent_if_live(sticky), |&ancestor| {
+                    arena.node_parent_if_live(ancestor)
+                })
+                .take_while(|&ancestor| ancestor != containing_block)
+                .find(|&ancestor| {
+                    is_inline(ancestor)
+                        && crate::painting::style_queries::establishes_positioning_containing_blocks(arena, ancestor).0
+                })
+                .unwrap_or(containing_block),
+                _ => arena
+                    .node_parent_if_live(sticky)
+                    .filter(|&parent| is_inline(parent))
+                    .unwrap_or(containing_block),
+            };
+        }
+        // NB: A sticky box that sticks to another scroll container moves the scrollport of the timeline along with the
+        //     subject, so it doesn't move the ranges.
+        let Some(scroll_container) = refresh::nearest_scroll_container_along_containing_blocks(arena, sticky)
+            .filter(|&scroll_container| scroll_container == scroller_box)
+        else {
+            return Self::default();
+        };
+        let Some((_, region)) = refresh::sticky_containing_block_region(arena, sticky, scroll_container) else {
+            return Self::default();
+        };
+        let sticky_box = paintable_geometry::absolute_border_box_rect(arena, sticky);
+        let insets = refresh::resolve_sticky_insets_in_css_pixels(
+            arena,
+            sticky,
+            paintable_geometry::absolute_rect(arena, scroll_container).size(),
+            sticky_box.size(),
+        );
+        let vertical = scroller.is_vertical;
+        let (start_inset, end_inset) = match vertical {
+            true => (insets.top, insets.bottom),
+            false => (insets.left, insets.right),
+        };
+        let sticky_start = along(vertical, sticky_box.y, sticky_box.x);
+        let sticky_size = along(vertical, sticky_box.height, sticky_box.width);
+        let region_start = along(vertical, region.y, region.x);
+        let region_size = along(vertical, region.height, region.width);
+        let scrollport_size = scroller.scrollport_size;
+        let stickiness = |stuck_position: f64| {
+            Stickiness::of(
+                stuck_position,
+                sticky_start,
+                scrollport_size,
+                subject_start,
+                subject_size,
+            )
+        };
+
+        // NB: An inset at the start lets the box move forward, toward the end of its containing block, as far as the
+        //     room after it there, and one at the end lets it move backward as far as the room before it. A box that
+        //     already overflows its containing block doesn't move the other way.
+        let (forward, forward_stickiness) = start_inset.map_or((0.0, Stickiness::WhileContained), |inset| {
+            (
+                (region_start + region_size - (sticky_start + sticky_size)).max(0.0),
+                stickiness(inset.to_double()),
+            )
+        });
+        let (backward, backward_stickiness) = end_inset.map_or((0.0, Stickiness::WhileContained), |inset| {
+            (
+                (region_start - sticky_start).min(0.0),
+                stickiness(scrollport_size - inset.to_double() - sticky_size),
+            )
+        });
+
+        let mut adjustments = Self::default();
+        if forward_stickiness == Stickiness::BeforeEntry {
+            adjustments.cover_start += forward;
+        }
+        if backward_stickiness != Stickiness::BeforeEntry {
+            adjustments.cover_start += backward;
+        }
+        if matches!(forward_stickiness, Stickiness::DuringEntry | Stickiness::WhileCovering) {
+            adjustments.entry_crossing += forward;
+        }
+        if matches!(backward_stickiness, Stickiness::DuringEntry | Stickiness::WhileCovering) {
+            adjustments.entry_crossing -= backward;
+        }
+        if matches!(forward_stickiness, Stickiness::DuringExit | Stickiness::WhileCovering) {
+            adjustments.exit_crossing += forward;
+        }
+        if matches!(backward_stickiness, Stickiness::DuringExit | Stickiness::WhileCovering) {
+            adjustments.exit_crossing -= backward;
+        }
+        if forward_stickiness != Stickiness::AfterExit {
+            adjustments.cover_end += forward;
+        }
+        if backward_stickiness == Stickiness::AfterExit {
+            adjustments.cover_end += backward;
+        }
+        adjustments
+    }
 }
 
 impl SubjectMetrics {
-    /// The subject whose box `arena` lays out in `subject`, along the axis of `scroller`, where it has a box.
-    pub(crate) fn measure(arena: &LayoutNodeArena, subject: NodeSlotId, scroller: &ScrollerMetrics) -> Option<Self> {
+    /// The subject whose box `arena` lays out in `subject`, along the axis of `scroller`, whose box is `scroller_box`,
+    /// where it has a box.
+    pub(crate) fn measure(
+        arena: &LayoutNodeArena,
+        subject: NodeSlotId,
+        scroller_box: NodeSlotId,
+        scroller: &ScrollerMetrics,
+    ) -> Option<Self> {
         if !arena.paintable_row_is_populated(subject) {
             return None;
         }
@@ -314,12 +511,13 @@ impl SubjectMetrics {
         let size = along(vertical, border_box.height, border_box.width);
         // NB: Along a reversed axis, scrolling away from the scroll origin moves toward the physical start, so the
         //     subject is placed from the physical end of the scrollport, mirrored into the coordinates it starts in.
+        let sticky = StickyAdjustments::measure(arena, subject, scroller_box, scroller, start, size);
         let start = if scroller.is_reversed {
             2.0 * scroller.scrollport_start + scroller.scrollport_size - (start + size)
         } else {
             start
         };
-        Some(Self { start, size })
+        Some(Self { start, size, sticky })
     }
 }
 
@@ -378,6 +576,7 @@ pub(crate) struct ViewTimelineMetrics {
     /// Where the subject's border box starts, from the start of the scrollport, and its size.
     pub(crate) subject_offset: f64,
     pub(crate) subject_size: f64,
+    pub(crate) sticky: StickyAdjustments,
 }
 
 /// The scroll offsets at the start and at the end of a named timeline range, in CSS pixels.
@@ -420,17 +619,28 @@ impl ViewTimelineMetrics {
             inset_end,
             subject_offset: subject.start - scroller.scrollport_start,
             subject_size: subject.size,
+            sticky: subject.sticky,
         }
     }
 
     /// The start of the cover range.
     pub(crate) fn cover_start(&self) -> f64 {
-        self.subject_offset - (self.scrollport_size - self.inset_end)
+        self.subject_offset - (self.scrollport_size - self.inset_end) + self.sticky.cover_start
     }
 
     /// The end of the cover range.
     pub(crate) fn cover_end(&self) -> f64 {
-        self.subject_offset + self.subject_size - self.inset_start
+        self.subject_offset + self.subject_size - self.inset_start + self.sticky.cover_end
+    }
+
+    /// How far the scroller scrolls while the subject crosses the end edge of its view progress visibility range.
+    fn entry_crossing_distance(&self) -> f64 {
+        self.subject_size + self.sticky.entry_crossing
+    }
+
+    /// How far the scroller scrolls while the subject crosses the start edge of its view progress visibility range.
+    fn exit_crossing_distance(&self) -> f64 {
+        self.subject_size + self.sticky.exit_crossing
     }
 
     /// https://drafts.csswg.org/scroll-animations-1/#view-timelines-ranges
@@ -453,8 +663,8 @@ impl ViewTimelineMetrics {
                 // Represents the range during which the principal box is either fully contained by, or fully covers,
                 // its view progress visibility range within the scrollport.
                 sorted(
-                    self.cover_start() + self.subject_size,
-                    self.cover_end() - self.subject_size,
+                    self.cover_start() + self.entry_crossing_distance(),
+                    self.cover_end() - self.exit_crossing_distance(),
                 )
             }
             TimelineRangeName::Entry => {
@@ -471,11 +681,11 @@ impl ViewTimelineMetrics {
             }
             TimelineRangeName::EntryCrossing => {
                 // Represents the range during which the principal box crosses the end border edge.
-                sorted(self.cover_start(), self.cover_start() + self.subject_size)
+                sorted(self.cover_start(), self.cover_start() + self.entry_crossing_distance())
             }
             TimelineRangeName::ExitCrossing => {
                 // Represents the range during which the principal box crosses the start border edge.
-                sorted(self.cover_end() - self.subject_size, self.cover_end())
+                sorted(self.cover_end() - self.exit_crossing_distance(), self.cover_end())
             }
             TimelineRangeName::Scroll => {
                 // Represents the full range of the scroll container on which the view progress timeline is defined.
@@ -598,7 +808,7 @@ impl ScrollTimelineState {
         let subject = self
             .view
             .as_ref()
-            .and_then(|_| SubjectMetrics::measure(arena, boxes.subject, &scroller));
+            .and_then(|_| SubjectMetrics::measure(arena, boxes.subject, boxes.scroller, &scroller));
         (Some(scroller), subject)
     }
 
@@ -673,11 +883,11 @@ impl ScrollTimelineSnapshot {
     /// Has the timeline follow the layout `arena` holds, as a host's layout decides its next rendering update's
     /// samples. What makes the timeline inactive there leaves it where it was: the host decides that.
     pub(crate) fn follow_layout(&mut self, arena: &LayoutNodeArena) {
-        let scroller = StyleNodeID::from_raw(self.scroller.scroller_style_node)
+        let scroller_box = StyleNodeID::from_raw(self.scroller.scroller_style_node)
             .map_or_else(|| arena.layout_root(), |element| arena.bound_row(element));
         let Some(scroller) = ScrollerMetrics::measure(
             arena,
-            scroller,
+            scroller_box,
             Some(self.scroller.scroll_node),
             self.scroller.scroller_style_node,
             self.scroller.vertical,
@@ -693,7 +903,8 @@ impl ScrollTimelineSnapshot {
         let Some(view) = &mut self.view else {
             return;
         };
-        let Some(subject) = SubjectMetrics::measure(arena, arena.bound_row(view.subject), &scroller) else {
+        let Some(subject) = SubjectMetrics::measure(arena, arena.bound_row(view.subject), scroller_box, &scroller)
+        else {
             return;
         };
         let metrics = ViewTimelineMetrics::new(
@@ -1509,6 +1720,7 @@ mod tests {
         let subject = SubjectMetrics {
             start: 300.0,
             size: 50.0,
+            sticky: StickyAdjustments::default(),
         };
         update(&timeline, Some(&metrics), Some(&subject));
         // The cover range runs from 300 - (100 - 20) = 220 to 300 + 50 - 10 = 340.
