@@ -2995,7 +2995,6 @@ impl<'pass> GridFormattingContext<'pass> {
     /// Whether the automatic sizes of a non-replaced item with a preferred aspect ratio are stretched in the row axis
     /// when the columns are sized again, so that its inline size contributions follow its row through the ratio.
     fn item_inline_size_follows_row_size(&self, item: GridItem) -> bool {
-        let style = self.item_style(item);
         let facts = self.item_facts(item);
         facts.has_preferred_aspect_ratio()
             && !facts.is_replaced_box()
@@ -3005,8 +3004,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 self.item_alignment(item, Axis::Row).position,
                 SelfPosition::Normal | SelfPosition::Stretch
             )
-            && !style.margin_top().is_auto()
-            && !style.margin_bottom().is_auto()
+            && (self.grid_item_is_subgridded(item, Axis::Row) || !self.item_has_auto_margin_in_rows(item))
     }
 
     // https://drafts.csswg.org/css-grid-2/#algo-overview
@@ -5118,6 +5116,13 @@ impl<'pass> GridFormattingContext<'pass> {
     }
 
     fn item_is_stretched(&self, item: GridItem, axis: Axis) -> bool {
+        // https://drafts.csswg.org/css-grid-2/#subgrid-box-alignment
+        // The subgrid is always stretched in its subgridded dimension(s): the align-self/justify-self properties on it
+        // are ignored, as are any specified width/height constraints.
+        // NB: So its auto margins have no free space to absorb there.
+        if self.grid_item_is_subgridded(item, axis) {
+            return true;
+        }
         let style = self.item_style(item);
         let has_auto_margin = if axis.is_column() {
             style.margin_left().is_auto() || style.margin_right().is_auto()
@@ -5529,7 +5534,9 @@ impl<'pass> GridFormattingContext<'pass> {
         let mut transferred_block_size = None;
         // NB: The sizing of a replaced element resolves a calc-size() with an auto basis itself.
         let mut size_resolved_calc_size = false;
-        let size = if self.replaced_item_is_explicitly_stretched(item, axis) {
+        // NB: A subgrid is stretched in its subgridded axes even if it has a preferred aspect ratio.
+        let size = if self.grid_item_is_subgridded(item, axis) || self.replaced_item_is_explicitly_stretched(item, axis)
+        {
             containing - self.item_margin_box_start(item, axis) - self.item_margin_box_end(item, axis)
         } else if self.size_transfers_from_stretched_size(item, axis)
             && (!axis.is_column() || self.transfer_stretched_block_sizes)

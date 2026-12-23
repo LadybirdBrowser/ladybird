@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .parent {
+        display: grid;
+        width: 300px;
+        grid-template-rows: 40px 60px;
+    }
+
+    .max-content {
+        width: max-content;
+    }
+
+    .subgrid {
+        display: grid;
+        grid-row: 1 / 3;
+        grid-template-rows: subgrid;
+        aspect-ratio: 2 / 1;
+    }
+
+    .auto-margins {
+        margin: auto 0;
+    }
+
+    .all-auto-margins {
+        margin: auto;
+    }
+
+    .last-baseline {
+        align-self: last baseline;
+    }
+
+    .item {
+        grid-row: 2;
+    }
+</style>
+<div class="parent"><div class="subgrid auto-margins"><div class="item"></div></div></div>
+<div class="parent"><div class="subgrid last-baseline"><div class="item"></div></div></div>
+<div class="parent max-content"><div class="subgrid auto-margins"><div class="item"></div></div></div>
+<div class="parent"><div class="subgrid all-auto-margins"><div class="item"></div></div></div>
