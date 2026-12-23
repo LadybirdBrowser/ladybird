@@ -249,7 +249,6 @@ private:
     virtual void view_pointer_lock_change(u64 view_id, bool locked, String host) override;
     virtual void view_request_color_picker(u64 view_id, Color current_color) override;
     virtual void view_request_paste_confirmation(u64 view_id, IPC::Reply<bool> reply) override;
-    virtual void view_cancel_paste_confirmation(u64 view_id) override;
     virtual void view_request_display_capture_choice(u64 view_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply) override;
     virtual void view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) override;
     virtual void view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply) override;

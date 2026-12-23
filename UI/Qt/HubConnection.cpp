@@ -1342,12 +1342,6 @@ void HubConnection::view_request_paste_confirmation(u64 view_id, IPC::Reply<bool
         reply(false);
 }
 
-void HubConnection::view_cancel_paste_confirmation(u64 view_id)
-{
-    if (auto* view = RemoteView::find(view_id); view && view->on_cancel_paste_confirmation)
-        view->on_cancel_paste_confirmation();
-}
-
 void HubConnection::view_request_display_capture_choice(u64 view_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_display_capture_choice)

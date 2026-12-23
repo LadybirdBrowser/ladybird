@@ -433,8 +433,7 @@ public:
     Function<void(Utf16String, Utf16String, Utf16String, Utf16String, IPC::Reply<Optional<Utf16String>>)> on_request_date_picker;
     decltype(Hub::View::on_request_permission) on_request_permission;
     Function<void(WebView::PermissionPromptRequest const&)> on_cancel_permission_prompt;
-    decltype(Hub::View::on_request_paste_confirmation) on_request_paste_confirmation;
-    decltype(Hub::View::on_cancel_paste_confirmation) on_cancel_paste_confirmation;
+    Function<void(IPC::Reply<bool>)> on_request_paste_confirmation;
     // Has the user choose a monitor or a window to share with the document of the origin in the browser's own picker,
     // and replies with what the user chose, or with nothing once the user cancels.
     Function<void(ScreenCapture::SelectionOptions, URL::Origin const& origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>>)> on_request_display_capture_choice;

@@ -100,6 +100,7 @@ private:
     IPC::ReplyScope m_permission_replies;
     IPC::ReplyScope m_authentication_reply;
     IPC::ReplyScope m_display_capture_choice;
+    IPC::ReplyScope m_paste_confirmation;
     IPC::ReplyScope m_security_key_prompt;
 };
 
