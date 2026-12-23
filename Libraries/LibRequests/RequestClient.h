@@ -118,8 +118,6 @@ private:
 
     HashMap<u64, NonnullRefPtr<WebSocket>> m_websockets;
     u64 m_next_websocket_id { 0 };
-
-    u64 m_next_prompt_for_credentials_id { 0 };
 };
 
 }

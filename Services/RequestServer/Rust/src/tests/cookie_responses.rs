@@ -8,6 +8,7 @@ use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::wire::ByteString;
 use libipc_rust::{Reply, ReplyTo};
+use tokio::sync::oneshot;
 
 use super::harness::{
     TIMEOUT, TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options,
@@ -1122,8 +1123,7 @@ fn stored_credentials_that_a_server_rejects_are_reported() {
 fn a_prompt_for_credentials_goes_to_the_ui_process_and_back() {
     run_test(default_options(), async |mut service| {
         let mut client = connect(&mut service).await;
-        let prompt = |prompt_id| request_server::messages::PromptForCredentials {
-            prompt_id,
+        let prompt = || request_server::messages::PromptForCredentials {
             page_id: 3,
             url: wire_url("http://example.com/protected/page"),
             network_isolation_key: None,
@@ -1141,34 +1141,29 @@ fn a_prompt_for_credentials_goes_to_the_ui_process_and_back() {
         };
         let prompted = |entry_id| request_server_control_client::messages::PromptForCredentialsResponse { entry_id };
 
-        let first = client.call(prompt(0));
+        let first = client.call(prompt());
         let (forwarded, reply) = take_prompt(&mut service).await;
-        assert_eq!((forwarded.client_id, forwarded.prompt_id), (client.id, 0));
+        assert_eq!(forwarded.client_id, client.id);
         assert_eq!(forwarded.page_id, 3);
         assert_eq!(forwarded.realm.0, b"the realm");
         reply.send(prompted(Some(9)));
         assert_eq!(client.answer(first).await.entry_id, Some(9));
 
-        let mut cancelled = client.call(prompt(1));
-        let (forwarded, reply) = take_prompt(&mut service).await;
-        client.post(request_server::messages::ClosePromptForCredentials { prompt_id: 1 });
-        let closed = service
-            .wait_for(|message| match message {
-                request_server_control_client::Message::ClosePromptForCredentials(closed) => Some(closed),
-                _ => None,
-            })
-            .await;
-        assert_eq!((closed.client_id, closed.prompt_id), (forwarded.client_id, 1));
+        let (call, mut cancelled) = client.call_that_may_be_cancelled(prompt());
+        let (_, reply) = take_prompt(&mut service).await;
+        let (closed, closing) = oneshot::channel();
+        reply.on_cancelled(move || closed.send(()).unwrap());
+        client.cancel(call);
+        service.handle_messages_until(closing, |_, _, _| {}).await.unwrap();
         reply.send(prompted(Some(9)));
 
-        let last = client.call(prompt(2));
-        let (forwarded, reply) = take_prompt(&mut service).await;
-        assert_eq!(forwarded.prompt_id, 2);
+        let last = client.call(prompt());
+        let (_, reply) = take_prompt(&mut service).await;
         reply.send(prompted(None));
         assert_eq!(client.answer(last).await.entry_id, None);
         assert!(matches!(
             cancelled.try_recv(),
-            Ok(Err(libipc_rust::CallError::Abandoned))
+            Err(oneshot::error::TryRecvError::Closed)
         ));
     });
 }
@@ -1444,18 +1439,21 @@ fn a_disconnected_client_closes_its_prompts_while_a_transferred_request_lives_on
         transferred_server.wait_for_requests(1).await;
 
         let _pending = source.call(request_server::messages::PromptForCredentials {
-            prompt_id: 4,
             page_id: 3,
             url: wire_url("http://example.com/protected/page"),
             network_isolation_key: None,
             realm: ByteString(b"the realm".to_vec()),
         });
-        service
-            .wait_for(|message| match message {
-                request_server_control_client::Message::PromptForCredentials(prompt) => Some(prompt),
+        let reply = service
+            .wait_for_request(|message, to| match message {
+                request_server_control_client::Message::PromptForCredentials(_) => Some(Reply::<
+                    request_server_control_client::messages::PromptForCredentialsResponse,
+                >::new(to)),
                 _ => None,
             })
             .await;
+        let (closed, closing) = oneshot::channel();
+        reply.on_cancelled(move || closed.send(()).unwrap());
 
         designate_request_adopter(&mut service, &source, 0, target.id).await;
         adopt(&target, &source, 0, 0, false, None);
@@ -1463,19 +1461,15 @@ fn a_disconnected_client_closes_its_prompts_while_a_transferred_request_lives_on
         let source_client_id = source.id;
         drop(source);
 
-        let mut is_source_reported_gone = false;
-        let closed = service
-            .wait_for(|message| match message {
-                request_server_control_client::Message::ClientDisconnected(disconnected) => {
-                    is_source_reported_gone |= disconnected.client_id == source_client_id;
-                    None
-                }
-                request_server_control_client::Message::ClosePromptForCredentials(closed) => Some(closed),
-                _ => None,
-            })
-            .await;
-        assert_eq!((closed.client_id, closed.prompt_id), (source_client_id, 4));
-        assert!(!is_source_reported_gone);
+        // The Hub process only hears that the client is gone once the requests that other clients adopted are over.
+        let closed = service.handle_messages_until(closing, |_, message, _| {
+            assert!(!matches!(
+                message,
+                request_server_control_client::Message::ClientDisconnected(disconnected)
+                    if disconnected.client_id == source_client_id
+            ));
+        });
+        closed.await.unwrap();
 
         target.stop_request(0).await;
         wait_until_reported_gone(&mut service, source_client_id).await;
