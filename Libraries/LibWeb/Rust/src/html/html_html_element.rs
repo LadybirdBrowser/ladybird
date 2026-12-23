@@ -7,8 +7,8 @@
 
 //! The html element, https://html.spec.whatwg.org/multipage/semantics.html#the-html-element
 
-use super::title::body_element;
-use super::title::is_body_or_frameset;
+use super::body::body_element;
+use super::body::is_body_or_frameset;
 use crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION;
 use crate::css::style::element_facts::record_element_facts;
 use crate::dom::cssom_view;

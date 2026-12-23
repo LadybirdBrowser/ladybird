@@ -12,20 +12,27 @@ use super::html_html_element::publish_body_construction_facts;
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::parse_legacy_color_value;
 use super::presentational_hints::attribute;
-use super::title::body_element;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::cssom_view::document_element;
 use crate::dom::event_handlers;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::LinkColor;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
+use crate::dom::pre_insert::PreInsertValidity;
+use crate::dom::pre_insert::pre_insert;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::replace::replace;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
+use crate::html::html_element::the_html_element;
 use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     // Defined in Page/Page.cpp.
@@ -177,4 +184,69 @@ pub(crate) fn set_document_body_color(
     if let Some(body) = body_element_that_is_no_frameset(document) {
         set_an_attribute_value(main_thread, body, color.content_attribute(), value, 0, 0);
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2
+pub(crate) fn body_element(document: NodeRef) -> Option<NodeRef> {
+    // The body element of a document is the first of the html element's children that is either a body element or a
+    // frameset element, or null if there is no such element.
+    let html = the_html_element(document)?;
+    html.children().find(|&child| is_body_or_frameset(child))
+}
+
+pub(super) fn is_body_or_frameset(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLBodyElement) || node.class_id().is_a(NodeClassId::HTMLFrameSetElement)
+}
+
+/// Why setting the body of a document throws.
+pub enum SetBodyError {
+    /// A "HierarchyRequestError" DOMException: the new value is not a body or frameset element.
+    NotABodyOrFrameset,
+    /// A "HierarchyRequestError" DOMException: the document has no document element.
+    MissingDocumentElement,
+    /// The exception that replacing or appending the new body throws.
+    Insertion(PreInsertValidity),
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
+pub(crate) fn set_document_body(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    new_body: Option<NodeRef>,
+) -> Result<(), SetBodyError> {
+    // 1. If the new value is not a body or frameset element, then throw a "HierarchyRequestError" DOMException.
+    let Some(new_body) = new_body.filter(|&node| is_body_or_frameset(node)) else {
+        return Err(SetBodyError::NotABodyOrFrameset);
+    };
+
+    // 3. Otherwise, if the body element is not null, then replace the body element with the new value within the body
+    //    element's parent and return.
+    let validity = if let Some(existing_body) = body_element(document) {
+        let parent = existing_body.parent().expect("the body element has a parent");
+        replace(main_thread, existing_body, new_body, parent, &[new_body])
+    }
+    // 4. If there is no document element, then throw a "HierarchyRequestError" DOMException.
+    else if let Some(document_element) = document_element(document) {
+        // 5. Append the new value to the document element.
+        pre_insert(main_thread, new_body, document_element, None, &[new_body])
+    } else {
+        return Err(SetBodyError::MissingDocumentElement);
+    };
+    match validity {
+        PreInsertValidity::Valid => Ok(()),
+        validity => Err(SetBodyError::Insertion(validity)),
+    }
+}
+
+/// The body element of `document`, or null, for C++.
+/// https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_document_body_element(document: &NodeCell) -> *const NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    body_element(document).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }

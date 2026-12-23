@@ -1274,7 +1274,7 @@ void Document::update_has_mutation_listener()
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2
-// NB: libweb_rust finds the body element, see Rust/src/html/title.rs.
+// NB: libweb_rust finds the body element, see Rust/src/html/body.rs.
 HTML::HTMLElement* Document::body()
 {
     return static_cast<HTML::HTMLElement*>(const_cast<Node*>(RustFFI::rust_html_document_body_element(this)));

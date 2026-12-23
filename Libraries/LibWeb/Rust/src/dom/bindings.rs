@@ -5681,7 +5681,7 @@ pub fn form_data_entry_list(
     form_submission::form_data_entry_list(&mut main_thread, form, submitter).map(form_submission::EntryList::into_raw)
 }
 
-pub use crate::html::title::SetBodyError;
+pub use crate::html::body::SetBodyError;
 
 /// The title IDL attribute of `this`, a document.
 #[inline(always)]
@@ -5711,7 +5711,7 @@ pub fn set_document_title(cx: impl OnMainThread, this: &NodeCell, value: &ak::Ut
 #[inline(always)]
 pub unsafe fn document_body(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
     let document = node(cx, this);
-    crate::html::title::body_element(document).map(|body| cell_of(this, body))
+    crate::html::body::body_element(document).map(|body| cell_of(this, body))
 }
 
 /// Sets the body IDL attribute of `this`, a document, to `new_body`.
@@ -5724,7 +5724,7 @@ pub fn set_document_body(
     let mut main_thread = main_thread(cx);
     let reference = |cell| self::node(cx, cell);
     let (document, new_body) = (reference(this), new_body.map(reference));
-    crate::html::title::set_document_body(&mut main_thread, document, new_body)
+    crate::html::body::set_document_body(&mut main_thread, document, new_body)
 }
 
 pub use crate::html::body::DocumentBodyColor;

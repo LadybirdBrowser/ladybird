@@ -26,9 +26,9 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::top_layer;
+use crate::html::body;
 use crate::html::input_shadow_tree;
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_IS_SINGLE_LINE};
-use crate::html::title;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 
@@ -261,7 +261,7 @@ pub(crate) fn open_construction_facts(main_thread: &mut MainThread<'_>, element:
     // NB: The document's body is found by walking its html element's children, which only these elements need to do.
     set(
         (class.is_a(NodeClassId::HTMLBodyElement) || class.is_a(NodeClassId::HTMLFrameSetElement))
-            && title::body_element(element.document()) == Some(element),
+            && body::body_element(element.document()) == Some(element),
         construction::IS_BODY,
     );
     set(is_document_element(element), construction::IS_DOCUMENT_ELEMENT);

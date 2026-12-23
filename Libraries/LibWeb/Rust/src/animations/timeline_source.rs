@@ -65,7 +65,7 @@ fn scrolling_element_without_layout_update(main_thread: &MainThread<'_>, documen
         //    these steps. For this purpose, a value of overflow:clip on the the body element's parent element must be
         //    treated as overflow:hidden.
         // 2. Return null and abort these steps.
-        let body = crate::html::title::body_element(document)?;
+        let body = crate::html::body::body_element(document)?;
         return (!is_potentially_scrollable(main_thread, body)).then_some(body);
     }
 

@@ -48,6 +48,7 @@ use crate::editing::deletion::backspace_start;
 use crate::editing::exec_command::{insert_text_for_the_user, is_mutable, run_user_edit};
 use crate::editing::history::{HistoryAction, perform_history_action};
 use crate::editing::writing_suggestions;
+use crate::html::body::body_element;
 use crate::html::close_watcher::process_close_watchers;
 use crate::html::date_time_fields::{self, DateTimeFieldKey};
 use crate::html::directionality::directionality;
@@ -61,7 +62,6 @@ use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, IN
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
 use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource, is_text_control, text_control_core};
 use crate::html::text_control_editing;
-use crate::html::title::body_element;
 use crate::selection::caret_navigation::{
     CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_origin,
     character_arrow_step, grapheme_boundary, selection_runs_opposite,

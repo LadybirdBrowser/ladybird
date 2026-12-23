@@ -43,7 +43,7 @@ use crate::editing::history::{self, HistoryAction, apply_history_action};
 use crate::editing::insertion::{
     InsertedHtml, insert_html, insert_linebreak_action, insert_paragraph_action, insert_text_action,
 };
-use crate::html::title::body_element;
+use crate::html::body::body_element;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 

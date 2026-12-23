@@ -48,11 +48,12 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_node_list, with_rooted_n
 use crate::dom::strings::{BorrowedString, equals_ignoring_ascii_case, units_equal_ascii};
 use crate::editing::algorithms::{has_class, local_name, resolved_display, resolved_keyword};
 use crate::editing::document_editing::WeakNode;
+use crate::html::body::body_element;
 use crate::html::html_element::{TranslationMode, translation_mode};
 use crate::html::input_state::type_state;
 use crate::html::option;
 use crate::html::presentational_hints::{attribute, has_attribute};
-use crate::html::title::{body_element, title_element};
+use crate::html::title::title_element;
 use crate::layout::code_point_category_facts;
 use crate::stage::MainThread;
 
