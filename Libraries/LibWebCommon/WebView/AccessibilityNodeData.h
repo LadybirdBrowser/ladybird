@@ -148,10 +148,6 @@ struct WEBCOMMON_API AccessibilityTextStyle {
 // Where each character of a text leaf node renders. Populated from the text's rendered visual lines when it has any,
 // which gives correct positions for wrapping text; falls back to a single-line font-metrics approximation otherwise.
 struct WEBCOMMON_API AccessibilityTextGeometry {
-    // Builds the geometry from each character's (x, y) offset in CSS pixels from the top-left of the node's bounds, and
-    // the character offset, top and height of each line the text renders on.
-    static AccessibilityTextGeometry create(ReadonlySpan<Gfx::IntPoint> character_offsets, ReadonlySpan<i32> line_break_character_offsets, ReadonlySpan<i32> line_tops, ReadonlySpan<i32> line_heights);
-
     // One entry per character: the top-left position where character N starts.
     size_t character_count() const { return layout().character_count; }
     Gfx::IntPoint character_offset(size_t index) const;
@@ -170,7 +166,7 @@ struct WEBCOMMON_API AccessibilityTextGeometry {
     // OPTIMIZATION: Most text leaves are a few words on one line, so all of it is in one allocation: the line count,
     //               whether every character's y follows (1) or each character's y is the top of its line (0), then
     //               each line's start, top and height, then each character's x, then, when they follow, each
-    //               character's y.
+    //               character's y. LibWeb's Rust/src/html/accessibility_data.rs lays it out.
     Vector<i32> data;
     Vector<i32> line_end_x;
 

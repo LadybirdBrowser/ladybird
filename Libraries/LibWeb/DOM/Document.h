@@ -40,7 +40,6 @@
 #include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleUpdateInputs.h>
-#include <LibWeb/DOM/AccessibilityChangeTracker.h>
 #include <LibWeb/DOM/AnchorNameMap.h>
 #include <LibWeb/DOM/HoverEventData.h>
 #include <LibWeb/DOM/ParentNode.h>
@@ -1171,69 +1170,17 @@ public:
 
     Utf16String dump_accessibility_tree_as_json();
     Vector<WebView::AccessibilityNodeData> build_accessibility_node_data();
-    // Builds the tree and hands over what changed in it since the tracker's last build: every node whose data changed,
-    // and the IDs of the nodes that are gone. Hands over the whole tree when asked to, and for the tracker's first build
-    // of this document.
-    AccessibilityChangeTracker::Change build_accessibility_tree_change(AccessibilityChangeTracker&, bool whole_tree);
 
-    // The accessible name and description that the accessibility tree reports for an element, kept from one build of
-    // the tree to the next while an assistive technology consumes it, and dropped whenever a change could alter them.
-    struct CachedAccessibleText {
-        String name;
-        String description;
+    // A change to the accessibility tree of a document since it was last asked for one.
+    struct AccessibilityTreeChange {
+        bool is_whole_tree { false };
+        // In tree order.
+        Vector<WebView::AccessibilityNodeData> nodes;
+        Vector<i64> removed_ids;
     };
-    CachedAccessibleText const* cached_accessible_text(Element const&) const;
-    void cache_accessible_text(Element const&, CachedAccessibleText) const;
-    void invalidate_cached_accessibility_data(Node const&, Optional<Utf16FlyString> const& attribute_name = {}, ReadonlySpan<GC::Ref<Node>> added_nodes = {}, ReadonlySpan<GC::Ref<Node>> removed_nodes = {});
-
-    // Fills in the node's data from its kept record and returns the version the record got when it was kept, or returns
-    // 0 when there's none: Every record and geometry kept gets a new version, so the same version means the same data.
-    u64 restore_accessibility_record(Node const&, WebView::AccessibilityNodeData&) const;
-    // Returns the version the record gets, or 0 when it isn't kept.
-    u64 cache_accessibility_record(Node const&, WebView::AccessibilityNodeData const&) const;
-    // Makes a text leaf's style the one kept for every other text leaf with the same, while records are kept.
-    void intern_accessibility_text_style(WebView::AccessibilityShared<WebView::AccessibilityTextStyle>&) const;
-    void invalidate_cached_accessibility_records_after_style_change(Element const&);
-
-    // A text node's character geometry, kept with its record from one build to the next along with what layout
-    // computed it from: The same line content at the same positions gives the same geometry, so it's computed again
-    // only when one of them changes.
-    struct CachedTextGeometry {
-        AK_MAKE_NONCOPYABLE(CachedTextGeometry);
-
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        CachedTextGeometry() = default;
-        CachedTextGeometry(CachedTextGeometry&&) = default;
-        // Releases the references this held, before taking the other's.
-        CachedTextGeometry& operator=(CachedTextGeometry&&);
-        ~CachedTextGeometry();
-
-        // A containing block's line content, which each source holds a reference to, and that block's raw
-        // document-absolute position.
-        struct Source {
-            Layout::RustFFI::InlineContent const* line_content { nullptr };
-            i32 x { 0 };
-            i32 y { 0 };
-            bool operator==(Source const&) const = default;
-        };
-        Vector<Source> sources;
-        u64 version { 0 };
-        WebView::AccessibilityShared<WebView::AccessibilityTextGeometry> geometry;
-    };
-    CachedTextGeometry const* cached_text_geometry(Node const&) const;
-    // Returns the version the geometry gets, or 0 when it isn't kept.
-    u64 cache_text_geometry(Node const&, CachedTextGeometry) const;
-    // For tests: each text node whose kept geometry differs from what computing it again gives.
-    Vector<String> cached_text_geometry_mismatches();
-
-    // For tests: builds that compute every node's data again, without what earlier builds kept.
-    bool accessibility_caches_bypassed() const { return m_accessibility_caches_bypassed; }
-    // For tests: each node whose kept data differs from what computing it again gives.
-    Vector<String> cached_accessibility_record_mismatches();
-    // For tests: each cached name or description that differs from what computing it again gives.
-    Vector<String> cached_accessible_text_mismatches();
+    // Builds the tree and hands over what changed in it since the last call: every node whose data changed, and the IDs
+    // of the nodes that are gone. Hands over the whole tree when asked to, and for the first call.
+    AccessibilityTreeChange build_accessibility_tree_change(bool whole_tree);
 
     void make_active();
 
@@ -1911,17 +1858,6 @@ private:
     GC::Ptr<Element> m_active_element;
     GC::Ptr<Element> m_target_element;
     GC::Ptr<Element> m_accessibility_focus_target;
-    mutable HashMap<UniqueNodeID, CachedAccessibleText> m_cached_accessible_text;
-    // The elements whose cached text can depend on nodes other than their inclusive ancestors and descendants: on
-    // label elements, on the elements whose IDs m_ids_referenced_by_cached_accessible_text holds, or on any node.
-    mutable HashTable<UniqueNodeID> m_cached_accessible_text_depending_on_labels;
-    mutable HashTable<UniqueNodeID> m_cached_accessible_text_depending_on_referenced_ids;
-    mutable HashTable<UniqueNodeID> m_cached_accessible_text_depending_on_any_node;
-    mutable HashTable<Utf16FlyString> m_ids_referenced_by_cached_accessible_text;
-    struct AccessibilityRecordCache;
-    mutable OwnPtr<AccessibilityRecordCache> m_accessibility_record_cache;
-    bool m_accessibility_caches_bypassed { false };
-
     HashMap<CSS::StyleNodeID, u64> m_animated_custom_property_changes_in_stabilization_epoch;
     u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };
     HashMap<CSS::StyleNodeID, u64> m_size_container_moves_in_stabilization_epoch;

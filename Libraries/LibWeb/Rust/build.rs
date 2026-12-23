@@ -3370,6 +3370,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/box_description.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),
             manifest_dir.join("src/dom/xpath.rs"),
+            manifest_dir.join("src/html/accessibility_data.rs"),
             manifest_dir.join("src/html/accessibility_tree.rs"),
             manifest_dir.join("src/html/document_accessibility.rs"),
             manifest_dir.join("src/html/accessible_name.rs"),

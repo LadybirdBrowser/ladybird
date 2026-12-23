@@ -193,6 +193,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+use crate::html::accessibility_testing;
 use crate::html::accessible_name::{self, ShouldComputeRole};
 use crate::html::all_collection;
 use crate::html::aria_attributes;
@@ -1456,6 +1457,48 @@ pub fn set_internal_content_attribute(
     // SAFETY: A ReflectedAttribute is the raw word of an interned name.
     let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(attribute.raw()) };
     attr_associated::set_internal_content_attribute(&mut main_thread, element, name, value);
+}
+
+/// What accessibility_report() reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessibilityReport {
+    /// The accessibility tree of a document, as JSON.
+    Tree,
+    /// The position where each character of a node starts.
+    CharacterOffsets,
+    /// The data that the platform accessibility bridges consume of a node and its subtree.
+    NodeData,
+    /// Where the names and descriptions that a document keeps differ from computing them again.
+    KeptTextMismatches,
+    /// Where the node data that a document keeps differs from computing it again.
+    KeptRecordMismatches,
+    /// Where the text geometry that a document keeps differs from computing it again.
+    KeptGeometryMismatches,
+    /// Where a tree that takes only the changes to that of a document differs from it.
+    ChangeTrackingMismatches,
+    /// The size of the change that the last report of ChangeTrackingMismatches applied.
+    LastChangeSize,
+}
+
+/// What a test asks of the accessibility tree of `this`, a document or a node of one.
+pub fn accessibility_report(cx: impl OnMainThread, this: &NodeCell, report: AccessibilityReport) -> ak::Utf16String {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let main_thread = &mut main_thread;
+    let report = match report {
+        AccessibilityReport::Tree => return accessibility_testing::dump_tree(main_thread, node),
+        AccessibilityReport::CharacterOffsets => accessibility_testing::character_offsets(main_thread, node),
+        AccessibilityReport::NodeData => accessibility_testing::dump_node_data(main_thread, node),
+        AccessibilityReport::KeptTextMismatches => accessibility_testing::kept_text_mismatches(main_thread, node),
+        AccessibilityReport::KeptRecordMismatches => accessibility_testing::kept_record_mismatches(main_thread, node),
+        AccessibilityReport::KeptGeometryMismatches => {
+            accessibility_testing::kept_geometry_mismatches(main_thread, node)
+        }
+        AccessibilityReport::ChangeTrackingMismatches => {
+            accessibility_testing::change_tracking_mismatches(main_thread, node)
+        }
+        AccessibilityReport::LastChangeSize => accessibility_testing::last_change_size(node),
+    };
+    ak::Utf16String::from_utf8(&report)
 }
 
 /// The name of the role of the element `this`, if it has one.

@@ -763,7 +763,7 @@ pub struct DocumentCore {
     selector_queries: SelectorQueryCacheField,
     /// The find-in-page matches and the custom highlights of the document, see document_highlights.rs.
     highlights: DocumentHighlightsField,
-    /// What the document remembers for the accessible names of its elements, see html/document_accessibility.rs.
+    /// What the document remembers for its accessibility tree, see html/document_accessibility.rs.
     #[gc(untraced = "it holds no cells")]
     accessibility: DocumentAccessibilityField,
     /// The DOM tree version of the document when the DOCUMENT_HIGHLIGHT_*_STYLE_NEEDS_UPDATE flags last took a change to
@@ -774,6 +774,9 @@ pub struct DocumentCore {
     /// Whether the next rendering update is to evaluate the media query lists of the document, which C++ sets and clears
     /// as well.
     needs_media_query_list_evaluation: Cell<bool>,
+    /// Whether an assistive technology consumes the accessibility tree of the document's page, which C++ keeps, in what
+    /// was padding.
+    accessibility_interested: Cell<bool>,
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
     media_query_lists: WrappableMember,
@@ -862,6 +865,7 @@ impl DocumentCore {
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             needs_media_query_list_evaluation: Cell::new(false),
+            accessibility_interested: Cell::new(false),
             media_query_lists: WrappableMember::null(),
             visual_viewport: VisualViewportState::new(),
         }
@@ -911,6 +915,10 @@ impl DocumentCore {
     }
 
     #[inline(always)]
+    pub(crate) fn accessibility_interested(&self) -> bool {
+        self.accessibility_interested.get()
+    }
+
     pub(crate) fn accessibility(&self) -> &DocumentAccessibilityField {
         &self.accessibility
     }

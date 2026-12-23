@@ -1236,7 +1236,7 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
     m_installed_style = CSS::InstalledStyle { record };
     // A new style can change the states and the text formatting the accessibility tree reports for the element.
     if (document().page().accessibility_interested())
-        document().invalidate_cached_accessibility_records_after_style_change(*this);
+        RustFFI::rust_accessibility_invalidate_after_style_change(this);
     // The render side installed the record in a box it styles itself, which the box adopts.
     // On the first style installation there is usually no box yet. A frame in flight can
     // have built one since the host last heard of the element's box.
@@ -1352,7 +1352,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
     // Content that isn't visible is left out of a name that comes from content.
     if (document().page().accessibility_interested()) {
         if (invalidation.needs_relayout() || (old_style && style_computer.computed_style_record_view(old_style)->visibility() != computed_style()->visibility()))
-            document().invalidate_cached_accessibility_data(*this);
+            RustFFI::rust_accessibility_invalidate(this);
     }
 
     // The environment the record was published with: what the element inherits, or what the engine resolved its own
@@ -2551,6 +2551,9 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::MediaQueryListMatches:
         document.update_layout(UpdateLayoutReason::MediaQueryListMatches);
         break;
+    case RustFFI::GeometryRead::AccessibilityTree:
+        document.update_layout(UpdateLayoutReason::InspectAccessibilityTree);
+        break;
     case RustFFI::GeometryRead::LayoutIsUsable:
         facts->layout_is_usable = document.layout_is_up_to_date() && !document.is_running_update_layout();
         break;
@@ -2882,7 +2885,7 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     // Every new style, an animation's included, can change the states and the text formatting the accessibility tree
     // reports for the element.
     if (document().page().accessibility_interested())
-        document().invalidate_cached_accessibility_records_after_style_change(*this);
+        RustFFI::rust_accessibility_invalidate_after_style_change(this);
     // The element holds the record it installed before until the engine takes the new one in, so the layout node reads
     // what it moves from, and everything below that compares against the old record is read from it, before the
     // element lets go of it. The engine keeps the old record until it takes the new one in.

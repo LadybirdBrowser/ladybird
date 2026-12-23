@@ -23,35 +23,6 @@ unsigned AccessibilityTextStyle::hash() const
     return hash;
 }
 
-AccessibilityTextGeometry AccessibilityTextGeometry::create(ReadonlySpan<Gfx::IntPoint> character_offsets, ReadonlySpan<i32> line_break_character_offsets, ReadonlySpan<i32> line_tops, ReadonlySpan<i32> line_heights)
-{
-    VERIFY(line_tops.size() == line_break_character_offsets.size() && line_heights.size() == line_break_character_offsets.size());
-    auto line_count = line_break_character_offsets.size();
-
-    AccessibilityTextGeometry geometry;
-    auto& data = geometry.data;
-    data.ensure_capacity(HEADER_SIZE + 3 * line_count + character_offsets.size());
-    data.unchecked_append(static_cast<i32>(line_count));
-    data.unchecked_append(0);
-    data.unchecked_append(line_break_character_offsets.data(), line_count);
-    data.unchecked_append(line_tops.data(), line_count);
-    data.unchecked_append(line_heights.data(), line_count);
-    for (auto const& offset : character_offsets)
-        data.unchecked_append(offset.x());
-
-    for (size_t i = 0; i < character_offsets.size(); ++i) {
-        auto line = geometry.line_of(i);
-        if (line < line_count && line_tops[line] == character_offsets[i].y())
-            continue;
-        data[1] = 1;
-        data.ensure_capacity(data.size() + character_offsets.size());
-        for (auto const& offset : character_offsets)
-            data.unchecked_append(offset.y());
-        break;
-    }
-    return geometry;
-}
-
 AccessibilityTextGeometry::Layout AccessibilityTextGeometry::layout() const
 {
     if (data.size() < HEADER_SIZE || data[0] < 0 || (data[1] != 0 && data[1] != 1))

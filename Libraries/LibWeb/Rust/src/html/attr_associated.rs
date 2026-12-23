@@ -23,7 +23,6 @@ use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 use crate::dom::attributes::remove_an_attribute_by_namespace_and_local_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
-use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
@@ -32,6 +31,7 @@ use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::strings::BorrowedString;
 use crate::dom::tree_version::bump_dom_tree_version;
+use crate::html::document_accessibility;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
 
@@ -307,7 +307,7 @@ pub(crate) fn set_internal_content_attribute(
 
     // AD-HOC: A change to the internal content attribute map changes the default ARIA semantics of the element, so ask
     //         the client to rebuild the accessibility tree, as a DOM mutation does.
-    hooks::default_aria_semantics_changed(main_thread, element);
+    document_accessibility::default_semantics_changed(main_thread, element);
 }
 
 /// Runs `target`'s get the content attribute, for the content attribute without a namespace whose name is `name`.

@@ -1406,7 +1406,8 @@ void PageClient::publish_accessibility_tree(bool whole_tree_requested)
         m_last_accessibility_publish_document_id = document->unique_id();
     };
 
-    auto change = document->build_accessibility_tree_change(m_accessibility_change_tracker, whole_tree_requested);
+    // The UI has the tree of the document it was last sent, which is not this one's when the page shows another.
+    auto change = document->build_accessibility_tree_change(whole_tree_requested || m_last_accessibility_publish_document_id != document->unique_id());
     if (change.is_whole_tree) {
         auto tree = WebView::EncodedAccessibilityTree::encode(change.nodes);
         change.nodes = {};

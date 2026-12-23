@@ -59,6 +59,7 @@ use super::strings::raw_strings_equal;
 use super::strings::units_equal;
 use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
+use crate::html::document_accessibility;
 use crate::html::inertness;
 use crate::stage::MainThread;
 
@@ -423,6 +424,7 @@ fn assigned_slot_changed(
     new_slot: Option<NodeRef>,
 ) {
     hooks::assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
+    document_accessibility::assigned_slot_changed(main_thread, slottable, old_slot);
     inertness::update_inertness_after_assigned_slot_change(main_thread, slottable, old_slot, new_slot);
 }
 
@@ -771,6 +773,7 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
         slot_assignment::record_slot_assignment_changed(main_thread, slot);
     }
     if assignment_changed {
+        document_accessibility::invalidate_node(main_thread, slot);
         hooks::slot_assignment_changed(main_thread, slot);
     }
 }
@@ -864,6 +867,7 @@ fn change_assigned_slot(
     assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
     set_needs_assignment(main_thread, changed_slot, shadow_root);
     signal_a_slot_change(main_thread, changed_slot);
+    document_accessibility::invalidate_node(main_thread, changed_slot);
     hooks::slot_assignment_changed(main_thread, changed_slot);
 }
 
@@ -1157,7 +1161,7 @@ pub(crate) fn assign(main_thread: &mut MainThread<'_>, slot: NodeRef, nodes: &[N
     }
 
     // NB: A name that comes from content can come from the nodes assigned to a slot.
-    hooks::invalidate_cached_accessibility_data(main_thread, slot);
+    document_accessibility::invalidate_node(main_thread, slot);
 
     // 1. For each node of this's manually assigned nodes, set node's manual slot assignment to null.
     let mut index = 0;

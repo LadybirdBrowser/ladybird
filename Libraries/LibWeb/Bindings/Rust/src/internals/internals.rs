@@ -17,7 +17,7 @@ use libjs_rust::api::{
     PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     functions_share_code as js_functions_share_code, wrappable_of,
 };
-use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, HookException, MediaFlag};
+use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing;
 
@@ -490,14 +490,6 @@ unsafe extern "C" {
     fn web_internals_media_element_video_sink_is_ticking(internals: *mut c_void, element: *mut c_void) -> bool;
     fn web_internals_disconnect_media_server(internals: *mut c_void);
     fn web_internals_disconnect_audio_server(internals: *mut c_void);
-    fn web_internals_dump_accessibility_tree(internals: *mut c_void) -> usize;
-    fn web_internals_accessibility_character_offsets(internals: *mut c_void, node: *mut c_void) -> usize;
-    fn web_internals_dump_accessibility_node_data(internals: *mut c_void, node: *mut c_void) -> usize;
-    fn web_internals_accessibility_cached_text_mismatches(internals: *mut c_void) -> usize;
-    fn web_internals_accessibility_cached_record_mismatches(internals: *mut c_void) -> usize;
-    fn web_internals_accessibility_cached_geometry_mismatches(internals: *mut c_void) -> usize;
-    fn web_internals_accessibility_change_tracking_mismatches(internals: *mut c_void) -> usize;
-    fn web_internals_accessibility_last_change_size(internals: *mut c_void) -> usize;
     fn web_internals_dump_layout_tree(internals: *mut c_void, node: *mut c_void) -> usize;
     fn web_internals_dump_stacking_context_tree(internals: *mut c_void) -> usize;
     fn web_internals_stacking_context_structure_verification_report(internals: *mut c_void) -> usize;
@@ -3498,93 +3490,95 @@ pub(crate) fn disconnect_audio_server(this: &CppInterface, _: &BrandedCallContex
     Ok(())
 }
 
-pub(crate) fn dump_accessibility_tree(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_accessibility_tree(this.cell().as_ptr())) })
+pub(crate) fn dump_accessibility_tree(_: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::Tree,
+    ))
 }
 
 pub(crate) fn accessibility_character_offsets(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
     node: CppInterface,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object and the node are live, and the callee gives up the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_accessibility_character_offsets(
-            this.cell().as_ptr(),
-            node.cell().as_ptr(),
-        ))
-    })
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        node_of(&node),
+        AccessibilityReport::CharacterOffsets,
+    ))
 }
 
 pub(crate) fn dump_accessibility_node_data(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
     node: CppInterface,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object and the node are live, and the callee gives up the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_dump_accessibility_node_data(
-            this.cell().as_ptr(),
-            node.cell().as_ptr(),
-        ))
-    })
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        node_of(&node),
+        AccessibilityReport::NodeData,
+    ))
 }
 
 pub(crate) fn accessibility_cached_text_mismatches(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(
-        unsafe {
-            Utf16String::from_raw_owned(web_internals_accessibility_cached_text_mismatches(this.cell().as_ptr()))
-        },
-    )
+    let document = associated_document(cx);
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        document,
+        AccessibilityReport::KeptTextMismatches,
+    ))
 }
 
 pub(crate) fn accessibility_cached_record_mismatches(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_accessibility_cached_record_mismatches(
-            this.cell().as_ptr(),
-        ))
-    })
+    let document = associated_document(cx);
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        document,
+        AccessibilityReport::KeptRecordMismatches,
+    ))
 }
 
 pub(crate) fn accessibility_cached_geometry_mismatches(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_accessibility_cached_geometry_mismatches(
-            this.cell().as_ptr(),
-        ))
-    })
+    let document = associated_document(cx);
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        document,
+        AccessibilityReport::KeptGeometryMismatches,
+    ))
 }
 
 pub(crate) fn accessibility_change_tracking_mismatches(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_accessibility_change_tracking_mismatches(
-            this.cell().as_ptr(),
-        ))
-    })
+    let document = associated_document(cx);
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        document,
+        AccessibilityReport::ChangeTrackingMismatches,
+    ))
 }
 
 pub(crate) fn accessibility_last_change_size(
-    this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    _: &CppInterface,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_internals_accessibility_last_change_size(this.cell().as_ptr())) })
+    Ok(dom_bindings::accessibility_report(
+        cx,
+        associated_document(cx),
+        AccessibilityReport::LastChangeSize,
+    ))
 }
 
 pub(crate) fn dump_layout_tree(

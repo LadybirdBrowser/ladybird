@@ -185,14 +185,6 @@ pub(crate) fn text_geometry_sources(
     true
 }
 
-/// Releases a reference to line content that the accessibility tree kept with the character geometry of a text node.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_release_inline_content(
-    content: crate::css::ffi_support::OwnedArc<crate::layout::inline_content::InlineContent>,
-) {
-    drop(content);
-}
-
 /// Calls `push_position` with each DOM offset (in UTF-16 code units) of the text node `primary` that one of its
 /// horizontal fragments renders, along with the document-absolute x coordinate where that offset's character starts,
 /// read from the fragment's shaped glyph run. `is_fragment_end` marks the offset one past a fragment's last character,

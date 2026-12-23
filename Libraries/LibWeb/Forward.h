@@ -329,7 +329,6 @@ class AbortController;
 class AbortSignal;
 class AbstractElement;
 class AbstractRange;
-class AccessibilityChangeTracker;
 class AnchorNameMap;
 class Attr;
 class CDATASection;
