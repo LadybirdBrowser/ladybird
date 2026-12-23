@@ -20,7 +20,7 @@ libipc_rust = { path = "../../LibIPC/Rust" }
 rustc-demangle = "0.1"
 
 [build-dependencies]
-cbindgen = "0.29"
+cbindgen = { version = "0.29", default-features = false }
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
