@@ -171,7 +171,7 @@ static GC::Ptr<HTML::LocalNavigable> local_root_of(HTML::Window const& window)
 }
 
 Internals::Internals(HTML::Window& window)
-    : InternalsBase(window)
+    : m_window(window)
 {
 }
 
@@ -180,8 +180,19 @@ Internals::~Internals() = default;
 void Internals::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
+    visitor.visit(m_window);
     visitor.visit(m_gamepads);
     visitor.visit(m_devtools_objects);
+}
+
+HTML::Window& Internals::window() const
+{
+    return *m_window;
+}
+
+Page& Internals::page() const
+{
+    return window().page();
 }
 
 GC::Ref<GC::Cell> Internals::world_realm_execution_context(Utf16String const& world_name)

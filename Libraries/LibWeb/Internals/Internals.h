@@ -10,11 +10,12 @@
 #include <AK/JsonObject.h>
 #include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibCompositing/Types.h>
+#include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
+#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/Internals/InternalsBase.h>
 #include <LibWeb/Painting/Forward.h>
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -35,8 +36,8 @@ class Realm;
 
 namespace Web::Internals {
 
-class WEB_API Internals final : public InternalsBase {
-    WEB_WRAPPABLE(Internals, InternalsBase);
+class WEB_API Internals final : public Bindings::GCAllocatedWrappable {
+    WEB_WRAPPABLE(Internals, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(Internals);
 
 public:
@@ -367,10 +368,14 @@ private:
     void send_mouse_events_through_ui_process(Vector<Web::MouseEvent>, GC::Ref<WebIDL::Promise>);
     explicit Internals(HTML::Window&);
 
+    HTML::Window& window() const;
+    Page& page() const;
+
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     UIEvents::MouseButton button_from_unsigned_short(WebIDL::UnsignedShort button);
 
+    GC::Ref<HTML::Window> m_window;
     GC::Root<GC::Cell> m_actions_executor;
     bool m_actions_running { false };
     Optional<Utf16String> m_pending_action_test_result;
