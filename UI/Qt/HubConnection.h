@@ -51,7 +51,6 @@ private:
     Core::GeolocationProvider* ensure_geolocation_provider();
 
     bool m_did_initialize { false };
-    u64 m_next_request_id { 1 };
     size_t m_pending_download_paths { 0 };
     Optional<QEventLoopLocker> m_download_path_quit_lock;
     OwnPtr<Core::GeolocationProvider> m_geolocation_provider;

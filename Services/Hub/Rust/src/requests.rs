@@ -13,9 +13,11 @@ use crate::rust_panic::abort_on_panic;
 use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libipc_rust::wire::ByteString;
+use libipc_rust::{EndpointMessage, Reply};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr::NonNull;
+use std::rc::Rc;
 
 /// cbindgen:ignore
 #[repr(C)]
@@ -77,20 +79,15 @@ impl Drop for Request {
 }
 
 #[derive(Default)]
-pub(crate) struct Requests(RefCell<HashMap<u64, Request>>);
+pub(crate) struct Requests(RefCell<HashMap<*mut CppRequest, Request>>);
 
 impl Requests {
-    fn take(&self, id: u64, native: *mut CppRequest) -> Option<Request> {
-        let mut requests = self.0.borrow_mut();
-        if requests.get(&id)?.native.as_ptr() != native {
-            return None;
-        }
-        requests.remove(&id)
+    fn take(&self, native: *mut CppRequest) -> Option<Request> {
+        self.0.borrow_mut().remove(&native)
     }
 
-    pub(crate) fn stop(&self, id: u64) {
-        let request = self.0.borrow_mut().remove(&id);
-        if let Some(request) = request {
+    fn stop(&self, native: *mut CppRequest) {
+        if let Some(request) = self.take(native) {
             // SAFETY: No callback can find this request anymore. Keep it alive until stop returns.
             unsafe { hub_stop_request(request.native.as_ptr()) };
         }
@@ -98,25 +95,29 @@ impl Requests {
 }
 
 impl Service {
-    pub(crate) fn start_request(
-        &self,
-        request_id: u64,
+    pub(crate) fn start_request<Response: EndpointMessage + 'static>(
+        self: &Rc<Self>,
         options: RequestOptions,
         start: impl FnOnce(RequestOptions) -> *mut CppRequest,
-        reply: impl FnOnce(Hub_RequestResponse) + 'static,
+        reply: Reply<Response>,
+        respond: impl FnOnce(Hub_RequestResponse) -> Response + 'static,
     ) {
-        self.requests.stop(request_id);
         let response_header = options.response_header.as_slice();
-        if let Some(native) = NonNull::new(start(options)) {
-            self.requests.0.borrow_mut().insert(
-                request_id,
-                Request {
-                    native,
-                    response_header,
-                    reply: Some(Box::new(reply)),
-                },
-            );
-        }
+        let Some(native) = NonNull::new(start(options)) else {
+            return;
+        };
+        let service = Rc::downgrade(self);
+        reply.on_cancelled_local(move || {
+            if let Some(service) = service.upgrade() {
+                service.requests.stop(native.as_ptr());
+            }
+        });
+        let request = Request {
+            native,
+            response_header,
+            reply: Some(Box::new(move |response| reply.send(respond(response)))),
+        };
+        self.requests.0.borrow_mut().insert(native.as_ptr(), request);
     }
 }
 
@@ -131,14 +132,9 @@ pub struct Response<'a> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hub_request_finished(
-    service: &Service,
-    request_id: u64,
-    native: *mut CppRequest,
-    response: Response<'_>,
-) {
+pub extern "C" fn hub_request_finished(service: &Service, native: *mut CppRequest, response: Response<'_>) {
     abort_on_panic(|| {
-        let Some(mut request) = service.requests.take(request_id, native) else {
+        let Some(mut request) = service.requests.take(native) else {
             return;
         };
         let mut response_headers = Vec::new();

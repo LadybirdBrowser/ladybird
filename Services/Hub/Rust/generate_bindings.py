@@ -69,7 +69,6 @@ RUST_ONLY = {
     "pip_did_resize",
     "view_set_page_host",
     "page_host_show_view",
-    "stop_request",
     "finish_prepared_close",
     "active_view_changed",
     "view_set_wants_frame_notifications",
