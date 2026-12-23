@@ -5,11 +5,11 @@
  */
 
 use crate::ipc_types::picture_feed_client::{self, messages};
-use crate::ipc_types::picture_feed_server::{self, messages::ReleaseFrame};
+use crate::ipc_types::picture_feed_server;
 use crate::live_picture_source::{LivePictureSource, MappedPicture, PicturePacking};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
+use libipc_rust::{ChannelEnd, DispatcherSlot, Reply};
 use libmedia_rust::color::coding_independent_code_points::{
     CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
 };
@@ -20,7 +20,6 @@ use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
 
 // The CameraServer converts RGB into limited range by the BT.601 matrix, and YUV from a camera is taken to be the same.
 const CAMERA_PICTURE_CODE_POINTS: CodingIndependentCodePoints = CodingIndependentCodePoints::new(
@@ -39,7 +38,6 @@ const SRGB_AS_BT601_LIMITED_RANGE: CodingIndependentCodePoints = CodingIndepende
 
 const MAXIMUM_BUFFERS: usize = 8;
 
-type FeedConnection = Connection<picture_feed_client::Endpoint, picture_feed_server::Endpoint>;
 type FeedDispatcher = DispatcherSlot<picture_feed_client::Endpoint, picture_feed_server::Endpoint>;
 
 pub(crate) struct PictureFeed {
@@ -49,7 +47,6 @@ pub(crate) struct PictureFeed {
 
 struct FeedHandler {
     source: Weak<LivePictureSource>,
-    connection: Arc<FeedConnection>,
     buffers: Option<Vec<MappedPicture>>,
 }
 
@@ -68,18 +65,14 @@ impl PictureFeed {
         };
         Some(Rc::new_cyclic(|feed| {
             let feed = LoopBoundWeak::<Self>::new(event_loop, feed.clone());
-            let (connection, dispatcher) = FeedDispatcher::connect(transport, move || {
+            let (_, dispatcher) = FeedDispatcher::connect(transport, move || {
                 feed.post(|feed| {
                     feed.dispatcher.dispatch_arrived(&mut *feed.handler.borrow_mut());
                 });
             });
             Self {
                 dispatcher,
-                handler: RefCell::new(FeedHandler {
-                    source,
-                    connection,
-                    buffers: None,
-                }),
+                handler: RefCell::new(FeedHandler { source, buffers: None }),
             }
         }))
     }
@@ -122,7 +115,11 @@ impl picture_feed_client::Handler for FeedHandler {
         Ok(())
     }
 
-    fn frame_captured(&mut self, message: messages::FrameCaptured) -> Result<(), Misbehavior> {
+    fn frame_captured(
+        &mut self,
+        message: messages::FrameCaptured,
+        reply: Reply<messages::FrameCapturedResponse>,
+    ) -> Result<(), Misbehavior> {
         let buffers = self
             .buffers
             .as_ref()
@@ -133,9 +130,7 @@ impl picture_feed_client::Handler for FeedHandler {
         if let Some(source) = self.source.upgrade() {
             source.add_picture(message.captured_at, picture);
         }
-        let _ = self.connection.post(ReleaseFrame {
-            frame_id: message.frame_id,
-        });
+        reply.send(messages::FrameCapturedResponse);
         Ok(())
     }
 

@@ -4,19 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The producing end of a picture feed, which lends frames to one reader. The reader is another process, so what it gets
-// wrong is ignored rather than held against it.
+// The producing end of a picture feed, which lends frames to one reader.
 
 use crate::ipc_types::picture_feed_client::messages::{FrameCaptured, StreamStarted};
-use crate::ipc_types::picture_feed_server::messages::ReleaseFrame;
 use crate::ipc_types::{picture_feed_client, picture_feed_server};
 use crate::picture_feed::frame_storage::FrameBufferSet;
 use ak::time::MonotonicTime;
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::Misbehavior;
 use libipc_rust::{Connection, DispatcherSlot};
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 type FeedConnection = Connection<picture_feed_server::Endpoint, picture_feed_client::Endpoint>;
 type FeedDispatcherSlot = DispatcherSlot<picture_feed_server::Endpoint, picture_feed_client::Endpoint>;
@@ -25,7 +22,7 @@ type FeedDispatcherSlot = DispatcherSlot<picture_feed_server::Endpoint, picture_
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReaderIsGone;
 
-// What the reader's messages gave back: the loans of the frames that it released, and all of them once it is gone.
+// What the reader gave back: the loans of the frames that it answered, and all of them once it is gone.
 pub struct ReaderReplies<Loan> {
     pub returned_loans: Vec<Loan>,
     pub reader_is_gone: bool,
@@ -36,24 +33,19 @@ pub struct PictureFeedWriter<Loan> {
     dispatcher: FeedDispatcherSlot,
     // Weak, so that no set made later can have its address.
     announced_buffer_set: Weak<FrameBufferSet>,
-    // Frame ids are never used twice, so that the reader can name each loan.
-    last_frame_id: u64,
     loans: HashMap<u64, Loan>,
+    last_loan_id: u64,
+    // The loans that ended, which the next dispatch hands back.
+    ended_loans: Arc<Mutex<Vec<u64>>>,
     reader_is_gone: bool,
 }
 
 #[derive(Default)]
 struct ReaderMessages {
-    released_frame_ids: Vec<u64>,
     reader_is_gone: bool,
 }
 
 impl picture_feed_server::Handler for ReaderMessages {
-    fn release_frame(&mut self, message: ReleaseFrame) -> Result<(), Misbehavior> {
-        self.released_frame_ids.push(message.frame_id);
-        Ok(())
-    }
-
     fn peer_disconnected(&mut self) {
         self.reader_is_gone = true;
     }
@@ -67,8 +59,9 @@ impl<Loan> PictureFeedWriter<Loan> {
             connection,
             dispatcher,
             announced_buffer_set: Weak::new(),
-            last_frame_id: 0,
             loans: HashMap::new(),
+            last_loan_id: 0,
+            ended_loans: Arc::default(),
             reader_is_gone: false,
         }
     }
@@ -104,7 +97,7 @@ impl<Loan> PictureFeedWriter<Loan> {
         Ok(true)
     }
 
-    // Lends the reader the frame in the buffer of the set, which the loan keeps until the reader releases it or goes.
+    // Lends the reader the frame in the buffer of the set, which the loan keeps until the reader answers or goes.
     // A frame whose set cannot be announced is not lent, and its loan is dropped.
     pub fn lend(
         &mut self,
@@ -119,34 +112,30 @@ impl<Loan> PictureFeedWriter<Loan> {
         let Ok(buffer_index) = u32::try_from(buffer_index) else {
             return Ok(());
         };
-        let frame_id = self.last_frame_id.wrapping_add(1);
-        self.last_frame_id = frame_id;
+        let loan_id = self.last_loan_id.wrapping_add(1);
+        self.last_loan_id = loan_id;
+        let ended_loans = Arc::clone(&self.ended_loans);
+        let frame = FrameCaptured {
+            buffer_index,
+            captured_at,
+        };
         self.connection
-            .post(FrameCaptured {
-                frame_id,
-                buffer_index,
-                captured_at,
-            })
+            .call(frame, move |_| ended_loans.lock().unwrap().push(loan_id))
             .map_err(|_| ReaderIsGone)?;
-        self.loans.insert(frame_id, loan);
+        self.loans.insert(loan_id, loan);
         Ok(())
     }
 
-    // A release of a frame that was not lent, or was released already, is ignored.
     pub fn dispatch_arrived(&mut self) -> ReaderReplies<Loan> {
         let mut messages = ReaderMessages::default();
         self.dispatcher.dispatch_arrived(&mut messages);
-        let mut returned_loans: Vec<Loan> = messages
-            .released_frame_ids
-            .iter()
-            .filter_map(|frame_id| self.loans.remove(frame_id))
-            .collect();
-        if messages.reader_is_gone {
-            self.reader_is_gone = true;
-            returned_loans.extend(self.loans.drain().map(|(_, loan)| loan));
-        }
+        self.reader_is_gone |= messages.reader_is_gone;
+        let ended_loans = std::mem::take(&mut *self.ended_loans.lock().unwrap());
         ReaderReplies {
-            returned_loans,
+            returned_loans: ended_loans
+                .iter()
+                .filter_map(|loan_id| self.loans.remove(loan_id))
+                .collect(),
             reader_is_gone: messages.reader_is_gone,
         }
     }
@@ -238,7 +227,7 @@ mod tests {
         assert_eq!(feed.reader.first_sample(&feed.reader.frames[1]), 11);
         assert_eq!(feed.reader.frames[1].captured_at, MonotonicTime::from_nanoseconds(2));
 
-        // A frame of another size is in a new set, which the reader hears of first. Frame ids go on.
+        // A frame of another size is in a new set, which the reader hears of first.
         feed.lend_frame_of(Size::new(2, 2), 12, 3).unwrap();
         feed.read_arrived();
         assert_eq!(feed.reader.starts.len(), 2);
@@ -301,9 +290,6 @@ mod tests {
 
         let released_index = feed.reader.frames[1].buffer_index as usize;
         feed.reader.release(2);
-        // Frames that were not lent, or were released already, are ignored.
-        feed.reader.release(2);
-        feed.reader.release(99);
         let replies = feed.dispatch_replies();
         assert!(!replies.reader_is_gone);
         assert_eq!(replies.returned_loans.len(), 1);
@@ -336,6 +322,16 @@ mod tests {
         assert_eq!(returned_loan_count, 2);
         assert_eq!(feed.storage.frames_out(), 0);
         assert_eq!(feed.lend_frame_of(Size::new(4, 2), 3, 3), Err(ReaderIsGone));
+        assert_eq!(feed.storage.frames_out(), 0);
+    }
+
+    #[test]
+    fn a_reader_that_releases_a_frame_it_was_not_lent_is_let_go_of() {
+        let mut feed = Feed::new(PictureFormat::CAMERA_I420);
+        feed.lend_frame_of(Size::new(4, 2), 1, 1).unwrap();
+        feed.read_arrived();
+        feed.reader.release(99);
+        while !feed.dispatch_replies().reader_is_gone {}
         assert_eq!(feed.storage.frames_out(), 0);
     }
 }

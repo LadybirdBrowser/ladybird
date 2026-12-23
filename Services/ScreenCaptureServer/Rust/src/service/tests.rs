@@ -1959,7 +1959,7 @@ fn a_reader_that_goes_away_is_let_go_of_without_affecting_the_renderer() {
 }
 
 #[test]
-fn a_reader_releasing_what_it_was_not_lent_is_ignored() {
+fn a_reader_releasing_what_it_was_not_lent_is_let_go_of() {
     let mut harness = Harness::new();
     harness.connect_renderer();
     harness.select(1, SyntheticSelection::Monitor);
@@ -1967,18 +1967,11 @@ fn a_reader_releasing_what_it_was_not_lent_is_ignored() {
     harness.tick();
     let frame = harness.next_frame();
 
-    for frame_id in [0, frame.frame_id + 1, u64::MAX] {
-        harness.reader(1).peer.release(frame_id);
-    }
-    harness.release(&frame);
-    harness.release(&frame);
-    harness.pump_until("the reader releases the frame", |harness| {
-        harness.service.loan_count() == 0
+    harness.reader(1).peer.release(frame.frame_id + 1);
+    harness.pump_until("the stream lets go of its reader", |harness| {
+        !harness.service.stream_has_reader(1)
     });
-    assert!(harness.service.stream_has_reader(1));
     assert!(!harness.service.renderer_is_gone.get());
-    harness.tick();
-    assert_eq!(harness.next_frame().frame_id, 2);
 }
 
 #[test]
