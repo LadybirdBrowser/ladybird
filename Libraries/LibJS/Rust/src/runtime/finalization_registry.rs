@@ -34,6 +34,12 @@ struct FinalizationRecord {
 }
 
 impl FinalizationRecord {
+    const EMPTY: Self = Self {
+        target: None,
+        held_value: Value::EMPTY,
+        unregister_token: None,
+    };
+
     fn awaits_cleanup(&self) -> bool {
         self.target.is_none() && !self.held_value.is_empty()
     }
@@ -44,7 +50,6 @@ struct TokenIndex {
     latest: HashTable<usize>,
     hasher: foldhash::fast::RandomState,
     previous: Vec<usize>,
-    removed: usize,
 }
 
 impl TokenIndex {
@@ -73,23 +78,47 @@ impl TokenIndex {
             .or_insert(position);
     }
 
-    fn remove(&mut self, records: &mut [FinalizationRecord], token: Gc<CellHeader>) -> bool {
+    fn remove_record(&mut self, records: &[FinalizationRecord], position: usize) {
+        let Some(token) = records[position].unregister_token else {
+            return;
+        };
+        // Only the head of a token's chain has to point at a live record. Both walks skip cleared links.
+        let Ok(mut entry) = self
+            .latest
+            .find_entry(self.hasher.hash_one(token), |&index| index == position)
+        else {
+            return;
+        };
+        let mut previous = position;
+        while let Some(&index) = self.previous.get(previous) {
+            if index == usize::MAX {
+                break;
+            }
+            if !records[index].held_value.is_empty() {
+                *entry.get_mut() = index;
+                return;
+            }
+            previous = index;
+        }
+        entry.remove();
+    }
+
+    fn remove(&mut self, records: &mut [FinalizationRecord], token: Gc<CellHeader>) -> usize {
         let Ok(entry) = self.latest.find_entry(self.hasher.hash_one(token), |&index| {
             records[index].unregister_token == Some(token)
         }) else {
-            return false;
+            return 0;
         };
         let mut position = entry.remove().0;
+        let mut removed = 0;
         while position != usize::MAX {
-            records[position] = FinalizationRecord {
-                target: None,
-                held_value: Value::EMPTY,
-                unregister_token: None,
-            };
-            self.removed += 1;
+            if !records[position].held_value.is_empty() {
+                records[position] = FinalizationRecord::EMPTY;
+                removed += 1;
+            }
             position = self.previous.get(position).copied().unwrap_or(usize::MAX);
         }
-        true
+        removed
     }
 }
 
@@ -97,6 +126,8 @@ impl TokenIndex {
 struct FinalizationRecords {
     entries: Vec<FinalizationRecord>,
     index: Option<Box<TokenIndex>>,
+    removed: usize,
+    next_cleanup: usize,
 }
 
 impl FinalizationRecords {
@@ -116,11 +147,33 @@ impl FinalizationRecords {
     }
 
     fn compact(&mut self) {
-        if let Some(index) = self.index.take()
-            && index.removed != 0
-        {
-            self.entries.retain(|record| !record.held_value.is_empty());
+        self.index = None;
+        self.entries.retain(|record| !record.held_value.is_empty());
+        self.removed = 0;
+        self.next_cleanup = 0;
+    }
+
+    fn pending_record(&self) -> Option<usize> {
+        self.entries[self.next_cleanup..]
+            .iter()
+            .position(FinalizationRecord::awaits_cleanup)
+            .map(|offset| self.next_cleanup + offset)
+    }
+
+    fn take_pending_value(&mut self) -> Option<Value> {
+        let position = self.pending_record()?;
+        if let Some(index) = &mut self.index {
+            index.remove_record(&self.entries, position);
         }
+        let value = core::mem::replace(&mut self.entries[position], FinalizationRecord::EMPTY).held_value;
+        self.removed += 1;
+        self.next_cleanup = position + 1;
+        // The callback for the last value can throw, which ends the cleanup, so this can't wait for the next call.
+        match self.pending_record() {
+            Some(next) => self.next_cleanup = next,
+            None => self.compact(),
+        }
+        Some(value)
     }
 
     fn remove_by_token(&mut self, token: Gc<CellHeader>) -> bool {
@@ -128,6 +181,7 @@ impl FinalizationRecords {
         if self.entries.len() < MIN_INDEXED_RECORD_COUNT {
             let old_count = self.entries.len();
             self.entries.retain(|record| record.unregister_token != Some(token));
+            self.next_cleanup = 0;
             return self.entries.len() != old_count;
         }
         let index = self.index.get_or_insert_with(|| {
@@ -138,10 +192,11 @@ impl FinalizationRecords {
             index
         });
         let removed = index.remove(&mut self.entries, token);
-        if index.removed * 2 >= self.entries.len() {
+        self.removed += removed;
+        if self.removed * 2 >= self.entries.len() {
             self.compact();
         }
-        removed
+        removed != 0
     }
 }
 
@@ -276,11 +331,7 @@ impl FinalizationRegistry {
     }
 
     pub fn has_empty_cells(&self) -> bool {
-        self.records
-            .borrow()
-            .entries
-            .iter()
-            .any(FinalizationRecord::awaits_cleanup)
+        self.records.borrow().pending_record().is_some()
     }
 
     fn remove_dead_cells(object: &Object, sweep: &Sweep<'_>) {
@@ -306,6 +357,8 @@ impl FinalizationRegistry {
             any_cells_were_removed = true;
         }
         if any_cells_were_removed {
+            // A collection during a callback can clear a target the walk already passed.
+            finalization_registry.records.borrow_mut_in_sweep(sweep).next_cleanup = 0;
             // NOTE: The VM keeps the FinalizationRegistry alive even if a subsequent GC is triggered before the
             //       callback has a chance to run.
             sweep.enqueue_finalization_registry_cleanup_job(finalization_registry);
@@ -321,14 +374,9 @@ impl FinalizationRegistry {
         let cleanup_callback = callback.unwrap_or(self.cleanup_callback);
 
         // 3. While finalizationRegistry.[[Cells]] contains a Record cell such that cell.[[WeakRefTarget]] is empty, an implementation may perform the following steps:
-        while let Some(held_value) = self.modify_records(vm, |records| {
-            // a. Choose any such cell.
-            // b. Remove cell from finalizationRegistry.[[Cells]].
-            // NB: Removing a record shifts the positions that the index holds.
-            records.compact();
-            let index = records.entries.iter().position(FinalizationRecord::awaits_cleanup)?;
-            Some(records.entries.remove(index).held_value)
-        }) {
+        // a. Choose any such cell.
+        // b. Remove cell from finalizationRegistry.[[Cells]].
+        while let Some(held_value) = self.modify_records(vm, FinalizationRecords::take_pending_value) {
             // c. Perform ? HostCallJobCallback(callback, undefined, « cell.[[HeldValue]] »).
             vm.host_call_job_callback()(vm, cleanup_callback, Value::UNDEFINED, &[held_value])?;
         }
