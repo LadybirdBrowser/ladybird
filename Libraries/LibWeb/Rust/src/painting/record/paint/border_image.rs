@@ -542,14 +542,33 @@ fn resolve_width_px(
     }
 }
 
-fn shrink_opposite_sides_to_fit(first: &mut CssPixels, second: &mut CssPixels, available: CssPixels) {
-    let total = *first + *second;
-    if total <= available {
-        return;
+// https://drafts.csswg.org/css-backgrounds-3/#border-image-width
+fn shrink_widths_to_fit(widths: &mut [CssPixels; 4], area: CssPixelSize) {
+    // If two opposite border-image-width offsets overlap, reduce the used values of all four offsets
+    // proportionally until no opposite pair overlaps.
+
+    // Let Lwidth and Lheight be the width and height of the border image area, and Wside the border-image-width
+    // offset for each side. Let f = min(Lwidth / (Wleft + Wright), Lheight / (Wtop + Wbottom)).
+    let (l_width, l_height) = (area.width, area.height);
+    let [w_top, w_right, w_bottom, w_left] = *widths;
+
+    // NB: An axis with two zero offsets places no limit on f.
+    const ZERO: CssPixels = CssPixels::from_raw(0);
+    let f = match (w_left + w_right, w_top + w_bottom) {
+        (ZERO, ZERO) => return,
+        (ZERO, vertical) => CssPixelFraction::ratio_of(l_height, vertical),
+        (horizontal, ZERO) => CssPixelFraction::ratio_of(l_width, horizontal),
+        (horizontal, vertical) => {
+            CssPixelFraction::ratio_of(l_width, horizontal).min(CssPixelFraction::ratio_of(l_height, vertical))
+        }
+    };
+
+    // If f < 1, then all W are reduced by multiplying them by f.
+    if !f.is_at_least_one() {
+        for w in widths {
+            *w = w.mul_by_fraction(f);
+        }
     }
-    let factor = CssPixelFraction::ratio_of(available, total);
-    *first = first.mul_by_fraction(factor);
-    *second = second.mul_by_fraction(factor);
 }
 
 struct ResolvedBorderImageGeometry {
@@ -687,11 +706,7 @@ fn resolve_border_image_geometry(
             source_slices[side],
         )
     });
-    {
-        let [top, right, bottom, left] = &mut widths;
-        shrink_opposite_sides_to_fit(left, right, border_image_rect.width);
-        shrink_opposite_sides_to_fit(top, bottom, border_image_rect.height);
-    }
+    shrink_widths_to_fit(&mut widths, border_image_rect.size());
 
     let zero = CssPixels::from_raw(0);
     ResolvedBorderImageGeometry {
