@@ -40,8 +40,8 @@ void set_extension_actions(Vector<Hub::ExtensionAction>, bool has_loaded_extensi
 bool has_loaded_extensions();
 // What the toolbar button of an extension shows for the tab, or for any tab without a state of its own.
 Hub::ExtensionActionState const& extension_action_state(Hub::ExtensionAction const&, Optional<u64> tab_id);
-// The icon of the toolbar button of an extension, or a null icon if it has none.
-QIcon icon_of_extension_action(Hub::ExtensionActionState const&);
+// The icon of the toolbar button of an extension on a surface of the given color, or a null icon if it has none.
+QIcon icon_of_extension_action(Hub::ExtensionActionState const&, QColor const& surface);
 // The icon, of the size, with the badge of the state over it, if it has one.
 QIcon icon_with_extension_badge(QIcon const&, Hub::ExtensionActionState const&, int size, QPalette const&);
 

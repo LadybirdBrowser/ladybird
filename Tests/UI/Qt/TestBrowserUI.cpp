@@ -1610,10 +1610,20 @@ TEST_CASE(extension_toolbar_button_shows_its_svg_icon)
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto* button = button_of_slow_popup(window);
     VERIFY(button);
-    EXPECT(QTest::qWaitFor([&] {
-        auto image = button->icon().pixmap(16, 16).toImage();
-        return !image.isNull() && image.pixelColor(image.rect().center()) == QColor(0x16, 0xb4, 0x7a);
-    }));
+    auto shows = [&](QColor color) {
+        return QTest::qWaitFor([&] {
+            auto image = button->icon().pixmap(16, 16).toImage();
+            return !image.isNull() && image.pixelColor(image.rect().center()) == color;
+        });
+    };
+    auto& appearance = SystemAppearance::the();
+    appearance.apply_interface_theme(WebView::ThemePreference::Light);
+    EXPECT(shows(QColor(0x11, 0x22, 0x44)));
+    appearance.apply_interface_theme(WebView::ThemePreference::Dark);
+    EXPECT(shows(QColor(0xff, 0xaa, 0xbb)));
+    appearance.apply_interface_theme(WebView::ThemePreference::Light);
+    EXPECT(shows(QColor(0x11, 0x22, 0x44)));
+    appearance.apply_interface_theme(WebView::ThemePreference::System);
 }
 
 static ExtensionPopover* extension_popover(BrowserWindow& window)
@@ -3677,7 +3687,7 @@ TEST_CASE(extension_icon_keeps_its_pixels_when_its_bitmap_changes)
         for (auto alpha : { 0x80, 0xff }) {
             auto bitmap = MUST(Gfx::Bitmap::create_shareable(format, alpha_type, { 48, 48 }));
             fill(*bitmap, Gfx::Color(0x40, 0x40, 0x40, alpha));
-            auto icon = icon_of_extension_action({ .icon = bitmap->to_shareable_bitmap() });
+            auto icon = icon_of_extension_action({ .icon = bitmap->to_shareable_bitmap() }, Qt::white);
             auto before = icon.pixmap(QSize { 48, 48 }, 1.0).toImage().copy();
             EXPECT(!before.isNull());
 
@@ -3685,6 +3695,51 @@ TEST_CASE(extension_icon_keeps_its_pixels_when_its_bitmap_changes)
             EXPECT(icon.pixmap(QSize { 48, 48 }, 1.0).toImage() == before);
         }
     }
+}
+
+TEST_CASE(extension_icon_for_a_dark_surface)
+{
+    auto bitmap_of = [](Gfx::Color color) {
+        auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 32, 32 }));
+        for (int y = 0; y < bitmap->height(); ++y) {
+            for (int x = 0; x < bitmap->width(); ++x)
+                bitmap->set_pixel(x, y, color);
+        }
+        return bitmap->to_shareable_bitmap();
+    };
+    auto color_of = [](QIcon const& icon) { return icon.pixmap(QSize { 32, 32 }, 1.0).toImage().pixelColor(16, 16); };
+    Hub::ExtensionActionState state { .icon = bitmap_of(Gfx::Color::Red), .dark_icon = bitmap_of(Gfx::Color::Blue) };
+    EXPECT(color_of(icon_of_extension_action(state, Qt::white)) == QColor(Qt::red));
+    EXPECT(color_of(icon_of_extension_action(state, Qt::black)) == QColor(Qt::blue));
+    EXPECT(color_of(icon_of_extension_action(state, QColor(0xf0, 0xf0, 0x00))) == QColor(Qt::red));
+    EXPECT(color_of(icon_of_extension_action(state, QColor(0x60, 0x60, 0xff))) == QColor(Qt::blue));
+    state.dark_icon.clear();
+    EXPECT(color_of(icon_of_extension_action(state, Qt::black)) == QColor(Qt::red));
+}
+
+TEST_CASE(extension_side_panel_header_in_a_private_window_has_the_icon_for_its_own_color)
+{
+    auto bitmap_of = [](Gfx::Color color) {
+        auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
+        bitmap->set_pixel(0, 0, color);
+        return bitmap->to_shareable_bitmap();
+    };
+    set_extension_actions({ { .extension_id = "example"_string, .state = { .icon = bitmap_of(Gfx::Color::Red), .dark_icon = bitmap_of(Gfx::Color::Blue) }, .is_sidebar = true } }, true);
+    auto& window = Application::the().open_new_window(WebView::IsPrivate::Yes);
+    auto close_window = delete_after_test(window);
+
+    auto& panel = window.open_extension_side_panel({}, "example"_string);
+    auto* icon = panel.findChild<QLabel*>()->parentWidget()->findChild<QToolButton*>();
+
+    for (auto surface : { Qt::white, Qt::black, Qt::white }) {
+        auto palette = window.palette();
+        palette.setColor(QPalette::Window, surface);
+        window.setPalette(palette);
+        EXPECT(icon->parentWidget()->palette().color(QPalette::Window) == QColor(surface));
+        EXPECT(icon->icon().pixmap(QSize { 1, 1 }, 1.0).toImage().pixelColor(0, 0) == QColor(surface == Qt::white ? Qt::red : Qt::blue));
+    }
+    window.close_extension_side_panel(panel);
+    set_extension_actions({}, false);
 }
 
 TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)

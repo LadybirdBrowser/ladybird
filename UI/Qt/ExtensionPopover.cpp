@@ -113,11 +113,12 @@ QIcon icon_with_extension_badge(QIcon const& icon, Hub::ExtensionActionState con
     return QIcon(pixmap);
 }
 
-QIcon icon_of_extension_action(Hub::ExtensionActionState const& state)
+QIcon icon_of_extension_action(Hub::ExtensionActionState const& state, QColor const& surface)
 {
-    if (!state.icon.has_value() || !state.icon->is_valid())
+    auto const& icon = qGray(surface.rgb()) < 128 && state.dark_icon.has_value() ? state.dark_icon : state.icon;
+    if (!icon.has_value() || !icon->is_valid())
         return {};
-    auto image = image_from_bitmap(*state.icon->bitmap());
+    auto image = image_from_bitmap(*icon->bitmap());
     if (image.isNull())
         return {};
     return QIcon(QPixmap::fromImage(image));
