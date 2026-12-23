@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/LexicalPath.h>
+#include <AK/Random.h>
 #include <LibCore/File.h>
 #include <LibCore/System.h>
 
@@ -42,6 +44,23 @@ ErrorOr<NonnullOwnPtr<File>> File::adopt_handle(Handle handle, OpenMode mode, Sh
     auto file = TRY(adopt_nonnull_own_or_enomem(new (nothrow) File(mode, should_close_file_descriptor)));
     file->m_handle = move(handle);
     return file;
+}
+
+ErrorOr<File::TemporaryFile> File::create_temporary(StringView directory, StringView prefix, StringView suffix, OpenMode mode)
+{
+    static constexpr int max_attempts = 100;
+
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        auto name = ByteString::formatted("{}{:016x}{}", prefix, get_random<u64>(), suffix);
+        VERIFY(LexicalPath::basename(name) == name);
+        auto path = LexicalPath::join(directory, name).string();
+        auto file = open(path, mode | OpenMode::MustBeNew, 0600);
+        if (!file.is_error())
+            return TemporaryFile { file.release_value(), move(path) };
+        if (file.error().code() != EEXIST)
+            return file.release_error();
+    }
+    return Error::from_errno(EEXIST);
 }
 
 #if !defined(AK_OS_WINDOWS)

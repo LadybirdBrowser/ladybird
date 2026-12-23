@@ -5,6 +5,7 @@
  */
 
 #include <AK/LexicalPath.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/File.h>
 #include <LibCore/System.h>
 #include <LibTest/TemporaryDirectory.h>
@@ -103,4 +104,47 @@ TEST_CASE(other_kinds_of_file_are_refused)
 TEST_CASE(relative_paths_are_refused)
 {
     expect_refused("file.txt"sv);
+}
+
+TEST_CASE(temporary_files_are_new_and_private)
+{
+    CanonicalDirectory directory;
+    auto previous_umask = umask(0);
+    ScopeGuard restore_umask = [&] { umask(previous_umask); };
+
+    auto first = TRY_OR_FAIL(Core::File::create_temporary(directory.path(), "prefix-"sv, ".suffix"sv, Core::File::OpenMode::Write));
+    auto second = TRY_OR_FAIL(Core::File::create_temporary(directory.path(), "prefix-"sv, ".suffix"sv, Core::File::OpenMode::ReadWrite));
+    EXPECT_NE(first.path, second.path);
+
+    for (auto* temporary : { &first, &second }) {
+        LexicalPath path { temporary->path };
+        EXPECT_EQ(path.dirname(), directory.path());
+        EXPECT(path.basename().starts_with("prefix-"sv));
+        EXPECT(path.basename().ends_with(".suffix"sv));
+        EXPECT_EQ(TRY_OR_FAIL(Core::File::stat(temporary->path)).st_mode & 0777, static_cast<mode_t>(0600));
+    }
+
+    TRY_OR_FAIL(first.file->write_until_depleted("content"sv.bytes()));
+    auto reopened = TRY_OR_FAIL(Core::File::open(first.path, Core::File::OpenMode::Read));
+    auto content = TRY_OR_FAIL(reopened->read_until_eof());
+    EXPECT_EQ(StringView { content }, "content"sv);
+}
+
+TEST_CASE(temporary_files_are_opened_only_as_asked)
+{
+    CanonicalDirectory directory;
+    auto write_only = TRY_OR_FAIL(Core::File::create_temporary(directory.path(), "prefix-"sv, {}, Core::File::OpenMode::Write));
+    auto read_write = TRY_OR_FAIL(Core::File::create_temporary(directory.path(), "prefix-"sv, {}, Core::File::OpenMode::ReadWrite));
+
+    u8 byte = 0;
+    EXPECT(Core::System::read(write_only.file->fd(), { &byte, 1 }).is_error());
+    EXPECT(!Core::System::read(read_write.file->fd(), { &byte, 1 }).is_error());
+}
+
+TEST_CASE(temporary_files_need_an_existing_directory)
+{
+    CanonicalDirectory directory;
+    auto temporary = Core::File::create_temporary(directory.join("missing"sv), "prefix-"sv, {}, Core::File::OpenMode::Write);
+    EXPECT(temporary.is_error());
+    EXPECT_EQ(temporary.error().code(), ENOENT);
 }
