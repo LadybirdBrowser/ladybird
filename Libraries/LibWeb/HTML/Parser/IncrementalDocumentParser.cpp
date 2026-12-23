@@ -11,7 +11,7 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
+#include <LibWeb/HTML/LinkHeaders.h>
 
 namespace Web::HTML {
 
@@ -89,7 +89,7 @@ void web_html_incremental_document_parser_sniff_bytes(ResponseView const& respon
 
 void web_html_incremental_document_parser_process_link_headers(DOM::Document& document, ResponseView const& response)
 {
-    HTMLLinkElement::process_link_headers(document, response.header_list(), response.url().value(), HTMLLinkElement::LinkHeaderPhase::Media);
+    process_link_headers(document, response.header_list(), response.url().value(), LinkHeaderPhase::Media);
 }
 
 }

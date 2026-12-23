@@ -13,7 +13,6 @@
 #include <LibCore/Promise.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
-#include <LibHTTP/HeaderList.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/Parser/Parser.h>
@@ -25,7 +24,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
-#include <LibWeb/Fetch/RustFFI.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Favicon.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -49,7 +47,6 @@ void web_html_link_element_fetch_and_process_the_linked_preconnect_resource(HTML
 void web_html_link_element_fetch_and_process_the_linked_preload_resource(HTMLLinkElement&);
 void web_html_link_element_fetch_and_process_the_linked_modulepreload_resource(HTMLLinkElement&, u8 destination);
 void web_html_link_element_fetch_and_process_the_linked_prefetch_resource(HTMLLinkElement&);
-void web_html_process_link_headers(DOM::Document&, ReadonlySpan<Fetch::FFI::FfiHeader> response_header_list, URL::FFI::RustUrl const& response_url, u8 phase);
 }
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name)
@@ -321,16 +318,6 @@ void web_html_link_element_process_linked_resource(HTMLLinkElement& link, bool s
     URL::URL request_url;
     request_url.set_from_rust(*rust_request_url);
     link.process_linked_resource(success, request_url, response, origin_clean ? CSS::StyleScope::OriginClean::Yes : CSS::StyleScope::OriginClean::No, body_bytes);
-}
-
-// https://html.spec.whatwg.org/multipage/semantics.html#process-link-headers
-void HTMLLinkElement::process_link_headers(DOM::Document& document, NonnullRefPtr<HTTP::HeaderList> response_header_list, URL::URL const& response_url, LinkHeaderPhase phase)
-{
-    Vector<Fetch::FFI::FfiHeader> headers;
-    headers.ensure_capacity(response_header_list->headers().size());
-    for (auto const& header : *response_header_list)
-        headers.unchecked_append({ header.name.bytes(), header.value.bytes() });
-    web_html_process_link_headers(document, headers.span(), response_url.to_rust(), to_underlying(phase));
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#process-the-linked-resource

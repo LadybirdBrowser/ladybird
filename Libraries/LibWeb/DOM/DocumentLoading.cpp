@@ -29,7 +29,7 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLHeadElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
+#include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -206,7 +206,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
     //         viewport. Process the link headers in a networking task instead, which runs once document is fully active
     //         and before the task that step 8 queues when the body has been read.
     HTML::queue_global_task(HTML::Task::Source::Networking, document->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(document, navigation_params.response->header_list(), navigation_params.response->url().value()), [](auto& document, auto& response_header_list, auto& url) {
-        HTML::HTMLLinkElement::process_link_headers(document, response_header_list, url, HTML::HTMLLinkElement::LinkHeaderPhase::Media);
+        HTML::process_link_headers(document, response_header_list, url, HTML::LinkHeaderPhase::Media);
     }));
 
     // 8. Act as if the user agent had stopped parsing document.

@@ -55,7 +55,7 @@
 #include <LibWeb/Fetch/Infrastructure/Task.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
+#include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -1616,7 +1616,7 @@ static NEVER_INLINE Web::Fetch::Infrastructure::FetchControllerToken start_prelo
 {
     auto headers = HTTP::HeaderList::create({ { "Link"sv, ByteString::formatted("<{}>; rel=preload; as=fetch", url) } });
     harness.with_execution_context([&] {
-        Web::HTML::HTMLLinkElement::process_link_headers(*harness.document, move(headers), harness.document->url(), Web::HTML::HTMLLinkElement::LinkHeaderPhase::PreMedia);
+        Web::HTML::process_link_headers(*harness.document, move(headers), harness.document->url(), Web::HTML::LinkHeaderPhase::PreMedia);
     });
     return harness.settings->fetch_group().last()->fetch_controller()->token();
 }
