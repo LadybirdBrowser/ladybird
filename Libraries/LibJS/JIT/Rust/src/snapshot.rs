@@ -1538,6 +1538,7 @@ macro_rules! helper {
                     writes: Locations::NONE$($(.union(Locations::$write))+)?,
                     extra_arguments_are_observable: false,
                     declines_for_whole_kinds: false,
+                    reads_stack_frames: false,
                 };
                 $($(let call = HelperCall { $fact: true, ..call };)+)?
                 call
@@ -1933,10 +1934,10 @@ impl Intrinsic {
             //     calls that allocate stay where they are and in their order.
             //     Absent arguments are undefined.
             Intrinsic::PromisePrototypeThen => Some(helper!(
-                Value; [OptionalValue, OptionalValue] => Value, facts(declines_for_whole_kinds)
+                Value; [OptionalValue, OptionalValue] => Value, facts(declines_for_whole_kinds, reads_stack_frames)
             )),
             Intrinsic::PromisePrototypeCatch | Intrinsic::PromisePrototypeFinally => Some(helper!(
-                Value; [OptionalValue] => Value, facts(declines_for_whole_kinds)
+                Value; [OptionalValue] => Value, facts(declines_for_whole_kinds, reads_stack_frames)
             )),
             // NB: The receiver is the constructor, for which the helper
             //     declines unless it is %Promise% of the realm. It declines

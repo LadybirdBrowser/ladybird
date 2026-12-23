@@ -2580,13 +2580,8 @@ impl<'a> GraphBuilder<'a, '_> {
         if exits_where_declined && !self.may_speculate(ExitKind::SlowPath) {
             return Ok(None);
         }
-        // NB: The host hooks that make the job callbacks of reactions and queue
-        //     their jobs look at the scripts and realms of the frames on the
-        //     stack, which has none of the inlined calls the helpers run in.
-        if matches!(
-            intrinsic,
-            Intrinsic::PromisePrototypeThen | Intrinsic::PromisePrototypeCatch | Intrinsic::PromisePrototypeFinally
-        ) && self.function.inline.is_some()
+        if call.reads_stack_frames
+            && self.function.inline.is_some()
             && !self.inlined_frames_run_in_compiled_function_script()
         {
             return Ok(None);
