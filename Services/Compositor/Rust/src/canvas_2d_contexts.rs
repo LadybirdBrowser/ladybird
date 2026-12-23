@@ -13,7 +13,6 @@ use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_si
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
-use libcompositing_rust::display_list::validate::validate_canvas_2d_tape;
 use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
 use libgfx_rust::{Color, IntSize};
 use std::cell::Cell;
@@ -283,22 +282,16 @@ impl Canvas2DContexts {
         self.clients.get_mut(&client)?.contexts.get_mut(&canvas_id)
     }
 
-    /// Answers the canvases that presented new content.
+    /// Plays segments whose tapes passed `validate_canvas_2d_tape`, and answers the canvases that presented new content.
     pub fn play_stream(
         &mut self,
         client: WebContentClientId,
         raster: &RasterHost,
         segments: &[Compositing_Canvas2DCommandStreamSegment],
         some_context_draws: &dyn Fn(CanvasId) -> bool,
-    ) -> Result<Vec<CanvasId>, &'static str> {
-        if segments
-            .iter()
-            .any(|segment| validate_canvas_2d_tape(&segment.tape).is_err())
-        {
-            return Err("WebContent sent a canvas 2D stream that does not validate");
-        }
+    ) -> Vec<CanvasId> {
         let Some(contexts) = self.clients.get_mut(&client) else {
-            return Ok(Vec::new());
+            return Vec::new();
         };
         // What is drawn into a canvas that is not double buffered shows at once, so a canvas that the stream leaves
         // with drawing it has not presented is double buffered again first.
@@ -356,7 +349,7 @@ impl Canvas2DContexts {
         for canvas_id in canvases_that_read_gpu_pixels_that_change_outside_skia {
             raster.flush(&contexts.contexts[&canvas_id].draw_surface);
         }
-        Ok(canvases_that_presented)
+        canvases_that_presented
     }
 
     pub fn forget_client(&mut self, client: WebContentClientId) {

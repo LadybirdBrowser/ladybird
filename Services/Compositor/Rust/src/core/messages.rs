@@ -260,13 +260,14 @@ impl MessagesFromWebContent<'_> {
             }
             PreparedWebContentMessage::CreateSnapshot(message) => self.commit_snapshot(*message)?,
             PreparedWebContentMessage::Canvas2dStream(message) => {
-                let canvases_that_presented = self
-                    .core
-                    .canvas_2d_contexts()
-                    .play_stream(self.client_id, self.core.raster(), &message.segments, &|canvas_id| {
-                        self.core.some_context_draws_canvas(self.client_id, canvas_id)
-                    })
-                    .map_err(Misbehavior)?;
+                let message =
+                    message.map_err(|_| Misbehavior("WebContent sent a canvas 2D stream that does not validate"))?;
+                let canvases_that_presented = self.core.canvas_2d_contexts().play_stream(
+                    self.client_id,
+                    self.core.raster(),
+                    &message.segments,
+                    &|canvas_id| self.core.some_context_draws_canvas(self.client_id, canvas_id),
+                );
                 self.core
                     .canvases_changed(self.client_id, &canvases_that_presented, self.now);
             }
