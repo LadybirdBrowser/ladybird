@@ -28,7 +28,7 @@ use crate::host::{
 };
 use crate::overlays::UIOverlays;
 use crate::prepared_web_content::PreparedWebContentMessage;
-use crate::presenting::{ContextPresenting, RasterCachesOfContexts};
+use crate::presenting::ContextPresenting;
 use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
@@ -51,7 +51,6 @@ pub struct CompositorCore {
     host: Rc<Host>,
     raster: RasterHost,
     video_sinks: Rc<VideoSinks>,
-    raster_caches_of_contexts: RasterCachesOfContexts,
     has_gpu: bool,
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
@@ -189,7 +188,6 @@ impl CompositorCore {
             host,
             raster,
             video_sinks,
-            raster_caches_of_contexts: RasterCachesOfContexts::default(),
             has_gpu,
             contexts: HashMap::new(),
             presenting: HashMap::new(),
@@ -280,7 +278,6 @@ impl CompositorCore {
         }
         self.contexts.remove(&context_id);
         self.presenting.remove(&context_id);
-        self.raster_caches_of_contexts.forget_context(context_id);
         self.remote_layers.borrow_mut().context_destroyed(context_id);
         self.host
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));
@@ -761,12 +758,10 @@ impl CompositorCore {
         let summary = display_list
             .as_ref()
             .map(|display_list| display_list.storage().summary());
-        let previous_list = display_list.as_ref().and_then(|list| {
-            self.presenting_of(context_id)?
-                .borrow()
-                .previous_display_list(list)
-                .cloned()
-        });
+        let presenting = self.presenting_of(context_id);
+        let previous_list = display_list
+            .as_ref()
+            .and_then(|list| presenting?.borrow().previous_display_list(list).cloned());
         let previous_summary = previous_list.as_ref().map(|list| list.storage().summary());
         with_drawn_resources(
             summary,
@@ -777,13 +772,12 @@ impl CompositorCore {
             keep_described_fonts,
             |resources| self.raster.set_drawn_resources(context_id, &resources),
         );
-        self.raster_caches_of_contexts.forget_vector_images_other_than(
-            context_id,
-            &union_of_drawn_ids(
+        if let Some(presenting) = presenting {
+            presenting.borrow().forget_vector_images_other_than(&union_of_drawn_ids(
                 summary.map_or(&[][..], |summary| &summary.vector_image_ids[..]),
                 previous_summary.map_or(&[][..], |summary| &summary.vector_image_ids[..]),
-            ),
-        );
+            ));
+        }
         self.schedule_update_of_unpainted_video_sinks_if_needed();
     }
 
@@ -896,6 +890,7 @@ impl CompositorCore {
                 if let Some(presenting) = self.presenting_of(context_id) {
                     let environment = self.environment(
                         context_id,
+                        &presenting.borrow(),
                         now,
                         &libcompositing_rust::display_list::replay::NoCompositedContexts,
                     );
