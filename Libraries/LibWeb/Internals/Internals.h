@@ -257,14 +257,6 @@ public:
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     Utf16String dump_display_list_changes(bool raw_node_indices);
-    Utf16String dump_accessibility_tree();
-    String accessibility_character_offsets(GC::Ref<DOM::Node>);
-    String dump_accessibility_node_data(GC::Ref<DOM::Node>);
-    String accessibility_cached_text_mismatches();
-    String accessibility_cached_record_mismatches();
-    String accessibility_cached_geometry_mismatches();
-    String accessibility_change_tracking_mismatches();
-    String accessibility_last_change_size() const { return m_last_accessibility_change_size; }
     Utf16String dump_layout_tree(GC::Ref<DOM::Node>);
     Utf16String dump_stacking_context_tree();
     Utf16String stacking_context_structure_verification_report();
@@ -384,10 +376,6 @@ private:
     Optional<DisplayListDumpForChanges> m_display_list_dump_for_changes;
     Vector<GC::Ref<GC::ForeignCell>> m_gamepads;
     GC::Ptr<GC::ForeignCell> m_devtools_objects;
-    // The accessibility tree as accessibility_change_tracking_mismatches() last left it, built up from changes alone.
-    DOM::AccessibilityChangeTracker m_accessibility_change_tracker;
-    HashMap<i64, WebView::AccessibilityNodeData> m_accessibility_tracked_tree;
-    String m_last_accessibility_change_size;
 };
 
 }

@@ -39,6 +39,7 @@ use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::date_time_fields;
+use crate::html::document_accessibility;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
@@ -553,12 +554,7 @@ fn set_checkedness_of_new_input(main_thread: &mut MainThread<'_>, input: NodeRef
         return;
     }
     core.set(INPUT_CHECKED, has_checked_attribute);
-    hooks::input_step(
-        main_thread,
-        input,
-        InputStep::CheckednessOfNewElementChanged,
-        has_checked_attribute,
-    );
+    document_accessibility::invalidate_node(main_thread, input);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control

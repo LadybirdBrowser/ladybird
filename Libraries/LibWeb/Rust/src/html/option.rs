@@ -10,7 +10,7 @@
 //! dom/element_core.rs, which C++ reads inline, and its cached nearest ancestor select element in its payload, an
 //! OptionCore. The selectedness algorithms of its select element are in select.rs. The rendering of the options of a
 //! select element, its label sizer, its list box and its button, stays in C++, which the steps here reach through
-//! hooks::option_selectedness_changed() and hooks::select_step() where a select element has that rendering to update.
+//! hooks::select_step() where a select element has that rendering to update.
 //!
 //! NB: The steps here follow the spec text from before the select element was reworked for customizable select
 //!     elements, as the C++ code did: the selectedness setting algorithm keeps the option that was selected last
@@ -49,6 +49,7 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::html::data_list;
+use crate::html::document_accessibility;
 use crate::html::form_owner::form_owner;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -138,7 +139,7 @@ pub(crate) fn set_selectedness(main_thread: &mut MainThread<'_>, option: NodeRef
         record_element_state_changed(option, FfiStateFact::Checked, selected);
         record_element_state_changed(option, FfiStateFact::Unchecked, !selected);
         collection_state_changed(main_thread, option, CollectionAttributeType::OptionSelectedness);
-        hooks::option_selectedness_changed(main_thread, option);
+        document_accessibility::invalidate_node(main_thread, option);
         if let Some(select) = cached_nearest_ancestor_select(option) {
             select::selected_option_count_changed(select, selected);
         }

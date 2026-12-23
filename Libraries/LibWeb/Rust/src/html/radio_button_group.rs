@@ -34,6 +34,7 @@ use crate::dom::rare_extras::rare_extras;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal;
+use crate::html::document_accessibility;
 use crate::html::form::name_attribute;
 use crate::html::form_owner::form_owner;
 use crate::html::input_state::type_state;
@@ -421,6 +422,7 @@ pub(crate) fn set_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef, 
         return;
     }
     core.set(INPUT_CHECKED, checked);
+    document_accessibility::invalidate_node(main_thread, input);
     hooks::input_step(main_thread, input, InputStep::CheckednessChanged, checked);
 
     // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio)
@@ -535,6 +537,7 @@ pub(crate) fn set_indeterminateness(main_thread: &mut MainThread<'_>, input: Nod
         return;
     }
     core.set(INPUT_INDETERMINATE, indeterminate);
+    document_accessibility::invalidate_node(main_thread, input);
     hooks::input_step(main_thread, input, InputStep::IndeterminatenessChanged, indeterminate);
 }
 

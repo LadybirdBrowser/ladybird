@@ -458,10 +458,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         return false;
     }
     case DOM::RustFFI::InputStep::CheckednessChanged:
-        // The accessibility tree reports this state, with nothing else about the element changing.
-        if (document().page().accessibility_interested())
-            document().invalidate_cached_accessibility_data(*this);
-
         CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Checked);
         CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Unchecked);
 
@@ -472,16 +468,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
-    case DOM::RustFFI::InputStep::CheckednessOfNewElementChanged:
-        // OPTIMIZATION: The element is new and not connected, so it has no style to invalidate and no box to paint.
-        if (document().page().accessibility_interested())
-            document().invalidate_cached_accessibility_data(*this);
-        return false;
     case DOM::RustFFI::InputStep::IndeterminatenessChanged:
         CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Indeterminate);
-        // The accessibility tree reports this state, with nothing else about the element changing.
-        if (document().page().accessibility_interested())
-            document().invalidate_cached_accessibility_data(*this);
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;

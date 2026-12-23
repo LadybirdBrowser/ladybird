@@ -35,7 +35,6 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/DOM/AccessibilityTree.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -2538,6 +2537,21 @@ public:
         return true;
     }
 
+    static void accessibility_tree_changed(Node* node)
+    {
+        if (auto& page = node->document().page(); page.accessibility_interested())
+            page.client().page_did_change_accessibility_tree();
+    }
+
+    static bool update_known_stale_layout(Node* document_node)
+    {
+        auto& document = as<Document>(*document_node);
+        if (!document.layout_is_known_stale())
+            return false;
+        document.update_layout(UpdateLayoutReason::InspectAccessibilityTree);
+        return true;
+    }
+
     // https://dom.spec.whatwg.org/#slotable-assigned-slot
     static void assigned_slot_changed(Node* slottable, Node* old_slot, Node* new_slot)
     {
@@ -2547,15 +2561,6 @@ public:
             CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
         } else {
             SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
-        }
-
-        // The roles in the slottable's subtree can take their context from the elements around its slot, so they go
-        // as they would for a role change on it. And so do the names of the elements around the slot it left.
-        auto& document = slottable->document();
-        if (document.page().accessibility_interested()) {
-            document.invalidate_cached_accessibility_data(*slottable, "role"_utf16_fly_string);
-            if (old_slot)
-                document.invalidate_cached_accessibility_data(*old_slot);
         }
     }
 
@@ -2567,10 +2572,7 @@ public:
 
         // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
         //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
-        if (auto& page = slot_element.document().page(); page.accessibility_interested()) {
-            slot_element.document().invalidate_cached_accessibility_data(slot_element);
-            page.client().page_did_change_accessibility_tree();
-        }
+        accessibility_tree_changed(slot);
     }
 
     static void shadow_root_needs_slot_assignment(Node* shadow_root)
@@ -2624,10 +2626,7 @@ public:
         // AD-HOC: A DOM mutation can change the accessibility tree, so ask the client to schedule a rebuild whenever an
         //         assistive technology is consuming it. This is independent of DevTools' mutation listener and of
         //         whether any MutationObserver is registered.
-        if (page.accessibility_interested()) {
-            document.invalidate_cached_accessibility_data(*target, attribute_name, added_nodes, removed_nodes);
-            page.client().page_did_change_accessibility_tree();
-        }
+        accessibility_tree_changed(target);
 
         // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
         if (page.listen_for_dom_mutations())
@@ -3408,15 +3407,6 @@ public:
         return task_id.value();
     }
 
-    static void option_selectedness_changed(Node* option)
-    {
-        auto& element = as<HTML::HTMLOptionElement>(*option);
-        // The accessibility tree reports this state, with nothing else about the element changing.
-        auto& document = element.document();
-        if (document.page().accessibility_interested())
-            document.invalidate_cached_accessibility_data(element);
-    }
-
     static bool select_step(Node* select, RustFFI::SelectStep step, Node* other)
     {
         // NB: An option leaves the list box of its old select element where it has no new one, see
@@ -3592,23 +3582,6 @@ public:
         SlottableMixin::set_manual_slot_assignment(*slottable, slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
     }
 
-    // Asks the client to rebuild the accessibility tree, as mutation_side_effects() does.
-    static void default_aria_semantics_changed(Node* element)
-    {
-        auto& document = element->document();
-        if (!document.page().accessibility_interested())
-            return;
-        // Default ARIA semantics can change the element's role, and so its descendants' roles, as its role attribute can.
-        document.invalidate_cached_accessibility_data(*element, "role"_utf16_fly_string);
-        document.page().client().page_did_change_accessibility_tree();
-    }
-
-    static void invalidate_cached_accessibility_data(Node* node)
-    {
-        if (node->document().page().accessibility_interested())
-            node->document().invalidate_cached_accessibility_data(*node);
-    }
-
     static bool click_labeled_control(Node* label, Event* event, Node* control)
     {
         auto& document = label->document();
@@ -3780,8 +3753,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
         .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
-        .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
-        .default_aria_semantics_changed = RustDOMHooks::default_aria_semantics_changed,
+        .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
+        .update_known_stale_layout = RustDOMHooks::update_known_stale_layout,
         .set_link_color = RustDOMHooks::set_link_color,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
@@ -3825,7 +3798,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .marquee_step = RustDOMHooks::marquee_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
-        .option_selectedness_changed = RustDOMHooks::option_selectedness_changed,
         .select_step = RustDOMHooks::select_step,
         .request_select_dropdown = RustDOMHooks::request_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,

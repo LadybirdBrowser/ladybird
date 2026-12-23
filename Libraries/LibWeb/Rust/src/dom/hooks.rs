@@ -656,10 +656,10 @@ pub struct ElementStepHooks {
     pub manual_slot_assignment: unsafe extern "C" fn(slottable: RawNodeRef) -> RawNullableNodeRef,
     /// See [`set_manual_slot_assignment`].
     pub set_manual_slot_assignment: unsafe extern "C" fn(slottable: RawNodeRef, slot: RawNullableNodeRef),
-    /// See [`invalidate_cached_accessibility_data`].
-    pub invalidate_cached_accessibility_data: unsafe extern "C" fn(node: RawNodeRef),
-    /// See [`default_aria_semantics_changed`].
-    pub default_aria_semantics_changed: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`accessibility_tree_changed`].
+    pub accessibility_tree_changed: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`update_known_stale_layout`].
+    pub update_known_stale_layout: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`set_link_color`].
     pub set_link_color: unsafe extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
     /// See [`hyperlink_state_changed`].
@@ -784,8 +784,6 @@ pub struct ElementStepHooks {
     ) -> u64,
     /// See [`remove_task`].
     pub remove_task: unsafe extern "C" fn(task_id: u64),
-    /// See [`option_selectedness_changed`].
-    pub option_selectedness_changed: unsafe extern "C" fn(option: RawNodeRef),
     /// See [`select_step`].
     pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef) -> bool,
     /// See [`request_select_dropdown`].
@@ -1274,14 +1272,10 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputStep {
-    /// Updates what shows the checkedness of the target, which just changed to the flag: its style, its accessibility
-    /// data and its painting.
+    /// Updates what shows the checkedness of the target, which just changed to the flag: its style and its painting.
     CheckednessChanged,
-    /// CheckednessChanged for a target that the fragment parser just made and has not inserted yet, which is not
-    /// connected and has no style and no box, so that only its accessibility data can show its checkedness.
-    CheckednessOfNewElementChanged,
-    /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style, its
-    /// accessibility data and its painting.
+    /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style and its
+    /// painting.
     IndeterminatenessChanged,
     /// Empties the list of selected files of the target, where it has one.
     EmptySelectedFiles,
@@ -2471,16 +2465,6 @@ pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, ste
     unsafe { (hooks(main_thread).element_steps.dialog_step)(dialog, step) }
 }
 
-/// Tells the selectedOptions collections and the accessibility tree that the selectedness of `option`, an option
-/// element, changed.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn option_selectedness_changed(main_thread: &mut MainThread<'_>, option: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.option_selectedness_changed)(option) }
-}
-
 /// A step that C++ takes for a select element, whose rendering Rust keeps, see [`select_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3306,23 +3290,22 @@ pub(crate) fn set_manual_slot_assignment(main_thread: &mut MainThread<'_>, slott
     unsafe { (hooks(main_thread).element_steps.set_manual_slot_assignment)(slottable, slot.into()) }
 }
 
-/// Drops what the document of `node` has cached of the accessibility data of `node`, if the page is interested in
-/// accessibility.
+/// Tells whoever reads the accessibility tree of the document of `node` that it changed, where an assistive technology
+/// consumes it.
 ///
 /// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn invalidate_cached_accessibility_data(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn accessibility_tree_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).element_steps.invalidate_cached_accessibility_data)(node) }
+    unsafe { (hooks(main_thread).element_steps.accessibility_tree_changed)(node) }
 }
 
-/// Has the accessibility tree follow a change to the default ARIA state and property semantics of `element`, where
-/// something reads it.
+/// Updates the layout of `document` where it is known to be stale without reading the render state, and answers whether
+/// it was.
 ///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn default_aria_semantics_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.default_aria_semantics_changed)(element) }
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(crate) fn update_known_stale_layout(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.update_known_stale_layout)(document) }
 }
 
 /// Which of the colors of the links of a document the link, alink or vlink attribute of a body element gives.
@@ -4076,7 +4059,8 @@ pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeR
     unsafe { (hooks(main_thread).slots.signal_a_slot_change)(slot) }
 }
 
-/// Invalidates the layout tree, the style and the accessibility tree that the changed assignment of `slot` changes.
+/// Invalidates the layout tree and the style that the changed assignment of `slot` changes, and tells whoever reads the
+/// accessibility tree that it changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -4382,6 +4366,8 @@ pub enum GeometryRead {
     ElementScrollIntoView,
     /// Brings the whole layout of the node, a document, up to date, as scroll() on its window reads it.
     WindowScroll,
+    /// Brings the whole layout of the node, a document, up to date, as a report of its accessibility tree reads it.
+    AccessibilityTree,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
     /// Brings layout up to date for the element, as a property of its computed style reads it.

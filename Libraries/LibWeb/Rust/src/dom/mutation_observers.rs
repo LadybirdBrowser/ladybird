@@ -25,6 +25,7 @@
 //! works out the interested observers here, and calls into C++ only when there are some, or when something but the
 //! observers hears of the mutation.
 
+use crate::html::document_accessibility;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -576,6 +577,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
     // AD-HOC: An assistive technology, the document's translator and DevTools hear of every mutation in the document,
     //         whether or not any MutationObserver is registered.
     if target.document_core().flags() & DOCUMENT_HAS_MUTATION_LISTENER != 0 {
+        document_accessibility::invalidate(main_thread, target, facts.name, added_nodes, removed_nodes);
         hooks::mutation_side_effects(
             main_thread,
             target,
