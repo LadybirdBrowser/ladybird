@@ -1,0 +1,46 @@
+Element.getAttribute
+element: 1
+element of another class: 2
+text node: TypeError, of the realm of the function: true
+plain object: TypeError, of the realm of the function: true
+ordinary object with the element's prototype: TypeError, of the realm of the function: true
+file reader with the element's prototype: TypeError, of the realm of the function: true
+element again: 1
+Element.getAttribute through call
+element: 1
+undefined: TypeError, of the realm of the function: true
+number: TypeError, of the realm of the function: true
+CharacterData.data
+text node: text
+element: undefined
+CharacterData.data setter
+text node: again
+data after the setter: again
+Event.preventDefault
+event: true
+custom event: true
+plain object: TypeError, of the realm of the function: true
+CharacterData.substringData
+in range: e
+out of range: IndexSizeError, of the realm of the function: true
+Element.setAttribute
+symbol name: TypeError, of the realm of the function: true
+invalid name: InvalidCharacterError, of the realm of the function: true
+substringData of another realm
+in range: e
+out of range: IndexSizeError, of the realm of the function: true
+setAttribute of another realm
+symbol name: TypeError, of the realm of the function: true
+invalid name: InvalidCharacterError, of the realm of the function: true
+getAttribute of another realm
+element: 1
+text node: TypeError, of the realm of the function: true
+substringData of a node of another realm
+out of range: IndexSizeError, of the other realm: true, of this realm: false
+in range: e, of the other realm: false, of this realm: false
+failing receiver: TypeError, of the other realm: true, of this realm: false
+setAttribute of a node of another realm
+invalid name: InvalidCharacterError, of the other realm: true, of this realm: false
+valid name: undefined, of the other realm: false, of this realm: false
+classList of a node of another realm
+element: DOMTokenList, of the other realm: true, of this realm: false

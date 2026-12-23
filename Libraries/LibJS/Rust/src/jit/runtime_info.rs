@@ -218,6 +218,7 @@ fn runtime_layout() -> RuntimeLayout {
         object_flag_is_htmldda: object_flag::IS_HTMLDDA,
         object_flag_is_platform_object: object_flag::IS_PLATFORM_OBJECT,
         host_object_host_class: offset(offset_of!(crate::layout::host_object::HostObject, host_class)),
+        host_object_wrappable: offset(offset_of!(crate::layout::host_object::HostObject, wrappable)),
         host_class_parent: offset(offset_of!(crate::layout::host_class::JSHostClass, parent)),
         object_flag_is_global_object: object_flag::IS_GLOBAL_OBJECT,
         object_flag_requires_slow_add_own_property: object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY,

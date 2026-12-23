@@ -1241,6 +1241,7 @@ pub(crate) mod property_access {
                         receiver_wrapper: None,
                     })
                 }),
+                host_member: None,
             };
             let mut entry = own(PropertyCacheEntryType::GetOwnProperty, shape, 1);
             entry.holds_accessor = true;

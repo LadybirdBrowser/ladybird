@@ -798,7 +798,13 @@ pub struct NativeCallTarget {
     pub entry: Option<core::num::NonZeroU64>,
     /// A field the embedder can read without running the native function.
     pub direct_getter: Option<&'static DirectGetter>,
+    /// The member of a host interface whose native function this is, if the embedder gave it an entry: JIT code
+    /// checks the `this` value as the member says and calls the entry in the frame of the native function, which
+    /// it calls for other `this` values.
+    pub host_member: Option<&'static HostMember>,
 }
+
+pub use libjs_abi::host_member::HostMember;
 
 pub use libjs_abi::direct_getter::{
     ClassIdRange, DirectGetter, DirectGetterClass, DirectGetterField, FieldKind, WrapperLink, WrapperOffsets,
@@ -3033,6 +3039,8 @@ pub struct RuntimeLayout {
     /// `Object::Flag::IsPlatformObject` and `Object::Flag::IsGlobalObject`.
     pub object_flag_is_platform_object: u16,
     pub host_object_host_class: u32,
+    /// `HostObject::wrappable`, the implementation of a platform object.
+    pub host_object_wrappable: u32,
     pub host_class_parent: u32,
     pub object_flag_is_global_object: u16,
     /// `Object::Flag::RequiresSlowAddOwnProperty`.

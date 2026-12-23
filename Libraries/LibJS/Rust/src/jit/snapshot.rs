@@ -9,6 +9,7 @@
 
 use core::num::NonZeroU64;
 use libjs_abi::Builtin;
+use libjs_abi::host_member::HostMember;
 use std::collections::HashMap;
 
 use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
@@ -396,6 +397,14 @@ fn native_function_call_target(
     };
     let entry = entry.and_then(|pointer| NonZeroU64::new(pointer as usize as u64));
     Some((function, entry))
+}
+
+/// The member of a host interface whose native function JIT code would call at `entry`, if the embedder gave the
+/// member an entry (see HostMember).
+fn host_member_of(vm: &Vm, entry: Option<NonZeroU64>) -> Option<&'static HostMember> {
+    vm.host_classes()
+        .borrow()
+        .host_member(entry?.get() as usize as *const ())
 }
 
 /// The words of an ECMAScript function its frames start with, which stay the same for its lifetime.
@@ -955,6 +964,7 @@ impl SnapshotBuilder<'_> {
                 realm: self.cell(function.realm()),
                 entry,
                 direct_getter: None,
+                host_member: host_member_of(self.vm, entry),
             });
         }
         // NB: Only calls of inlining candidates use the bound values.
@@ -1001,6 +1011,7 @@ impl SnapshotBuilder<'_> {
                 realm: self.cell(function.realm()),
                 entry,
                 direct_getter: None,
+                host_member: host_member_of(self.vm, entry),
             });
         }
     }
@@ -1330,6 +1341,7 @@ impl SnapshotBuilder<'_> {
                 direct_getter: function
                     .downcast::<DirectGetterFunction>()
                     .map(|getter| getter.descriptor),
+                host_member: host_member_of(self.vm, entry),
             });
         }
         snapshot
@@ -1351,6 +1363,7 @@ impl SnapshotBuilder<'_> {
             direct_getter: function
                 .downcast::<DirectGetterFunction>()
                 .map(|getter| getter.descriptor),
+            host_member: host_member_of(self.vm, Some(entry)),
         })
     }
 

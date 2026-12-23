@@ -1332,6 +1332,7 @@ fn fake_object_layout() -> RuntimeLayout {
         object_flag_is_htmldda: HTMLDDA_FLAG,
         object_flag_is_platform_object: FLAG_IS_PLATFORM_OBJECT,
         host_object_host_class: 72,
+        host_object_wrappable: 80,
         host_class_parent: 0,
         object_flag_is_global_object: FLAG_IS_GLOBAL_OBJECT,
         object_flag_requires_slow_add_own_property: FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY,
@@ -3236,6 +3237,7 @@ fn run_direct_getter(
                         realm: CellId::from_address(crate::builder::tests::inlining::REALM),
                         entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
                         direct_getter: Some(crate::test_zone().alloc(fields)),
+                        host_member: None,
                     }),
                 });
                 entries.push(entry);
@@ -3824,6 +3826,7 @@ fn put_by_id_calls_native_setters_of_prototypes() {
         realm: CellId::from_address(crate::builder::tests::inlining::REALM),
         entry: core::num::NonZeroU64::new(fake_native_setter as *const () as u64),
         direct_getter: None,
+        host_member: None,
     };
     let mut entry = own(
         PropertyCacheEntryType::ChangePropertyInPrototypeChain,

@@ -12,6 +12,7 @@ use crate::code::Repr;
 use crate::ir::{NodeId, value};
 use crate::snapshot::{ClassIdRange, DirectGetter, FieldKind, WrapperLink, WrapperOffsets, direct_getter_repr};
 use libjs_abi::direct_getter::DirectIndexedGetter;
+use libjs_abi::host_member::HostReceiver;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     fn branch_class_id(&mut self, cell: Gpr, class: ClassIdRange, condition: Condition, target: Label) {
@@ -68,13 +69,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             return;
         }
 
+        self.check_host_class(receiver, class.host, class.subclasses, slow);
+    }
+
+    /// Branches to `slow` unless the host class of the platform object at `receiver` is `host`, or, with
+    /// `subclasses`, derives from it.
+    fn check_host_class(&mut self, receiver: Gpr, host: u64, subclasses: bool, slow: Label) {
         let layout = self.runtime.layout;
         let scratch = self.pinned.scratch;
         self.masm
             .load64(scratch, &Address::new(receiver, layout.host_object_host_class as i32));
-        if !class.subclasses {
-            self.masm
-                .branch64_imm(Condition::NotEqual, scratch, class.host as i64, slow);
+        if !subclasses {
+            self.masm.branch64_imm(Condition::NotEqual, scratch, host as i64, slow);
             return;
         }
 
@@ -82,13 +88,32 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let check = self.masm.new_label();
         let valid = self.masm.new_label();
         self.masm.bind(check);
-        self.masm
-            .branch64_imm(Condition::Equal, scratch, class.host as i64, valid);
+        self.masm.branch64_imm(Condition::Equal, scratch, host as i64, valid);
         self.masm
             .load64(scratch, &Address::new(scratch, layout.host_class_parent as i32));
         self.masm.branch64_imm(Condition::NotEqual, scratch, 0, check);
         self.masm.jump(slow);
         self.masm.bind(valid);
+    }
+
+    /// Branches to `slow` unless the object at `receiver` passes the receiver check of a member of a host interface
+    /// (see `HostReceiver`): the check of a direct getter of that class. Clobbers `temp`.
+    pub(super) fn check_host_receiver(&mut self, receiver: Gpr, check: HostReceiver, temp: Gpr, slow: Label) {
+        self.check_platform_object(receiver, slow);
+        match check {
+            HostReceiver::HostClass(class) => {
+                self.check_host_class(receiver, class.address() as u64, true, slow);
+            }
+            HostReceiver::Node(ids) => {
+                self.load_implementation(receiver, self.runtime.layout.host_object_wrappable, temp, slow);
+                let range = ClassIdRange {
+                    offset: ids.offset,
+                    first: ids.first,
+                    last: ids.first.wrapping_add(ids.span),
+                };
+                self.branch_class_id(temp, range, Condition::Above, slow);
+            }
+        }
     }
 
     /// Share the storage selection and validity checks between `length` and indexed reads.
