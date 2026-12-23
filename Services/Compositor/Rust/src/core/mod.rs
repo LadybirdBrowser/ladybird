@@ -259,7 +259,6 @@ impl CompositorCore {
         });
         self.presenting
             .insert(context_id, RefCell::new(ContextPresenting::new(page_id.is_some())));
-        self.resize_backing_stores_if_needed(context_id, now);
         self.finish_entry(now);
     }
 
