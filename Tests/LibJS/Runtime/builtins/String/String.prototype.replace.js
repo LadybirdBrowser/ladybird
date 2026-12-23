@@ -282,3 +282,53 @@ test("check the result length before expanding a replacement template", () => {
         "string size must not overflow"
     );
 });
+
+test("repeated literal replacements still perform every conversion and callback", () => {
+    const source = "0123456789".repeat(4) + "🔎";
+    const needle = "012";
+    const replacement = "new";
+    let conversions = "";
+    const object = {
+        toString() {
+            conversions += "s";
+            return source;
+        },
+    };
+    const search = {
+        get [Symbol.replace]() {
+            conversions += "m";
+        },
+        toString() {
+            conversions += "n";
+            return needle;
+        },
+    };
+    const substitute = {
+        toString() {
+            conversions += "r";
+            return replacement;
+        },
+    };
+    for (let i = 0; i < 4; ++i) {
+        expect(String.prototype.replace.call(object, search, substitute)).toBe("new" + source.slice(3));
+        expect(source.replace(needle, replacement)).toBe("new" + source.slice(3));
+        expect(source.replace(needle, "$&!")).toBe("012!" + source.slice(3));
+        expect(source.replace(needle, () => String(i))).toBe(i + source.slice(3));
+        expect(source.replace("🔎", needle)).toBe(source.slice(0, -2) + needle);
+        if (i === 2) gc();
+    }
+    expect(conversions).toBe("msnr".repeat(4));
+    const changed = collectGarbageOnEveryAllocation(() => source.replace(needle, "changed"));
+    expect(changed).toBe("changed" + source.slice(3));
+    expect(source.replace(needle, replacement)).toBe("new" + source.slice(3));
+});
+
+test("literal replacement chains survive eviction and collection", () => {
+    const source = "0123456789".repeat(4);
+    for (let i = 0; i < 600; ++i) {
+        const replacement = String(i);
+        const first = source.replace("012", replacement);
+        expect(first.replace("3456", "!")).toBe(replacement + "!" + source.slice(7));
+        if (i === 300) gc();
+    }
+});
