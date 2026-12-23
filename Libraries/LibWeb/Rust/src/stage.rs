@@ -268,7 +268,7 @@ ffi_entry!(crate::html::input_activation::MainThreadFfiEntry);
 ffi_entry!(crate::html::input_interaction::MainThreadFfiEntry);
 ffi_entry!(crate::html::input_state::MainThreadFfiEntry);
 ffi_entry!(crate::html::marquee::MainThreadFfiEntry);
-ffi_entry!(crate::html::text_area::MainThreadFfiEntry);
+ffi_entry!(crate::html::html_text_area_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::text_control::MainThreadFfiEntry);
 ffi_entry!(crate::html::the_end::MainThreadFfiEntry);
 ffi_entry!(crate::html::text_control_editing::MainThreadFfiEntry);

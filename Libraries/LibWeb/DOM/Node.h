@@ -730,6 +730,13 @@ struct CellConstructionHook<T> {
                 steps |= NODE_CLASS_HAS_BOX_KIND;
             if (!IsOneOf<decltype(&T::is_focusable), bool (DOM::Element::*)() const, bool (HTML::HTMLElement::*)() const>)
                 steps |= NODE_CLASS_HAS_FOCUSABILITY;
+            if (!IsOneOf<decltype(&T::did_receive_focus), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>
+                || !IsOneOf<decltype(&T::did_lose_focus), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
+                steps |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
+        }
+        if constexpr (IsBaseOf<HTML::HTMLElement, T>) {
+            if (!IsSame<decltype(&T::is_mutable), bool (HTML::HTMLElement::*)() const>)
+                steps |= NODE_CLASS_HAS_MUTABILITY;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;

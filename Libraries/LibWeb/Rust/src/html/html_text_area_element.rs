@@ -1,10 +1,15 @@
 /*
+ * Copyright (c) 2020, the SerenityOS developers.
+ * Copyright (c) 2022, Luke Wilde <lukew@serenityos.org>
+ * Copyright (c) 2023, Sam Atkins <atkinssj@serenityos.org>
+ * Copyright (c) 2024, Bastiaan van der Plaat <bastiaan.v.d.plaat@gmail.com>
+ * Copyright (c) 2024-2026, Jelle Raaijmakers <jelle@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The value of textarea elements, https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element
+//! The textarea element, https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element
 //!
 //! A textarea element keeps its raw value in its TextControlCore, see html/text_control.rs, and its API value, where
 //! that differs from the raw value, in its TextAreaCore, along with the value before the first user edit that no change
@@ -13,8 +18,8 @@
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::editing::history::forget_steps_for;
 use ak::Utf16StringUnits;
-use core::ptr::NonNull;
-
+use core::mem::offset_of;
+use libgc_api::Trace;
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use crate::dom::character_data;
@@ -24,15 +29,24 @@ use crate::dom::cssom_view;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
+use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::element_objects::PayloadClass;
+use crate::dom::element_objects::RustPayload;
+use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
-use crate::dom::hooks::TextAreaStep;
+use crate::dom::hooks::FocusStep;
+use crate::dom::hooks::TextControlStep;
+use crate::dom::layout_invalidation::LayoutUpdateReason;
+use crate::dom::layout_invalidation::set_needs_layout_update;
+use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::string_replace_all;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::rooted_nodes::RootedNodes;
@@ -67,62 +81,91 @@ use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
+use crate::html::text_control_editing::web_authentication_field_received_focus;
 use crate::layout::query::inline_cursor::InlineCursor;
 use crate::render_state::ScriptForcedRead;
+use crate::selection::core::remove_all_ranges_of;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The state of a textarea element that libweb_rust keeps besides its TextControlCore, which C++ embeds in
-/// HTMLTextAreaElement right after that.
+#[derive(Trace)]
 #[repr(C)]
-pub struct TextAreaCore {
+pub struct TextAreaPayload {
+    control: TextControlCore,
+    area: TextAreaCore,
+}
+
+const _: () = assert!(HTML_ELEMENT_PAYLOAD_OFFSET + offset_of!(TextAreaPayload, control) == TEXT_CONTROL_CORE_OFFSET);
+
+impl RustPayload for TextAreaPayload {
+    const NAME: &'static str = "HTMLTextAreaElement";
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            control: TextControlCore::new(),
+            area: TextAreaCore {
+                api_value: StringField::from_owned(ak::Utf16String::default()),
+                value_before_first_user_edit: StringField::from_owned(ak::Utf16String::default()),
+                inner_text_element: NodeMember::null(),
+                placeholder_element: NodeMember::null(),
+                placeholder_text_node: NodeMember::null(),
+            },
+        }
+    }
+
+    fn release(&self) {
+        // SAFETY: Nothing reads the strings of an element that is being destroyed.
+        unsafe {
+            drop(self.control.value.take());
+            drop(self.area.api_value.take());
+            drop(self.area.value_before_first_user_edit.take());
+        }
+    }
+}
+
+pub(crate) static PAYLOAD: PayloadClass = payload_class::<TextAreaPayload>();
+
+#[derive(Trace)]
+#[repr(C)]
+struct TextAreaCore {
     /// The API value of the element where it differs from its raw value, which TEXT_AREA_API_VALUE_DIFFERS tells, and
     /// the empty string otherwise.
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-api-value
-    pub api_value: StringField,
+    #[gc(untraced = "a string holds no cells")]
+    api_value: StringField,
     /// The API value of the element before the first user edit that no change event has committed yet, where
     /// TEXT_AREA_HAS_UNCOMMITTED_USER_EDIT tells that there is one, and the empty string otherwise.
-    pub value_before_first_user_edit: StringField,
+    #[gc(untraced = "a string holds no cells")]
+    value_before_first_user_edit: StringField,
     /// The parts of the shadow tree of the element: the element that holds its text node, and the element and the text
     /// node that show its placeholder.
-    pub inner_text_element: NodeMember,
-    pub placeholder_element: NodeMember,
-    pub placeholder_text_node: NodeMember,
+    inner_text_element: NodeMember,
+    placeholder_element: NodeMember,
+    placeholder_text_node: NodeMember,
 }
-
-/// Where the TextAreaCore of a textarea element starts: right after its TextControlCore.
-const TEXT_AREA_CORE_OFFSET: usize = TEXT_CONTROL_CORE_OFFSET + size_of::<TextControlCore>();
 
 /// The TextAreaCore of `text_area`, a textarea element.
 #[inline(always)]
 fn text_area_core(text_area: &NodeRef) -> &TextAreaCore {
     assert_eq!(text_area.class_id(), NodeClassId::HTMLTextAreaElement);
-    // SAFETY: HTMLTextAreaElement holds a TextAreaCore at TEXT_AREA_CORE_OFFSET, which HTML/HTMLTextAreaElement.cpp
-    //         asserts, and it lives for as long as the element does.
-    unsafe {
-        NonNull::from(text_area.cell())
-            .cast::<u8>()
-            .add(TEXT_AREA_CORE_OFFSET)
-            .cast::<TextAreaCore>()
-            .as_ref()
-    }
+    // SAFETY: The payload of a textarea element is a TextAreaPayload.
+    &unsafe { text_area.payload::<TextAreaPayload>() }.area
 }
 
 impl TextAreaCore {
     /// Sets the API value to `value`.
     #[inline(always)]
     fn replace_api_value(&self, value: ak::Utf16String) {
-        // SAFETY: C++ holds a live AK::Utf16String in the field, and nothing borrows its code units across a call that
-        //         sets the value.
+        // SAFETY: Nothing borrows the code units of the string across a call that sets the value.
         unsafe { self.api_value.replace(value) };
     }
 
     /// Sets the value before the first uncommitted user edit to `value`, and answers the value it replaced.
     #[inline(always)]
     fn replace_value_before_first_user_edit(&self, value: ak::Utf16String) -> ak::Utf16String {
-        // SAFETY: C++ holds a live AK::Utf16String in the field, and nothing borrows its code units across a call that
-        //         sets the value.
+        // SAFETY: Nothing borrows the code units of the string across a call that sets the value.
         unsafe { self.value_before_first_user_edit.replace(value) }
     }
 }
@@ -200,7 +243,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
 
     // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
     // changes caused by the user (and thus, e.g. do cause input events to fire).
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::FireClearInputEvent);
+    text_area_step(main_thread, text_area, TextAreaStep::FireClearInputEvent);
 }
 
 const CR: u16 = b'\r' as u16;
@@ -251,7 +294,7 @@ fn value(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> ak::Utf16Strin
     // AD-HOC: The line feeds go where the rendering wraps the text, rather than after every character width
     //         characters. So, a CSS width decides where they go, and a textarea whose rendering doesn't wrap its text,
     //         or that isn't rendered at all, gets none.
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::UpdateLayoutForHardWrap);
+    text_area_step(main_thread, text_area, TextAreaStep::UpdateLayoutForHardWrap);
     let Some(host) = cssom_view::host_of(main_thread, text_node) else {
         return api_value(text_area);
     };
@@ -381,7 +424,7 @@ fn replace_value(
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
     hooks::invalidate_style_after_validity_change(main_thread, text_area);
     show_value(main_thread, text_area);
-    hooks::text_area_step(
+    text_area_step(
         main_thread,
         text_area,
         TextAreaStep::InvalidateStyleAfterPlaceholderShownChange,
@@ -513,6 +556,69 @@ pub(crate) fn cloning_steps(
     Ok(())
 }
 
+/// See HTML/HTMLTextAreaElement.cpp.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum TextAreaStep {
+    InvalidateStyleAfterPlaceholderShownChange,
+    FireClearInputEvent,
+    UpdateLayoutForHardWrap,
+}
+
+unsafe extern "C" {
+    fn web_html_text_area_step(text_area: RawNodeRef, step: TextAreaStep);
+}
+
+/// Runs script for FireClearInputEvent, and no script for the other steps.
+fn text_area_step(_: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
+    // SAFETY: The element is live.
+    unsafe { web_html_text_area_step(text_area, step) };
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-textarea-element
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> bool {
+    !is_disabled_form_control(main_thread, text_area)
+        && hooks::focus_step(
+            main_thread,
+            text_area,
+            FocusStep::MeetsFocusableAreaRenderingRequirements,
+        )
+        .0
+}
+
+pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef, has_focus: bool) {
+    if has_focus {
+        let given_by_user = hooks::focus_step(main_thread, text_area.document(), FocusStep::FocusWasGivenByUser).0;
+        web_authentication_field_received_focus(main_thread, text_area, given_by_user);
+
+        if text_node(&text_area).is_none() {
+            return;
+        }
+        repaint_text(main_thread, text_area);
+        remove_all_ranges_of(main_thread, text_area.document());
+        return;
+    }
+
+    hooks::text_control_step(
+        main_thread,
+        text_area,
+        TextControlStep::RevealCursorInControlIfPending,
+        false,
+        SelectionSource::Ui,
+    );
+    repaint_text(main_thread, text_area);
+    commit_user_edit(main_thread, text_area);
+}
+
+fn repaint_text(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    let placeholder_text_node = part(&text_area_core(&text_area).placeholder_text_node);
+    for node in [text_node(&text_area), placeholder_text_node].into_iter().flatten() {
+        set_needs_repaint(main_thread, node);
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
 pub(crate) fn is_mutable(main_thread: &MainThread<'_>, text_area: NodeRef) -> bool {
     // A textarea element is mutable if it is neither disabled nor has a readonly attribute specified.
@@ -603,7 +709,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, text_area: NodeR
 
     // Whether the placeholder shows is decided by the control's value, which the element keeps in the shadow tree
     // that was just built. The state published as the element connected was read before that existed.
-    hooks::text_area_step(
+    text_area_step(
         main_thread,
         text_area,
         TextAreaStep::InvalidateStyleAfterPlaceholderShownChange,
@@ -734,7 +840,7 @@ pub(crate) fn children_changed_steps(
         set_text_node_data(main_thread, text_node, &api_value(text_area));
     }
     update_placeholder_visibility(main_thread, text_area);
-    hooks::text_area_step(
+    text_area_step(
         main_thread,
         text_area,
         TextAreaStep::InvalidateStyleAfterPlaceholderShownChange,
@@ -772,10 +878,10 @@ pub(crate) fn attribute_change_steps(
         // rows and cols feed the element's default preferred size, which reaches layout
         // only through the replaced-content facts; nothing else schedules a relayout.
         b"rows" | b"cols" if value_changed => {
-            hooks::text_area_step(
+            set_needs_layout_update(
                 main_thread,
                 text_area,
-                TextAreaStep::DefaultPreferredSizeAttributeChanged,
+                LayoutUpdateReason::DefaultPreferredSizeAttributeChange,
             );
         }
         _ => {}
@@ -788,26 +894,43 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-/// The API value of `text_area`, which passes to the caller as a raw reference, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_area_api_value(text_area: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_, text_area) = unsafe { main_thread_and_node(text_area) };
-    api_value(text_area).into_raw()
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#limited-to-only-positive-numbers-with-fallback
+fn positive_attribute_with_fallback(
+    main_thread: &MainThread<'_>,
+    text_area: NodeRef,
+    name: usize,
+    default: u32,
+) -> u32 {
+    u32::try_from(non_negative_attribute(as_element(main_thread, text_area), name))
+        .ok()
+        .filter(|&value| value > 0)
+        .unwrap_or(default)
 }
 
-/// Commits the user edit of `text_area` that no change event has committed yet, if any, as it loses focus, for C++.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-cols
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_area_commit_user_edit(text_area: &NodeCell) {
+pub unsafe extern "C" fn rust_html_text_area_cols(text_area: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
-    commit_user_edit(&mut main_thread, text_area);
+    let (main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
+    // The cols and rows attributes are limited to only positive numbers with fallback. The cols IDL attribute's default
+    // value is 20.
+    positive_attribute_with_fallback(&main_thread, text_area, ak::fly_string_raw!("cols"), 20)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-rows
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_area_rows(text_area: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
+    // The cols and rows attributes are limited to only positive numbers with fallback. The rows IDL attribute's default
+    // value is 2.
+    positive_attribute_with_fallback(&main_thread, text_area, ak::fly_string_raw!("rows"), 2)
 }

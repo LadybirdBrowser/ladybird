@@ -46,7 +46,7 @@ use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::{is_checked, is_indeterminate};
 use crate::html::text_control::{relevant_value, relevant_value_length, text_control_core, text_node};
-use crate::html::{gauges, hyperlink, input, input_shadow_tree, option, table, text_area};
+use crate::html::{gauges, html_text_area_element, hyperlink, input, input_shadow_tree, option, table};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor};
 use crate::layout::script_entries::{
@@ -1824,7 +1824,7 @@ impl Build<'_, '_> {
             }
             Some(_) => {}
             None if element.class_id() == NodeClassId::HTMLTextAreaElement => {
-                let value = text_area::api_value(element);
+                let value = html_text_area_element::api_value(element);
                 if !value.is_empty() {
                     fields.details().value = value;
                 }

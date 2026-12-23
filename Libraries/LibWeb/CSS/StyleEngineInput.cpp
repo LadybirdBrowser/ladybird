@@ -240,7 +240,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     using Kind = StyleEngineFFI::FfiReplacedContentInputKind;
     auto node = element.style_node_id();
     if (auto const* text_area = as_if<HTML::HTMLTextAreaElement>(element)) {
-        set_replaced_content_input(style_engine, node, Kind::TextArea, 0, text_area->cols(), text_area->rows());
+        set_replaced_content_input(style_engine, node, Kind::TextArea, 0, DOM::RustFFI::rust_html_text_area_cols(text_area), DOM::RustFFI::rust_html_text_area_rows(text_area));
         return;
     }
     if (auto const* image = as_if<HTML::HTMLImageElement>(element)) {

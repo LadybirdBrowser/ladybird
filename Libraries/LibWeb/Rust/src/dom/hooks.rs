@@ -696,8 +696,6 @@ pub struct ElementStepHooks {
         context: *mut c_void,
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
-    /// See [`text_area_step`].
-    pub text_area_step: unsafe extern "C" fn(text_area: RawNodeRef, step: TextAreaStep),
     /// See [`text_control_step`].
     pub text_control_step:
         unsafe extern "C" fn(text_control: RawNodeRef, step: TextControlStep, flag: bool, source: SelectionSource),
@@ -1515,30 +1513,6 @@ pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRe
     unsafe { (hooks(main_thread).element_steps.input_type_changed)(input, new_state) }
 }
 
-/// A step that C++ takes for a textarea element, whose user interface C++ keeps, see [`text_area_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextAreaStep {
-    /// Restyles the target, whose placeholder may have started or stopped showing.
-    InvalidateStyleAfterPlaceholderShownChange,
-    /// Has layout work out the default preferred size of the target again.
-    DefaultPreferredSizeAttributeChanged,
-    /// Fires the input event of the clear algorithm at the target.
-    FireClearInputEvent,
-    /// Updates the layout of the text node of the target, where the rendering wraps the text that the target's value
-    /// wraps at hard.
-    UpdateLayoutForHardWrap,
-}
-
-/// Runs `step` for `text_area`.
-///
-/// Runs script for FireClearInputEvent, and no script for the other steps.
-#[inline]
-pub(crate) fn text_area_step(main_thread: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.text_area_step)(text_area, step) }
-}
-
 /// A step that C++ takes for a text control, an input or textarea element, whose cursor, rendering and events C++
 /// keeps, see [`text_control_step`].
 #[repr(u8)]
@@ -1546,6 +1520,8 @@ pub(crate) fn text_area_step(main_thread: &mut MainThread<'_>, text_area: NodeRe
 pub enum TextControlStep {
     /// Scrolls the cursor of the target into view, which ends a reveal of it that an edit left pending.
     ScrollCursorIntoView,
+    /// Scrolls the cursor of the target into view in the target only, where an edit left a reveal of it pending.
+    RevealCursorInControlIfPending,
     /// Responds to a change of the selection of the target that the source made: queues an element task to fire a
     /// select event at the target where the flag says so, ends typing coalescence in the editing history, schedules a
     /// selectionchange event, and repaints the target.
@@ -2057,6 +2033,8 @@ pub enum FocusStep {
     /// rendered, as its style has it once updated.
     /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
     MeetsFocusableAreaRenderingRequirements,
+    /// Answers whether the user last moved the focus of the node, a document, with the pointer or the keyboard.
+    FocusWasGivenByUser,
 }
 
 /// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].

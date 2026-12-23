@@ -66,7 +66,6 @@
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -3484,8 +3483,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             //     and number fields, which have no selection API: They take text input with no surrounding text.
             if (input_element)
                 is_enabled = input_element->has_selectable_text() && input_element->is_mutable();
-            else if (auto const* text_area_element = as_if<Web::HTML::HTMLTextAreaElement>(html_element))
-                is_enabled = text_area_element->is_mutable();
+            else
+                is_enabled = text_control->is_mutable();
             input_mode = input_mode_of(html_element);
 
             if (input_element && input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Password) {

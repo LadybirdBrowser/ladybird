@@ -32,9 +32,9 @@ use crate::editing::exec_command::is_mutable;
 use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
 use crate::html::autocomplete::credential_type_is_webauthn;
+use crate::html::html_text_area_element;
 use crate::html::input_shadow_tree;
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetMovement};
-use crate::html::text_area;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
 use crate::html::text_control::SELECTION_DIRECTION_BACKWARD;
 use crate::html::text_control::SELECTION_DIRECTION_FORWARD;
@@ -100,8 +100,20 @@ pub(crate) fn user_interacted_with_web_authentication_field(main_thread: &mut Ma
     );
 }
 
-/// Notes that `control`, an input or textarea element, got the focus, which the user gave with the pointer or the
-/// keyboard where `given_by_user` holds, for C++.
+/// Notes that `control` got the focus, and whether the user gave it with the pointer or the keyboard.
+pub(crate) fn web_authentication_field_received_focus(
+    main_thread: &mut MainThread<'_>,
+    control: NodeRef,
+    given_by_user: bool,
+) {
+    text_control_core(&control).set(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS, false);
+    // NB: A page can focus a control without the user, such as with autofocus.
+    if given_by_user {
+        user_interacted_with_web_authentication_field(main_thread, control);
+    }
+}
+
+/// See [`web_authentication_field_received_focus`], for C++.
 ///
 /// # Safety
 ///
@@ -110,12 +122,7 @@ pub(crate) fn user_interacted_with_web_authentication_field(main_thread: &mut Ma
 pub unsafe extern "C" fn rust_html_web_authentication_field_received_focus(control: &NodeCell, given_by_user: bool) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
-    text_control_core(&control).set(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS, false);
-    // NB: Only on focus that the user gave with the pointer or the keyboard. A page can focus a control in many ways
-    //     without the user, such as with autofocus, with a fragment or with the activation of a label.
-    if given_by_user {
-        user_interacted_with_web_authentication_field(&mut main_thread, control);
-    }
+    web_authentication_field_received_focus(&mut main_thread, control, given_by_user);
 }
 
 /// Notes that a request with conditional mediation started while `control`, an input or textarea element, has the
@@ -395,12 +402,12 @@ fn did_edit_text_node(
     let core = text_control_core(&control);
     if control.class_id() == NodeClassId::HTMLTextAreaElement {
         let data = text_node.read(main_thread).data().to_utf16_string();
-        text_area::set_raw_value_to_edited_data(main_thread, control, data);
-        text_area::record_user_edit(control, previous_value);
+        html_text_area_element::set_raw_value_to_edited_data(main_thread, control, data);
+        html_text_area_element::record_user_edit(control, previous_value);
 
         // A textarea element's dirty value flag must be set to true whenever the user interacts with the control in a way that changes the raw value.
         core.set(TEXT_CONTROL_DIRTY_VALUE, true);
-        if text_area::api_value(control) != *previous_value {
+        if html_text_area_element::api_value(control) != *previous_value {
             set_value_was_last_changed_by_user_edit(main_thread, control, true);
         }
 
@@ -425,7 +432,7 @@ fn did_edit_text_node(
     //          observing each edit before rendering can restore an older value.
     dispatch::fire_input_event(main_thread, control, input_type.raw_identity(), data);
     if control.class_id() == NodeClassId::HTMLTextAreaElement {
-        text_area::update_placeholder_visibility(main_thread, control);
+        html_text_area_element::update_placeholder_visibility(main_thread, control);
     }
     hooks::text_control_did_fire_user_edit_input_event(main_thread, control);
 }
