@@ -59,6 +59,7 @@ use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::html::window_proxy::web_html_window_proxy_window;
 use crate::infra::json::utf16_string_of_utf8;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
+use crate::internals::internal_gamepad::InternalGamepad;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
@@ -5184,11 +5185,12 @@ pub(crate) fn create_encoded_video_track(
     Ok(AnyMediaStreamTrack::from_abi(unsafe { InterfaceCell::from_raw(track) }))
 }
 
-pub(crate) fn connect_virtual_gamepad(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
-    // SAFETY: The Internals object is live.
-    let gamepad = unsafe { web_internals_connect_virtual_gamepad(this.cell().as_ptr()) };
-    // SAFETY: C++ returns a live InternalGamepad.
-    Ok(unsafe { wrapped_cpp_object(cx, gamepad) }.expect("C++ returns a gamepad"))
+pub(crate) fn connect_virtual_gamepad(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<InternalGamepad>> {
+    // SAFETY: The Internals object is live, and C++ returns a live InternalGamepad.
+    Ok(unsafe { cell_from_abi(web_internals_connect_virtual_gamepad(this.cell().as_ptr())) })
 }
 
 pub(crate) fn trigger_now_playing_action_for_testing(

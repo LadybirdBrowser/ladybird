@@ -318,7 +318,6 @@ set(SOURCES
     IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp
     Infra/JSON.cpp
-    Internals/InternalGamepad.cpp
     Internals/Internals.cpp
     Internals/InternalsBase.cpp
     Internals/WebUI.cpp

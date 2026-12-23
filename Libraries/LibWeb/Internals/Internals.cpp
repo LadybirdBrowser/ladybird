@@ -83,7 +83,6 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/Internals/InternalGamepad.h>
 #include <LibWeb/Internals/Internals.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -2511,26 +2510,26 @@ void Internals::pump_gamepad_events()
     page().client().pump_gamepad_events();
 }
 
-GC::Ref<InternalGamepad> Internals::connect_virtual_gamepad()
+extern "C" {
+// Implemented in Bindings/Rust/src/internals/internal_gamepad.rs.
+GC::ForeignCell* web_internal_gamepad_create(PageClient&, Gamepad::GamepadHandle, ReadonlySpan<i32> buttons, ReadonlySpan<i32> axes, ReadonlySpan<i32> triggers);
+void web_internal_gamepad_disconnect(GC::ForeignCell&);
+}
+
+GC::Ref<GC::ForeignCell> Internals::connect_virtual_gamepad()
 {
     auto virtual_gamepad = page().client().create_virtual_gamepad();
     VERIFY(virtual_gamepad.has_value());
-    auto gamepad = InternalGamepad::create(window(), *this, virtual_gamepad.release_value());
+    GC::Ref gamepad = *web_internal_gamepad_create(page().client(), virtual_gamepad->handle, virtual_gamepad->buttons, virtual_gamepad->axes, virtual_gamepad->triggers);
     m_gamepads.append(gamepad);
     return gamepad;
-}
-
-void Internals::disconnect_virtual_gamepad(GC::Ref<InternalGamepad> gamepad)
-{
-    if (auto index = m_gamepads.find_first_index(gamepad); index.has_value())
-        m_gamepads.remove(index.value());
 }
 
 void Internals::perform_per_test_cleanup()
 {
     // Detach any virtual gamepads
     while (!m_gamepads.is_empty())
-        m_gamepads.take_last()->disconnect();
+        web_internal_gamepad_disconnect(m_gamepads.take_last());
 
     // Reset gamepad access, so that no test relies on the gamepad use and gestures of an earlier one
     page().client().page_did_make_request_for_testing("reset-gamepad-access"sv, {});
@@ -4049,7 +4048,7 @@ void web_internals_wheel(Internals&, double x, double y, double delta_x, double 
 void web_internals_deliver_audio_frames(Internals&, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 void web_internals_deliver_audio_frames_while_main_thread_is_blocked(Internals&, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException*, Internals&, ReadonlyBytes media, bool answers_key_frame_requests);
-GC::Cell* web_internals_connect_virtual_gamepad(Internals&);
+GC::ForeignCell* web_internals_connect_virtual_gamepad(Internals&);
 void web_internals_trigger_now_playing_action_for_testing(Internals&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 void web_internals_trigger_media_session_action(Internals&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 Streams::ReadableStream* web_internals_create_stream_pulling_from_bytes(Internals&, ReadonlyBytes bytes, u32 pull_size);
@@ -5194,7 +5193,7 @@ MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::Ru
     return result.release_value().ptr();
 }
 
-GC::Cell* web_internals_connect_virtual_gamepad(Internals& internals)
+GC::ForeignCell* web_internals_connect_virtual_gamepad(Internals& internals)
 {
     return internals.connect_virtual_gamepad().ptr();
 }

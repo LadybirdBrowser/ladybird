@@ -283,8 +283,7 @@ public:
 
     void pump_gamepad_events();
 
-    GC::Ref<InternalGamepad> connect_virtual_gamepad();
-    void disconnect_virtual_gamepad(GC::Ref<InternalGamepad>);
+    GC::Ref<GC::ForeignCell> connect_virtual_gamepad();
 
     void perform_per_test_cleanup();
 
@@ -381,7 +380,7 @@ private:
         String jsonl;
     };
     Optional<DisplayListDumpForChanges> m_display_list_dump_for_changes;
-    Vector<GC::Ref<InternalGamepad>> m_gamepads;
+    Vector<GC::Ref<GC::ForeignCell>> m_gamepads;
     GC::Ptr<GC::ForeignCell> m_devtools_objects;
     // The accessibility tree as accessibility_change_tracking_mismatches() last left it, built up from changes alone.
     DOM::AccessibilityChangeTracker m_accessibility_change_tracker;

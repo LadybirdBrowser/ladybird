@@ -54,6 +54,8 @@ pub(crate) mod cpp_class {
     pub(crate) enum NativeCallbackSteps {}
     /// An HTML::NavigationParams.
     pub(crate) enum NavigationParams {}
+    /// A PageClient.
+    pub(crate) enum PageClient {}
     /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm.
     pub(crate) enum PromiseAlgorithm {}
     /// A WebRTC::RTCPeerConnection.
