@@ -52,7 +52,7 @@ use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the popover attribute.
-const POPOVER: usize = ak::fly_string_raw!("popover");
+const POPOVER: BorrowedString<'static> = BorrowedString::constant("popover");
 
 /// A state of the popover attribute other than the No Popover state.
 /// https://html.spec.whatwg.org/multipage/popover.html#attr-popover
@@ -1707,11 +1707,9 @@ pub(crate) fn popover(main_thread: &MainThread<'_>, this: NodeRef) -> Option<&'s
 pub(crate) fn set_popover(main_thread: &mut MainThread<'_>, this: NodeRef, value: Option<ak::Utf16String>) {
     // The popover IDL attribute must reflect the popover attribute, limited to only known values.
     match value {
-        Some(value) => set_an_attribute_value(main_thread, this, POPOVER, value, 0, 0),
+        Some(value) => set_an_attribute_value(main_thread, this, POPOVER, value, None, None),
         None => {
-            // SAFETY: The interned local name lives for as long as the program does.
-            let popover = unsafe { BorrowedString::from_raw(POPOVER) };
-            remove_an_attribute_by_name(main_thread, this, popover);
+            remove_an_attribute_by_name(main_thread, this, POPOVER);
         }
     }
 }

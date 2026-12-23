@@ -62,9 +62,9 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the href attribute.
-const HREF: usize = ak::fly_string_raw!("href");
+const HREF: BorrowedString<'static> = BorrowedString::constant("href");
 /// The raw word of the interned string of the xlink prefix.
-const XLINK: usize = ak::fly_string_raw!("xlink");
+const XLINK: BorrowedString<'static> = BorrowedString::constant("xlink");
 /// https://infra.spec.whatwg.org/#xlink-namespace
 pub(crate) const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
@@ -362,15 +362,15 @@ fn update_href(main_thread: &mut MainThread<'_>, element: NodeRef) {
                 element,
                 HREF,
                 serialized,
-                XLINK,
-                crate::namespace::XLINK.raw_identity(),
+                Some(XLINK),
+                Some(BorrowedString::of(&crate::namespace::XLINK)),
             );
             return;
         }
     }
     // To update href for an HTMLAnchorElement or HTMLAreaElement element, set the element's href content attribute's
     // value to the element's url, serialized.
-    set_an_attribute_value(main_thread, element, HREF, serialized, 0, 0);
+    set_an_attribute_value(main_thread, element, HREF, serialized, None, None);
 }
 
 /// The steps for a change to the attribute of `element` that its url comes from: its url is null until it is set again,
@@ -423,7 +423,7 @@ pub(crate) fn href(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Ut
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
 pub(crate) fn set_href(main_thread: &mut MainThread<'_>, element: NodeRef, value: ak::Utf16String) {
     // The href attribute's setter must set this element's href content attribute's value to the given value.
-    set_an_attribute_value(main_thread, element, HREF, value, 0, 0);
+    set_an_attribute_value(main_thread, element, HREF, value, None, None);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-origin

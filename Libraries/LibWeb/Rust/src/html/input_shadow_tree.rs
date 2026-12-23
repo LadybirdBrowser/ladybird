@@ -233,7 +233,7 @@ fn create_element_with(
     main_thread: &mut MainThread<'_>,
     input: NodeRef,
     name: CreatedElementName,
-    attributes: &[(usize, &str)],
+    attributes: &[(BorrowedString<'static>, &str)],
 ) -> NodeRef {
     let element = create_element(main_thread, input, name);
     for (name, value) in attributes {
@@ -248,7 +248,7 @@ fn styled_div(main_thread: &mut MainThread<'_>, input: NodeRef, style: &str) -> 
         main_thread,
         input,
         CreatedElementName::Div,
-        &[(ak::fly_string_raw!("style"), style)],
+        &[(const { BorrowedString::constant("style") }, style)],
     )
 }
 
@@ -266,7 +266,7 @@ fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
     set_attribute_value(
         main_thread,
         element,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(style),
     );
 }
@@ -286,9 +286,12 @@ fn append_icon(
         input,
         CreatedElementName::Svg,
         &[
-            (ak::fly_string_raw!("style"), style),
-            (ak::fly_string_raw!("xmlns"), "http://www.w3.org/2000/svg"),
-            (ak::fly_string_raw!("viewBox"), view_box),
+            (const { BorrowedString::constant("style") }, style),
+            (
+                const { BorrowedString::constant("xmlns") },
+                "http://www.w3.org/2000/svg",
+            ),
+            (const { BorrowedString::constant("viewBox") }, view_box),
         ],
     );
     append(main_thread, parent, icon);
@@ -296,20 +299,20 @@ fn append_icon(
         main_thread,
         input,
         CreatedElementName::SvgPath,
-        &[(ak::fly_string_raw!("fill"), fill)],
+        &[(const { BorrowedString::constant("fill") }, fill)],
     );
     if let Some(path_style) = path_style {
         set_attribute_value(
             main_thread,
             path,
-            ak::fly_string_raw!("style"),
+            const { BorrowedString::constant("style") },
             ak::Utf16String::from_utf8(path_style),
         );
     }
     set_attribute_value(
         main_thread,
         path,
-        ak::fly_string_raw!("d"),
+        const { BorrowedString::constant("d") },
         ak::Utf16String::from_utf8(d),
     );
     append(main_thread, icon, path);
@@ -664,7 +667,7 @@ fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
         input,
         CreatedElementName::Span,
         &[(
-            ak::fly_string_raw!("style"),
+            const { BorrowedString::constant("style") },
             "display: inline-block; pointer-events: none;",
         )],
     );
@@ -749,8 +752,8 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
             input,
             CreatedElementName::Button,
             &[
-                (ak::fly_string_raw!("type"), "button"),
-                (ak::fly_string_raw!("aria-label"), "Clear search"),
+                (const { BorrowedString::constant("type") }, "button"),
+                (const { BorrowedString::constant("aria-label") }, "Clear search"),
             ],
         );
         set_part(&shadow_parts.search_clear_button, Some(button));
@@ -799,7 +802,10 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
                 main_thread,
                 input,
                 CreatedElementName::Button,
-                &[(ak::fly_string_raw!("style"), STEPPER_BUTTON_STYLE_WHEN_VISIBLE)],
+                &[(
+                    const { BorrowedString::constant("style") },
+                    STEPPER_BUTTON_STYLE_WHEN_VISIBLE,
+                )],
             );
             set_part(member, Some(button));
             append_icon(
@@ -1262,7 +1268,7 @@ fn create_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         main_thread,
         input,
         CreatedElementName::Label,
-        &[(ak::fly_string_raw!("style"), "padding-left: 4px;")],
+        &[(const { BorrowedString::constant("style") }, "padding-left: 4px;")],
     );
     set_part(&parts.file_label, Some(label));
 

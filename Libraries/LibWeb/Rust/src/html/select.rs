@@ -588,7 +588,7 @@ pub(crate) fn set_size(main_thread: &mut MainThread<'_>, select: NodeRef, size: 
     let size = if size > 2147483647 { 0 } else { size };
     let local_name = ak::fly_string!("size");
     let value = ak::Utf16String::from_utf8(&size.to_string());
-    set_an_attribute_value(main_thread, select, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(main_thread, select, BorrowedString::of(&local_name), value, None, None);
 }
 
 /// The attribute change steps of select elements.

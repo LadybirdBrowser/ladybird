@@ -1208,41 +1208,29 @@ pub(super) fn qualified_name_to_set(element: NodeRef, qualified_name: &ak::Utf16
     qualified_name.to_ascii_lowercase()
 }
 
-/// "Set an attribute value". `local_name` is the raw word of a live interned string, `prefix` and `namespace_uri` those
-/// of live interned strings or 0.
+/// "Set an attribute value". `local_name`, `prefix` and `namespace_uri` are interned strings.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
 pub(crate) fn set_an_attribute_value(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    local_name: usize,
+    local_name: BorrowedString<'_>,
     value: ak::Utf16String,
-    prefix: usize,
-    namespace_uri: usize,
+    prefix: Option<BorrowedString<'_>>,
+    namespace_uri: Option<BorrowedString<'_>>,
 ) {
-    // SAFETY: The caller lends the strings for the call.
-    let (namespace_string, local_name_string) = unsafe {
-        (
-            (namespace_uri != 0).then(|| BorrowedString::from_raw(namespace_uri)),
-            BorrowedString::from_raw(local_name),
-        )
-    };
-
     // 1. Let attribute be the result of getting an attribute given namespace, localName, and element.
-    let attribute =
-        get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace_string, local_name_string);
+    let attribute = get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace_uri, local_name);
 
     // 2. If attribute is null, create an attribute whose namespace is namespace, namespace prefix is prefix, local
     //    name is localName, value is value, and node document is element's node document, then append this attribute
     //    to element, and then return.
     let Some(index) = attribute else {
-        // SAFETY: As above, the caller lends the prefix for the call.
-        let prefix = (prefix != 0).then(|| unsafe { BorrowedString::from_raw(prefix) });
         append_an_attribute_with_interned_name(
             main_thread,
             element,
-            &fly_string_of(local_name_string),
+            &fly_string_of(local_name),
             prefix.map(fly_string_of).as_ref(),
-            namespace_string.map(fly_string_of).as_ref(),
+            namespace_uri.map(fly_string_of).as_ref(),
             value,
         );
         return;
@@ -1268,8 +1256,15 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
     namespace_uri: usize,
 ) {
     let (mut main_thread, element) = element.enter();
-    // SAFETY: The caller passes its reference to the value.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    // SAFETY: The caller passes its reference to the value, and lends the other strings for the call.
+    let (local_name, value, prefix, namespace_uri) = unsafe {
+        (
+            BorrowedString::from_raw(local_name),
+            ak::Utf16String::from_raw_owned(value),
+            (prefix != 0).then(|| BorrowedString::from_raw(prefix)),
+            (namespace_uri != 0).then(|| BorrowedString::from_raw(namespace_uri)),
+        )
+    };
     set_an_attribute_value(&mut main_thread, element, local_name, value, prefix, namespace_uri);
 }
 
@@ -2189,7 +2184,14 @@ pub fn element_set_attribute_value(
     value: ak::Utf16String,
 ) {
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
-    set_an_attribute_value(&mut main_thread, element, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(
+        &mut main_thread,
+        element,
+        BorrowedString::of(local_name),
+        value,
+        None,
+        None,
+    );
 }
 
 /// "Set an attribute value" with the element, `local_name`, `value`, `prefix` and `namespace_uri`.
@@ -2206,10 +2208,10 @@ pub fn element_set_attribute_value_ns(
     set_an_attribute_value(
         &mut main_thread,
         element,
-        local_name.raw_identity(),
+        BorrowedString::of(local_name),
         value,
-        prefix.raw_identity(),
-        namespace_uri.raw_identity(),
+        Some(BorrowedString::of(prefix)),
+        Some(BorrowedString::of(namespace_uri)),
     );
 }
 

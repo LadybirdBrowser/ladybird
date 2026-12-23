@@ -664,10 +664,10 @@ fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
     set_an_attribute_value(
         main_thread,
         element,
-        local_name.raw_identity(),
+        BorrowedString::of(&local_name),
         ak::Utf16String::from_ascii(style.as_bytes()),
-        0,
-        0,
+        None,
+        None,
     );
 }
 

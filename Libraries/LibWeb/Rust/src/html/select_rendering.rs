@@ -108,7 +108,7 @@ fn append_div(main_thread: &mut MainThread<'_>, select: NodeRef, parent: NodeRef
     set_attribute_value(
         main_thread,
         div,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(style),
     );
     append(main_thread, parent, div);
@@ -215,7 +215,7 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         chevron_icon,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(
             "display: block; position: absolute; inset-inline-end: 0; top: calc(50% - 8px); width: 16px; height: 16px;",
         ),
@@ -226,13 +226,13 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         chevron_svg,
-        ak::fly_string_raw!("xmlns"),
+        const { BorrowedString::constant("xmlns") },
         ak::Utf16String::from_utf8("http://www.w3.org/2000/svg"),
     );
     set_attribute_value(
         main_thread,
         chevron_svg,
-        ak::fly_string_raw!("viewBox"),
+        const { BorrowedString::constant("viewBox") },
         ak::Utf16String::from_utf8("0 0 24 24"),
     );
     append(main_thread, chevron_icon, chevron_svg);
@@ -241,13 +241,13 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         chevron_path,
-        ak::fly_string_raw!("fill"),
+        const { BorrowedString::constant("fill") },
         ak::Utf16String::from_utf8("currentcolor"),
     );
     set_attribute_value(
         main_thread,
         chevron_path,
-        ak::fly_string_raw!("d"),
+        const { BorrowedString::constant("d") },
         ak::Utf16String::from_utf8("M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"),
     );
     append(main_thread, chevron_svg, chevron_path);
@@ -311,7 +311,7 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     set_attribute_value(
         main_thread,
         chevron_icon,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(&format!(
             "display: {display}; position: absolute; inset-inline-end: 0; top: calc(50% - 8px); width: 16px; \
              height: 16px;"
@@ -320,7 +320,7 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     set_attribute_value(
         main_thread,
         inner_text,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(&format!(
             "flex: 1; min-width: 0; overflow: clip; text-overflow: inherit; margin-inline-end: {margin};"
         )),
@@ -539,7 +539,7 @@ fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_attribute_value(
         main_thread,
         list_box,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(&format!(
             "block-size: {}em; overflow-x: hidden; overflow-y: auto;",
             f64::from(rows) * LIST_BOX_ROW_HEIGHT_IN_EM

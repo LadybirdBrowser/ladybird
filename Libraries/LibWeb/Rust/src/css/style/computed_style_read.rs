@@ -47,6 +47,7 @@ use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::strings::BorrowedString;
 use crate::fast_hash::FastSet;
 use crate::layout::node_data::{GENERATED_FOR_LAST_SYNTHETIC, NodeSlotId};
 use crate::stage::MainThread;
@@ -1196,10 +1197,10 @@ pub mod inline_style {
         crate::dom::attributes::set_an_attribute_value(
             &mut main_thread,
             owner_node,
-            ak::fly_string_raw!("style"),
+            const { BorrowedString::constant("style") },
             serialize(),
-            0,
-            0,
+            None,
+            None,
         );
 
         // 6. Unset declaration block’s updating flag.

@@ -69,16 +69,16 @@ unsafe extern "C" {
 }
 
 /// Attributes whose text is translated.
-const TRANSLATED_ATTRIBUTES: [usize; 9] = [
-    ak::fly_string_raw!("title"),
-    ak::fly_string_raw!("alt"),
-    ak::fly_string_raw!("placeholder"),
-    ak::fly_string_raw!("value"),
-    ak::fly_string_raw!("aria-label"),
-    ak::fly_string_raw!("aria-description"),
-    ak::fly_string_raw!("aria-placeholder"),
-    ak::fly_string_raw!("aria-roledescription"),
-    ak::fly_string_raw!("aria-valuetext"),
+const TRANSLATED_ATTRIBUTES: [BorrowedString<'static>; 9] = [
+    BorrowedString::constant("title"),
+    BorrowedString::constant("alt"),
+    BorrowedString::constant("placeholder"),
+    BorrowedString::constant("value"),
+    BorrowedString::constant("aria-label"),
+    BorrowedString::constant("aria-description"),
+    BorrowedString::constant("aria-placeholder"),
+    BorrowedString::constant("aria-roledescription"),
+    BorrowedString::constant("aria-valuetext"),
 ];
 
 /// Attributes whose change can decide whether, or how, an element's text is translated.
@@ -383,7 +383,7 @@ fn text_data(main_thread: &MainThread<'_>, text: NodeRef) -> ak::Utf16String {
 }
 
 fn is_attribute_translated(main_thread: &MainThread<'_>, element: NodeRef, index: usize) -> bool {
-    match TRANSLATED_ATTRIBUTES[index] {
+    match TRANSLATED_ATTRIBUTES[index].raw() {
         ak::fly_string_raw!("alt") => is_html_element_named(element, &["img", "area", "input"]),
         ak::fly_string_raw!("placeholder") => is_html_element_named(element, &["input", "textarea"]),
         ak::fly_string_raw!("value") => {
@@ -684,10 +684,10 @@ impl DocumentTranslator {
             set_an_attribute_value(
                 main_thread,
                 document_element,
-                lang.raw_identity(),
+                BorrowedString::of(&lang),
                 target_language,
-                0,
-                0,
+                None,
+                None,
             );
             self.is_applying.set(false);
         }
@@ -750,7 +750,7 @@ impl DocumentTranslator {
             if !is_attribute_translated(main_thread, element, index) {
                 continue;
             }
-            let Some(value) = attribute_value(main_thread, element, *name) else {
+            let Some(value) = attribute_value(main_thread, element, name.raw()) else {
                 continue;
             };
             if !has_translatable_text(value.as_units()) {
@@ -979,13 +979,13 @@ impl DocumentTranslator {
             UnitKind::Attribute => {
                 let index = unit.attribute.expect("an attribute unit names its attribute");
                 // An attribute the page changed since it was sent is left with the page's value.
-                if attribute_value(main_thread, element, TRANSLATED_ATTRIBUTES[index]).as_ref()
+                if attribute_value(main_thread, element, TRANSLATED_ATTRIBUTES[index].raw()).as_ref()
                     != Some(&unit.original_text)
                 {
                     return;
                 }
                 let name = TRANSLATED_ATTRIBUTES[index];
-                set_an_attribute_value(main_thread, element, name, translated_text.clone(), 0, 0);
+                set_an_attribute_value(main_thread, element, name, translated_text.clone(), None, None);
                 let id = unique_id(main_thread, element);
                 self.written_attributes
                     .borrow_mut()
@@ -1011,10 +1011,10 @@ impl DocumentTranslator {
                     set_an_attribute_value(
                         main_thread,
                         element,
-                        value.raw_identity(),
+                        BorrowedString::of(&value),
                         unit.original_text.clone(),
-                        0,
-                        0,
+                        None,
+                        None,
                     );
                 }
                 option::set_text(main_thread, element, &translated_text);
@@ -1389,7 +1389,7 @@ impl DocumentTranslator {
         match facts.record_type {
             MutationRecordType::Attributes => {
                 let is_named = |&candidate: &usize| facts.name == candidate;
-                if !TRANSLATED_ATTRIBUTES.iter().any(is_named)
+                if !TRANSLATED_ATTRIBUTES.iter().any(|name| facts.name == name.raw())
                     && !ATTRIBUTES_THAT_CHANGE_TRANSLATION.iter().any(is_named)
                 {
                     return;

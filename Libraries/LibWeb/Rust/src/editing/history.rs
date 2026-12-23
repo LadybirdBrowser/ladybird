@@ -511,10 +511,10 @@ fn set_or_remove_attribute(
             crate::dom::attributes::set_an_attribute_value(
                 main_thread,
                 element,
-                local_name.raw_identity(),
+                BorrowedString::of(local_name),
                 value,
-                0,
-                0,
+                None,
+                None,
             );
         }
         None => {

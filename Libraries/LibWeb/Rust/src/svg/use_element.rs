@@ -88,10 +88,10 @@ impl Dimension {
         }
     }
 
-    fn attribute_name(self) -> usize {
+    fn attribute_name(self) -> BorrowedString<'static> {
         match self {
-            Self::Width => WIDTH,
-            Self::Height => HEIGHT,
+            Self::Width => const { BorrowedString::constant("width") },
+            Self::Height => const { BorrowedString::constant("height") },
         }
     }
 
@@ -861,7 +861,7 @@ fn override_size_of_instance_root(
     //     the value of its corresponding element again.
     // NB: An attribute that isn't a valid value of the property leaves the property auto, as the keyword itself does.
     let element = as_element(main_thread, use_element);
-    if let Some(value) = attribute(element, name) {
+    if let Some(value) = attribute(element, name.raw()) {
         let parsed_value = parse_attribute_as_css_value(
             in_quirks_mode(element),
             true,
@@ -872,18 +872,17 @@ fn override_size_of_instance_root(
             |parsed_value| !matches!(&*parsed_value, StyleValueData::Keyword { keyword } if *keyword == keyword::AUTO),
         ) {
             let value = value.to_utf16_string();
-            set_an_attribute_value(main_thread, instance_root, name, value, 0, 0);
+            set_an_attribute_value(main_thread, instance_root, name, value, None, None);
             return;
         }
     }
     let corresponding_value = corresponding_element_of_instance_root(use_element).and_then(|corresponding_element| {
-        attribute(as_element(main_thread, corresponding_element), name).map(|value| value.to_utf16_string())
+        attribute(as_element(main_thread, corresponding_element), name.raw()).map(|value| value.to_utf16_string())
     });
     match corresponding_value {
-        Some(value) => set_an_attribute_value(main_thread, instance_root, name, value, 0, 0),
+        Some(value) => set_an_attribute_value(main_thread, instance_root, name, value, None, None),
         None => {
-            // SAFETY: The interned local name lives for as long as the program does.
-            remove_an_attribute_by_name(main_thread, instance_root, unsafe { BorrowedString::from_raw(name) });
+            remove_an_attribute_by_name(main_thread, instance_root, name);
         }
     }
 }

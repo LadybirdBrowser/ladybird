@@ -120,14 +120,14 @@ fn attribute_units<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: 
     attribute(as_element(main_thread, element), name).map(|value| value.units())
 }
 
-/// Sets the attribute of `element` whose local name is `name`, the raw word of an interned name, to `value`.
+/// Sets the attribute of `element` whose local name is `name`, an interned name, to `value`.
 pub(crate) fn set_attribute_value(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    name: usize,
+    name: BorrowedString<'_>,
     value: ak::Utf16String,
 ) {
-    set_an_attribute_value(main_thread, element, name, value, 0, 0);
+    set_an_attribute_value(main_thread, element, name, value, None, None);
 }
 
 /// Removes the attribute of `element` whose qualified name is `name`.
@@ -228,7 +228,7 @@ pub(crate) fn document_dir(main_thread: &MainThread<'_>, document: NodeRef) -> &
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
 pub(crate) fn set_document_dir(main_thread: &mut MainThread<'_>, document: NodeRef, value: ak::Utf16String) {
     if let Some(html) = the_html_element(document) {
-        set_attribute_value(main_thread, html, ak::fly_string_raw!("dir"), value);
+        set_attribute_value(main_thread, html, const { BorrowedString::constant("dir") }, value);
     }
 }
 
@@ -254,7 +254,7 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
                 set_attribute_value(
                     main_thread,
                     this,
-                    ak::fly_string_raw!("hidden"),
+                    const { BorrowedString::constant("hidden") },
                     ak::Utf16String::from_ascii(b"until-found"),
                 );
                 return;
@@ -289,7 +289,7 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
     set_attribute_value(
         main_thread,
         this,
-        ak::fly_string_raw!("hidden"),
+        const { BorrowedString::constant("hidden") },
         ak::Utf16String::default(),
     );
 }
@@ -576,18 +576,28 @@ pub(crate) fn set_boolean_member(
         // https://html.spec.whatwg.org/multipage/dom.html#dom-translate
         // On setting, it must set the content attribute's value to "yes" if the new value is true, and set the content
         // attribute's value to "no" otherwise.
-        HTMLElementBooleanMember::Translate => (ak::fly_string_raw!("translate"), if value { "yes" } else { "no" }),
-        HTMLElementBooleanMember::Draggable => (ak::fly_string_raw!("draggable"), if value { "true" } else { "false" }),
+        HTMLElementBooleanMember::Translate => (
+            const { BorrowedString::constant("translate") },
+            if value { "yes" } else { "no" },
+        ),
+        HTMLElementBooleanMember::Draggable => (
+            const { BorrowedString::constant("draggable") },
+            if value { "true" } else { "false" },
+        ),
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
         // On setting, if the new value is true, then the element's spellcheck content attribute must be set to "true",
         // otherwise it must be set to "false".
-        HTMLElementBooleanMember::Spellcheck => {
-            (ak::fly_string_raw!("spellcheck"), if value { "true" } else { "false" })
-        }
+        HTMLElementBooleanMember::Spellcheck => (
+            const { BorrowedString::constant("spellcheck") },
+            if value { "true" } else { "false" },
+        ),
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
         // The setter steps are: if the given value is true, then the element's autocorrect attribute must be set to
         // "on"; otherwise it must be set to "off".
-        HTMLElementBooleanMember::Autocorrect => (ak::fly_string_raw!("autocorrect"), if value { "on" } else { "off" }),
+        HTMLElementBooleanMember::Autocorrect => (
+            const { BorrowedString::constant("autocorrect") },
+            if value { "on" } else { "off" },
+        ),
     };
     set_attribute_value(main_thread, this, name, ak::Utf16String::from_ascii(keyword.as_bytes()));
 }
@@ -613,13 +623,13 @@ pub(crate) fn set_string_member(
     value: ak::Utf16String,
 ) {
     let name = match member {
-        HTMLElementStringMember::Dir => ak::fly_string_raw!("dir"),
+        HTMLElementStringMember::Dir => const { BorrowedString::constant("dir") },
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
         // 1. Set this's writingsuggestions content attribute to the given value.
-        HTMLElementStringMember::WritingSuggestions => ak::fly_string_raw!("writingsuggestions"),
+        HTMLElementStringMember::WritingSuggestions => const { BorrowedString::constant("writingsuggestions") },
         // https://html.spec.whatwg.org/multipage/interaction.html#attr-autocapitalize
         // The autocapitalize setter steps are to set the autocapitalize content attribute to the given value.
-        HTMLElementStringMember::Autocapitalize => ak::fly_string_raw!("autocapitalize"),
+        HTMLElementStringMember::Autocapitalize => const { BorrowedString::constant("autocapitalize") },
     };
     set_attribute_value(main_thread, this, name, value);
 }
@@ -699,7 +709,7 @@ pub(crate) fn set_content_editable(
     set_attribute_value(
         main_thread,
         this,
-        ak::fly_string_raw!("contenteditable"),
+        const { BorrowedString::constant("contenteditable") },
         ak::Utf16String::from_ascii(keyword.as_bytes()),
     );
     Ok(())

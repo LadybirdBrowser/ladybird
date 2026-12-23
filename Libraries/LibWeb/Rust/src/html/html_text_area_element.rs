@@ -687,7 +687,7 @@ fn create_styled_div(main_thread: &mut MainThread<'_>, text_area: NodeRef, style
     set_attribute_value(
         main_thread,
         div,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(style),
     );
     div
@@ -815,7 +815,7 @@ pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, te
     set_attribute_value(
         main_thread,
         placeholder_element,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(style),
     );
 }
