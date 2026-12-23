@@ -222,6 +222,7 @@ pub struct FfiRasterHost {
         *mut IntSize,
     ) -> bool,
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
+    pub submit_gpu_work_without_waiting: unsafe extern "C" fn(*mut c_void),
 
     /// Arguments: the host, the context, the surface, the state that the painting starts with, whose resources it
     /// draws with, whether it allows LCD text, the gain map headroom (1.0 where it is disabled), and where the painter
@@ -626,6 +627,12 @@ impl RasterHost {
     pub fn flush(&self, surface: &Rc<PaintingSurface>) {
         // SAFETY: The surface is live.
         unsafe { (self.0.flush_surface)(Rc::as_ptr(surface)) };
+    }
+
+    /// Hands what was drawn into every surface of the compositor's GPU over to it.
+    pub fn submit_gpu_work_without_waiting(&self) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.submit_gpu_work_without_waiting)(self.host()) };
     }
 
     /// Paints into the surface through a painter, which `paint` drives.

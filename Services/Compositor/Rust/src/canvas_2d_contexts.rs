@@ -25,9 +25,34 @@ use std::rc::Rc;
 
 const RESERVED_CANVAS_ID_COUNT: u64 = 1 << 20;
 
+// Skia starts a render task each time the drawing moves to another surface, and orders the tasks of a flush in a time
+// that is cubic in their number where they alternate between the same surfaces.
+const CANVAS_SWITCHES_PER_SKIA_FLUSH: usize = 64;
+
 #[derive(Default)]
 pub struct Canvas2DContexts {
     clients: HashMap<WebContentClientId, ClientContexts>,
+    canvas_switches: CanvasSwitches,
+}
+
+#[derive(Default)]
+struct CanvasSwitches {
+    latest_canvas_drawn_into: Option<CanvasId>,
+    count_since_flush: usize,
+}
+
+impl CanvasSwitches {
+    fn will_draw_into(&mut self, raster: &RasterHost, canvas_id: CanvasId, surface: &PaintingSurface) {
+        if surface.gpu_backend_context().is_null() || self.latest_canvas_drawn_into == Some(canvas_id) {
+            return;
+        }
+        self.latest_canvas_drawn_into = Some(canvas_id);
+        self.count_since_flush += 1;
+        if self.count_since_flush > CANVAS_SWITCHES_PER_SKIA_FLUSH {
+            self.count_since_flush = 0;
+            raster.submit_gpu_work_without_waiting();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -360,11 +385,14 @@ impl Canvas2DContexts {
             let Some(context) = contexts.contexts.get_mut(&segment.canvas_id) else {
                 continue;
             };
-            if !segment.tape.is_empty()
-                && context.play_tape(client, raster, &segment.tape)
-                && !canvases_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
-            {
-                canvases_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
+            if !segment.tape.is_empty() {
+                self.canvas_switches
+                    .will_draw_into(raster, segment.canvas_id, &context.draw_surface);
+                if context.play_tape(client, raster, &segment.tape)
+                    && !canvases_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
+                {
+                    canvases_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
+                }
             }
             if segment.present
                 && context.drew_since_presenting
