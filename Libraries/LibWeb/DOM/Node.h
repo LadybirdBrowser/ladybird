@@ -641,6 +641,9 @@ private:
     mutable OwnPtr<RareData> m_rare_data;
 };
 
+WEB_API Utf16String document_type_public_id(DocumentType const&);
+WEB_API Utf16String document_type_system_id(DocumentType const&);
+
 static_assert(Node::parent_node_offset().value == offsetof(RustFFI::NodePrefix, core) + offsetof(RustFFI::NodeCore, parent));
 // NB: libweb_rust reads the class id and the wrapper preservation flags of an event target from the WrappablePrefix the
 //     target starts with, where they are the embedder type id and flags of the cell.

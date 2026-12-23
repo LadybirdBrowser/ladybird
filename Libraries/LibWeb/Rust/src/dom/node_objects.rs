@@ -8,7 +8,7 @@
 //! DocumentType, Attr and DocumentFragment. Rust lays
 //! out each object as a struct of its own, allocates it from LibGC's heap with a type info of its own, traces it,
 //! finalizes it and destroys it. C++ keeps the class as a shell over the object, through which C++ code and the
-//! bindings reach the node as before. The shell has no member of its own beyond the core Rust lays out at its end, and
+//! bindings reach the node as before. The shell has no member of its own beyond the core C++ reads at its end, and
 //! no allocator, so C++ can neither allocate one nor construct one but as the probe below, and its destructor is
 //! private and never runs.
 //!
@@ -18,7 +18,7 @@
 //! dispatches through the type info Rust gives each class, whose functions trace, finalize, measure and destroy the
 //! fields Rust defines, and have C++ do the same for the members in the slots through the hooks.
 //!
-//! The objects are allocated with the cell size and alignment C++ gave the classes, in blocks of their own for each
+//! The objects are allocated with the size and alignment of their structs, in blocks of their own for each
 //! class, and traced on the main thread only, as C++ cells are, since what C++ visits of them is not all their own.
 
 use core::cell::UnsafeCell;
@@ -365,8 +365,8 @@ impl Drop for DocumentObject {
 ///
 /// # Safety
 ///
-/// The type must be #[repr(C)], start with a NodePrefix, and have the size and alignment of the C++ class it defines,
-/// which asserts them.
+/// The type must be #[repr(C)], start with a NodePrefix, and be no smaller and no less aligned than the C++ class it
+/// defines, which C++ asserts.
 unsafe trait NodeObject: RustCell {
     /// The type info of the class, which the allocator of the class allocates with.
     const TYPE_INFO: &'static CellTypeInfo;
@@ -539,7 +539,7 @@ node_object!(CDATASectionObject, "CDATASection", text);
 
 static CDATA_SECTION_TYPE_INFO: CellTypeInfo = type_info_of::<CDATASectionObject>();
 
-// SAFETY: The object starts with its NodePrefix, and CDATASection.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for CDATASectionObject {
     const TYPE_INFO: &'static CellTypeInfo = &CDATA_SECTION_TYPE_INFO;
 }
@@ -565,7 +565,7 @@ node_object!(CommentObject, "Comment", character_data);
 
 static COMMENT_TYPE_INFO: CellTypeInfo = type_info_of::<CommentObject>();
 
-// SAFETY: The object starts with its NodePrefix, and Comment.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for CommentObject {
     const TYPE_INFO: &'static CellTypeInfo = &COMMENT_TYPE_INFO;
 }
@@ -597,7 +597,7 @@ node_object!(
 
 static PROCESSING_INSTRUCTION_TYPE_INFO: CellTypeInfo = type_info_of::<ProcessingInstructionObject>();
 
-// SAFETY: The object starts with its NodePrefix, and ProcessingInstruction.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for ProcessingInstructionObject {
     const TYPE_INFO: &'static CellTypeInfo = &PROCESSING_INSTRUCTION_TYPE_INFO;
 }
@@ -625,7 +625,7 @@ node_object!(DocumentTypeObject, "DocumentType", node, core);
 
 static DOCUMENT_TYPE_TYPE_INFO: CellTypeInfo = type_info_of::<DocumentTypeObject>();
 
-// SAFETY: The object starts with its NodePrefix, and DocumentType.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for DocumentTypeObject {
     const TYPE_INFO: &'static CellTypeInfo = &DOCUMENT_TYPE_TYPE_INFO;
 }

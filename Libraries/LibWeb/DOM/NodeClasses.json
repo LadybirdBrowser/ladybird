@@ -2,13 +2,13 @@
     "DOM::Node": {
         "DOM::Attr": {},
         "DOM::CharacterData": {
-            "DOM::Comment": {},
-            "DOM::ProcessingInstruction": {},
+            "DOM::Comment": "shell",
+            "DOM::ProcessingInstruction": "shell",
             "DOM::Text": {
-                "DOM::CDATASection": {}
+                "DOM::CDATASection": "shell"
             }
         },
-        "DOM::DocumentType": {},
+        "DOM::DocumentType": "shell",
         "DOM::ParentNode": {
             "DOM::Document": {
                 "HTML::HTMLDocument": {},

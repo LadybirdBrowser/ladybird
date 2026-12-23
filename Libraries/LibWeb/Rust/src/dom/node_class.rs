@@ -273,7 +273,7 @@ pub(super) unsafe fn add_cxx_class_steps() {}
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct NodeClassFacts {
-    /// The size of a node of the class, its payload included.
+    /// The size of the C++ class, which for a node with a payload is that of the node.
     pub cell_size: u32,
     /// The NODE_OBJECT_* bits of the class.
     pub flags: u32,
