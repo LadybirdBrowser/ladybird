@@ -19,7 +19,6 @@ use super::insert::insert;
 use super::mutation_observers::MutationRecordFacts;
 use super::mutation_observers::MutationRecordType;
 use super::mutation_observers::queue_a_mutation_record;
-use super::node::NodeCell;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_core::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT;
 use super::node_core::NodeType;
@@ -35,12 +34,11 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::raw_strings_equal;
 use crate::css::style::dom_inputs;
+use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::editing::history;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The data `data` with `count` code units from `offset` on replaced by `replacement`.
 pub(crate) fn replaced_data(
@@ -228,7 +226,7 @@ pub(crate) unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, len
 /// string with those code units or 0, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_replace_data(
-    node: &NodeCell,
+    node: EntryNode<'_>,
     offset: usize,
     count: usize,
     latin1: *const u8,
@@ -236,8 +234,7 @@ pub unsafe extern "C" fn rust_dom_replace_data(
     length: usize,
     data_string: usize,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    let (mut main_thread, node) = node.enter();
     // SAFETY: The code units and the string are live for the call.
     let (data, data_string) = unsafe {
         (

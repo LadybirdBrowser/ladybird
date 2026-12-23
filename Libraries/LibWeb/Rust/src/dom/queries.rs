@@ -20,6 +20,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::units_equal;
 use super::strings::units_equal_ascii;
+use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
@@ -244,9 +245,8 @@ pub(super) fn shadow_including_root(node: NodeRef) -> NodeRef {
 ///
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_shadow_including_root(node: &NodeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub unsafe extern "C" fn rust_dom_shadow_including_root(node: EntryNode<'_>) -> &NodeCell {
+    let (_, node) = node.enter();
     // SAFETY: The root is live as long as the node is.
     unsafe { &*core::ptr::from_ref(shadow_including_root(node).cell()) }
 }
@@ -411,9 +411,8 @@ pub(crate) fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {
 ///
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_containing_shadow_root(node: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub unsafe extern "C" fn rust_dom_containing_shadow_root(node: EntryNode<'_>) -> Option<&NodeCell> {
+    let (_, node) = node.enter();
     // SAFETY: The shadow root is live as long as the node is.
     containing_shadow_root(node).map(|root| unsafe { &*core::ptr::from_ref(root.cell()) })
 }
@@ -510,27 +509,17 @@ pub(crate) fn descendant_text_content(main_thread: &MainThread<'_>, node: NodeRe
 
 /// The raw word of a reference to the descendant text content of the node, which passes to the caller.
 /// https://dom.spec.whatwg.org/#concept-descendant-text-content
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_descendant_text_content(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_descendant_text_content(node: EntryNode<'_>) -> usize {
+    let (main_thread, node) = node.enter();
     descendant_text_content(&main_thread, node).into_raw()
 }
 
 /// The raw word of a reference to the child text content of the node, which passes to the caller.
 /// https://dom.spec.whatwg.org/#concept-child-text-content
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_child_text_content(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_child_text_content(node: EntryNode<'_>) -> usize {
+    let (main_thread, node) = node.enter();
     child_text_content(&main_thread, node).into_raw()
 }
 
@@ -892,12 +881,11 @@ pub(crate) fn for_each_namespace_declaration_in_scope(
 /// call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_locate_a_namespace(
-    node: &NodeCell,
+    node: EntryNode<'_>,
     prefix: usize,
     prefix_is_null: bool,
 ) -> LocatedNamespace {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+    let (_, node) = node.enter();
     // SAFETY: The prefix is live for the call.
     let prefix = (!prefix_is_null).then(|| unsafe { BorrowedString::from_raw(prefix) });
     locate_a_namespace(node, prefix)

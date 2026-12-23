@@ -18,6 +18,7 @@
 //! element it was matching, see synchronize_style_attribute(). The elements before that one matched without reading
 //! that element's style attribute, so their answers stand.
 
+use crate::dom::bindings::{OnMainThreadByContract, main_thread_and_node};
 use crate::dom::child_index::ChildIndexAmong;
 use crate::dom::child_index::child_index;
 use crate::dom::child_index::child_index_from_end;
@@ -32,7 +33,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::StringField;
 use crate::html::custom_states;
-use crate::html::directionality::rust_html_directionality;
+use crate::html::directionality::directionality;
 use crate::html::html_element::computed_heading_level;
 use crate::stage::MainThread;
 
@@ -929,8 +930,10 @@ impl<'q> SelectorSubject for DomSubject<'q> {
     #[inline]
     fn directionality_is(&self, element: Element<'q>, direction: StyleAtomID) -> bool {
         // NB: This can assign the slottables of a slot, which changes no node, attribute or string the query borrows.
-        // SAFETY: The element is live, and a query runs on the main thread.
-        let actual = match unsafe { rust_html_directionality(element.node().cell()) } {
+        // SAFETY: A query runs on the main thread.
+        let on_main_thread = unsafe { OnMainThreadByContract::new() };
+        let (mut main_thread, element) = main_thread_and_node(on_main_thread, element.node().cell());
+        let actual = match directionality(&mut main_thread, element) {
             hooks::DIRECTIONALITY_RTL => ak::fly_string_raw!("rtl"),
             _ => ak::fly_string_raw!("ltr"),
         };

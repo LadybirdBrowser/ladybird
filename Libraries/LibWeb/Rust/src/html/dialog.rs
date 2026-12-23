@@ -57,8 +57,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The raw word of the interned string of the open attribute of dialog elements.
 const OPEN: usize = ak::fly_string_raw!("open");
 

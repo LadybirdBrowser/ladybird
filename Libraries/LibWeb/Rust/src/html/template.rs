@@ -6,6 +6,7 @@
 
 //! The template element, https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
 
+use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
@@ -25,8 +26,6 @@ use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The state of a template element.
 #[derive(Trace)]
@@ -143,13 +142,8 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, node: NodeRef, _o
 }
 
 /// The template contents of `template`, a template element.
-///
-/// # Safety
-///
-/// The element must be a live template element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_template_contents(template: &NodeCell) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, template) = unsafe { main_thread_and_node(template) };
+pub extern "C" fn rust_html_template_contents(template: EntryNode<'_>) -> NonNull<NodeCell> {
+    let (_, template) = template.enter();
     NonNull::from(template_contents(template).cell())
 }

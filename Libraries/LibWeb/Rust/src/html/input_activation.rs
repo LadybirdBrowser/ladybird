@@ -20,11 +20,11 @@ use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::hooks::SelectStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::html::button::popover_target_attribute_activation_behavior;
@@ -51,8 +51,6 @@ use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 use core::ffi::c_void;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether `input`, an input element, has activation behavior.
 pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
@@ -287,14 +285,9 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> R
 }
 
 /// Shows the picker of `input`, an input element, if applicable, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_show_the_picker_if_applicable(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_show_the_picker_if_applicable(input: EntryNode<'_>) {
+    let (mut main_thread, input) = input.enter();
     show_the_picker_if_applicable(&mut main_thread, input);
 }
 
@@ -385,12 +378,11 @@ fn for_each_accepted_file_type(
 /// to call with `context`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_accepted_file_types(
-    input: &NodeCell,
+    input: EntryNode<'_>,
     context: *mut c_void,
     push: unsafe extern "C" fn(*mut c_void, AcceptedFileType, usize),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+    let (main_thread, input) = input.enter();
     for_each_accepted_file_type(&main_thread, input, |file_type, value| {
         // SAFETY: Guaranteed by the caller.
         unsafe { push(context, file_type, value.map_or(0, ak::Utf16String::into_raw)) };

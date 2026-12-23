@@ -17,6 +17,8 @@
 //! and, for deeper trees, in a list rooted by C++ (see rooted_nodes.rs). This keeps the order of the recursion
 //! without growing the call stack with the depth of the tree or the nesting of shadow trees.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use smallvec::SmallVec;
 
 use super::attributes::copy_attributes;
@@ -27,7 +29,6 @@ use super::element_factory::create_an_uncustomized_element;
 use super::element_steps;
 use super::hooks;
 use super::hooks::HookException;
-use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_objects;
 use super::node_ref::NodeRef;
@@ -48,8 +49,6 @@ use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::namespace;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
 /// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
@@ -487,8 +486,8 @@ fn clone_children_and_shadow_roots(
 /// on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_clone_a_node(
-    node: &NodeCell,
-    document: &NodeCell,
+    node: EntryNode<'_>,
+    document: &LentNode,
     subtree: bool,
     parent: RawNullableNodeRef,
     exception: &mut HookException,
@@ -496,10 +495,8 @@ pub unsafe extern "C" fn rust_dom_clone_a_node(
     copies: &RootedNodeListCore,
     copy: &mut NullableNodeRef,
 ) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, node) = node.enter();
+    let document = document.hold(&main_thread);
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut copies = unsafe { RootedNodes::from_core(copies) };
     match clone_a_node(

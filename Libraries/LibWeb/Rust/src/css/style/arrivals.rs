@@ -17,6 +17,7 @@
 //! could carry reaches the anchor of a `:has()` argument. What an arrival has to carry for that is the document's
 //! relational arrival keys.
 
+use crate::dom::entry_node::EntryNode;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
@@ -42,8 +43,6 @@ use crate::editing::document_editing::WeakNode;
 use crate::html::directionality::has_auto_directionality;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Asks for a frame where `document` records its first input since its last style update, having flushed the
@@ -743,11 +742,10 @@ fn take_in_pending_style_arrivals(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_take_in_pending_style_arrivals(
     host: &DocumentHost,
-    document: &NodeCell,
+    document: EntryNode<'_>,
     read: &BegunRead,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     take_in_pending_style_arrivals(
         &mut main_thread,
         host,
@@ -759,36 +757,26 @@ pub unsafe extern "C" fn style_engine_take_in_pending_style_arrivals(
 }
 
 /// As for [`style_engine_take_in_pending_style_arrivals`], and publishes the elements that arrive under `read`.
-///
-/// # Safety
-///
-/// As for [`style_engine_take_in_pending_style_arrivals`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_take_in_and_publish_pending_style_arrivals(
+pub extern "C" fn style_engine_take_in_and_publish_pending_style_arrivals(
     host: &DocumentHost,
-    document: &NodeCell,
+    document: EntryNode<'_>,
     hidden_child_arrivals: HiddenChildArrivals,
     read: &BegunRead,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     take_in_pending_style_arrivals(&mut main_thread, host, document, hidden_child_arrivals, read, true);
 }
 
 /// Whether a take-in may find a subtree to take in: one connected since, or children waiting in a display:none subtree
 /// that the keys they were looked at against moved for.
-///
-/// # Safety
-///
-/// As for [`style_engine_take_in_pending_style_arrivals`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_subtree_arrivals_may_be_due(
+pub extern "C" fn style_engine_subtree_arrivals_may_be_due(
     host: &DocumentHost,
-    document: &NodeCell,
+    document: EntryNode<'_>,
     read: &BegunRead,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+    let (_, document) = document.enter();
     if !has(document, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
         return false;
     }
@@ -800,18 +788,13 @@ pub unsafe extern "C" fn style_engine_subtree_arrivals_may_be_due(
 
 /// A rule a style update compiled can move the keys the waiting children were looked at against, and the children have
 /// to be looked at again before the update ends.
-///
-/// # Safety
-///
-/// As for [`style_engine_take_in_pending_style_arrivals`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_note_waiting_arrivals_if_keys_moved(
+pub extern "C" fn style_engine_note_waiting_arrivals_if_keys_moved(
     host: &DocumentHost,
-    document: &NodeCell,
+    document: EntryNode<'_>,
     read: &BegunRead,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+    let (_, document) = document.enter();
     let arrivals = &host.engine_memo().arrivals;
     if arrivals.may_have_waiting_children.get()
         && arrivals.waiting_children_checked_against_keys_version.get()
@@ -891,14 +874,9 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
 }
 
 /// Notes that `node`, a connected element or Text node without an identity, waits to arrive.
-///
-/// # Safety
-///
-/// `node` must be live, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_node_connected(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn style_engine_record_node_connected(node: EntryNode<'_>) {
+    let (main_thread, node) = node.enter();
     if let Some(host) = tracking_host(&node)
         && node.style_node_id().is_none()
     {
@@ -907,14 +885,9 @@ pub unsafe extern "C" fn style_engine_record_node_connected(node: &NodeCell) {
 }
 
 /// Notes that the subtree under `root`, which connects, waits to arrive.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_subtree_connecting(root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
+pub extern "C" fn style_engine_record_subtree_connecting(root: EntryNode<'_>) {
+    let (_, root) = root.enter();
     if let Some(parent) = root.parent()
         && let Some(host) = tracking_host(&parent)
     {
@@ -946,12 +919,11 @@ fn record_waiting_element_change(element: NodeRef, reaches_anchor: impl FnOnce(&
 /// As for [`style_engine_record_node_connected`], and `name` must be the raw identity of a live `AK::Utf16FlyString`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_waiting_element_name_changed(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     name: usize,
     fold_always: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+    let (_, element) = element.enter();
     let folds = fold_always || element.document_core().in_quirks_mode();
     record_waiting_element_change(element, |keys| {
         keys.reached_by_any_arrival || (!keys.names.is_empty() && name_answers_to_keys(name, folds, keys))
@@ -959,14 +931,9 @@ pub unsafe extern "C" fn style_engine_record_waiting_element_name_changed(
 }
 
 /// Notes that the classes of `element` changed.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_waiting_element_classes_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_waiting_element_classes_changed(element: EntryNode<'_>) {
+    let (main_thread, element) = element.enter();
     let folds = element.document_core().in_quirks_mode();
     record_waiting_element_change(element, |keys| {
         keys.reached_by_any_arrival
@@ -989,14 +956,9 @@ pub(super) fn record_waiting_element_state_changed(element: NodeRef, fact: u8) {
 }
 
 /// Records that `element` is now `:empty` as `is_empty` says.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_emptiness(element: &NodeCell, is_empty: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_element_emptiness(element: EntryNode<'_>, is_empty: bool) {
+    let (_main_thread, element) = element.enter();
     super::dom_inputs::record_element_emptiness(element, is_empty);
 }
 
@@ -1022,14 +984,9 @@ pub enum ElementInputChange {
 }
 
 /// Republishes the facts that `change` to `element` moves.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_input_changed(element: &NodeCell, change: ElementInputChange) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_element_input_changed(element: EntryNode<'_>, change: ElementInputChange) {
+    let (mut main_thread, element) = element.enter();
     let main_thread = &mut main_thread;
     match change {
         ElementInputChange::Language => language_inputs::invalidate_style_after_language_change(main_thread, element),
@@ -1054,31 +1011,21 @@ pub unsafe extern "C" fn style_engine_record_element_input_changed(element: &Nod
 }
 
 /// Records that `element` took the value `new_value` of the state `fact`.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_state_changed(
-    element: &NodeCell,
+pub extern "C" fn style_engine_record_element_state_changed(
+    element: EntryNode<'_>,
     fact: FfiStateFact,
     new_value: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+    let (_, element) = element.enter();
     super::dom_inputs::record_element_state_changed(element, fact, new_value);
 }
 
 /// Whether a state `element`, an element waiting in a display:none subtree, takes matters: where a `:has()` argument
 /// may reach the element by a state, for the children waiting with it to be released.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_waiting_element_state_change_matters(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_waiting_element_state_change_matters(element: EntryNode<'_>) -> bool {
+    let (_, element) = element.enter();
     waiting_element_state_change_matters(element)
 }
 
@@ -1103,14 +1050,9 @@ pub(super) fn record_shadow_host_connected(host: &DocumentHost, shadow_host: Nod
 
 /// An animated element keeps its style while hidden, so it cannot wait to arrive itself, and an animation can hold a
 /// display:none element visible, revealing whatever waited to arrive below it.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_associated_with_animation(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_element_associated_with_animation(element: EntryNode<'_>) {
+    let (_, element) = element.enter();
     let Some(host) = tracking_host(&element) else {
         return;
     };
@@ -1123,14 +1065,9 @@ pub unsafe extern "C" fn style_engine_record_element_associated_with_animation(e
 }
 
 /// Notes that whatever waits to arrive below `element` may be revealed.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_waiting_children_may_be_revealed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_waiting_children_may_be_revealed(element: EntryNode<'_>) {
+    let (_, element) = element.enter();
     if let Some(host) = tracking_host(&element) {
         note_waiting_children_may_arrive(host, element.document());
     }

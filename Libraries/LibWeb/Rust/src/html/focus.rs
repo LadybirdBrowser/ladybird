@@ -12,6 +12,8 @@
 //! focus algorithms reach, the focus events they fire, and the style engine that hears about focus moving are C++ too,
 //! and reached through hooks.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::ptr::NonNull;
@@ -702,13 +704,9 @@ pub(crate) fn is_focusable_by_tabindex(main_thread: &mut MainThread<'_>, element
         && hooks::focus_step(main_thread, element, FocusStep::MeetsFocusableAreaRenderingRequirements).0
 }
 
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_focusable_by_tabindex(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_is_focusable_by_tabindex(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     is_focusable_by_tabindex(&mut main_thread, element)
 }
 
@@ -1244,32 +1242,20 @@ fn set_focused_area(
 }
 
 /// See [`set_focused_area`], for C++, with the focus pseudo-classes invalidated.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_focused_area(document: &NodeCell, focused_area: Option<&NodeCell>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: As above.
-    let focused_area = focused_area.map(|area| unsafe { NodeRef::from_cell(area, &main_thread) });
+pub extern "C" fn rust_html_set_focused_area(document: EntryNode<'_>, focused_area: Option<&LentNode>) {
+    let (mut main_thread, document) = document.enter();
+    let focused_area = focused_area.map(|area| area.hold(&main_thread));
     set_focused_area(&mut main_thread, document, focused_area, true);
 }
 
 /// Step 7 of the steps for an element with the autofocus attribute that is inserted into a document, given
 /// `top_document` and `element`.
 /// https://html.spec.whatwg.org/multipage/interaction.html#the-autofocus-attribute
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_add_autofocus_candidate(top_document: &NodeCell, element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, top_document) = unsafe { main_thread_and_node(top_document) };
-    // SAFETY: As above.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+pub extern "C" fn rust_html_add_autofocus_candidate(top_document: EntryNode<'_>, element: &LentNode) {
+    let (mut main_thread, top_document) = top_document.enter();
+    let element = element.hold(&main_thread);
     let focus = ensure_document_focus(&mut main_thread, top_document);
 
     // 7. If topDocument's autofocus processed flag is false, then remove the element from topDocument's autofocus
@@ -1381,14 +1367,9 @@ fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: No
 }
 
 /// See [`flush_autofocus_candidates`], for C++.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_flush_autofocus_candidates(top_document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, top_document) = unsafe { main_thread_and_node(top_document) };
+pub extern "C" fn rust_html_flush_autofocus_candidates(top_document: EntryNode<'_>) {
+    let (mut main_thread, top_document) = top_document.enter();
     flush_autofocus_candidates(&mut main_thread, top_document);
 }
 
@@ -2664,13 +2645,9 @@ fn focus_sequential_navigation_candidate(
 
 /// Carries on sequential focus navigation, forward or backward, from `container`, whose content navigable the focus
 /// moved out of in another process.
-///
-/// # Safety
-///
-/// The container must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigate_focus_sequentially_from_container(
-    container: &NodeCell,
+pub extern "C" fn rust_html_navigate_focus_sequentially_from_container(
+    container: EntryNode<'_>,
     forward: bool,
 ) -> bool {
     let direction = if forward {
@@ -2678,10 +2655,7 @@ pub unsafe extern "C" fn rust_html_navigate_focus_sequentially_from_container(
     } else {
         SequentialFocusDirection::Backward
     };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The container is live.
-    let container = unsafe { NodeRef::from_cell(container, &main_thread) };
+    let (mut main_thread, container) = container.enter();
     let mut document = container.document();
     // NB: Where the focus has already moved on from the container, as for a second key the user pressed before the
     //     focus left the content navigable, the navigation goes on from where the focus is now, in the deepest focused
@@ -2706,21 +2680,14 @@ pub unsafe extern "C" fn rust_html_navigate_focus_sequentially_from_container(
 /// Focuses the first sequentially focusable area in `document`, or the last one where `forward` is false, as
 /// sequential focus navigation moves into the document's navigable from its container in another process. Where it has
 /// none, the document's viewport gets the focus, since the navigable is a stop of its own.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigate_focus_sequentially_into(document: &NodeCell, forward: bool) {
+pub extern "C" fn rust_html_navigate_focus_sequentially_into(document: EntryNode<'_>, forward: bool) {
     let direction = if forward {
         SequentialFocusDirection::Forward
     } else {
         SequentialFocusDirection::Backward
     };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = document.enter();
     with_rooted_nodes(&mut main_thread, |main_thread, pins| {
         let Some(candidate) =
             sequential_navigation_search(main_thread, document, true, direction, SelectionMechanism::Sequential)
@@ -2804,18 +2771,13 @@ pub(crate) fn focus(
 
 /// Runs the focus() method steps for `element`, an HTML, SVG or MathML element, for C++.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_focus(
-    element: &NodeCell,
+pub extern "C" fn rust_html_focus(
+    element: EntryNode<'_>,
     scroll_into_view: ScrollIntoViewOnFocus,
     focus_visible: RequestedFocusVisibility,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     focus(&mut main_thread, element, scroll_into_view, focus_visible);
 }
 
@@ -2851,27 +2813,17 @@ pub unsafe extern "C" fn rust_html_run_focusing_steps(
 
 /// Runs the unfocusing steps for `old_focus_target`.
 /// https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_unfocusing_steps(old_focus_target: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, old_focus_target) = unsafe { main_thread_and_node(old_focus_target) };
+pub extern "C" fn rust_html_run_unfocusing_steps(old_focus_target: EntryNode<'_>) {
+    let (mut main_thread, old_focus_target) = old_focus_target.enter();
     run_unfocusing_steps(&mut main_thread, old_focus_target);
 }
 
 /// Fires the focus events, or the blur events, at the focused element of `document` and at its relevant global object,
 /// as its page gains system focus where `has_focus` is true, and loses it otherwise.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_dispatch_system_focus_events(document: &NodeCell, has_focus: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_dispatch_system_focus_events(document: EntryNode<'_>, has_focus: bool) {
+    let (mut main_thread, document) = document.enter();
     dispatch_system_focus_events(&mut main_thread, document, has_focus);
 }
 
@@ -2911,28 +2863,18 @@ pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply(focused_area: Opti
 
 /// Whether the focus fixup rule applies to `document`: whether its focused area is not a focusable area.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_focus_fixup_rule_applies(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_focus_fixup_rule_applies(document: EntryNode<'_>) -> bool {
+    let (mut main_thread, document) = document.enter();
     focus_fixup_rule_applies(&mut main_thread, document)
 }
 
 /// Runs the focusing steps for the viewport of `document`, which the focus fixup rule applies to, and sets the focus
 /// changed during ongoing navigation flag of its navigation API to false.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_focus_fixup_rule(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_run_focus_fixup_rule(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     run_focus_fixup_rule(&mut main_thread, document);
 }
 
@@ -2942,17 +2884,9 @@ pub unsafe extern "C" fn rust_html_run_focus_fixup_rule(document: &NodeCell) {
 ///
 /// The answer moves only when the focused area does, or when a node arrives in the focused control's shadow tree, and a
 /// node in no user agent shadow tree never holds it, so the published set holds one control's shadow tree at a time.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_publish_is_in_focused_text_control(
-    node: &NodeCell,
-    is_in_focused_text_control: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_html_publish_is_in_focused_text_control(node: EntryNode<'_>, is_in_focused_text_control: bool) {
+    let (main_thread, node) = node.enter();
     publish_is_in_focused_text_control(&main_thread, node, is_in_focused_text_control);
 }
 

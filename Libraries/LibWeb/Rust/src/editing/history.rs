@@ -38,6 +38,7 @@
 //! which keeps it consistent while script or the collector run in between; the step that undo or redo is replaying
 //! stays in the history, which traces it, while its edit steps run.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -51,7 +52,6 @@ use crate::dom::clone::{Cloning, clone_a_node};
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::hooks::{self, HookException};
 use crate::dom::insert::insert;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_HAS_EDITING_HISTORY, NodeMember, NodeType};
 use crate::dom::node_ref::NodeRef;
@@ -68,8 +68,6 @@ use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 // INTEROP: Blink caps its undo stack at 1000 steps; the oldest step is dropped beyond that.
 const MAXIMUM_UNDO_STACK_DEPTH: usize = 1000;
@@ -1759,15 +1757,9 @@ pub(crate) fn end_recording(main_thread: &mut MainThread<'_>, document: NodeRef)
 }
 
 /// Brackets mutations that C++ editing code makes itself as mutations of the proxy, see ProxyMutationScope.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread. Every call with `enter` set must be
-/// followed by one without, while the document has a history.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_proxy_mutation_scope(document: &NodeCell, enter: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_history_proxy_mutation_scope(document: EntryNode<'_>, enter: bool) {
+    let (_, document) = document.enter();
     if let Some(history) = history_of(&document) {
         let mut state = history.state.borrow_mut();
         if enter {
@@ -1779,26 +1771,16 @@ pub unsafe extern "C" fn rust_editing_history_proxy_mutation_scope(document: &No
 }
 
 /// Tells the editing history of `document` that its selection changed, see EditingHistory::selection_changed().
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_selection_changed(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_history_selection_changed(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     selection_changed(&mut main_thread, document);
 }
 
 /// Tells the editing history of `document` that the DOM changed, see EditingHistory::notify_dom_mutation().
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_notify_dom_mutation(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_history_notify_dom_mutation(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
     notify_dom_mutation(document);
 }
 
@@ -1819,14 +1801,9 @@ pub(crate) fn apply_history_action(main_thread: &mut MainThread<'_>, document: N
 //          "historyRedo" at the step's editing host before touching anything; a canceled event means no mutation
 //          happens and no history entry is consumed. With nothing to undo or redo, no events fire at all.
 //          execCommand("undo") takes the command path instead, which never fires beforeinput.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_perform_history_action(document: &NodeCell, action: HistoryAction) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_perform_history_action(document: EntryNode<'_>, action: HistoryAction) {
+    let (mut main_thread, document) = document.enter();
     perform_history_action(&mut main_thread, document, action);
 }
 

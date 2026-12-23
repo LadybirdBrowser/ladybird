@@ -7,6 +7,8 @@
 //! The take-in of the subtrees waiting to arrive: every node in them takes its style node identity, every element
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
@@ -1109,11 +1111,10 @@ crate::stage::main_thread_ffi_entries!(without_host);
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_publish_pending_element_features(
     host: &DocumentHost,
-    document: &NodeCell,
+    document: EntryNode<'_>,
     read: &BegunRead,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     publish_pending_element_features(&mut main_thread, host, document, read);
 }
 
@@ -1177,14 +1178,9 @@ pub(super) fn cancel_deferred_element_initial_features(host: &DocumentHost, elem
 /// Has `shadow_root`, which connected, retake its place: a scope's root bounds a sheet attached to the scope, and an
 /// empty shadow tree has no child whose relations would ask for it. Its host's shadow tree takes the place of the
 /// host's children in the flat tree, so children that waited below the host arrive.
-///
-/// # Safety
-///
-/// `shadow_root` must be a live shadow root.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_shadow_root_connected(shadow_root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
+pub extern "C" fn style_engine_record_shadow_root_connected(shadow_root: EntryNode<'_>) {
+    let (_, shadow_root) = shadow_root.enter();
     if !shadow_root.is_connected() {
         return;
     }
@@ -1232,19 +1228,13 @@ fn record_node_moved_in_dom_order(main_thread: &MainThread<'_>, node: NodeRef, o
 }
 
 /// See [`record_element_assigned_slot_changed`].
-///
-/// # Safety
-///
-/// `element` must be a live element, and `old_slot` a live slot or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_assigned_slot_changed(
-    element: &NodeCell,
-    old_slot: Option<&NodeCell>,
+pub extern "C" fn style_engine_record_element_assigned_slot_changed(
+    element: EntryNode<'_>,
+    old_slot: Option<&LentNode>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: Guaranteed by the caller.
-    let old_slot = old_slot.map(|slot| unsafe { NodeRef::from_cell(slot, &main_thread) });
+    let (main_thread, element) = element.enter();
+    let old_slot = old_slot.map(|slot| slot.hold(&main_thread));
     record_element_assigned_slot_changed(&main_thread, element, old_slot);
 }
 

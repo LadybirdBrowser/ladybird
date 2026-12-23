@@ -6,6 +6,7 @@
 
 //! The rules that apply to an element, and the style sheets of a document, as DevTools shows them.
 
+use crate::dom::entry_node::EntryNode;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -41,8 +42,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::style_element::is_style_element_class;
 use crate::render_state::DocumentHost;
 use crate::stage::{MainThread, OnMainThread};
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// The location of the sheet whose state is `companion`, which `location` receives, if it has one.
@@ -157,12 +156,11 @@ fn gather_style_sheets(
 /// The document must be live, the call made on the main thread, and `callback` must take `context`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_document_visit_style_sheet_identifiers(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     context: *mut c_void,
     callback: unsafe extern "C" fn(*mut c_void, &FfiStyleSheetIdentifier),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let mut identifiers = Vec::new();
     for_each_sheet(document, FfiScopeSheets::List, &mut |sheet| {
         gather_style_sheets(&mut main_thread, sheet, &mut identifiers);

@@ -7,6 +7,7 @@
 //! The ARIA roles of elements, https://www.w3.org/TR/wai-aria-1.2/#introroles, and the default ones of HTML elements,
 //! https://www.w3.org/TR/html-aria/#docconformance.
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::element::as_element;
@@ -26,7 +27,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::hooks::{self, FocusStep};
 use crate::dom::id_map::get_an_element_by_id;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{descendant_text_content, flat_tree_parent};
@@ -41,8 +41,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// An ARIA role.
 /// https://w3c.github.io/aria/#role_definitions
@@ -1005,14 +1003,9 @@ fn role_from_role_value(
 /// The name of the role of `element`, where it has one, for the C++ of WebDriver, which gives `name` the ASCII code units
 /// of the name, a static string, and returns whether there is one.
 /// https://w3c.github.io/core-aam/#roleMappingComputedRole
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_aria_computed_role(element: &NodeCell, name: &mut ak::Span<'static, u8>) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_aria_computed_role(element: EntryNode<'_>, name: &mut ak::Span<'static, u8>) -> bool {
+    let (mut main_thread, element) = element.enter();
     let Some(role) = role_or_default(&mut main_thread, element) else {
         return false;
     };

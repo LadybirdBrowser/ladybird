@@ -10,6 +10,7 @@
 //! of a slider. The steps here tell those inputs when the options of a datalist element may have changed, in a task
 //! that hooks::data_list_step() queues.
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::element::as_element;
@@ -18,7 +19,6 @@ use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::DataListStep;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
@@ -28,8 +28,6 @@ use crate::dom::strings::units_equal;
 use crate::html::input_shadow_tree;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether a task that tells the inputs that use `data_list` as their suggestions source element is queued.
 #[inline(always)]
@@ -144,9 +142,11 @@ pub(crate) fn attribute_change_steps(
 ///
 /// The nodes must be live, the first a datalist element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(data_list: &NodeCell, root: RawNullableNodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, data_list) = unsafe { main_thread_and_node(data_list) };
+pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(
+    data_list: EntryNode<'_>,
+    root: RawNullableNodeRef,
+) {
+    let (mut main_thread, data_list) = data_list.enter();
     let root: Option<NodeRef> = root.into();
     let id_holder = match root {
         Some(_) => None,

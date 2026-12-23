@@ -13,6 +13,7 @@
 //! An HTML script element keeps its state in its payload, and an SVG script element in its rare extras. C++ keeps the
 //! scripts themselves, and fetches, creates and runs them, for which the steps here call into HTML/HTMLScriptElement.cpp.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
@@ -61,8 +62,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Tells that the scripts of the parser of `document`, whose script-inserted scripts wait for them, are done or will
@@ -495,14 +494,9 @@ pub(crate) fn set_pending_parsing_blocking_script(
 //          and the scripts that execute when parsing has finished have run, as other browsers do, so that it cannot
 //          run between the parser's scripts.
 /// Makes the script-inserted scripts of `document` wait for the scripts of its parser.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_document_make_script_inserted_scripts_wait_for_parsing(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_document_make_script_inserted_scripts_wait_for_parsing(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     ensure_document_scripts(&mut main_thread, document)
         .script_inserted_scripts_wait_for_parsing
         .set(true);
@@ -582,14 +576,9 @@ pub(crate) fn discard_scripts_waiting_for_parsing(document: NodeRef) {
 }
 
 /// Whether the script-inserted scripts of `document` wait for the scripts of its parser.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_document_script_inserted_scripts_wait_for_parsing(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_document_script_inserted_scripts_wait_for_parsing(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     document_scripts(document).is_some_and(|scripts| scripts.script_inserted_scripts_wait_for_parsing.get())
 }
 
@@ -656,14 +645,9 @@ pub(crate) fn script_blocking_style_sheet_set_is_empty(document: NodeRef) -> boo
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#has-a-style-sheet-that-is-blocking-scripts
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_has_a_style_sheet_that_is_blocking_scripts(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_has_a_style_sheet_that_is_blocking_scripts(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     has_a_style_sheet_that_is_blocking_scripts(document)
 }
 
@@ -1190,9 +1174,11 @@ fn mark_as_ready(main_thread: &mut MainThread<'_>, element: NodeRef, result: Scr
 /// The element must be a live script element, the script a live HTML::Script if it is not null, and the call must be
 /// made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_mark_script_element_as_ready(element: &NodeCell, script: Option<NonNull<c_void>>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_html_mark_script_element_as_ready(
+    element: EntryNode<'_>,
+    script: Option<NonNull<c_void>>,
+) {
+    let (mut main_thread, element) = element.enter();
     mark_as_ready(
         &mut main_thread,
         element,
@@ -1202,39 +1188,24 @@ pub unsafe extern "C" fn rust_html_mark_script_element_as_ready(element: &NodeCe
 
 /// Whether the script element `element` is parser-inserted.
 /// https://html.spec.whatwg.org/multipage/scripting.html#parser-inserted
-///
-/// # Safety
-///
-/// The element must be a live script element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_script_element_is_parser_inserted(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_script_element_is_parser_inserted(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     script_core(&mut main_thread, element).parser_document().is_some()
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#ready-to-be-parser-executed
-///
-/// # Safety
-///
-/// The element must be a live script element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_script_element_is_ready_to_be_parser_executed(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_script_element_is_ready_to_be_parser_executed(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     is_ready_to_be_parser_executed(&mut main_thread, element)
 }
 
 /// Whether `element`, an HTML script element, is implicitly potentially render-blocking.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
-///
-/// # Safety
-///
-/// The element must be a live HTML script element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_script_is_implicitly_potentially_render_blocking(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_script_is_implicitly_potentially_render_blocking(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     let core = script_core(&mut main_thread, element);
 
     // A script element el is implicitly potentially render-blocking if el's type is "classic", el is parser-inserted,

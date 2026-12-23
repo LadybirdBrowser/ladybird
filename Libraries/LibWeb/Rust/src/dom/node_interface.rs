@@ -7,6 +7,7 @@
 //! The members of the Node interface that switch on the interface a node implements, and the algorithms they share.
 //! https://dom.spec.whatwg.org/#interface-node
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::UnsafeCell;
 
 use super::attr::attr_value;
@@ -28,8 +29,6 @@ use super::strings::BorrowedString;
 use super::tree_version::bump_dom_tree_version;
 use crate::editing::algorithms::is_character_data;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The names nodeName answers for the nodes of the types that have one name each, which the getter hands out as C++
 /// handed out its interned strings, rather than making a string for each call. Made on first use.
@@ -115,41 +114,26 @@ pub(super) fn node_name(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf1
 
 /// The raw word of a reference to the result of the nodeName getter on the node, which passes to the caller.
 /// https://dom.spec.whatwg.org/#dom-node-nodename
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_node_name(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_node_name(node: EntryNode<'_>) -> usize {
+    let (main_thread, node) = node.enter();
     node_name(&main_thread, node).into_raw()
 }
 
 /// The raw word of a reference to the public ID of the doctype `node`, which passes to the caller.
 /// https://dom.spec.whatwg.org/#concept-doctype-publicid
-///
-/// # Safety
-///
-/// The node must be a live doctype, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_type_public_id(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_document_type_public_id(node: EntryNode<'_>) -> usize {
+    let (_, node) = node.enter();
     let core = node.document_type_core().expect("the node is a doctype");
     core.public_id().to_utf16_string().into_raw()
 }
 
 /// The raw word of a reference to the system ID of the doctype `node`, which passes to the caller.
 /// https://dom.spec.whatwg.org/#concept-doctype-systemid
-///
-/// # Safety
-///
-/// The node must be a live doctype, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_type_system_id(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_document_type_system_id(node: EntryNode<'_>) -> usize {
+    let (_, node) = node.enter();
     let core = node.document_type_core().expect("the node is a doctype");
     core.system_id().to_utf16_string().into_raw()
 }
@@ -305,14 +289,9 @@ pub extern "C" fn rust_dom_heap_region_base_copy() -> *mut usize {
 /// The raw word of a reference to the result of the textContent getter on the node, which passes to the caller, or 0
 /// for null.
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_text_content(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_text_content(node: EntryNode<'_>) -> usize {
+    let (mut main_thread, node) = node.enter();
     text_content(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
 }
 
@@ -327,13 +306,12 @@ pub unsafe extern "C" fn rust_dom_text_content(node: &NodeCell) -> usize {
 /// made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_text_content(
-    node: &NodeCell,
+    node: EntryNode<'_>,
     value: usize,
     list: &RootedNodeListCore,
     exception: &mut HookException,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    let (mut main_thread, node) = node.enter();
     let empty = ak::Utf16String::default();
     // SAFETY: The string is live for the call.
     let value = unsafe { string_or_empty(value, &empty) };
@@ -345,14 +323,9 @@ pub unsafe extern "C" fn rust_dom_set_text_content(
 /// The raw word of a reference to the result of the nodeValue getter on the node, which passes to the caller, or 0 for
 /// null.
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_node_value(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_node_value(node: EntryNode<'_>) -> usize {
+    let (mut main_thread, node) = node.enter();
     node_value(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
 }
 
@@ -389,14 +362,9 @@ pub(super) fn set_node_value(
 
 /// The length of the node.
 /// https://dom.spec.whatwg.org/#concept-node-length
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_node_length(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_node_length(node: EntryNode<'_>) -> usize {
+    let (main_thread, node) = node.enter();
     node.read(&main_thread).length()
 }
 
@@ -407,9 +375,8 @@ pub unsafe extern "C" fn rust_dom_node_length(node: &NodeCell) -> usize {
 ///
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_owner_document(node: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub unsafe extern "C" fn rust_dom_owner_document(node: EntryNode<'_>) -> Option<&NodeCell> {
+    let (_, node) = node.enter();
     // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
     if node.node_type() == NodeType::DOCUMENT_NODE {
         return None;

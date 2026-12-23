@@ -33,6 +33,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::GeometryRead;
 use crate::dom::hooks::InputStep;
@@ -65,8 +66,6 @@ use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     input_state::is_mutable(main_thread, input, input_state::facts(type_state(input)))
@@ -379,12 +378,12 @@ pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MainThread<'_>
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_did_choose_data_list_suggestion(
-    input: &NodeCell,
+pub extern "C" fn rust_html_input_did_choose_data_list_suggestion(
+    input: EntryNode<'_>,
     caret: u32,
     value_changed: bool,
 ) {
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+    let (mut main_thread, input) = input.enter();
     if value_changed {
         forget_steps_for(&mut main_thread, input);
     }
@@ -402,54 +401,30 @@ pub unsafe extern "C" fn rust_html_input_did_choose_data_list_suggestion(
 }
 
 /// See [`commit_pending_changes`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_commit_pending_changes(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_commit_pending_changes(input: EntryNode<'_>) {
+    let (mut main_thread, input) = input.enter();
     commit_pending_changes(&mut main_thread, input);
 }
 
 /// See [`did_lose_focus`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_commit_changes_that_lost_focus(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_commit_changes_that_lost_focus(input: EntryNode<'_>) {
+    let (mut main_thread, input) = input.enter();
     did_lose_focus(&mut main_thread, input);
 }
 
 /// See [`step_for_user_interaction`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_step_for_user_interaction(
-    input: &NodeCell,
-    is_down: bool,
-    commit_change: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_step_for_user_interaction(input: EntryNode<'_>, is_down: bool, commit_change: bool) {
+    let (mut main_thread, input) = input.enter();
     step_for_user_interaction(&mut main_thread, input, is_down, commit_change);
 }
 
 /// See [`set_slider_value_from_user`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_slider_value_from_user(input: &NodeCell, number: f64, commit: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_set_slider_value_from_user(input: EntryNode<'_>, number: f64, commit: bool) {
+    let (mut main_thread, input) = input.enter();
     set_slider_value_from_user(&mut main_thread, input, number, commit);
 }
 
@@ -552,9 +527,8 @@ fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, va
 /// The element must be a live color input element, the word that of a live string, and the call must be made on the
 /// main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_did_pick_color(input: &NodeCell, picked_value: usize, closed: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub unsafe extern "C" fn rust_html_input_did_pick_color(input: EntryNode<'_>, picked_value: usize, closed: bool) {
+    let (mut main_thread, input) = input.enter();
     // SAFETY: Guaranteed by the caller.
     let picked_value = unsafe { ak::Utf16String::from_raw_owned(picked_value) };
     did_pick_color(&mut main_thread, input, picked_value, closed);
@@ -568,9 +542,8 @@ pub unsafe extern "C" fn rust_html_input_did_pick_color(input: &NodeCell, picked
 /// The element must be a live color input element, the word that of a live string, and the call must be made on the
 /// main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_did_dismiss_color_picker(input: &NodeCell, value_before_picker: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub unsafe extern "C" fn rust_html_input_did_dismiss_color_picker(input: EntryNode<'_>, value_before_picker: usize) {
+    let (mut main_thread, input) = input.enter();
     // SAFETY: Guaranteed by the caller.
     let value_before_picker = unsafe { ak::Utf16String::from_raw_owned(value_before_picker) };
     did_dismiss_color_picker(&mut main_thread, input, value_before_picker);

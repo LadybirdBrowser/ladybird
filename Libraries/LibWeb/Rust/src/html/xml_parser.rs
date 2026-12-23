@@ -10,6 +10,7 @@
 //! Document, resolving the namespaces of the names. C++ creates the elements, which can be custom elements, and runs
 //! the steps of media and script elements.
 
+use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
 use encoding_rs::UTF_8;
@@ -783,14 +784,13 @@ pub(crate) fn parse_document(
 /// `document` must be a live document and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_xml_parse_document(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     source: ak::Span<'_, u8>,
     scripting_support: XmlScriptingSupport,
     preserve_comments: bool,
     error: &mut usize,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     match parse_document(
         &mut main_thread,
         document,

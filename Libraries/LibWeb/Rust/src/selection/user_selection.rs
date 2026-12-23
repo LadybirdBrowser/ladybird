@@ -21,8 +21,6 @@ use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 fn is_contain_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.is_element() && used_user_select_of_node(main_thread, node) == user_select::CONTAIN
 }

@@ -8,14 +8,12 @@
 
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The raw word of the interned string of the open attribute of details elements.
 const OPEN: usize = ak::fly_string_raw!("open");
@@ -65,14 +63,9 @@ pub(crate) fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
 /// Whether `summary`, a summary element, is the summary for its parent details, which C++ asks as it works out whether
 /// the element is focusable and whether a key activates it.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#summary-for-its-parent-details
-///
-/// # Safety
-///
-/// The element must be a live summary element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_summary_is_summary_for_its_parent_details(summary: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, summary) = unsafe { main_thread_and_node(summary) };
+pub extern "C" fn rust_html_summary_is_summary_for_its_parent_details(summary: EntryNode<'_>) -> bool {
+    let (_, summary) = summary.enter();
     is_summary_for_its_parent_details(summary)
 }
 

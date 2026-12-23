@@ -13,6 +13,7 @@
 
 //! https://dom.spec.whatwg.org/#interface-document
 
+use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -48,8 +49,6 @@ use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::namespace;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     fn web_dom_document_encoding(document: &NodeCell) -> RustFfiHtmlUtf16View;
@@ -352,13 +351,12 @@ impl DocumentObject {
 /// The document and input must be live on the main thread and the callback must copy the URL before returning.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_document_encoding_parse_url(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     input: RustFfiHtmlUtf16View,
     result: *mut c_void,
     on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+    let (_, document) = document.enter();
     // SAFETY: The input lives for the call.
     let input = unsafe { utf16_view_from_ffi(input) };
     let Some(url) = document.document_object().encoding_parse_url(input) else {

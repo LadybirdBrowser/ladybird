@@ -7,6 +7,7 @@
 //! The inertness of HTML elements, which their inert flags keep and the inert attribute and modal dialogs decide.
 //! https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
 
+use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 
 use crate::css::element_states::element_matches_state;
@@ -16,7 +17,6 @@ use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
 use crate::dom::hooks;
 use crate::dom::hooks::InertnessStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -27,8 +27,6 @@ use crate::dom::tree::for_each_shadow_including_inclusive_descendant;
 use crate::html::dialog;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,13 +214,9 @@ fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_mo
     hooks::inertness_step(main_thread, document, InertnessStep::KeyboardScrollEditabilityChanged);
 }
 
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_update_inertness(element: &NodeCell, update: InertnessUpdate) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_update_inertness(element: EntryNode<'_>, update: InertnessUpdate) {
+    let (mut main_thread, element) = element.enter();
     let blocking_dialog = core::cell::LazyCell::new(|| blocking_modal_dialog(element.document()));
     let needs_update = match update {
         // https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute

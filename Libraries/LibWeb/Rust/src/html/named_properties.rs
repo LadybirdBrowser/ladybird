@@ -18,6 +18,7 @@
 //! The list is kept up to date where the DOM algorithms keep the map of elements by ID: as elements connect,
 //! disconnect and move, and as their id and name attributes change.
 
+use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 
 use ak::Utf16FlyString;
@@ -27,7 +28,6 @@ use hashbrown::HashSet;
 use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::id_map;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
@@ -36,8 +36,6 @@ use crate::dom::strings::units_equal;
 use crate::html::all_collection::non_empty_id;
 use crate::html::all_collection::non_empty_name;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://html.spec.whatwg.org/multipage/dom.html#exposed
 fn is_exposed(element: NodeRef) -> bool {
@@ -428,12 +426,11 @@ impl MovedElements {
 /// must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_window_for_each_named_element_name(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     context: *mut c_void,
     callback: unsafe extern "C" fn(context: *mut c_void, name: usize),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (main_thread, document) = document.enter();
     let elements = potentially_named_elements(document);
     for index in 0..elements.len() {
         let element = elements.get(index);
@@ -458,9 +455,8 @@ pub unsafe extern "C" fn rust_html_window_for_each_named_element_name(
 ///
 /// The document must be live, `name` the raw word of a live string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_window_has_named_element(document: &NodeCell, name: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_html_window_has_named_element(document: EntryNode<'_>, name: usize) -> bool {
+    let (main_thread, document) = document.enter();
     // SAFETY: The caller lends a live fly string for the call, whose reference the ManuallyDrop never releases.
     let name = core::mem::ManuallyDrop::new(unsafe { Utf16FlyString::from_raw_owned(name) });
     window_has_named_element(&main_thread, document, &name)

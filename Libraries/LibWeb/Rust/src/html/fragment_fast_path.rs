@@ -6,6 +6,7 @@
 
 //! The nodes of the fragment fast path, which the scanner in the parser crate wrote down the operations for.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::OnceCell;
 use core::ptr::NonNull;
 
@@ -53,8 +54,6 @@ use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::namespace;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Sets the encoding of `document` to UTF-8, its source to `source`, and its mode to "quirks".
@@ -581,9 +580,11 @@ fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input
 /// `document` must be a live document, `input` must name as many live code units as its length says, and the call must
 /// be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_try_parse_document_fast(document: &NodeCell, input: RustFfiHtmlUtf16View) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_html_try_parse_document_fast(
+    document: EntryNode<'_>,
+    input: RustFfiHtmlUtf16View,
+) -> bool {
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     try_parse_document(&mut main_thread, document, unsafe { utf16_view_from_ffi(input) })
 }

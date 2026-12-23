@@ -15,6 +15,7 @@
 //! Looking up custom element registries and custom element definitions, which the Rust bindings define, see
 //! Bindings/Rust/src/html/custom_element_registry.rs, and the steps of a registry that walk the elements of a tree.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -654,27 +655,17 @@ pub(crate) fn initialize(
 
 /// The custom element definition of `element`, or null, for C++.
 /// https://dom.spec.whatwg.org/#concept-element-custom-element-definition
-///
-/// # Safety
-///
-/// `element` must be a live element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_custom_element_definition(element: &NodeCell) -> RawCustomElementDefinition {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_custom_element_definition(element: EntryNode<'_>) -> RawCustomElementDefinition {
+    let (_, element) = element.enter();
     custom_element_definition(element).into()
 }
 
 /// The is value of `element`, as the raw word of an interned string that the element lends, or 0 for null, for C++.
 /// https://dom.spec.whatwg.org/#concept-element-is-value
-///
-/// # Safety
-///
-/// `element` must be a live element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_value(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_is_value(element: EntryNode<'_>) -> usize {
+    let (_, element) = element.enter();
     fields(element).map_or(0, |fields| {
         fields
             .is_value
@@ -701,13 +692,8 @@ pub unsafe extern "C" fn rust_html_set_custom_element_registry_of_document(
 
 /// The result of looking up a custom element registry given `node`, for C++.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry
-///
-/// # Safety
-///
-/// `node` must be a live node, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_look_up_a_custom_element_registry(node: &NodeCell) -> RawCustomElementRegistry {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_html_look_up_a_custom_element_registry(node: EntryNode<'_>) -> RawCustomElementRegistry {
+    let (_, node) = node.enter();
     look_up_a_custom_element_registry(node).into()
 }

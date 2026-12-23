@@ -10,6 +10,7 @@
 //!
 //! Both elements keep a TextControlCore right after the prefix of their HTMLElement.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -21,7 +22,6 @@ use crate::dom::dispatch::retarget_node;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
@@ -38,8 +38,6 @@ use crate::html::input_state::INPUT_FACT_SELECT_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_DIRECTION_APPLIES;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 #[derive(Trace)]
 #[repr(C)]
@@ -170,13 +168,9 @@ pub(crate) fn text_control_core(element: &NodeRef) -> &TextControlCore {
     }
 }
 
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_core(element: &NodeCell) -> NonNull<TextControlCore> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_text_control_core(element: EntryNode<'_>) -> NonNull<TextControlCore> {
+    let (_, element) = element.enter();
     NonNull::from(text_control_core(&element))
 }
 
@@ -978,39 +972,19 @@ fn selected_text_for_stringifier(main_thread: &mut MainThread<'_>, text_control:
     })
 }
 
-/// Answers the text control of `element`, whose raw word C++ passes, as a NodeRef, with the main thread.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, and the call must be made on the main thread.
-unsafe fn text_control_entry(element: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    (main_thread, element)
-}
-
 /// The relevant value of `text_control`, an input or textarea element, which passes to the caller as a raw reference,
 /// for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_relevant_value(text_control: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { text_control_entry(text_control) };
+pub extern "C" fn rust_html_text_control_relevant_value(text_control: EntryNode<'_>) -> usize {
+    let (mut main_thread, text_control) = text_control.enter();
     relevant_value(&mut main_thread, text_control).into_raw()
 }
 
 /// Sets the selection range of `text_control`, an input or textarea element, where `has_start` and `has_end` say
 /// whether `start` and `end` are given, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_set_the_selection_range(
-    text_control: &NodeCell,
+pub extern "C" fn rust_html_text_control_set_the_selection_range(
+    text_control: EntryNode<'_>,
     has_start: bool,
     start: u32,
     has_end: bool,
@@ -1018,8 +992,7 @@ pub unsafe extern "C" fn rust_html_text_control_set_the_selection_range(
     direction: u8,
     source: SelectionSource,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { text_control_entry(text_control) };
+    let (mut main_thread, text_control) = text_control.enter();
     set_the_selection_range(
         &mut main_thread,
         text_control,

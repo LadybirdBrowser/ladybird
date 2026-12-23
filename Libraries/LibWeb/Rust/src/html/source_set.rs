@@ -13,6 +13,7 @@
 //! hooks::image_step(). Evaluating media queries, telling supported image types and the dimension attribute source of
 //! an img element stay in C++ as well.
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
@@ -30,8 +31,6 @@ use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 pub(crate) use libweb_css_parser::css::image_type::is_supported_image_type;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The descriptor of an image source.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -805,11 +804,8 @@ pub fn create_a_source_set_for_document(
 ///
 /// The element must be a live img element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_dimension_attribute_source(img: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let img_ref = unsafe { NodeRef::from_cell(img, &main_thread) };
+pub unsafe extern "C" fn rust_html_image_dimension_attribute_source(img: EntryNode<'_>) -> Option<&NodeCell> {
+    let (mut main_thread, img_ref) = img.enter();
     let source = dimension_attribute_source(&mut main_thread, img_ref)?;
     // SAFETY: The source element is a live child of the parent of the img element, which outlives the call.
     Some(unsafe { &*core::ptr::from_ref(source.cell()) })

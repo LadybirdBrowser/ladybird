@@ -12,6 +12,7 @@
 //! The suggestion that shows and the requests whose answers are still to come hold their text nodes as traced members.
 //! Nothing borrows the state across a call into C++.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::RefCell;
 
 use ak::{Utf16String, Utf16StringUnits};
@@ -24,7 +25,6 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_URL,
 };
 use crate::dom::hooks;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -43,8 +43,6 @@ use crate::html::input_state;
 use crate::html::presentational_hints::attribute;
 use crate::layout::layout_changes;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// How much text on each side of the caret goes with a request, in UTF-16 code units.
 const CONTEXT_SIZE: usize = 512;
@@ -568,15 +566,14 @@ fn is_settled(document: NodeRef) -> bool {
 /// made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_receive_writing_suggestion(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     request_id: u64,
     has_suggestion: bool,
     replacement_start: u32,
     replacement_length: u32,
     text: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let suggestion = has_suggestion.then(|| Suggestion {
         replacement_start,
         replacement_length,
@@ -588,26 +585,16 @@ pub unsafe extern "C" fn rust_editing_did_receive_writing_suggestion(
 }
 
 /// Tells the writing suggestions of `document` that an input method composition started, which drops the suggestion.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_start_input_method_composition(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_did_start_input_method_composition(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     dismiss_suggestion(&mut main_thread, document);
 }
 
 /// Drops the writing suggestion that shows in `document`, if any.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_dismiss_writing_suggestion(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_dismiss_writing_suggestion(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     dismiss_suggestion(&mut main_thread, document);
 }
 
@@ -638,11 +625,10 @@ pub(crate) fn is_showing(document: NodeRef) -> bool {
 /// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_showing_writing_suggestion(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     remainder: Option<&mut usize>,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+    let (_, document) = document.enter();
     let Some(showing) = suggestions_of(&document).and_then(showing_of) else {
         return false;
     };
@@ -653,13 +639,8 @@ pub unsafe extern "C" fn rust_editing_showing_writing_suggestion(
 }
 
 /// Whether the writing suggestions of `document` have nothing queued or in flight.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_writing_suggestions_are_settled(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_writing_suggestions_are_settled(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     is_settled(document)
 }

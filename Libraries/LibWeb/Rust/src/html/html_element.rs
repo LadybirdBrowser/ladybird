@@ -13,6 +13,7 @@
 //!
 //! Whether an element is editable or an editing host is C++'s, which the spellcheck getter reaches through a hook.
 
+use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -29,7 +30,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::hooks;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
@@ -45,8 +45,6 @@ use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The IDL attributes of HTMLElement of type boolean that are implemented here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -875,53 +873,33 @@ pub(crate) fn computed_heading_offset(main_thread: &MainThread<'_>, element: Nod
 
 /// Runs the click() method steps for `element`, an HTML element.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_element_click(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_element_click(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     click(&mut main_thread, element);
 }
 
 /// The computed heading level of `element`, a heading element.
 /// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_computed_heading_level(element: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_computed_heading_level(element: EntryNode<'_>) -> u32 {
+    let (main_thread, element) = element.enter();
     computed_heading_level(&main_thread, element)
 }
 
 /// Whether the spellcheck IDL attribute of `element`, an HTML element, would return true.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_spellcheck(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_spellcheck(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     spellcheck(&mut main_thread, element)
 }
 
 /// The used autocorrection state of `element`, an HTML element.
 /// https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell) -> AutocorrectionState {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_used_autocorrection_state(element: EntryNode<'_>) -> AutocorrectionState {
+    let (main_thread, element) = element.enter();
     used_autocorrection_state(&main_thread, element)
 }
 

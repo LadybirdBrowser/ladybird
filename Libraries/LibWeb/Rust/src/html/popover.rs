@@ -11,6 +11,7 @@
 //! auto and hint popover lists of a document are in their rarer extras, see dom/rare_extras.rs. C++ keeps the focusing
 //! steps and the toggle events, which the algorithms here reach through hooks.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 
@@ -26,7 +27,6 @@ use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::hooks;
 use crate::dom::hooks::PopoverStep;
 use crate::dom::hooks::ToggleTaskTracker;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodePointer;
@@ -50,8 +50,6 @@ use crate::html::focus::RequestedFocusVisibility;
 use crate::html::focus::ScrollIntoViewOnFocus;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The raw word of the interned string of the popover attribute.
 const POPOVER: usize = ak::fly_string_raw!("popover");
@@ -1564,9 +1562,8 @@ pub(crate) fn hide_popovers_until_topmost_popover_ancestor(main_thread: &mut Mai
 ///
 /// The element must be live, the strings live for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: &NodeCell, old_value: usize, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: EntryNode<'_>, old_value: usize, value: usize) {
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The strings are live for the call.
     let (old_value, value) = unsafe {
         (
@@ -1602,14 +1599,9 @@ pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: &NodeCell,
 /// The step of the HTML element removing steps that hides a removed popover, which C++ runs for `removed_node`, an HTML
 /// element whose popover visibility state is showing.
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_popover_removing_steps(removed_node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, removed_node) = unsafe { main_thread_and_node(removed_node) };
+pub extern "C" fn rust_html_popover_removing_steps(removed_node: EntryNode<'_>) {
+    let (mut main_thread, removed_node) = removed_node.enter();
 
     // 5. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
     //    removedNode, false, false, false, true, and null.
@@ -1646,14 +1638,9 @@ pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, eleme
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-dialog-toggle-event-task
 /// https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_toggle_task_ran(element: &NodeCell, tracker: ToggleTaskTracker) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_toggle_task_ran(element: EntryNode<'_>, tracker: ToggleTaskTracker) {
+    let (_, element) = element.enter();
     match tracker {
         ToggleTaskTracker::Details => details::toggle_task_ran(element),
         ToggleTaskTracker::Dialog => dialog::toggle_task_ran(element),

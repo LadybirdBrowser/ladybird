@@ -6,6 +6,7 @@
 
 //! The body element, https://html.spec.whatwg.org/multipage/sections.html#the-body-element
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use super::html_html_element::publish_body_construction_facts;
@@ -32,8 +33,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::html_element::the_html_element;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     // Defined in Page/Page.cpp.
@@ -243,13 +242,8 @@ pub(crate) fn set_document_body(
 
 /// The body element of `document`, or null, for C++.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_document_body_element(document: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_document_body_element(document: EntryNode<'_>) -> *const NodeCell {
+    let (_, document) = document.enter();
     body_element(document).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }

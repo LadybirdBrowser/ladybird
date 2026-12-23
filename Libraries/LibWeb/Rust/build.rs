@@ -861,6 +861,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     ];
     for (rust_name, cpp_name) in [
         ("NodeCell", "Web::DOM::Node"),
+        ("EntryNode", "Web::DOM::Node const*"),
+        ("LentNode", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("NullableNodeRef", "GC::Ptr<Web::DOM::Node>"),
         ("RustUrl", "URL::FFI::RustUrl"),
@@ -1417,6 +1419,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // A node whose state an entry reads in place crosses as the cell C++ allocates it, except in a struct, where it
         // crosses opaque, and a string the host lends as itself.
         ("NodeCell", "Web::DOM::Node"),
+        ("EntryNode", "Web::DOM::Node const*"),
+        ("LentNode", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("RawNullableNodeRef", "Web::DOM::Node*"),
         ("FlyStringField", "AK::Utf16FlyString"),
@@ -2044,11 +2048,17 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .push_str("\nnamespace Web::DOM::RustFFI { struct PageHoverLink; struct DocumentHoverLinks; }");
     // Resnap selection reads the focused node and the targeted element, which C++ hands over as the cells it
     // allocates.
-    layout_config.export.exclude.push("NodeCell".to_string());
-    layout_config
-        .export
-        .rename
-        .insert("NodeCell".to_string(), "Web::DOM::Node".to_string());
+    for (name, cpp_name) in [
+        ("NodeCell", "Web::DOM::Node"),
+        ("EntryNode", "Web::DOM::Node const*"),
+        ("LentNode", "Web::DOM::Node"),
+    ] {
+        layout_config.export.exclude.push(name.to_string());
+        layout_config
+            .export
+            .rename
+            .insert(name.to_string(), cpp_name.to_string());
+    }
     // A recording reads the ranges of the document's text fragment directives, which C++ hands over as their cells.
     layout_config.export.exclude.push("RangeCell".to_string());
     layout_config

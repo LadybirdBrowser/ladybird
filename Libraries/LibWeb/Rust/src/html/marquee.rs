@@ -10,6 +10,7 @@
 //! each frame of its animation here, where it also builds its internal shadow tree and moves its contents. C++ runs the
 //! rendering updates that call the next frame, which the steps here reach through hooks.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 
 use libgc_api::Trace;
@@ -25,7 +26,6 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::MarqueeStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -40,8 +40,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select_rendering::append;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The state of a marquee element.
 #[derive(Trace)]
@@ -530,14 +528,9 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
 
 /// Takes the frame of generation `generation` of the animation of `marquee`, which the rendering update at time `now`,
 /// in milliseconds, runs.
-///
-/// # Safety
-///
-/// The element must be a live marquee element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_marquee_run_frame(marquee: &NodeCell, generation: u64, now: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, marquee) = unsafe { main_thread_and_node(marquee) };
+pub extern "C" fn rust_html_marquee_run_frame(marquee: EntryNode<'_>, generation: u64, now: f64) {
+    let (mut main_thread, marquee) = marquee.enter();
     run_frame(&mut main_thread, marquee, generation, now);
 }
 

@@ -17,6 +17,7 @@
 //! track of gives a miss rather than a freed pointer. Elements leave the map as they leave the tree, so no entry is
 //! meant to outlive its element.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -36,8 +37,6 @@ use super::strings::string_hash;
 use super::strings::units_equal;
 use super::strings::units_hash;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The elements of a connected tree by their IDs, laid out as C++ embeds it in a tree scope's core: a pointer to the
 /// map, which Rust allocates as the first element with an ID joins the tree, or null while it has none.
@@ -402,13 +401,12 @@ pub(crate) fn get_an_element_by_id(node: NodeRef, element_id: Utf16StringUnits<'
 /// The node must be live, the code units live for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_get_element_by_id(
-    node: &NodeCell,
+    node: EntryNode<'_>,
     latin1: *const u8,
     utf16: *const u16,
     length: usize,
 ) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+    let (_, node) = node.enter();
     // SAFETY: The code units live for the call.
     let element_id = unsafe { units_of_view(latin1, utf16, length) };
     get_an_element_by_id(node, element_id).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)

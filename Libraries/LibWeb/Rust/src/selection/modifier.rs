@@ -27,8 +27,6 @@ use crate::selection::caret_navigation::{
 use crate::selection::core::{SelectionCore, get_selection, selection_focus_is_downstream, selection_object_of};
 use crate::stage::{MainThread, OnMainThread};
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 const DOWNSTREAM: u8 = 0;
 const UPSTREAM: u8 = 1;
 

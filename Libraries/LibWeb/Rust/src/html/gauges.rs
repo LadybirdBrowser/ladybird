@@ -8,6 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-progress-element
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-meter-element
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -37,8 +38,6 @@ use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::html::select_rendering::append;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The result of parsing the attribute `name` of `element` with the rules for parsing floating-point number values,
 /// where it has the attribute and parsing it does not result in an error.
@@ -613,9 +612,8 @@ pub(crate) fn progress_values(main_thread: &MainThread<'_>, progress: NodeRef) -
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_slider_track(element: &NodeCell) -> Option<NonNull<NodeCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_html_slider_track(element: EntryNode<'_>) -> Option<NonNull<NodeCell>> {
+    let (_, element) = element.enter();
     let bar = match element.class_id() {
         NodeClassId::HTMLMeterElement => &meter_core(&element).bar,
         NodeClassId::HTMLProgressElement => &progress_core(&element).bar,

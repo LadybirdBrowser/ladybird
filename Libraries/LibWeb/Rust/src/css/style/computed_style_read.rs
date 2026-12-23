@@ -42,6 +42,7 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::bindings::{self, OnMainThread};
 use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -53,8 +54,6 @@ use ak::{Utf16FlyString, Utf16String};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::Arc;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The pseudo-element that names none, for the host.
 const NO_PSEUDO_ELEMENT: u8 = u8::MAX;
@@ -185,9 +184,8 @@ pub(crate) fn has_inclusive_ancestor_with_display_none_ignoring_animations(
 
 /// See [`has_inclusive_ancestor_with_display_none_ignoring_animations`].
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(node: &NodeCell) -> bool {
-    // SAFETY: The host calls this on the main thread, with a live node.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(node: EntryNode<'_>) -> bool {
+    let (main_thread, node) = node.enter();
     has_inclusive_ancestor_with_display_none_ignoring_animations(&main_thread, node)
 }
 

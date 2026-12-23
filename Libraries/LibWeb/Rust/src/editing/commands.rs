@@ -9,13 +9,13 @@
 //! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
 //! https://w3c.github.io/editing/docs/execCommand/#state-override
 
+use crate::dom::entry_node::EntryNode;
 use core::ops::ControlFlow;
 
 use hashbrown::HashSet;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element::as_element;
-use crate::dom::node::NodeCell;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, range_boundary_points};
@@ -41,8 +41,6 @@ use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negat
 use crate::selection::caret_navigation::canonical_location_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The overridden state or value of a command, as "record current overrides" and "record current states and values"
 /// record it.
@@ -832,14 +830,9 @@ pub(crate) fn restore_recorded_overrides(
 
 /// Unsets the state override and the value override of the document for every command.
 /// https://w3c.github.io/editing/docs/execCommand/#state-override
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_reset_command_overrides(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_reset_command_overrides(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
     history::reset_overrides(document);
 }
 

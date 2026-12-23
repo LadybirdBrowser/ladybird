@@ -143,8 +143,7 @@ impl CppElement {
     }
 
     pub(crate) fn set_attribute_value(&self, name: &Utf16FlyString, value: Utf16String) {
-        // SAFETY: The element is live, and this runs on the main thread.
-        unsafe { attributes::element_set_attribute_value(self.cell(), name, value) };
+        attributes::element_set_attribute_value(self.on_main_thread(), self.cell(), name, value);
     }
 
     /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
@@ -155,14 +154,12 @@ impl CppElement {
         prefix: &Utf16FlyString,
         namespace: &Utf16FlyString,
     ) {
-        // SAFETY: The element is live, and this runs on the main thread.
-        unsafe { attributes::element_set_attribute_value_ns(self.cell(), name, value, prefix, namespace) };
+        attributes::element_set_attribute_value_ns(self.on_main_thread(), self.cell(), name, value, prefix, namespace);
     }
 
     /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
     pub(crate) fn remove_attribute(&self, name: &Utf16FlyString) {
-        // SAFETY: The element is live, and this runs on the main thread.
-        unsafe { attributes::element_remove_attribute(self.cell(), name) };
+        attributes::element_remove_attribute(self.on_main_thread(), self.cell(), name);
     }
 
     /// Calls `callback` with the qualified name and the value of each attribute in the element's attribute list, in

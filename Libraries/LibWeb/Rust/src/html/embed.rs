@@ -9,6 +9,7 @@
 //!
 //! C++ fetches the resource of the element, see HTML/HTMLEmbedElement.cpp.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -35,7 +36,6 @@ use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks::{self, IsSubtreeRoot};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -43,8 +43,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Fetches `url`, a URL::FFI::RustUrl, for the setup steps of `embed`, and returns the fetch controller. Calls
@@ -403,9 +401,8 @@ fn run_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, generation:
 ///
 /// `embed` must be a live embed element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: &NodeCell, generation: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, embed) = unsafe { main_thread_and_node(embed) };
+pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: EntryNode<'_>, generation: u64) {
+    let (_, embed) = embed.enter();
     let core = embed_core(&embed);
 
     // AD-HOC: A stopped fetch, such as one of a document that was stopped, never processes its response. Stop delaying
@@ -431,12 +428,11 @@ pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: &NodeCell,
 /// As for [`rust_html_embed_element_fetch_stopped`], and the caller must keep the response and its URL alive.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_embed_element_process_response(
-    embed: &NodeCell,
+    embed: EntryNode<'_>,
     generation: u64,
     response: &EmbedResponse<'_>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, embed) = unsafe { main_thread_and_node(embed) };
+    let (mut main_thread, embed) = embed.enter();
     let main_thread = &mut main_thread;
     let core = embed_core(&embed);
 
@@ -571,13 +567,9 @@ fn show_image(
     update_representation(main_thread, embed);
 }
 
-/// # Safety
-///
-/// As for [`rust_html_embed_element_fetch_stopped`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_image_request_ended(embed: &NodeCell, generation: u64, loaded: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, embed) = unsafe { main_thread_and_node(embed) };
+pub extern "C" fn rust_html_embed_element_image_request_ended(embed: EntryNode<'_>, generation: u64, loaded: bool) {
+    let (mut main_thread, embed) = embed.enter();
     let core = embed_core(&embed);
     if core.setup_generation.get() != generation {
         return;
@@ -593,13 +585,9 @@ pub unsafe extern "C" fn rust_html_embed_element_image_request_ended(embed: &Nod
     fire_an_event(&mut main_thread, embed, LOAD, 0);
 }
 
-/// # Safety
-///
-/// As for [`rust_html_embed_element_fetch_stopped`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_rendering_changed(embed: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, embed) = unsafe { main_thread_and_node(embed) };
+pub extern "C" fn rust_html_embed_element_rendering_changed(embed: EntryNode<'_>) {
+    let (mut main_thread, embed) = embed.enter();
     if !has_attribute(as_element(&main_thread, embed), ak::fly_string_raw!("src")) || !embed.is_connected() {
         return;
     }

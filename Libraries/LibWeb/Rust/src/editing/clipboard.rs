@@ -7,6 +7,7 @@
 //! What a copied or cut selection becomes on the clipboard: its text/plain representation, which the stringifier of a
 //! selection shares, and its text/html representation, the styled markup of the rendered selection.
 
+use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 use std::ptr::NonNull;
 
@@ -22,7 +23,6 @@ use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::hooks::{self, GeometryRead, LayoutRead};
 use crate::dom::html_serialization::html_fragment_serialization;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeType};
 use crate::dom::node_objects::{create_document_fragment, create_text};
@@ -1740,16 +1740,9 @@ pub(crate) fn selected_html(main_thread: &mut MainThread<'_>, document: NodeRef)
 }
 
 /// The text that is selected in `document`, as it is copied, as the raw word of a string the caller takes, for C++.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_selected_text(document: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+pub extern "C" fn rust_editing_selected_text(document: EntryNode<'_>) -> usize {
+    let (mut main_thread, document) = document.enter();
     selected_text(&mut main_thread, document).into_raw()
 }
 

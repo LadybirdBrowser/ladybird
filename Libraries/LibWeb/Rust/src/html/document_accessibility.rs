@@ -9,6 +9,7 @@
 //! change could alter it. The document's core allocates a DocumentAccessibility once something asks for one, which most
 //! documents never see.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -25,7 +26,6 @@ use crate::dom::element::as_element;
 use crate::dom::element::is_custom;
 use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::node_from_unique_id;
 use crate::dom::node_directory::unique_id;
@@ -50,8 +50,6 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute;
 use crate::layout::inline_content::InlineContent;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The elements that the aria-labelledby and aria-describedby attributes of one tree refer to, as of a version of the
 /// tree.
@@ -649,26 +647,16 @@ fn invalidate_kept_data(
 
 /// Drops what is kept for the accessibility tree that a change to `node` could alter, for a document whose tree an
 /// assistive technology consumes.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_accessibility_invalidate(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_accessibility_invalidate(node: EntryNode<'_>) {
+    let (mut main_thread, node) = node.enter();
     invalidate_node(&mut main_thread, node);
 }
 
 /// Drops the records of every node of `document`, for a change that could alter any of them.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_accessibility_forget_records(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_accessibility_forget_records(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
     if let Some(state) = document.document_core().accessibility().get() {
         state.kept.borrow_mut().forget_records();
     }
@@ -676,14 +664,9 @@ pub unsafe extern "C" fn rust_accessibility_forget_records(document: &NodeCell) 
 
 /// Drops the records that a new style of `element` could alter, for a document whose tree an assistive technology
 /// consumes.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_accessibility_invalidate_after_style_change(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_accessibility_invalidate_after_style_change(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     let main_thread = &mut main_thread;
     let Some(state) = element.document_core().accessibility().get() else {
         return;

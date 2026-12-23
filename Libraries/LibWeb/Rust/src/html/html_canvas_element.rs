@@ -7,13 +7,13 @@
 
 //! The canvas element, https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use crate::dom::hooks;
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
@@ -22,8 +22,6 @@ use crate::dom::trace::WrappableMember;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     fn web_html_canvas_element_register(canvas: RawNodeRef);
@@ -134,13 +132,9 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-/// # Safety
-///
-/// As for [`rust_html_canvas_width`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_capture_sources(canvas: &NodeCell) -> Option<NonNull<c_void>> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, canvas) = unsafe { main_thread_and_node(canvas) };
+pub extern "C" fn rust_html_canvas_capture_sources(canvas: EntryNode<'_>) -> Option<NonNull<c_void>> {
+    let (_, canvas) = canvas.enter();
     rare_extras(canvas)?
         .rarer()?
         .canvas_context
@@ -153,48 +147,34 @@ pub unsafe extern "C" fn rust_html_canvas_capture_sources(canvas: &NodeCell) -> 
 ///
 /// As for [`rust_html_canvas_width`]. `capture_sources` must be a CanvasCaptureSources that nothing else frees.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_set_capture_sources(canvas: &NodeCell, capture_sources: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
+pub unsafe extern "C" fn rust_html_canvas_set_capture_sources(canvas: EntryNode<'_>, capture_sources: NonNull<c_void>) {
+    let (mut main_thread, canvas) = canvas.enter();
     let old_sources = presentation(&mut main_thread, canvas)
         .capture_sources
         .replace(Some(capture_sources));
     assert!(old_sources.is_none());
 }
 
-/// # Safety
-///
-/// As for [`rust_html_canvas_width`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_has_connection_serial(canvas: &NodeCell, serial: u64) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, canvas) = unsafe { main_thread_and_node(canvas) };
+pub extern "C" fn rust_html_canvas_has_connection_serial(canvas: EntryNode<'_>, serial: u64) -> bool {
+    let (_, canvas) = canvas.enter();
     rare_extras(canvas)
         .and_then(|extras| extras.rarer())
         .is_some_and(|rarer| rarer.canvas_context.presentation.connection_serial.get() == Some(serial))
 }
 
-/// # Safety
-///
-/// As for [`rust_html_canvas_width`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_set_connection_serial(canvas: &NodeCell, serial: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
+pub extern "C" fn rust_html_canvas_set_connection_serial(canvas: EntryNode<'_>, serial: u64) {
+    let (mut main_thread, canvas) = canvas.enter();
     presentation(&mut main_thread, canvas)
         .connection_serial
         .set(Some(serial));
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
-///
-/// # Safety
-///
-/// As for [`rust_html_canvas_width`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_context_mode(canvas: &NodeCell) -> CanvasContextMode {
-    // SAFETY: Guaranteed by the caller.
-    let (_, canvas) = unsafe { main_thread_and_node(canvas) };
+pub extern "C" fn rust_html_canvas_context_mode(canvas: EntryNode<'_>) -> CanvasContextMode {
+    let (_, canvas) = canvas.enter();
     context(canvas).0
 }
 
@@ -228,26 +208,16 @@ pub(crate) fn height(main_thread: &MainThread<'_>, canvas: NodeRef) -> u32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
-///
-/// # Safety
-///
-/// `canvas` must be a live canvas element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_width(canvas: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
+pub extern "C" fn rust_html_canvas_width(canvas: EntryNode<'_>) -> u32 {
+    let (main_thread, canvas) = canvas.enter();
     width(&main_thread, canvas)
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
-///
-/// # Safety
-///
-/// As for [`rust_html_canvas_width`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_canvas_height(canvas: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, canvas) = unsafe { main_thread_and_node(canvas) };
+pub extern "C" fn rust_html_canvas_height(canvas: EntryNode<'_>) -> u32 {
+    let (main_thread, canvas) = canvas.enter();
     height(&main_thread, canvas)
 }
 

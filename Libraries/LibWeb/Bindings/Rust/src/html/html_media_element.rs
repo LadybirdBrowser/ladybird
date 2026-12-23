@@ -71,18 +71,15 @@ unsafe extern "C" {
 }
 
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    unsafe { dom_bindings::media_flag(this.cell(), flag) }
+    dom_bindings::media_flag(this.on_main_thread(), this.cell(), flag)
 }
 
 fn number(this: &DomNode, number: MediaNumber) -> f64 {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    unsafe { dom_bindings::media_number(this.cell(), number) }
+    dom_bindings::media_number(this.on_main_thread(), this.cell(), number)
 }
 
 fn steps(this: &DomNode, steps: MediaSteps, value: f64) -> WebIdlResult<()> {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    match unsafe { dom_bindings::media_steps(this.cell(), steps, value) } {
+    match dom_bindings::media_steps(this.on_main_thread(), this.cell(), steps, value) {
         MediaException::None => Ok(()),
         MediaException::IndexSizeError => Err(Exception::Dom(
             "IndexSizeError",
@@ -145,16 +142,13 @@ pub(crate) fn set_src_object(
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
 pub(crate) fn current_src(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    Ok(UsvString::from_utf16_string(&unsafe {
-        dom_bindings::media_current_src(this.cell())
-    }))
+    let current_src = dom_bindings::media_current_src(this.on_main_thread(), this.cell());
+    Ok(UsvString::from_utf16_string(&current_src))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
 pub(crate) fn network_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::media_network_state(this.cell()) })
+    Ok(dom_bindings::media_network_state(this.on_main_thread(), this.cell()))
 }
 
 fn create_time_ranges(vm: &Vm, ranges: impl IntoIterator<Item = (f64, f64)>) -> Ref<TimeRanges> {
@@ -167,8 +161,7 @@ fn create_time_ranges(vm: &Vm, ranges: impl IntoIterator<Item = (f64, f64)>) -> 
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
 pub(crate) fn buffered(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    let ranges = unsafe { dom_bindings::media_buffered_ranges(this.cell()) };
+    let ranges = dom_bindings::media_buffered_ranges(this.on_main_thread(), this.cell());
     Ok(create_time_ranges(cx.vm(), ranges))
 }
 
@@ -195,8 +188,7 @@ pub(crate) fn can_play_type(
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
 pub(crate) fn ready_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::media_ready_state(this.cell()) })
+    Ok(dom_bindings::media_ready_state(this.on_main_thread(), this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seeking
@@ -269,8 +261,7 @@ pub(crate) fn played(_: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<R
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
 pub(crate) fn seekable(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
-    // SAFETY: The node is a live media element, and the bindings run on the main thread.
-    let range = unsafe { dom_bindings::media_seekable_range(this.cell()) };
+    let range = dom_bindings::media_seekable_range(this.on_main_thread(), this.cell());
     Ok(create_time_ranges(cx.vm(), range))
 }
 
@@ -347,8 +338,7 @@ pub(crate) fn add_text_track(
 /// The node must be a live media element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_html_media_element_buffered(element: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let ranges = unsafe { dom_bindings::media_buffered_ranges(element) };
+    let ranges = dom_bindings::media_buffered_ranges(world::on_main_thread(Vm::of_this_thread()), element);
     cell_into_abi(create_time_ranges(Vm::of_this_thread(), ranges))
 }
 
@@ -357,7 +347,6 @@ pub unsafe extern "C" fn web_rust_html_media_element_buffered(element: &NodeCell
 /// The node must be a live media element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_html_media_element_seekable(element: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let range = unsafe { dom_bindings::media_seekable_range(element) };
+    let range = dom_bindings::media_seekable_range(world::on_main_thread(Vm::of_this_thread()), element);
     cell_into_abi(create_time_ranges(Vm::of_this_thread(), range))
 }

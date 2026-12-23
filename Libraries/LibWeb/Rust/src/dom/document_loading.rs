@@ -10,6 +10,7 @@
 //! The steps that fill a document that is being loaded,
 //! https://html.spec.whatwg.org/multipage/document-lifecycle.html#loading-documents
 
+use crate::dom::entry_node::EntryNode;
 use encoding_rs::Encoding;
 
 use super::bindings;
@@ -29,8 +30,6 @@ use crate::html::xml_parser::XmlScriptingSupport;
 use crate::html::xml_parser::parse_document;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Completely finishes loading `document`, unless the end steps of a parser still do.
@@ -68,9 +67,8 @@ fn populate_with_html_head_and_body(main_thread: &mut MainThread<'_>, document: 
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_populate_with_html_head_and_body(document: &NodeCell) {
-    // SAFETY: The document is live, and this is called on the main thread.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_document_populate_with_html_head_and_body(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     populate_with_html_head_and_body(&mut main_thread, document);
 }
 
@@ -117,13 +115,12 @@ pub fn decode_xml(data: &[u8], encoding: &str) -> Option<String> {
 /// whether it is well-formed.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_build_xml_document(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     data: ak::Span<'_, u8>,
     content_encoding: ak::Span<'_, u8>,
     scripting_support: XmlScriptingSupport,
 ) -> bool {
-    // SAFETY: The document is live, and this is called on the main thread.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let data = data.as_slice();
     // NB: No encoding has the empty string as a label.
     let encoding = determine_xml_encoding(data, Some(content_encoding.as_slice()));

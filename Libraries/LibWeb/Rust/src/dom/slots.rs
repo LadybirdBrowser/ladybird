@@ -28,6 +28,7 @@
 //! assignment changes.
 
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ops::ControlFlow;
 
@@ -62,8 +63,6 @@ use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility;
 use crate::html::inertness;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A list of nodes that the cell which embeds it holds strongly, laid out as C++ reads it: the nodes as GC::Member<Node>s
 /// in a buffer Rust allocates, as many as the size, with room for the capacity. Only Rust writes it, and traces every
@@ -1109,38 +1108,23 @@ pub(super) fn run_name_attribute_change_steps(
 
 /// Brings the assigned nodes of the slots of the shadow tree of `shadow_root` up to date, for
 /// DOM::ShadowRoot::assign_slottables_if_needed().
-///
-/// # Safety
-///
-/// The shadow root must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_assign_slottables_if_needed(shadow_root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
+pub extern "C" fn rust_dom_assign_slottables_if_needed(shadow_root: EntryNode<'_>) {
+    let (mut main_thread, shadow_root) = shadow_root.enter();
     assign_slottables_if_needed(&mut main_thread, shadow_root);
 }
 
 /// Finds a slot given `slottable` and `open`, for DOM::SlottableMixin::assigned_slot().
-///
-/// # Safety
-///
-/// The slottable must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_find_a_slot(slottable: &NodeCell, open: bool) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, slottable) = unsafe { main_thread_and_node(slottable) };
+pub extern "C" fn rust_dom_find_a_slot(slottable: EntryNode<'_>, open: bool) -> *const NodeCell {
+    let (_, slottable) = slottable.enter();
     find_a_slot(slottable, open).map_or(core::ptr::null(), |slot| slot.cell() as *const NodeCell)
 }
 
 /// Whether finding slottables for `slot` finds any.
-///
-/// # Safety
-///
-/// The slot must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_slot_finds_slottables(slot: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, slot) = unsafe { main_thread_and_node(slot) };
+pub extern "C" fn rust_dom_slot_finds_slottables(slot: EntryNode<'_>) -> bool {
+    let (_, slot) = slot.enter();
     slot_finds_slottables(slot)
 }
 

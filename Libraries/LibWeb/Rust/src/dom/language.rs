@@ -9,17 +9,15 @@
 
 use super::attributes::SVG_NAMESPACE;
 use super::element::as_element;
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
 use super::qualified_name::XML_NAMESPACE;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::strings::units_equal_ascii;
+use crate::dom::entry_node::EntryNode;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The field `element` caches its language in, read for `'a`.
 fn lang_value<'a>(_: &'a MainThread<'_>, element: NodeRef) -> &'a OptionalStringField {
@@ -149,15 +147,8 @@ pub(crate) fn invalidate_inclusive_ancestors(main_thread: &mut MainThread<'_>, e
 
 /// The language of `element`, as DOM::Element::lang() gives it: the raw word of the string the element caches, which
 /// the caller takes a reference to before it next changes the element, or 0 for none.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_language(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+pub extern "C" fn rust_dom_element_language(element: EntryNode<'_>) -> usize {
+    let (main_thread, element) = element.enter();
     language(&main_thread, element).map_or(0, StringField::raw)
 }

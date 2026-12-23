@@ -10,6 +10,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LABELABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
@@ -23,8 +24,6 @@ use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The bit of the class state of a label element that is set while its activation behavior clicks its labeled control.
 const LABEL_CLICK_IN_PROGRESS: u8 = 1 << 0;
@@ -175,13 +174,8 @@ pub(crate) fn activation_behavior(
 
 /// The labeled control of `label`, a label element, for C++.
 /// https://html.spec.whatwg.org/multipage/forms.html#labeled-control
-///
-/// # Safety
-///
-/// The label must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_label_control(label: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, label) = unsafe { main_thread_and_node(label) };
+pub extern "C" fn rust_html_label_control(label: EntryNode<'_>) -> *const NodeCell {
+    let (main_thread, label) = label.enter();
     control(&main_thread, label).map_or(core::ptr::null(), |control| core::ptr::from_ref(control.cell()))
 }

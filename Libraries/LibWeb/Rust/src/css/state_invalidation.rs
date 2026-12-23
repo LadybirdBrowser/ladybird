@@ -7,6 +7,8 @@
 //! What the style engine hears as the boolean pseudo-classes of elements move: each element whose state can have moved
 //! hears the state it now has.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use std::collections::HashSet;
 
 use crate::css::element_states::{
@@ -271,16 +273,10 @@ fn record_states_implied_by_attribute(
 
 /// Whether moving `subtree` would move the `:focus-within` chain of `source`.
 /// A shadow root does not itself occur on the path from its children to its host.
-///
-/// # Safety
-///
-/// Both nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_subtree_holds_focus_within_source(subtree: &NodeCell, source: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, subtree) = unsafe { main_thread_and_node(subtree) };
-    // SAFETY: Guaranteed by the caller.
-    let source = unsafe { NodeRef::from_cell(source, &main_thread) };
+pub extern "C" fn style_engine_subtree_holds_focus_within_source(subtree: EntryNode<'_>, source: &LentNode) -> bool {
+    let (main_thread, subtree) = subtree.enter();
+    let source = source.hold(&main_thread);
     // A slot can acquire assigned nodes and a host can take the children of its shadow root.
     // No other childless node can be above the source in the flat tree.
     if subtree.first_child().is_none() && subtree.shadow_root().is_none() && !is_slot(subtree) {
@@ -292,14 +288,9 @@ pub unsafe extern "C" fn style_engine_subtree_holds_focus_within_source(subtree:
 
 /// Has the style engine hear whether each element `:focus-within` would hold on with `from` as the focused area matches
 /// `:focus-within` now, for C++.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_republish_focus_within_chain(from: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, from) = unsafe { main_thread_and_node(from) };
+pub extern "C" fn style_engine_republish_focus_within_chain(from: EntryNode<'_>) {
+    let (_, from) = from.enter();
     republish_focus_within(from);
 }
 
@@ -314,27 +305,17 @@ pub(crate) fn republish_focus_within(from: NodeRef) {
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_state(element: &NodeCell, fact: FfiStateFact) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_element_state(element: EntryNode<'_>, fact: FfiStateFact) {
+    let (main_thread, element) = element.enter();
     record_current_state(&main_thread, element, fact);
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now, `:default` or `:read-write`, where it moved
 /// from `was`, for C++. With `:read-write` goes `:read-only`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_state_moved(element: &NodeCell, fact: FfiStateFact, was: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_element_state_moved(element: EntryNode<'_>, fact: FfiStateFact, was: bool) {
+    let (main_thread, element) = element.enter();
     match fact {
         FfiStateFact::Default => invalidate_after_default_state_change(&main_thread, element, was),
         FfiStateFact::ReadWrite => invalidate_after_read_write_state_change(&main_thread, element, was),
@@ -351,24 +332,18 @@ pub unsafe extern "C" fn style_engine_record_element_state_moved(element: &NodeC
 /// main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_states_implied_by_attribute(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     local_name: usize,
     had_old_value: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     record_states_implied_by_attribute(&mut main_thread, element, local_name, had_old_value);
 }
 
 /// Has the style engine hear the validity states `element` now has, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_validity_state_facts(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_validity_state_facts(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     record_validity_state_facts(&mut main_thread, element);
 }
 

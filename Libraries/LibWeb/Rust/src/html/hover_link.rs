@@ -12,6 +12,7 @@
 //! newer move's report, even if the newer move asked for the same URL. Only the main thread tells of advisory
 //! information.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -43,8 +44,6 @@ use crate::html::hyperlink::href;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 // NB: A blob URL's entry is counted without atomics, and a client only shows the URL, so none crosses threads here.
 type ThreadSafeUrl = Url<String, ()>;
@@ -321,25 +320,16 @@ pub(super) fn enclosing_link_element(main_thread: &MainThread<'_>, node: NodeRef
         .find(|node| node.is_element() && creates_a_hyperlink(main_thread, *node))
 }
 
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_enclosing_link_element(node: &NodeCell) -> Option<NonNull<NodeCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_html_enclosing_link_element(node: EntryNode<'_>) -> Option<NonNull<NodeCell>> {
+    let (main_thread, node) = node.enter();
     enclosing_link_element(&main_thread, node).map(|link| NonNull::from(link.cell()))
 }
 
 /// Notes that `element`, which creates a hyperlink, has another style node than `old_style_node`, which is 0 for none.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_hover_link_style_node_changed(element: &NodeCell, old_style_node: u32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_hover_link_style_node_changed(element: EntryNode<'_>, old_style_node: u32) {
+    let (mut main_thread, element) = element.enter();
     if let Some(old_style_node) = StyleNodeID::from_raw(old_style_node) {
         hover_links(&mut main_thread, &element).set_link(old_style_node, None);
     }
@@ -347,14 +337,9 @@ pub unsafe extern "C" fn rust_html_hover_link_style_node_changed(element: &NodeC
 }
 
 /// The links of `document`, which it holds, for a hover that resolves them as the document does now.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_document_hover_links(document: &NodeCell) -> *const DocumentHoverLinks {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_document_hover_links(document: EntryNode<'_>) -> *const DocumentHoverLinks {
+    let (mut main_thread, document) = document.enter();
     let encoding = document.document_object().encoding_or_default();
     let base_url = document.document_object().borrow_base_url();
     let hover_links = hover_links(&mut main_thread, &document);
@@ -529,16 +514,14 @@ pub unsafe fn report_hovered_node(
 ///
 /// # Safety
 ///
-/// `page_client` must be the live PageClient of the page, the document must be live, and the call must be made on the
-/// main thread.
+/// `page_client` must be the live PageClient of the page.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_page_end_hover_of_replaced_document(
     hover_link: &PageHoverLink,
     page_client: *mut c_void,
-    document: &NodeCell,
+    document: EntryNode<'_>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let links = hover_links(&mut main_thread, &document);
     links.retire();
     hover_link.withdraw(links.document, 0);

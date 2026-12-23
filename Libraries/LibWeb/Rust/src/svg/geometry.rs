@@ -10,7 +10,7 @@
 //! https://svgwg.org/svg2-draft/shapes.html
 
 use crate::dom::element::Element;
-use crate::dom::node::NodeCell;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -118,11 +118,8 @@ pub(crate) unsafe fn shape_of(element: NodeRef) -> (SvgAttributeFacts, Box<[FfiF
 /// `host` must be the host of the element's document, the element must be live and have a style node, and the call
 /// must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_publish_attribute_facts(host: &DocumentHost, element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+pub unsafe extern "C" fn rust_svg_publish_attribute_facts(host: &DocumentHost, element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     publish_attribute_facts(&mut main_thread, host, element);
 }
 

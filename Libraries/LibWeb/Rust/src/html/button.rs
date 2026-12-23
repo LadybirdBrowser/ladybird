@@ -12,6 +12,7 @@
 //! The form submission and reset, and the command event stay in C++, which the activation behavior reaches through
 //! hooks.
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::attributes::set_an_attribute_value;
@@ -26,7 +27,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -45,8 +45,6 @@ use crate::html::form_owner::submit_button_state_changed;
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The type attribute state of `button`, a button element.
 fn type_state(button: NodeRef) -> u8 {
@@ -568,13 +566,8 @@ pub(crate) fn popover_target_attribute_activation_behavior(
 
 /// Whether `node` is a button, for C++.
 /// https://html.spec.whatwg.org/multipage/forms.html#concept-button
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_button(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_html_is_button(node: EntryNode<'_>) -> bool {
+    let (_, node) = node.enter();
     is_button(node)
 }

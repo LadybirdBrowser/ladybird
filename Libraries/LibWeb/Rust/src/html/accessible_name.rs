@@ -7,6 +7,7 @@
 //! The accessible name and description computation.
 //! https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_te
 
+use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 
 use ak::Utf16StringUnits;
@@ -20,7 +21,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::hooks::{self, LayoutRead};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
@@ -47,8 +47,6 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types;
 use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
@@ -879,14 +877,9 @@ pub(crate) fn accessible_description(
 
 /// The accessible name of the node, as the raw word of a reference to a string that passes to the caller.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_accessible_name(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_html_accessible_name(node: EntryNode<'_>) -> usize {
+    let (mut main_thread, node) = node.enter();
     accessible_name(&mut main_thread, node, ShouldComputeRole::Yes)
         .0
         .into_raw()

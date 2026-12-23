@@ -40,6 +40,7 @@ use super::steps::note_connected_auto_directionality;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
+use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_li;
 use crate::html::custom_element_algorithms::try_to_upgrade;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
@@ -680,19 +681,14 @@ pub unsafe extern "C" fn rust_dom_parser_insert(parent: &NodeCell, node: &NodeCe
 /// InsertionKind::Dom that serves step 7 for a node. `content_blocker_has_cosmetic_rules` says whether the content
 /// blocker has cosmetic rules, and `subtree_root_waits_to_arrive` whether `node` was recorded as waiting to arrive as
 /// it connected.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_insertion_steps(
-    node: &NodeCell,
+pub extern "C" fn rust_dom_run_insertion_steps(
+    node: EntryNode<'_>,
     content_blocker_has_cosmetic_rules: bool,
     subtree_root_waits_to_arrive: bool,
     any_node_has_post_connection_steps: &mut bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    let (mut main_thread, node) = node.enter();
     run_insertion_steps_for_subtree::<DomInserter>(
         &mut main_thread,
         node,

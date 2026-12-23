@@ -26,8 +26,6 @@ use crate::dom::replace::replace;
 use crate::html::select;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The exception that a member of HTMLOptionsCollection or HTMLSelectElement throws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OptionsException {

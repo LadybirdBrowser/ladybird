@@ -18,6 +18,7 @@ use super::element_parts;
 use super::engine_calls::EngineWrite;
 use super::tree::StyleNodeID;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, NodeType};
@@ -28,8 +29,6 @@ use crate::dom::slots;
 use crate::html::html_element;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Answers the element the hover of `document` is on or inside of, or null.
@@ -274,12 +273,11 @@ fn record_subtree_disconnecting(
 /// `root` must be a live node, and `nodes` the start of `count` live nodes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_subtree_disconnecting(
-    root: &NodeCell,
+    root: EntryNode<'_>,
     nodes: *const NodeRef,
     count: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
+    let (mut main_thread, root) = root.enter();
     // A text or comment node leaving connects no element to record a delta from, but it can leave its parent empty,
     // and `:empty` is about the parent.
     if !root.is_element()
@@ -305,12 +303,11 @@ pub unsafe extern "C" fn style_engine_record_subtree_disconnecting(
 /// `parent` must be a live node, and `nodes` the start of `count` live nodes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_first_children_disconnecting(
-    parent: &NodeCell,
+    parent: EntryNode<'_>,
     nodes: *const NodeRef,
     count: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
+    let (mut main_thread, parent) = parent.enter();
     // SAFETY: Guaranteed by the caller.
     let nodes = unsafe { ak::slice_from_raw_parts(nodes, count) };
 
@@ -400,14 +397,9 @@ fn record_emptiness(element: NodeRef) {
 
 /// Republishes the heading level of `element`, whose heading offset moved, and of its shadow-including descendants,
 /// once it has taken its identity.
-///
-/// # Safety
-///
-/// `element` must be a live element, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_heading_levels_in_subtree(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_record_heading_levels_in_subtree(element: EntryNode<'_>) {
+    let (main_thread, element) = element.enter();
     if let Some(host) = arrival_walk::identified_host(&element) {
         record_heading_levels_in_subtree(&main_thread, host, element);
     }
@@ -449,14 +441,13 @@ fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &Documen
 /// `element` must be a live element, and each other node live or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_element_moved(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     old_parent: Option<&NodeCell>,
     old_previous_sibling: Option<&NodeCell>,
     old_next_sibling: Option<&NodeCell>,
     old_assigned_slot: Option<&NodeCell>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     let Some(host) = arrival_walk::identified_host(&element) else {
         return;
     };

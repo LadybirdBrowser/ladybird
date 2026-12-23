@@ -9,6 +9,7 @@
 //!
 //! C++ fetches the resource of the element, see HTML/HTMLObjectElement.cpp.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -38,7 +39,6 @@ use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks::{self, IsSubtreeRoot};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -48,8 +48,6 @@ use crate::dom::trace::WrappableMember;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
 use crate::svg::svg_image_element::ImageElementFetchEnd;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Fetches `url`, a URL::FFI::RustUrl, for `object`. Calls rust_html_object_element_resource_did_load(),
@@ -401,13 +399,9 @@ fn take_pending_fetch(object: NodeRef, fetch_id: u64) -> bool {
         .remove(&fetch_id)
 }
 
-/// # Safety
-///
-/// `object` must be a live object element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_object_element_fetch_stopped(object: &NodeCell, fetch_id: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, object) = unsafe { main_thread_and_node(object) };
+pub extern "C" fn rust_html_object_element_fetch_stopped(object: EntryNode<'_>, fetch_id: u64) {
+    let (_, object) = object.enter();
 
     // AD-HOC: A stopped fetch, such as one of a document that was stopped, never processes its response. Stop
     //         delaying the load event on it then, as if the user agent had given up on loading it.
@@ -417,14 +411,9 @@ pub unsafe extern "C" fn rust_html_object_element_fetch_stopped(object: &NodeCel
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:concept-event-fire-2
-///
-/// # Safety
-///
-/// As for [`rust_html_object_element_fetch_stopped`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_object_element_resource_did_fail(object: &NodeCell, fetch_id: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, object) = unsafe { main_thread_and_node(object) };
+pub extern "C" fn rust_html_object_element_resource_did_fail(object: EntryNode<'_>, fetch_id: u64) {
+    let (mut main_thread, object) = object.enter();
     if !take_pending_fetch(object, fetch_id) {
         return;
     }
@@ -446,14 +435,13 @@ pub unsafe extern "C" fn rust_html_object_element_resource_did_fail(object: &Nod
 /// As for [`rust_html_object_element_fetch_stopped`], and the caller must keep the URL alive.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_object_element_resource_did_load(
-    object: &NodeCell,
+    object: EntryNode<'_>,
     fetch_id: u64,
     response_url: *const c_void,
     content_type: ak::Span<'_, u8>,
     data: ak::Span<'_, u8>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, object) = unsafe { main_thread_and_node(object) };
+    let (mut main_thread, object) = object.enter();
     if !take_pending_fetch(object, fetch_id) {
         return;
     }
@@ -707,16 +695,9 @@ fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
     unsafe { web_html_object_element_fetch_image(object, request) };
 }
 
-/// # Safety
-///
-/// As for [`rust_html_object_element_fetch_stopped`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_object_element_image_fetch_ended(
-    object: &NodeCell,
-    fetch_end: ImageElementFetchEnd,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, object) = unsafe { main_thread_and_node(object) };
+pub extern "C" fn rust_html_object_element_image_fetch_ended(object: EntryNode<'_>, fetch_end: ImageElementFetchEnd) {
+    let (mut main_thread, object) = object.enter();
     let core = object_core(&object);
     match fetch_end {
         ImageElementFetchEnd::Loaded => {

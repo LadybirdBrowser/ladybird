@@ -25,6 +25,7 @@
 //! works out the interested observers here, and calls into C++ only when there are some, or when something but the
 //! observers hears of the mutation.
 
+use crate::dom::entry_node::EntryNode;
 use crate::html::document_accessibility;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
@@ -49,8 +50,6 @@ use super::rare_extras::RareExtrasField;
 use super::raw_buffer::RawBuffer;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 // The options of a registered observer, a bit each in its options byte. Each is set where the option is true, and clear
 // where it does not exist or is false.
@@ -795,11 +794,10 @@ pub(crate) fn add_transient_registered_observers(main_thread: &mut MainThread<'_
 /// The element and the name must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_attribute_mutation_reaches_an_observer(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     local_name: usize,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, target) = unsafe { main_thread_and_node(element) };
+    let (_, target) = element.enter();
     if !record_may_reach_an_observer(target, MutationRecordType::Attributes) {
         return false;
     }
@@ -833,9 +831,11 @@ pub unsafe extern "C" fn rust_dom_attribute_mutation_reaches_an_observer(
 ///
 /// The element and the strings of the facts must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_queue_an_attribute_mutation_record(element: &NodeCell, facts: &MutationRecordFacts) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_queue_an_attribute_mutation_record(
+    element: EntryNode<'_>,
+    facts: &MutationRecordFacts,
+) {
+    let (mut main_thread, target) = element.enter();
     debug_assert!(facts.record_type == MutationRecordType::Attributes);
     queue_a_mutation_record(&mut main_thread, target, facts, &[], &[], None, None);
 }
