@@ -12,6 +12,7 @@ use core::mem::MaybeUninit;
 use core::ops::Range;
 use core::ptr::NonNull;
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits, convert_valid_utf16_to_utf8, utf8_length_from_valid_utf16};
 use libjs_rust::api::{
@@ -37,7 +38,7 @@ use crate::html::window_proxy::{WINDOW_PROXY_CLASS, ensure_window_proxy_object, 
 
 /// A USVString, a string without lone surrogates. Its UTF-16 code units are always well-formed.
 #[repr(transparent)]
-#[derive(Clone, Eq, PartialEq, Trace)]
+#[derive(Clone, Eq, Hash, PartialEq, Trace)]
 pub(crate) struct UsvString(Utf16String);
 
 impl UsvString {
@@ -156,7 +157,7 @@ impl From<UsvString> for Utf16String {
 }
 
 /// https://webidl.spec.whatwg.org/#idl-ByteString
-#[derive(Clone, Eq, PartialEq, Trace)]
+#[derive(Clone, Eq, Hash, PartialEq, Trace)]
 pub(crate) struct ByteString(Vec<u8>);
 
 impl ByteString {
@@ -1139,32 +1140,39 @@ pub(crate) fn sequence_from_iterable<T, S: SequenceStorage<T>>(
     Ok(sequence)
 }
 
-pub(crate) trait RecordStorage<K, V> {
-    /// https://infra.spec.whatwg.org/#map-set
-    fn set(&mut self, key: K, value: V);
-}
-
-impl<K: PartialEq, V> RecordStorage<K, V> for Vec<(K, V)> {
-    fn set(&mut self, key: K, value: V) {
-        match self.iter_mut().find(|(existing_key, _)| *existing_key == key) {
-            Some(entry) => entry.1 = value,
-            None => self.push((key, value)),
-        }
+pub(crate) trait RecordKey: Clone + Eq + core::hash::Hash {
+    fn can_match_another_key(&self) -> bool {
+        false
     }
 }
 
-impl<K: PartialEq + Trace + Clone + 'static, V: Trace + Clone + 'static> RecordStorage<K, V> for MarkedVec<'_, (K, V)> {
-    fn set(&mut self, key: K, value: V) {
-        let index = self.values().iter().position(|(existing_key, _)| *existing_key == key);
-        match index {
-            Some(index) => MarkedVec::set(self, index, (key, value)),
-            None => self.push((key, value)),
-        }
+impl RecordKey for Utf16String {}
+impl RecordKey for ByteString {}
+
+impl RecordKey for UsvString {
+    fn can_match_another_key(&self) -> bool {
+        matches!(self.units(), Utf16StringUnits::Utf16(units) if units.contains(&0xfffd))
     }
 }
 
-/// https://webidl.spec.whatwg.org/#js-record
-pub(crate) fn record_from_js<K: PartialEq, V, R: RecordStorage<K, V>>(
+pub(crate) trait RecordStorage<K, V>: SequenceStorage<(K, V)> {
+    fn replace(&mut self, index: usize, entry: (K, V));
+}
+
+impl<K, V> RecordStorage<K, V> for Vec<(K, V)> {
+    fn replace(&mut self, index: usize, entry: (K, V)) {
+        self[index] = entry;
+    }
+}
+
+impl<K: Trace + Clone + 'static, V: Trace + Clone + 'static> RecordStorage<K, V> for MarkedVec<'_, (K, V)> {
+    fn replace(&mut self, index: usize, entry: (K, V)) {
+        self.set(index, entry);
+    }
+}
+
+// https://webidl.spec.whatwg.org/#js-record
+pub(crate) fn record_from_js<K: RecordKey, V, R: RecordStorage<K, V>>(
     vm: &Vm,
     value: Value,
     storage: R,
@@ -1179,6 +1187,8 @@ pub(crate) fn record_from_js<K: PartialEq, V, R: RecordStorage<K, V>>(
 
     // 2. Let result be a new empty instance of record<K, V>.
     let mut result = storage;
+    let mut length = 0;
+    let mut positions = None;
 
     // 3. Let keys be ? O.[[OwnPropertyKeys]]().
     let keys = object.internal_own_property_keys(vm)?;
@@ -1206,7 +1216,19 @@ pub(crate) fn record_from_js<K: PartialEq, V, R: RecordStorage<K, V>>(
         let typed_value = value_from_js(value)?;
 
         // 4. Set result[typedKey] to typedValue.
-        result.set(typed_key, typed_value);
+        // Note: It’s possible that typedKey is already in result, if K is USVString and key contains unpaired
+        //       surrogates.
+        // OPTIMIZATION: Only index keys that can collide or come from a platform object's custom enumeration.
+        if object.is_platform_object() || typed_key.can_match_another_key() {
+            let positions = positions.get_or_insert_with(HashMap::new);
+            let position = *positions.entry(typed_key.clone()).or_insert(length);
+            if position < length {
+                result.replace(position, (typed_key, typed_value));
+                continue;
+            }
+        }
+        result.append((typed_key, typed_value));
+        length += 1;
     }
 
     // 5. Return result.
