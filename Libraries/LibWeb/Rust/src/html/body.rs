@@ -9,6 +9,7 @@
 use ak::Utf16StringUnits;
 
 use super::html_html_element::publish_body_construction_facts;
+use super::html_html_element::publish_whether_element_is_body;
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::parse_legacy_color_value;
 use super::presentational_hints::attribute;
@@ -127,6 +128,8 @@ pub(crate) fn moving_steps(
             publish_body_construction_facts(main_thread, parent);
         }
     }
+    // NB: The element may have left the html element.
+    publish_whether_element_is_body(main_thread, element);
 }
 
 /// The members of Document that reflect content attributes of its body element.
