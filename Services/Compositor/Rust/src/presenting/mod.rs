@@ -88,7 +88,7 @@ pub struct PresentingEnvironment<'a> {
     /// The remote layer that the context belongs to, if it belongs to one.
     pub remote_layer: Option<LayerOfContext>,
     pub raster: &'a RasterHost,
-    pub raster_caches_of_contexts: &'a RasterCachesOfContexts,
+    pub raster_caches: Rc<RasterCachesOfContext>,
     pub host: &'a Host,
     pub now: MonotonicTime,
     pub has_gpu: bool,
@@ -128,13 +128,7 @@ impl PresentingEnvironment<'_> {
         gain_map_headroom: Option<f32>,
         paint: impl FnOnce(ReplayCanvas<'_, FfiRasterPainter>),
     ) {
-        let key = (self.context_id, resources);
-        let mut raster_caches = self
-            .raster_caches_of_contexts
-            .0
-            .borrow_mut()
-            .remove(&key)
-            .unwrap_or_default();
+        let mut raster_caches = self.raster_caches.borrow_mut().remove(&resources).unwrap_or_default();
         self.raster.paint(
             self.context_id,
             surface,
@@ -143,26 +137,11 @@ impl PresentingEnvironment<'_> {
             gain_map_headroom,
             |painter| paint(ReplayCanvas::new(painter.start, painter, &mut raster_caches)),
         );
-        self.raster_caches_of_contexts.0.borrow_mut().insert(key, raster_caches);
+        self.raster_caches.borrow_mut().insert(resources, raster_caches);
     }
 }
 
-#[derive(Default)]
-pub struct RasterCachesOfContexts(RefCell<HashMap<(CompositorContextId, PaintingResources), RasterCaches<FfiRaster>>>);
-
-impl RasterCachesOfContexts {
-    pub fn forget_context(&self, context_id: CompositorContextId) {
-        self.0
-            .borrow_mut()
-            .retain(|(cached_context_id, _), _| *cached_context_id != context_id);
-    }
-
-    pub fn forget_vector_images_other_than(&self, context_id: CompositorContextId, drawn_vector_image_ids: &[u64]) {
-        if let Some(raster_caches) = self.0.borrow_mut().get_mut(&(context_id, PaintingResources::Page)) {
-            raster_caches.forget_vector_images_other_than(drawn_vector_image_ids);
-        }
-    }
-}
+type RasterCachesOfContext = RefCell<HashMap<PaintingResources, RasterCaches<FfiRaster>>>;
 
 /// A frame drawn into a store, or for a frame that changes only what the window server shows by itself, into nothing.
 pub struct PreparedFrame {
@@ -415,6 +394,7 @@ pub struct ContextPresenting {
     painted_frame: Option<PaintedFrame>,
     layers: ContextLayers,
     layer_overlay: LayerOverlaySwitch,
+    raster_caches: Rc<RasterCachesOfContext>,
 }
 
 impl ContextPresenting {
@@ -454,6 +434,17 @@ impl ContextPresenting {
             painted_frame: None,
             layers: ContextLayers::default(),
             layer_overlay: LayerOverlaySwitch::default(),
+            raster_caches: Rc::default(),
+        }
+    }
+
+    pub fn raster_caches(&self) -> &Rc<RasterCachesOfContext> {
+        &self.raster_caches
+    }
+
+    pub fn forget_vector_images_other_than(&self, drawn_vector_image_ids: &[u64]) {
+        if let Some(raster_caches) = self.raster_caches.borrow_mut().get_mut(&PaintingResources::Page) {
+            raster_caches.forget_vector_images_other_than(drawn_vector_image_ids);
         }
     }
 
@@ -1639,6 +1630,7 @@ impl ContextPresenting {
                 let snapshot_env = PresentingEnvironment {
                     nested_contexts: &NoCompositedContexts,
                     remote_layer: env.remote_layer.clone(),
+                    raster_caches: env.raster_caches.clone(),
                     ..*env
                 };
                 let rect_of_surface = rect_of_size(composited.size());

@@ -116,6 +116,7 @@ impl CompositorCore {
     pub(super) fn environment<'a>(
         &'a self,
         context_id: CompositorContextId,
+        presenting: &ContextPresenting,
         now: MonotonicTime,
         nested_contexts: &'a dyn NestedContexts,
     ) -> PresentingEnvironment<'a> {
@@ -129,7 +130,7 @@ impl CompositorCore {
                 .layer_of(context_id)
                 .map(RemoteLayer::layer_of_context),
             raster: &self.raster,
-            raster_caches_of_contexts: &self.raster_caches_of_contexts,
+            raster_caches: presenting.raster_caches().clone(),
             host: &self.host,
             now,
             has_gpu: self.has_gpu,
@@ -464,7 +465,7 @@ impl CompositorCore {
                 parent_context_id: child_context_id,
                 now,
             };
-            let environment = self.environment(child_context_id, now, &nested_contexts);
+            let environment = self.environment(child_context_id, &child_presenting, now, &nested_contexts);
             child_presenting.paint_frame_drawn_by_parent(&environment, display_list.as_ref(), frame_inputs);
         }
         child_presenting.composited_surface()
@@ -536,7 +537,7 @@ impl CompositorCore {
             parent_context_id: context_id,
             now,
         };
-        let environment = self.environment(context_id, now, &nested_contexts);
+        let environment = self.environment(context_id, &presenting, now, &nested_contexts);
         let held_previous_list = display_list
             .as_ref()
             .is_some_and(|list| presenting.previous_display_list(list).is_some());
@@ -902,7 +903,7 @@ impl CompositorCore {
         } else {
             StorePublication::Unpublished
         };
-        let environment = self.environment(context_id, now, &NoCompositedContexts);
+        let environment = self.environment(context_id, &presenting.borrow(), now, &NoCompositedContexts);
         let outcome = presenting.borrow_mut().resize_backing_stores_if_needed(
             &environment,
             publication,
@@ -1517,7 +1518,7 @@ impl CompositorCore {
             parent_context_id: context_id,
             now,
         };
-        let environment = self.environment(context_id, now, &nested_contexts);
+        let environment = self.environment(context_id, &presenting.borrow(), now, &nested_contexts);
         presenting.borrow_mut().paint_screenshot(
             &environment,
             target,
@@ -1545,7 +1546,7 @@ impl CompositorCore {
         if !presenting.borrow().presents_to_client {
             return None;
         }
-        let environment = self.environment(context_id, now, &NoCompositedContexts);
+        let environment = self.environment(context_id, &presenting.borrow(), now, &NoCompositedContexts);
         presenting.borrow_mut().presented_frame_for_snapshot(&environment)
     }
 
