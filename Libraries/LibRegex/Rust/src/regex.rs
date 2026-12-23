@@ -7,7 +7,7 @@
 /// High-level regex API.
 ///
 /// This is the main entry point for using the regex engine.
-use crate::bytecode::NamedGroupEntry;
+use crate::bytecode::{CharRange, CharRanges, NamedGroupEntry};
 use crate::copy_out;
 use crate::literal_alternatives::index_literal_alternatives;
 use crate::vm;
@@ -29,7 +29,52 @@ enum LiteralFastPath {
     Literal(Vec<u16>),
     WordBoundaryLiteral(Vec<u16>),
     /// An alternation of literals, in source order.
-    Alternatives(Vec<Vec<u16>>),
+    Alternatives(Box<LiteralAlternativeSearch>),
+}
+
+/// A character class can search a block of input at a time for possible starts. Build it once,
+/// since find_all searches again after every match. Keep the alternatives in source order.
+struct LiteralAlternativeSearch {
+    literals: Vec<Vec<u16>>,
+    first_code_units: CharRanges,
+    shortest: usize,
+}
+
+impl LiteralAlternativeSearch {
+    fn new(literals: Vec<Vec<u16>>, ignore_case: bool) -> Self {
+        let shortest = literals.iter().map(Vec::len).min().unwrap_or(0);
+        let mut ranges = Vec::with_capacity(literals.len());
+        for literal in &literals {
+            let first = u32::from(literal[0]);
+            ranges.push(CharRange {
+                start: first,
+                end: first,
+            });
+            // The compiler only passes ASCII literals for case-insensitive matches.
+            if ignore_case && (first as u8).is_ascii_alphabetic() {
+                let other = first ^ 0x20;
+                ranges.push(CharRange {
+                    start: other,
+                    end: other,
+                });
+            }
+        }
+        ranges.sort_unstable_by_key(|range| range.start);
+        ranges.dedup();
+        Self {
+            literals,
+            first_code_units: CharRanges::new(ranges),
+            shortest,
+        }
+    }
+
+    fn find_start<I: vm::Input>(&self, input: I, start: usize, end: usize) -> Option<usize> {
+        if let [only] = &self.first_code_units[..] {
+            input.find_code_unit(start, end, only.start as u16)
+        } else {
+            input.find_in_class(start, end, &self.first_code_units, false)
+        }
+    }
 }
 
 impl LiteralFastPath {
@@ -133,8 +178,12 @@ impl Regex {
                     .map(|literal| LiteralFastPath::WordBoundaryLiteral(literal.to_vec()))
             })
             .or_else(|| {
-                literal_hints::extract_literal_alternatives_u16(zone, &parsed, flags)
-                    .map(|alternatives| LiteralFastPath::Alternatives(copy_out::literal_alternatives(alternatives)))
+                literal_hints::extract_literal_alternatives_u16(zone, &parsed, flags).map(|alternatives| {
+                    LiteralFastPath::Alternatives(Box::new(LiteralAlternativeSearch::new(
+                        copy_out::literal_alternatives(alternatives),
+                        flags.ignore_case,
+                    )))
+                })
             });
 
         let mut program = copy_out::program(&zone_program);
@@ -306,71 +355,34 @@ impl Regex {
 
     /// Fast literal alternation search: find the first matching alternative.
     /// Alternatives are in source order to preserve ECMAScript leftmost-first semantics.
-    fn literal_alt_search<I: vm::Input>(input: I, start: usize, alts: &[Vec<u16>], flags: &Flags) -> Option<MatchPair> {
-        if flags.ignore_case {
-            return Self::literal_alt_search_ascii_ignore_case(input, start, alts);
-        }
-
-        let min_alt_len = alts.iter().map(|alt| alt.len()).min().unwrap_or(0);
+    fn literal_alt_search<I: vm::Input>(
+        input: I,
+        start: usize,
+        alternatives: &LiteralAlternativeSearch,
+        flags: &Flags,
+    ) -> Option<MatchPair> {
+        let min_alt_len = alternatives.shortest;
         if min_alt_len == 0 || start > input.len() || min_alt_len > input.len() - start {
             return None;
         }
         let end = input.len() - min_alt_len + 1;
-
-        let mut ascii_mask: u128 = 0;
-        let mut all_ascii = true;
-        for alt in alts {
-            let ch = alt[0];
-            if ch < 128 {
-                ascii_mask |= 1u128 << ch;
-            } else {
-                all_ascii = false;
-                break;
-            }
+        if flags.ignore_case {
+            return Self::literal_alt_search_ascii_ignore_case(input, start, end, alternatives);
         }
 
-        if all_ascii {
-            for pos in start..end {
-                let first_ch = input.code_unit(pos);
-                if first_ch >= 128 || ((ascii_mask >> first_ch) & 1) == 0 {
-                    continue;
-                }
-                for alt in alts {
-                    if alt[0] != first_ch {
-                        continue;
-                    }
-                    let alt_len = alt.len();
-                    if pos + alt_len > input.len() {
-                        continue;
-                    }
-                    if input.matches_u16_at(pos, alt) {
-                        return Some(MatchPair {
-                            start: pos,
-                            end: pos + alt_len,
-                        });
-                    }
-                }
-            }
-            return None;
-        }
-
-        for pos in start..end {
+        let mut pos = start;
+        while pos < end {
+            pos = alternatives.find_start(input, pos, end)?;
             let first_ch = input.code_unit(pos);
-            for alt in alts {
-                if alt[0] != first_ch {
-                    continue;
-                }
-                let alt_len = alt.len();
-                if pos + alt_len > input.len() {
-                    continue;
-                }
-                if input.matches_u16_at(pos, alt) {
+            for alt in &alternatives.literals {
+                if alt[0] == first_ch && input.matches_u16_at(pos, alt) {
                     return Some(MatchPair {
                         start: pos,
-                        end: pos + alt_len,
+                        end: pos + alt.len(),
                     });
                 }
             }
+            pos += 1;
         }
         None
     }
@@ -378,25 +390,11 @@ impl Regex {
     fn literal_alt_search_ascii_ignore_case<I: vm::Input>(
         input: I,
         start: usize,
-        alts: &[Vec<u16>],
+        end: usize,
+        alternatives: &LiteralAlternativeSearch,
     ) -> Option<MatchPair> {
-        let min_alt_len = alts.iter().map(|alt| alt.len()).min().unwrap_or(0);
-        if min_alt_len == 0 || start > input.len() || min_alt_len > input.len() - start {
-            return None;
-        }
-
-        let mut first_code_units = [false; 128];
-        for alt in alts {
-            first_code_units[fold_ascii_for_compare(alt[0]) as usize] = true;
-        }
-
-        // OPTIMIZATION: Alternatives that all start with the same code unit, which has only one case, have their
-        //               candidates found by the input's search for one code unit, as /<script|<style|<link/i do.
-        let shared_first_code_unit = alts
-            .iter()
-            .all(|alt| alt[0] == alts[0][0])
-            .then_some(alts[0][0])
-            .filter(|&first| first <= 0x7F && !(first as u8).is_ascii_alphabetic());
+        let alts = &alternatives.literals;
+        let min_alt_len = alternatives.shortest;
 
         // OPTIMIZATION: Most candidates differ from every alternative within a few code units, as the < of most tags
         //               does from /<script|<style|<link/i, so the code units of the alternatives at each of the first
@@ -418,12 +416,8 @@ impl Regex {
         }
 
         let mut pos = start;
-        let end = input.len() - min_alt_len + 1;
         while pos < end {
-            pos = match shared_first_code_unit {
-                Some(first) => input.find_code_unit(pos, end, first),
-                None => find_ascii_case_insensitive_code_unit_in_set(input, pos, end, &first_code_units),
-            }?;
+            pos = alternatives.find_start(input, pos, end)?;
 
             if has_code_units_at_places {
                 // NB: The shortest alternative fits at the candidate, so the candidate has these code units after it.
@@ -522,24 +516,6 @@ impl Regex {
 }
 
 #[inline(always)]
-fn find_ascii_case_insensitive_code_unit_in_set<I: vm::Input>(
-    input: I,
-    start: usize,
-    end: usize,
-    needles: &[bool; 128],
-) -> Option<usize> {
-    let mut pos = start;
-    while pos < end {
-        let code_unit = input.code_unit(pos);
-        if code_unit <= 0x7F && needles[fold_ascii_for_compare(code_unit) as usize] {
-            return Some(pos);
-        }
-        pos += 1;
-    }
-    None
-}
-
-#[inline(always)]
 fn has_ascii_word_boundaries_at<I: vm::Input>(input: I, match_start: usize, match_end: usize) -> bool {
     let left_is_word = match_start > 0 && is_ascii_word_code_unit(input.code_unit(match_start - 1));
     let right_is_word = match_end < input.len() && is_ascii_word_code_unit(input.code_unit(match_end));
@@ -556,8 +532,13 @@ mod tests {
             ignore_case,
             ..Flags::default()
         };
-        let input: Vec<u16> = input.encode_utf16().collect();
-        Regex::literal_alt_search(input.as_slice(), start, &alts, &flags).map(|found| [found.start, found.end])
+        let alts = LiteralAlternativeSearch::new(alts, ignore_case);
+        let utf16: Vec<u16> = input.encode_utf16().collect();
+        let found = Regex::literal_alt_search(utf16.as_slice(), start, &alts, &flags);
+        if input.is_ascii() {
+            assert_eq!(found, Regex::literal_alt_search(input.as_bytes(), start, &alts, &flags));
+        }
+        found.map(|found| [found.start, found.end])
     }
 
     #[test]
@@ -577,6 +558,20 @@ mod tests {
     }
 
     #[test]
+    fn literal_alternation_searches_across_blocks() {
+        for offset in 0..40 {
+            let prefix = ".".repeat(offset);
+            let input = format!("{prefix}cartDogcat");
+            assert_eq!(search(true, &input, 0), Some([offset + 4, offset + 7]));
+            assert_eq!(search(false, &input, 0), Some([offset + 7, offset + 10]));
+            assert_eq!(
+                search(false, &format!("{prefix}ţatdog"), 0),
+                Some([offset + 3, offset + 6])
+            );
+        }
+    }
+
+    #[test]
     fn literal_alternation_with_shared_first_code_unit_ignores_case() {
         let alts: Vec<Vec<u16>> = ["<script", "<style"]
             .iter()
@@ -586,6 +581,7 @@ mod tests {
             ignore_case: true,
             ..Flags::default()
         };
+        let alts = LiteralAlternativeSearch::new(alts, true);
         let search = |input: &str, start: usize| {
             let utf16: Vec<u16> = input.encode_utf16().collect();
             let from_utf16 =
