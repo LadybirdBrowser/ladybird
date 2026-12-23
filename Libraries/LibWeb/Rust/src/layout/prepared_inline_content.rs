@@ -233,6 +233,10 @@ impl InlineBoxEvent {
         self.position & !Self::LEAVES_BEFORE_ITEM
     }
 
+    pub(super) fn item_index(&self) -> usize {
+        (self.position() >> 1) as usize
+    }
+
     /// Whether the box ended before the item at this position began, instead of with that item.
     pub(super) fn leaves_before_item(&self) -> bool {
         self.position & Self::LEAVES_BEFORE_ITEM != 0
