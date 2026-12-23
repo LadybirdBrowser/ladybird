@@ -9,4 +9,8 @@ Collection before: 0
 Collection after: 2, true, true, rgb(0, 128, 0)
 Contextual: 2, true, false
 Shared whitespace: "\n          x", "\ny        "
+Text parents: true, true
+Text siblings: true, true, true, true
+Element siblings: true, true
+Text roots: true, true
 Customized input: true, custom

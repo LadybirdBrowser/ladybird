@@ -772,19 +772,33 @@ fn text_prefix(
 
 /// A new Text node with the data `data` in the node document of `context`.
 pub(crate) fn create_text(main_thread: &mut MainThread<'_>, context: NodeRef, data: ak::Utf16String) -> NodeRef {
+    create_text_with_links(main_thread, context, data, |_| {})
+}
+
+/// Initialize the new node's links before publishing it. The caller must update any links
+/// from existing nodes immediately after allocation.
+#[inline]
+pub(super) fn create_text_with_links(
+    main_thread: &mut MainThread<'_>,
+    context: NodeRef,
+    data: ak::Utf16String,
+    initialize_links: impl FnOnce(&mut super::node_core::NodeCore),
+) -> NodeRef {
     let objects = node_objects();
     // OPTIMIZATION: The node document is already a compressed pointer, even for
     //               the document itself. Use it as is when initializing a new node.
     let document_pointer = context.core().document();
-    allocate(main_thread, context, &objects.text, |node| TextObject {
-        text: text_prefix(
+    allocate(main_thread, context, &objects.text, |node| {
+        let mut text = text_prefix(
             objects.words(objects.hooks.text_vtable),
             NodeClassId::Text,
             NodeType::TEXT_NODE,
             node,
             document_pointer,
             data,
-        ),
+        );
+        initialize_links(&mut text.character_data.node.core);
+        TextObject { text }
     })
 }
 
