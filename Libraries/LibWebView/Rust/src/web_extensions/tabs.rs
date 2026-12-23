@@ -1424,7 +1424,7 @@ impl TabAccess {
             Some(_) => return Err("url is not a URL pattern or a list of them".to_owned()),
         };
         let urls = urls
-            .map(|urls| MatchPatternSet::parse_tab_query(urls, &self.uuid))
+            .map(|urls| MatchPatternSet::parse_documents(urls, &self.uuid))
             .transpose()?;
 
         let window_type = match optional_string(query_info, "windowType")? {

@@ -76,6 +76,10 @@ click Open %s: ""
 onclick: none
 pageUrl is this page: true, tab: true
 onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":"number","modifiers":[],"button":0}
+Any extension: undefined
+Another extension: undefined
+without host access: Everywhere
+frame of the extension: Any extension
 removeAll: undefined
 without host access: Everywhere
 page after removeAll: 

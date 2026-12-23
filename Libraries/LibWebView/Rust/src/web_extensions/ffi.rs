@@ -411,7 +411,7 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     update(
         &mut ffi_extension.menus,
         permissions.has("menus") || permissions.has("contextMenus"),
-        || Some(ExtensionMenus::new(button_context)),
+        || Some(ExtensionMenus::new(button_context, &extension.uuid)),
     );
     ffi_extension.cookies = CookieAccess::new(&extension.manifest).map(|mut access| {
         access.private_browsing_allowed = extension.private_browsing_allowed;
