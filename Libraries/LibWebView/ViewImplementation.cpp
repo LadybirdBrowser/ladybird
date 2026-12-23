@@ -4550,17 +4550,20 @@ ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState syst
             return;
         }
 
-        m_geolocation_requests.set({ requesting_page, request_id }, { provider_request_id.release_value(), move(reply) });
-        m_geolocation_request_documents.set({ requesting_page, request_id }, document_id);
-    };
-
-    on_cancel_geolocation_position_request = [this](WebContentPage& requesting_page, u64 request_id) {
-        ScopeGuard update_location_in_use = [this] { this->update_location_in_use(); };
-        auto provider_request_id = m_geolocation_requests.take({ requesting_page, request_id });
-        if (!provider_request_id.has_value())
-            return;
-        Application::the().cancel_geolocation_position_request(provider_request_id->provider_id);
-        m_geolocation_request_documents.remove({ requesting_page, request_id });
+        GeolocationRequestKey key { requesting_page, request_id };
+        reply.on_cancelled([weak_this = make_weak_ptr(), key] {
+            auto* view = weak_this.ptr();
+            if (!view)
+                return;
+            auto request = view->m_geolocation_requests.take(key);
+            if (!request.has_value())
+                return;
+            Application::the().cancel_geolocation_position_request(request->provider_id);
+            view->m_geolocation_request_documents.remove(key);
+            view->update_location_in_use();
+        });
+        m_geolocation_requests.set(key, { provider_request_id.release_value(), move(reply) });
+        m_geolocation_request_documents.set(key, document_id);
     };
 
     on_start_geolocation_position_watch = [this, geolocation_error_code, geolocation_result_handler](WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id) {

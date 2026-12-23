@@ -2042,7 +2042,7 @@ void Page::cancel_geolocation_position_request(u64 request_id)
     if (m_active_geolocation_request_id != request_id)
         return;
 
-    client().page_did_cancel_geolocation_position_request(request_id);
+    client().page_did_cancel_geolocation_position_request();
     m_active_geolocation_request_id = {};
     start_next_geolocation_position_request();
 }

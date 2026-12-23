@@ -3262,12 +3262,6 @@ void WebContentPage::did_request_fail_held_notification_show_for_testing()
         recording_backend->fail_held_shows_of(id());
 }
 
-void WebContentPage::did_cancel_geolocation_position_request(u64 request_id)
-{
-    if (view().on_cancel_geolocation_position_request)
-        view().on_cancel_geolocation_position_request(*this, request_id);
-}
-
 void WebContentPage::did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId document_id)
 {
     if (!document_may_use(document_id, Web::Permissions::PermissionName::Geolocation)) {
