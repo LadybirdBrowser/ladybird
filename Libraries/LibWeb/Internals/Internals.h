@@ -55,6 +55,9 @@ public:
 
     virtual ~Internals() override;
 
+    HTML::Window& window() const;
+    Page& page() const;
+
     void signal_test_is_done(Utf16String const& text);
     void force_incompatible_visual_context_tree_rebuild();
     void set_force_dark_enabled(bool);
@@ -179,11 +182,6 @@ public:
     // NB: The objects that the DevTools methods of the Rust bindings keep, in a cell of the Rust bindings.
     GC::Ptr<GC::ForeignCell> devtools_objects() const { return m_devtools_objects; }
     void set_devtools_objects(GC::Ref<GC::ForeignCell> devtools_objects) { m_devtools_objects = devtools_objects; }
-
-    void find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive, bool dim_page);
-    void find_in_page_next_match();
-    void find_in_page_end();
-    bool is_dimmed_for_find_in_page();
 
     WebIDL::ExceptionOr<void> set_clipboard_file(Utf16String const& name, Utf16String const& mime_type, Utf16String const& data);
     void set_clipboard_text(Utf16String const& text);
@@ -356,9 +354,6 @@ private:
     Web::MouseEvent mouse_event_through_ui_process_at(Web::MouseEvent::Type, double x, double y);
     void send_mouse_events_through_ui_process(Vector<Web::MouseEvent>, GC::Ref<WebIDL::Promise>);
     explicit Internals(HTML::Window&);
-
-    HTML::Window& window() const;
-    Page& page() const;
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 

@@ -60,6 +60,9 @@ bool web_selection_contains_node(Selection const*, void* node, bool allow_partia
 size_t web_selection_to_string(Selection const*);
 u8 web_selection_focus_affinity(Selection const*);
 
+// Defined in Bindings/Rust/src/page/find_in_page.rs.
+void web_page_find_in_page_clear_active_match(GC::ForeignCell const*);
+
 // Called by Bindings/Rust/src/selection/selection.rs.
 bool web_selection_stringify_text_control_or_update_layout(void* document, bool range_has_contents, size_t* text);
 }
@@ -94,7 +97,8 @@ void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::
     if (old_range)
         old_range->set_associated_with_selection(false);
 
-    document.page().clear_find_in_page_active_match();
+    if (auto find_in_page_session = document.page().find_in_page_session())
+        web_page_find_in_page_clear_active_match(find_in_page_session.ptr());
 
     if (range)
         range->set_associated_with_selection(true);

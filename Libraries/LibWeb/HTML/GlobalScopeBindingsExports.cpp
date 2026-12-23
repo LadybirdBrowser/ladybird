@@ -141,7 +141,6 @@ size_t web_html_event_loop_termination_nesting_level();
 void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
-bool web_html_window_find(DOM::EventTarget*, FlatPtr string);
 bool web_html_window_open(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr url, FlatPtr target, FlatPtr features, WindowProxy** result);
 WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
 Location* web_html_remote_window_location(RemoteWindow*);
@@ -291,11 +290,6 @@ bool web_html_window_page_did_request_prompt(DOM::EventTarget* target, FlatPtr m
         return false;
     *result = answer.release_value().to_raw_leaked();
     return true;
-}
-
-bool web_html_window_find(DOM::EventTarget* target, FlatPtr string)
-{
-    return as_window(target).find(Utf16String::from_raw(string));
 }
 
 bool web_html_window_open(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, FlatPtr url, FlatPtr window_target, FlatPtr features, WindowProxy** result)

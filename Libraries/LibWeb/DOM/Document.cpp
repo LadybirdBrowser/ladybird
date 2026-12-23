@@ -239,6 +239,10 @@ void web_animation_dispatch_pending_animation_events(Document*, Animations::Rust
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_document_populate_with_html_head_and_body(Document&);
 
+// Defined in Bindings/Rust/src/page/find_in_page.rs.
+void web_page_find_in_page_did_drop_highlighted_matches(GC::ForeignCell const*);
+void web_page_find_in_page_forget_document(GC::ForeignCell const*, Document const*);
+
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
@@ -1130,12 +1134,6 @@ void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
     RustFFI::rust_dom_update_highlight_states_if_needed(this, &read);
 }
 
-void Document::did_drop_find_in_page_highlighted_matches()
-{
-    if (!page().has_find_in_page_highlighted_matches())
-        page().stop_dimming_for_find_in_page();
-}
-
 // NB: The document open steps run these steps of LibWeb, see Bindings/Rust/src/dom/document.rs.
 void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated()
 {
@@ -1755,8 +1753,10 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // NB: Called during layout update.
     set_needs_to_record_display_list();
 
-    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read))
-        did_drop_find_in_page_highlighted_matches();
+    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read)) {
+        if (auto find_in_page_session = page().find_in_page_session())
+            web_page_find_in_page_did_drop_highlighted_matches(find_in_page_session.ptr());
+    }
 
     // Broadcast the current viewport rect to any new committed boxes, so they know whether
     // they're visible or not.
@@ -5221,10 +5221,8 @@ void Document::destroy()
     abort();
 
     m_page->notifications_document_destroyed(*this);
-    if (RustFFI::rust_dom_has_find_in_page_highlighted_matches(this)) {
-        RustFFI::rust_dom_set_find_in_page_highlighted_matches(this, {});
-        did_drop_find_in_page_highlighted_matches();
-    }
+    if (auto find_in_page_session = m_page->find_in_page_session())
+        web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
     stop_compositor_animation_timers();
     cancel_active_refresh();
 
@@ -7326,49 +7324,6 @@ void Document::process_pending_top_layer_layout_changes(Layout::BegunRead const&
     // NB: The box an element that left the top layer had in the viewport's list may no longer be bound to the element,
     //     so the viewport's list is planned again whatever the elements' marks find.
     set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange);
-}
-
-Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensitivity case_sensitivity)
-{
-    return find_matching_text(query, case_sensitivity, {}, false);
-}
-
-GC::Ptr<Range> Document::find_first_matching_text(Utf16View query, CaseSensitivity case_sensitivity, Optional<BoundaryPoint> const& search_start)
-{
-    auto matches = find_matching_text(query, case_sensitivity, search_start, true);
-    if (matches.is_empty())
-        return nullptr;
-    return matches.first().ptr();
-}
-
-Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensitivity case_sensitivity, Optional<BoundaryPoint> const& search_start, bool first_match_only)
-{
-    Layout::ForcedReadScope read { *this };
-    // Ensure the layout tree exists before searching for text matches.
-    update_layout(UpdateLayoutReason::DocumentFindMatchingText);
-
-    if (!layout_node(read))
-        return {};
-
-    // NB: The search compares positions in the flat tree, which reads the assigned nodes of slots.
-    if (search_start.has_value())
-        assign_slottables_if_needed();
-
-    auto query_view = Layout::RustFFI::FfiUtf16View {
-        .latin1 = query.has_latin1_storage() ? query.latin1_span().data() : nullptr,
-        .utf16 = query.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(query.utf16_span().data()),
-        .length = query.length_in_code_units(),
-    };
-    // NB: libweb_rust finds the matches and the text nodes they lie in, see Rust/src/layout/script_entries.rs.
-    Vector<GC::Root<Range>> matches;
-    Layout::RustFFI::layout_script_find_matching_text(
-        layout_node(read)->document_host(), Layout::Node::slot_id(layout_node(read)), this, query_view,
-        case_sensitivity == CaseSensitivity::CaseSensitive,
-        search_start.has_value() ? search_start->node.ptr() : nullptr, search_start.has_value() ? search_start->offset : 0,
-        first_match_only, &matches, [](void* context, Node const* start, size_t start_offset, Node const* end, size_t end_offset) {
-            static_cast<Vector<GC::Root<Range>>*>(context)->append(Range::create(const_cast<Node&>(*start), start_offset, const_cast<Node&>(*end), end_offset));
-        });
-    return matches;
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

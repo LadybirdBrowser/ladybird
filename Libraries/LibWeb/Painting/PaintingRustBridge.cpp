@@ -396,11 +396,12 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     auto device_viewport_rect = navigable_of_document ? navigable_of_document->present_viewport_rect() : Gfx::IntRect {};
     auto has_root_blocking_wheel_event_listener = Painting::has_root_blocking_wheel_event_listener(document);
     auto& inputs = storage.inputs;
-    inputs.find_in_page_dim_opacity = document.page().find_in_page_dim_opacity(document);
+    auto find_in_page_dim = document.page().find_in_page_dim(document);
+    inputs.find_in_page_dim_opacity = find_in_page_dim.opacity;
     // The page counts as dimmed until the fade timer has ended the fade, because that is when the matches of an ended
     // find are cleared. Before then they would be painted as ordinary highlights.
-    inputs.dims_page_for_find_in_page = document.page().is_dimmed_for_find_in_page(document) || document.page().is_fading_find_in_page_dim(document);
-    inputs.find_in_page_current_match_scale = document.page().find_in_page_current_match_scale(document);
+    inputs.dims_page_for_find_in_page = find_in_page_dim.is_dimmed || find_in_page_dim.is_fading;
+    inputs.find_in_page_current_match_scale = find_in_page_dim.current_match_scale;
     auto mark_color_scheme = document.page().preferred_color_scheme();
     inputs.mark_color = CSS::SystemColor::mark(mark_color_scheme);
     inputs.mark_text_color = CSS::SystemColor::mark_text(mark_color_scheme);

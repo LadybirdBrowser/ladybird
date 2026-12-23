@@ -1430,9 +1430,6 @@ public:
     [[nodiscard]] bool is_pdf_viewer() const { return m_is_pdf_viewer; }
     void set_is_pdf_viewer() { m_is_pdf_viewer = true; }
 
-    Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity);
-    GC::Ptr<Range> find_first_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start);
-
     void parse_html_from_a_string(Utf16View, void* configuration = nullptr);
 
     // The DevTools console of the document, a cell of the Rust bindings (see HTML/Scripting/DevToolsConsole.h), or
@@ -1646,8 +1643,6 @@ private:
     void set_the_frozen_base_url(HTML::HTMLBaseElement const&, URL::URL const& old_base_url);
 
     void cancel_active_refresh();
-
-    Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start, bool first_match_only);
 
     bool update_is_fully_active() const;
     bool compute_is_fully_active() const;
@@ -2003,7 +1998,6 @@ private:
             | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES;
         return m_document_core.highlight_flags & flags || m_document_core.highlight_styles_dom_tree_version != dom_tree_version();
     }
-    void did_drop_find_in_page_highlighted_matches();
 
     // NB: These make finding the first <base href> or <base target> element O(1).
     GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_href_in_tree_order;

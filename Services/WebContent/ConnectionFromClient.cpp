@@ -3339,7 +3339,7 @@ void ConnectionFromClient::find_in_page_next_match(Web::PageId page_id)
     if (!page.has_value())
         return;
 
-    auto result = page->page().find_in_page_next_match();
+    auto result = page->page().continue_find_in_page(Web::Page::FindInPageStep::NextMatch);
     async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
 }
 
@@ -3349,7 +3349,7 @@ void ConnectionFromClient::find_in_page_previous_match(Web::PageId page_id)
     if (!page.has_value())
         return;
 
-    auto result = page->page().find_in_page_previous_match();
+    auto result = page->page().continue_find_in_page(Web::Page::FindInPageStep::PreviousMatch);
     async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
 }
 
@@ -3359,7 +3359,7 @@ void ConnectionFromClient::find_in_page_end(Web::PageId page_id)
     if (!page.has_value())
         return;
 
-    page->page().find_in_page_end();
+    page->page().continue_find_in_page(Web::Page::FindInPageStep::End);
 }
 
 void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)

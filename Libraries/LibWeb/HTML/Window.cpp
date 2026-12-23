@@ -1382,28 +1382,4 @@ bool Window::is_supported_property_name(Utf16FlyString const& name) const
     return const_cast<Window&>(*this).document_tree_child_navigable_target_name_property_set().contains(name);
 }
 
-bool Window::find(Utf16View string)
-{
-    auto& document = associated_document();
-    if (string.is_empty() || !document.is_fully_active())
-        return false;
-
-    auto selection = document.get_selection();
-    if (!selection)
-        return false;
-
-    Optional<DOM::BoundaryPoint> search_start;
-    if (auto current_range = selection->range())
-        search_start = current_range->end();
-    auto match = document.find_first_matching_text(string, CaseSensitivity::CaseInsensitive, search_start);
-    if (!match)
-        return false;
-
-    auto start = match->start();
-    auto end = match->end();
-    MUST(selection->set_base_and_extent(start.node, start.offset, end.node, end.offset));
-    selection->scroll_focus_into_view();
-    return true;
-}
-
 }

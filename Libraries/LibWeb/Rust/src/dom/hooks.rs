@@ -4463,6 +4463,9 @@ pub enum GeometryRead {
     WindowScroll,
     /// Brings the whole layout of the node, a document, up to date, as a report of its accessibility tree reads it.
     AccessibilityTree,
+    /// Brings the whole layout of the node, a document, up to date, as a search for text reads it, and then the
+    /// assigned nodes of its slots.
+    FindMatchingText,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
     /// Brings layout up to date for the element, as a property of its computed style reads it.

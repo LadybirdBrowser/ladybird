@@ -609,8 +609,6 @@ public:
 
     bool pdf_viewer_supported() const { return m_pdf_viewer_supported; }
 
-    void clear_selection();
-
     struct FindInPageQuery {
         Utf16String string {};
         CaseSensitivity case_sensitivity { CaseSensitivity::CaseInsensitive };
@@ -621,17 +619,25 @@ public:
         size_t current_match_index { 0 };
         Optional<size_t> total_match_count {};
     };
+    // These values match FindInPageStep in Bindings/Rust/src/page/find_in_page.rs.
+    enum class FindInPageStep : u8 {
+        NextMatch,
+        PreviousMatch,
+        End,
+    };
+    // Mirrors FindInPageDim in Bindings/Rust/src/page/find_in_page.rs.
+    struct FindInPageDim {
+        bool is_dimmed { false };
+        bool is_fading { false };
+        float opacity { 0 };
+        float current_match_scale { 1 };
+    };
     FindInPageResult find_in_page(FindInPageQuery const&);
-    FindInPageResult find_in_page_next_match();
-    FindInPageResult find_in_page_previous_match();
-    void find_in_page_end();
-    void clear_find_in_page_active_match();
-    bool has_find_in_page_highlighted_matches() const;
-    bool is_dimmed_for_find_in_page(DOM::Document const&) const;
+    FindInPageResult continue_find_in_page(FindInPageStep);
+    FindInPageDim find_in_page_dim(DOM::Document const&) const;
     void stop_dimming_for_find_in_page();
-    float find_in_page_dim_opacity(DOM::Document const&) const;
-    bool is_fading_find_in_page_dim(DOM::Document const&) const;
-    float find_in_page_current_match_scale(DOM::Document const&) const;
+    // The find-in-page session, a cell of the Rust bindings, or null for a page that was never searched.
+    GC::Ptr<GC::ForeignCell> find_in_page_session() const { return m_find_in_page_session; }
 
     bool listen_for_dom_mutations() const { return m_listen_for_dom_mutations; }
     void set_listen_for_dom_mutations(bool);
@@ -666,24 +672,7 @@ private:
     template<typename Callback>
     void for_each_canvas_element(Callback&& callback);
 
-    Vector<GC::Root<DOM::Document>> documents_to_search() const;
     void discard_provisional_navigable_of(HTML::RemoteNavigable&);
-
-    enum class SearchDirection {
-        Forward,
-        Backward,
-    };
-    FindInPageResult perform_find_in_page_query(FindInPageQuery const&, Optional<SearchDirection> = {});
-    void update_find_in_page_active_match(Vector<GC::Root<DOM::Range>> const& matches);
-    void update_find_in_page_highlighted_matches(Vector<GC::Root<DOM::Range>> const& matches, bool highlight_all_matches);
-    void clear_find_in_page_highlighted_matches();
-    void set_find_in_page_dimmed_document(GC::Ptr<DOM::Document>);
-    void bounce_find_in_page_current_match(bool current_match_moved);
-    void start_find_in_page_current_match_bounce();
-    void fade_find_in_page_dim(DOM::Document&, float start_opacity);
-    void clear_find_in_page_highlighted_matches_once_dim_has_faded();
-    GC::Ptr<DOM::Range> find_in_page_active_match();
-    void set_find_in_page_active_match(GC::Ptr<DOM::Range>);
 
     void spin_event_loop_until_own_dialog_closed(HTML::EventLoop&);
     void own_dialog_closed();
@@ -862,21 +851,7 @@ private:
     // NOTE: This value also impacts the navigation processing model.
     bool m_pdf_viewer_supported { true };
 
-    size_t m_find_in_page_match_index { 0 };
-    Optional<FindInPageQuery> m_last_find_in_page_query;
-    URL::URL m_last_find_in_page_url;
-    GC::Weak<DOM::Document> m_find_in_page_active_match_document;
-    Vector<GC::Weak<DOM::Document>> m_find_in_page_highlighted_documents;
-    GC::Weak<DOM::Document> m_find_in_page_dimmed_document;
-    Optional<MonotonicTime> m_find_in_page_current_match_bounce_request_time;
-    Optional<MonotonicTime> m_find_in_page_current_match_bounce_start_time;
-    RefPtr<Core::Timer> m_find_in_page_current_match_bounce_timer;
-    RefPtr<Core::Timer> m_find_in_page_current_match_deferred_bounce_timer;
-    GC::Weak<DOM::Document> m_find_in_page_dim_fade_document;
-    Optional<MonotonicTime> m_find_in_page_dim_fade_start_time;
-    float m_find_in_page_dim_fade_start_opacity { 0 };
-    RefPtr<Core::Timer> m_find_in_page_dim_fade_timer;
-    bool m_find_in_page_clears_highlighted_matches_after_dim_fade { false };
+    GC::Ptr<GC::ForeignCell> m_find_in_page_session;
 
     bool m_listen_for_dom_mutations { false };
     bool m_accessibility_interested { false };
