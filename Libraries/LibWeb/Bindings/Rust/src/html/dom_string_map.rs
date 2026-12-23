@@ -8,13 +8,10 @@
 
 //! https://html.spec.whatwg.org/multipage/dom.html#domstringmap
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View};
+use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View, Vm};
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::{CppElement, is_valid_attribute_local_name};
@@ -28,6 +25,10 @@ pub(crate) struct DOMStringMap {
 impl Wrappable for DOMStringMap {}
 
 impl DOMStringMap {
+    pub(crate) fn create(vm: &Vm, associated_element: CppElement) -> Ref<Self> {
+        allocate(vm, |_| Self { associated_element })
+    }
+
     // https://html.spec.whatwg.org/multipage/dom.html#concept-domstringmap-pairs
     pub(crate) fn supported_property_names(&self, _: &BrandedCallContext<'_>) -> Vec<Utf16String> {
         // The supported property names on a DOMStringMap object at any instant are the names of each pair returned from
@@ -278,11 +279,4 @@ fn data_attribute_name_matches_property_name(attribute_name: Utf16View<'_>, prop
     }
 
     property_name_index == property_name.length_in_code_units()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_string_map_create(element: &LentCppCell<cpp_class::Element>) -> *mut c_void {
-    let vm = element.vm();
-    let associated_element = CppElement::from_lent(element);
-    cell_into_abi(allocate(vm, |_| DOMStringMap { associated_element }))
 }

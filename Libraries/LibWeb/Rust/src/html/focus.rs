@@ -43,6 +43,8 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
+use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::queries::is_before;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
@@ -61,6 +63,7 @@ use crate::html::hyperlink;
 use crate::html::input_state::type_state;
 use crate::html::label;
 use crate::html::microsyntaxes::parse_integer_units;
+use crate::html::navigable::has_cross_origin_ancestor;
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::checked_element_in_group;
@@ -87,6 +90,10 @@ unsafe extern "C" {
     ) -> bool;
     /// Whether `document` or the active document of an ancestor navigable of its has a target element.
     fn web_dom_document_or_an_ancestor_has_target_element(document: NonNull<NodeCell>) -> bool;
+    fn web_html_document_has_sandboxed_automatic_features(document: RawNodeRef) -> bool;
+    fn web_html_document_allow_focus(document: RawNodeRef) -> bool;
+    /// The active document of the top-level traversable of the node navigable of `document`, if this process hosts it.
+    fn web_html_document_top_level_document(document: RawNodeRef) -> RawNullableNodeRef;
 }
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1249,17 +1256,49 @@ pub extern "C" fn rust_html_set_focused_area(document: EntryNode<'_>, focused_ar
     set_focused_area(&mut main_thread, document, focused_area, true);
 }
 
-/// Step 7 of the steps for an element with the autofocus attribute that is inserted into a document, given
-/// `top_document` and `element`.
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-autofocus-attribute
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_add_autofocus_candidate(top_document: EntryNode<'_>, element: &LentNode) {
-    let (mut main_thread, top_document) = top_document.enter();
-    let element = element.hold(&main_thread);
-    let focus = ensure_document_focus(&mut main_thread, top_document);
+/// https://html.spec.whatwg.org/multipage/interaction.html#register-an-autofocus-candidate
+pub(super) fn register_an_autofocus_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // FIXME: 1. If the user has indicated (for example, by starting to type in a form control) that they do not
+    //           wish focus to be changed, then optionally return.
 
-    // 7. If topDocument's autofocus processed flag is false, then remove the element from topDocument's autofocus
-    //    candidates, and append the element to topDocument's autofocus candidates.
+    // 2. Let target be element's node document.
+    let target = element.document();
+
+    // 3. If target is not fully active, then return.
+    if !hooks::is_fully_active(main_thread, target) {
+        return;
+    }
+
+    // 4. If target's active sandboxing flag set has the sandboxed automatic features browsing context flag, then
+    //    return.
+    // SAFETY: The document is live.
+    if unsafe { web_html_document_has_sandboxed_automatic_features(target) } {
+        return;
+    }
+
+    // 5. If the allow focus steps given target return false, then return.
+    // SAFETY: As above.
+    if !unsafe { web_html_document_allow_focus(target) } {
+        return;
+    }
+
+    // AD-HOC: An element in a document with a cross-origin ancestor does not become an autofocus candidate.
+    if has_cross_origin_ancestor(target) {
+        return;
+    }
+
+    // 6. Let topDocument be target's node navigable's top-level traversable's active document.
+    // FIXME: The candidates of a top-level document hosted by another process are kept there. Only an element same
+    //        origin with that document is flushed, which a document isolated from it never is, save for a
+    //        same-origin document under a cross-site one.
+    // SAFETY: As above.
+    let Some(top_document): Option<NodeRef> = (unsafe { web_html_document_top_level_document(target) }).into() else {
+        return;
+    };
+
+    // 7. If topDocument's autofocus processed flag is false, then remove element from topDocument's autofocus
+    //    candidates, and append element to topDocument's autofocus candidates.
+    let focus = ensure_document_focus(main_thread, top_document);
     if !focus.autofocus_processed_flag.get() {
         let candidates = &focus.autofocus_candidates;
         if let Some(index) = candidates.position(element) {

@@ -22,6 +22,7 @@ use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::html::html_or_svg_element;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::layout::layout_changes::set_math_attribute_facts;
@@ -107,6 +108,7 @@ pub(crate) fn attribute_change_steps(
     }
     let local_name = name.local_name().raw_identity();
 
+    html_or_svg_element::attribute_change_steps(main_thread, element, name);
     global_event_handler_attribute_change_steps(main_thread, element, name);
 
     if value_changed && layout_reads_attribute(local_name) {

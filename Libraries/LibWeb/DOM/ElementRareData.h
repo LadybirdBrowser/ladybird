@@ -51,11 +51,6 @@ struct Element::RareData
 
         CSS::ParkedRandomBaseValues random_base_values_without_style_node;
 
-        // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset-dev
-        GC::Ptr<HTML::DOMStringMap> dataset;
-
-        // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
-        Utf16String cryptographic_nonce;
 
         // The stamp Element::animation_style_generation() gives, or 0 while nothing has read one, see Element.cpp.
         u64 animation_style_generation { 0 };

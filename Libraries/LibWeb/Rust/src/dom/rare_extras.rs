@@ -19,7 +19,8 @@
 //! reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the objects that nodes keep once
 //! they made them, such as those of [SameObject] attributes (see svg/reflected_objects.rs), the scripts that
 //! documents are going to execute (see html/script.rs), the lists of speculative fetch URLs of documents (see
-//! html/speculative_html_parser.rs), and the state of navigable containers (see html/navigable_container.rs). Most
+//! html/speculative_html_parser.rs), the state of navigable containers (see html/navigable_container.rs), and the
+//! nonces of elements (see html/html_or_svg_element.rs). Most
 //! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
 //!
 //! SVG elements and documents keep SvgExtras instead: the state of use and animation elements (see svg/use_element.rs
@@ -59,6 +60,7 @@ use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::html_canvas_element::CanvasContextField;
 use crate::html::html_image_element::ImageElementsField;
+use crate::html::html_or_svg_element::NonceField;
 use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::input_extras::InputExtrasField;
 use crate::html::navigable_container::NavigableContainerField;
@@ -167,6 +169,8 @@ pub(crate) struct RarerExtras {
     pub(crate) date_time_fields: DateTimeFieldsField,
     /// The state of an input element that only inputs of some types keep.
     pub(crate) input_extras: InputExtrasField,
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
+    pub(crate) nonce: NonceField,
     /// The part names of an element.
     pub(crate) part_names: PartNamesField,
     /// The set entries of the CustomStateSet of an element.

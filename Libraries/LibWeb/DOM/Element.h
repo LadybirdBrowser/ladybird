@@ -58,12 +58,6 @@ class Element;
 
 }
 
-namespace Web::HTML {
-
-class HTMLOrSVGOrMathMLElement;
-
-}
-
 namespace Web::Bindings {
 
 class WrapperWorld;
@@ -744,8 +738,6 @@ protected:
     virtual size_t external_memory_size() const override;
 
     CustomElementState custom_element_state() const { return m_custom_element_state; }
-
-    friend class HTML::HTMLOrSVGOrMathMLElement;
 
     void play_or_cancel_animations_after_display_property_change();
 

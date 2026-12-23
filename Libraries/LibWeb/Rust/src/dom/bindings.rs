@@ -251,6 +251,7 @@ pub use crate::html::html_element::HTMLElementStringMember;
 pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
 pub use crate::html::html_element::InvalidContentEditableValue;
+use crate::html::html_or_svg_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
@@ -3603,6 +3604,17 @@ pub fn insert_adjacent_text(
         &BorrowedString::of(where_),
         BorrowedString::of(data),
     )
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
+pub fn nonce(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    html_or_svg_element::nonce(node(cx, this))
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
+pub fn set_nonce(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    html_or_svg_element::set_nonce(&mut main_thread, element, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -70,7 +69,7 @@ size_t RustFFI::web_html_script_element_cryptographic_nonce_if_nonceable(Node* n
     auto& element = as<Element>(*node);
     if (is_element_nonceable(element) != Nonceable::Yes)
         return Utf16String {}.into_raw();
-    return Utf16String { HTML::HTMLOrSVGOrMathMLElement::nonce(element) }.into_raw();
+    return rust_html_nonce(&element);
 }
 
 static HTML::ScriptFetchOptions script_fetch_options_from_ffi(RustFFI::FfiScriptFetchOptions const& options)
