@@ -1231,15 +1231,9 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 pub(super) fn verify_class_steps() {
     for index in 0..NODE_CLASS_ID_COUNT {
         let class = NodeClassId::from_index(index);
-        // NB: MathML elements also have the attribute change steps of their C++ base class.
-        let shared_cxx_steps = if class.is_a(NodeClassId::MathMLElement) {
-            NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
-        } else {
-            0
-        };
         let cxx_steps = class.cxx_steps();
         assert!(
-            cxx_steps & RUST_CLASS_STEPS[index] & !shared_cxx_steps == 0,
+            cxx_steps & RUST_CLASS_STEPS[index] == 0,
             "a class has a step both in Rust and in C++"
         );
         assert!(
