@@ -1,0 +1,12 @@
+read: observer saw: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+read: rules: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+read: fonts: First, Second
+remove rule: observer saw: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+remove rule: rules: CSSMediaRule, CSSStyleRule
+remove rule: fonts: Second
+insert rule: observer saw: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+insert rule: rules: CSSFontFaceRule, CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+insert rule: fonts: Third, First, Second
+remove sheet: observer saw: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+remove sheet: rules: CSSFontFaceRule, CSSMediaRule, CSSStyleRule
+remove sheet: fonts: none

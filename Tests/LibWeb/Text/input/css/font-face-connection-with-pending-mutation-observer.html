@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parser connects the font faces of a style element while a mutation observer has yet to hear of the element.
+    // The observer's callback then reads the rules of the sheet, and changes them.
+    async function check(name, change) {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `
+            <!DOCTYPE html>
+            <script>
+                window.seen = [];
+                new MutationObserver(() => {
+                    const style = document.getElementById("fonts");
+                    const sheet = style?.sheet;
+                    if (!sheet)
+                        return;
+                    window.sheet ??= sheet;
+                    seen.push([...sheet.cssRules].map(rule => rule.constructor.name).join(", "));
+                    if (seen.length === 1)
+                        (${change})(sheet, style);
+                }).observe(document, { childList: true, subtree: true });
+            <\/script>
+            <style id="fonts">
+                @font-face { font-family: First; src: url(data:font/woff2,first); }
+                @media all { @font-face { font-family: Second; src: url(data:font/woff2,second); } }
+                p { color: green; }
+            </style>
+            <p>Text</p>
+        `;
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.append(iframe);
+        await loaded;
+
+        const { seen, sheet } = iframe.contentWindow;
+        println(`${name}: observer saw: ${seen[0]}`);
+        println(`${name}: rules: ${[...sheet.cssRules].map(rule => rule.constructor.name).join(", ")}`);
+        println(`${name}: fonts: ${[...iframe.contentDocument.fonts].map(face => face.family).join(", ") || "none"}`);
+        iframe.remove();
+    }
+
+    promiseTest(async () => {
+        await check("read", () => {});
+        await check("remove rule", sheet => sheet.deleteRule(0));
+        await check("insert rule", sheet => sheet.insertRule("@font-face { font-family: Third; src: url(data:font/woff2,third); }", 0));
+        await check("remove sheet", (sheet, style) => style.remove());
+    });
+</script>
