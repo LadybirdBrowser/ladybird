@@ -5,32 +5,35 @@
  */
 
 //! The mouse, pointer, wheel and touch events that the user agent creates, from what the platform tells of its pointing
-//! devices, or from the options of an event that no device stands behind.
+//! devices, or for no device at all.
 
 use core::f64::consts::PI;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, fly_string, fly_string_raw};
-use libcompositing_rust::css_pixels::FfiCssPixelPoint;
+use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libjs_rust::api::{MarkedVec, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
+use super::boundary_events::{BoundaryEvent, BoundaryEventInterface};
 use super::mouse_event::{MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData};
 use super::pointer_event::{MOUSE_POINTER_ID, PointerEvent, PointerEventData};
 use super::touch::{Touch, TouchData};
 use super::touch_event::{TouchEvent, TouchEventModifiers};
 use super::ui_event::{UIEvent, UIEventData};
 use super::wheel_event::WheelEvent;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{
     CppEventTarget, current_high_resolution_time_of_node_document, web_bindings_dispatch_event,
 };
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
-use crate::dom::event::EventInterface;
+use crate::dom::document::window_proxy_of_document;
+use crate::dom::event::{AnyEvent, EventInterface, dispatch_an_event_of_the_user_agent};
 
 /// The UIEvents::KeyModifier flags of PlatformPointerInput::modifiers.
 const KEY_MODIFIER_ALT: u32 = 1 << 0;
@@ -68,15 +71,6 @@ pub(crate) struct PlatformPointerInput {
 impl PlatformPointerInput {
     /// The state of a mouse event with `button` as the value of its button attribute.
     fn mouse_event_data_with_button(&self, button: i16) -> MouseEventData {
-        let modifiers = [
-            (KEY_MODIFIER_CTRL, MODIFIER_CTRL),
-            (KEY_MODIFIER_SHIFT, MODIFIER_SHIFT),
-            (KEY_MODIFIER_ALT, MODIFIER_ALT),
-            (KEY_MODIFIER_SUPER, MODIFIER_META),
-        ]
-        .iter()
-        .filter(|(key_modifier, _)| self.modifiers & key_modifier != 0)
-        .fold(0, |modifiers, (_, modifier)| modifiers | modifier);
         MouseEventData {
             screen_x: self.screen.x.to_double(),
             screen_y: self.screen.y.to_double(),
@@ -90,7 +84,7 @@ impl PlatformPointerInput {
             movement_y: self.movement.y.to_double(),
             button,
             buttons: self.buttons as u16,
-            modifiers,
+            modifiers: mouse_event_modifiers(self.modifiers),
             created_in_isolated_world: false,
         }
     }
@@ -104,6 +98,10 @@ impl PlatformPointerInput {
     /// The state of a mouse or pointer event.
     fn mouse_event_data(&self) -> MouseEventData {
         self.mouse_event_data_with_button(button_code(self.button))
+    }
+
+    pub(crate) fn viewport_position(&self) -> CssPixelPoint {
+        self.client.into()
     }
 
     pub(crate) fn client_position(&self) -> (f64, f64) {
@@ -138,6 +136,19 @@ impl PlatformPointerInput {
             composed: true,
         }
     }
+}
+
+/// The modifiers of a mouse event that the UIEvents::KeyModifier flags stand for.
+fn mouse_event_modifiers(key_modifiers: u32) -> u16 {
+    [
+        (KEY_MODIFIER_CTRL, MODIFIER_CTRL),
+        (KEY_MODIFIER_SHIFT, MODIFIER_SHIFT),
+        (KEY_MODIFIER_ALT, MODIFIER_ALT),
+        (KEY_MODIFIER_SUPER, MODIFIER_META),
+    ]
+    .iter()
+    .filter(|(key_modifier, _)| key_modifiers & key_modifier != 0)
+    .fold(0, |modifiers, (_, modifier)| modifiers | modifier)
 }
 
 /// The time stamp of an event created for `node` now.
@@ -202,160 +213,152 @@ const DEFAULT_POINTER_EVENT_DATA: PointerEventData = PointerEventData {
     is_primary: false,
 };
 
-/// The options of a mouse event that C++ describes. Laid out as UIEvents::MouseEventOptions.
-#[repr(C)]
-pub(crate) struct MouseEventOptions {
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
-    /// An HTML::WindowProxy, or null.
-    view: *mut c_void,
-    detail: i32,
-    ctrl_key: bool,
-    shift_key: bool,
-    alt_key: bool,
-    meta_key: bool,
-    screen_x: f64,
-    screen_y: f64,
-    client_x: f64,
-    client_y: f64,
-    movement_x: f64,
-    movement_y: f64,
-    button: i16,
-    buttons: u16,
-    /// A DOM::EventTarget, or null.
-    related_target: *const EventTargetCell,
-}
-
-impl MouseEventOptions {
-    /// The MouseEvent the options describe.
-    ///
-    /// # Safety
-    ///
-    /// The interned string of the type must be live, and the view null or live.
-    unsafe fn mouse_event<T: EventInterface>(
-        &self,
-        kind: EventKind,
-        r#type: usize,
-        page: (f64, f64),
-        offset: (f64, f64),
-        time_stamp: f64,
-    ) -> MouseEvent {
-        let event = UIEventData {
-            r#type,
-            time_stamp,
-            view: self.view,
-            detail: self.detail,
-            bubbles: self.bubbles,
-            cancelable: self.cancelable,
-            composed: self.composed,
-        };
-        let modifiers = [
-            (self.ctrl_key, MODIFIER_CTRL),
-            (self.shift_key, MODIFIER_SHIFT),
-            (self.alt_key, MODIFIER_ALT),
-            (self.meta_key, MODIFIER_META),
-        ]
-        .iter()
-        .filter(|(set, _)| *set)
-        .fold(0, |modifiers, (_, modifier)| modifiers | modifier);
-        let data = MouseEventData {
-            screen_x: self.screen_x,
-            screen_y: self.screen_y,
-            page_x: page.0,
-            page_y: page.1,
-            client_x: self.client_x,
-            client_y: self.client_y,
-            offset_x: offset.0,
-            offset_y: offset.1,
-            movement_x: self.movement_x,
-            movement_y: self.movement_y,
-            button: self.button,
-            buttons: self.buttons,
-            modifiers,
-            created_in_isolated_world: false,
-        };
-        // SAFETY: Guaranteed by the caller.
-        MouseEvent::new(unsafe { UIEvent::from_data::<T>(kind, &event) }, data)
-    }
-
-    fn related_target(&self) -> Option<&EventTargetCell> {
-        // SAFETY: The related target is null or live, and C++ holds it for the call.
-        unsafe { self.related_target.as_ref() }
-    }
-}
-
-/// The options of a pointer event that C++ describes. Laid out as UIEvents::PointerEventOptions.
-#[repr(C)]
-pub(crate) struct PointerEventOptions<'a> {
-    mouse: MouseEventOptions,
-    pointer_id: i32,
-    pressure: f32,
-    pointer_type: LentUtf16FlyString<'a>,
-    is_primary: bool,
-}
-
-/// # Safety
-///
-/// The view and the related target of the options must be null or live.
+/// A mouse event whose attributes but the type have their default values, for WebDriver.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_mouse_event(
+pub(crate) extern "C" fn web_ui_events_create_mouse_event(
     r#type: LentUtf16FlyString<'_>,
-    options: &MouseEventOptions,
-    page_x: f64,
-    page_y: f64,
-    offset_x: f64,
-    offset_y: f64,
     time_stamp: f64,
 ) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let mouse_event = unsafe {
-        options.mouse_event::<MouseEvent>(
-            EventKind::MouseEvent,
-            r#type.raw_identity(),
-            (page_x, page_y),
-            (offset_x, offset_y),
-            time_stamp,
-        )
+    let event = UIEventData {
+        r#type: r#type.raw_identity(),
+        time_stamp,
+        view: core::ptr::null_mut(),
+        detail: 0,
+        bubbles: false,
+        cancelable: false,
+        composed: false,
     };
-    let object = allocate(Vm::of_this_thread(), |_| mouse_event);
-    object.event().set_related_target(options.related_target());
-    cell_into_abi(object)
+    // SAFETY: The caller lends the type for the call, and there is no view.
+    let ui_event = unsafe { UIEvent::from_data::<MouseEvent>(EventKind::MouseEvent, &event) };
+    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
+        MouseEvent::new(ui_event, MouseEventData::default())
+    }))
 }
 
+/// Fires a synthetic pointer event of the type at `target`, an element, while the UIEvents::KeyModifier keys `modifiers`
+/// are held. Answers whether it was not canceled.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
+///
 /// # Safety
 ///
-/// The view and the related target of the options must be null or live.
+/// The target must be live. Runs script.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_pointer_event(
+pub(crate) unsafe extern "C" fn web_ui_events_fire_a_synthetic_pointer_event(
+    target: &NodeCell,
     r#type: LentUtf16FlyString<'_>,
-    options: &PointerEventOptions<'_>,
-    page_x: f64,
-    page_y: f64,
-    offset_x: f64,
-    offset_y: f64,
-    time_stamp: f64,
-) -> *mut c_void {
+    not_trusted: bool,
+    modifiers: u32,
+) -> bool {
+    let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
-    let mouse_event = unsafe {
-        options.mouse.mouse_event::<PointerEvent>(
-            EventKind::PointerEvent,
-            r#type.raw_identity(),
-            (page_x, page_y),
-            (offset_x, offset_y),
-            time_stamp,
-        )
+    let (target, document) = unsafe {
+        let document = dom_bindings::node_document(on_main_thread(vm), target);
+        (DomNode::from_cell(target), DomNode::from_cell(document))
     };
+
+    // 1. Let event be the result of creating an event using PointerEvent.
+    // 2. Initialize event's type attribute to e.
+    // 3. Initialize event's bubbles and cancelable attributes to true.
+    // 4. Set event's composed flag.
+    // 7. Initialize event's view attribute to target's node document's Window object, if any, and null otherwise.
+    let event = UIEventData {
+        r#type: r#type.raw_identity(),
+        time_stamp: time_stamp_for(target.cell()),
+        view: window_proxy_of_document(&document),
+        detail: 0,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+    };
+    // SAFETY: The caller lends the type for the call, and the view is null or the live WindowProxy of the document.
+    let ui_event = unsafe { UIEvent::from_data::<PointerEvent>(EventKind::PointerEvent, &event) };
+
+    // 6. Initialize event's ctrlKey, shiftKey, altKey, and metaKey attributes according to the current state of the key
+    //    input device, if any (false for any keys that are not available).
+    let mouse_event = MouseEvent::new(
+        ui_event,
+        MouseEventData {
+            modifiers: mouse_event_modifiers(modifiers),
+            ..MouseEventData::default()
+        },
+    );
+
+    // NB: Synthetic pointer events are not generated by a pointing device. Pointer Events requires their pointerId to
+    //     be -1 and their pointerType to be the empty string.
+    //     https://w3c.github.io/pointerevents/#click-auxclick-and-contextmenu
     let data = PointerEventData {
-        pointer_id: options.pointer_id,
-        pressure: options.pressure,
-        is_primary: options.is_primary,
+        pointer_id: -1,
         ..DEFAULT_POINTER_EVENT_DATA
     };
-    let pointer_type = options.pointer_type.to_utf16_fly_string();
-    let object = PointerEvent::create(Vm::of_this_thread(), mouse_event, data, pointer_type, &[], &[]);
-    object.event().set_related_target(options.mouse.related_target());
-    cell_into_abi(object)
+    let event = PointerEvent::create(vm, mouse_event, data, Utf16FlyString::default(), &[], &[]);
+
+    // 5. If the not trusted flag is set, initialize event's isTrusted attribute to false.
+    if not_trusted {
+        event.event().core().set_is_trusted(false);
+    }
+
+    // FIXME: 8. event's getModifierState() method is to return values appropriately describing the current state of the
+    //           key input device.
+
+    // 9. Return the result of dispatching event at target.
+    dispatch_an_event_of_the_user_agent(target, event)
+}
+
+/// The boundary event `event` of the mouse in `document`, whose WindowProxy is `view`. `input` is the platform event that
+/// moved the mouse, if one did.
+///
+/// # Safety
+///
+/// The view must be null or live.
+pub(super) unsafe fn create_mouse_boundary_event(
+    vm: &Vm,
+    view: *mut c_void,
+    document: DomNode,
+    event: &BoundaryEvent,
+    input: Option<&PlatformPointerInput>,
+) -> AnyEvent {
+    let is_pointer_event = event.interface == BoundaryEventInterface::PointerEvent;
+    // NB: The mouseenter and mouseleave events of a move that no platform event made have no view.
+    let has_view = event.is_over_or_out || is_pointer_event || input.is_some();
+    let ui_event = UIEventData {
+        r#type: event.event_type,
+        time_stamp: time_stamp_for(document.cell()),
+        view: if has_view { view } else { core::ptr::null_mut() },
+        detail: 0,
+        bubbles: event.is_over_or_out,
+        cancelable: event.is_over_or_out,
+        composed: event.is_over_or_out,
+    };
+    // NB: Boundary events are not moves, so their movementX and movementY stay 0.
+    let data = input.map_or_else(MouseEventData::default, |input| {
+        let offset = event.offset.unwrap_or(input.viewport_position());
+        PlatformPointerInput {
+            offset: offset.into(),
+            movement: CssPixelPoint::default().into(),
+            ..*input
+        }
+        .mouse_event_data()
+    });
+    if !is_pointer_event {
+        // SAFETY: A constant interns the type, and the caller guarantees the rest.
+        let ui_event = unsafe { UIEvent::from_data::<MouseEvent>(EventKind::MouseEvent, &ui_event) };
+        return allocate(vm, |_| MouseEvent::new(ui_event, data)).into();
+    }
+    // SAFETY: As above.
+    let ui_event = unsafe { UIEvent::from_data::<PointerEvent>(EventKind::PointerEvent, &ui_event) };
+    // https://w3c.github.io/pointerevents/#the-button-property
+    // Neither buttons nor touch/pen contact changed since last event
+    let mouse_event = MouseEvent::new(ui_event, MouseEventData { button: -1, ..data });
+    let pointer_event_data = PointerEventData {
+        pressure: if data.buttons != 0 {
+            ACTIVE_PRESSURE_DEFAULT_IN_ACTIVE_BUTTON_STATE
+        } else {
+            0.0
+        },
+        is_primary: true,
+        ..DEFAULT_POINTER_EVENT_DATA
+    };
+    PointerEvent::create(vm, mouse_event, pointer_event_data, fly_string!("mouse"), &[], &[]).into()
 }
 
 /// A mouse event from the platform, which bubbles, is cancelable and is composed.

@@ -1522,7 +1522,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                 && let Some(activation_target) = activation_target
                 && Some(activation_target) == keyboard_activation_target(self.main_thread, target, true)
             {
-                hooks::fire_a_trusted_synthetic_click_event(self.main_thread, activation_target, event.modifiers);
+                hooks::fire_a_synthetic_click_event(self.main_thread, activation_target, false, event.modifiers);
                 self.refresh_state();
                 return EventResult::Handled;
             }
@@ -1571,7 +1571,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             if name != activation_event_name {
                 return EventResult::Accepted;
             }
-            hooks::fire_a_trusted_synthetic_click_event(main_thread, activation_target, event.modifiers);
+            hooks::fire_a_synthetic_click_event(main_thread, activation_target, false, event.modifiers);
             self.refresh_state();
             return EventResult::Handled;
         }
@@ -3090,7 +3090,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         );
         // NB: A focus event listener can have changed the input's type, and then the click mustn't activate it.
         if input_state::type_state(neighbor) == INPUT_TYPE_STATE_RADIO_BUTTON {
-            hooks::fire_a_trusted_synthetic_click_event(self.main_thread, neighbor, modifiers);
+            hooks::fire_a_synthetic_click_event(self.main_thread, neighbor, false, modifiers);
         }
         true
     }

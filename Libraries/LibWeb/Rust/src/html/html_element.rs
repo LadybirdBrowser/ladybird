@@ -792,7 +792,7 @@ pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
     prefix.set_click_in_progress(true);
 
     // 4. Fire a synthetic pointer event named click at this element, with the not trusted flag set.
-    hooks::fire_an_untrusted_synthetic_click_event(main_thread, this);
+    hooks::fire_a_synthetic_click_event(main_thread, this, true, 0);
 
     // 5. Unset this element's click in progress flag.
     this.html_element_prefix()

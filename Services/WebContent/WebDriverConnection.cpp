@@ -208,7 +208,7 @@ static bool fire_an_event(EventInterface interface, Utf16FlyString const& name, 
         return false;
 
     auto event = interface == EventInterface::MouseEvent
-        ? Web::UIEvents::create_mouse_event(name, {}, 0, 0, 0, 0, Web::HighResolutionTime::unsafe_shared_current_time())
+        ? Web::UIEvents::create_mouse_event(name, Web::HighResolutionTime::unsafe_shared_current_time())
         : Web::DOM::Event::create(Web::HTML::relevant_settings_object(*target), name);
     return target->dispatch_event(event);
 }

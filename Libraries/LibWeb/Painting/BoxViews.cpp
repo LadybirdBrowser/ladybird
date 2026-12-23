@@ -171,11 +171,6 @@ bool is_navigable_container_viewport_paintable(Layout::Node const& node)
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
 }
 
-static bool is_inline_paintable(Layout::Node const& node)
-{
-    return has_committed_box(node) && Layout::RustFFI::layout_row_is_fragmented_inline(node.document_host(), Layout::Node::slot_id(&node));
-}
-
 static Compositing::ContextRef accumulated_visual_context(Layout::Node const& node)
 {
     auto row = committed_row(node);
@@ -197,20 +192,6 @@ CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const& node,
     if (!value)
         return {};
     return CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(value) };
-}
-
-static CSSPixelPoint mouse_event_origin(Layout::Node const& node)
-{
-    auto row = committed_row(node);
-    if (!row.has_value())
-        return {};
-    if (is_inline_paintable(node)) {
-        Layout::RustFFI::FfiOptionalCssPixelPoint result;
-        Layout::RustFFI::render_state_inline_paintable_first_piece_position(node.document_host(), committed_row_slot(node), &result);
-        if (result.has_value)
-            return { result.x, result.y };
-    }
-    return absolute_padding_box_rect(node).location();
 }
 
 static Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)
@@ -333,9 +314,9 @@ CSSPixelPoint point_to_local(Layout::Node const& node, CSSPixelPoint point, Layo
 // https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
 CSSPixelPoint mouse_event_offset(Layout::Node const& node, CSSPixelPoint viewport_position)
 {
-    // The position where the event occurred, ignoring the transforms that apply to the element and its ancestors,
-    // relative to the origin of the padding edge of the target node.
-    return point_to_local(node, viewport_position, Layout::RustFFI::ViewportSpace::LayoutViewport) - mouse_event_origin(node);
+    CSSPixelPoint offset;
+    Layout::RustFFI::render_state_mouse_event_offset(node.document_host(), committed_row_slot(node), viewport_mapping(node.document()), viewport_position, &offset);
+    return offset;
 }
 
 Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)

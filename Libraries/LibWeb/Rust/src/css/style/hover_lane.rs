@@ -891,12 +891,10 @@ impl StyleEngine {
     }
 }
 
-/// Takes the element the style node `target` names, or none for 0, as the element the hover of `host`'s document
+/// Takes the element the style node `target` names, or none, as the element the hover of `host`'s document
 /// targets, as the events of a mouse move hover it, and moves the engine's hover to it behind what the host wrote
 /// before, where it moves. Answers whether it does.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_request_hover(host: &crate::render_state::DocumentHost, target: u32) -> bool {
-    let target = StyleNodeID::from_raw(target);
+pub(crate) fn request_hover(host: &crate::render_state::DocumentHost, target: Option<StyleNodeID>) -> bool {
     let moves = host.request_hover(target);
     if moves {
         // NB: The hover's chain reads the tree as the host wrote it.

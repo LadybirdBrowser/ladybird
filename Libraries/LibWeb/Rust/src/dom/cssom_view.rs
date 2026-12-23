@@ -42,11 +42,15 @@ use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::script_entries::{TextRange, text_range_rects};
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
+use crate::painting::hit_test::to_css_point;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
 use crate::painting::paintable_data::{
     SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
 };
-use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping, resolved_viewport_mapping};
+use crate::painting::viewport_mapping::{
+    ResolvedViewportMapping, ViewportMapping, ViewportSpace, resolved_viewport_mapping,
+};
+use crate::painting::visual_context::ClipBehavior;
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
@@ -2335,6 +2339,99 @@ impl<'a> ScrollBox<'a> {
         );
         rect.into()
     }
+}
+
+/// What the coordinates of a mouse event are computed from: the committed layout of the active document of a navigable.
+pub struct MouseEventGeometry<'a> {
+    main_thread: &'a MainThread<'a>,
+    host: Option<&'a DocumentHost>,
+    viewport_mapping: ResolvedViewportMapping,
+    /// The values of the scrollX and scrollY attributes of the document's Window, or zero without a navigable.
+    pub scroll_offset: CssPixelPoint,
+}
+
+impl MouseEventGeometry<'_> {
+    /// The offsetX and offsetY of an event at `viewport_position` that is dispatched to `target`, a node of the
+    /// document, or none if the target has no layout node.
+    /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
+    pub fn offset(&self, target: &NodeCell, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
+        let host = self.host?;
+        // SAFETY: The target is live, as the caller holds it.
+        let target = unsafe { NodeRef::from_cell(target, self.main_thread) };
+        let slot = if target.is_document() {
+            host.row_identities(forced_read()).bound_viewport_row()?
+        } else {
+            layout_node(self.main_thread, host, target)?
+        };
+        Some(
+            mouse_event_offset_in_box(host, slot, &self.viewport_mapping, viewport_position)
+                .unwrap_or(viewport_position),
+        )
+    }
+}
+
+/// Runs `body` with the geometry that the coordinates of the mouse events in `document` are computed from. Layout is
+/// used as it is, which is that of the hit test that found the targets, or as the caller brought it up to date.
+pub fn with_mouse_event_geometry<R>(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    body: impl FnOnce(&MouseEventGeometry<'_>) -> R,
+) -> R {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
+    let host = document_and_host(&main_thread, document);
+    // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and move
+    //     a box's visual context to other nodes, so the visual contexts of the boxes are read after it.
+    let viewport_mapping = match host {
+        Some(host) if facts.is_rendered => {
+            let read = host.begun_read_of_script_call(forced_read());
+            resolved_viewport_mapping(&main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+        }
+        _ => ResolvedViewportMapping::unmapped(),
+    };
+    body(&MouseEventGeometry {
+        main_thread: &main_thread,
+        host,
+        viewport_mapping,
+        scroll_offset: CssPixelPoint::new(
+            CssPixels::from_raw(facts.viewport_x),
+            CssPixels::from_raw(facts.viewport_y),
+        ),
+    })
+}
+
+/// The offsetX and offsetY of a mouse event at `viewport_position` whose target has the box in `slot`, or none if that
+/// box is not committed.
+/// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
+pub(crate) fn mouse_event_offset_in_box(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    viewport_mapping: &ResolvedViewportMapping,
+    viewport_position: CssPixelPoint,
+) -> Option<CssPixelPoint> {
+    if !render_state_has_paintable_row(host, slot) {
+        return None;
+    }
+    // The position where the event occurred, ignoring the transforms that apply to the element and its ancestors,
+    // relative to the origin of the padding edge of the target node.
+    let context = host.read_rows(forced_read(), false, |rows| {
+        rows.paintable_data(slot).accumulated_visual_context
+    });
+    let position = viewport_mapping
+        .mapping()
+        .point_to_local(
+            context,
+            viewport_position,
+            ViewportSpace::LayoutViewport,
+            ClipBehavior::Ignore,
+        )
+        .map_or(viewport_position, to_css_point);
+    let origin = crate::painting::ffi::inline_paintable_first_piece_position(host, slot).unwrap_or_else(|| {
+        host.read_rows(forced_read(), false, |rows| {
+            paintable_geometry::first_fragment_padding_box_rect(rows, slot).location()
+        })
+    });
+    Some(CssPixelPoint::new(position.x - origin.x, position.y - origin.y))
 }
 
 // https://drafts.csswg.org/css-scroll-snap-1/#re-snap

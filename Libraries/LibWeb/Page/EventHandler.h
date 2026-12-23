@@ -21,7 +21,6 @@
 #include <LibGC/Weak.h>
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/PseudoElement.h>
-#include <LibWeb/DOM/HoverEventData.h>
 #include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
@@ -154,7 +153,6 @@ public:
     static bool content_navigable_event_handler(DOM::Node* container, EventHandler** handler);
     static EventHandler* hosted_focused_navigable_event_handler(EventHandler*);
     static DOM::Node* keyboard_activation_target(EventHandler*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
-    static void fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers);
     static void show_the_picker_if_applicable(DOM::Node* input);
     static void scroll_for_key(EventHandler*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
 
@@ -361,8 +359,8 @@ private:
     PointerCaptureEventsFired process_pending_pointer_capture(Layout::BegunRead const&, PointerState&);
     void fire_pointer_capture_event(Layout::BegunRead const&, PointerState&, Utf16FlyString const& event_name, DOM::Node& target);
     void release_pointer_capture_implicitly(Layout::BegunRead const&, PointerState&);
-    void track_the_effective_position_of_the_legacy_mouse_pointer(GC::Ptr<DOM::Node>, Optional<DOM::HoverEventData> = {});
-    void move_effective_legacy_mouse_pointer_position(DOM::Document&, GC::Ptr<DOM::Node>, DOM::HoverEventData const&);
+    void track_the_effective_position_of_the_legacy_mouse_pointer(GC::Ptr<DOM::Node>, Optional<UIEvents::PlatformPointerInput> const& = {});
+    void move_effective_legacy_mouse_pointer_position(DOM::Document&, GC::Ptr<DOM::Node>, UIEvents::PlatformPointerInput const&);
     void report_hovered_node_to_client(GC::Ptr<DOM::Node>);
     u64 hover_input_event_id() const;
     void report_hovered_link_to_client(GC::Ptr<DOM::Node>);

@@ -67,12 +67,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
     AutocorrectionState used_autocorrection_state() const;
 
-    enum class NotTrusted {
-        No,
-        Yes,
-    };
-    static bool fire_a_synthetic_pointer_event(Utf16FlyString const& type, DOM::Element& target, NotTrusted not_trusted, u32 modifiers = 0);
-
     // NB: A form-associated custom element is in the categories of form-associated elements but for that of
     //     autocapitalize-and-autocorrect inheriting elements, and its class is in none of them.
     // https://html.spec.whatwg.org/multipage/forms.html#form-associated-element

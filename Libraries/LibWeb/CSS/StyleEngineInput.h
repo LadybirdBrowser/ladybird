@@ -51,7 +51,6 @@ class StyleEngine;
 WEB_API void record_document_tree_tracked(DOM::Document&);
 
 // The hover moves to the element `node` is, or is inside of, or off the document for none.
-void move_style_hover(DOM::Document&, GC::Ptr<DOM::Node> node);
 
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 

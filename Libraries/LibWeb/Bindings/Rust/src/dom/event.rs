@@ -25,7 +25,7 @@ use libweb_rust::dom::event::{EVENT_CORE_OFFSET, EventCore, EventKind};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs, window_proxy_in_realm};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::wrap_wrappable;
+use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Interface, InterfaceWrapper, Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
@@ -541,4 +541,15 @@ pub(crate) unsafe extern "C" fn web_dom_event_create(
     cell_into_abi(allocate(Vm::of_this_thread(), |_| {
         Event::new_of_kind::<Event>(EventKind::Other, r#type, &init, time_stamp)
     }))
+}
+
+/// Dispatches `event`, which must not be an activation triggering input event, to `target`, a node, and answers whether
+/// it was not canceled. https://dom.spec.whatwg.org/#concept-event-dispatch
+pub(crate) fn dispatch_an_event_of_the_user_agent(target: DomNode, event: impl Into<AnyEvent>) -> bool {
+    let event = event.into();
+    dom_bindings::dispatch_event(
+        on_main_thread(),
+        event.cell(),
+        dom_bindings::event_target_of_node(target.cell()),
+    )
 }

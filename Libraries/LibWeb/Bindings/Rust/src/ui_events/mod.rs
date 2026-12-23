@@ -6,6 +6,7 @@
 
 //! UI Events, https://w3c.github.io/uievents/
 
+pub(crate) mod boundary_events;
 pub(crate) mod composition_event;
 pub(crate) mod event_modifier;
 pub(crate) mod focus_event;

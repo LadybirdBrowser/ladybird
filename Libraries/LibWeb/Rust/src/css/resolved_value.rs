@@ -692,7 +692,7 @@ impl ResolvedValueBox<'_> {
     ) -> StyleValueArc {
         if !self.svg_sizing_properties_apply
             || !self.has_used_box(self.node, self.style)
-            || crate::layout::shell_reads::layout_row_is_fragmented_inline(self.host, self.node)
+            || crate::layout::shell_reads::row_is_fragmented_inline(self.host, self.node)
         {
             return self.computed(property);
         }

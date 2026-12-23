@@ -341,6 +341,17 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
     unsafe { &*core::ptr::from_ref(node).cast() }
 }
 
+/// Dispatches `event`, which triggers no activation, to `target`, and answers false if its canceled flag is set.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+///
+/// Runs script.
+pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
+    let mut main_thread = main_thread(cx);
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    super::dispatch::dispatch_event_at(&mut main_thread, event, event_target(cx, target)).not_canceled
+}
+
 /// Whether a target on the path `event`, which is not being dispatched, would take from the node `target` has a listener
 /// of its type that is not passive.
 pub fn event_path_has_non_passive_listener(cx: impl OnMainThread, event: &EventCell, target: &NodeCell) -> bool {
@@ -733,6 +744,11 @@ pub unsafe fn pointer_lock_element<'a>(
 pub unsafe fn node_document(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
     let node = node(cx, this);
     cell_of(this, node.document())
+}
+
+/// The parent of the node in the flat tree. https://drafts.csswg.org/css-shadow-1/#flat-tree
+pub fn flat_tree_parent(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<NodeCell>> {
+    super::queries::flat_tree_parent(node(cx, this)).map(|parent| NonNull::from(parent.cell()))
 }
 
 /// Whether `this` is a shadow-including inclusive ancestor of `other`.
