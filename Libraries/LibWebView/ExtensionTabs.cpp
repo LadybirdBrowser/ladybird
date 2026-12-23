@@ -975,7 +975,12 @@ Optional<u64> window_id_of(ViewImplementation const& view)
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onCreated
 void view_did_open(ViewImplementation& view)
 {
-    // NB: The view is not done being made yet, so it tells whether it is a tab once the event loop runs.
+    // NB: The UI can report the tab, and send clicks for it, before the event loop gets to a deferred call.
+    if (has_ui()) {
+        place_opened_tab(view.make_weak_ptr());
+        return;
+    }
+    // NB: Without a UI, the tab gets its place at once, and extensions hear of it, so whatever opens it finishes first.
     Core::deferred_invoke([weak_view = view.make_weak_ptr()] {
         if (!weak_view)
             return;

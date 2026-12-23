@@ -166,6 +166,27 @@ TEST_CASE(extension_commands_use_the_active_tab_and_check_private_access)
     }
 }
 
+TEST_CASE(extension_button_works_as_soon_as_the_window_of_a_new_tab_is_reported)
+{
+    Test::HeadlessTestEnvironment environment { "ExtensionButtonOfNewTab"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<CommandApplication>());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(app->load_extension(path));
+
+    // The event loop doesn't run between these, as when the Hub handles the messages of the UI back to back.
+    auto tab = Test::create_view();
+    EXPECT(WebView::ExtensionTabs::window_did_report({ .window_key = 42, .bounds = {}, .view_ids = { tab->view_id() }, .current_index = 0, .moved_view_id = {} }));
+    EXPECT(WebView::ExtensionTabs::window_id_of(*tab).has_value());
+    EXPECT(!WebView::ExtensionActions::click(*tab, extension->id()).is_error());
+
+    auto* popup = app->extension_popup_of_tab(tab->view_id());
+    EXPECT(popup);
+    if (popup) {
+        TRY_OR_FAIL(wait_for_extension_page(popup->view()));
+        app->close_extension_popup(tab->view_id());
+    }
+}
+
 TEST_CASE(pending_shortcuts_finish_when_the_page_is_replaced)
 {
     Test::HeadlessTestEnvironment environment { "PendingExtensionCommands"sv };
