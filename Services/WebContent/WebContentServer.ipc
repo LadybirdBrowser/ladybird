@@ -2,6 +2,7 @@
 #include <LibCompositing/Types.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Rect.h>
+#include <LibGfx/ShareableBitmap.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
@@ -287,6 +288,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_force_dark_settings(Web::PageId page_id, bool enabled, HashMap<String, bool> per_host) =|
     set_force_dark_for_local_roots(Web::PageId page_id, bool enabled) =|
     set_autoplay_settings(Web::PageId page_id, Web::HTML::AutoplayPolicy policy, OrderedHashMap<String, Web::HTML::AutoplayPolicy> site_policies) =|
+    render_svg_icon(Web::PageId page_id, Core::AnonymousBuffer data, Gfx::IntSize size, Web::CSS::PreferredColorScheme color_scheme) => async (Optional<Gfx::ShareableBitmap> icon)
     set_preferred_color_scheme(Web::PageId page_id, Web::CSS::PreferredColorScheme color_scheme) =|
     set_preferred_contrast(Web::PageId page_id, Web::CSS::PreferredContrast contrast) =|
     set_preferred_motion(Web::PageId page_id, Web::CSS::PreferredMotion motion) =|

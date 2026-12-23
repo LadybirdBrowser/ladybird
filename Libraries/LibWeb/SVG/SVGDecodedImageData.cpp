@@ -207,6 +207,48 @@ NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page> host_page, U
     return promise;
 }
 
+static RefPtr<Gfx::Bitmap const> rasterize_icon(HTML::DecodedImageData const& image, Gfx::IntSize size, CSS::PreferredColorScheme color_scheme)
+{
+    auto natural = image.natural_size();
+    for (auto dimension : { natural.width, natural.height }) {
+        if (dimension.has_value() && *dimension <= 0)
+            return {};
+    }
+
+    auto frame_size = size;
+    if (natural.aspect_ratio.has_value()) {
+        auto ratio = natural.aspect_ratio->to_double();
+        if (ratio > size.aspect_ratio())
+            frame_size.set_height(max(1, static_cast<int>(round(size.width() / ratio))));
+        else
+            frame_size.set_width(max(1, static_cast<int>(round(size.height() * ratio))));
+    }
+    auto frame = image.vector_frame(frame_size, color_scheme);
+    if (!frame.has_value())
+        return {};
+    auto bitmap = frame->bitmap_sharing_pixels();
+    if (frame_size == size)
+        return bitmap;
+
+    auto padded = bitmap->cropped({ (frame_size.width() - size.width()) / 2, (frame_size.height() - size.height()) / 2, size.width(), size.height() }, Gfx::Color::Transparent);
+    if (padded.is_error())
+        return {};
+    return padded.release_value();
+}
+
+NonnullRefPtr<Core::Promise<RefPtr<Gfx::Bitmap const>>> render_svg_icon(GC::Ref<Page> host_page, ReadonlyBytes data, Gfx::IntSize size, CSS::PreferredColorScheme color_scheme)
+{
+    auto result = Core::Promise<RefPtr<Gfx::Bitmap const>>::construct();
+    decode_svg_image(host_page, URL::about_blank(), data)
+        ->when_resolved([result, size, color_scheme](auto& image) {
+            result->resolve(rasterize_icon(*image, size, color_scheme));
+        })
+        .when_rejected([result](Error&) {
+            result->resolve(nullptr);
+        });
+    return result;
+}
+
 static SVGPageClient& page_client_of(DOM::Document& document)
 {
     return as<SVGPageClient>(document.page().client());

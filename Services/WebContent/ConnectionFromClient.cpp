@@ -96,6 +96,7 @@
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/PointerLock/PointerLock.h>
+#include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
@@ -3632,6 +3633,25 @@ void ConnectionFromClient::set_force_dark_for_local_roots(Web::PageId page_id, b
 void ConnectionFromClient::set_autoplay_settings(Web::PageId, Web::HTML::AutoplayPolicy policy, OrderedHashMap<String, Web::HTML::AutoplayPolicy> site_policies)
 {
     Web::HTML::AutoplaySettings::the().set_policy(policy, site_policies);
+}
+
+void ConnectionFromClient::render_svg_icon(Web::PageId page_id, Core::AnonymousBuffer data, Gfx::IntSize size, Web::CSS::PreferredColorScheme color_scheme, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value() || !data.is_valid()) {
+        reply({});
+        return;
+    }
+    m_page_host->ensure_compositor_host();
+    page->set_preferred_color_scheme(color_scheme);
+    Web::SVG::render_svg_icon(page->page(), data.bytes(), size, color_scheme)
+        ->when_resolved([reply = move(reply)](RefPtr<Gfx::Bitmap const> const& bitmap) {
+            auto result = bitmap ? bitmap->to_shareable_bitmap() : Gfx::ShareableBitmap {};
+            if (result.is_valid())
+                reply(result);
+            else
+                reply({});
+        });
 }
 
 void ConnectionFromClient::set_preferred_color_scheme(Web::PageId page_id, Web::CSS::PreferredColorScheme color_scheme)
