@@ -64,6 +64,15 @@ fn throw_eval_error<T>(vm: &Vm) -> ThrowCompletionOr<T> {
     vm.throw_completion_with_message(ErrorKind::EvalError, "Blocked by Content Security Policy".to_string())
 }
 
+fn throw_compile_error<T>(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<T> {
+    Err(throw_webassembly_error(
+        vm,
+        realm,
+        WebAssemblyError::Compile,
+        "Blocked by Content Security Policy",
+    ))
+}
+
 /// Runs the steps with each policy of the CSP list of the settings object, in order.
 fn for_each_policy(settings_object: &CppEnvironmentSettingsObject, mut steps: impl FnMut(&Policy<'_>)) {
     find_map_policy(settings_object, |policy| {
@@ -80,15 +89,16 @@ fn is_trusted_script_with_data(value: Value, data: Utf16View<'_>) -> bool {
             .is_some_and(|trusted_script| Utf16View::of_string(trusted_script.data()) == data)
 }
 
-/// Whether the policies of the global of the realm govern the code that script of the realm compiles, which they do
-/// unless the realm is of a wrapper world other than the main one.
+/// Whether the wrapper world of the realm lets its script compile strings or WebAssembly bytes, or nothing if the realm
+/// is of the main world, whose compilation the policies of its global govern.
 ///
 /// INTEROP: The policies of a page do not govern the strings and WebAssembly bytes that script of another world, such
 ///          as the content script of an extension, compiles. That world shares the global's settings object, which
 ///          holds the policies of the page, so the algorithms below would apply those.
-// FIXME: An extension world should get the content script policy of its extension.
-pub(crate) fn policies_of_global_govern_compilation_in(vm: &Vm, realm: Gc<Realm>) -> bool {
-    wrapper_world_if_set_up(vm, realm).is_none_or(|world| world.is_main_world())
+// FIXME: The content scripts of an extension should get its content script policy.
+pub(crate) fn world_allows_compilation(vm: &Vm, realm: Gc<Realm>, wasm: bool) -> Option<bool> {
+    let world = wrapper_world_if_set_up(vm, realm).filter(|world| !world.is_main_world())?;
+    Some(world.allows_compilation(wasm))
 }
 
 /// The source list that governs the compilation of strings and WebAssembly bytes under the policy, if it has one.
@@ -185,6 +195,10 @@ pub(crate) fn ensure_csp_does_not_block_string_compilation(
     parameter_args: &[Value],
     body_arg: Value,
 ) -> ThrowCompletionOr<()> {
+    if let Some(allowed) = world_allows_compilation(vm, realm, false) {
+        return if allowed { Ok(()) } else { throw_eval_error(vm) };
+    }
+
     // OPTIMIZATION: Without a policy, nothing requires Trusted Types and nothing below blocks.
     let settings_object = settings_object_of_realm(vm, realm);
     if find_map_policy(&settings_object, |_| Some(())).is_none() {
@@ -261,6 +275,14 @@ pub(crate) fn ensure_csp_does_not_block_string_compilation(
 
 /// https://w3c.github.io/webappsec-csp/#can-compile-wasm-bytes
 pub(crate) fn ensure_csp_does_not_block_wasm_byte_compilation(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<()> {
+    if let Some(allowed) = world_allows_compilation(vm, realm, true) {
+        return if allowed {
+            Ok(())
+        } else {
+            throw_compile_error(vm, realm)
+        };
+    }
+
     // 1. Let global be realm’s global object.
     // 2. Let result be "Allowed".
     // 3. For each policy of global’s CSP list:
@@ -295,12 +317,7 @@ pub(crate) fn ensure_csp_does_not_block_wasm_byte_compilation(vm: &Vm, realm: Gc
 
     // 4. If result is "Blocked", throw a WebAssembly.CompileError exception.
     if blocked {
-        return Err(throw_webassembly_error(
-            vm,
-            realm,
-            WebAssemblyError::Compile,
-            "Blocked by Content Security Policy",
-        ));
+        return throw_compile_error(vm, realm);
     }
     Ok(())
 }

@@ -1048,6 +1048,40 @@ mod tests {
     }
 
     #[test]
+    fn user_scripts_go_into_documents_that_matches_or_include_globs_match() {
+        let mut scripts = UserScripts::load(None, "1", ProfileOwnership::Owner, &Files);
+        let js = json!([{"file":"one.js"}]);
+        let mut register = |script: Value| scripts.handle("register", &[json!([script])], &Files);
+        assert!(register(json!({"id":"none","js":js})).is_err());
+        assert!(register(json!({"id":"empty","matches":[],"includeGlobs":[],"js":js})).is_err());
+        assert!(register(json!({"id":"no-js","includeGlobs":["*"]})).is_err());
+        register(json!({
+            "id":"both","matches":["https://a.example/*"],"includeGlobs":["https://b.example/*"],
+            "excludeMatches":["*://*/private/*"],"excludeGlobs":["*skip*"],"js":js,
+        }))
+        .unwrap();
+        register(json!({"id":"globs","includeGlobs":["*c.example*"],"js":js})).unwrap();
+        register(json!({"id":"matches","matches":["https://d.example/*"],"includeGlobs":[],"js":js})).unwrap();
+        for (url, expected) in [
+            ("https://a.example/", 1),
+            ("https://b.example/", 1),
+            ("https://a.example/private/", 0),
+            ("https://b.example/private/", 0),
+            ("https://a.example/skip", 0),
+            ("https://b.example/skip", 0),
+            ("https://c.example/", 1),
+            ("https://d.example/", 1),
+            ("https://e.example/", 0),
+            ("data:text/html,c.example", 0),
+            ("moz-extension://c.example/", 0),
+        ] {
+            let mut count = 0;
+            scripts.for_each_file_of_document(url, true, |_, _, _| count += 1);
+            assert_eq!(count, expected, "{url}");
+        }
+    }
+
+    #[test]
     fn a_saved_user_script_whose_file_is_missing_is_left_out() {
         let directory = super::super::resource_path::tests::TemporaryDirectory::new("user-scripts");
         let load = || UserScripts::load(Some(directory.path.clone()), "1", ProfileOwnership::Owner, &Files);

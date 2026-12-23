@@ -3,5 +3,16 @@
     "name": "Optional user scripts",
     "version": "1",
     "optional_permissions": ["userScripts", "storage"],
-    "web_accessible_resources": [{ "resources": ["page.html", "register.html"], "matches": ["<all_urls>"] }]
+    "host_permissions": ["http://*.allowed.userscripts.localhost/*"],
+    "web_accessible_resources": [
+        { "resources": ["page.html", "register.html", "world.html"], "matches": ["<all_urls>"] }
+    ],
+    "content_scripts": [
+        {
+            "matches": ["http://*.allowed.userscripts.localhost/*"],
+            "js": ["content.js"],
+            "run_at": "document_start",
+            "all_frames": true
+        }
+    ]
 }

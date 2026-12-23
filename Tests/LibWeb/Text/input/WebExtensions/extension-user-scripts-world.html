@@ -1,0 +1,111 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="dnr-navigation-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("optional-user-scripts"));
+        const frame = document.createElement("iframe");
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const hostname = host => token + "." + host + ".userscripts.localhost";
+        const load = async (host, csp, script) => {
+            const blocker = script ? `<script src="${script.href}"><\/script>` : "";
+            const url = new URL(
+                await server.createEcho("GET", "/" + crypto.randomUUID(), {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", "Content-Security-Policy": csp },
+                    body: `<!doctype html><body>${blocker}<script>
+                        var pageValue = 3;
+                        addEventListener("load", () => parent.postMessage(
+                            [typeof sharedValue, document.body.dataset.result ?? "none"].join(" "), "*"));
+                    <\/script>`,
+                })
+            );
+            url.hostname = hostname(host);
+            const target = document.createElement("iframe");
+            target.src = url.href;
+            document.body.appendChild(target);
+            if (script) {
+                try {
+                    await server.waitForRequest(script);
+                    frame.contentWindow.postMessage("remove", "*");
+                    println(await nextMessage(value => typeof value === "string" && value.startsWith("revoked")));
+                } finally {
+                    await fetch(`${server.baseURL}/unblock/${token}`);
+                }
+            }
+            println(await nextMessage(value => typeof value === "string" && (value.startsWith("undefined ") || value.startsWith("number "))));
+            target.remove();
+        };
+        try {
+            frame.src = `moz-extension://${uuid}/world.html#${token}`;
+            document.body.appendChild(frame);
+            await nextMessage(value => value === "ready");
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            const rect = frame.getBoundingClientRect();
+            const x = rect.left + frame.clientLeft + 5;
+            const y = rect.top + frame.clientTop + 5;
+            await internals.mouseEventThroughUIProcess("mousedown", x, y);
+            await internals.mouseEventThroughUIProcess("mouseup", x, y);
+            const result = await nextMessage(() => true);
+            if (result !== "registered") throw new Error(result);
+            const permissive = "script-src 'unsafe-inline' 'unsafe-eval'";
+            await load("allowed", permissive);
+            await load("denied", permissive);
+            for (const policy of ["script-src 'self' 'unsafe-eval'", "default-src 'unsafe-eval'; script-src 'self'"]) {
+                frame.contentWindow.postMessage(policy, "*");
+                await nextMessage(value => value === "configured");
+                await load("allowed", "script-src 'unsafe-inline'");
+            }
+            const navigator = await installNavigationRule("X-Navigation", true);
+            try {
+                for (const isPrivate of [true, false]) {
+                    const window = JSON.parse(
+                        await internals.reportWindowForTesting(
+                            JSON.stringify({ private: isPrivate, tabs: [isPrivate ? "private" : "new"], current: 0 })
+                        )
+                    );
+                    try {
+                        const report = await server.createEcho("POST", "/report-" + crypto.randomUUID(), { status: 200 });
+                        const page = new URL(
+                            await server.createEcho("GET", "/" + crypto.randomUUID(), {
+                                status: 200,
+                                headers: { "Content-Type": "text/html" },
+                                body: `<!doctype html><body onload="fetch('${report}', {method:'POST', mode:'no-cors',
+                                    body:document.body.dataset.result ? 'ran' : 'none'})">`,
+                            })
+                        );
+                        page.hostname = hostname("allowed");
+                        await navigator.navigate(window.tabs[0], page.href);
+                        await server.waitForRequest(report);
+                        const response = await fetch(server.recordedRequestBodyURL(report));
+                        println((isPrivate ? "private " : "ordinary ") + (await response.text()));
+                    } finally {
+                        await internals.reportWindowForTesting(
+                            JSON.stringify({ window: window.window, closing: true, tabs: [], close: window.tabs })
+                        );
+                    }
+                }
+            } finally {
+                await navigator.unload();
+            }
+
+            const script = new URL(
+                await server.createEcho("GET", "/block", {
+                    status: 200,
+                    wait_for_unblock: token,
+                    headers: { "Content-Type": "text/javascript" },
+                    body: "",
+                })
+            );
+            script.hostname = hostname("allowed");
+            await load("allowed", "script-src 'self' 'unsafe-inline'", script);
+            await load("allowed", permissive);
+        } finally {
+            frame.remove();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

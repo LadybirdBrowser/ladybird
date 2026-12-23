@@ -2617,6 +2617,7 @@
     }
 
     function buildAPI(isChrome, previousNames = []) {
+        if (bootstrap.userScriptWorld) return { runtime: { id: bootstrap.id } };
         const runtimeFunction = hubFunctions("runtime");
         const tabsFunction = hubFunctions("tabs");
         const windowsFunction = hubFunctions("windows");

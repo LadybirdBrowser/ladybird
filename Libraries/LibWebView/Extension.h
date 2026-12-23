@@ -614,6 +614,9 @@ public:
     // Tells this load of the extension apart from its other loads, as each load has a greater serial than those before.
     // An extension that loads again keeps its UUID, but not what was given to it before.
     u64 load_serial() const { return m_load_serial; }
+    u64 user_script_serial() const { return m_user_script_serial; }
+    String user_script_context_id() const;
+    Optional<Web::WebExtensions::ContentScriptsOfExtension> user_scripts_of_document(URL::URL const&, bool is_top_level, bool& messaging) const;
     static u64 last_load_serial();
     // Whether any content script of the manifest of the extension goes into the document with the URL.
     bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
@@ -659,6 +662,7 @@ private:
     bool m_is_new_to_profile { false };
     bool m_private_browsing_allowed { false };
     Optional<String> m_previous_version;
+    u64 m_user_script_serial { 0 };
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };

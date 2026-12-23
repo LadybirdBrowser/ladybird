@@ -4399,6 +4399,65 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     });
 }
 
+/// # Safety
+/// The URL must lend its bytes for the call, and the callbacks must accept the context and borrow their arguments.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_user_scripts_of_document(
+    extension: &FfiExtension,
+    url: FfiBytes,
+    is_top_level: bool,
+    ctx: *mut c_void,
+    on_world: OnString,
+    on_file: unsafe extern "C" fn(
+        ctx: *mut c_void,
+        injection: ContentScriptInjection,
+        main: bool,
+        path: FfiBytes,
+        contents: FfiBytes,
+    ),
+) -> bool {
+    abort_on_panic(|| {
+        let Some(scripts) = &extension.user_scripts else {
+            return false;
+        };
+        // SAFETY: The caller lends the URL.
+        let url = unsafe { url.to_string_lossy() };
+        if !extension.extension.manifest.permissions.has("userScripts")
+            || !extension.tabs.may_inject_into(&url, None, false, None)
+        {
+            return false;
+        }
+        let mut shared = false;
+        scripts.for_each_file_of_document(&url, is_top_level, |injection, world, file| {
+            let main = world == ContentScriptWorld::Main;
+            shared |= !main;
+            // SAFETY: The files live throughout the call.
+            unsafe {
+                on_file(
+                    ctx,
+                    injection,
+                    main,
+                    FfiBytes::from_slice(file.path.as_bytes()),
+                    FfiBytes::from_slice(file.contents.as_bytes()),
+                );
+            };
+        });
+        if !shared {
+            return false;
+        }
+        report(
+            ctx,
+            on_world,
+            &json!({
+                "id":extension.extension.id, "manifest":{"manifest_version":3}, "messages":{},
+                "userScriptWorld": scripts.world,
+            })
+            .to_string(),
+        );
+        scripts.world["messaging"] == true
+    })
+}
+
 /// An empty `principal_url` is none. A file of a user script has the number of its registration, which is not 0, and the
 /// JSON of its metadata, and the API script of the user scripts, if any go into the document, comes last.
 ///

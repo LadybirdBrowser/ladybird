@@ -1042,8 +1042,11 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     // NB: A frame of the extension in a page of another origin stays, and the process that hosts it no longer acts with
     //     the permissions of the extension.
     WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (client.is_open())
+        if (client.is_open()) {
             client.async_extension_did_unload(extension->load_serial(), client.hosted_extension_uuid() == uuid);
+            if (extension->user_script_serial())
+                client.async_extension_did_unload(extension->user_script_serial(), false);
+        }
         return IterationDecision::Continue;
     });
     ExtensionWebRequests::extension_did_unload(*extension);
@@ -1373,6 +1376,7 @@ void Application::answer_next_extension_permission_prompt_for_testing(String ext
 //     of the pages they create from now on with them too, and the open pages hear of the change and rebuild theirs.
 bool Application::extension_permissions_did_change(Extension& extension, String const& permissions_json, StringView event_name)
 {
+    auto user_script_serial = extension.user_script_serial();
     auto had_user_scripts = extension.has_api_permission("userScripts"sv);
     auto had_side_panel_permission = extension.has_side_panel_permission();
     auto changed = m_extension_registry->change_granted_permissions(extension, permissions_json, event_name == "permissions.onAdded"sv);
@@ -1381,6 +1385,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     if (changed.value().is_empty())
         return true;
     WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (client.is_open() && user_script_serial && !extension.user_script_serial())
+            client.async_extension_did_unload(user_script_serial, false);
         if (client.is_open() && client.hosted_extension() == &extension)
             client.async_set_hosted_extension(extension.uuid(), extension.api_bootstrap_json(client.is_private()));
         return IterationDecision::Continue;

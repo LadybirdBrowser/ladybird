@@ -186,8 +186,18 @@ impl UserScripts {
         Ok(())
     }
 
+    pub fn for_each_file_of_document(
+        &self,
+        url: &str,
+        is_top_level: bool,
+        on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, &ContentScriptFile),
+    ) {
+        self.matchers
+            .for_each_file_of_document(&self.scripts, url, None, None, is_top_level, on_file);
+    }
+
     fn rebuild_matchers(&mut self) {
-        self.matchers = ContentScripts::new(self.scripts.iter().map(|script| &script.entry));
+        self.matchers = ContentScripts::of_user_scripts(self.scripts.iter().map(|script| &script.entry));
     }
 
     /// Keeps the scripts in the file, unless the browser that owns the profile runs another version of the extension,

@@ -48,15 +48,41 @@ pub fn matcher_of(entry: &ContentScriptEntry) -> Result<ContentScriptMatcher, St
 
 /// The matchers of the entries of content_scripts.
 pub struct ContentScripts {
-    /// The matcher of each entry, in the order of the manifest.
-    matchers: Vec<Option<ContentScriptMatcher>>,
+    /// The matchers of each entry, in the order of the manifest. An entry goes into the documents of each of them.
+    matchers: Vec<Vec<ContentScriptMatcher>>,
 }
 
 impl ContentScripts {
     pub fn new<'a>(entries: impl IntoIterator<Item = &'a ContentScriptEntry>) -> Self {
         // NB: The manifest checked that every match pattern and glob is valid, so each entry has a matcher.
-        let matchers = entries.into_iter().map(|entry| matcher_of(entry).ok()).collect();
+        let matchers = entries
+            .into_iter()
+            .map(|entry| matcher_of(entry).into_iter().collect())
+            .collect();
         Self { matchers }
+    }
+
+    /// The matchers of the scripts of Manifest V3's userScripts. Unlike a content script, a user script goes into a
+    /// document that either its matches or its include_globs match.
+    pub fn of_user_scripts<'a>(entries: impl IntoIterator<Item = &'a ContentScriptEntry>) -> Self {
+        let matchers_of = |entry: &ContentScriptEntry| {
+            let by_matches = ContentScriptEntry {
+                include_globs: None,
+                ..entry.clone()
+            };
+            let by_globs = entry.include_globs.is_some().then(|| ContentScriptEntry {
+                matches: vec!["<all_urls>".to_owned()],
+                ..entry.clone()
+            });
+            [Some(by_matches), by_globs]
+                .iter()
+                .flatten()
+                .filter_map(|entry| matcher_of(entry).ok())
+                .collect()
+        };
+        Self {
+            matchers: entries.into_iter().map(matchers_of).collect(),
+        }
     }
 
     /// Calls `on_file` for each file of the content scripts that goes into the document with the URL, with the world that
@@ -114,7 +140,7 @@ impl ContentScripts {
         };
         self.matchers
             .iter()
-            .map(|matcher| matcher.as_ref().is_some_and(|matcher| matcher.matches(&document)))
+            .map(|matchers| matchers.iter().any(|matcher| matcher.matches(&document)))
             .collect()
     }
 }
