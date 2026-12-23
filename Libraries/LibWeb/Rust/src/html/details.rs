@@ -45,7 +45,7 @@ use crate::html::select_rendering::append;
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the open attribute of details elements.
-const OPEN: usize = ak::fly_string_raw!("open");
+const OPEN: BorrowedString<'static> = BorrowedString::constant("open");
 
 /// The state of a details element.
 #[derive(Trace)]
@@ -107,9 +107,7 @@ fn non_empty_name(main_thread: &MainThread<'_>, details: NodeRef) -> Option<ak::
 
 /// Removes the open attribute on `details`.
 fn remove_open_attribute(main_thread: &mut MainThread<'_>, details: NodeRef) {
-    // SAFETY: The interned local name lives for as long as the program does.
-    let open = unsafe { BorrowedString::from_raw(OPEN) };
-    remove_an_attribute_by_name(main_thread, details, open);
+    remove_an_attribute_by_name(main_thread, details, OPEN);
 }
 
 /// The first element, in tree order, of the details name group that contains `details`, but for `details` itself,
@@ -472,7 +470,7 @@ fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) 
     set_attribute_value(
         main_thread,
         descendants_slot,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
     hooks::details_step(main_thread, details, DetailsStep::ShadowTreeStyleChanged);

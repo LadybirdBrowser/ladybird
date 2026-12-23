@@ -233,10 +233,10 @@ pub(crate) fn set_loop(main_thread: &mut MainThread<'_>, marquee: NodeRef, value
     set_an_attribute_value(
         main_thread,
         marquee,
-        ak::fly_string_raw!("loop"),
+        const { BorrowedString::constant("loop") },
         ak::Utf16String::from_utf8(&value.to_string()),
-        0,
-        0,
+        None,
+        None,
     );
 }
 
@@ -499,7 +499,7 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
     set_attribute_value(
         main_thread,
         mover(marquee),
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
 

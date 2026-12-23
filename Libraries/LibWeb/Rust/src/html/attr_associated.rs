@@ -335,7 +335,9 @@ fn set_the_content_attribute_to_the_empty_string(
 ) {
     let value = ak::Utf16String::default();
     match target {
-        ReflectedTarget::Element => set_an_attribute_value(main_thread, element, name.raw_identity(), value, 0, 0),
+        ReflectedTarget::Element => {
+            set_an_attribute_value(main_thread, element, BorrowedString::of(&name), value, None, None);
+        }
         ReflectedTarget::ElementInternals => set_internal_content_attribute(main_thread, element, name, Some(value)),
     }
 }

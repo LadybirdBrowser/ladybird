@@ -31,6 +31,7 @@ use crate::dom::hooks::InputStep;
 use crate::dom::hooks::InputString;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
+use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::editing::history::forget_steps_for;
 use crate::html::color_well;
@@ -508,7 +509,14 @@ fn set_value_impl(
     // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default-on
     // On setting, set the value of the element's value content attribute to the new value.
     let local_name = ak::fly_string!("value");
-    crate::dom::attributes::set_an_attribute_value(main_thread, input, local_name.raw_identity(), value, 0, 0);
+    crate::dom::attributes::set_an_attribute_value(
+        main_thread,
+        input,
+        BorrowedString::of(&local_name),
+        value,
+        None,
+        None,
+    );
     Ok(())
 }
 

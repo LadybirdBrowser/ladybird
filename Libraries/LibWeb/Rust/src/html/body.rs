@@ -144,13 +144,13 @@ pub enum DocumentBodyColor {
 
 impl DocumentBodyColor {
     /// The raw word of the interned name of the content attribute of the body element that the member reflects.
-    fn content_attribute(self) -> usize {
+    fn content_attribute(self) -> BorrowedString<'static> {
         match self {
-            Self::Fg => ak::fly_string_raw!("text"),
-            Self::Link => ak::fly_string_raw!("link"),
-            Self::Vlink => ak::fly_string_raw!("vlink"),
-            Self::Alink => ak::fly_string_raw!("alink"),
-            Self::Bg => ak::fly_string_raw!("bgcolor"),
+            Self::Fg => const { BorrowedString::constant("text") },
+            Self::Link => const { BorrowedString::constant("link") },
+            Self::Vlink => const { BorrowedString::constant("vlink") },
+            Self::Alink => const { BorrowedString::constant("alink") },
+            Self::Bg => const { BorrowedString::constant("bgcolor") },
         }
     }
 }
@@ -170,7 +170,7 @@ pub(crate) fn document_body_color(
 ) -> ak::Utf16String {
     body_element_that_is_no_frameset(document)
         .and_then(|body| body.read(main_thread).as_element())
-        .and_then(|body| attribute(body, color.content_attribute()))
+        .and_then(|body| attribute(body, color.content_attribute().raw()))
         .map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn set_document_body_color(
     value: ak::Utf16String,
 ) {
     if let Some(body) = body_element_that_is_no_frameset(document) {
-        set_an_attribute_value(main_thread, body, color.content_attribute(), value, 0, 0);
+        set_an_attribute_value(main_thread, body, color.content_attribute(), value, None, None);
     }
 }
 

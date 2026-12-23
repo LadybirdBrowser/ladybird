@@ -941,7 +941,7 @@ pub(crate) fn action(main_thread: &mut MainThread<'_>, form: NodeRef) -> ak::Utf
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
 pub(crate) fn set_action(main_thread: &mut MainThread<'_>, form: NodeRef, value: ak::Utf16String) {
     let local_name = ak::fly_string!("action");
-    set_an_attribute_value(main_thread, form, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(main_thread, form, BorrowedString::of(&local_name), value, None, None);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
@@ -966,7 +966,7 @@ pub(crate) fn form_action(main_thread: &mut MainThread<'_>, element: NodeRef) ->
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
 pub(crate) fn set_form_action(main_thread: &mut MainThread<'_>, element: NodeRef, value: ak::Utf16String) {
     let local_name = ak::fly_string!("formaction");
-    set_an_attribute_value(main_thread, element, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(main_thread, element, BorrowedString::of(&local_name), value, None, None);
 }
 
 /// The value of the name attribute of `element`, which Element::name() caches in C++.

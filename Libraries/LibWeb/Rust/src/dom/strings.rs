@@ -294,6 +294,12 @@ impl<'a> BorrowedString<'a> {
         Self(raw, PhantomData)
     }
 
+    /// The interned string `string`, a constant: a short string, or a static string.
+    pub const fn constant(string: &str) -> BorrowedString<'static> {
+        let raw = ak::utf16_constant_fly_string_raw(string).expect("the string is a constant fly string");
+        BorrowedString(raw, PhantomData)
+    }
+
     /// The string `string` lends for as long as it is borrowed.
     #[inline(always)]
     pub fn of(string: &'a impl RawString) -> Self {
@@ -301,7 +307,7 @@ impl<'a> BorrowedString<'a> {
     }
 
     #[inline(always)]
-    pub fn raw(self) -> usize {
+    pub const fn raw(self) -> usize {
         self.0
     }
 

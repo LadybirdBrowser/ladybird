@@ -1127,7 +1127,14 @@ pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16St
     // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
     // values.
     let local_name = ak::fly_string!("type");
-    set_an_attribute_value(&mut main_thread, input, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(
+        &mut main_thread,
+        input,
+        BorrowedString::of(&local_name),
+        value,
+        None,
+        None,
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
@@ -1138,12 +1145,12 @@ pub fn input_set_dimension(cx: impl OnMainThread, this: &NodeCell, is_height: bo
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
     let value = if value > 2147483647 { 0 } else { value };
     let local_name = if is_height {
-        ak::fly_string_raw!("height")
+        const { BorrowedString::constant("height") }
     } else {
-        ak::fly_string_raw!("width")
+        const { BorrowedString::constant("width") }
     };
     let value = ak::Utf16String::from_utf8(&value.to_string());
-    set_an_attribute_value(&mut main_thread, input, local_name, value, 0, 0);
+    set_an_attribute_value(&mut main_thread, input, local_name, value, None, None);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
@@ -3659,7 +3666,12 @@ pub fn set_tab_index(cx: impl OnMainThread, this: &NodeCell, value: i32) {
     // NB: The tabIndex IDL attribute reflects the tabindex content attribute.
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     let value = ak::Utf16String::from_ascii(value.to_string().as_bytes());
-    html_element::set_attribute_value(&mut main_thread, element, ak::fly_string_raw!("tabindex"), value);
+    html_element::set_attribute_value(
+        &mut main_thread,
+        element,
+        const { BorrowedString::constant("tabindex") },
+        value,
+    );
 }
 
 /// A part of the qualified name of an element that an attribute of Element returns.
@@ -3941,14 +3953,13 @@ pub fn set_attribute_ns<E>(
 
     // 3. Set an attribute value for this using localName, verifiedValue, and also prefix and namespace.
     let element = node(cx, this);
-    let raw = |string: &Option<ak::Utf16FlyString>| string.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
     set_an_attribute_value(
         &mut main_thread,
         element,
-        local_name.raw_identity(),
+        BorrowedString::of(&local_name),
         verified_value,
-        raw(&prefix),
-        raw(&namespace),
+        prefix.as_ref().map(BorrowedString::of),
+        namespace.as_ref().map(BorrowedString::of),
     );
     Ok(())
 }
@@ -4052,7 +4063,7 @@ pub fn set_reflected_attribute(
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
     // attribute with the given value.
-    set_an_attribute_value(&mut main_thread, element, attribute.raw(), value, 0, 0);
+    set_an_attribute_value(&mut main_thread, element, attribute.local_name(), value, None, None);
 }
 
 /// "Delete the content attribute" `attribute` of the element, which removes an attribute given null, the local name
@@ -4936,7 +4947,7 @@ pub fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Ve
                             html_element::set_attribute_value(
                                 main_thread,
                                 element,
-                                ak::fly_string_raw!("title"),
+                                const { BorrowedString::constant("title") },
                                 node.value,
                             );
                         }
@@ -4944,7 +4955,7 @@ pub fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Ve
                             html_element::set_attribute_value(
                                 main_thread,
                                 element,
-                                ak::fly_string_raw!("lang"),
+                                const { BorrowedString::constant("lang") },
                                 node.value,
                             );
                         }
@@ -4954,7 +4965,7 @@ pub fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Ve
                         html_element::set_attribute_value(
                             main_thread,
                             element,
-                            ak::fly_string_raw!("class"),
+                            const { BorrowedString::constant("class") },
                             node.classes,
                         );
                     }

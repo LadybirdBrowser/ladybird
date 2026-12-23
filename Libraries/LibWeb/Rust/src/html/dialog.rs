@@ -58,7 +58,7 @@ use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the open attribute of dialog elements.
-const OPEN: usize = ak::fly_string_raw!("open");
+const OPEN: BorrowedString<'static> = BorrowedString::constant("open");
 
 /// The state of a dialog element, but for its is modal flag, which is in the class state of its core.
 #[derive(Trace)]
@@ -307,14 +307,12 @@ pub(crate) fn toggle_task_ran(dialog: NodeRef) {
 
 /// Adds an open attribute to `dialog`, whose value is the empty string.
 fn add_open_attribute(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
-    set_an_attribute_value(main_thread, dialog, OPEN, ak::Utf16String::default(), 0, 0);
+    set_an_attribute_value(main_thread, dialog, OPEN, ak::Utf16String::default(), None, None);
 }
 
 /// Removes the open attribute of `dialog`.
 fn remove_open_attribute(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
-    // SAFETY: The interned local name lives for as long as the program does.
-    let open = unsafe { BorrowedString::from_raw(OPEN) };
-    remove_an_attribute_by_name(main_thread, dialog, open);
+    remove_an_attribute_by_name(main_thread, dialog, OPEN);
 }
 
 /// The focused area of the node document of `dialog`, or null for the viewport.
@@ -562,7 +560,7 @@ pub(crate) fn closed_by(main_thread: &MainThread<'_>, this: NodeRef) -> ak::Utf1
 pub(crate) fn set_closed_by(main_thread: &mut MainThread<'_>, this: NodeRef, value: ak::Utf16String) {
     // NB: closedBy is [ReflectSetter], whose setter steps set the closedby content attribute to the given value.
     let local_name = ak::fly_string!("closedby");
-    set_an_attribute_value(main_thread, this, local_name.raw_identity(), value, 0, 0);
+    set_an_attribute_value(main_thread, this, BorrowedString::of(&local_name), value, None, None);
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog

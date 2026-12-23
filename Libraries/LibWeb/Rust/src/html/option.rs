@@ -521,11 +521,11 @@ pub(crate) fn set_member(
     // NB: The label and value members are [ReflectSetter], whose setter steps set the content attribute of the same
     //     name to the given value.
     let local_name = match member {
-        OptionMember::Label => ak::fly_string_raw!("label"),
-        OptionMember::Value => ak::fly_string_raw!("value"),
+        OptionMember::Label => const { BorrowedString::constant("label") },
+        OptionMember::Value => const { BorrowedString::constant("value") },
         OptionMember::Text => return set_text(main_thread, option, &value),
     };
-    set_an_attribute_value(main_thread, option, local_name, value, 0, 0);
+    set_an_attribute_value(main_thread, option, local_name, value, None, None);
 }
 
 /// Has the rendering of the select elements of `option` show its new label, where they render it.

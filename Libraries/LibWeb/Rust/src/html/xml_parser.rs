@@ -39,6 +39,7 @@ use crate::dom::qualified_name::validate_and_extract;
 use crate::dom::queries::for_each_namespace_declaration_in_scope;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
@@ -432,7 +433,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             } else if name_string.contains(':') {
                 self.namespace_for_name(name_string)
             } else {
-                set_an_attribute_value(main_thread, element, name.raw_identity(), value, 0, 0);
+                set_an_attribute_value(main_thread, element, BorrowedString::of(&name), value, None, None);
                 continue;
             };
             let Some(extracted) = namespace
@@ -444,9 +445,9 @@ impl<'a> XmlDocumentBuilder<'a> {
             };
             // SAFETY: The reference held keeps the parts alive until it is released below.
             let parts = unsafe { extracted.as_ref() };
-            let local_name = parts.local_name().raw_identity();
-            let prefix = parts.prefix().map_or(0, |prefix| prefix.raw_identity());
-            let namespace = parts.namespace().map_or(0, |namespace| namespace.raw_identity());
+            let local_name = BorrowedString::of(parts.local_name());
+            let prefix = parts.prefix().map(BorrowedString::of);
+            let namespace = parts.namespace().map(BorrowedString::of);
             set_an_attribute_value(main_thread, element, local_name, value, prefix, namespace);
             release_qualified_name(main_thread, extracted);
         }

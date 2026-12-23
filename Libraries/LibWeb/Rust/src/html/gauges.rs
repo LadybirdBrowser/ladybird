@@ -87,7 +87,7 @@ fn set_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: O
     set_attribute_value(
         main_thread,
         fill,
-        ak::fly_string_raw!("style"),
+        const { BorrowedString::constant("style") },
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
 }
@@ -242,14 +242,14 @@ pub enum MeterMember {
 
 impl MeterMember {
     /// The content attribute that the IDL attribute sets.
-    fn content_attribute(self) -> usize {
+    fn content_attribute(self) -> BorrowedString<'static> {
         match self {
-            Self::Value => ak::fly_string_raw!("value"),
-            Self::Min => ak::fly_string_raw!("min"),
-            Self::Max => ak::fly_string_raw!("max"),
-            Self::Low => ak::fly_string_raw!("low"),
-            Self::High => ak::fly_string_raw!("high"),
-            Self::Optimum => ak::fly_string_raw!("optimum"),
+            Self::Value => const { BorrowedString::constant("value") },
+            Self::Min => const { BorrowedString::constant("min") },
+            Self::Max => const { BorrowedString::constant("max") },
+            Self::Low => const { BorrowedString::constant("low") },
+            Self::High => const { BorrowedString::constant("high") },
+            Self::Optimum => const { BorrowedString::constant("optimum") },
         }
     }
 }
@@ -285,7 +285,14 @@ pub(crate) fn set_meter_member(
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
     // NB: The attribute change steps draw the new value.
-    set_an_attribute_value(main_thread, meter, member.content_attribute(), serialize(value), 0, 0);
+    set_an_attribute_value(
+        main_thread,
+        meter,
+        member.content_attribute(),
+        serialize(value),
+        None,
+        None,
+    );
 }
 
 /// The attribute change steps of a meter element, which draw its gauge again as one of the attributes its values
@@ -530,19 +537,22 @@ pub(crate) fn set_progress_member(
 ) {
     let (name, value) = match member {
         // INTEROP: Like other browsers, a negative value sets the value content attribute to zero.
-        ProgressMember::Value => (ak::fly_string_raw!("value"), if value < 0.0 { 0.0 } else { value }),
+        ProgressMember::Value => (
+            const { BorrowedString::constant("value") },
+            if value < 0.0 { 0.0 } else { value },
+        ),
         ProgressMember::Max => {
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectpositive
             // NB: A max that is not positive is ignored.
             if value <= 0.0 {
                 return;
             }
-            (ak::fly_string_raw!("max"), value)
+            (const { BorrowedString::constant("max") }, value)
         }
         ProgressMember::Position => unreachable!("the position IDL attribute is read-only"),
     };
     // NB: The attribute change steps draw the new value.
-    set_an_attribute_value(main_thread, progress, name, serialize(value), 0, 0);
+    set_an_attribute_value(main_thread, progress, name, serialize(value), None, None);
 }
 
 /// The attribute change steps of a progress element, which draw its bar again as one of the attributes its values
