@@ -14,7 +14,7 @@ use super::buffer_source::{destination_bytes, source_bytes, write_checked};
 use super::byte_ranges::size_of_zero_filled_texture;
 use super::constants::{
     GL_ALPHA, GL_FLOAT, GL_HALF_FLOAT_OES, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_LUMINANCE,
-    GL_LUMINANCE_ALPHA, GL_OUT_OF_MEMORY, GL_RGB, GL_RGBA, GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT_4_4_4_4,
+    GL_LUMINANCE_ALPHA, GL_OUT_OF_MEMORY, GL_RGB, GL_RGBA, GL_RGBA32F, GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT_4_4_4_4,
     GL_UNSIGNED_SHORT_5_5_5_1, GL_UNSIGNED_SHORT_5_6_5,
 };
 use super::proxy::recorder::Proxy;
@@ -143,6 +143,7 @@ impl RenderingContext<WebGL1> {
             self.set_error(GL_INVALID_VALUE);
             return Ok(());
         }
+        let internalformat = self.color_renderable_internal_format(internalformat, format, r#type);
         if let Some(pixels) = pixels {
             let Ok(texture_data) = self.texture_data_for_2d_upload(pixels, 0, width, height, format, r#type) else {
                 self.set_error(GL_INVALID_OPERATION);
@@ -518,6 +519,18 @@ impl<V: Version> RenderingContext<V> {
             )
     }
 
+    fn color_renderable_internal_format(&self, internalformat: i32, format: u32, r#type: u32) -> i32 {
+        // ANGLE only renders to a floating-point texture that has a sized internal format.
+        if internalformat == GL_RGBA.cast_signed()
+            && format == GL_RGBA
+            && r#type == GL_FLOAT
+            && self.extension_enabled("WEBGL_color_buffer_float")
+        {
+            return GL_RGBA32F.cast_signed();
+        }
+        internalformat
+    }
+
     pub(crate) fn tex_image2d_with_source(
         &self,
         _: &BrandedCallContext<'_>,
@@ -538,6 +551,7 @@ impl<V: Version> RenderingContext<V> {
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
+        let internalformat = self.color_renderable_internal_format(internalformat, format, r#type);
         self.proxy
             .tex_image2d_from_bitmap(target, level, internalformat, format, r#type, frame, upload);
         Ok(())

@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="webgl-helpers.js"></script>
+<canvas width="1" height="1"></canvas>
+<script>
+    test(() => {
+        const gl = document.querySelector("canvas").getContext("webgl");
+        const name = "WEBGL_color_buffer_float";
+        println(`Extension advertised: ${gl.getSupportedExtensions().includes(name)}`);
+
+        gl.getExtension("OES_texture_float");
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.FLOAT, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        println(`Float texture complete with only OES_texture_float enabled: ${gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE}`);
+
+        const extension = gl.getExtension(name);
+        println(`Constants: 0x${extension.RGBA32F_EXT.toString(16)}, 0x${extension.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT.toString(16)}, 0x${extension.UNSIGNED_NORMALIZED_EXT.toString(16)}`);
+        const componentType = gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, extension.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT);
+        println(`Float texture component type is FLOAT: ${componentType === gl.FLOAT}`);
+
+        gl.clearColor(2, -1, 0.5, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const pixel = new Float32Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
+        println(`Unclamped clear read as FLOAT: ${pixel.join(", ")}`);
+        printError("Read as FLOAT", gl);
+
+        const renderbuffer = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, extension.RGBA32F_EXT, 1, 1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, renderbuffer);
+        println(`RGBA32F_EXT renderbuffer complete: ${gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE}`);
+    });
+</script>

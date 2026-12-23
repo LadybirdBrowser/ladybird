@@ -695,7 +695,9 @@ impl<V: Version> RenderingContext<V> {
             // https://registry.khronos.org/webgl/extensions/EXT_color_buffer_half_float/
             // In WebGL 1.0 contexts, FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT is accepted as the pname parameter.
             GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE
-                if self.is_webgl2() || self.extension_enabled("EXT_color_buffer_half_float") =>
+                if self.is_webgl2()
+                    || self.extension_enabled("EXT_color_buffer_half_float")
+                    || self.extension_enabled("WEBGL_color_buffer_float") =>
             {
                 // An INVALID_OPERATION error is generated if attachment is DEPTH_STENCIL_ATTACHMENT and pname is
                 // FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT.

@@ -1,0 +1,7 @@
+Extension advertised: true
+Float texture complete with only OES_texture_float enabled: true
+Constants: 0x8814, 0x8211, 0x8c17
+Float texture component type is FLOAT: true
+Unclamped clear read as FLOAT: 2, -1, 0.5, 1
+Read as FLOAT: NO_ERROR
+RGBA32F_EXT renderbuffer complete: true
