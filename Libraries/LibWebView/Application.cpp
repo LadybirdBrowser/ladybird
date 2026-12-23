@@ -2157,61 +2157,38 @@ void Application::did_disconnect_request_server_client(int client_id)
 {
     m_request_server_client_sessions.remove(client_id);
     m_unrestricted_request_server_clients.remove(client_id);
-
-    if (auto prompts = m_prompts_for_credentials.take(client_id); prompts.has_value()) {
-        for (auto const& [prompt_id, prompt] : *prompts) {
-            if (auto* view = prompt.view.ptr(); view && prompt.authentication_request.has_value())
-                view->cancel_authentication_request(*prompt.authentication_request);
-        }
-    }
 }
 
-void Application::prompt_for_credentials(int client_id, u64 prompt_id, ViewImplementation& view, NonnullRefPtr<BrowsingSession> session, Utf16String top_level_site, URL::URL url, ByteString realm, Function<void(Optional<u64> entry_id)> on_complete)
+void Application::prompt_for_credentials(ViewImplementation& view, NonnullRefPtr<BrowsingSession> session, Utf16String top_level_site, URL::URL url, ByteString realm, IPC::Reply<Optional<u64>> reply)
 {
-    if (!view.on_request_authentication) {
-        on_complete({});
-        return;
-    }
+    if (!view.on_request_authentication)
+        return reply({});
 
-    // The view may run the steps before it returns.
-    m_prompts_for_credentials.ensure(client_id).set(prompt_id, { view.make_weak_ptr(), {} });
-    auto authentication_request = view.request_authentication(url, ViewImplementation::NavigatesTopLevelTraversable::No, [client_id, prompt_id, weak_view = view.make_weak_ptr(), session, top_level_site, url, realm, on_complete = move(on_complete)](auto result) mutable {
-        auto& application = the();
-        if (auto prompts = application.m_prompts_for_credentials.get(client_id); prompts.has_value())
-            prompts->remove(prompt_id);
-
+    // NB: The view may run the steps before it returns.
+    struct AuthenticationRequest : public RefCounted<AuthenticationRequest> {
+        Optional<u64> id;
+    };
+    auto authentication_request = make_ref_counted<AuthenticationRequest>();
+    reply.on_cancelled([weak_view = view.make_weak_ptr(), authentication_request] {
+        if (weak_view && authentication_request->id.has_value())
+            weak_view->cancel_authentication_request(*authentication_request->id);
+    });
+    authentication_request->id = view.request_authentication(url, ViewImplementation::NavigatesTopLevelTraversable::No, [weak_view = view.make_weak_ptr(), session, top_level_site, url, realm, reply = move(reply)](auto result) mutable {
         result.visit(
-            [&](Empty) { on_complete({}); },
+            [&](Empty) { reply({}); },
             [&](AuthenticationStore::Credentials& credentials) {
-                on_complete(session->authentication_store.set_credentials(top_level_site, url, realm, move(credentials)));
+                reply(session->authentication_store.set_credentials(top_level_site, url, realm, move(credentials)));
             },
             [&](ViewImplementation::CredentialsOfAnotherRequest) {
                 // The credentials may be for another realm.
                 if (auto entry = session->authentication_store.entry_for_realm(top_level_site, url, realm); entry.has_value())
-                    on_complete(entry);
+                    reply(entry);
                 else if (auto* view = weak_view.ptr())
-                    application.prompt_for_credentials(client_id, prompt_id, *view, session, move(top_level_site), move(url), move(realm), move(on_complete));
+                    prompt_for_credentials(*view, session, move(top_level_site), move(url), move(realm), move(reply));
                 else
-                    on_complete({});
+                    reply({});
             });
     });
-
-    if (auto prompts = m_prompts_for_credentials.get(client_id); prompts.has_value()) {
-        if (auto prompt = prompts->get(prompt_id); prompt.has_value())
-            prompt->authentication_request = authentication_request;
-    }
-}
-
-void Application::close_prompt_for_credentials(int client_id, u64 prompt_id)
-{
-    auto prompts = m_prompts_for_credentials.get(client_id);
-    if (!prompts.has_value())
-        return;
-    auto prompt = prompts->take(prompt_id);
-    if (!prompt.has_value())
-        return;
-    if (auto* view = prompt->view.ptr(); view && prompt->authentication_request.has_value())
-        view->cancel_authentication_request(*prompt->authentication_request);
 }
 
 bool Application::request_server_client_may_use_cookies_in(int client_id, Optional<HTTP::Cookie::PartitionContext> const& context) const
@@ -3814,12 +3791,10 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         return session->authentication_store.entry_for_realm(*top_level_site, url, realm);
     };
 
-    control_client.on_prompt_for_credentials = [](int client_id, u64 prompt_id, u64 page_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_complete) {
+    control_client.on_prompt_for_credentials = [](int client_id, u64 page_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm, IPC::Reply<Optional<u64>> reply) {
         auto session = the().session_for_request_server_client(client_id);
-        if (!session || !partition_context.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context)) {
-            on_complete({});
-            return;
-        }
+        if (!session || !partition_context.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
+            return reply({});
 
         ViewImplementation* view = nullptr;
         WebContentClient::for_each_client([&](WebContentClient& client) {
@@ -3829,15 +3804,9 @@ void Application::configure_request_server_control_client(Requests::RequestContr
                 view = page->view_if_exists();
             return IterationDecision::Break;
         });
-        if (!view) {
-            on_complete({});
-            return;
-        }
-        the().prompt_for_credentials(client_id, prompt_id, *view, session.release_nonnull(), partition_context->top_level_site, url, realm, move(on_complete));
-    };
-
-    control_client.on_close_prompt_for_credentials = [](int client_id, u64 prompt_id) {
-        the().close_prompt_for_credentials(client_id, prompt_id);
+        if (!view)
+            return reply({});
+        prompt_for_credentials(*view, session.release_nonnull(), partition_context->top_level_site, url, realm, move(reply));
     };
 
     control_client.on_store_url_credentials = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm) {

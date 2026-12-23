@@ -1298,68 +1298,36 @@ impl request_server::Handler for ClientHandler {
                 "prompted for the credentials of a URL that is not an HTTP(S) URL",
             ));
         }
-        if client
-            .pending_prompts_for_credentials
-            .borrow()
-            .contains(&request.prompt_id)
-        {
-            return Err(Misbehavior("reused live prompt for credentials ID"));
-        }
         if !server.has_control_connection()
             || !server.may_use_credentials_under(client, request.network_isolation_key.as_mut())
         {
             reply.send(messages::PromptForCredentialsResponse { entry_id: None });
             return Ok(());
         }
-        client
-            .pending_prompts_for_credentials
-            .borrow_mut()
-            .insert(request.prompt_id);
-        let prompt_id = request.prompt_id;
-        let weak_client = Rc::downgrade(client);
-        if server
-            .control
-            .call_local(
-                request_server_control_client::messages::PromptForCredentials {
-                    client_id: client.id,
-                    prompt_id: request.prompt_id,
-                    page_id: request.page_id,
-                    url: request.url,
-                    partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
-                    realm: request.realm,
-                },
-                move |response| {
-                    if let Some(client) = weak_client.upgrade()
-                        && client.pending_prompts_for_credentials.borrow_mut().remove(&prompt_id)
-                    {
-                        reply.send(messages::PromptForCredentialsResponse {
-                            entry_id: response.ok().and_then(|answer| answer.entry_id),
-                        });
-                    }
-                },
-            )
-            .is_err()
-        {
-            client.pending_prompts_for_credentials.borrow_mut().remove(&prompt_id);
-        }
-        Ok(())
-    }
-
-    fn close_prompt_for_credentials(
-        &mut self,
-        request: messages::ClosePromptForCredentials,
-    ) -> Result<(), Misbehavior> {
-        let Self { server, client } = self;
-        if client
-            .pending_prompts_for_credentials
-            .borrow_mut()
-            .remove(&request.prompt_id)
-        {
-            server.post_to_control(request_server_control_client::messages::ClosePromptForCredentials {
-                client_id: client.id,
-                prompt_id: request.prompt_id,
+        // A client that cancels its request, or goes, has the UI process close the prompt.
+        let call = Rc::new(Cell::new(None));
+        reply.on_cancelled_local({
+            let call = Rc::clone(&call);
+            let control = Arc::clone(&server.control);
+            move || {
+                if let Some(call) = call.get() {
+                    control.cancel_call(call);
+                }
+            }
+        });
+        let request = request_server_control_client::messages::PromptForCredentials {
+            client_id: client.id,
+            page_id: request.page_id,
+            url: request.url,
+            partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
+            realm: request.realm,
+        };
+        let sent = server.control.call_local(request, move |response| {
+            reply.send(messages::PromptForCredentialsResponse {
+                entry_id: response.ok().and_then(|answer| answer.entry_id),
             });
-        }
+        });
+        call.set(sent.ok());
         Ok(())
     }
 
@@ -1770,13 +1738,6 @@ impl Server {
         }
         drop(websockets);
         client.cancel_aia_fetches(self);
-        // The Hub process only hears that the client is gone once the requests that other clients adopted are over.
-        for prompt_id in client.pending_prompts_for_credentials.borrow_mut().drain() {
-            self.post_to_control(request_server_control_client::messages::ClosePromptForCredentials {
-                client_id,
-                prompt_id,
-            });
-        }
         client.connection.close();
 
         if client.is_private {

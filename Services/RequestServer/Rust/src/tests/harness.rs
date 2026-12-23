@@ -18,7 +18,9 @@ use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::ByteString;
-use libipc_rust::{AsyncMessage, ChannelEnd, Connection, Dispatcher, Endpoint, EndpointMessage, ReplyTo, SyncMessage};
+use libipc_rust::{
+    AsyncMessage, CallId, ChannelEnd, Connection, Dispatcher, Endpoint, EndpointMessage, ReplyTo, SyncMessage,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, oneshot};
@@ -663,15 +665,34 @@ impl TestClient {
         Request: AsyncMessage<Endpoint = request_server::Endpoint>,
         Request::Response: Send + 'static,
     {
+        self.call_that_may_be_cancelled(request).1
+    }
+
+    pub fn call_that_may_be_cancelled<Request>(
+        &self,
+        request: Request,
+    ) -> (
+        CallId,
+        oneshot::Receiver<Result<Request::Response, libipc_rust::CallError>>,
+    )
+    where
+        Request: AsyncMessage<Endpoint = request_server::Endpoint>,
+        Request::Response: Send + 'static,
+    {
         let (sender, receiver) = oneshot::channel();
-        self.connection
+        let call = self
+            .connection
             .dispatcher
             .connection()
             .call(request, move |response| {
                 let _ = sender.send(response);
             })
             .unwrap();
-        receiver
+        (call, receiver)
+    }
+
+    pub fn cancel(&self, call: CallId) {
+        self.connection.dispatcher.connection().cancel_call(call);
     }
 
     pub async fn answer<T>(&mut self, response: oneshot::Receiver<Result<T, libipc_rust::CallError>>) -> T {
