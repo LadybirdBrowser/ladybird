@@ -960,6 +960,13 @@ pub(crate) fn kind_and_style_make_scroll_container(kind: NodeKind, style: Option
     if kind == NodeKind::Viewport {
         return true;
     }
+    // https://drafts.csswg.org/css-overflow-3/#overflow-control
+    // Applies to: block containers, flex containers, grid containers
+    // NB: A replaced box only clips its content where its overflow is not visible, as if it were clip. This matches
+    //     other engines. See https://github.com/w3c/csswg-drafts/issues/7435.
+    if kind_is_replaced_box(kind) {
+        return false;
+    }
     style.is_some_and(style_makes_scroll_container)
 }
 
@@ -1919,8 +1926,15 @@ impl<'pass> NodeFacts<'pass> {
         self.is_scroll_container()
     }
 
+    /// Whether the overflow values of the box make it a scroll container, as layout sizes it: by its computed overflow,
+    /// which includes a replaced box that only clips its content.
+    /// NB: The automatic minimum size of a flex or grid item depends on the computed overflow, also for a replaced box.
+    ///     This matches other engines.
     pub(crate) fn is_scroll_container(&self) -> bool {
-        kind_and_style_make_scroll_container(self.data().kind.get(), self.computed_values_view_if_styled())
+        self.data().kind.get() == NodeKind::Viewport
+            || self
+                .computed_values_view_if_styled()
+                .is_some_and(style_makes_scroll_container)
     }
 
     pub(crate) fn display(&self) -> crate::layout::FfiDisplay {
