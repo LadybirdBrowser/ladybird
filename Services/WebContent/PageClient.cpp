@@ -2238,6 +2238,7 @@ void PageClient::page_did_close()
     client().async_did_close_browsing_context(m_id);
     m_requests.cancel_all();
     m_geolocation_request.cancel_all();
+    m_select_dropdown_request.cancel_all();
 
     page().drop_retired_page_compositor_context();
 
@@ -2547,7 +2548,7 @@ void PageClient::page_did_show_validation_message(Web::HTML::CrossProcessId loca
 
 void PageClient::page_did_close_select_dropdown()
 {
-    client().async_did_close_select_dropdown(m_id);
+    m_select_dropdown_request.cancel_all();
 }
 
 void PageClient::page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>> callback)
@@ -2557,7 +2558,8 @@ void PageClient::page_did_request_select_dropdown(Web::HTML::CrossProcessId loca
         client().async_did_update_select_dropdown(m_id, local_root_id, select_rect.to_type<int>(), font_size, items);
         return;
     }
-    client().async_did_request_select_dropdown(m_id, local_root_id, select_rect.to_type<int>(), font_size, items, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<u32>> reply) {
+    m_select_dropdown_request.cancel_all();
+    client().async_did_request_select_dropdown(m_id, local_root_id, select_rect.to_type<int>(), font_size, items, m_select_dropdown_request.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<u32>> reply) {
         callback->function()(reply.value_or({}));
     }));
 }

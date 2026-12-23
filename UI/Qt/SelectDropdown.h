@@ -30,6 +30,8 @@ public:
     explicit SelectDropdown(QWidget* parent);
 
     void open(u64 request_id, QRect const& anchor, float item_font_size, Vector<Web::HTML::SelectItem> const&);
+    // Also while the menu waits for the one before it to close.
+    bool is_open() const { return isVisible() || m_pending_open.has_value(); }
     void close_without_reporting();
 
     Function<void(u64 request_id, Optional<u32> const& selected_item_id)> on_closed;
