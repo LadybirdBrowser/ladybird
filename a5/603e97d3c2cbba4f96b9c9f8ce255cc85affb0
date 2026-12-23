@@ -1,0 +1,23 @@
+Ladybird checks for local files, then reads plain text, HTML and
+PNG for a non-file offer. It keeps the other format names for the
+async read checks, without asking the source for their contents.
+
+On Weston 14.0.2, a Wayland source offered 41 types and delayed
+three EPS and PostScript replies by 1.05s each. From Ctrl+V to the
+textarea’s paste event, Ladybird took 2ms with just text/uri-list
+and image/png, down from 3846ms with all 41 requests. Both events
+gave the page the same 79-byte PNG.
+
+With the same offer and page, Chromium 161.0.8219.4 took 9ms and
+Firefox 162.0.1 took 12ms. Each requested only text/uri-list on
+paste. Neither exposed a PNG file to the textarea’s paste handler.
+
+Both listed image/png in navigator.clipboard.read(). With permission
+granted, Chromium resolved in 2.5ms without requesting any data.
+Firefox requested image/png and resolved in 2218ms, including the
+script’s 2.2s wait to confirm the paste. The page didn’t call getType().
+
+WebKit (source only) tries supported formats in order in GLib’s
+Pasteboard::read. On GTK, pasteboardItemInfoFromFormats lists plain
+text, HTML, URLs, PNG and SVG for Clipboard::read. Clipboard::getType
+asks the active pasteboard for the selected type.
