@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const canvas = new OffscreenCanvas(40, 20);
+        const context = canvas.getContext("2d");
+
+        function printPixels(title) {
+            const pixels = [5, 15, 25, 35].map(x => context.getImageData(x, 5, 1, 1).data.join(","));
+            println(`${title}: ${pixels.join(" | ")}`);
+        }
+
+        function fill(color) {
+            context.fillStyle = color;
+            context.fillRect(0, 0, 40, 20);
+        }
+
+        function clipToWidth(width) {
+            context.beginPath();
+            context.rect(0, 0, width, 20);
+            context.clip();
+        }
+
+        fill("red");
+        clipToWidth(30);
+        context.save();
+        context.scale(0.5, 1);
+        clipToWidth(40);
+        context.save();
+        context.scale(0.5, 1);
+        clipToWidth(40);
+        printPixels("before the bitmap is transferred");
+
+        canvas.transferToImageBitmap();
+        printPixels("cleared");
+
+        context.resetTransform();
+        fill("lime");
+        printPixels("filled inside three clips");
+        context.restore();
+        context.resetTransform();
+        fill("blue");
+        printPixels("filled inside two clips");
+        context.restore();
+        fill("yellow");
+        printPixels("filled inside one clip");
+    });
+</script>

@@ -333,15 +333,13 @@ pub struct FfiRasterHost {
     /// Answers whether the 2D canvases of the client drew video frames on the GPU since this was asked last that they
     /// had not drawn before.
     pub canvas_2d_took_up_video_frame_on_gpu: unsafe extern "C" fn(*mut c_void, u64) -> bool,
-    /// Arguments: the surface, the pixels, where they go, and their size, alpha type and color space. Unpremultiplied
-    /// pixels are RGBA8888 and premultiplied ones BGRA8888. They replace those of the surface, without the
-    /// transformation matrix, the clipping region or compositing of a painting.
+    /// Arguments: the surface, the unpremultiplied RGBA8888 pixels, where they go, and their size and color space. They
+    /// replace those of the surface, without the transformation matrix, the clipping region or compositing of a painting.
     pub write_pixels: unsafe extern "C" fn(
         *const PaintingSurface,
         ak::Span<'_, u32>,
         IntPoint,
         IntSize,
-        u8,
         Web_Bindings_PredefinedColorSpace,
     ),
     /// Arguments: the client, the surface, an image frame the client registered, whose pixels are written as
@@ -1030,20 +1028,12 @@ impl RasterHost {
         pixels: &[u32],
         position: IntPoint,
         size: IntSize,
-        alpha_type: Gfx_AlphaType,
         color_space: Web_Bindings_PredefinedColorSpace,
     ) {
         assert_eq!(pixels.len(), size.width as usize * size.height as usize);
         // SAFETY: The surface is live, and the host reads the pixels during the call.
         unsafe {
-            (self.0.write_pixels)(
-                Rc::as_ptr(surface),
-                ak::Span::new(pixels),
-                position,
-                size,
-                alpha_type as u8,
-                color_space,
-            );
+            (self.0.write_pixels)(Rc::as_ptr(surface), ak::Span::new(pixels), position, size, color_space);
         }
     }
 
