@@ -1,0 +1,38 @@
+Ladybird uses one filename table for picked and dropped files on
+every platform. For each of the 25 additions, all three engines
+returned the same nonempty File.type on macOS and Linux. They also
+agreed on application/x-tar for .tar and an empty type for .ini.
+
+Playwright setInputFiles selected real files on macOS in Chrome
+159.0.8154.108, Firefox 151.0 and WebKit 26.5. On Ubuntu 24.04,
+Playwright used Chromium 149.0.7827.0, Firefox 151.0 and WebKit 26.5.
+The two platforms differed on .yaml, .yml and .sql, and the engines
+disagreed on .tgz on both platforms.
+
+Ladybird keeps .ini as text/plain so a local file opens inline.
+The same table supplies the Content-Type for file URLs and the
+type for uploads. Without that entry, Ladybird downloads a local
+.ini file as application/octet-stream, as it does for .log files.
+
+On macOS, all three engines returned an empty File.type for .ini
+and .log and displayed both samples inline. Chrome and Firefox
+reported text/plain for document.contentType, and WebKit reported
+application/octet-stream for both files.
+
+Blink calls GetContentTypeFromFileName() with kAllContentTypes.
+Chromium checks kPrimaryMappings, the OS, then kSecondaryMappings
+in MimeUtil::GetMimeTypeFromExtensionHelper(). Only the secondary
+table lists any of these mappings. It has .doc, .docx, .xls, .xlsx,
+.ppt, .pptx, .eml, .epub, .ics, .mpeg, .mpg and .tar.
+
+Gecko calls nsExternalHelperAppService::GetTypeFromExtension()
+from FileBlobImpl::GetType() via GetTypeFromFile(). None of these
+extensions appear in defaultMimeEntries. After the OS lookup, the
+extraMimeEntries table covers all six Office extensions, .eml, .epub,
+.ics, .odt, .ods, .odp, .odg, .vcf, .aac and .3gp.
+
+WebKit calls MIMETypeRegistry::mimeTypeForExtension() directly from
+File::computeNameAndContentType(). It uses NSURLFileTypeMappings
+on macOS and XDG on Linux. None of the three engines have built-in
+mappings for .mov, .wmv, .heif, .jar, .markdown, .tsv or .xz. The two
+platforms agree on video/quicktime for .mov.
