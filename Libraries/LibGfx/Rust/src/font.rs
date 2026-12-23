@@ -2080,7 +2080,7 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_font(frozen: *const c_voi
         .map_or(std::ptr::null(), FontHandle::as_raw)
 }
 
-#[cfg(all(test, feature = "link-harfbuzz"))]
+#[cfg(test)]
 mod cascade_tests;
 
 #[cfg(test)]

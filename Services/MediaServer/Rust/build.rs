@@ -32,9 +32,6 @@ const CPP_AUDIO_TEST_SUPPORT_LIBRARY: &str = "audiotestsupport";
 // The unit tests link the C++ libraries from LADYBIRD_LIBRARY_DIRECTORY, or else from LADYBIRD_BUILD_DIRECTORY's lib
 // directory. When LADYBIRD_BUILD_DIRECTORY is unset or empty, the tests that call into C++ are left out.
 fn link_cpp_libraries_for_unit_tests() -> Result<(), Box<dyn Error>> {
-    println!("cargo::rustc-check-cfg=cfg(cpp_media_libraries)");
-    println!("cargo::rustc-check-cfg=cfg(cpp_audio_test_support)");
-
     let Some(build_directory) = non_empty_environment_path("LADYBIRD_BUILD_DIRECTORY") else {
         return Ok(());
     };
@@ -80,7 +77,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     let source_root = manifest_dir.join("../../..");
 
-    link_cpp_libraries_for_unit_tests()?;
+    println!("cargo::rustc-check-cfg=cfg(cpp_media_libraries)");
+    println!("cargo::rustc-check-cfg=cfg(cpp_audio_test_support)");
+    // NB: Only a build of the unit tests asks for the feature, which gives it a run of this of its own, apart from the
+    //     one of the libraries, which this must not change.
+    if env::var_os("CARGO_FEATURE_TEST_SUPPORT").is_some() {
+        link_cpp_libraries_for_unit_tests()?;
+    } else {
+        ladybird_build_support::warn_without_test_support();
+    }
 
     ladybird_build_support::generate_ipc_rust_modules(ENDPOINTS.map(|(directory, endpoint)| {
         (

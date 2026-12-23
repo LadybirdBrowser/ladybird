@@ -485,6 +485,7 @@ dependencies = [
  "cbindgen",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",
@@ -652,6 +653,7 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "ladybird_objc",
+ "ladybird_test_links",
  "libcompositing_rust",
  "libcore_rust",
  "libgfx_rust",
@@ -1481,6 +1483,7 @@ dependencies = [
  "ak",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libc",
  "libcore_rust",
  "libgfx_rust",
@@ -1912,6 +1915,13 @@ name = "ladybird_objc"
 version = "0.1.0"
 
 [[package]]
+name = "ladybird_test_links"
+version = "0.1.0"
+dependencies = [
+ "ladybird_build_support",
+]
+
+[[package]]
 name = "ladybird_webrtc"
 version = "0.1.0"
 dependencies = [
@@ -1978,6 +1988,7 @@ dependencies = [
  "foldhash 0.2.0",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libcore_rust",
  "libgfx_rust",
  "libipc_rust",
@@ -2007,7 +2018,6 @@ name = "libcrypto_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "ladybird_build_support",
 ]
 
 [[package]]
@@ -2017,6 +2027,7 @@ dependencies = [
  "ak",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libcrypto_rust",
  "rustc-demangle",
 ]
@@ -2030,6 +2041,7 @@ dependencies = [
  "cbindgen",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libcrypto_rust",
  "libhttp_rust",
  "liburl_rust",
@@ -2088,6 +2100,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "liballocator",
  "libcompress_rust",
  "libcore_rust",
@@ -2107,6 +2120,7 @@ dependencies = [
  "cbindgen",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libc",
  "libcrypto_rust",
  "liburl_rust",
@@ -2427,6 +2441,7 @@ dependencies = [
  "encoding_rs",
  "indexmap",
  "ladybird_allocator",
+ "ladybird_test_links",
  "liballocator",
  "libaudio_rust",
  "libcompositing_rust",
@@ -2463,6 +2478,7 @@ dependencies = [
  "ak",
  "foldhash 0.2.0",
  "hashbrown 0.17.1",
+ "ladybird_test_links",
  "libcompositing_rust",
  "libcompress_rust",
  "libgfx_rust",
@@ -2503,12 +2519,13 @@ dependencies = [
  "getrandom 0.4.2",
  "hashbrown 0.17.1",
  "indexmap",
- "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libaudio_rust",
  "libcompositing_rust",
  "libgc_api",
  "libgfx_rust",
+ "libhttp_rust",
  "libipc_rust",
  "libjs_abi",
  "libmedia_rust",
@@ -2523,6 +2540,7 @@ dependencies = [
  "libweb_test_allocations",
  "libwebcommon_rust",
  "libxml_rust",
+ "num-traits",
  "rayon",
  "rustc-demangle",
  "serde_json",
@@ -2579,6 +2597,7 @@ dependencies = [
 name = "libwebsocket_rust"
 version = "0.1.0"
 dependencies = [
+ "ladybird_test_links",
  "libcrypto_rust",
  "libhttp_rust",
 ]
@@ -2591,6 +2610,7 @@ dependencies = [
  "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libcompress_rust",
  "libcrypto_rust",
  "libhttp_rust",
@@ -3402,6 +3422,7 @@ dependencies = [
  "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_test_links",
  "libc",
  "libcore_rust",
  "libcrypto_rust",
@@ -3614,6 +3635,7 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "ladybird_objc",
+ "ladybird_test_links",
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",

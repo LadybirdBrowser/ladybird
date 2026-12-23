@@ -127,7 +127,7 @@ impl SystemFontProvider for PathFontProvider {
     }
 }
 
-#[cfg(all(test, feature = "link-harfbuzz"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::system_fonts::test_support::font_directory;

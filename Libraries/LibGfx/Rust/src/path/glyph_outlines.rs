@@ -262,7 +262,6 @@ mod tests {
         assert!(outline.points()[0].y.is_sign_positive());
     }
 
-    #[cfg(feature = "link-harfbuzz")]
     #[test]
     fn harfbuzz_draws_quadratic_segments_as_they_are() {
         unsafe extern "C" {

@@ -18,8 +18,6 @@ const DEFINITIONS: [(&str, &str); 5] = [
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
-    ladybird_build_support::find_libyuv_for_tests();
-
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     let source_root = manifest_dir.join("../../..");

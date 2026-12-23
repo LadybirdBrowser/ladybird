@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 const FFI_SOURCES: [&str; 4] = ["src/ffi.rs", "src/conversion.rs", "src/input.rs", "src/session.rs"];
 
 fn main() -> Result<(), Box<dyn Error>> {
-    ladybird_build_support::find_libyuv_for_tests();
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     println!("cargo:rerun-if-changed=cbindgen.toml");

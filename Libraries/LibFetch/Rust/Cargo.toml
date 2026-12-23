@@ -25,8 +25,8 @@ allocator = ["dep:ladybird_allocator"]
 cpp = ["dep:adblock", "dep:rustc-demangle", "dep:serde_json", "libhttp_rust/disk-cache-keys"]
 
 [dev-dependencies]
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl"] }
 adblock = "0.14.0"
-libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
 libhttp_rust = { path = "../../LibHTTP/Rust", features = ["disk-cache-keys"] }
 serde_json = "1.0"
 

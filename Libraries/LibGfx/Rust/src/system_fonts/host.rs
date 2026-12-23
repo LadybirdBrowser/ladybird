@@ -226,7 +226,7 @@ pub extern "C" fn font_service_rust_clone_catalog(
     true
 }
 
-#[cfg(all(test, feature = "link-harfbuzz"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::font_database::{FamilyFace, SystemFontProvider};

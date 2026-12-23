@@ -6,6 +6,10 @@
 
 //! The RequestServer service: the process that makes the network requests of the browser.
 
+// The unit tests link through it what the libraries that link the crate link it with.
+#[cfg(test)]
+use ladybird_test_links as _;
+
 #[cfg(any(feature = "allocator", test))]
 extern crate ladybird_allocator;
 

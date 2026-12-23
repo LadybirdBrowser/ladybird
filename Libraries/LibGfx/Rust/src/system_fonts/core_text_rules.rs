@@ -271,7 +271,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "link-harfbuzz")]
     mod with_faces {
         use super::*;
         use crate::system_fonts::font_data::FontData;

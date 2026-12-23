@@ -855,30 +855,44 @@ mod tests {
         const ADDRESS_SPACE: libc::rlim_t = 48 << 30;
         const IN_LIMITED_PROCESS: &str = "AK_TEST_IN_LIMITED_ADDRESS_SPACE";
 
-        if std::env::var_os(IN_LIMITED_PROCESS).is_none() {
+        // NB: The test runs again in a process with less address space, once to see a zone refuse more than it has,
+        //     which panics, and once for the rest.
+        const OVER_THE_LIMIT: &str = "over the limit";
+        let Some(mode) = std::env::var_os(IN_LIMITED_PROCESS) else {
             let (_, module) = module_path!().split_once("::").expect("the module is in a crate");
             let name = format!("{module}::zones_work_in_less_address_space_than_their_limits_take");
-            let mut command = std::process::Command::new(std::env::current_exe().expect("the test has a path"));
-            command.args([name.as_str(), "--exact"]).env(IN_LIMITED_PROCESS, "1");
-            // SAFETY: setrlimit() is async-signal-safe, and the closure reads nothing but its own copy of a number.
-            unsafe {
-                command.pre_exec(|| {
-                    let limit = libc::rlimit {
-                        rlim_cur: ADDRESS_SPACE,
-                        rlim_max: ADDRESS_SPACE,
-                    };
-                    if libc::setrlimit(libc::RLIMIT_AS, &limit) == 0 {
-                        Ok(())
-                    } else {
-                        Err(std::io::Error::last_os_error())
-                    }
-                });
-            }
-            let output = command.output().expect("the test runs again");
+            let run = |mode: &str| {
+                let mut command = std::process::Command::new(std::env::current_exe().expect("the test has a path"));
+                command.args([name.as_str(), "--exact"]).env(IN_LIMITED_PROCESS, mode);
+                // SAFETY: setrlimit() is async-signal-safe, and the closure reads nothing but its own copy of a number.
+                unsafe {
+                    command.pre_exec(|| {
+                        let limit = libc::rlimit {
+                            rlim_cur: ADDRESS_SPACE,
+                            rlim_max: ADDRESS_SPACE,
+                        };
+                        if libc::setrlimit(libc::RLIMIT_AS, &limit) == 0 {
+                            Ok(())
+                        } else {
+                            Err(std::io::Error::last_os_error())
+                        }
+                    });
+                }
+                command.output().expect("the test runs again")
+            };
+            // NB: A test binary that aborts on a panic runs each test in a process of its own, and prints what a
+            //     failing one printed with the results.
+            let refused = run(OVER_THE_LIMIT);
+            let printed = String::from_utf8_lossy(&refused.stdout) + String::from_utf8_lossy(&refused.stderr);
+            assert!(
+                !refused.status.success() && printed.contains("a zone got address space for no more than"),
+                "a zone gives out no more than its address space: {printed}"
+            );
+            let output = run("within the limit");
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}");
             return;
-        }
+        };
 
         let zones: Vec<Zone> = (0..8).map(|_| Zone::new(LIMIT, c"test")).collect();
         for (index, zone) in zones.iter().enumerate() {
@@ -887,15 +901,10 @@ mod tests {
         let smallest = zones.last().expect("there are zones");
         let reserved = smallest.region.borrow().reserved();
         assert!(reserved < LIMIT);
-        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            smallest.alloc_uninit_slice::<u8>(reserved + 1).len()
-        }));
-        let message = result.expect_err("a zone gives out no more than its address space");
-        let message = message.downcast_ref::<String>().expect("the panic has a message");
-        assert_eq!(
-            *message,
-            format!("a zone got address space for no more than {reserved} bytes")
-        );
+        if mode == OVER_THE_LIMIT {
+            smallest.alloc_uninit_slice::<u8>(reserved + 1);
+            unreachable!("a zone gave out more than its {reserved} bytes of address space");
+        }
 
         // NB: With a single page of address space left, a zone still gives out what fits in it.
         let last = Zone::new(LIMIT, c"test");

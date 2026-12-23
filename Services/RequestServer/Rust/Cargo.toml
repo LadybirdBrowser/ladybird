@@ -45,13 +45,16 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 # NB: The service leaves linking OpenSSL to the executable that it is linked into, and its unit tests are no such
 #     executable.
-libcrypto_rust = { path = "../../../Libraries/LibCrypto/Rust", features = ["link-openssl"] }
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl"] }
+libcrypto_rust = { path = "../../../Libraries/LibCrypto/Rust" }
 # NB: The unit tests share memory with the C++ that they link, and so must share its allocator.
 ladybird_allocator = { path = "../../../Libraries/RustAllocator" }
 tokio = { version = "1", features = ["io-util"] }
 
 [features]
 default = []
+# The unit tests that call into the C++ the crate calls into, which link it; see the build script.
+test-support = []
 allocator = ["dep:ladybird_allocator"]
 # NB: These compile in the debug output that the debug macros of the same names turn on, see AK/Debug.h.in.
 curl-debug = []

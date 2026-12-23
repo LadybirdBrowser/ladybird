@@ -42,6 +42,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["libyuv"] }
 libcore_rust = { path = "../../../Libraries/LibCore/Rust", features = ["test-support"] }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust", features = ["test-support"] }
 

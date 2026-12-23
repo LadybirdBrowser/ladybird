@@ -9237,12 +9237,21 @@ mod tests {
         let second = arena.allocate_for_test();
         assert!(arena.node_data_if_live(first.slot).is_none());
         assert!(arena.node_data_if_live(second.slot).is_some());
-
-        let stale_read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arena.data(first.slot)));
-        assert!(stale_read.is_err());
         arena
             .free_subtree(second.slot)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+    }
+
+    #[test]
+    #[should_panic(expected = "layout node arena read a stale or unused slot")]
+    fn a_stale_slot_id_does_not_read_the_new_occupant() {
+        let mut arena = LayoutNodeArena::new();
+        let first = arena.allocate_for_test();
+        arena
+            .free_subtree(first.slot)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        let _second = arena.allocate_for_test();
+        arena.data(first.slot);
     }
 
     fn test_abspos_layout_inputs() -> AbsposLayoutInputs {

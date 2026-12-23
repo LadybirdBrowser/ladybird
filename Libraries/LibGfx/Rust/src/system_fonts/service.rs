@@ -287,7 +287,7 @@ impl Drop for FontService {
     }
 }
 
-#[cfg(all(test, feature = "link-harfbuzz"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::system_fonts::catalog::{FontCatalog, FontFileFormat};

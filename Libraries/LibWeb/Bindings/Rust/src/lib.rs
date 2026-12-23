@@ -17,6 +17,10 @@
 //     pub(crate), so refining it exposes nothing.
 #![allow(refining_impl_trait)]
 
+// The unit tests link through it what the libraries that link the crate link it with.
+#[cfg(test)]
+use ladybird_test_links as _;
+
 #[cfg(feature = "allocator")]
 extern crate ladybird_allocator;
 

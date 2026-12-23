@@ -442,20 +442,37 @@ mod tests {
         assert_eq!(*shared_log.lock().unwrap(), [2, 4, 5]);
     }
 
+    // NB: What a rejected post leaves behind, which only a build that unwinds sees after the panic.
+    #[cfg(panic = "unwind")]
     #[test]
-    fn local_tasks_may_only_be_posted_on_the_thread_of_the_loop() {
+    fn a_local_task_posted_off_the_thread_of_the_loop_is_not_queued() {
         let event_loop = ManuallyPumpedEventLoop::create();
         let handle = event_loop.handle();
         let posted = std::thread::scope(|scope| {
             scope
                 .spawn(|| {
-                    assert!(!handle.is_current());
                     handle.deferred_invoke_local(|| {});
                 })
                 .join()
         });
         assert!(posted.is_err());
         assert_eq!(event_loop.pump(), 0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn local_tasks_may_only_be_posted_on_the_thread_of_the_loop() {
+        let event_loop = ManuallyPumpedEventLoop::create();
+        let handle = event_loop.handle();
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    assert!(!handle.is_current());
+                    handle.deferred_invoke_local(|| {});
+                })
+                .join()
+                .unwrap();
+        });
     }
 
     #[test]
@@ -497,18 +514,24 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_bound_value_is_reached_only_on_its_thread() {
-        let value = Arc::new(ThreadBound::new(Rc::new(1)));
+    fn a_thread_bound_value_is_reached_on_its_thread() {
+        let value = ThreadBound::new(Rc::new(1));
         assert_eq!(**value.get(), 1);
-        let reached = std::thread::scope(|scope| {
+        assert_eq!(*value.into_inner(), 1);
+    }
+
+    #[test]
+    #[should_panic]
+    fn a_thread_bound_value_is_reached_only_on_its_thread() {
+        let value = ThreadBound::new(Rc::new(1));
+        std::thread::scope(|scope| {
             scope
                 .spawn(|| {
                     let _ = value.get();
                 })
                 .join()
+                .unwrap();
         });
-        assert!(reached.is_err());
-        assert_eq!(*Arc::into_inner(value).unwrap().into_inner(), 1);
     }
 
     #[test]
@@ -563,18 +586,19 @@ mod tests {
     }
 
     #[test]
+    #[should_panic]
     fn a_loop_bound_weak_reaches_its_value_only_on_the_thread_of_the_loop() {
         let event_loop = ManuallyPumpedEventLoop::create();
         let value = Rc::new(());
         let weak = LoopBoundWeak::new(event_loop.handle(), Rc::downgrade(&value));
-        let reached = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             scope
                 .spawn(|| {
                     let _ = weak.upgrade();
                 })
                 .join()
+                .unwrap();
         });
-        assert!(reached.is_err());
     }
 
     #[test]

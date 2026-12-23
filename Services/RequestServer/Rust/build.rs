@@ -79,7 +79,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
 
-    link_libraries_for_unit_tests();
+    // NB: Only a build of the unit tests asks for the feature, which gives it a run of this of its own, apart from the
+    //     one of the libraries, which this must not change.
+    if env::var_os("CARGO_FEATURE_TEST_SUPPORT").is_some() {
+        link_libraries_for_unit_tests();
+    }
 
     ladybird_build_support::generate_ipc_rust_modules(ENDPOINTS.map(|endpoint| {
         (
