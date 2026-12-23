@@ -2547,6 +2547,43 @@ impl<'z> Graph<'z> {
         id
     }
 
+    /// Whether the `Repr::Int32` value `id` is never negative, whatever its inputs are.
+    pub fn is_non_negative_int32(&self, id: NodeId) -> bool {
+        if let Some(integer) = self.int32_constant(id) {
+            return integer >= 0;
+        }
+        let node = self.node(self.unrefined(id));
+        let is_unsigned = |element: TypedArrayElement| {
+            matches!(
+                element,
+                TypedArrayElement::Uint8 | TypedArrayElement::Uint8Clamped | TypedArrayElement::Uint16
+            )
+        };
+        match node.op {
+            Op::LoadElementAt {
+                kind: ElementsKind::TypedArray(element),
+            }
+            | Op::LoadDataViewValue { element } => is_unsigned(element),
+            Op::Int32Binary {
+                op: BinaryOp::BitwiseAnd,
+            } => node
+                .inputs
+                .iter()
+                .any(|input| self.int32_constant(*input).is_some_and(|mask| mask >= 0)),
+            // NB: Shifting right as an unsigned number by at least one clears the sign bit.
+            Op::Int32Binary {
+                op: BinaryOp::UnsignedRightShift,
+            }
+            | Op::Int32WrappingBinary {
+                op: BinaryOp::UnsignedRightShift,
+            } => self
+                .int32_constant(node.inputs[1])
+                .is_some_and(|amount| amount & 31 != 0),
+            Op::Int32CountLeadingZeros => true,
+            _ => false,
+        }
+    }
+
     /// Whether `id` is `value`, or refines it through any number of
     /// refinements.
     pub fn refines(&self, mut id: NodeId, value: NodeId) -> bool {
