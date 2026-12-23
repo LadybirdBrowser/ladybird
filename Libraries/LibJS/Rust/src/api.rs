@@ -90,6 +90,7 @@ pub use crate::runtime::array_buffer::{
     ArrayBuffer, DataBlock, DataBlockStorage, ExternalPrimitiveStorage, Order as ArrayBufferOrder, OutOfMemory,
     OwnedBackingStore, Shared as ArrayBufferShared, clone_array_buffer, create_byte_data_block, detach_array_buffer,
 };
+pub use crate::runtime::array_iterator::{iterated_array_like_element, packed_array_iteration_is_unobservable};
 pub use crate::runtime::async_generator::AsyncGenerator;
 pub use crate::runtime::big_int::BigInt;
 pub use crate::runtime::big_int_object::BigIntObject;

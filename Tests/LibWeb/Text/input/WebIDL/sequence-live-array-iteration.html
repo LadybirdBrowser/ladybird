@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const context = document.createElement("canvas").getContext("2d");
+        function convert(array) {
+            context.setLineDash(array);
+            println(context.getLineDash().join(","));
+        }
+
+        const growing = [{ valueOf() { growing.push(3, 4); return 1; } }, 2];
+        convert(growing);
+        const shrinking = [{ valueOf() { shrinking.length = 2; return 5; } }, 6, 7, 8];
+        convert(shrinking);
+        const accessor = [{ valueOf() {
+            Object.defineProperty(accessor, 1, { get() { return 9; } });
+            return 8;
+        } }, 0];
+        convert(accessor);
+        const hole = [{ valueOf() {
+            delete hole[1];
+            Object.setPrototypeOf(hole, { 1: 11 });
+            return 10;
+        } }, 0];
+        convert(hole);
+
+        const custom = [0, 0];
+        custom[Symbol.iterator] = function* () { yield 12; yield 13; };
+        convert(custom);
+
+        const prototype = Object.getPrototypeOf([][Symbol.iterator]());
+        const next = prototype.next;
+        try {
+            convert([{ valueOf() {
+                prototype.next = function () { return { done: true }; };
+                return 14;
+            } }, 15]);
+            convert([16, 17]);
+        } finally {
+            prototype.next = next;
+        }
+        try {
+            convert([1, Symbol()]);
+        } catch (error) {
+            println(error.name);
+        }
+    });
+</script>
