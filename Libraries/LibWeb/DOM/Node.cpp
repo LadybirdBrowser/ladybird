@@ -3663,6 +3663,13 @@ void web_html_invoke_custom_element_form_associated_callback(Node* element, void
 void web_html_invoke_custom_element_form_disabled_callback(Node* element, void* callback, bool is_disabled);
 }
 
+extern "C" {
+// Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
+bool web_clipboard_script_may_access_clipboard(Node* document);
+bool web_clipboard_fire_copy_or_cut_event(Node* target, Node* document, RustFFI::ClipboardAction, bool may_access_clipboard);
+void web_clipboard_write_selected_contents(Node* document, size_t html, size_t text);
+}
+
 // Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
 extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
 
@@ -3892,9 +3899,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .keyboard_activation_target = Web::EventHandler::keyboard_activation_target,
         .fire_a_trusted_synthetic_click_event = Web::EventHandler::fire_a_trusted_synthetic_click_event,
         .scroll_for_key = Web::EventHandler::scroll_for_key,
-        .script_may_access_clipboard = Web::EventHandler::script_may_access_clipboard,
-        .fire_clipboard_event = Web::EventHandler::fire_clipboard_event,
-        .copy_selected_contents = Web::EventHandler::copy_selected_contents,
+        .script_may_access_clipboard = web_clipboard_script_may_access_clipboard,
+        .fire_clipboard_event = web_clipboard_fire_copy_or_cut_event,
+        .write_selected_contents_to_clipboard = web_clipboard_write_selected_contents,
     },
     .custom_elements = {
         .definition_with_name_and_local_name = web_rust_custom_element_registry_definition_with_name_and_local_name,

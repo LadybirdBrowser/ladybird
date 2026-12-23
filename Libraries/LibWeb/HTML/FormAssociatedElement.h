@@ -81,7 +81,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
     Utf16String relevant_value() const;
-    Optional<Utf16String> selected_text_for_stringifier() const;
 
     // NB: Whether the selectionStart and selectionEnd IDL attributes apply to the element.
     bool selection_applies() const;

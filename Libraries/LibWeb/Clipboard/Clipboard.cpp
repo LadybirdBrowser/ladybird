@@ -11,6 +11,13 @@
 
 namespace Web::Clipboard {
 
+// Mirrors NativeFileBytes in Bindings/Rust/src/html/drag_data_store.rs, which takes over the buffer.
+struct NativeFileBytes {
+    ByteBuffer* owner;
+    u8 const* data;
+    size_t length;
+};
+
 struct SystemClipboardRepresentationABI {
     ReadonlyBytes name;
     ReadonlyBytes data;
@@ -23,6 +30,38 @@ void web_clipboard_request_system_clipboard_data(HTML::Window*, GC::Cell* reques
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
 void web_clipboard_insert_clipboard_item(HTML::Window*, ReadonlySpan<SystemClipboardRepresentationABI>, ReadonlyBytes presentation_style);
 bool web_clipboard_access_granted_by_embedder(HTML::Window*, bool write);
+
+// Called by Bindings/Rust/src/clipboard/clipboard_actions.rs.
+void web_clipboard_for_each_representation_to_paste(Vector<SystemClipboardItem>*, void const* store, void (*on_data)(void const*, ReadonlyBytes name, ReadonlyBytes data), void (*on_file)(void const*, ReadonlyBytes name, NativeFileBytes, FlatPtr file_name));
+Vector<SystemClipboardItem> const* web_clipboard_set_system_clipboard_data_being_pasted(HTML::Window*, Vector<SystemClipboardItem> const*);
+}
+
+void web_clipboard_for_each_representation_to_paste(Vector<SystemClipboardItem>* system_clipboard_data, void const* store, void (*on_data)(void const*, ReadonlyBytes, ReadonlyBytes), void (*on_file)(void const*, ReadonlyBytes, NativeFileBytes, FlatPtr))
+{
+    if (system_clipboard_data->is_empty())
+        return;
+    for (auto& representation : system_clipboard_data->first().system_clipboard_representations) {
+        representation.data.visit(
+            [&](ByteString const& data) {
+                on_data(store, representation.name.bytes(), data.bytes());
+            },
+            [&](HTML::SelectedFile& file) {
+                auto contents = file.take_contents();
+                if (contents.is_error()) {
+                    warnln("Unable to read clipboard file {}: {}", file.name(), contents.error());
+                    return;
+                }
+                auto* owner = new ByteBuffer(contents.release_value());
+                on_file(store, representation.name.bytes(), { owner, owner->data(), owner->size() }, file.name().raw_identity());
+            });
+    }
+}
+
+Vector<SystemClipboardItem> const* web_clipboard_set_system_clipboard_data_being_pasted(HTML::Window* window, Vector<SystemClipboardItem> const* system_clipboard_data)
+{
+    auto const* previous = window->system_clipboard_data_being_pasted();
+    window->set_system_clipboard_data_being_pasted(system_clipboard_data);
+    return previous;
 }
 
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const* system_clipboard_data, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes))

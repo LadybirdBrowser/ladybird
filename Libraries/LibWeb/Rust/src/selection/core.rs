@@ -21,7 +21,7 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
-use crate::dom::hooks;
+use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::{NodeMember, NodeType};
 use crate::dom::node_ref::NodeRef;
@@ -31,6 +31,7 @@ use crate::dom::range::{
     range_boundary_points, start_and_end_after_setting,
 };
 use crate::dom::trace::WrappableMember;
+use crate::html::text_control::selected_text_of_active_text_control;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -630,10 +631,22 @@ pub unsafe fn focus(cx: impl OnMainThread, core: &SelectionCore) -> Option<(&Nod
         .map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
 }
 
-/// The text the stringifier of a selection whose range is `range` returns, where the range is not collapsed, the
-/// selection is not within a text control, and the layout is up to date.
-pub fn stringify_range(cx: impl OnMainThread, range: &RangeCell) -> ak::Utf16String {
+/// https://w3c.github.io/selection-api/#dom-selection-stringifier
+pub fn stringify(cx: impl OnMainThread, core: &SelectionCore) -> ak::Utf16String {
     let mut main_thread = MainThread::of(cx);
+    let document = core.document();
+    // If the selection is within a textarea or input element, it must return the selected substring in its value.
+    if let Some(text) = selected_text_of_active_text_control(&mut main_thread, document) {
+        return text;
+    }
+    // SAFETY: The selection keeps the range alive.
+    let Some(range) = core.range().map(|range| unsafe { range.as_ref() }) else {
+        return ak::Utf16String::default();
+    };
+    if core.is_collapsed_steps(&main_thread) {
+        return ak::Utf16String::default();
+    }
+    hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::SelectedText);
     crate::editing::clipboard::serialize_selection_as_plain_text(&mut main_thread, range)
 }
 

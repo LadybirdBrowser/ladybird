@@ -6,6 +6,6 @@
 
 #[allow(clippy::module_inception, reason = "the module mirrors the Clipboard interface file")]
 pub(crate) mod clipboard;
+pub(crate) mod clipboard_actions;
 pub(crate) mod clipboard_event;
 pub(crate) mod clipboard_item;
-pub(crate) mod exports;

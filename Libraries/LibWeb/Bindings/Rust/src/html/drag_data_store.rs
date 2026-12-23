@@ -9,11 +9,10 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::marker::PhantomData;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
-use ak::{Span, Utf16FlyString, Utf16String};
+use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{ReleaseSnapshot, ShowDragImage};
 use libgfx_rust::{FloatPoint, FloatSize, IntPoint};
@@ -22,7 +21,6 @@ use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::compositor_connection::CompositorConnection;
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
@@ -31,7 +29,6 @@ use crate::file_api::file::{File, FilePropertyBag};
 
 unsafe extern "C" {
     fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
-    fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
     /// The image that a script sets the element as. Answers false if the element has no rendering.
     fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>, image: &mut NativeDragImage) -> bool;
     /// The drag data store default feedback for a drag of the element that started at the point, in the coordinates of
@@ -55,12 +52,7 @@ struct NativeByteBuffer {
 }
 
 #[repr(C)]
-pub(super) struct Base64Result {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub(super) struct NativeFileBytes {
+pub(crate) struct NativeFileBytes {
     owner: NonNull<NativeByteBuffer>,
     data: *const u8,
     length: usize,
@@ -184,7 +176,7 @@ impl DragImage {
     }
 }
 
-pub(super) enum FileBytes {
+pub(crate) enum FileBytes {
     Rust(Vec<u8>),
     Native(NativeFileBytes),
 }
@@ -200,9 +192,8 @@ impl FileBytes {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub(super) enum Mode {
+pub(crate) enum Mode {
     ReadWrite,
-    #[allow(dead_code, reason = "Native drag and paste events set this mode through the C++ ABI")]
     ReadOnly,
     Protected,
 }
@@ -255,7 +246,7 @@ pub(crate) struct DragDataStore {
 }
 
 impl DragDataStore {
-    pub(super) fn create() -> Rc<Self> {
+    pub(crate) fn create() -> Rc<Self> {
         Rc::new(Self {
             item_list: RefCell::default(),
             mode: Cell::new(Mode::Protected),
@@ -270,7 +261,7 @@ impl DragDataStore {
         self.mode.get()
     }
 
-    pub(super) fn set_mode(&self, mode: Mode) {
+    pub(crate) fn set_mode(&self, mode: Mode) {
         self.mode.set(mode);
     }
 
@@ -311,24 +302,33 @@ impl DragDataStore {
         }
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.item_list.borrow().len()
     }
 
-    pub(super) fn item(&self, index: usize) -> (bool, Utf16FlyString, Utf16String) {
+    pub(crate) fn item(&self, index: usize) -> (bool, Utf16FlyString, Utf16String) {
         let items = self.item_list.borrow();
         let item = &items[index];
         (item.is_file(), item.type_string.clone(), item.text())
     }
 
-    pub(super) fn add_text(&self, type_string: Utf16FlyString, data: Utf16String) {
+    /// Runs `steps` with the contents of the file that the item is.
+    pub(crate) fn with_file_data<R>(&self, index: usize, steps: impl FnOnce(&[u8]) -> R) -> R {
+        let items = self.item_list.borrow();
+        let DragDataStoreItemData::File { data, .. } = &items[index].data else {
+            unreachable!("the item is a file");
+        };
+        steps(data.as_slice())
+    }
+
+    pub(crate) fn add_text(&self, type_string: Utf16FlyString, data: Utf16String) {
         self.item_list.borrow_mut().push(DragDataStoreItem {
             type_string,
             data: DragDataStoreItemData::Text(data),
         });
     }
 
-    pub(super) fn add_file_data(
+    pub(crate) fn add_file_data(
         &self,
         type_string: Utf16FlyString,
         data: FileBytes,
@@ -395,104 +395,4 @@ impl DragDataStore {
             .iter()
             .any(|item| !item.is_file() && Utf16View::of_fly_string(&item.type_string) == "text/plain")
     }
-}
-
-#[repr(transparent)]
-pub(super) struct OwnedDragDataStore(NonNull<DragDataStore>);
-
-#[repr(transparent)]
-pub struct LentDragDataStore<'a>(NonNull<DragDataStore>, PhantomData<&'a OwnedDragDataStore>);
-
-impl LentDragDataStore<'_> {
-    pub(crate) fn to_rc(&self) -> Rc<DragDataStore> {
-        let store = self.0.as_ptr();
-        // SAFETY: The C++ owner lends a live strong reference from Rc::into_raw.
-        unsafe {
-            Rc::increment_strong_count(store);
-            Rc::from_raw(store)
-        }
-    }
-}
-
-impl Drop for OwnedDragDataStore {
-    fn drop(&mut self) {
-        // SAFETY: This handle owns the reference from Rc::into_raw.
-        unsafe { Rc::decrement_strong_count(self.0.as_ptr()) };
-    }
-}
-
-#[repr(C)]
-pub(super) struct DragDataStoreItemView {
-    type_string: usize,
-    data: usize,
-    is_file: bool,
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_create() -> OwnedDragDataStore {
-    let store = Rc::into_raw(DragDataStore::create()).cast_mut();
-    OwnedDragDataStore(NonNull::new(store).expect("Rc::into_raw produces a non-null pointer"))
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_unref(_: OwnedDragDataStore) {}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_set_mode(store: &DragDataStore, mode: Mode) {
-    store.set_mode(mode);
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_size(store: &DragDataStore) -> usize {
-    store.len()
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_item(store: &DragDataStore, index: usize) -> DragDataStoreItemView {
-    let items = store.item_list.borrow();
-    let item = &items[index];
-    DragDataStoreItemView {
-        type_string: item.type_string.clone().into_raw(),
-        data: item.text().into_raw(),
-        is_file: item.is_file(),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_file_data_as_base64(
-    store: &DragDataStore,
-    index: usize,
-    result: &mut Base64Result,
-) {
-    let items = store.item_list.borrow();
-    let bytes = match &items[index].data {
-        DragDataStoreItemData::Text(_) => &[],
-        DragDataStoreItemData::File { data, .. } => data.as_slice(),
-    };
-    // SAFETY: The encoder reads the bytes during this call and writes the result to the C++ caller.
-    unsafe { web_drag_data_store_encode_file_data(Span::new(bytes), result) };
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_add_text(
-    store: &DragDataStore,
-    type_string: LentUtf16FlyString<'_>,
-    data: LentUtf16String<'_>,
-) {
-    store.add_text(type_string.to_utf16_fly_string(), data.to_utf16_string());
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_add_file(
-    store: &DragDataStore,
-    type_string: LentUtf16FlyString<'_>,
-    data: NativeFileBytes,
-    name: LentUtf16String<'_>,
-) {
-    store.add_file_data(
-        type_string.to_utf16_fly_string(),
-        FileBytes::Native(data),
-        name.to_utf16_string(),
-        None,
-    );
 }

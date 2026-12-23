@@ -306,7 +306,6 @@ public:
     [[nodiscard]] bool has_a_rendering_opportunity() const;
 
     Utf16String selected_text() const;
-    Utf16String selected_html_for_clipboard() const;
     void copy_selection();
     void cut_selection();
     void select_all();

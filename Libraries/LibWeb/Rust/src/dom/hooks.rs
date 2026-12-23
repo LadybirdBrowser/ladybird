@@ -54,7 +54,7 @@ use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
-    KeyboardActivationStep, SelectedContentsCopy,
+    KeyboardActivationStep,
 };
 use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
@@ -555,15 +555,9 @@ pub struct KeyInputHooks {
         document: RawNodeRef,
         action: ClipboardAction,
         may_access_clipboard: bool,
-        state_handler: EventHandlerRef,
-        state: &mut KeyInputState,
     ) -> bool,
-    /// See [`copy_selected_contents`].
-    pub copy_selected_contents: unsafe extern "C" fn(
-        handler: EventHandlerRef,
-        document: RawNodeRef,
-        leave_selected_contents: bool,
-    ) -> SelectedContentsCopy,
+    /// See [`write_selected_contents_to_clipboard`].
+    pub write_selected_contents_to_clipboard: unsafe extern "C" fn(document: RawNodeRef, html: usize, text: usize),
 }
 
 /// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document, the
@@ -4466,6 +4460,8 @@ pub enum GeometryRead {
     /// Brings the whole layout of the node, a document, up to date, as a search for text reads it, and then the
     /// assigned nodes of its slots.
     FindMatchingText,
+    /// Brings the whole layout of the node, a document, up to date, as serializing what is selected reads it.
+    SelectedText,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
     /// Brings layout up to date for the element, as a property of its computed style reads it.
@@ -5030,10 +5026,9 @@ pub(crate) fn script_may_access_clipboard(main_thread: &mut MainThread<'_>, docu
     unsafe { (hooks(main_thread).key_input.script_may_access_clipboard)(document) }
 }
 
-/// Fires the clipboard event of the action at `target`, with a data store of its own, and fills `state` with what the
-/// event handler `state_handler` sees after it. Where the event is canceled, the script may access the clipboard, and
-/// `document` is still fully active, writes the content of the data store to the clipboard. Answers whether the event
-/// was not canceled. Runs script.
+/// Fires the clipboard event of the action at `target`, with a data store of its own. Where the event is canceled, the
+/// script may access the clipboard, and `document` is still fully active, writes the content of the data store to the
+/// clipboard. Answers whether the event was not canceled. Runs script.
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
 pub(crate) fn fire_clipboard_event(
     main_thread: &mut MainThread<'_>,
@@ -5041,30 +5036,24 @@ pub(crate) fn fire_clipboard_event(
     document: NodeRef,
     action: ClipboardAction,
     may_access_clipboard: bool,
-    state_handler: EventHandlerRef,
-    state: &mut KeyInputState,
 ) -> bool {
-    // SAFETY: The callback is called on the main thread with live nodes and event handler.
-    unsafe {
-        (hooks(main_thread).key_input.fire_clipboard_event)(
-            target,
-            document,
-            action,
-            may_access_clipboard,
-            state_handler,
-            state,
-        )
-    }
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).key_input.fire_clipboard_event)(target, document, action, may_access_clipboard) }
 }
 
-/// Finds whether anything is selected in the navigable of the event handler `handler`, and copies it to the clipboard
-/// of `document` unless `leave_selected_contents` asks to leave it.
-pub(crate) fn copy_selected_contents(
+/// Writes what is selected in `document` to the clipboard, as markup and as text, each unless it is empty.
+pub(crate) fn write_selected_contents_to_clipboard(
     main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
     document: NodeRef,
-    leave_selected_contents: bool,
-) -> SelectedContentsCopy {
-    // SAFETY: The callback is called on the main thread with a live event handler and document.
-    unsafe { (hooks(main_thread).key_input.copy_selected_contents)(handler, document, leave_selected_contents) }
+    html: &ak::Utf16String,
+    text: &ak::Utf16String,
+) {
+    // SAFETY: The callback is called on the main thread with a live document and strings.
+    unsafe {
+        (hooks(main_thread).key_input.write_selected_contents_to_clipboard)(
+            document,
+            html.raw_identity(),
+            text.raw_identity(),
+        );
+    }
 }

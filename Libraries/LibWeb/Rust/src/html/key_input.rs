@@ -15,6 +15,7 @@
 //! changed it.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use ak::character_types::is_ascii_space;
@@ -23,6 +24,7 @@ use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
+use crate::dom::bindings;
 use crate::dom::character_data::units_of_view;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{
@@ -42,7 +44,7 @@ use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::{CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::editing::algorithms::{is_br, is_text};
-use crate::editing::clipboard::sanitize_clipboard_html;
+use crate::editing::clipboard::{sanitize_clipboard_html, selected_html, selected_text};
 use crate::editing::command_table::EditingCommand;
 use crate::editing::deletion::backspace_start;
 use crate::editing::exec_command::{insert_text_for_the_user, is_mutable, run_user_edit};
@@ -68,7 +70,7 @@ use crate::selection::caret_navigation::{
 };
 use crate::selection::core::{BoundaryPoint, get_selection};
 use crate::selection::modifier::{collapsed_deletion_target, modify, move_editing_host_cursor, select_all};
-use crate::stage::MainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -469,7 +471,6 @@ pub struct TextEditingCommand {
 }
 
 /// The type of a TextEditingCommand, as Web::TextEditingCommand::Type, which this type is laid out as.
-#[expect(dead_code, reason = "C++ constructs the variants")]
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TextEditingCommandType {
@@ -1136,7 +1137,6 @@ pub(crate) fn active_input_events_target(
 
 /// An edit that C++ makes with an InputEventsTarget.
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputEventsTargetCommand {
     /// Collapses the selection to the node and the offset.
@@ -1401,15 +1401,14 @@ pub enum ClipboardAction {
     Cut,
 }
 
-/// What the hook that copies the selected contents to the clipboard found, and whether it copied them.
-#[repr(u8)]
+/// What copying the selected contents to the clipboard found, and whether it copied them.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SelectedContentsCopy {
+enum SelectedContentsCopy {
     /// Nothing is selected.
     NothingSelected,
-    /// Something is selected, which the hook was asked to leave alone.
+    /// Something is selected, which the copy was asked to leave alone.
     Left,
-    /// Something is selected, and the hook copied it.
+    /// Something is selected, and was copied.
     Copied,
 }
 
@@ -1448,7 +1447,16 @@ struct KeyInput<'a, 'b> {
     state: KeyInputState,
 }
 
-impl KeyInput<'_, '_> {
+impl<'a, 'b> KeyInput<'a, 'b> {
+    fn new(main_thread: &'a mut MainThread<'b>, handler: EventHandlerRef) -> Self {
+        let state = key_input_state(main_thread, handler);
+        Self {
+            main_thread,
+            handler,
+            state,
+        }
+    }
+
     fn refresh_state(&mut self) {
         self.state = key_input_state(self.main_thread, self.handler);
     }
@@ -2114,15 +2122,25 @@ impl KeyInput<'_, '_> {
         let Some(target) = clipboard_event_target(self.main_thread, document, self.state.focused_area()) else {
             return true;
         };
-        hooks::fire_clipboard_event(
-            self.main_thread,
-            target,
-            document,
-            action,
-            may_access_clipboard,
-            self.handler,
-            &mut self.state,
-        )
+        let event_was_not_canceled =
+            hooks::fire_clipboard_event(self.main_thread, target, document, action, may_access_clipboard);
+        self.refresh_state();
+        event_was_not_canceled
+    }
+
+    /// Copies what is selected in `document`, the active document, to the clipboard, unless `leave_selected_contents`
+    /// asks to leave it.
+    fn copy_selected_contents(&mut self, document: NodeRef, leave_selected_contents: bool) -> SelectedContentsCopy {
+        let text = selected_text(self.main_thread, document);
+        let html = selected_html(self.main_thread, document);
+        if text.is_empty() && html.is_empty() {
+            return SelectedContentsCopy::NothingSelected;
+        }
+        if leave_selected_contents {
+            return SelectedContentsCopy::Left;
+        }
+        hooks::write_selected_contents_to_clipboard(self.main_thread, document, &html, &text);
+        SelectedContentsCopy::Copied
     }
 
     // https://w3c.github.io/clipboard-apis/#the-copy-action
@@ -2162,7 +2180,7 @@ impl KeyInput<'_, '_> {
         if event_was_not_canceled {
             // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate text/html
             //    and text/plain clipboard formats when content in a web page is selected.
-            let copy = hooks::copy_selected_contents(self.main_thread, self.handler, document, false);
+            let copy = self.copy_selected_contents(document, false);
 
             // INTEROP: Browsers return false from a script-triggered copy if nothing is selected.
             if trigger == ClipboardActionTrigger::Script && copy == SelectedContentsCopy::NothingSelected {
@@ -2220,7 +2238,7 @@ impl KeyInput<'_, '_> {
                 return false;
             };
             // NB: A read-only text control and a target without a connected scope keep what is selected in them, which
-            //     the hook only finds out about.
+            //     copying only finds out about.
             let read_only = self.state.focused_area().is_some_and(|focused_area| {
                 is_text_control(&focused_area) && !is_mutable(self.main_thread, focused_area)
             });
@@ -2229,7 +2247,7 @@ impl KeyInput<'_, '_> {
 
             // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate
             //    text/html and text/plain clipboard formats when content in a web page is selected.
-            match hooks::copy_selected_contents(self.main_thread, self.handler, document, read_only || scope_is_gone) {
+            match self.copy_selected_contents(document, read_only || scope_is_gone) {
                 // 2. Else, if there is no selection or the context is not editable, then:
                 //    1. Return false
                 SelectedContentsCopy::NothingSelected => return false,
@@ -3184,32 +3202,26 @@ pub unsafe extern "C" fn rust_html_handle_text_editing_command(
     key_input.handle_text_editing_command(*command)
 }
 
-/// Inserts the text of `data` with the input type, InsertFromPaste or InsertReplacementText, in the navigable of
-/// `handler`, which sees `state`, for C++.
+/// Replaces what is selected in the navigable of `handler` with `text`, the raw word of a string, for C++.
 ///
 /// # Safety
 ///
-/// The handler must be live, the data must name live strings, and the call must be made on the main thread. Runs
-/// script.
+/// The handler and the string must be live, and the call must be made on the main thread. Runs script.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_insert_text(
-    handler: EventHandlerRef,
-    state: &KeyInputState,
-    input_type: InputType,
-    data: &InputData,
-) -> EventResult {
+pub unsafe extern "C" fn rust_html_insert_replacement_text(handler: EventHandlerRef, text: usize) -> EventResult {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    let mut key_input = KeyInput {
-        main_thread: &mut main_thread,
-        handler,
-        state: *state,
+    let data = InputData {
+        string: text,
+        ..InputData::none()
     };
-    key_input.insert_text(input_type, *data)
+    // FIXME: For an editing host, data should be null and dataTransfer should hold the text, but InputEvent has no
+    //        dataTransfer yet.
+    KeyInput::new(&mut main_thread, handler).insert_text(InputType::InsertReplacementText, data)
 }
 
-/// Performs the clipboard action, copy or cut, for the event handler `handler`, which sees `state`, as the trigger
-/// asks. Answers what the action returns.
+/// Performs the clipboard action, copy or cut, for the event handler `handler`, as the trigger asks. Answers what the
+/// action returns.
 ///
 /// # Safety
 ///
@@ -3217,39 +3229,42 @@ pub unsafe extern "C" fn rust_html_insert_text(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_perform_clipboard_action(
     handler: EventHandlerRef,
-    state: &KeyInputState,
     action: ClipboardAction,
     trigger: ClipboardActionTrigger,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    let mut key_input = KeyInput {
-        main_thread: &mut main_thread,
-        handler,
-        state: *state,
-    };
+    let mut key_input = KeyInput::new(&mut main_thread, handler);
     match action {
         ClipboardAction::Copy => key_input.perform_copy_action(trigger),
         ClipboardAction::Cut => key_input.perform_cut_action(trigger),
     }
 }
 
-/// The target of a clipboard event that `document`, whose focused area is `focused_area`, fires, or null, for C++.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_clipboard_event_target(
-    document: &NodeCell,
-    focused_area: Option<&NodeCell>,
-) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
-    let (document, focused_area) = (node(document), focused_area.map(node));
-    clipboard_event_target(&mut main_thread, document, focused_area).into()
+/// The target of a clipboard event that `document` fires.
+/// https://w3c.github.io/clipboard-apis/#clipboard-event-target
+pub fn clipboard_event_target_of_document(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    clipboard_event_target(&mut main_thread, document, focused_area(document)).map(|node| NonNull::from(node.cell()))
+}
+
+/// Inserts the content that the user pastes in the navigable of `handler`. Runs script.
+pub fn insert_pasted_content(
+    cx: impl OnMainThread,
+    handler: EventHandlerRef,
+    text: &ak::Utf16String,
+    html: Option<&ak::Utf16String>,
+) -> EventResult {
+    let mut main_thread = MainThread::of(cx);
+    // NB: The strings outlive the call, which keeps their references.
+    let data = InputData {
+        string: text.raw_identity(),
+        code_point: 0,
+        has_code_point: false,
+        html: html.map_or(0, ak::Utf16String::raw_identity),
+        has_html: html.is_some(),
+    };
+    KeyInput::new(&mut main_thread, handler).insert_text(InputType::InsertFromPaste, data)
 }
 
 #[cfg(test)]
