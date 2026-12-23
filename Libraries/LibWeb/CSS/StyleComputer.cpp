@@ -928,9 +928,10 @@ AnimationWorkingSet StyleComputer::start_needed_transitions(Layout::BegunRead co
     //               changes to the effect stack require rebuilding the overlay.
     auto working_set = create_animation_working_set(abstract_element.installed_style());
     ComputedValuesFFI::rust_animation_working_set_clear_animated_properties(working_set.ptr());
-    GC::RootVector<Animations::EffectRef> effects;
+    GC::RootVector<Animations::EffectRef, 1> effects;
+    effects.ensure_capacity(animations.size());
     for (auto const& animation : animations)
-        effects.append(*animation.effect());
+        effects.unchecked_append(*animation.effect());
     if (!effects.is_empty())
         collect_animations_into(read, abstract_element, effects, *working_set.ptr());
     else
