@@ -1759,8 +1759,9 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
             if (is<Web::HTML::HTMLInputElement>(element)) {
                 auto& input_element = static_cast<Web::HTML::HTMLInputElement&>(element);
 
+                // NB: The value of a file input names its first selected file.
                 if (input_element.type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::FileUpload)
-                    return input_element.files()->length() == 0;
+                    return input_element.value().is_empty();
             }
 
             // -> otherwise

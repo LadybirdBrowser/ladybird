@@ -146,6 +146,8 @@ pub(crate) mod fetch_client;
 #[cfg(not(test))]
 pub(crate) mod fetching;
 #[cfg(not(test))]
+pub(crate) mod file_input;
+#[cfg(not(test))]
 pub(crate) mod finalization_registry_cleanup;
 #[cfg(not(test))]
 pub(crate) mod form_associated_element;

@@ -44,6 +44,7 @@ use crate::dom::strings::StringField;
 use crate::html::button::is_button;
 use crate::html::directionality::directionality;
 use crate::html::directionality::is_auto_directionality_form_associated_element;
+use crate::html::file_input;
 use crate::html::form::FORM_ENCTYPE_FORM_DATA;
 use crate::html::form::FORM_ENCTYPE_TEXT_PLAIN;
 use crate::html::form::FORM_ENCTYPE_URLENCODED;
@@ -401,7 +402,7 @@ fn append_entries_of_field(
     }
     // 8. Otherwise, if the field element is an input element whose type attribute is in the File Upload state, then:
     else if input_type == Some(INPUT_TYPE_STATE_FILE_UPLOAD) {
-        let selected_files = hooks::selected_files(main_thread, field);
+        let selected_files = file_input::selected_files(field);
 
         // 1. If there are no selected files, then create an entry with name and a new File object with an empty name,
         //    application/octet-stream as type, and an empty body, and append it to entry list.

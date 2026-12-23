@@ -229,6 +229,9 @@ use crate::html::custom_element_registry::RawCustomElementDefinition;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
+use crate::html::file_input;
+pub use crate::html::file_input::FileListOps;
+pub use crate::html::file_input::register_file_list_ops;
 use crate::html::focus as html_focus;
 use crate::html::form;
 pub use crate::html::form::RequestSubmitError;
@@ -1146,6 +1149,24 @@ pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16St
         None,
         None,
     );
+}
+
+/// The cell of the FileList that the files attribute of the input element `this` returns, which the element keeps alive.
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
+pub fn input_files(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    file_input::files(&mut main_thread, input)
+}
+
+/// Sets the files attribute of the input element `this` to the FileList whose cell is `files`, if any.
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
+///
+/// # Safety
+///
+/// `files` must be the cell of a live FileList.
+pub unsafe fn input_set_files(cx: impl OnMainThread, this: &NodeCell, files: Option<NonNull<c_void>>) {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    file_input::set_files(&mut main_thread, input, files);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width

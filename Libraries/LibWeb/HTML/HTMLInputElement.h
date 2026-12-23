@@ -12,7 +12,6 @@
 #include <AK/Utf16View.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
@@ -83,7 +82,6 @@ public:
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     bool run_input_step(DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
-    Utf16String input_string(DOM::RustFFI::InputString);
 
     bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
 
@@ -117,11 +115,6 @@ public:
         Append,
     };
     void did_select_files(Span<SelectedFile> selected_files, MultipleHandling = MultipleHandling::Replace);
-
-    GC::Ptr<FileAPI::FileList> files();
-    void set_files(GC::Ptr<FileAPI::FileList>);
-
-    bool should_apply_middle_ellipsis() const;
 
     WebIDL::UnsignedLong size() const;
     Optional<u32> number_input_size_in_characters() const;
@@ -230,10 +223,6 @@ private:
         // The parts of the shadow tree of a range, color, search, number or file input or an image button, which
         // libweb_rust reads at the start of the state, see Rust/src/html/input_shadow_tree.rs.
         DOM::RustFFI::InputShadowParts shadow_parts {};
-
-        // The selected files of a file input.
-        // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
-        GC::Ptr<FileAPI::FileList> selected_files;
 
         u32 next_suggestion_id { 0 };
     };

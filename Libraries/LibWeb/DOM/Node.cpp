@@ -60,7 +60,6 @@
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/TextReplacement.h>
-#include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -2905,11 +2904,6 @@ public:
         as<HTML::FormAssociatedTextControlElement>(*text_control).run_text_control_step(step, flag, static_cast<HTML::SelectionSource>(source));
     }
 
-    static size_t input_string(Node* input, RustFFI::InputString string)
-    {
-        return as<HTML::HTMLInputElement>(*input).input_string(string).into_raw();
-    }
-
     static bool before_stepping_by_user_interaction(Node* input, size_t value)
     {
         return as<HTML::HTMLInputElement>(*input).before_stepping_by_user_interaction(Utf16String::adopt_raw(value));
@@ -2947,18 +2941,6 @@ public:
     static void fire_formdata_event(Node* form, void* form_data)
     {
         HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
-    }
-
-    static size_t selected_file_count(Node* input)
-    {
-        return as<HTML::HTMLInputElement>(*input).files()->length();
-    }
-
-    static void selected_files(Node* input, void* context, void (*on_file)(void*, void*))
-    {
-        auto const& files = *as<HTML::HTMLInputElement>(*input).files();
-        for (size_t index = 0; index < files.length(); ++index)
-            on_file(context, files.item(index).ptr());
     }
 
     static RustFFI::ChosenNavigable choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
@@ -3784,13 +3766,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .input_type_changed = RustDOMHooks::input_type_changed,
         .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
-        .input_string = RustDOMHooks::input_string,
         .before_stepping_by_user_interaction = RustDOMHooks::before_stepping_by_user_interaction,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
-        .selected_file_count = RustDOMHooks::selected_file_count,
-        .selected_files = RustDOMHooks::selected_files,
         .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .fire_command_event = RustDOMHooks::fire_command_event,
@@ -3907,6 +3886,7 @@ static struct RustDOMHooksRegistration {
     {
         RustFFI::rust_dom_register_hooks(&s_rust_dom_hooks);
         HTML::web_html_register_entry_list_ops();
+        HTML::web_html_register_file_list_ops();
     }
 } s_rust_dom_hooks_registration;
 
