@@ -47,7 +47,7 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
             if (navigable->has_compositor_context())
                 navigable->compositor_context().clear_per_test_input_state_for_testing();
         }
-        page->page().hover_link().reset_for_testing();
+        page->page().reset_hover_link_for_testing();
         Web::WebDriver::reset_input_state(*page->page().top_level_traversable());
 
         // A test that times out may never restore automatic rendering in its finally block. Both controls outlive

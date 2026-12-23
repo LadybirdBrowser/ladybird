@@ -199,12 +199,17 @@ PageClient::PageClient(PageHost& owner, Web::PageId id, Optional<Web::HTML::Cros
     m_page->cursor().set_send([&client = client(), id = m_id](Gfx::Cursor const& cursor) {
         client.async_did_request_cursor_change(id, cursor);
     });
-    m_page->hover_link().set_send([&client = client(), id = m_id](Optional<URL::URL> const& url) {
-        if (url.has_value())
-            client.async_did_hover_link(id, *url);
-        else
-            client.async_did_unhover_link(id);
-    });
+    auto show_hovered_link = [](void* connection, u64 page_id, void const* raw_url) {
+        auto& client = *static_cast<ConnectionFromClient*>(connection);
+        if (!raw_url) {
+            client.async_did_unhover_link(Web::PageId { page_id });
+            return;
+        }
+        URL::URL url;
+        url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+        client.async_did_hover_link(Web::PageId { page_id }, url);
+    };
+    m_page->set_hover_link_client(&client(), show_hovered_link, m_id.value());
 
     m_frame_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(0), [this] {
         if (m_is_closed)

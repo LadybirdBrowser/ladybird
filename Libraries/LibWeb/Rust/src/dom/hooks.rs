@@ -658,7 +658,7 @@ pub struct ElementStepHooks {
     /// See [`set_link_color`].
     pub set_link_color: unsafe extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
     /// See [`hyperlink_state_changed`].
-    pub hyperlink_state_changed: unsafe extern "C" fn(element: RawNodeRef, href_attribute_changed: bool),
+    pub hyperlink_state_changed: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`hyperlink_activation_facts`].
     pub hyperlink_activation_facts:
         unsafe extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
@@ -3222,18 +3222,13 @@ pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>,
     unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
 }
 
-/// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed, and where
-/// `href_attribute_changed` is set, the link that the page reports while it is hovered.
+/// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn hyperlink_state_changed(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    href_attribute_changed: bool,
-) {
+pub(crate) fn hyperlink_state_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.hyperlink_state_changed)(element, href_attribute_changed) }
+    unsafe { (hooks(main_thread).element_steps.hyperlink_state_changed)(element) }
 }
 
 /// What the activation behavior of an element that creates hyperlinks reads of the element and of the event that

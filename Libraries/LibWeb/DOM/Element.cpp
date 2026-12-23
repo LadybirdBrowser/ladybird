@@ -116,7 +116,6 @@
 #include <LibWeb/MathML/TagNames.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/PageHoverLink.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
@@ -2146,16 +2145,6 @@ void Element::record_style_environment_change()
     document().style_computer().style_engine().record_derived_element_style_input_change(style_node_id(), CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
 }
 
-void Element::update_hover_link()
-{
-    if (m_core.style_node_id == 0)
-        return;
-    Optional<Utf16String> href;
-    if (creates_a_hyperlink())
-        href = attribute(HTML::AttributeNames::href);
-    document().hover_link_reporter().set_link(m_core.style_node_id.value(), move(href));
-}
-
 void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
 {
     if (m_core.style_node_id == style_node_id)
@@ -2173,11 +2162,8 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
         for (auto& dependent : rare_data->additional_data->implicit_anchor_dependents)
             dependent.publish_implicit_anchor_element();
     }
-    if (creates_a_hyperlink()) {
-        if (old_style_node_id != 0)
-            document().hover_link_reporter().set_link(old_style_node_id.value(), {});
-        update_hover_link();
-    }
+    if (creates_a_hyperlink())
+        RustFFI::rust_html_hover_link_style_node_changed(this, old_style_node_id.value());
     // An element keeps the random base values of its own keys for its whole life: it holds them while it has no style
     // node, and its next one takes them back.
     auto& style_engine = document().style_computer().style_engine();

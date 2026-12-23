@@ -77,7 +77,7 @@ void PageHost::remove_page(Badge<PageClient>, Web::PageId page_id)
     // still ask it of.
     if (auto page = m_pages.get(page_id); page.has_value()) {
         page.value()->page().cursor().set_send({});
-        page.value()->page().hover_link().set_send({});
+        page.value()->page().set_hover_link_client(nullptr, nullptr, 0);
     }
     m_pages.remove(page_id);
     m_client.finish_key_events_for_closed_page(page_id);
@@ -101,7 +101,7 @@ PageHost::~PageHost()
     // The pages' cursors and hovered links ask nothing more of the connection, which goes away with this.
     for (auto& page : m_pages) {
         page.value->page().cursor().set_send({});
-        page.value->page().hover_link().set_send({});
+        page.value->page().set_hover_link_client(nullptr, nullptr, 0);
     }
 }
 

@@ -1172,10 +1172,10 @@ void Internals::reset_zoom()
 
 Optional<Utf16String> Internals::hovered_link()
 {
-    auto url = page().hover_link().current();
-    if (!url.has_value())
+    auto url = DOM::RustFFI::rust_page_hover_link_serialized_url(&page().hover_link());
+    if (!url)
         return {};
-    return utf16_string_from_url_ascii(url->serialize());
+    return Utf16String::adopt_raw(url);
 }
 
 Utf16String Internals::current_cursor()

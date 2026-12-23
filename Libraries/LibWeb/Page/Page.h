@@ -66,7 +66,6 @@
 #include <LibWeb/Loader/FileRequest.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/Page/PageCursor.h>
-#include <LibWeb/Page/PageHoverLink.h>
 #include <LibWeb/Page/ScreenWakeLockHandle.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWebCommon/Bindings/Navigation.h>
@@ -375,7 +374,13 @@ public:
 
     Gfx::Cursor current_cursor() const { return m_cursor->current(); }
     PageCursor& cursor() { return *m_cursor; }
-    PageHoverLink& hover_link() { return *m_hover_link; }
+
+    // The link the page asks its client to show the URL of, see Rust/src/html/hover_link.rs.
+    DOM::RustFFI::PageHoverLink const& hover_link() const { return *m_hover_link; }
+    // Has `show` ask `connection` to show a URL, a URL::FFI::RustUrl, or no link where it is null, from any thread. No
+    // function asks nothing anymore.
+    void set_hover_link_client(void* connection, void (*show)(void* connection, u64 page_id, void const* url), u64 page_id);
+    void reset_hover_link_for_testing();
 
     DevicePixelPoint window_position() const { return m_window_position; }
     void set_window_position(DevicePixelPoint position) { m_window_position = position; }
@@ -753,7 +758,7 @@ private:
     bool m_is_in_tooltip_area { false };
 
     NonnullRefPtr<PageCursor> m_cursor { PageCursor::create() };
-    NonnullRefPtr<PageHoverLink> m_hover_link { PageHoverLink::create() };
+    DOM::RustFFI::PageHoverLink const* m_hover_link { nullptr };
 
     DevicePixelPoint m_window_position {};
     DevicePixelSize m_window_size {};

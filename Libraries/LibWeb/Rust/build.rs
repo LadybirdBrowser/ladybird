@@ -887,6 +887,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RareDataField", "void*"),
         // NB: C++ only checks whether the field is null.
         ("EndStateField", "void const*"),
+        ("HoverLinksField", "void const*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
         ("StyleEngineHostField", "Web::Layout::RustFFI::DocumentHost*"),
@@ -1082,6 +1083,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/input_interaction.rs"),
             manifest_dir.join("src/html/input_shadow_tree.rs"),
             manifest_dir.join("src/html/input_state.rs"),
+            manifest_dir.join("src/html/hover_link.rs"),
             manifest_dir.join("src/html/hyperlink.rs"),
             manifest_dir.join("src/html/inertness.rs"),
             manifest_dir.join("src/html/label.rs"),
@@ -2011,6 +2013,17 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .include
         .extend(["FfiCompositorAnimationRequest", "FfiCompositorAnimationHost"].map(String::from));
+    // The render clock's hover takes the link of its page and those of its document as the DOM header declares them.
+    for name in ["PageHoverLink", "DocumentHoverLinks"] {
+        layout_config
+            .export
+            .rename
+            .insert(name.to_string(), format!("Web::DOM::RustFFI::{name}"));
+    }
+    layout_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::DOM::RustFFI { struct PageHoverLink; struct DocumentHoverLinks; }");
     // Resnap selection reads the focused node and the targeted element, which C++ hands over as the cells it
     // allocates.
     layout_config.export.exclude.push("NodeCell".to_string());

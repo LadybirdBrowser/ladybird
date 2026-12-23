@@ -17,7 +17,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16View;
-use liburl_rust::url::{ExcludeFragment, UrlInput};
+use liburl_rust::url::{ExcludeFragment, UrlInput, UrlRef};
 use liburl_rust::{RustUrl, Url};
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 
@@ -307,6 +307,12 @@ impl DocumentObject {
     pub(crate) fn base_url(&self) -> Url {
         // SAFETY: The document owns the base URL, which we copy immediately.
         unsafe { web_dom_document_base_url(self.node()).to_url() }
+    }
+
+    /// The base URL, which the document must not change while it is borrowed.
+    pub(crate) fn borrow_base_url(&self) -> UrlRef<'_> {
+        // SAFETY: The document owns the base URL.
+        unsafe { web_dom_document_base_url(self.node()).borrow() }
     }
 
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url

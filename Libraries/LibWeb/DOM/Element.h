@@ -260,7 +260,6 @@ public:
     GC::Ptr<Element> implicit_anchor_element() const;
     void set_implicit_anchor_element(GC::Ptr<Element>);
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
-    void update_hover_link();
     void record_style_environment_change();
 
     // https://html.spec.whatwg.org/multipage/embedded-content-other.html#dimension-attributes

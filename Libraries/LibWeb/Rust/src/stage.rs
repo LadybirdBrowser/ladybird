@@ -305,6 +305,7 @@ ffi_entry!(crate::html::form_controls::MainThreadFfiEntry);
 ffi_entry!(crate::html::form_owner::MainThreadFfiEntry);
 ffi_entry!(crate::html::table::MainThreadFfiEntry);
 ffi_entry!(crate::html::gauges::MainThreadFfiEntry);
+ffi_entry!(crate::html::hover_link::MainThreadFfiEntry);
 ffi_entry!(crate::html::hyperlink::MainThreadFfiEntry);
 ffi_entry!(crate::html::accessibility_tree::MainThreadFfiEntry);
 ffi_entry!(crate::html::accessible_name::MainThreadFfiEntry);
