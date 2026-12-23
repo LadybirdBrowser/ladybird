@@ -28,7 +28,7 @@ default = []
 allocator = ["dep:ladybird_allocator"]
 
 [build-dependencies]
-cbindgen = "0.29"
+cbindgen = { version = "0.29", default-features = false }
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]

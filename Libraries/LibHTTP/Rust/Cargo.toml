@@ -31,7 +31,7 @@ link-header = ["dep:liburl_rust"]
 libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
 
 [build-dependencies]
-cbindgen = "0.29"
+cbindgen = { version = "0.29", default-features = false }
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]

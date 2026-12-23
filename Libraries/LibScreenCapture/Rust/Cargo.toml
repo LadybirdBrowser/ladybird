@@ -22,7 +22,7 @@ libcore_rust = { path = "../../LibCore/Rust", features = ["test-support"] }
 libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }
 
 [build-dependencies]
-cbindgen = "0.29"
+cbindgen = { version = "0.29", default-features = false }
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]
