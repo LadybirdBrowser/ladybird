@@ -165,7 +165,10 @@ impl CompositorCore {
         pixels: &dyn MappedMemory,
     ) -> Option<IntSize> {
         self.raster.read_back_surface(
-            &self.raster.canvas_surfaces().shown(client, canvas_id)?,
+            &self
+                .raster
+                .canvas_surfaces()
+                .surface_of_webgl_or_placeholder_canvas(client, canvas_id)?,
             rect,
             Gfx_AlphaType::Premultiplied,
             Web_Bindings_PredefinedColorSpace::Srgb,
@@ -185,7 +188,10 @@ impl CompositorCore {
         if !placeholder.is_origin_clean {
             return None;
         }
-        let surface = self.raster.canvas_surfaces().shown(client, canvas_id);
+        let surface = self
+            .raster
+            .canvas_surfaces()
+            .surface_of_webgl_or_placeholder_canvas(client, canvas_id);
         Some(surface.map_or(placeholder.size, |surface| surface.size()))
     }
 
@@ -196,7 +202,12 @@ impl CompositorCore {
         size: IntSize,
         pixels: &dyn MappedMemory,
     ) -> Option<IntSize> {
-        if self.raster.canvas_surfaces().shown(client, canvas_id).is_some() {
+        if self
+            .raster
+            .canvas_surfaces()
+            .surface_of_webgl_or_placeholder_canvas(client, canvas_id)
+            .is_some()
+        {
             let rect = IntRect::new(0, 0, size.width, size.height);
             return self.read_back_placeholder_canvas(client, canvas_id, rect, pixels);
         }

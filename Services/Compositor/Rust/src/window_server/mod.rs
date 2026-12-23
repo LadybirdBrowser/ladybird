@@ -25,6 +25,7 @@ use crate::raster_host::{
     ContentLightLevelInformation, FrameHandOff, LiveContent, MasteringDisplayColorVolume, RasterHost,
 };
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfaceLease};
+use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::layers::WindowServerCompositing;
 use libcompositing_rust::display_list::window_server_placement::{WindowServerBackdropFilters, WindowServerPlacement};
 use libcompositing_rust::ipc_types::Compositing_RemoteLayerHostHandle;
@@ -349,8 +350,13 @@ pub struct Frame {
 }
 
 /// The sublayers of a frame on its way to the window server, with the media of the planned ones as the live content of
-/// the frame has them. A sublayer whose media is gone is left out, and so is every sublayer of a group that is.
-pub fn sublayers_for_frame(planned: &[PlannedSublayer], live_content: &LiveContent) -> Vec<FrameSublayer> {
+/// the frame has them. A sublayer whose media is gone or outside of the viewport is left out, and so is every sublayer
+/// of a group that is.
+pub fn sublayers_for_frame(
+    planned: &[PlannedSublayer],
+    live_content: &LiveContent,
+    presentable_surface_of_canvas: impl Fn(CanvasId) -> Option<Rc<PresentableSurface>>,
+) -> Vec<FrameSublayer> {
     let mut sublayers = Vec::with_capacity(planned.len());
     let mut index_of_sublayer_for_frame: Vec<Option<usize>> = Vec::with_capacity(planned.len());
     for sublayer in planned {
@@ -383,12 +389,10 @@ pub fn sublayers_for_frame(planned: &[PlannedSublayer], live_content: &LiveConte
                 rect: *rect,
             }),
             SublayerContent::Backdrop(backdrop) => Some(SublayerContent::Backdrop(*backdrop)),
+            SublayerContent::Placed { placement, .. } if placement.visible_content().is_empty() => None,
             SublayerContent::Placed { content, placement } => {
                 let content = match content {
-                    PlannedContent::Canvas(id) => live_content
-                        .canvases
-                        .get(id)
-                        .and_then(|canvas| canvas.presentable_surface.as_ref())
+                    PlannedContent::Canvas(id) => presentable_surface_of_canvas(CanvasId(*id))
                         .map(|surface| PlacedContent::Surface(surface.lease())),
                     PlannedContent::Video(handle) => live_content
                         .video_sinks

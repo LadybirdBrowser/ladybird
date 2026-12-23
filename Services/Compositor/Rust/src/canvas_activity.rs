@@ -87,7 +87,7 @@ impl CanvasActivity {
         self.canvases.retain(|_, canvas| canvas.client != client);
     }
 
-    pub fn is_still(&self, client: WebContentClientId, canvas: CanvasId) -> bool {
+    fn is_still(&self, client: WebContentClientId, canvas: CanvasId) -> bool {
         self.canvases
             .get(&canvas)
             .is_some_and(|entry| entry.client == client && entry.is_still)

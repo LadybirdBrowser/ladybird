@@ -112,9 +112,10 @@ struct LiveContentVersionsOfFrame<'a> {
 impl LiveContentVersions for LiveContentVersionsOfFrame<'_> {
     fn canvas_content_generation(&self, canvas: CanvasId) -> u64 {
         self.live_content
-            .canvases
+            .canvas_generations
             .get(&canvas.0)
-            .map_or(0, |canvas| canvas.content_generation)
+            .copied()
+            .unwrap_or(0)
     }
 
     fn video_frame_id(&self, video_sink: VideoSinkHandle) -> Option<u64> {
