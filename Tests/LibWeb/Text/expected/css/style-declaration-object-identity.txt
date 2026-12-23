@@ -1,0 +1,8 @@
+inline style: kept, true, width: 1px;
+style rule: kept, true, color: red;
+nested declarations: kept, true, color: green;
+position-try rule: kept, true, top: 1px;
+parent rules: null, true, true
+computed style: 7px, null
+computed style of a removed element: "", 0
+computed style of no pseudo-element: "", 0

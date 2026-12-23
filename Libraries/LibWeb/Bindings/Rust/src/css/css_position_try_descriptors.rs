@@ -9,8 +9,7 @@
 use super::css_descriptors::descriptors_interface;
 
 descriptors_interface!(
-    CSSPositionTryDescriptors,
-    web_css_position_try_descriptors_create,
+    @declarations CSSPositionTryDescriptors,
     (margin, set_margin, "margin"),
     (margin_top, set_margin_top, "margin-top"),
     (margin_right, set_margin_right, "margin-right"),

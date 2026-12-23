@@ -7,8 +7,6 @@
 //! The resolved values of the properties whose resolved value is not their computed value.
 //! https://drafts.csswg.org/cssom/#resolved-values
 
-use core::ffi::c_void;
-
 use crate::css::calc::canonical_unit_code;
 use crate::css::color_conversion::{LAB, LCH, OKLAB, OKLCH};
 use crate::css::color_resolution::{
@@ -16,9 +14,7 @@ use crate::css::color_resolution::{
     resolve_relative_form, to_color,
 };
 use crate::css::computed_value_types::{
-    BackgroundValues, BorderValues, ComputedLengthPercentageOrAuto, ComputedShadow, ComputedStyleValueHandle,
-    EffectsValues, FontValues, InheritedTextValues, InheritedUIValues, MiscLayoutValues, TextResetValues,
-    TransformValues,
+    ComputedLengthPercentageOrAuto, ComputedShadow, ComputedStyleValueHandle, TransformValues,
 };
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups, resolve_calc_to_px_without_rounding};
 use crate::css::css_enums::{box_sizing, keyword, positioning, writing_mode};
@@ -28,6 +24,8 @@ use crate::css::css_pixels::{
 use crate::css::property_metadata::{longhand_is_logical_alias, property_id};
 use crate::css::serialize::color_function_has_missing_component;
 use crate::css::serialize::transform_function;
+use crate::css::style::computed_style_read::computed_style_value;
+use crate::css::style::pipeline::Record;
 use crate::css::style_compute::map_logical_alias_to_physical;
 use crate::css::style_value::{
     ColorBase, ColorFunctionPayload, CssString, FILTER_KIND_DROP_SHADOW, FunctionPayload, RetainedStyleValueData,
@@ -35,12 +33,14 @@ use crate::css::style_value::{
     shared_style_value, value_depends_on_current_color,
 };
 use crate::css::style_value_arc::StyleValueArc;
-use crate::css::table_group_builder::group_index;
 use crate::css::transform_functions::multiply_transform_functions;
 use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, COLOR_SYNTAX_MODERN, COLOR_TYPE_RGB};
+use crate::dom::cssom_view::{forced_read, principal_box};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::script_entries::FfiAnchorSizedProperty;
+use crate::layout::shell_reads::layout_row_containing_block_if_live;
 use crate::painting::ffi::FfiBoxModelMetrics;
+use crate::painting::style_queries::is_scroll_container;
 use crate::render_state::DocumentHost;
 
 const VALUE_LIST_SEPARATOR_SPACE: u8 = 0;
@@ -509,39 +509,26 @@ fn resolved_transform(
     )
 }
 
-/// What the host names for the box of the element whose resolved value is read.
-#[repr(C)]
-pub struct FfiResolvedValueBox {
-    pub host: *const c_void,
-    /// The element's layout node.
-    pub node: u32,
-    /// The layout node holding its insets and margins: its table wrapper for a table.
-    pub principal_node: u32,
-    pub has_containing_block: bool,
-    /// The containing block of the principal node.
-    pub containing_block: u32,
-    pub has_scroll_container: bool,
-    /// The nearest scroll container of the principal node, for sticky positioning.
-    pub scroll_container: u32,
-    /// The groups of the style of the element, or pseudo-element, itself.
-    pub element_style: *const c_void,
-    pub svg_sizing_properties_apply: bool,
-    pub computed_value_context: *mut c_void,
-    /// The computed value of a longhand of the element, as one strong reference.
-    pub computed_value: unsafe extern "C" fn(context: *mut c_void, property: u16) -> *const StyleValueData,
-}
-
+/// The box of the element, or pseudo-element, whose resolved value is read.
 struct ResolvedValueBox<'a> {
-    query: &'a FfiResolvedValueBox,
     host: &'a DocumentHost,
+    /// The element's layout node.
     node: NodeSlotId,
+    /// The layout node holding its insets and margins: its table wrapper for a table.
     principal_node: NodeSlotId,
+    /// The containing block of the principal node, for a property whose resolved value depends on it.
+    containing_block: Option<NodeSlotId>,
+    /// The nearest scroll container of the principal node, for sticky positioning.
+    scroll_container: Option<NodeSlotId>,
+    /// The style of the element itself.
+    record: &'a Record,
+    svg_sizing_properties_apply: bool,
     style: ComputedValuesView<'a>,
     principal_style: ComputedValuesView<'a>,
     element_style: ComputedValuesView<'a>,
 }
 
-fn node_style(host: &DocumentHost, node: NodeSlotId) -> ComputedValuesView<'_> {
+pub(crate) fn node_style(host: &DocumentHost, node: NodeSlotId) -> ComputedValuesView<'_> {
     let groups = crate::layout::shell_reads::layout_row_style(host, node);
     assert!(!groups.is_null(), "a layout node has a style");
     // SAFETY: The style of a layout node stays live while the host reads the node.
@@ -585,14 +572,7 @@ enum InsetAxis {
 
 impl ResolvedValueBox<'_> {
     fn computed(&self, property: u16) -> StyleValueArc {
-        // SAFETY: The host passes a live context, and the call hands over one strong reference.
-        unsafe { StyleValueArc::from_raw((self.query.computed_value)(self.query.computed_value_context, property)) }
-    }
-
-    fn containing_block(&self) -> Option<NodeSlotId> {
-        self.query.has_containing_block.then_some(NodeSlotId {
-            index: self.query.containing_block,
-        })
+        computed_style_value(self.record, property).expect("a longhand has a computed value")
     }
 
     fn has_used_box(&self, node: NodeSlotId, style: ComputedValuesView) -> bool {
@@ -620,7 +600,7 @@ impl ResolvedValueBox<'_> {
             return style_value_for_length_percentage_or_auto(margin);
         }
         let used_value = used_value(&box_model(self.host, self.principal_node)).to_double();
-        let containing_block = self.containing_block();
+        let containing_block = self.containing_block;
         let containing_block_style = containing_block.map(|node| node_style(self.host, node));
         // NB: Positioned boxes can have position-try overrides, and grid/flex items can use a specialized basis.
         let is_absolutely_positioned = matches!(
@@ -710,7 +690,7 @@ impl ResolvedValueBox<'_> {
         property: u16,
         size_in_axis: impl FnOnce(FfiCssPixelSize) -> CssPixels,
     ) -> StyleValueArc {
-        if !self.query.svg_sizing_properties_apply
+        if !self.svg_sizing_properties_apply
             || !self.has_used_box(self.node, self.style)
             || crate::layout::shell_reads::layout_row_is_fragmented_inline(self.host, self.node)
         {
@@ -775,12 +755,10 @@ impl ResolvedValueBox<'_> {
             }
             // NB: This uses the same scrollport size as the sticky constraints: the content box of the nearest
             //     scroll container, or of the viewport.
-            let scroll_container = NodeSlotId {
-                index: self.query.scroll_container,
-            };
-            if !self.query.has_scroll_container || !has_committed_box(self.host, scroll_container) {
+            let Some(scroll_container) = self.scroll_container.filter(|&node| has_committed_box(self.host, node))
+            else {
                 return computed_value();
-            }
+            };
             return absolutized_against(size_in_axis(content_size(self.host, scroll_container)));
         }
 
@@ -789,10 +767,7 @@ impl ResolvedValueBox<'_> {
         // NB: The resolved value is then the computed value, absolutized against the containing block.
         // INTEROP: Percentages are absolutized rather than serialized as-is, to match other browsers.
         if position == positioning::RELATIVE && !side.is_auto && !opposite_side.is_auto {
-            return match self
-                .containing_block()
-                .filter(|&node| has_committed_box(self.host, node))
-            {
+            return match self.containing_block.filter(|&node| has_committed_box(self.host, node)) {
                 Some(node) => absolutized_against(size_in_axis(content_size(self.host, node))),
                 None => computed_value(),
             };
@@ -1075,50 +1050,67 @@ impl ResolvedValueBox<'_> {
     }
 }
 
-/// The resolved value of `property` for the element of a box, as one strong reference.
-///
-/// # Safety
-/// The query must name a live host, nodes of its layout tree and a live style.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_resolved_value_of_box(
-    query: &FfiResolvedValueBox,
+/// The resolved value of `property` for the element, or pseudo-element, whose style is `record` and whose layout node is
+/// in `node`.
+pub(crate) fn resolved_value_of_box(
+    host: &DocumentHost,
+    node: NodeSlotId,
+    record: &Record,
+    svg_sizing_properties_apply: bool,
     property: u16,
-) -> *const StyleValueData {
-    // SAFETY: Guaranteed by the caller.
-    let (host, element_style) = unsafe {
-        (
-            &*query.host.cast::<DocumentHost>(),
-            ComputedValuesView::of_record_groups(&*query.element_style.cast::<StyleRecordGroups>()),
-        )
+) -> StyleValueArc {
+    // https://drafts.csswg.org/css-tables-3/#table-wrapper-box
+    // The computed values of properties position, float, margin-*, top, right, bottom, and left on the table are used
+    // on the table-wrapper box and not the table grid box;
+    // NB: So a table's insets and margins, computed and used, are read from its table wrapper.
+    let principal_node = host.read_rows(forced_read(), false, |rows| principal_box(rows, node));
+    let principal_style = node_style(host, principal_node);
+    // NB: Only the resolved values of the margins and the insets depend on the containing block. A logical alias may be
+    //     one of them, as it only maps to its physical property when the value is resolved.
+    let may_be_margin_or_inset = longhand_is_logical_alias(property)
+        || matches!(
+            property,
+            property_id::MARGIN_TOP
+                | property_id::MARGIN_RIGHT
+                | property_id::MARGIN_BOTTOM
+                | property_id::MARGIN_LEFT
+                | property_id::TOP
+                | property_id::RIGHT
+                | property_id::BOTTOM
+                | property_id::LEFT
+        );
+    let containing_block_of =
+        |node| Some(layout_row_containing_block_if_live(host, node)).filter(|&node| node != NodeSlotId::INVALID);
+    let containing_block = may_be_margin_or_inset
+        .then(|| containing_block_of(principal_node))
+        .flatten();
+    // NB: Only the insets of a sticky box are relative to a scroll container.
+    let scroll_container = if principal_style.position() == positioning::STICKY {
+        core::iter::successors(containing_block, |&node| containing_block_of(node))
+            .find(|&node| host.read_rows(forced_read(), false, |rows| is_scroll_container(rows, node)))
+    } else {
+        None
     };
-    let node = NodeSlotId { index: query.node };
-    let principal_node = NodeSlotId {
-        index: query.principal_node,
-    };
-    let resolved_box = ResolvedValueBox {
-        query,
+    ResolvedValueBox {
         host,
         node,
         principal_node,
+        containing_block,
+        scroll_container,
+        record,
+        svg_sizing_properties_apply,
         style: node_style(host, node),
-        principal_style: node_style(host, principal_node),
-        element_style,
-    };
-    StyleValueArc::into_raw(resolved_box.resolved_value(property))
+        principal_style,
+        element_style: record.computed_values(),
+    }
+    .resolved_value(property)
 }
 
-/// What the host names for a style with no box behind it.
-#[repr(C)]
-pub struct FfiResolvedValueStyle {
-    /// The payload of each style group, by group index.
-    pub groups: *const *const c_void,
-    pub writing_mode: u8,
-    pub direction: u8,
-    pub generates_no_box: bool,
-    pub is_before_or_after: bool,
-    pub computed_value_context: *mut c_void,
-    /// The computed value of a longhand of the style, as one strong reference.
-    pub computed_value: unsafe extern "C" fn(context: *mut c_void, property: u16) -> *const StyleValueData,
+/// Which box, if any, a style with no box behind it would generate.
+#[derive(Clone, Copy)]
+pub(crate) struct BoxlessStyle {
+    pub(crate) generates_no_box: bool,
+    pub(crate) is_before_or_after: bool,
 }
 
 /// For legacy reasons, a computed letter-spacing of zero yields a resolved value of normal.
@@ -1179,76 +1171,53 @@ fn resolve_animation_duration_values(
 
 /// The resolved value of a custom property whose computed value is `value`. A registered custom property keeps
 /// currentcolor in the colors of its computed value, so that it inherits as currentcolor. Its resolved value gives
-/// them their used value, against the element's color and color scheme, which `style` gives.
-/// Returns one strong reference to the new value, or null when the resolved value is the computed value.
-///
-/// # Safety
-/// `style` must point at an `FfiColorResolutionStyle` whose group payloads are live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_resolved_value(
-    value: &StyleValueData,
-    style: *const crate::css::color_resolution::FfiColorResolutionStyle,
-) -> *const StyleValueData {
+/// them their used value, against the element's color and color scheme, which `color_input` gives.
+/// https://drafts.csswg.org/css-color-4/#resolving-color-values
+pub(crate) fn custom_property_resolved_value(
+    value: &RetainedStyleValueData,
+    color_input: &ColorResolutionInput,
+) -> RetainedStyleValueData {
     // NB: A value that attr() substituted into stays wrapped as unresolved, carrying what it computed to.
-    let value = match value {
+    let computed = match value.data() {
         StyleValueData::Unresolved(payload) if payload.contains_attr_tainted_values => {
-            payload.parsed_value.optional_data().unwrap_or(value)
+            payload.parsed_value.optional_data().unwrap_or(value.data())
         }
-        _ => value,
+        computed => computed,
     };
-    if !value_depends_on_current_color(value) {
-        return core::ptr::null();
+    if !value_depends_on_current_color(computed) {
+        return value.clone();
     }
-    // SAFETY: Guaranteed by the caller.
-    let color_input = unsafe { ColorResolutionInput::for_ffi_style(style) };
-    StyleValueArc::into_raw(resolve_svg_color_style_value(&retained(value), &color_input))
+    RetainedStyleValueData::from_arc(resolve_svg_color_style_value(&retained(computed), color_input))
 }
 
-/// The resolved value of the longhand `property` of a style with no box behind it, as one strong reference.
+/// The resolved value of the longhand `property` of the style of `record` with no box behind it.
 /// Resolved value special cases that need a box read the style's own values instead.
-///
-/// # Safety
-/// The query must name the live payload of every group, and a context its callback accepts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_resolved_value_of_style(
-    query: &FfiResolvedValueStyle,
-    property: u16,
-) -> *const StyleValueData {
-    /// The group at `index`, whose type the caller names.
-    ///
-    /// # Safety
-    /// `T` must be the type of the group at `index`, and the payload must outlive the borrow of `query`.
-    unsafe fn group<T>(query: &FfiResolvedValueStyle, index: usize) -> &T {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { &*(*query.groups.add(index)).cast::<T>() }
-    }
-    // SAFETY: Each type is the one of its group, and the caller keeps the payloads live.
-    let (font, text, ui, background, border, misc_layout, text_reset, effects, transform) = unsafe {
-        (
-            group::<FontValues>(query, group_index::FONT),
-            group::<InheritedTextValues>(query, group_index::INHERITED_TEXT),
-            group::<InheritedUIValues>(query, group_index::INHERITED_UI),
-            group::<BackgroundValues>(query, group_index::BACKGROUND),
-            group::<BorderValues>(query, group_index::BORDER),
-            group::<MiscLayoutValues>(query, group_index::MISC_LAYOUT),
-            group::<TextResetValues>(query, group_index::TEXT_RESET),
-            group::<EffectsValues>(query, group_index::EFFECTS),
-            group::<TransformValues>(query, group_index::TRANSFORM),
-        )
-    };
+pub(crate) fn resolved_value_of_style(record: &Record, boxless: BoxlessStyle, property: u16) -> StyleValueArc {
+    let style = record.computed_values();
+    let (font, text, ui, background, border) = (
+        style.font(),
+        style.inherited_text(),
+        style.inherited_ui(),
+        style.background(),
+        style.border(),
+    );
+    let (misc_layout, text_reset, effects, transform) = (
+        style.misc_layout(),
+        style.text_reset(),
+        style.effects(),
+        style.transform(),
+    );
     let current_color = text.color;
     let current = Rgba::from_packed(current_color);
-    let color_input = ColorResolutionInput::for_style_groups(Some(ui), Some(text));
-    let property = physical_property(property, query.writing_mode, query.direction);
-    // SAFETY: The caller passes a context its callback accepts, and the call hands over one strong reference.
-    let computed_for = |property_id: u16| unsafe {
-        StyleValueArc::from_raw((query.computed_value)(query.computed_value_context, property_id))
-    };
+    let color_input = ColorResolutionInput::for_style(style);
+    let property = physical_property(property, style.writing_mode(), style.direction());
+    let computed_for =
+        |property_id: u16| computed_style_value(record, property_id).expect("a longhand has a computed value");
     let computed = || computed_for(property);
     let used_color = |color: u32| resolve_color_style_value(&computed(), Rgba::from_packed(color), Some(&color_input));
 
     // NB: These are the resolved value special cases of a box, read from the style's own groups.
-    let resolved = match property {
+    match property {
         property_id::COLOR => resolve_color_style_value(&computed(), current, Some(&color_input)),
         property_id::FILL | property_id::FLOOD_COLOR | property_id::STOP_COLOR | property_id::STROKE => {
             resolve_svg_color_style_value(&computed(), &color_input)
@@ -1302,7 +1271,7 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         //     https://github.com/w3c/csswg-drafts/issues/9121
         // AD-HOC: For web compatibility, an element that display keeps out of the box tree resolves its transform to
         //         none instead, as sites expect.
-        property_id::TRANSFORM if query.generates_no_box => keyword_value(keyword::NONE),
+        property_id::TRANSFORM if boxless.generates_no_box => keyword_value(keyword::NONE),
         property_id::TRANSFORM => resolved_transform(transform, CssPixelRect::default),
         // https://drafts.csswg.org/cssom/#resolved-value
         // line-height: The resolved value is normal if the computed value is normal, or the used value otherwise.
@@ -1323,7 +1292,7 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         // https://drafts.csswg.org/css-content-3/#valdef-content-normal
         // For ::before and ::after, this computes to none.
         // NB: Their styles keep normal, which keeps them out of the box tree just as none does.
-        property_id::CONTENT if query.is_before_or_after => {
+        property_id::CONTENT if boxless.is_before_or_after => {
             let content = computed();
             match &*content {
                 StyleValueData::Keyword { keyword } if *keyword == keyword::NORMAL => keyword_value(keyword::NONE),
@@ -1343,7 +1312,7 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
             // display types (block and inline boxes, inline blocks, and all table display types) when
             // 'aspect-ratio' is 'auto'. It also resolves to zero when no box is generated.
             let value = computed();
-            if query.generates_no_box
+            if boxless.generates_no_box
                 && matches!(&*value, StyleValueData::Keyword { keyword } if *keyword == keyword::AUTO)
             {
                 length_value(0.0)
@@ -1353,6 +1322,5 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         }
         property_id::MAX_HEIGHT | property_id::MAX_WIDTH => resolve_unresolvable_anchor_functions(property, computed()),
         _ => computed(),
-    };
-    StyleValueArc::into_raw(resolved)
+    }
 }

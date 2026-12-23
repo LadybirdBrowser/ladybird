@@ -8,7 +8,7 @@
 #pragma once
 
 #include <LibWeb/CSS/CSSGroupingRule.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
+#include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/Selector.h>
 
 namespace Web::CSS {
@@ -22,9 +22,6 @@ public:
     RustDeclarationBlock declaration() const;
 
     Utf16String selector_text() const;
-    void set_selector_text(Utf16View);
-
-    GC::Ref<CSSStyleProperties> style() const;
 };
 
 template<>

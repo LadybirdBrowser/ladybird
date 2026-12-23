@@ -1040,7 +1040,7 @@ fn declaration_image_traversal_skips_non_resource_values() {
 
 #[test]
 fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
-    use crate::css::declaration_block::{DeclarationBlock, rust_declaration_block_remove_expanding_shorthands};
+    use crate::css::declaration_block::DeclarationBlock;
     use crate::css::property_metadata::property_id;
     let source = utf16("a { margin: 13px; --色: green }");
     let context = super::tests::parse_context();
@@ -1051,13 +1051,10 @@ fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
         &original,
         second.root(0).declaration_block().unwrap()
     ));
-    let mut changed = DeclarationBlock::new(original.clone());
+    let changed = DeclarationBlock::new(original.clone());
     let independent = DeclarationBlock::new(original.clone());
     assert_eq!(changed.data().properties().len(), 4);
-    assert!(rust_declaration_block_remove_expanding_shorthands(
-        &mut changed,
-        property_id::MARGIN_TOP
-    ));
+    assert!(changed.remove_expanding_shorthands(property_id::MARGIN_TOP));
     assert!(changed.remove_custom(&utf16("--色")));
     assert_eq!(independent.data().properties().len(), 4);
     assert_eq!(independent.data().custom_properties().len(), 1);
@@ -1083,14 +1080,11 @@ fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
     };
     let original = list.declaration_block.clone().unwrap();
     drop(nested);
-    let mut changed = DeclarationBlock::new(original.clone());
+    let changed = DeclarationBlock::new(original.clone());
     let shared = DeclarationBlock::new(original);
     assert_eq!(changed.data().properties().len(), 5);
     assert_eq!(changed.data().custom_properties().len(), 1);
-    assert!(rust_declaration_block_remove_expanding_shorthands(
-        &mut changed,
-        property_id::MARGIN_LEFT
-    ));
+    assert!(changed.remove_expanding_shorthands(property_id::MARGIN_LEFT));
     assert_eq!(shared.data().properties().len(), 5);
 }
 

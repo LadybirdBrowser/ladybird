@@ -201,7 +201,7 @@ void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
     case HTMLOrSVGObject::Dataset:
         return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.dataset().ptr(); });
     case HTMLOrSVGObject::Style:
-        return &element->style()->ensure_owner();
+        return element->style().ptr();
     case HTMLOrSVGObject::AttributeStyleMap:
         return element->attribute_style_map().ptr();
     }

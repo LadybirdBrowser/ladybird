@@ -198,7 +198,6 @@ public:
     Utf16String to_utf16_string(SerializationMode) const;
     void serialize(StringBuilder&, SerializationMode) const;
     void serialize(Utf16StringBuilder&, SerializationMode) const;
-    StyleValueVector subdivide_into_iterations(PropertyNameAndID const&) const;
 
     bool equals(StyleValue const& other) const;
 

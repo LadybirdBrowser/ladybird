@@ -46,7 +46,7 @@ impl CSSFunctionDeclarations {
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctiondeclarations-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSFunctionDescriptors>> {
-        Ok(self.rule.descriptors_object(cx.vm(), |vm, rule| {
+        Ok(self.rule.declarations_object(cx.vm(), |vm, rule| {
             CSSFunctionDescriptors::create(vm, rule, FUNCTION_AT_RULE)
         }))
     }

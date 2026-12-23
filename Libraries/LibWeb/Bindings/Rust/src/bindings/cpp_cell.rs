@@ -40,10 +40,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum CallbackType {}
     /// A CSS::CSSRule.
     pub(crate) enum CSSRule {}
-    /// A CSS::CSSStyleDeclaration.
-    pub(crate) enum CSSStyleDeclaration {}
-    /// A CSS::CSSStyleProperties.
-    pub(crate) enum CSSStyleProperties {}
     /// A CSS::CSSStyleSheet.
     pub(crate) enum CSSStyleSheet {}
     /// An HTML::EnvironmentSettingsObject.

@@ -17,6 +17,7 @@ use crate::css::css_pixels::{CssPixels, FIXED_POINT_DENOMINATOR};
 use crate::css::declaration_block::DeclarationBlockHeader;
 use crate::css::property_metadata::{longhands_for_shorthand, property_id, property_is_shorthand};
 use crate::css::serialize::shorthand_value_of_longhands;
+use crate::css::style::computed_style_read;
 use crate::css::style_compute::{absolute_size_font_mapping, font_family_is_monospace};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
@@ -218,7 +219,7 @@ pub(crate) fn resolved_value(
     node: NodeRef,
     property: u16,
 ) -> Option<RetainedStyleValueData> {
-    hooks::resolved_value(main_thread, nearest_inclusive_ancestor_element(node)?, property)
+    computed_style_read::resolved_value(main_thread, nearest_inclusive_ancestor_element(node)?, property)
 }
 
 /// The value that the declarations `block` set the property numbered `property` to, and whether they do so with

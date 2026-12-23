@@ -1548,6 +1548,7 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
     let mut keyword_alias_rows = Vec::new();
     let mut keyword_only_rows = Vec::new();
     let mut coordinating_list_rows = Vec::new();
+    let mut list_valued_rows = Vec::new();
     let mut maximum_value_count_rows = Vec::new();
     let mut percentages_resolve_to_rows = Vec::new();
     let mut numeric_range_rows = Vec::new();
@@ -1637,6 +1638,17 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
         coordinating_list_rows.push(
             property_field(name, "multiplicity").and_then(|value| value.as_str().map(str::to_string))
                 == Some("coordinating-list".to_string()),
+        );
+        list_valued_rows.push(
+            match property_field(name, "typed-om-multiplicity")
+                .or_else(|| property_field(name, "multiplicity"))
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+            {
+                None | Some("single") => false,
+                Some("list" | "coordinating-list") => true,
+                Some(multiplicity) => return Err(format!("unknown multiplicity '{multiplicity}' for {name}").into()),
+            },
         );
         maximum_value_count_rows.push(
             property_field(name, "max-values")
@@ -1803,6 +1815,11 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
         "pub(crate) static PROPERTY_HAS_COORDINATING_LIST_MULTIPLICITY: [bool; {}] = {:?};\n\n",
         coordinating_list_rows.len(),
         coordinating_list_rows
+    ));
+    output.push_str(&format!(
+        "pub(crate) static PROPERTY_IS_LIST_VALUED: [bool; {}] = {:?};\n\n",
+        list_valued_rows.len(),
+        list_valued_rows
     ));
     output.push_str(&format!(
         "pub(crate) static PROPERTY_MAXIMUM_VALUE_COUNTS: [u64; {}] = {:?};\n\n",
@@ -3822,6 +3839,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/non_author_sheets.rs"),
             manifest_dir.join("src/css/style/scope_sheets.rs"),
             manifest_dir.join("src/css/style/sheet_input.rs"),
+            manifest_dir.join("src/css/style/computed_style_read.rs"),
             manifest_dir.join("src/css/style/style_job.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
             manifest_dir.join("src/css/style/hover_lane.rs"),

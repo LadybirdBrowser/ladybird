@@ -143,6 +143,11 @@ bool RustDeclarationBlock::is_empty() const
     return rust_declaration_block_is_empty(m_block);
 }
 
+Utf16String RustDeclarationBlock::serialized() const
+{
+    return Utf16String::adopt_raw(rust_declaration_block_serialize(m_block));
+}
+
 void RustDeclarationBlock::update_views() const
 {
     auto current_revision = revision();
@@ -185,33 +190,6 @@ OrderedHashMap<Utf16FlyString, StyleProperty> const& RustDeclarationBlock::custo
 {
     update_views();
     return m_views->custom_properties;
-}
-
-size_t RustDeclarationBlock::external_memory_size() const
-{
-    auto size = rust_declaration_block_external_memory_size(m_block);
-    if (!m_views)
-        return size;
-    size = JS::saturating_add_external_memory_size(size, sizeof(Views));
-    size = JS::saturating_add_external_memory_size(size, JS::vector_external_memory_size(m_views->properties));
-    return JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(m_views->custom_properties));
-}
-
-bool RustDeclarationBlock::set_expanding_shorthands(PropertyID property_id, StyleValue const& value, Important important)
-{
-    auto property = property_view(property_id, value, important);
-    return rust_declaration_block_set_expanding_shorthands(m_block, &property);
-}
-
-void RustDeclarationBlock::set_custom(Utf16FlyString const& name, StyleProperty const& property)
-{
-    auto view = property_view(property.property_id, *property.value, property.important, name);
-    rust_declaration_block_set_custom(m_block, &view);
-}
-
-bool RustDeclarationBlock::remove_expanding_shorthands(PropertyID property_id)
-{
-    return rust_declaration_block_remove_expanding_shorthands(m_block, to_underlying(property_id));
 }
 
 }

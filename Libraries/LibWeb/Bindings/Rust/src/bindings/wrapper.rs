@@ -725,9 +725,9 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
     let mut interface_name = 0;
     // SAFETY: Guaranteed by the caller.
     let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
-    // OPTIMIZATION: No node is owned by an object of an interface implemented in Rust: only RustEventTarget and
-    //               CSSStyleDeclaration override Wrappable::rust_interface_owner(), and neither of them is a node. A
-    //               new wrapper of a node needs no call into C++ to ask.
+    // OPTIMIZATION: No node is owned by an object of an interface implemented in Rust: only RustEventTarget
+    //               overrides Wrappable::rust_interface_owner(), and it is no node. A new wrapper of a node needs no
+    //               call into C++ to ask.
     let owner = if class_id.is_a(NodeClassId::Node) {
         // OPTIMIZATION: Once the realm keeps the shape of the wrappers of the interface of a node whose wrappers are
         //               created with nothing more, the wrapper is created with it right away.

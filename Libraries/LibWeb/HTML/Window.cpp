@@ -1140,63 +1140,6 @@ Variant<GC::Ref<DOM::Event>, Empty> Window::event(Bindings::WrapperWorld const& 
     return Empty {};
 }
 
-// https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle
-GC::Ref<CSS::CSSStyleProperties> Window::get_computed_style(DOM::Element& element, Optional<Utf16String> const& pseudo_element) const
-{
-    // 1. Let doc be elt’s node document.
-
-    // 2. Let obj be elt.
-    Optional<DOM::AbstractElement> object { element };
-
-    // 3. If pseudoElt is provided, is not the empty string, and starts with a colon, then:
-    if (pseudo_element.has_value() && pseudo_element.value().starts_with(u":"sv)) {
-        // 1. Parse pseudoElt as a <pseudo-element-selector>, and let type be the result.
-        auto type = parse_pseudo_element_selector(CSS::Parser::ParsingParams(associated_document()), pseudo_element.value(), CSS::Parser::PseudoElementParsingMode::ComputedStyle);
-
-        // 2. If type is failure, or is a ::slotted() or ::part() pseudo-element, let obj be null.
-        // NB: A ::-webkit- pseudo-element parses so that selectors naming it stay valid, but it is no pseudo-element
-        //     we support, so it is a failure here.
-        if (!type.has_value() || first_is_one_of(type.value().type(), CSS::PseudoElement::Slotted, CSS::PseudoElement::Part, CSS::PseudoElement::UnknownWebKit)) {
-            object = {};
-        }
-        // 3. Otherwise let obj be the given pseudo-element of elt.
-        else {
-            object = { element, type.value().type(), type.value().name_argument() };
-        }
-
-        // https://drafts.csswg.org/css-view-transitions-1/#update-pseudo-element-styles
-        // This algorithm must be executed to update styles in user-agent origin if its effects can be observed by a web API.
-        // NB: View transition pseudo-elements only ever originate from the document element and only ::view-transition-group() and its descendants can be affected by update_pseudo_element_styles().
-        if (type.has_value()
-            && element.is_document_element()
-            && first_is_one_of(type.value().type(), CSS::PseudoElement::ViewTransitionGroup, CSS::PseudoElement::ViewTransitionImagePair, CSS::PseudoElement::ViewTransitionOld, CSS::PseudoElement::ViewTransitionNew)) {
-            element.document().update_view_transition_pseudo_element_styles();
-        }
-    }
-
-    // FIXME: Implement steps 4 and 5 when we can.
-    // 4. Let decls be an empty list of CSS declarations.
-    // 5. If obj is not null, and elt is connected, part of the flat tree, and its shadow-including root
-    //    has a browsing context which either doesn’t have a browsing context container, or whose browsing
-    //    context container is being rendered, set decls to a list of all longhand properties that are
-    //    supported CSS properties, in lexicographical order, with the value being the resolved value
-    //    computed for obj using the style rules associated with doc. Additionally, append to decls all
-    //    the custom properties whose computed value for obj is not the guaranteed-invalid value.
-
-    // 6. Return a live CSSStyleProperties object with the following properties:
-    //    computed flag
-    //        Set.
-    //    readonly flag
-    //        Set.
-    //    declarations
-    //        decls.
-    //    parent CSS rule
-    //        Null.
-    //    owner node
-    //        obj.
-    return CSS::CSSStyleProperties::create_resolved_style(move(object));
-}
-
 // https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-matchmedia
 WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> Window::match_media(Utf16View query)
 {

@@ -9,6 +9,7 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -67,9 +68,10 @@ DOM::RustFFI::InlineStyleRedundancyKind RustEditingHooks::inline_style_without_r
 {
     using enum DOM::RustFFI::InlineStyleRedundancyKind;
     auto& element = as<DOM::Element>(*node);
-    auto inline_style = element.inline_style();
-    if (!inline_style)
+    auto const* inline_declarations = element.inline_style_declarations();
+    if (!inline_declarations)
         return NoneRedundant;
+    auto const inline_style = CSS::RustDeclarationBlock { CSS::Parser::ValueParserFFI::rust_declaration_block_retain(inline_declarations) };
 
     Layout::ForcedReadScope read { element.document() };
     element.document().update_layout_if_needed_for_node(element, DOM::UpdateLayoutReason::NavigableSelectedText);
@@ -87,17 +89,16 @@ DOM::RustFFI::InlineStyleRedundancyKind RustEditingHooks::inline_style_without_r
     auto view = style_computer.computed_style_record_view(style);
 
     Vector<CSS::StyleProperty> retained_properties;
-    retained_properties.ensure_capacity(inline_style->properties().size());
-    for (auto const& property : inline_style->properties()) {
+    retained_properties.ensure_capacity(inline_style.properties().size());
+    for (auto const& property : inline_style.properties()) {
         if (!inline_declaration_is_redundant(property, *computed_values, *view))
             retained_properties.append(property);
     }
 
-    if (retained_properties.size() == inline_style->properties().size())
+    if (retained_properties.size() == inline_style.properties().size())
         return NoneRedundant;
 
-    auto retained_style = CSS::CSSStyleProperties::create(move(retained_properties), inline_style->custom_properties());
-    auto serialized = retained_style->serialized();
+    auto serialized = CSS::RustDeclarationBlock { move(retained_properties), inline_style.custom_properties() }.serialized();
     if (serialized.is_empty())
         return AllRedundant;
     *serialized_style = static_cast<size_t>(move(serialized).into_raw());

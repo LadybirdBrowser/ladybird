@@ -7,7 +7,6 @@
 //! What the interfaces of the CSS Typed OM share: reification, and how values reach the property tables and the parser.
 //! https://drafts.css-houdini.org/css-typed-om-1/
 
-use core::ffi::c_void;
 use std::sync::Arc;
 
 use ak::Utf16String;
@@ -43,28 +42,6 @@ use crate::bindings::{Exception, WebIdlResult};
 /// The string as a Rust string, for what is ASCII or only goes into a message.
 pub(crate) fn to_rust_string(string: &Utf16String) -> String {
     String::from_utf16_lossy(&string.to_utf16())
-}
-
-unsafe extern "C" {
-    fn web_css_style_map_property_is_list_valued(property_id: u16) -> bool;
-}
-
-pub(crate) fn property_is_list_valued(property_id: u16) -> bool {
-    // SAFETY: The call has no preconditions.
-    unsafe { web_css_style_map_property_is_list_valued(property_id) }
-}
-
-/// https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations
-pub(crate) fn subdivide_into_iterations(value: RetainedStyleValue, property_id: u16) -> Vec<RetainedStyleValue> {
-    // 1. If property is a single-valued property, return a list containing whole value.
-    // 2. Otherwise, divide whole value into individual iterations, as appropriate for property, and return a list
-    //    containing the iterations in order.
-    if property_is_list_valued(property_id)
-        && let Some(iterations) = value.value_list_items()
-    {
-        return iterations;
-    }
-    vec![value]
 }
 
 pub(crate) fn property_accepts_transform_function(property_id: u16) -> bool {
@@ -111,7 +88,7 @@ pub(crate) fn keyword_style_value_for_property(
         property_id,
         value,
         perform_type_check == PerformTypeCheck::Yes,
-        property_is_list_valued(property_id),
+        typed_om::property_is_list_valued(property_id),
     )
 }
 
@@ -121,11 +98,6 @@ pub(crate) fn style_value_list(values: Vec<RetainedStyleValue>) -> RetainedStyle
 
 pub(crate) fn comma_separated_style_value_list(values: Vec<RetainedStyleValue>) -> RetainedStyleValue {
     typed_om::style_value_list(values, true)
-}
-
-pub(crate) unsafe extern "C" fn append_style_value(values: *mut c_void, value: *const c_void) {
-    // SAFETY: The context is the Vec of parse_a_css_style_value(), and C++ hands over a strong reference.
-    unsafe { (*values.cast::<Vec<RetainedStyleValue>>()).push(RetainedStyleValue::from_raw(value)) };
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#parse-a-cssstylevalue
@@ -155,7 +127,7 @@ pub(crate) fn parse_values(
     };
 
     // 4. Subdivide into iterations whole value, according to property, and let values be the result.
-    let values = subdivide_into_iterations(whole_value, property_id);
+    let values = whole_value.subdivide_into_iterations(property_id);
 
     // 5. For each value in values, replace it with the result of reifying value for property.
     let reified_values = MarkedVec::new(vm);

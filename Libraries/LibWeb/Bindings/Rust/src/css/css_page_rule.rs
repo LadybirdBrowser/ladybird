@@ -68,7 +68,7 @@ impl CSSPageRule {
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSPageDescriptors>> {
         Ok(self
             .rule()
-            .descriptors_object(cx.vm(), |vm, rule| CSSPageDescriptors::create(vm, rule, PAGE_AT_RULE)))
+            .declarations_object(cx.vm(), |vm, rule| CSSPageDescriptors::create(vm, rule, PAGE_AT_RULE)))
     }
 
     // https://drafts.csswg.org/cssom/#ref-for-csspagerule

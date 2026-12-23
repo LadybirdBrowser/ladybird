@@ -63,7 +63,9 @@ impl CSSPositionTryRule {
         //   declarations: The declared descriptors in the rule, in specified order.
         //   parent CSS rule: The context object
         //   owner node: Null
-        Ok(self.rule.declarations_object(cx))
+        Ok(self
+            .rule
+            .declarations_object(cx.vm(), CSSPositionTryDescriptors::create))
     }
 
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {

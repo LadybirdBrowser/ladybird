@@ -46,19 +46,15 @@ public:
     // Observe the same document-thread owner, including subsequent mutations.
     RustDeclarationBlock retain() const;
     void replace(RustDeclarationBlock const&);
-    // True while both blocks hold the same immutable data, e.g. after replace() and before either changes.
+    // True while both blocks hold the same immutable data, e.g. after share() and before either changes.
     bool shares_declarations_with(RustDeclarationBlock const&) const;
     bool is_empty() const;
+    Utf16String serialized() const;
     u64 identity() const;
     u64 revision() const;
 
     Vector<StyleProperty> const& properties() const;
     OrderedHashMap<Utf16FlyString, StyleProperty> const& custom_properties() const;
-    size_t external_memory_size() const;
-
-    bool set_expanding_shorthands(PropertyID, StyleValue const&, Important);
-    void set_custom(Utf16FlyString const&, StyleProperty const&);
-    bool remove_expanding_shorthands(PropertyID);
 
     Parser::ValueParserFFI::DeclarationBlock const* handle() const { return m_block; }
     // Hands the block to the caller, who destroys it with rust_declaration_block_destroy(). The views are dropped.

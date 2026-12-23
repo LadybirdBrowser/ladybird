@@ -10,7 +10,6 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 use std::rc::Rc;
 
-use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelRect, FfiCssPixelPoint, FfiCssPixelRect};
 use libjs_rust::api::Vm;
 use libweb_rust::{NativeMediaList, NativeRule, NativeRuleList, NativeStyleSheet};
@@ -166,7 +165,7 @@ pub unsafe extern "C" fn web_highlight_registry_for_each_highlight_in_stacking_o
 /// A new StylePropertyMap of the declaration.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_style_property_map_create(declaration: *mut c_void) -> *mut c_void {
-    // SAFETY: LibWeb passes the live cell of the object that owns a CSSStyleProperties.
+    // SAFETY: LibWeb passes the live cell of a CSSStyleProperties.
     let (vm, declaration) = unsafe { (vm_of_cell(declaration), cell_from_abi(declaration)) };
     cell_into_abi(StylePropertyMap::create(vm, declaration))
 }
@@ -234,14 +233,6 @@ pub extern "C" fn web_css_rule_serialized(rule: &InterfaceCell) -> usize {
     let vm = rule.vm();
     let rule = rule_from_abi(rule);
     rule.serialized(vm).into_raw()
-}
-
-/// The cell of the CSSStyleDeclaration of the declarations of the rule.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_rule_declarations(rule: &InterfaceCell) -> *mut c_void {
-    let vm = rule.vm();
-    let rule = rule_from_abi(rule);
-    rule.declarations(vm).as_ptr()
 }
 
 /// The cell of the list of child rules of the rule.
@@ -358,12 +349,6 @@ pub unsafe extern "C" fn web_css_import_rule_create(
 pub extern "C" fn web_css_import_rule_import(rule: &InterfaceCell) -> *mut c_void {
     let rule: Ref<CSSImportRule> = rule.object();
     rule.import_cell()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_rule_set_selector_text(rule: &InterfaceCell, text: Utf16String) {
-    let rule = rule.object::<CSSStyleRule>();
-    rule.replace_selectors(&text);
 }
 
 /// A new CSSStyleSheet for the cell that holds the state of the sheet, and its native sheet.

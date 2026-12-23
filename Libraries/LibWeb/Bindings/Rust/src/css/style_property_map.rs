@@ -11,7 +11,7 @@ use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use libweb_rust::typed_om::{RetainedStyleValue, property_is_shorthand, property_map_rejects_value};
 
-use super::css_style_declaration::CSSStyleDeclaration;
+use super::css_style_declaration::DeclaredDeclarations;
 use super::css_style_properties::CSSStyleProperties;
 use super::css_style_value::AnyCSSStyleValue;
 use super::style_property_map_read_only::{
@@ -47,7 +47,7 @@ fn is_custom_property(property: &Property) -> bool {
 }
 
 fn is_list_valued(property: &Property) -> bool {
-    super::typed_om::property_is_list_valued(property.id)
+    libweb_rust::typed_om::property_is_list_valued(property.id)
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
@@ -137,7 +137,7 @@ fn create_an_internal_representation(
 }
 
 fn normalize_overflow_clip_margin_internal_representation(
-    declaration: &CSSStyleDeclaration,
+    declaration: &DeclaredDeclarations,
     property: &Property,
     value: RetainedStyleValue,
 ) -> WebIdlResult<RetainedStyleValue> {
@@ -193,7 +193,7 @@ fn should_wrap_value_in_list(property: &Property, value: &RetainedStyleValue) ->
 ///         either the keyword on its own, as for `box-shadow: none`, or a list with the identifier as its only item, as
 ///         for `container-name: foo`. So we parse it as a value of the property.
 fn parsed_identifier_value(
-    declaration: &CSSStyleDeclaration,
+    declaration: &DeclaredDeclarations,
     property: &Property,
     value: &RetainedStyleValue,
 ) -> Option<RetainedStyleValue> {
@@ -458,9 +458,7 @@ impl StylePropertyMap {
         let property = Property::from_name(&property.into_utf16_string())?;
 
         // 3. If this’s [[declarations]] internal slot contains property, remove it.
-        self.read_only
-            .declared()
-            .remove_declared_property(property.id, &property.name);
+        self.read_only.declared().remove_property(property.id, &property.name);
         Ok(())
     }
 

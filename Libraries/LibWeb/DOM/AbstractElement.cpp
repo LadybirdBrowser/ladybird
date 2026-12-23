@@ -115,10 +115,10 @@ CSS::ComputedValuesFFI::StyleRecordGroups const* AbstractElement::style_record_g
     return m_element->style_record_groups(m_pseudo_element);
 }
 
-GC::Ptr<CSS::CSSStyleProperties const> AbstractElement::inline_style() const
+CSS::Parser::ValueParserFFI::DeclarationBlock const* AbstractElement::inline_style_declarations() const
 {
     if (!m_pseudo_element.has_value())
-        return m_element->inline_style();
+        return m_element->inline_style_declarations();
 
     if (!CSS::is_element_reference_pseudo_element(*m_pseudo_element))
         return nullptr;
@@ -128,7 +128,7 @@ GC::Ptr<CSS::CSSStyleProperties const> AbstractElement::inline_style() const
     if (!pseudo_element.has_value())
         return nullptr;
 
-    return as<ElementReferencePseudoElement>(*pseudo_element).referenced_element()->inline_style();
+    return as<ElementReferencePseudoElement>(*pseudo_element).referenced_element()->inline_style_declarations();
 }
 
 RefPtr<CSS::CustomPropertyData const> AbstractElement::custom_property_data() const

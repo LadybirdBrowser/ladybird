@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSRule.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Selector.h>
@@ -31,12 +30,10 @@ NativeRule const* web_css_rule_native(void* rule);
 void* web_css_rule_parent_rule(void* rule);
 void* web_css_rule_parent_style_sheet(void* rule);
 FlatPtr web_css_rule_serialized(void* rule);
-void* web_css_rule_declarations(void* rule);
 }
 
 // NB: What the implementation of the rules in Rust asks of the C++ code of LibWeb.
 extern "C" {
-void* web_css_rule_create_declarations(void* rule);
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
 void* web_css_style_sheet_import_rule(void* sheet, u64 identity);
 }
@@ -81,20 +78,6 @@ Optional<SourcePosition> CSSRule::source_location() const
 Utf16String CSSRule::serialized() const
 {
     return Utf16String::adopt_raw(web_css_rule_serialized(const_cast<CSSRule*>(this)));
-}
-
-GC::Ref<CSSStyleDeclaration> CSSRule::declarations() const
-{
-    auto* declarations = web_css_rule_declarations(const_cast<CSSRule*>(this));
-    return *static_cast<CSSStyleDeclaration*>(static_cast<GC::Cell*>(declarations));
-}
-
-void* web_css_rule_create_declarations(void* cell)
-{
-    auto& rule = *static_cast<CSSRule*>(cell);
-    auto declarations = CSSStyleProperties::create(RustDeclarationBlock { Parser::ValueParserFFI::rust_rule_declarations(rule.native_rule().handle()) });
-    declarations->set_parent_rule(rule);
-    return static_cast<GC::Cell*>(declarations.ptr());
 }
 
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet)

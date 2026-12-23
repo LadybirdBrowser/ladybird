@@ -49,7 +49,7 @@ impl CSSFontFaceRule {
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfacerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSFontFaceDescriptors>> {
-        Ok(self.rule.descriptors_object(cx.vm(), |vm, rule| {
+        Ok(self.rule.declarations_object(cx.vm(), |vm, rule| {
             CSSFontFaceDescriptors::create(vm, rule, FONT_FACE_AT_RULE)
         }))
     }

@@ -1901,19 +1901,14 @@ GC::Ptr<CSS::CSSStyleProperties> Element::inline_style()
 {
     // NB: The object takes the declarations over from the element's data. Elements that share the data keep theirs.
     if (!m_inline_style && m_element_core.data.inline_declarations())
-        m_inline_style = CSS::CSSStyleProperties::create_element_inline_style({ *this }, CSS::RustDeclarationBlock { RustFFI::rust_dom_element_take_inline_declarations(this) });
+        m_inline_style = CSS::CSSStyleProperties::create(*this, CSS::RustDeclarationBlock { RustFFI::rust_dom_element_take_inline_declarations(this) });
     return m_inline_style;
-}
-
-GC::Ptr<CSS::CSSStyleProperties const> Element::inline_style() const
-{
-    return const_cast<Element&>(*this).inline_style();
 }
 
 CSS::Parser::ValueParserFFI::DeclarationBlock const* Element::inline_style_declarations() const
 {
     if (m_inline_style)
-        return m_inline_style->declaration_block().handle();
+        return m_inline_style->declarations();
     return m_element_core.data.inline_declarations();
 }
 
@@ -1927,7 +1922,7 @@ GC::Ref<CSS::CSSStyleProperties> Element::style()
 {
     if (auto style = inline_style())
         return *style;
-    m_inline_style = CSS::CSSStyleProperties::create_element_inline_style({ *this });
+    m_inline_style = CSS::CSSStyleProperties::create(*this);
     return *m_inline_style;
 }
 
@@ -1957,7 +1952,7 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
         *this,
         CSS::ElementDeclarationKind::InlineStyle,
         had_declarations,
-        style && !style->declaration_block().is_empty());
+        style && !CSS::Parser::ValueParserFFI::rust_declaration_block_is_empty(style->declarations()));
 }
 
 // Whether each change to the element's inline style has to show in its style attribute as it is made: a custom
@@ -2041,7 +2036,7 @@ void Element::synchronize_style_attribute() const
         }
     }
 
-    auto new_value = element.m_inline_style->serialized();
+    auto new_value = Utf16String::adopt_raw(CSS::Parser::ValueParserFFI::rust_declaration_block_serialize(element.m_inline_style->declarations()));
     RustFFI::rust_dom_write_attribute_value_without_change_steps(&element, HTML::AttributeNames::style.raw_identity(), Utf16String { new_value }.into_raw());
 
     CSS::record_element_attribute_changed(element, HTML::AttributeNames::style, {}, old_value, new_value);
@@ -2158,7 +2153,7 @@ void Element::clone_inline_style_from(Element const& source)
     if ((!m_inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.m_style_attribute_awaits_content_security_policy_check || &source.document() != &document())
         return;
     if (m_inline_style)
-        m_inline_style->set_declarations_from(*source.inline_style());
+        m_inline_style->set_declarations(*source_declarations);
     else
         RustFFI::rust_dom_element_replace_inline_declarations(this, source_declarations);
     m_style_attribute_awaits_content_security_policy_check = false;
@@ -2718,6 +2713,9 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         break;
     case RustFFI::GeometryRead::WindowScroll:
         document.update_layout(UpdateLayoutReason::WindowScroll);
+        break;
+    case RustFFI::GeometryRead::ComputedStyleProperty:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::ResolvedCSSStyleDeclarationProperty);
         break;
     case RustFFI::GeometryRead::LayoutIsUsable:
         facts->layout_is_usable = document.layout_is_up_to_date() && !document.is_running_update_layout();
@@ -4220,7 +4218,7 @@ void Element::play_or_cancel_animations_after_display_property_change()
     // AD-HOC: Other browsers also check for ancestors which meet the above criteria, so we do that as well.
     // FIXME: Do we need to open a spec issue for this?
 
-    auto has_inclusive_ancestor_with_display_none_ignoring_animations = this->has_inclusive_ancestor_with_display_none_ignoring_animations();
+    auto has_inclusive_ancestor_with_display_none_ignoring_animations = CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(this);
 
     if (has_inclusive_ancestor_with_display_none_ignoring_animations) {
         cancel_css_animations_and_transitions();

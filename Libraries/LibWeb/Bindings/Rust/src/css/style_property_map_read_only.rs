@@ -7,18 +7,19 @@
 
 //! StylePropertyMapReadOnly, https://drafts.css-houdini.org/css-typed-om-1/#stylepropertymapreadonly
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Trace, Value, Vm,
 };
+use libweb_rust::computed_style_read::computed_style_map::{self, ComputedStyleMapValue};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::typed_om::{RetainedStyleValue, property_from_name};
 
-use super::css_style_declaration::CSSStyleDeclaration;
+use super::css_rule::on_main_thread;
+use super::css_style_declaration::DeclaredDeclarations;
 use super::css_style_properties::CSSStyleProperties;
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue};
-use super::typed_om::{append_style_value, reify, subdivide_into_iterations, to_rust_string};
+use super::typed_om::{reify, to_rust_string};
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, implementation_if, implementation_of};
@@ -27,31 +28,11 @@ use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::style_property_map::StylePropertyMap;
 
-unsafe extern "C" {
-    fn web_css_style_map_iterations(
-        element: *mut c_void,
-        name: usize,
-        values: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, *const c_void),
-    ) -> u8;
-    fn web_css_style_map_has(element: *mut c_void, name: usize) -> bool;
-    fn web_css_style_map_property_names(
-        element: *mut c_void,
-        names: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, usize),
-    );
-    fn web_css_style_map_property_count(element: *mut c_void) -> usize;
-}
-
 /// The numeric value of SerializationMode::Normal of C++.
 pub(super) const SERIALIZATION_MODE_NORMAL: u8 = 0;
 pub(super) const SERIALIZATION_MODE_NORMAL_FOR_REPARSE: u8 = 3;
 /// The numeric value of SerializationMode::ResolvedValue of C++.
-const SERIALIZATION_MODE_RESOLVED_VALUE: u8 = 1;
-
-/// What web_css_style_map_iterations() found.
-const ITERATIONS_ABSENT: u8 = 0;
-const ITERATIONS_SHORTHAND: u8 = 2;
+pub(super) const SERIALIZATION_MODE_RESOLVED_VALUE: u8 = 1;
 
 /// A valid CSS property, https://drafts.css-houdini.org/css-typed-om-1/#valid-css-property
 pub(crate) struct Property {
@@ -160,9 +141,12 @@ impl StylePropertyMapReadOnly {
     }
 
     /// The declarations of a map that reflects a CSSStyleProperties.
-    pub(crate) fn declared(&self) -> &CSSStyleDeclaration {
+    pub(crate) fn declared(&self) -> &DeclaredDeclarations {
         match &self.declarations {
-            Declarations::Declared(properties) => &properties.declaration,
+            Declarations::Declared(properties) => properties
+                .declaration
+                .declared()
+                .expect("a map reflects declared declarations"),
             Declarations::ComputedStyle(_) => {
                 unreachable!("writable StylePropertyMaps are backed by a CSSStyleProperties")
             }
@@ -171,14 +155,19 @@ impl StylePropertyMapReadOnly {
 
     /// The value of the property in the declarations of a map that reflects a CSSStyleProperties.
     pub(crate) fn declared_value(&self, property: &Property) -> Option<RetainedStyleValue> {
-        let block = self.declared().block().expect("a CSSStyleProperties has declarations");
-        Some(block.cssom_declaration(property.id, &property.name)?.0)
+        Some(
+            self.declared()
+                .block()
+                .cssom_declaration(property.id, &property.name)?
+                .0,
+        )
     }
 
     /// The element of a map that reflects its computed style.
-    fn element(&self) -> Option<*mut c_void> {
+    fn element(&self) -> Option<&NodeCell> {
         match &self.declarations {
-            Declarations::ComputedStyle(element) => Some(element.as_ptr()),
+            // SAFETY: The cell is that of an element, which this keeps alive.
+            Declarations::ComputedStyle(element) => Some(unsafe { element.non_null().cast().as_ref() }),
             Declarations::Declared(_) => None,
         }
     }
@@ -213,7 +202,7 @@ impl StylePropertyMapReadOnly {
             let results = MarkedVec::new(vm);
             for value in self
                 .declared_value(property)
-                .map_or_else(Vec::new, |value| subdivide_into_iterations(value, property.id))
+                .map_or_else(Vec::new, |value| value.subdivide_into_iterations(property.id))
                 .iter()
                 .take(limit)
             {
@@ -221,32 +210,23 @@ impl StylePropertyMapReadOnly {
             }
             return results;
         };
-        let mut iterations: Vec<RetainedStyleValue> = Vec::new();
-        // SAFETY: The element is live, this hands over a reference to the string, and the values are lent for the call.
-        let kind = unsafe {
-            web_css_style_map_iterations(
-                element,
-                property.name.clone().into_raw(),
-                (&raw mut iterations).cast(),
-                append_style_value,
-            )
-        };
-
+        let value = computed_style_map::get(on_main_thread(), element, property.id, &property.name);
         let results = MarkedVec::new(vm);
-        if kind == ITERATIONS_ABSENT {
-            return results;
-        }
-        if kind == ITERATIONS_SHORTHAND {
-            results.push(AnyCSSStyleValue::CSSStyleValue(CSSStyleValue::create(
-                vm,
-                property.name.clone(),
-                iterations.remove(0),
-                SERIALIZATION_MODE_RESOLVED_VALUE,
-            )));
-            return results;
-        }
-        for value in iterations.iter().take(limit) {
-            results.push(Self::reify_property_value(vm, value, property));
+        match value {
+            None => {}
+            Some(ComputedStyleMapValue::Shorthand(value)) => {
+                results.push(AnyCSSStyleValue::CSSStyleValue(CSSStyleValue::create(
+                    vm,
+                    property.name.clone(),
+                    value,
+                    SERIALIZATION_MODE_RESOLVED_VALUE,
+                )));
+            }
+            Some(ComputedStyleMapValue::Iterations(iterations)) => {
+                for value in iterations.iter().take(limit) {
+                    results.push(Self::reify_property_value(vm, value, property));
+                }
+            }
         }
         results
     }
@@ -302,8 +282,12 @@ impl StylePropertyMapReadOnly {
         let Some(element) = self.element() else {
             return Ok(self.declared_value(&property).is_some());
         };
-        // SAFETY: The element is live, and this hands over a reference to the string.
-        Ok(unsafe { web_css_style_map_has(element, property.name.into_raw()) })
+        Ok(computed_style_map::has(
+            on_main_thread(),
+            element,
+            property.id,
+            &property.name,
+        ))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-size
@@ -312,28 +296,20 @@ impl StylePropertyMapReadOnly {
 
         // 1. Return the size of the value of this’s [[declarations]] internal slot.
         let size = match self.element() {
-            // SAFETY: The element is live.
-            Some(element) => unsafe { web_css_style_map_property_count(element) },
-            None => self.declared().block().expect("declared").cssom_length(),
+            Some(element) => computed_style_map::size(on_main_thread(), element),
+            None => self.declared().block().cssom_length(),
         };
         Ok(u32::try_from(size).expect("a map has fewer than 2^32 properties"))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-declarations-slot
     fn property_names(&self) -> Vec<Utf16String> {
-        unsafe extern "C" fn append_name(names: *mut c_void, name: usize) {
-            // SAFETY: The context is the vector below, and C++ hands over a reference to a string.
-            unsafe { (*names.cast::<Vec<Utf16String>>()).push(Utf16String::from_raw_owned(name)) };
-        }
-
         // INTEROP: Inline and declared maps preserve declaration order.
         let Some(element) = self.element() else {
-            let block = self.declared().block().expect("declared");
+            let block = self.declared().block();
             return (0..block.cssom_length()).map(|index| block.cssom_item(index)).collect();
         };
-        let mut names: Vec<Utf16String> = Vec::new();
-        // SAFETY: The element is live, and the names are lent for the call.
-        unsafe { web_css_style_map_property_names(element, (&raw mut names).cast(), append_name) };
+        let mut names = computed_style_map::property_names(on_main_thread(), element);
         // Unless otherwise stated, the initial ordering of the [[declarations]] internal slot is based on the key
         // of each entry:
         // 1. Standardized properties (not custom properties or vendor-prefixed properties), ASCII lowercased and

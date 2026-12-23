@@ -1,101 +1,40 @@
 /*
- * Copyright (c) 2018-2023, Andreas Kling <andreas@ladybird.org>
- * Copyright (c) 2024-2025, Sam Atkins <sam@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #pragma once
 
-#include <AK/OwnPtr.h>
-#include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
-#include <LibGC/Weak.h>
-#include <LibWeb/CSS/CSSStyleDeclaration.h>
+#include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::CSS {
 
 // https://drafts.csswg.org/cssom/#cssstyleproperties
-class WEB_API CSSStyleProperties
-    : public CSSStyleDeclaration {
-    WEB_NON_IDL_WRAPPABLE(CSSStyleProperties, CSSStyleDeclaration);
-    GC_DECLARE_ALLOCATOR(CSSStyleProperties);
+// NB: C++ only holds the inline styles of elements.
+class WEB_API CSSStyleProperties final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(CSSStyleProperties, css_style_properties)
 
 public:
-    [[nodiscard]] static GC::Ref<CSSStyleProperties> create(Vector<StyleProperty>, OrderedHashMap<Utf16FlyString, StyleProperty> custom_properties);
-    [[nodiscard]] static GC::Ref<CSSStyleProperties> create(RustDeclarationBlock);
+    [[nodiscard]] static GC::Ref<CSSStyleProperties> create(DOM::Element&, RustDeclarationBlock = { {}, {} });
 
-    [[nodiscard]] static GC::Ref<CSSStyleProperties> create_resolved_style(Optional<DOM::AbstractElement>);
-    [[nodiscard]] static GC::Ref<CSSStyleProperties> create_element_inline_style(DOM::AbstractElement);
-    [[nodiscard]] static GC::Ref<CSSStyleProperties> create_element_inline_style(DOM::AbstractElement, RustDeclarationBlock);
+    Parser::ValueParserFFI::DeclarationBlock const* declarations() const;
 
-    virtual ~CSSStyleProperties() override;
+    // https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
+    [[nodiscard]] bool is_updating() const;
 
-    size_t length() const;
-    Utf16String item(size_t index) const;
+    // NB: An empty value removes the property.
+    void set_property(PropertyID, Utf16View value);
+    void set_properties(RustDeclarationBlock const&);
 
-    Optional<StyleProperty> get_property(PropertyID) const;
-
-    [[nodiscard]] static Optional<RefPtr<StyleValue const>> resolved_value_read_from_computed_style(DOM::AbstractElement, PropertyID);
-    Optional<StyleProperty const&> custom_property(Utf16FlyString const& custom_property_name) const;
-
-    WebIDL::ExceptionOr<void> set_property(PropertyID, Utf16View css_text, Utf16View priority = u""sv);
-    WebIDL::ExceptionOr<Utf16String> remove_property(PropertyID);
-
-    Utf16String get_property_value(Utf16FlyString const& property_name) const;
-    Utf16String get_property_value(PropertyID) const;
-
-    Vector<StyleProperty> const& properties() const { return m_declarations.properties(); }
-    OrderedHashMap<Utf16FlyString, StyleProperty> const& custom_properties() const { return m_declarations.custom_properties(); }
-    RustDeclarationBlock const& declaration_block() const { return m_declarations; }
-    u64 identity() const { return m_declarations.identity(); }
-
-    virtual Utf16FlyString owner_name_argument() const override { return m_owner_name_argument; }
-
-    bool has_property(PropertyID) const;
-
-    virtual Utf16String serialized() const final override;
-
-    // Updates the style attribute and invalidates the style of the owners, after the declarations changed.
-    void declarations_changed();
-
-    void set_computed_properties(OrderedHashMap<PropertyNameAndID, NonnullRefPtr<StyleValue const>> const&);
+    // NB: These do not update the style attribute.
+    void set_declarations(Parser::ValueParserFFI::DeclarationBlock const&);
     void set_declarations_from_text(Utf16View);
-    // Takes `source`'s declarations as they are, sharing them until either side changes.
-    void set_declarations_from(CSSStyleProperties const& source);
-
-    bool has_valid_cached_transient_pseudo_style(DOM::AbstractElement) const;
-
-protected:
-    CSSStyleProperties(Computed, RustDeclarationBlock, Optional<DOM::AbstractElement>);
-
-    virtual void create_owner() override;
-
-private:
-    virtual size_t external_memory_size() const override;
-
-    RefPtr<StyleValue const> style_value_for_computed_property(Layout::NodeWithStyle const&, PropertyID) const;
-    Optional<Utf16String> serialized_computed_value_from_stored_handle(PropertyID) const;
-    Optional<StyleProperty> get_property_internal(PropertyNameAndID const&) const;
-    Optional<StyleProperty> get_direct_property(PropertyNameAndID const&) const;
-    Utf16String get_supported_property_value(PropertyNameAndID const&) const;
-
-    void invalidate_owners();
-
-    Vector<Utf16FlyString> const& computed_custom_property_names() const;
-
-    RustDeclarationBlock m_declarations;
-    Utf16FlyString m_owner_name_argument;
-    mutable Vector<Utf16FlyString> m_cached_computed_custom_property_names;
-    mutable GC::Weak<DOM::Document> m_cached_computed_custom_property_document;
-    mutable RefPtr<CustomPropertyData const> m_cached_computed_custom_property_data;
-    mutable u64 m_cached_custom_property_registration_generation { 0 };
-    mutable RefPtr<ComputedValues const> m_cached_transient_pseudo_style;
-    mutable u64 m_cached_transient_pseudo_originating_record { 0 };
-    mutable u64 m_cached_transient_pseudo_style_generation { 0 };
-    mutable bool m_has_cached_transient_pseudo_style { false };
 };
 
 }

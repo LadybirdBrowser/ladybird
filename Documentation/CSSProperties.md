@@ -59,5 +59,5 @@ bool Paintable::is_visible() const
 ## JavaScript
 
 Some properties have special rules for getting the computed value from JS. For these, you will need to add to
-`CSSStyleProperties::style_value_for_computed_property()`. Shorthands that are serialized in an unusual way
-also need handling inside `CSSShorthandStyleValue::to_string()`.
+`resolved_value_of_box()` or `resolved_value_of_style()` in `Libraries/LibWeb/Rust/src/css/resolved_value.rs`.
+Shorthands that are serialized in an unusual way also need handling inside `CSSShorthandStyleValue::to_string()`.

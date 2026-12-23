@@ -223,8 +223,6 @@ WEB_API Optional<PropertyID> property_id_from_string(Utf16View);
 WEB_API bool is_inherited_property(PropertyID);
 WEB_API NonnullRefPtr<StyleValue const> property_initial_value(PropertyID);
 
-bool property_is_list_valued(PropertyID);
-
 WEB_API NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID);
 
 WEB_API bool property_is_shorthand(PropertyID);
@@ -376,30 +374,6 @@ NonnullRefPtr<StyleValue const> property_initial_value(PropertyID property_id)
     out.write("""        default: VERIFY_NOT_REACHED();
     }
     VERIFY_NOT_REACHED();
-}
-
-bool property_is_list_valued(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        multiplicity = value.get("typed-om-multiplicity", value.get("multiplicity"))
-        if multiplicity is not None and multiplicity != "single":
-            if multiplicity not in ("list", "coordinating-list"):
-                print(
-                    f"'{multiplicity}' is not a valid value for 'multiplicity'. "
-                    "Accepted values are: 'single', 'list', 'coordinating-list'",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            out.write(f"    case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-        return true;
-    default:
-        return false;
-    }
 }
 
 NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID property_id)

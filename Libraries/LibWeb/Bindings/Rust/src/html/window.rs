@@ -18,6 +18,7 @@ use libjs_rust::api::{
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
+use libweb_rust::computed_style_read::computed_style_declarations;
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::callback::CallbackFunction;
@@ -1004,12 +1005,6 @@ unsafe extern "C" {
     );
     fn web_html_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
     fn web_html_window_set_opener_browsing_context_to_null(window: *mut c_void);
-    fn web_html_window_get_computed_style(
-        window: *mut c_void,
-        element: *mut c_void,
-        has_pseudo_element: bool,
-        pseudo_element: usize,
-    ) -> *mut c_void;
 }
 
 /// The value of the Window or the RemoteWindow, in the realm of the call context.
@@ -1235,20 +1230,25 @@ pub(crate) fn post_message_with_options<'w>(
 
 /// https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle
 pub(crate) fn get_computed_style(
-    this: &DomEventTarget,
-    _: &BrandedCallContext<'_>,
+    _: &DomEventTarget,
+    cx: &BrandedCallContext<'_>,
     elt: DomNode,
     pseudo_elt: Option<Option<Utf16String>>,
 ) -> WebIdlResult<Ref<CSSStyleProperties>> {
-    let pseudo_elt = pseudo_elt.flatten();
-    // SAFETY: The Window and the element are live, the string is lent for the call, and LibWeb returns the live cell of
-    //         a CSSStyleProperties.
-    Ok(unsafe {
-        cell_from_abi(web_html_window_get_computed_style(
-            window_cell(this),
-            elt.as_ptr(),
-            pseudo_elt.is_some(),
-            pseudo_elt.as_ref().map_or(0, Utf16String::raw_identity),
-        ))
-    })
+    let declarations = computed_style_declarations(cx, elt.cell(), pseudo_elt.flatten().as_ref());
+
+    // 6. Return a live CSSStyleProperties object with the following properties:
+    //    computed flag
+    //        Set.
+    //    readonly flag
+    //        Set.
+    //    declarations
+    //        decls.
+    //    parent CSS rule
+    //        Null.
+    //    owner node
+    //        obj.
+    // SAFETY: The node is a live element.
+    let element = unsafe { CppCell::from_raw(elt.as_ptr()) };
+    Ok(CSSStyleProperties::create_computed(cx.vm(), element, declarations))
 }

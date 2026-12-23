@@ -32,12 +32,12 @@ use crate::css::parser::value_parser::{
     ParseContext, RandomFunctionIndex, component_values_from_source, is_css_wide_keyword,
     parse_entire_css_primitive_from_source, parse_standalone_property_value, round_to_nearest_integer,
 };
-pub use crate::css::property_metadata::property_is_shorthand;
 use crate::css::property_metadata::{
     is_custom_property_name, property_accepted_value_types, property_id, property_id_from_name,
     property_is_positional_value_list_shorthand, property_name, property_numeric_ranges,
     property_percentages_resolve_to,
 };
+pub use crate::css::property_metadata::{property_is_list_valued, property_is_shorthand};
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::style_compute::{
     LENGTH_UNIT_CANONICAL_PX_RATIOS, LENGTH_UNIT_NAMES, value_is_computationally_independent,
@@ -422,6 +422,20 @@ impl RetainedStyleValue {
                 .map(RetainedStyleValue::clone_retained)
                 .collect(),
         )
+    }
+
+    /// https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations
+    pub fn subdivide_into_iterations(self, property: u16) -> Vec<RetainedStyleValue> {
+        // To subdivide into iterations a CSS value whole value for a property property, execute the following steps:
+        // 1. If property is a single-valued property, return a list containing whole value.
+        // 2. Otherwise, divide whole value into individual iterations, as appropriate for property, and return a list
+        //    containing the iterations in order.
+        if property_is_list_valued(property)
+            && let Some(iterations) = self.value_list_items()
+        {
+            return iterations;
+        }
+        vec![self]
     }
 
     /// A text-indent value of the length-percentage, which neither hangs nor applies to each line.

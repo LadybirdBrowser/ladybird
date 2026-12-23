@@ -283,6 +283,11 @@ impl NativeRule {
         self.child_rules().cloned()
     }
 
+    /// The declarations of the rule, which change with it.
+    pub fn cssom_declarations(&self) -> DeclarationBlock {
+        self.declaration_block().expect("the rule has declarations").clone()
+    }
+
     /// The memory the rule owns outside the heap.
     pub fn cssom_external_memory_size(&self) -> usize {
         super::rule_external_memory_size(self)
