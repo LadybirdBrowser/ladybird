@@ -19,7 +19,7 @@ use crate::vpx_payload_descriptors::{
 
 /// How many packets may arrive after one that is missing before it is given up on. Retransmissions answer the
 /// requests made for the missing packet in the meantime.
-const MAX_LATE_PACKETS: u16 = 256;
+pub(crate) const MAX_LATE_PACKETS: u16 = 256;
 
 /// The video codecs that are offered to peers, which are the ones whose frames can be put together here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
