@@ -171,8 +171,6 @@ pub(crate) struct DomSelectorProgram {
     subject_names: RequiredNames,
     /// The names each selector requires across all its compounds.
     names_in_the_tree: Box<[RequiredNames]>,
-    /// The raw identity of every attribute local name the selectors compare, sorted.
-    attribute_names: Box<[usize]>,
     /// Whether any attribute selector can read the element's inline style.
     reads_style_attribute: bool,
     /// Whether the local name and first class tests cover the entire query.
@@ -214,8 +212,8 @@ fn raw_of(atom: StyleAtomID) -> usize {
 struct QueryNames {
     /// The raw identity of every name the query compares, which it looks up once here.
     raws: Vec<(StyleAtomID, usize)>,
-    /// The raw identity of every attribute local name the query compares, in either case.
-    attribute_names: Vec<usize>,
+    /// Attribute selectors may name style in either case, even in a nested selector.
+    reads_style_attribute: bool,
     /// A walk up or back tests each element it passes once, and so does a count of the siblings `of S` matches, unless
     /// what it tests reaches beyond the element it tests.
     lone_match_repeats_questions: bool,
@@ -227,7 +225,7 @@ fn collect_query_names(selectors: &[SelectorRef]) -> QueryNames {
     let mut found = QueryNames::default();
     let QueryNames {
         raws,
-        attribute_names,
+        reads_style_attribute,
         lone_match_repeats_questions,
         descendant_lists,
     } = &mut found;
@@ -253,7 +251,7 @@ fn collect_query_names(selectors: &[SelectorRef]) -> QueryNames {
                         raws.push((name, raw_of(name)));
                     }
                     if matches!(simple, SimpleSelector::Attribute(_)) {
-                        attribute_names.push(raw_of(name));
+                        *reads_style_attribute |= raw_of(name) == ak::fly_string_raw!("style");
                     }
                 }
                 if let SimpleSelector::PseudoClass(pseudo_class) = simple
@@ -441,14 +439,10 @@ pub(crate) fn compile_program(
         .collect();
     let QueryNames {
         mut raws,
-        mut attribute_names,
+        reads_style_attribute,
         lone_match_repeats_questions,
         descendant_lists,
     } = collect_query_names(&selectors);
-    // The list includes both the written and the ASCII-lowercase names, even in nested selectors.
-    let reads_style_attribute = attribute_names.contains(&ak::fly_string_raw!("style"));
-    attribute_names.sort_unstable();
-    attribute_names.dedup();
     let subject = subject_requirements(&selectors);
     let names_in_the_tree = selectors
         .iter()
@@ -492,7 +486,6 @@ pub(crate) fn compile_program(
             attributes: bits(&subject.attribute_names),
         },
         names_in_the_tree,
-        attribute_names: attribute_names.into_boxed_slice(),
         reads_style_attribute,
         lone_match_repeats_questions,
         descendant_lists: descendant_lists.into_boxed_slice(),
@@ -682,11 +675,6 @@ struct DomSubject<'q> {
     /// The filter of the names in the subtree of each `:has()` anchor checked, made when the anchor is checked a second
     /// time, with another list.
     subtree_name_filters: HashMap<DomNode<'q>, Option<SubtreeNameFilter>>,
-    /// The attributes whose local names the selectors compare of the element whose attributes a test read last,
-    /// `attributes_of`: an element's attributes are filtered the first time a test reads them, so the tests of an
-    /// element look only at those.
-    attributes_of: Option<Element<'q>>,
-    attributes: SmallVec<[&'q Attribute; 4]>,
 }
 
 /// A query that can read the style attribute reached `element`, whose style attribute waits to be written, which
@@ -854,8 +842,7 @@ impl<'q> ElementFeatures for DomFeatures<'_, 'q> {
     fn attributes_named(&self, name: StyleAtomID, any_namespace: bool) -> impl Iterator<Item = &'q Attribute> + '_ {
         let name = self.subject.raw(name);
         // NB: An attribute in an empty namespace is in no namespace to a selector.
-        debug_assert!(self.subject.attributes_of == Some(self.element));
-        self.subject.attributes.iter().copied().filter(move |attribute| {
+        self.element.attributes().iter().filter(move |attribute| {
             attribute.name().local_name().raw_identity() == name
                 && (any_namespace || attribute.name().namespace().is_none_or(FlyStringField::is_empty))
         })
@@ -895,17 +882,6 @@ impl<'q> SelectorSubject for DomSubject<'q> {
                 element: NodeRef::from(element.node()),
             });
         }
-        if self.attributes_of == Some(element) {
-            return Ok(());
-        }
-        let names = &self.query.attribute_names;
-        self.attributes.clear();
-        self.attributes.extend(element.attributes().iter().filter(|attribute| {
-            names
-                .binary_search(&attribute.name().local_name().raw_identity())
-                .is_ok()
-        }));
-        self.attributes_of = Some(element);
         Ok(())
     }
 
@@ -1218,8 +1194,6 @@ impl<'q> DomQuery<'q> {
                     answers: None,
                     raws: Default::default(),
                     subtree_name_filters: Default::default(),
-                    attributes_of: None,
-                    attributes: SmallVec::new(),
                 },
                 bindings: SelectorBindings {
                     scope_shadow_root: root.is_shadow_root().then_some(root),
