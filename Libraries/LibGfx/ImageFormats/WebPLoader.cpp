@@ -264,6 +264,11 @@ bool WebPImageDecoderPlugin::can_decode_at_reduced_sizes()
     return !m_context->has_animation;
 }
 
+bool WebPImageDecoderPlugin::header_tells_still_image()
+{
+    return !m_context->has_animation;
+}
+
 ErrorOr<ImageFrameDescriptor> WebPImageDecoderPlugin::frame(size_t index, Optional<IntSize> ideal_size)
 {
     if (index >= frame_count())

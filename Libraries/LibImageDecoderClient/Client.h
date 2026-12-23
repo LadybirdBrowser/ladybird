@@ -28,6 +28,7 @@ struct DecodedImage {
     Gfx::FloatPoint scale { 1, 1 };
     u32 loop_count { 0 };
     u32 frame_count { 0 };
+    // Empty for a still image that reached the limit from which its frame is left out.
     Vector<Frame> frames;
     Vector<u32> all_durations;
     Gfx::ColorSpace color_space;
@@ -52,7 +53,7 @@ class Client final
 public:
     Client(NonnullOwnPtr<IPC::Transport>);
 
-    NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size = {}, Optional<ByteString> mime_type = {});
+    NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size = {}, Optional<ByteString> mime_type = {}, Optional<u64> still_frame_byte_limit = {});
 
     ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size = {}, Optional<ByteString> mime_type = {});
 
@@ -67,7 +68,11 @@ private:
     void verify_event_loop() const;
     virtual void die() override;
 
-    void finish_decode(Core::Promise<DecodedImage>&, ImageDecoder::ImageData);
+    enum class MayLeaveOutFrame : u8 {
+        No,
+        Yes,
+    };
+    void finish_decode(Core::Promise<DecodedImage>&, ImageDecoder::ImageData, MayLeaveOutFrame);
 
     Core::EventLoop* m_creation_event_loop { &Core::EventLoop::current() };
     IPC::ReplyScope m_decodes;

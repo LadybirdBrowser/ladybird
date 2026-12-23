@@ -218,6 +218,11 @@ size_t AVIFImageDecoderPlugin::first_animated_frame_index()
     return 0;
 }
 
+bool AVIFImageDecoderPlugin::header_tells_still_image()
+{
+    return !is_animated();
+}
+
 ErrorOr<ImageFrameDescriptor> AVIFImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
 {
     if (index >= frame_count())

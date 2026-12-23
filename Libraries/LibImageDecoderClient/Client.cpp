@@ -24,7 +24,7 @@ void Client::die()
     m_decodes.cancel_all();
 }
 
-NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
+NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit)
 {
     verify_event_loop();
     auto promise = Core::Promise<DecodedImage>::construct();
@@ -48,7 +48,8 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes en
 
     memcpy(encoded_buffer.data<void>(), encoded_data.data(), encoded_data.size());
 
-    async_decode_image(encoded_buffer, ideal_size, mime_type, m_decodes.track([this, promise](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+    auto may_leave_out_frame = still_frame_byte_limit.has_value() ? MayLeaveOutFrame::Yes : MayLeaveOutFrame::No;
+    async_decode_image(encoded_buffer, ideal_size, mime_type, still_frame_byte_limit, m_decodes.track([this, promise, may_leave_out_frame](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
         if (response.is_error()) {
             promise->reject(Error::from_string_literal("ImageDecoder disconnected"));
             return;
@@ -59,7 +60,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes en
             promise->reject(Error::from_string_literal("Image decoding failed or aborted"));
             return;
         }
-        finish_decode(*promise, move(result.get<ImageDecoder::ImageData>()));
+        finish_decode(*promise, move(result.get<ImageDecoder::ImageData>()), may_leave_out_frame);
     }));
 
     return promise;
@@ -86,7 +87,7 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyByte
     return DecodedFirstFrame { bitmaps[0].release_nonnull(), response.take_color_profile(), response.take_gain_map() };
 }
 
-void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data)
+void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data, MayLeaveOutFrame may_leave_out_frame)
 {
     verify_event_loop();
     auto& [is_animated, loop_count, bitmap_sequence, durations, scale, color_space, session_id, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
@@ -97,6 +98,18 @@ void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::I
             async_stop_animation_decode(data.session_id);
         promise.reject(Error::from_string_view(message));
     };
+
+    if (may_leave_out_frame == MayLeaveOutFrame::Yes && bitmaps.is_empty() && !is_animated && session_id == 0) {
+        if (natural_size.is_empty() || Gfx::Bitmap::size_would_overflow(Gfx::BitmapFormat::BGRA8888, natural_size)) {
+            reject("Malformed image decoder reply"sv);
+            return;
+        }
+        DecodedImage image;
+        image.natural_size = natural_size;
+        image.can_decode_at_reduced_sizes = can_decode_at_reduced_sizes;
+        promise.resolve(move(image));
+        return;
+    }
 
     // The decoder parses untrusted data, so its replies are checked rather than trusted. Every frame has a duration,
     // even in a streaming decode, which sends the durations of all frames but only the first batch of bitmaps.
