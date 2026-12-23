@@ -477,6 +477,18 @@ impl ScriptedAudioProducer {
         })
     }
 
+    pub fn give_more_blocks(&self, blocks: impl IntoIterator<Item = (i64, usize)>) {
+        self.mutex
+            .lock()
+            .unwrap()
+            .blocks
+            .extend(blocks.into_iter().map(|(first_frame, frame_count)| ScriptedBlock {
+                first_frame,
+                frame_count,
+            }));
+        self.wake_handler.dispatch();
+    }
+
     pub fn all_blocks_taken(&self) -> bool {
         let state = self.mutex.lock().unwrap();
         state.next_block >= state.blocks.len()
