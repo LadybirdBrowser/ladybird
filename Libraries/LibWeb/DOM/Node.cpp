@@ -3843,6 +3843,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .request_spell_check = web_page_request_spell_check,
         .is_accepted_spelling_word = web_page_is_accepted_spelling_word,
         .request_writing_suggestion = web_page_request_writing_suggestion,
+        .schedule_translation_rescan = web_page_schedule_translation_rescan,
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
         .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
     },

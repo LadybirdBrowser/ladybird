@@ -11,6 +11,7 @@ use libjs_rust::api::{Root, Trace, Value, Vm};
 use libweb_rust::editing::spelling::SpellingError;
 
 use super::text_services::{self, LentRequest, LentSuggestion};
+use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
@@ -76,6 +77,13 @@ unsafe extern "C" {
         on_answer: OnSuggestion,
     );
     fn web_page_client_request_spelling_menu_action_for_testing(page_client: *mut c_void, action: u8, guess_index: u32);
+    fn web_page_client_request_translation(
+        page_client: *mut c_void,
+        runs: Span<'_, LentRun<'_>>,
+        unit: *mut c_void,
+        on_answer: unsafe extern "C" fn(&LentUnit, Option<&Span<'_, LentRun<'_>>>),
+    );
+    fn web_page_client_request_page_translation_for_testing(page_client: *mut c_void, target_language: usize);
 }
 
 type OnSuggestion = unsafe extern "C" fn(&LentRequest, Option<&LentSuggestion<'_>>);
@@ -198,6 +206,25 @@ impl CppPageClient {
                 request.as_ptr(),
                 text_services::did_find_text_replacement,
             );
+        }
+    }
+
+    pub(super) fn request_translation(&self, runs: &[LentRun<'_>], unit: &CppCell) {
+        // SAFETY: See above.
+        unsafe {
+            web_page_client_request_translation(
+                self.0.as_ptr(),
+                Span::new(runs),
+                unit.as_ptr(),
+                translation::did_translate,
+            );
+        }
+    }
+
+    pub(super) fn request_page_translation_for_testing(&self, target_language: &Utf16String) {
+        // SAFETY: The page client is live, and the string is lent for the call.
+        unsafe {
+            web_page_client_request_page_translation_for_testing(self.0.as_ptr(), target_language.raw_identity());
         }
     }
 

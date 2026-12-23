@@ -11,3 +11,4 @@ pub(crate) mod page_client;
 pub(crate) mod pointers;
 pub(crate) mod state;
 pub(crate) mod text_services;
+mod translation;

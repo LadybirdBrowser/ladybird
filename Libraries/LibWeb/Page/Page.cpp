@@ -188,7 +188,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_find_in_page_session);
     m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_on_pending_dialog_closed);
-    visitor.visit(m_translation_settled_callbacks);
     visitor.visit(m_emulated_position_data);
     visitor.visit(m_emulated_position_data_observers);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
@@ -2773,138 +2772,40 @@ void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManage
     VERIFY_NOT_REACHED();
 }
 
-// The UI process asks for the language of the tab's document, which a page hosting it answers.
 TranslationLanguageSample Page::translation_language_sample()
 {
-    TranslationLanguageSample sample;
-    for (auto const& navigable : hosted_navigables()) {
-        if (!navigable->is_top_level_traversable())
-            continue;
-        auto document = navigable->active_document();
-        if (!document)
-            break;
-        if (auto* document_element = document->document_element()) {
-            if (auto language = document_element->lang(); language.has_value() && !language->is_empty())
-                sample.declared_language = language->to_utf8_but_should_be_ported_to_utf16();
-        }
-        // NB: The sample is the text in the tree, rather than the rendered text, so taking it never lays the page out: It's
-        //     taken from every page that loads, and a layout would change when the page itself sees its layout happen.
-        if (auto* body = document->body())
-            sample.text = Utf16String::adopt_raw(DOM::RustFFI::rust_translation_language_sample_text(body));
-        break;
+    auto sample = web_page_translation_language_sample(m_state);
+    TranslationLanguageSample result;
+    if (sample.text)
+        result.text = Utf16String::adopt_raw(sample.text);
+    if (sample.declared_language) {
+        auto declared_language = Utf16String::adopt_raw(sample.declared_language);
+        if (!declared_language.is_empty())
+            result.declared_language = declared_language.to_utf8_but_should_be_ported_to_utf16();
     }
-    return sample;
+    return result;
 }
 
-// NB: libweb_rust translates each document, see Rust/src/translation.rs.
-void Page::start_document_translation(DOM::Document& document)
+void Page::start_translation(String const& source_language, String const& target_language)
 {
-    auto started = DOM::RustFFI::rust_translation_start(&document, m_translation_source_language->bytes(), m_translation_target_language->bytes());
-    document.update_has_mutation_listener();
-    if (started)
-        notify_translation_progress();
+    web_page_start_translation(m_state, source_language.bytes(), target_language.bytes());
 }
 
-void Page::start_translation(String source_language, String target_language)
-{
-    if (is_translating())
-        return;
-    m_translation_source_language = move(source_language);
-    m_translation_target_language = move(target_language);
-    // NB: A document still loading starts too: The text its parser adds later is translated as the page adds it.
-    for (auto const& navigable : hosted_navigables()) {
-        if (auto document = navigable->active_document())
-            start_document_translation(*document);
-    }
-    notify_translation_progress();
-}
-
-// The UI process stops the translation as the tab's document changes, and as the user shows the original. So the page
-// forgets it, and the next document isn't translated unless the UI process asks again.
 void Page::stop_translation()
 {
-    m_translation_source_language.clear();
-    m_translation_target_language.clear();
-    ++m_translation_generation;
-    m_translation_units_in_flight = 0;
-    for (auto const& navigable : hosted_navigables()) {
-        if (auto document = navigable->active_document()) {
-            DOM::RustFFI::rust_translation_forget(document.ptr());
-            document->update_has_mutation_listener();
-        }
-    }
+    web_page_stop_translation(m_state);
 }
 
-// A document that finishes loading in a translated page is translated too, e.g. an iframe's. The tab's own document is
-// translated only as the UI process asks, since the translation applies to the document it was asked for.
-void Page::did_completely_load_document(DOM::Document& document)
-{
-    auto navigable = document.navigable();
-    if (is_translating() && navigable && !navigable->is_top_level_traversable())
-        start_document_translation(document);
-}
-
-void Page::notify_translation_progress()
-{
-    // The translator takes one unit at a time, so only a few are sent ahead: The next one to send is picked when one
-    // comes back, which is when the page may have scrolled, or changed.
-    static constexpr size_t MAXIMUM_UNITS_IN_FLIGHT = 2;
-
-    while (is_translating() && m_translation_units_in_flight < MAXIMUM_UNITS_IN_FLIGHT) {
-        GC::Ptr<DOM::Document> best_document;
-        Optional<u64> best_unit_id;
-        u64 best_priority = 0;
-        for (auto const& navigable : hosted_navigables()) {
-            auto document = navigable->active_document();
-            if (!document)
-                continue;
-            u64 unit_id = 0;
-            u64 priority = 0;
-            if (DOM::RustFFI::rust_translation_next_candidate(document.ptr(), &unit_id, &priority) && (!best_unit_id.has_value() || priority < best_priority)) {
-                best_unit_id = unit_id;
-                best_priority = priority;
-                best_document = document;
-            }
-        }
-        if (!best_unit_id.has_value())
-            break;
-        TranslationUnit unit;
-        DOM::RustFFI::rust_translation_take_unit(best_document.ptr(), *best_unit_id, &unit.runs, [](void* runs, size_t text, u32 token, bool keep_as_is) {
-            static_cast<Vector<TranslationRun>*>(runs)->append({ Utf16String::from_raw(text), token, keep_as_is });
-        });
-        ++m_translation_units_in_flight;
-        client().page_did_request_translation(unit, GC::create_function(heap(), GC::captures(*this, GC::Weak<DOM::Document> { *best_document }, *best_unit_id, m_translation_generation), [](auto& page, auto& document, auto id, auto generation, Optional<Vector<TranslationRun>> translated) {
-            if (generation != page.m_translation_generation)
-                return;
-            --page.m_translation_units_in_flight;
-            if (auto strong_document = document.ptr()) {
-                Vector<DOM::RustFFI::FfiTranslationRun> runs;
-                if (translated.has_value()) {
-                    for (auto const& run : *translated)
-                        runs.append({ run.text.raw_identity(), run.token, run.keep_as_is });
-                }
-                DOM::RustFFI::rust_translation_did_translate(strong_document.ptr(), id, translated.has_value(), runs.span());
-            }
-            page.notify_translation_progress();
-        }));
-    }
-
-    if (m_translation_settled_callbacks.is_empty() || !is_translating() || m_translation_units_in_flight != 0)
-        return;
-    for (auto const& navigable : hosted_navigables()) {
-        if (auto document = navigable->active_document(); document && !DOM::RustFFI::rust_translation_is_settled(document.ptr()))
-            return;
-    }
-    GC::RootVector callbacks { exchange(m_translation_settled_callbacks, {}) };
-    for (auto& callback : callbacks)
-        callback->function()();
-}
+// Mirrors LentRun in Bindings/Rust/src/page/translation.rs.
+struct TranslationRunABI {
+    FlatPtr text;
+    u32 token;
+    bool keep_as_is;
+};
 
 extern "C" {
 
-u64 web_page_allocate_translation_unit_id(DOM::Node const* document);
 bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect);
-void web_page_schedule_translation_rescan(DOM::Node const* node);
 void web_page_keyboard_scroll_dom_tree_changed(DOM::Node* node);
 // For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
 size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
@@ -2921,11 +2822,8 @@ void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& re
 void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
 void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
 void web_page_client_request_spelling_menu_action_for_testing(PageClient&, SpellingMenuActionForTesting, u32 guess_index);
-
-u64 web_page_allocate_translation_unit_id(DOM::Node const* document)
-{
-    return const_cast<DOM::Document&>(document->document()).page().allocate_translation_unit_id();
-}
+void web_page_client_request_translation(PageClient&, ReadonlySpan<TranslationRunABI>, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*));
+void web_page_client_request_page_translation_for_testing(PageClient&, FlatPtr target_language);
 
 bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect)
 {
@@ -2934,16 +2832,6 @@ bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect*
         return false;
     *rect = navigable->viewport_rect();
     return true;
-}
-
-void web_page_schedule_translation_rescan(DOM::Node const* node)
-{
-    auto& document = const_cast<DOM::Document&>(node->document());
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(document), GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }), [](auto& document) {
-        auto strong_document = document.ptr();
-        if (strong_document && DOM::RustFFI::rust_translation_rescan(strong_document.ptr()))
-            strong_document->page().notify_translation_progress();
-    }));
 }
 
 void web_page_keyboard_scroll_dom_tree_changed(DOM::Node* node)
@@ -3049,6 +2937,28 @@ void web_page_client_request_spelling_menu_action_for_testing(PageClient& page_c
     page_client.page_did_request_spelling_menu_action_for_testing(action, guess_index);
 }
 
+void web_page_client_request_translation(PageClient& page_client, ReadonlySpan<TranslationRunABI> runs, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*))
+{
+    TranslationUnit translation_unit;
+    for (auto const& run : runs)
+        translation_unit.runs.append({ Utf16String::from_raw(run.text), run.token, run.keep_as_is });
+    page_client.page_did_request_translation(translation_unit, GC::create_function(page_client.heap(), GC::captures(GC::Ref { unit }, on_answer), [](auto& unit, auto& on_answer, Optional<Vector<TranslationRun>> translated) {
+        if (!translated.has_value())
+            return on_answer(unit.ptr(), nullptr);
+        Vector<TranslationRunABI> runs;
+        for (auto const& run : *translated)
+            runs.append({ run.text.raw_identity(), run.token, run.keep_as_is });
+        auto span = runs.span();
+        ReadonlySpan<TranslationRunABI> const_span = span;
+        on_answer(unit.ptr(), &const_span);
+    }));
+}
+
+void web_page_client_request_page_translation_for_testing(PageClient& page_client, FlatPtr target_language)
+{
+    page_client.page_did_request_page_translation_for_testing(Utf16String::from_raw(target_language).to_utf8_but_should_be_ported_to_utf16());
+}
+
 // Called by Bindings/Rust/src/page/state.rs.
 GC::ForeignCell* web_page_state_of_document(DOM::Document& document)
 {
@@ -3063,23 +2973,18 @@ void web_page_for_each_hosted_document(Page& page, void* context, void (*append)
     }
 }
 
+// Called by Bindings/Rust/src/page/translation.rs.
+void web_page_did_change_translator_of(DOM::Document& document)
+{
+    document.update_has_mutation_listener();
+}
+
 // Called by Bindings/Rust/src/page/text_services.rs.
 bool web_page_insert_replacement_text(DOM::Document& document, FlatPtr text)
 {
     auto* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr());
     return navigable && navigable->event_handler().insert_replacement_text(Utf16String::from_raw(text)) == EventResult::Handled;
 }
-}
-
-void Page::request_translation_for_testing(String const& target_language)
-{
-    client().page_did_request_page_translation_for_testing(target_language);
-}
-
-void Page::when_translation_settled(GC::Ref<GC::Function<void()>> callback)
-{
-    m_translation_settled_callbacks.append(callback);
-    notify_translation_progress();
 }
 
 NonnullRefPtr<Camera::CaptureStream::CreatePromise> PageClient::create_camera_capture_stream(StringView, Camera::StreamRequest)

@@ -13,7 +13,6 @@
 
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -25,6 +24,7 @@ use crate::css::css_enums::keyword;
 use crate::css::css_pixels::{CssPixelRect, CssPixels, FfiCssPixelRect};
 use crate::css::property_metadata::property_id;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::character_data::replace_data;
 use crate::dom::clone::{Cloning, clone_a_node};
 use crate::dom::cssom_view::{bounding_client_rect_of, document_element};
@@ -33,8 +33,10 @@ use crate::dom::element::{as_element, is_custom};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_BUTTON, INPUT_TYPE_STATE_RESET_BUTTON, INPUT_TYPE_STATE_SUBMIT_BUTTON,
 };
+use crate::dom::hooks;
 use crate::dom::hooks::HookException;
 use crate::dom::insert::insert;
+use crate::dom::language::language;
 use crate::dom::mutation_observers::{MutationRecordFacts, MutationRecordType};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -59,13 +61,8 @@ use crate::layout::code_point_category_facts;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// A new identity for a translation unit, unique among the units of the page of `document`.
-    fn web_page_allocate_translation_unit_id(document: &NodeCell) -> u64;
     /// The viewport of the navigable of `document`, if it has one.
     fn web_page_translation_viewport_rect(document: &NodeCell, rect: &mut FfiCssPixelRect) -> bool;
-    /// Queues a global task on the DOM manipulation task source, given the relevant global object of `document`, that
-    /// calls rust_translation_rescan() and then has the page send what is waiting to be translated.
-    fn web_page_schedule_translation_rescan(document: &NodeCell);
 }
 
 /// Attributes whose text is translated.
@@ -189,19 +186,12 @@ enum UnitKind {
     OptionText,
 }
 
-/// A stretch of a unit's text that comes from one place in the document, as C++ hands it across.
-#[repr(C)]
-pub struct FfiTranslationRun {
-    pub text: usize,
+/// A stretch of a unit's text that comes from one place in the document.
+#[derive(Clone)]
+pub struct Run {
+    pub text: ak::Utf16String,
     pub token: u32,
     pub keep_as_is: bool,
-}
-
-#[derive(Clone)]
-struct Run {
-    text: ak::Utf16String,
-    token: u32,
-    keep_as_is: bool,
 }
 
 fn member(node: Option<NodeRef>) -> NodeMember {
@@ -323,6 +313,7 @@ pub(crate) struct DocumentTranslator {
     /// The source and target languages, once started.
     languages: RefCell<Option<(ak::Utf16String, ak::Utf16String)>>,
     units: RefCell<HashMap<u64, Unit>>,
+    last_unit_id: Cell<u64>,
     /// The text the translator wrote, which isn't translated again unless the page changes it, by unique ID.
     translated_text: RefCell<HashSet<i64>>,
     written_attributes: RefCell<HashMap<(i64, usize), ak::Utf16String>>,
@@ -503,9 +494,9 @@ impl DocumentTranslator {
         self.languages.borrow().is_some()
     }
 
-    fn create_unit(&self, document: NodeRef, kind: UnitKind) -> u64 {
-        // SAFETY: The document is live.
-        let id = unsafe { web_page_allocate_translation_unit_id(document.cell()) };
+    fn create_unit(&self, kind: UnitKind) -> u64 {
+        let id = self.last_unit_id.get() + 1;
+        self.last_unit_id.set(id);
         self.units.borrow_mut().insert(id, Unit::new(kind));
         id
     }
@@ -761,7 +752,7 @@ impl DocumentTranslator {
             {
                 continue;
             }
-            let id = self.create_unit(element.document(), UnitKind::Attribute);
+            let id = self.create_unit(UnitKind::Attribute);
             self.with_unit(id, |unit| {
                 unit.element = member(Some(element));
                 unit.attribute = Some(index);
@@ -804,7 +795,7 @@ impl DocumentTranslator {
     }
 
     fn create_text_unit(&self, element: NodeRef, kind: UnitKind, text: ak::Utf16String) {
-        let id = self.create_unit(element.document(), kind);
+        let id = self.create_unit(kind);
         self.with_unit(id, |unit| {
             unit.element = member(Some(element));
             unit.original_text = text.clone();
@@ -1079,7 +1070,7 @@ impl DocumentTranslator {
         // A paragraph the page changed is scanned again, so this translation is dropped.
         if !self.paragraph_is_unchanged(main_thread, unit, container) {
             self.dirty_nodes.borrow_mut().push(WeakNode::new(container));
-            self.schedule_rescan(document);
+            self.schedule_rescan(main_thread, document);
             return;
         }
         if !runs.iter().any(|run| !run.keep_as_is && !run.text.is_empty()) {
@@ -1437,15 +1428,13 @@ impl DocumentTranslator {
         //     for the paragraph it changed, so the paragraph is scanned again, to translate what's left of it.
 
         self.dirty_nodes.borrow_mut().push(WeakNode::new(target));
-        self.schedule_rescan(target.document());
+        self.schedule_rescan(main_thread, target.document());
     }
 
-    fn schedule_rescan(&self, document: NodeRef) {
-        if self.rescan_scheduled.replace(true) {
-            return;
+    fn schedule_rescan(&self, main_thread: &mut MainThread<'_>, document: NodeRef) {
+        if !self.rescan_scheduled.replace(true) {
+            hooks::schedule_translation_rescan(main_thread, document);
         }
-        // SAFETY: The document is live.
-        unsafe { web_page_schedule_translation_rescan(document.cell()) };
     }
 
     fn rescan(&self, main_thread: &mut MainThread<'_>, document: NodeRef) {
@@ -1584,7 +1573,7 @@ impl<'a> ParagraphBuilder<'a> {
             return;
         }
         if self.unit_id.is_none() {
-            self.unit_id = Some(self.translator.create_unit(child.document(), UnitKind::Paragraph));
+            self.unit_id = Some(self.translator.create_unit(UnitKind::Paragraph));
         }
         self.with_unit(|unit| unit.range.push(member(Some(child))));
         self.trailing_anchored_count = 0;
@@ -1761,26 +1750,10 @@ pub(crate) fn did_mutate(main_thread: &mut MainThread<'_>, target: NodeRef, fact
     }
 }
 
-/// Starts translating `document` from the language `source` to `target`, which are UTF-8 strings.
-/// Returns whether it started, rather than having been started already.
-///
-/// # Safety
-///
-/// The document must be live, the strings valid UTF-8, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_start(
-    document: EntryNode<'_>,
-    source: ak::Span<'_, u8>,
-    target: ak::Span<'_, u8>,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let (source, target) = unsafe {
-        (
-            str::from_utf8_unchecked(source.as_slice()),
-            str::from_utf8_unchecked(target.as_slice()),
-        )
-    };
+/// Starts translating the document from the language `source` to `target`. Returns whether it started, rather than having
+/// been started already.
+pub fn start(cx: impl OnMainThread, document: &NodeCell, source: &str, target: &str) -> bool {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
     let field = &ensure_rare_extras(&mut main_thread, document)
         .ensure_rarer()
         .document_translator
@@ -1790,10 +1763,9 @@ pub unsafe extern "C" fn rust_translation_start(
     translator.start(&mut main_thread, document, source, target)
 }
 
-/// Forgets the translator of `document`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_translation_forget(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+/// Forgets the translator of the document.
+pub fn forget(cx: impl OnMainThread, document: &NodeCell) {
+    let (_, document) = main_thread_and_node(cx, document);
     if let Some(rarer) = rare_extras(document).and_then(|extras| extras.rarer()) {
         drop(rarer.document_translator.0.take());
     }
@@ -1806,88 +1778,41 @@ pub extern "C" fn rust_translation_has_translator(document: EntryNode<'_>) -> bo
     translator(document).is_some()
 }
 
-/// The unit of the started translator of `document` that should be translated next, if any is waiting, and how urgent
+/// The unit of the started translator of the document that should be translated next, if any is waiting, and how urgent
 /// it is; lower is more urgent.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_translation_next_candidate(
-    document: EntryNode<'_>,
-    unit_id: &mut u64,
-    priority: &mut u64,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    let Some((id, unit_priority)) = translator(document)
-        .filter(|translator| translator.is_started())
-        .and_then(|translator| translator.next_candidate(&mut main_thread, document))
-    else {
-        return false;
-    };
-    (*unit_id, *priority) = (id, unit_priority);
-    true
+pub fn next_candidate(cx: impl OnMainThread, document: &NodeCell) -> Option<(u64, u64)> {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    translator(document)
+        .filter(|translator| translator.is_started())?
+        .next_candidate(&mut main_thread, document)
 }
 
-/// Hands over the unit of the translator of `document`, which is then in flight until its translation comes back: calls
-/// `append_run` with `runs` and each run's text, its token, and whether it's kept as it is.
-///
-/// # Safety
-///
-/// The document must be live and have a translator with the unit, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_take_unit(
-    document: EntryNode<'_>,
-    unit_id: u64,
-    runs: *mut c_void,
-    append_run: unsafe extern "C" fn(runs: *mut c_void, text: usize, token: u32, keep_as_is: bool),
-) {
-    let (_, document) = document.enter();
+/// Hands over the runs of the unit, which is then in flight until its translation comes back. The document must have a
+/// translator with the unit.
+pub fn take_unit(cx: impl OnMainThread, document: &NodeCell, unit_id: u64) -> Vec<Run> {
+    let (_, document) = main_thread_and_node(cx, document);
     let translator = translator(document).expect("the document has a translator");
-    for run in translator.take_unit_for_translation(unit_id) {
-        // SAFETY: The callback copies the string, which lives for the call.
-        unsafe { append_run(runs, run.text.raw_identity(), run.token, run.keep_as_is) };
+    translator.take_unit_for_translation(unit_id)
+}
+
+/// Puts the translation of the unit back into the document; `runs` is none if the translator couldn't translate it.
+pub fn did_translate(cx: impl OnMainThread, document: &NodeCell, unit_id: u64, runs: Option<Vec<Run>>) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    if let Some(translator) = translator(document) {
+        translator.did_translate(&mut main_thread, document, unit_id, runs);
     }
 }
 
-/// Puts the translation of the unit back into `document`; `runs` is none if the translator couldn't translate it.
-///
-/// # Safety
-///
-/// The document must be live, the runs' texts live strings, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_did_translate(
-    document: EntryNode<'_>,
-    unit_id: u64,
-    has_runs: bool,
-    runs: ak::Span<'_, FfiTranslationRun>,
-) {
-    let (mut main_thread, document) = document.enter();
-    let Some(translator) = translator(document) else {
-        return;
-    };
-    let runs = has_runs.then(|| {
-        runs.as_slice()
-            .iter()
-            .map(|run| Run {
-                // SAFETY: The string is live for the call.
-                text: unsafe { BorrowedString::from_raw(run.text) }.to_utf16_string(),
-                token: run.token,
-                keep_as_is: run.keep_as_is,
-            })
-            .collect()
-    });
-    translator.did_translate(&mut main_thread, document, unit_id, runs);
-}
-
-/// Whether `document` has no translator, or one with nothing waiting to be translated or in flight.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_translation_is_settled(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+/// Whether the document has no translator, or one with nothing waiting to be translated or in flight.
+pub fn is_settled(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let (_, document) = main_thread_and_node(cx, document);
     translator(document).is_none_or(|translator| translator.is_settled())
 }
 
-/// Scans the containers of the nodes the page changed in `document` again, if it still has a translator, which it
+/// Scans the containers of the nodes the page changed in the document again, if it still has a translator, which it
 /// returns whether it has.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_translation_rescan(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
+pub fn rescan(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
     let Some(translator) = translator(document) else {
         return false;
     };
@@ -1895,14 +1820,26 @@ pub extern "C" fn rust_translation_rescan(document: EntryNode<'_>) -> bool {
     true
 }
 
-/// The text of `body` for working out which language its page is in, as the raw word of a string that passes to the
-/// caller.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_translation_language_sample_text(body: EntryNode<'_>) -> usize {
+/// What tells which language the document is in: the language of its document element, from its lang attribute or the
+/// Content-Language header, and some of its text.
+pub fn language_sample(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+) -> (Option<ak::Utf16String>, Option<ak::Utf16String>) {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    let declared_language = document_element(document)
+        .and_then(|element| language(&main_thread, element))
+        .map(|language| language.to_utf16_string());
+    let text = body_element(document).map(|body| sample_text(&main_thread, body));
+    (declared_language, text)
+}
+
+// NB: The sample is the text in the tree, rather than the rendered text, so taking it never lays the page out: It's taken
+//     from every page that loads, and a layout would change when the page itself sees its layout happen.
+fn sample_text(main_thread: &MainThread<'_>, body: NodeRef) -> ak::Utf16String {
     // Enough text to tell its language by, but no more.
     const MAXIMUM_SAMPLE_LENGTH: usize = 4096;
 
-    let (main_thread, body) = body.enter();
     let mut text: Vec<u16> = Vec::new();
     for_each_in_subtree(body, |node| {
         if text.len() >= MAXIMUM_SAMPLE_LENGTH {
@@ -1917,11 +1854,11 @@ pub extern "C" fn rust_translation_language_sample_text(body: EntryNode<'_>) -> 
             return if skipped { Walk::SkipChildren } else { Walk::Continue };
         }
         if is_text(node) {
-            crate::dom::strings::push_units(&mut text, node.read(&main_thread).data().units());
+            crate::dom::strings::push_units(&mut text, node.read(main_thread).data().units());
             text.push(u16::from(b' '));
         }
         Walk::Continue
     });
     text.truncate(MAXIMUM_SAMPLE_LENGTH);
-    ak::Utf16String::from_utf16(&text).into_raw()
+    ak::Utf16String::from_utf16(&text)
 }

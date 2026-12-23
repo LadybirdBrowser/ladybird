@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use std::collections::HashSet;
 
 use ak::{Span, Utf16String};
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, GcRefCell, MarkedVec, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::editing::document_editing::{
@@ -24,7 +24,7 @@ use libweb_rust::editing::spelling::{self, SpellingError};
 use libweb_rust::editing::text_replacement::{self, TypedWord};
 use libweb_rust::editing::writing_suggestions::{self, Suggestion};
 
-use super::state::{PageState, PageStateRef};
+use super::state::{PageState, PageStateRef, document_of, run_all};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
@@ -122,25 +122,9 @@ pub(super) struct LentSuggestion<'a> {
     text: LentUtf16String<'a>,
 }
 
-fn run_all(vm: &Vm, steps: &GcRefCell<Vec<OnceSteps>>) {
-    let taken = MarkedVec::new(vm);
-    taken.extend_from_slice(&core::mem::take(&mut *steps.borrow_mut(vm)));
-    for steps in (0..).map_while(|index| taken.get(index)) {
-        steps.run(vm);
-    }
-}
-
 fn node_of(text: &CppCell) -> &NodeCell {
     // SAFETY: The text is a live node.
     unsafe { &*text.as_ptr().cast() }
-}
-
-fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
-    // SAFETY: The node keeps its document alive, and the collector scans the stack.
-    unsafe {
-        let document = dom_bindings::node_document(on_main_thread(vm), node);
-        CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast())
-    }
 }
 
 /// Runs script.
