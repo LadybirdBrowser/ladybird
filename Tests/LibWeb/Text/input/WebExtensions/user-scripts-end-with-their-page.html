@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // The user scripts that an extension page registered end with the page, and go into no document that is created
+    // after it went away.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("user-scripts"));
+        const { nextMessage } = messageQueue();
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const host = `${token}.userscripts.localhost`;
+        const url = new URL(
+            await server.createEcho("GET", `/user-scripts-end-with-their-page-${token}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html><script>parent.postMessage({ line: 'page' }, '*')<\/script>",
+            })
+        );
+        url.hostname = host;
+        const loadPage = async () => {
+            const lines = [];
+            const frame = document.createElement("iframe");
+            frame.src = url.href;
+            document.body.appendChild(frame);
+            do {
+                lines.push((await nextMessage(message => message.line !== undefined)).line);
+            } while (lines.at(-1) !== "page");
+            frame.remove();
+            return lines.join(", ");
+        };
+
+        const extensionPage = document.createElement("iframe");
+        extensionPage.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(extensionPage);
+        await nextMessage(message => message.ready);
+        try {
+            extensionPage.contentWindow.postMessage(
+                {
+                    command: "register",
+                    name: "start",
+                    options: {
+                        js: [{ code: "parent.postMessage({ line: 'user script' }, '*')" }],
+                        matches: [`*://${host}/*`],
+                        runAt: "document_start",
+                        allFrames: true,
+                    },
+                },
+                "*"
+            );
+            await nextMessage(message => message.answer);
+            println(`with the page: ${await loadPage()}`);
+            extensionPage.remove();
+            println(`after the page went away: ${await loadPage()}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
