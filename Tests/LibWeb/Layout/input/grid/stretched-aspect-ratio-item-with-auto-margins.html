@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0; }
+.parent { display: grid; width: 300px; grid-template-rows: 40px 60px; }
+.max-content { width: max-content; }
+.content { height: 10px; width: 50px; }
+.item { grid-row: 1 / 3; align-self: stretch; aspect-ratio: 2 / 1; }
+</style>
+<div class="parent"><div class="item" style="margin: 0 auto"><div class="content"></div></div></div>
+<div class="parent"><div class="item" style="margin-left: auto"><div class="content"></div></div></div>
+<div class="parent"><div class="item" style="margin: 0 auto 0 10px"><div class="content"></div></div></div>

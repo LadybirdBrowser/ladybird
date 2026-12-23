@@ -11,8 +11,8 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         Box <div.subgrid.auto-margins> at [0,200] [0+0+0 200 0+0+0] [0+0+0 100 0+0+0] [GFC] children: not-inline
           BlockContainer <div.item> at [0,240] [0+0+0 200 0+0+0] [0+0+0 60 0+0+0] [BFC] children: not-inline
       Box <div.parent> at [0,300] [0+0+0 300 0+0+500] [0+0+0 100 0+0+0] [GFC] children: not-inline
-        Box <div.subgrid.all-auto-margins> at [150,300] [150+0+0 0 0+0+150] [0+0+0 100 0+0+0] [GFC] children: not-inline
-          BlockContainer <div.item> at [150,340] [0+0+0 0 0+0+0] [0+0+0 60 0+0+0] [BFC] children: not-inline
+        Box <div.subgrid.all-auto-margins> at [50,300] [50+0+0 200 0+0+50] [0+0+0 100 0+0+0] [GFC] children: not-inline
+          BlockContainer <div.item> at [50,340] [0+0+0 200 0+0+0] [0+0+0 60 0+0+0] [BFC] children: not-inline
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 800x400] (z-index: auto)

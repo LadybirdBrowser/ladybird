@@ -3084,9 +3084,7 @@ impl<'pass> GridFormattingContext<'pass> {
             )
         };
         let transferred = |block_size| {
-            let size = self
-                .sizing()
-                .content_inline_size_from_aspect_ratio(sizing_context::SizedBox::new(item.box_, &cells), block_size);
+            let size = self.inline_size_transferred_from_block_size(item, block_size);
             limits.as_ref().map_or(size, |limits| limits.clamp(size))
         };
         if !self.item_spans_percentage_row_of_indefinite_grid(item) {
@@ -5445,6 +5443,8 @@ impl<'pass> GridFormattingContext<'pass> {
             .map(|item| item.box_)
             .collect();
         if !transferring_items.is_empty() {
+            // NB: The margins still hold the free space they absorbed when the item was first sized in the column axis.
+            self.resolve_metrics_of_items_where(Axis::Column, |item| transferring_items.contains(&item.box_));
             self.transfer_stretched_block_sizes = true;
             self.resolve_sizes_of_items_where(Axis::Column, |item| transferring_items.contains(&item.box_));
             self.transfer_stretched_block_sizes = false;
@@ -5466,6 +5466,31 @@ impl<'pass> GridFormattingContext<'pass> {
             && self.item_is_stretched(item, axis)
     }
 
+    // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-minimum
+    /// The inline size transferred from `block_size` through the item's preferred aspect ratio, floored by its
+    /// automatic minimum size.
+    fn inline_size_transferred_from_block_size(&self, item: GridItem, block_size: CssPixels) -> CssPixels {
+        let cells = self.cells_of(item);
+        let sized = sizing_context::SizedBox::new(item.box_, &cells);
+        let size = self.sizing().content_inline_size_from_aspect_ratio(sized, block_size);
+        let constraints = self.intrinsic_contribution_constraints(item, Axis::Column);
+        // NB: The items of a subgrid can be placed by the line names of this grid, so it is measured as part of it.
+        let content_size = self
+            .grid_item_is_subgridded(item, Axis::Row)
+            .then(|| self.row_only_subgrid_content_inline_sizes(item, constraints).min);
+        self.sizing()
+            .automatic_minimum_size_from_aspect_ratio(
+                sized,
+                SizingAxis::Inline,
+                block_size,
+                size,
+                self.item_available_space(item),
+                constraints,
+                content_size,
+            )
+            .map_or(size, |minimum| size.max(minimum))
+    }
+
     /// Whether the automatic size of an item with a preferred aspect ratio in the given axis follows, through that
     /// ratio, the size it is stretched to in the other axis.
     ///
@@ -5477,7 +5502,12 @@ impl<'pass> GridFormattingContext<'pass> {
         self.item_facts(item).has_preferred_aspect_ratio()
             && self.item_preferred_size(item, axis).is_auto()
             && !self.item_is_explicitly_stretched(item, axis)
-            && self.item_is_explicitly_stretched(item, other_axis)
+            && (self.item_is_explicitly_stretched(item, other_axis)
+                // https://drafts.csswg.org/css-grid-2/#subgrid-box-alignment
+                // NB: A subgrid is always stretched in its subgridded rows, so its inline size follows them.
+                || (axis.is_column()
+                    && self.grid_item_is_subgridded(item, Axis::Row)
+                    && !self.item_is_stretched(item, Axis::Column)))
     }
 
     fn inline_size_transfers_from_stretched_block_size(&self, item: GridItem) -> bool {
@@ -5615,10 +5645,7 @@ impl<'pass> GridFormattingContext<'pass> {
             //     which transfer the used size of the other axis through the aspect ratio.
             let cells = self.cells_of(item);
             if axis.is_column() {
-                self.sizing().content_inline_size_from_aspect_ratio(
-                    sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
-                    cells.content_block_size,
-                )
+                self.inline_size_transferred_from_block_size(item, cells.content_block_size)
             } else {
                 self.sizing().content_block_size_from_aspect_ratio(
                     sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
