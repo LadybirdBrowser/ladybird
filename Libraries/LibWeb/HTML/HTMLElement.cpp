@@ -410,7 +410,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     }
 
     Base::attribute_changed(name, old_value, value, namespace_);
-    HTMLOrSVGOrMathMLElement::attribute_changed(name, old_value, value, namespace_);
+    HTMLOrSVGOrMathMLElement::attribute_changed(*this, name, value, namespace_);
 
     if (name == HTML::AttributeNames::contenteditable) {
         auto state = DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0);
@@ -496,7 +496,7 @@ void HTMLElement::rust_inertness_step(DOM::Node* node, DOM::RustFFI::InertnessSt
 WebIDL::ExceptionOr<void> HTMLElement::cloned(Web::DOM::Node& copy, bool clone_children) const
 {
     TRY(Base::cloned(copy, clone_children));
-    TRY(HTMLOrSVGOrMathMLElement::cloned(copy, clone_children));
+    HTMLOrSVGOrMathMLElement::cloned(*this, as<DOM::Element>(copy));
     return {};
 }
 
@@ -506,7 +506,7 @@ void HTMLElement::inserted()
     //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, which a change to these
     //     steps must keep in step.
     Base::inserted();
-    HTMLOrSVGOrMathMLElement::inserted();
+    HTMLOrSVGOrMathMLElement::inserted(*this);
 
     DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InsertedOrMoved);
 

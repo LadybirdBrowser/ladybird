@@ -7,77 +7,44 @@
 #include <AK/NeverDestroyed.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
-#include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 namespace Web::HTML {
 
-template<typename ElementBase>
-GC::Ptr<DOMStringMap>& HTMLOrSVGOrMathMLElement<ElementBase>::dataset_storage()
-{
-    return static_cast<ElementBase*>(this)->ensure_element_rare_data().ensure_additional_data().dataset;
-}
-
-template<typename ElementBase>
-Utf16String* HTMLOrSVGOrMathMLElement<ElementBase>::cryptographic_nonce_storage()
-{
-    auto* rare_data = static_cast<ElementBase*>(this)->element_rare_data();
-    return rare_data && rare_data->additional_data ? &rare_data->additional_data->cryptographic_nonce : nullptr;
-}
-
-template<typename ElementBase>
-Utf16String const* HTMLOrSVGOrMathMLElement<ElementBase>::cryptographic_nonce_storage() const
-{
-    auto const* rare_data = static_cast<ElementBase const*>(this)->element_rare_data();
-    return rare_data && rare_data->additional_data ? &rare_data->additional_data->cryptographic_nonce : nullptr;
-}
-
-template<typename ElementBase>
-Utf16String& HTMLOrSVGOrMathMLElement<ElementBase>::ensure_cryptographic_nonce_storage()
-{
-    return static_cast<ElementBase*>(this)->ensure_element_rare_data().ensure_additional_data().cryptographic_nonce;
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset-dev
-template<typename ElementBase>
-GC::Ref<DOMStringMap> HTMLOrSVGOrMathMLElement<ElementBase>::dataset()
+GC::Ref<DOMStringMap> HTMLOrSVGOrMathMLElement::dataset(DOM::Element& element)
 {
-    auto& dataset = dataset_storage();
+    auto& dataset = element.ensure_element_rare_data().ensure_additional_data().dataset;
     if (!dataset)
-        dataset = DOMStringMap::create(*static_cast<ElementBase*>(this));
+        dataset = DOMStringMap::create(element);
     return *dataset;
 }
 
-template<typename ElementBase>
-Utf16String const& HTMLOrSVGOrMathMLElement<ElementBase>::nonce() const
+Utf16String const& HTMLOrSVGOrMathMLElement::nonce(DOM::Element const& element)
 {
     static NeverDestroyed<Utf16String> empty_nonce;
-    auto const* nonce = cryptographic_nonce_storage();
-    return nonce ? *nonce : *empty_nonce;
+    auto const* rare_data = element.element_rare_data();
+    return rare_data && rare_data->additional_data ? rare_data->additional_data->cryptographic_nonce : *empty_nonce;
 }
 
-template<typename ElementBase>
-void HTMLOrSVGOrMathMLElement<ElementBase>::set_nonce(Utf16View nonce)
+void HTMLOrSVGOrMathMLElement::set_nonce(DOM::Element& element, Utf16View nonce)
 {
     if (nonce.is_empty()) {
-        if (auto* storage = cryptographic_nonce_storage())
-            *storage = {};
+        if (auto* rare_data = element.element_rare_data(); rare_data && rare_data->additional_data)
+            rare_data->additional_data->cryptographic_nonce = {};
         return;
     }
-    ensure_cryptographic_nonce_storage() = Utf16String::from_utf16(nonce);
+    element.ensure_element_rare_data().ensure_additional_data().cryptographic_nonce = Utf16String::from_utf16(nonce);
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-template<typename ElementBase>
-void HTMLOrSVGOrMathMLElement<ElementBase>::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const&, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void HTMLOrSVGOrMathMLElement::attribute_changed(DOM::Element& element, Utf16FlyString const& local_name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     // 1. If element does not include HTMLOrSVGOrMathMLElement, then return.
     // 2. If localName is not nonce or namespace is not null, then return.
@@ -86,35 +53,31 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::attribute_changed(Utf16FlyString con
 
     // 3. If value is null, then set element's [[CryptographicNonce]] to the empty string.
     if (!value.has_value()) {
-        set_nonce({});
+        set_nonce(element, {});
     }
 
     // 4. Otherwise, set element's [[CryptographicNonce]] to value.
     else {
-        set_nonce(*value);
+        set_nonce(element, *value);
     }
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-template<typename ElementBase>
-WebIDL::ExceptionOr<void> HTMLOrSVGOrMathMLElement<ElementBase>::cloned(DOM::Node& copy, bool) const
+void HTMLOrSVGOrMathMLElement::cloned(DOM::Element const& node, DOM::Element& copy)
 {
     // The cloning steps for elements that include HTMLOrSVGOrMathMLElement given node, copy, and subtree
     // are to set copy's [[CryptographicNonce]] to node's [[CryptographicNonce]].
-    static_cast<ElementBase&>(copy).set_nonce(nonce());
-    return {};
+    set_nonce(copy, nonce(node));
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-template<typename ElementBase>
-void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
+void HTMLOrSVGOrMathMLElement::inserted(DOM::Element& element)
 {
     // NB: libweb_rust leaves out the call for an HTML element with neither a nonce nor an autofocus attribute, among
     //     others, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
 
     // Whenever an element including HTMLOrSVGOrMathMLElement becomes browsing-context connected, the user
     // agent must execute the following steps on the element:
-    DOM::Element& element = *static_cast<ElementBase*>(this);
 
     // "A node becomes browsing-context connected when the insertion steps are invoked with it as the argument
     // and it is now browsing-context connected."
@@ -135,13 +98,13 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
     auto might_have_nonce = (element.subtree_name_filter() & s_nonce_name_filter_bit) != 0;
     if (might_have_nonce && element.has_attribute(HTML::AttributeNames::nonce) && element.document().policy_container()->csp_list.contains_header_delivered_policy()) {
         // 2.1. Let nonce be element's [[CryptographicNonce]].
-        auto nonce = this->nonce();
+        auto nonce = HTMLOrSVGOrMathMLElement::nonce(element);
 
         // 2.2. Set an attribute value for element using "nonce" and the empty string.
         element.set_attribute_value(HTML::AttributeNames::nonce, Utf16String {});
 
         // 2.3. Set element's [[CryptographicNonce]] to nonce.
-        set_nonce(nonce);
+        set_nonce(element, nonce);
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#the-autofocus-attribute
@@ -191,9 +154,5 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
         DOM::RustFFI::rust_html_add_autofocus_candidate(top_document.ptr(), &element);
     }
 }
-
-template class HTMLOrSVGOrMathMLElement<HTMLElement>;
-template class HTMLOrSVGOrMathMLElement<MathML::MathMLElement>;
-template class HTMLOrSVGOrMathMLElement<SVG::SVGElement>;
 
 }

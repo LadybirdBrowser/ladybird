@@ -13,8 +13,7 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/MathML/MathMLElement.h>
-#include <LibWeb/SVG/SVGElement.h>
+#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Element and HTMLElement that query the layout
@@ -49,17 +48,6 @@ enum class HTMLOrSVGObject : u8 {
     Style,
     AttributeStyleMap,
 };
-
-// NB: Runs the callback with the element as the element class that includes the HTMLOrSVGOrMathMLElement mixin.
-template<typename Callback>
-static decltype(auto) visit_html_or_svg_or_mathml_element(Element& element, Callback callback)
-{
-    if (auto* html_element = as_if<HTML::HTMLElement>(element))
-        return callback(*html_element);
-    if (auto* svg_element = as_if<SVG::SVGElement>(element))
-        return callback(*svg_element);
-    return callback(as<MathML::MathMLElement>(element));
-}
 
 extern "C" {
 
@@ -150,7 +138,7 @@ void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
 {
     switch (which) {
     case HTMLOrSVGObject::Dataset:
-        return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.dataset().ptr(); });
+        return HTML::HTMLOrSVGOrMathMLElement::dataset(*element).ptr();
     case HTMLOrSVGObject::Style:
         return element->style().ptr();
     case HTMLOrSVGObject::AttributeStyleMap:
@@ -161,12 +149,12 @@ void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
 
 FlatPtr web_html_or_svg_element_nonce(Element* element)
 {
-    return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.nonce().to_raw_leaked(); });
+    return HTML::HTMLOrSVGOrMathMLElement::nonce(*element).to_raw_leaked();
 }
 
 void web_html_or_svg_element_set_nonce(Element* element, FlatPtr nonce)
 {
-    visit_html_or_svg_or_mathml_element(*element, [&](auto& element) { element.set_nonce(Utf16String::from_raw(nonce)); });
+    HTML::HTMLOrSVGOrMathMLElement::set_nonce(*element, Utf16String::from_raw(nonce));
 }
 }
 

@@ -122,7 +122,7 @@ Nonceable is_element_nonceable(GC::Ptr<DOM::Element const> element)
 
     // INTEROP: An element whose [[CryptographicNonce]] was set through the nonce IDL attribute, which intentionally
     //          does not update the content attribute, is treated as if it had a nonce attribute.
-    auto const& internal_nonce = is<HTML::HTMLElement>(element.ptr()) ? as<HTML::HTMLElement>(*element).nonce() : as<SVG::SVGElement>(*element).nonce();
+    auto const& internal_nonce = HTML::HTMLOrSVGOrMathMLElement::nonce(*element);
     if (!element->has_attribute(HTML::AttributeNames::nonce) && internal_nonce.is_empty())
         return Nonceable::No;
 
@@ -192,15 +192,7 @@ static MatchResult does_element_match_source_list_for_type_and_source(GC::Ptr<DO
                 VERIFY(element);
                 VERIFY(is<HTML::HTMLElement>(element.ptr()) || is<SVG::SVGElement>(element.ptr()));
 
-                Utf16String element_nonce;
-                if (auto* html_element = as_if<HTML::HTMLElement>(element.ptr())) {
-                    element_nonce = html_element->nonce();
-                } else {
-                    auto const& svg_element = as<SVG::SVGElement>(*element);
-                    element_nonce = svg_element.nonce();
-                }
-
-                if (element_nonce == nonce_source_parse_result->base64_value.value())
+                if (HTML::HTMLOrSVGOrMathMLElement::nonce(*element) == nonce_source_parse_result->base64_value.value())
                     return MatchResult::Matches;
             }
         }

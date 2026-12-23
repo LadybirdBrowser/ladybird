@@ -8,13 +8,11 @@
 
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 
 namespace Web::MathML {
 
 // NB: libweb_rust defines, allocates and destroys every MathML element, see Rust/src/dom/element_objects.rs.
-class AK_COMPACT_EMPTY_BASES MathMLElement : public DOM::Element
-    , public HTML::HTMLOrSVGOrMathMLElement<MathMLElement> {
+class MathMLElement : public DOM::Element {
     WEB_WRAPPABLE(MathMLElement, DOM::Element);
     friend struct DOM::RustElementObjectHooks;
 

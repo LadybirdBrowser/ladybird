@@ -10,16 +10,13 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/SVGLength.h>
 
 namespace Web::SVG {
 
-class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
-    : public DOM::Element
-    , public HTML::HTMLOrSVGOrMathMLElement<SVGElement> {
+class WEB_API SVGElement : public DOM::Element {
     WEB_WRAPPABLE(SVGElement, DOM::Element);
 
 public:

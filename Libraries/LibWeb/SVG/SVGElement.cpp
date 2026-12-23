@@ -16,6 +16,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/HTML/AttributeNames.h>
+#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
@@ -342,7 +343,7 @@ void SVGElement::visit_edges(Cell::Visitor& visitor)
 void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(local_name, old_value, value, namespace_);
-    HTMLOrSVGOrMathMLElement::attribute_changed(local_name, old_value, value, namespace_);
+    HTML::HTMLOrSVGOrMathMLElement::attribute_changed(*this, local_name, value, namespace_);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
     // 1. If namespace is not null, or localName is not the name of an event handler content attribute on element, then return.
@@ -415,14 +416,14 @@ void SVGElement::adopted_from(DOM::Document& old_document)
 WebIDL::ExceptionOr<void> SVGElement::cloned(DOM::Node& copy, bool clone_children) const
 {
     TRY(Base::cloned(copy, clone_children));
-    TRY(HTMLOrSVGOrMathMLElement::cloned(copy, clone_children));
+    HTML::HTMLOrSVGOrMathMLElement::cloned(*this, as<DOM::Element>(copy));
     return {};
 }
 
 void SVGElement::inserted()
 {
     Base::inserted();
-    HTMLOrSVGOrMathMLElement::inserted();
+    HTML::HTMLOrSVGOrMathMLElement::inserted(*this);
 
     DOM::RustFFI::rust_svg_element_inserted(this);
     note_svg_paint_resource_description_may_have_changed();

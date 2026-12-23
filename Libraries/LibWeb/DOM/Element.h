@@ -62,7 +62,6 @@ class Element;
 
 namespace Web::HTML {
 
-template<typename>
 class HTMLOrSVGOrMathMLElement;
 
 }
@@ -757,7 +756,6 @@ protected:
 
     CustomElementState custom_element_state() const { return m_custom_element_state; }
 
-    template<typename>
     friend class HTML::HTMLOrSVGOrMathMLElement;
 
     void play_or_cancel_animations_after_display_property_change();

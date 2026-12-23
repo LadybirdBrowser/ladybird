@@ -21,7 +21,6 @@
 #include <LibWeb/HTML/Scripting/Fetching.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 
@@ -70,9 +69,7 @@ size_t RustFFI::web_html_script_element_cryptographic_nonce_if_nonceable(Node* n
     auto& element = as<Element>(*node);
     if (is_element_nonceable(element) != Nonceable::Yes)
         return Utf16String {}.into_raw();
-    if (auto const* html_element = as_if<HTML::HTMLElement>(element))
-        return Utf16String { html_element->nonce() }.into_raw();
-    return Utf16String { as<SVG::SVGElement>(element).nonce() }.into_raw();
+    return Utf16String { HTML::HTMLOrSVGOrMathMLElement::nonce(element) }.into_raw();
 }
 
 static HTML::ScriptFetchOptions script_fetch_options_from_ffi(RustFFI::FfiScriptFetchOptions const& options)
