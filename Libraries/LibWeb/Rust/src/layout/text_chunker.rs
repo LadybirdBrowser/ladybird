@@ -1103,7 +1103,38 @@ struct PendingChunk {
     grapheme_end_at_start: usize,
 }
 
-#[derive(Clone, Copy)]
+impl PendingChunk {
+    #[inline]
+    fn finish(&self, end: usize, break_flags: ChunkBreakFlags, font_index: u16, is_all_whitespace: bool) -> TextChunk {
+        let start = self.start;
+        debug_assert!(start < end);
+        let length_in_code_units = end - start;
+        let grapheme_continuation = if start >= self.grapheme_end_at_start {
+            GraphemeContinuation::None
+        } else if end <= self.grapheme_end_at_start {
+            GraphemeContinuation::EntireChunk
+        } else {
+            GraphemeContinuation::StartsInside
+        };
+        TextChunk {
+            start: TextChunk::code_units(start),
+            length: TextChunk::code_units(length_in_code_units),
+            font_index,
+            has_breaking_newline: break_flags.has_breaking_newline,
+            has_breaking_tab: break_flags.has_breaking_tab,
+            is_all_whitespace,
+            wraps: if break_flags.can_break_after {
+                SoftWraps::After
+            } else {
+                SoftWraps::None
+            },
+            grapheme_continuation,
+            bidi_level: self.bidi_level,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 struct ChunkBreakFlags {
     has_breaking_newline: bool,
     has_breaking_tab: bool,
@@ -1689,28 +1720,7 @@ impl<'text> TextChunker<'text> {
         let is_all_whitespace = self.text[start..end]
             .iter()
             .all(|unit| *unit <= 0x7f && is_ascii_space(*unit));
-        let grapheme_continuation = if start >= pending.grapheme_end_at_start {
-            GraphemeContinuation::None
-        } else if end <= pending.grapheme_end_at_start {
-            GraphemeContinuation::EntireChunk
-        } else {
-            GraphemeContinuation::StartsInside
-        };
-        Some(TextChunk {
-            start: TextChunk::code_units(start),
-            length: TextChunk::code_units(length_in_code_units),
-            font_index,
-            has_breaking_newline: break_flags.has_breaking_newline,
-            has_breaking_tab: break_flags.has_breaking_tab,
-            is_all_whitespace,
-            wraps: if break_flags.can_break_after {
-                SoftWraps::After
-            } else {
-                SoftWraps::None
-            },
-            grapheme_continuation,
-            bidi_level: pending.bidi_level,
-        })
+        Some(pending.finish(end, break_flags, font_index, is_all_whitespace))
     }
 
     fn collect_chunks(&mut self, chunks: &mut smallvec::SmallVec<[TextChunk; 8]>) {
@@ -1767,10 +1777,13 @@ impl<'text> TextChunker<'text> {
                     .first_font_and_ascii_code_points_it_resolves
                     .is_some_and(|(_, covered)| covered & (1 << b' ') != 0)
             {
-                chunks.push(
-                    self.try_commit_chunk_at_cursor(&pending, false)
-                        .expect("the word is not empty"),
-                );
+                // The word scan already distinguished the word from its following space.
+                chunks.push(pending.finish(
+                    self.current_index,
+                    ChunkBreakFlags::default(),
+                    pending.font_index,
+                    false,
+                ));
 
                 // If another word starts in the same font, the space is a single grapheme.
                 // Keep the font and level for that word instead of looking them up again.
@@ -1784,17 +1797,15 @@ impl<'text> TextChunker<'text> {
                 if next_prefix_length == 0 {
                     // A combining character may follow the space.
                     self.advance_to_next_chunk_boundary(pending.font_index);
-                } else {
-                    self.current_index += 1;
-                    self.grapheme_end = self.current_index;
-                }
-                chunks.push(
-                    self.try_commit_chunk_at_cursor(&pending, false)
-                        .expect("a space is not empty"),
-                );
-                if next_prefix_length == 0 {
+                    chunks.push(
+                        self.try_commit_chunk_at_cursor(&pending, false)
+                            .expect("a space is not empty"),
+                    );
                     continue 'restart;
                 }
+                self.current_index += 1;
+                self.grapheme_end = self.current_index;
+                chunks.push(pending.finish(self.current_index, ChunkBreakFlags::default(), pending.font_index, true));
                 pending.start = self.current_index;
                 pending.grapheme_end_at_start = self.grapheme_end;
                 self.current_index += next_prefix_length;
