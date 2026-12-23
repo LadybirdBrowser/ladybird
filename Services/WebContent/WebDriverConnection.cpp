@@ -1273,26 +1273,25 @@ Web::WebDriver::Response WebDriverConnection::get_element_attribute(String eleme
         auto element = WEBDRIVER_TRY(Web::WebDriver::get_known_element(connection->current_browsing_context(), element_id));
 
         // 4. Let name be URL variables["name"].
-        // 5. Let result be the result of the first matching condition:
-        String result {};
-
         auto const utf16_name = Utf16FlyString::from_utf8(name);
+
+        // 5. Let result be the result of the first matching condition:
+        Optional<Utf16String> result;
 
         // -> If name is a boolean attribute
         if (Web::HTML::is_boolean_attribute(utf16_name)) {
             // "true" (string) if the element hasAttribute() with name, otherwise null.
             if (element->has_attribute(utf16_name))
-                result = "true"_string;
+                result = "true"_utf16;
         }
         // -> Otherwise
         else {
             // The result of getting an attribute by name name.
-            if (auto attr = element->get_attribute(utf16_name); attr.has_value())
-                result = attr.release_value().to_utf8();
+            result = element->get_attribute(utf16_name);
         }
 
-        // 5. Return success with data result.
-        connection->driver_execution_complete({ move(result) });
+        // 6. Return success with data result.
+        connection->driver_execution_complete(result.has_value() ? JsonValue { result->to_utf8() } : JsonValue {});
     }));
 
     return JsonValue {};
