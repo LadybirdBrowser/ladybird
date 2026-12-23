@@ -70,11 +70,6 @@ Optional<CSS::SelectorList> parse_selector(CSS::Parser::ParsingParams const& con
     return CSS::Parser::Parser { context }.parse_as_selector(selector_text);
 }
 
-Optional<CSS::Selector::PseudoElementSelector> parse_pseudo_element_selector(CSS::Parser::ParsingParams const& context, Utf16View selector_text, CSS::Parser::PseudoElementParsingMode mode)
-{
-    return CSS::Parser::Parser { context }.parse_as_pseudo_element_selector(selector_text, mode);
-}
-
 // https://drafts.csswg.org/css-syntax/#css-decode-bytes
 ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string)
 {
