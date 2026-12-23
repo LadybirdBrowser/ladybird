@@ -1,0 +1,39 @@
+indent wider than the box: 0,0 h10
+indent leaves too little room: 0,0 h10
+indent leaves room: 0,0 h10
+right float: 70,0 h10
+two floats: 0,0 | 30,0 h10
+left and right: 0,0 | 70,0 h10
+in a span: 0,0 h10
+after whitespace: 0,0 h10
+after preserved whitespace: 0,20 h30
+then text: 0,0 text 80,15 h30
+after text: 0,20 text 60,5 h30
+after text and a space: 0,20 text 60,5 h30
+after text, no indent: 0,20 text 0,5 h30
+after a br: 0,20 text 80,5 h30
+each-line, after a br: 0,20 text 80,5 h30
+hanging, after a br: 0,20 text 0,5 h30
+negative indent: 0,0 h10
+rtl: 0,0 h10
+rtl right: 70,0 h10
+centered: 0,0 h10
+nowrap: 0,0 h10
+after an empty inline-block: 0,20 h30
+after an empty span: 0,0 h10
+after an abspos box: 0,0 h10
+after a zero-width space: 0,20 text 80,5 h30
+after a preceding float: 0,0 | 30,0 | 60,0 | 0,10 h20
+vertical: 70,0 h100
+shaped: 0,0 | 30,0 h10
+percentage indent: 0,0 h10
+percentage indent, then text: 0,0 text 80,15 h30
+rtl percentage indent: 70,0 h10
+hanging, first line: 0,0 h10
+each-line, first line: 0,0 h10
+float wider than the box: 0,0 h10
+negative indent, after text: 0,20 text -20,5 h30
+generated content: 0,0 h10
+wide float after an empty inline-block: 0,20 h30
+wide float after a zero-width space: 0,20 text 0,5 h30
+wide float after text with a negative margin: 0,20 h30

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<style>
+.c { width: 100px; font: 10px/20px monospace; position: relative; margin-bottom: 10px; display: flow-root; }
+.f { float: left; width: 30px; height: 10px; } .r { float: right; width: 30px; height: 10px; }
+</style>
+<body>
+<div id="cases"></div>
+<script src="../include.js"></script>
+<script>
+const f = "<b class=f></b>", r = "<b class=r></b>";
+const wide = "<b class=f style='width: 120px'></b>";
+const cases = {
+    "indent wider than the box": ["text-indent:110px", f],
+    "indent leaves too little room": ["text-indent:80px", f],
+    "indent leaves room": ["text-indent:50px", f],
+    "right float": ["text-indent:110px", r],
+    "two floats": ["text-indent:110px", f + f],
+    "left and right": ["text-indent:80px", f + r],
+    "in a span": ["text-indent:110px", `<span>${f}</span>`],
+    "after whitespace": ["text-indent:80px", ` ${f}`],
+    "after preserved whitespace": ["text-indent:80px;white-space:pre-wrap", ` ${f}`],
+    "then text": ["text-indent:80px", `${f}abc`],
+    "after text": ["text-indent:60px", `abc${f}`],
+    "after text and a space": ["text-indent:60px", `abc ${f}`],
+    "after text, no indent": ["", `abcdefghijklmno${f}`],
+    "after a br": ["text-indent:80px", `a<br>${f}`],
+    "each-line, after a br": ["text-indent:80px each-line", `a<br>${f}`],
+    "hanging, after a br": ["text-indent:80px hanging", `a<br>${f}`],
+    "negative indent": ["text-indent:-20px", f],
+    "rtl": ["direction:rtl;text-indent:80px", f],
+    "rtl right": ["direction:rtl;text-indent:80px", r],
+    "centered": ["text-align:center;text-indent:80px", f],
+    "nowrap": ["white-space:nowrap;text-indent:110%", f],
+    "after an empty inline-block": ["text-indent:80px", `<i style="display:inline-block"></i>${f}`],
+    "after an empty span": ["text-indent:80px", `<span></span>${f}`],
+    "after an abspos box": ["text-indent:80px", `<i style="position:absolute">x</i>${f}`],
+    "after a zero-width space": ["text-indent:80px", `&#8203;${f}`],
+    "after a preceding float": ["text-indent:50px", `${f}${f}${f}${f}`],
+    "vertical": ["writing-mode:vertical-rl;height:100px;text-indent:80px", f],
+    "shaped": ["text-indent:80px", `<b class=f style="shape-outside:circle()"></b><b class=f></b>`],
+    "percentage indent": ["text-indent:80%", f],
+    "percentage indent, then text": ["text-indent:80%", `${f}abc`],
+    "rtl percentage indent": ["direction:rtl;text-indent:110%", r],
+    "hanging, first line": ["text-indent:80px hanging", f],
+    "each-line, first line": ["text-indent:80px each-line", f],
+    "float wider than the box": ["", `${wide}`],
+    "negative indent, after text": ["text-indent:-20px", `abc<b class=f style="width:110px"></b>`],
+    "generated content": ["text-indent:80px", `<q style="quotes:none">${f}</q>`],
+    "wide float after an empty inline-block": ["", `<i style="display:inline-block"></i>${wide}`],
+    "wide float after a zero-width space": ["", `&#8203;${wide}`],
+    "wide float after text with a negative margin": ["", `<span style="margin-left:-20px">ab</span>${wide}`],
+};
+test(() => {
+    for (const [name, [style, html]] of Object.entries(cases)) {
+        const c = document.createElement("div"); c.className = "c"; c.style.cssText = style; c.innerHTML = html; document.getElementById("cases").append(c);
+        const o = c.getBoundingClientRect();
+        const text = [...c.childNodes].findLast(n => n.nodeType === 3 && n.data.trim()); let t = "";
+        if (text) { const range = document.createRange(); range.selectNodeContents(text); const b = range.getClientRects()[0]; t = ` text ${Math.round(b.left - o.left)},${Math.round(b.top - o.top)}`; }
+        println(`${name}: ` + [...c.querySelectorAll("b")].map(e => { const b = e.getBoundingClientRect(); return `${Math.round(b.left - o.left)},${Math.round(b.top - o.top)}`; }).join(" | ") + t + ` h${Math.round(o.height)}`);
+    }
+    document.getElementById("cases").remove();
+});
+</script>

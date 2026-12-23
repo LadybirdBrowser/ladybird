@@ -1427,6 +1427,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let mut line = self.line_mut(line_index);
         let current_line_inline_size = line.physical_horizontal_extent() - line.trailing_whitespace_inline_size();
         let line_is_empty_or_whitespace = line.is_empty_or_ends_in_whitespace();
+        let line_has_content = current_line_inline_size > line.indent
+            || line.fragments.iter().any(|fragment| !fragment.is_bidi_inline_edge());
         drop(line);
         let mut needed = current_line_inline_size;
         if !line_is_empty_or_whitespace {
@@ -1457,8 +1459,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             }
             _ => self.available_inline_size_for_current_line,
         };
-        if current_line_inline_size > CssPixels::default() && available.pixels_greater_than(needed + float_inline_size)
-        {
+        if line_has_content && available.pixels_greater_than(needed + float_inline_size) {
             // NB: Align the content so far within the line box, as finishing the line does, to find how far that
             //     line box reaches. Aligning moves the fragments of the line, so put them back afterwards; the line is
             //     aligned again once it is finished.
