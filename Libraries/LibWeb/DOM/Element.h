@@ -131,7 +131,6 @@ public:
     QualifiedName::Impl const* qualified_name_identity() const { return m_element_core.qualified_name.identity(); }
     Utf16FlyString const& html_uppercased_qualified_name() const;
 
-    virtual Utf16FlyString node_name() const final { return html_uppercased_qualified_name(); }
     Utf16FlyString const& local_name() const { return m_element_core.qualified_name.local_name(); }
 
     Utf16FlyString const& lowercased_local_name() const { return m_element_core.qualified_name.lowercased_local_name(); }

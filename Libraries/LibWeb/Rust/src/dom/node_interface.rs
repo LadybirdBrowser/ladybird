@@ -7,8 +7,11 @@
 //! The members of the Node interface that switch on the interface a node implements, and the algorithms they share.
 //! https://dom.spec.whatwg.org/#interface-node
 
+use core::cell::UnsafeCell;
+
 use super::attr::attr_value;
 use super::attr::set_an_existing_attribute_value;
+use super::bindings::html_uppercased_qualified_name;
 use super::character_data::replace_data;
 use super::hooks::HookException;
 use super::node::NodeCell;
@@ -27,6 +30,101 @@ use crate::editing::algorithms::is_character_data;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The names nodeName answers for the nodes of the types that have one name each, which the getter hands out as C++
+/// handed out its interned strings, rather than making a string for each call. Made on first use.
+struct ConstantNodeNames(UnsafeCell<Option<[ak::Utf16String; 5]>>);
+
+// SAFETY: Only the main thread, which alone has nodes, reads or writes the names.
+unsafe impl Sync for ConstantNodeNames {}
+
+static CONSTANT_NODE_NAMES: ConstantNodeNames = ConstantNodeNames(UnsafeCell::new(None));
+
+/// A name of CONSTANT_NODE_NAMES.
+#[derive(Clone, Copy)]
+enum ConstantNodeName {
+    Text,
+    CdataSection,
+    Comment,
+    Document,
+    DocumentFragment,
+}
+
+fn constant_node_name(_main_thread: &MainThread<'_>, name: ConstantNodeName) -> ak::Utf16String {
+    // SAFETY: Only the main thread, which the token stands for, uses the names, and nothing borrows them across this.
+    let names = unsafe { &mut *CONSTANT_NODE_NAMES.0.get() }.get_or_insert_with(|| {
+        ["#text", "#cdata-section", "#comment", "#document", "#document-fragment"]
+            .map(|name| ak::Utf16String::from_ascii(name.as_bytes()))
+    });
+    names[name as usize].clone()
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodename
+#[inline(always)]
+pub(super) fn node_name(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
+    // The nodeName getter steps are to return the first matching statement, switching on the interface this
+    // implements:
+    match node.node_type() {
+        // Element
+        //     Its HTML-uppercased qualified name.
+        NodeType::ELEMENT_NODE => html_uppercased_qualified_name(node).into(),
+        // Attr
+        //     Its qualified name.
+        NodeType::ATTRIBUTE_NODE => node
+            .attr_core()
+            .expect("an Attr node has an Attr core")
+            .qualified_name()
+            .parts()
+            .as_string()
+            .to_fly_string()
+            .into(),
+        // An exclusive Text node
+        //     "#text".
+        NodeType::TEXT_NODE => constant_node_name(main_thread, ConstantNodeName::Text),
+        // CDATASection
+        //     "#cdata-section".
+        NodeType::CDATA_SECTION_NODE => constant_node_name(main_thread, ConstantNodeName::CdataSection),
+        // ProcessingInstruction
+        //     Its target.
+        NodeType::PROCESSING_INSTRUCTION_NODE => node
+            .processing_instruction_core()
+            .expect("the node is a processing instruction")
+            .target()
+            .to_fly_string()
+            .into(),
+        // Comment
+        //     "#comment".
+        NodeType::COMMENT_NODE => constant_node_name(main_thread, ConstantNodeName::Comment),
+        // Document
+        //     "#document".
+        NodeType::DOCUMENT_NODE => constant_node_name(main_thread, ConstantNodeName::Document),
+        // DocumentType
+        //     Its name.
+        NodeType::DOCUMENT_TYPE_NODE => node
+            .document_type_core()
+            .expect("the node is a doctype")
+            .name()
+            .to_fly_string()
+            .into(),
+        // DocumentFragment
+        //     "#document-fragment".
+        NodeType::DOCUMENT_FRAGMENT_NODE => constant_node_name(main_thread, ConstantNodeName::DocumentFragment),
+        _ => unreachable!("a node has one of the types of the interfaces that inherit from Node"),
+    }
+}
+
+/// The raw word of a reference to the result of the nodeName getter on the node, which passes to the caller.
+/// https://dom.spec.whatwg.org/#dom-node-nodename
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_node_name(node: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+    node_name(&main_thread, node).into_raw()
+}
 
 /// The data of the CharacterData node `node`, as a reference of its own to it.
 #[inline(always)]

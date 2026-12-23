@@ -454,8 +454,6 @@ public:
 
     Optional<Utf16String> get_style_sheet_source(CSS::StyleSheetIdentifier const&) const;
 
-    virtual Utf16FlyString node_name() const override { return "#document"_utf16_fly_string; }
-
     enum class BoundaryEventTypes {
         Pointer,
         Mouse,

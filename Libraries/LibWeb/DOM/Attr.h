@@ -25,8 +25,6 @@ public:
     [[nodiscard]] static GC::Ref<Attr> create(Document&, QualifiedName const&, Utf16String value = {}, GC::Ptr<Element> = nullptr);
     [[nodiscard]] static GC::Ref<Attr> create(Document&, Utf16FlyString local_name, Utf16String value = {}, GC::Ptr<Element> = nullptr);
 
-    virtual Utf16FlyString node_name() const override { return m_attr_core.qualified_name.as_string(); }
-
     QualifiedName const& qualified_name() const { return m_attr_core.qualified_name; }
     Optional<Utf16FlyString> const& namespace_uri() const { return m_attr_core.qualified_name.namespace_(); }
     Optional<Utf16FlyString> const& prefix() const { return m_attr_core.qualified_name.prefix(); }
