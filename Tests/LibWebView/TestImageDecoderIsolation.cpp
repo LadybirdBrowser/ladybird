@@ -35,10 +35,12 @@ public:
     {
     }
 
-    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions&) override
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
     {
         browser_options.headless_mode = WebView::HeadlessMode::Test;
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+        // Test results must not depend on the machine's GPU, which only test mode sees to by itself.
+        web_content_options.force_cpu_painting = WebView::ForceCPUPainting::Yes;
     }
 };
 
