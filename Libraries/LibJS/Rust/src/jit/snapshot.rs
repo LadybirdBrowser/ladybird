@@ -1389,9 +1389,12 @@ impl SnapshotBuilder<'_> {
                         Kind::Float64Array => TypedArrayElement::Float64,
                         _ => return None,
                     };
+                    let data_offset = array.cached_data_offset();
                     Some(TypedArraySnapshot {
                         element,
-                        fixed_length: (array.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID)
+                        storage: (data_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID)
+                            .then(|| (CellId::from_address(array.as_ptr() as u64), data_offset as u64)),
+                        fixed_length: (data_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID)
                             .then(|| array.window.length.length.get())
                             .and_then(|length| u32::try_from(length).ok()),
                     })

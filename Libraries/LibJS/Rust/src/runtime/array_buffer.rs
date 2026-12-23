@@ -743,18 +743,27 @@ impl ViewWindow {
             .filter(|_| !self.length.get().is_auto())
             .and_then(|buffer| Some((buffer, buffer.cacheable_view_data_offset(self.byte_offset.get())?)))
         else {
-            self.invalidate_cached_data_offset();
+            self.invalidate_cached_data_offset(vm, view);
             return;
         };
         // NB: A view with a cached offset is registered with its buffer, so only one without needs registering.
         if self.cached_data_offset.get() == TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
             buffer.register_cached_view(GcWeak::new(vm.heap(), view));
         }
-        self.cached_data_offset.set(cached_data_offset);
+        self.set_cached_data_offset(vm, view, cached_data_offset);
     }
 
-    pub fn invalidate_cached_data_offset(&self) {
-        self.cached_data_offset.set(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID);
+    /// Forgets the cached offset of the data of the view `view` whose window this is.
+    pub fn invalidate_cached_data_offset(&self, vm: &Vm, view: Gc<Object>) {
+        self.set_cached_data_offset(vm, view, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID);
+    }
+
+    /// NB: Nothing else changes the cached offset of a view, on which compiled code may depend.
+    fn set_cached_data_offset(&self, vm: &Vm, view: Gc<Object>, offset: usize) {
+        let old_offset = self.cached_data_offset.replace(offset);
+        if old_offset != offset && old_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
+            crate::jit::dependencies::note_moved_view_storage(vm, view, old_offset);
+        }
     }
 }
 
@@ -1166,7 +1175,7 @@ impl ArrayBuffer {
         let is_shared = self.data_block.borrow().is_shared;
         let block = self.data_block.replace(DataBlock::empty(is_shared));
         self.update_shared_store_data_offset();
-        self.invalidate_cached_typed_array_view_offsets();
+        self.invalidate_cached_typed_array_view_offsets(vm);
         self.account_external_memory_change(vm, old_external_memory_size, 0);
         Ok(copy_of_external_storage.unwrap_or(block))
     }
@@ -1180,10 +1189,10 @@ impl ArrayBuffer {
 
     /// Makes the buffer resizable, or growable if it is shared. Only views of fixed-length buffers cache the offset of
     /// the data, so the views that did stop doing so.
-    pub fn set_max_byte_length(&self, max_byte_length: usize) {
+    pub fn set_max_byte_length(&self, vm: &Vm, max_byte_length: usize) {
         self.max_byte_length.set(Some(max_byte_length));
         self.update_shared_store_data_offset();
-        self.invalidate_cached_typed_array_view_offsets();
+        self.invalidate_cached_typed_array_view_offsets(vm);
     }
 
     fn account_external_memory_change(
@@ -1209,7 +1218,7 @@ impl ArrayBuffer {
         drop(self.data_block.replace(block));
         self.update_shared_store_data_offset();
         if self.data_offset() != old_data_offset {
-            self.invalidate_cached_typed_array_view_offsets();
+            self.invalidate_cached_typed_array_view_offsets(vm);
         }
         self.account_external_memory_change(vm, old_external_memory_size, self.external_memory_size());
     }
@@ -1240,7 +1249,7 @@ impl ArrayBuffer {
             .borrow_mut(vm)
             .try_resize(new_size, zero_fill_new_bytes)?;
         if self.data_offset() != old_data_offset {
-            self.invalidate_cached_typed_array_view_offsets();
+            self.invalidate_cached_typed_array_view_offsets(vm);
         }
         self.did_change_data_block_capacity(vm, old_external_memory_size);
         Ok(())
@@ -1251,7 +1260,7 @@ impl ArrayBuffer {
         let old_data_offset = self.data_offset();
         self.data_block.borrow_mut(vm).try_ensure_capacity(new_capacity)?;
         if self.data_offset() != old_data_offset {
-            self.invalidate_cached_typed_array_view_offsets();
+            self.invalidate_cached_typed_array_view_offsets(vm);
         }
         self.did_change_data_block_capacity(vm, old_external_memory_size);
         Ok(())
@@ -1267,7 +1276,7 @@ impl ArrayBuffer {
 
     pub fn detach_buffer(&self, vm: &Vm) {
         let old_external_memory_size = self.external_memory_size();
-        self.invalidate_cached_typed_array_view_offsets();
+        self.invalidate_cached_typed_array_view_offsets(vm);
         let is_shared = self.data_block.borrow().is_shared;
         drop(self.data_block.replace(DataBlock::empty(is_shared)));
         self.update_shared_store_data_offset();
@@ -1298,22 +1307,22 @@ impl ArrayBuffer {
     }
 
     #[inline]
-    fn invalidate_cached_typed_array_view_offsets(&self) {
+    fn invalidate_cached_typed_array_view_offsets(&self, vm: &Vm) {
         // NB: A new buffer has no views yet.
         if !self.cached_views.borrow().is_empty() {
-            self.invalidate_cached_typed_array_view_offsets_of_views();
+            self.invalidate_cached_typed_array_view_offsets_of_views(vm);
         }
     }
 
     #[inline(never)]
-    fn invalidate_cached_typed_array_view_offsets_of_views(&self) {
+    fn invalidate_cached_typed_array_view_offsets_of_views(&self, vm: &Vm) {
         let cached_views = self.cached_views.replace(Vec::new());
         for view in cached_views.iter().filter_map(GcWeak::get) {
             // NB: A typed array may view another buffer by now, with which it registered then.
             if let Some((window, buffer)) = ViewWindow::of_view(&view)
                 && core::ptr::eq(buffer.as_ptr(), self)
             {
-                window.invalidate_cached_data_offset();
+                window.invalidate_cached_data_offset(vm, view);
             }
         }
     }
@@ -1783,7 +1792,7 @@ pub fn allocate_array_buffer(
         // b. NOTE: Resizable ArrayBuffers are designed to be implementable with in-place growth. Implementations may throw if, for example, virtual memory cannot be reserved up front.
 
         // c. Set obj.[[ArrayBufferMaxByteLength]] to maxByteLength.
-        object.set_max_byte_length(max_byte_length);
+        object.set_max_byte_length(vm, max_byte_length);
     }
 
     // 9. Return obj.
@@ -2024,7 +2033,7 @@ pub fn allocate_shared_array_buffer(
         // FIXME: d. Set obj.[[ArrayBufferByteLengthData]] to byteLengthBlock.
 
         // e. Set obj.[[ArrayBufferMaxByteLength]] to maxByteLength.
-        object.set_max_byte_length(max_byte_length);
+        object.set_max_byte_length(vm, max_byte_length);
     }
 
     // 10. Else,

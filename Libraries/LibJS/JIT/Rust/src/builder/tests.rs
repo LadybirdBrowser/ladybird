@@ -3158,6 +3158,7 @@ fn captured_typed_arrays_use_guarded_fixed_lengths() {
             typed_array: Some(TypedArraySnapshot {
                 element: TypedArrayElement::Uint16,
                 fixed_length: Some(8),
+                storage: None,
             }),
         },
     )]);
@@ -3167,6 +3168,23 @@ fn captured_typed_arrays_use_guarded_fixed_lengths() {
     assert!(!text.contains("LoadTypedArrayLength"), "{text}");
     assert!(!text.contains("CheckElements"), "{text}");
     assert!(!text.contains("CheckBounds"), "{text}");
+
+    // Code that knows where the data is depends on it staying there instead.
+    let captured_bindings = snapshot.executables[0].captured_bindings;
+    snapshot[captured_bindings][0].1.typed_array.as_mut().unwrap().storage = Some((object, 0x4000));
+    let graph = optimized_graph(&snapshot);
+    assert!(
+        graph.dependencies.iter().any(|dependency| *dependency
+            == crate::code::Dependency::TypedArrayStorage {
+                array: object,
+                offset: 0x4000
+            }),
+        "the code depends on the storage"
+    );
+    let text = dump(&graph, &test_layout());
+    assert!(text.contains("TypedArrayDataAddress (#pointer:0x4000)"), "{text}");
+    assert!(!text.contains("CheckTypedArrayStorage"), "{text}");
+    assert!(!text.contains("LoadTypedArrayDataOffset"), "{text}");
 
     let captured_bindings = snapshot.executables[0].captured_bindings;
     snapshot[captured_bindings][0]

@@ -30,6 +30,7 @@ use crate::layout::environment::DeclarativeEnvironment;
 use crate::layout::object::Object;
 use crate::layout::shape::WatchpointSet;
 use crate::runtime::shape::Shape;
+use crate::runtime::typed_array::typed_array_of_object;
 
 /// Installed code that depends on something, as its executable and its id. Once the executable died or has other
 /// code by now, the code is gone.
@@ -90,6 +91,7 @@ impl Dependents {
                 Dependency::StableShape(shape) => shape_of(*shape).set_has_dependent_code(),
                 Dependency::WatchpointSetValid(_)
                 | Dependency::GlobalPropertyUnassigned { .. }
+                | Dependency::TypedArrayStorage { .. }
                 | Dependency::NoHtmlDdaObjects => {}
             }
             code.entry(*dependency)
@@ -187,6 +189,7 @@ fn with_cell(dependency: Dependency, cell: CellId) -> Dependency {
         Dependency::GlobalPropertyUnassigned { offset, .. } => {
             Dependency::GlobalPropertyUnassigned { object: cell, offset }
         }
+        Dependency::TypedArrayStorage { offset, .. } => Dependency::TypedArrayStorage { array: cell, offset },
         Dependency::NoHtmlDdaObjects => Dependency::NoHtmlDdaObjects,
     }
 }
@@ -250,6 +253,7 @@ fn cell_of(dependency: &Dependency) -> Option<CellId> {
         Dependency::GlobalDeclarations { environment, .. }
         | Dependency::GlobalBindingUnassigned { environment, .. } => Some(environment),
         Dependency::GlobalPropertyUnassigned { object, .. } => Some(object),
+        Dependency::TypedArrayStorage { array, .. } => Some(array),
         Dependency::NoHtmlDdaObjects => None,
     }
 }
@@ -277,6 +281,11 @@ pub fn holds(vm: &Vm, dependency: &Dependency) -> bool {
             // SAFETY: As in declarative_environment().
             !global_object_slot_may_have_been_assigned(vm, unsafe { &*(object.address() as *const Object) }, *offset)
         }
+        Dependency::TypedArrayStorage { array, offset } => {
+            // SAFETY: As in declarative_environment().
+            let array = unsafe { &*(array.address() as *const Object) };
+            typed_array_of_object(array).cached_data_offset() as u64 == *offset
+        }
         Dependency::NoHtmlDdaObjects => !vm.jit.htmldda_objects_exist(),
         Dependency::StableShape(shape) => shape_of(*shape).is_stable(),
     }
@@ -286,6 +295,18 @@ pub fn holds(vm: &Vm, dependency: &Dependency) -> bool {
 fn shape_of(shape: CellId) -> &'static Shape {
     // SAFETY: As in declarative_environment().
     unsafe { &*(shape.address() as *const Shape) }
+}
+
+/// Notes that the data of the view `view` is no longer at `offset` in the primitive storage cage, which invalidates the
+/// code that depends on it staying there.
+pub fn note_moved_view_storage(vm: &Vm, view: Gc<Object>, offset: usize) {
+    invalidate_dependents(
+        vm,
+        Dependency::TypedArrayStorage {
+            array: CellId::from_address(view.as_ptr() as u64),
+            offset: offset as u64,
+        },
+    );
 }
 
 /// Notes that an object with the `[[IsHTMLDDA]]` internal slot exists, which invalidates the code that depends on

@@ -288,6 +288,10 @@ pub struct TypedArraySnapshot {
     /// The fixed length while the cached storage offset stays valid.
     /// Resizable, shared and detached buffers have no cached storage.
     pub fixed_length: Option<u32>,
+    /// The cell of the typed array and the offset of its data in the
+    /// primitive storage cage, if it is cached (see
+    /// `Dependency::TypedArrayStorage`).
+    pub storage: Option<(CellId, u64)>,
 }
 
 /// A function whose `@@hasInstance` is `%Function.prototype%`'s, for as long

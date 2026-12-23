@@ -515,7 +515,11 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
             if node.op == Op::TypedArrayDataAddress
                 && !matches!(
                     graph.node(node.inputs[0]).op,
-                    Op::LoadTypedArrayDataOffset | Op::LoadAtomicTypedArrayDataOffset | Op::CheckTypedArrayStorage
+                    Op::LoadTypedArrayDataOffset
+                        | Op::LoadAtomicTypedArrayDataOffset
+                        | Op::CheckTypedArrayStorage
+                        // NB: The code depends on constant offsets (see `Dependency::TypedArrayStorage`).
+                        | Op::Constant(_)
                 )
             {
                 write!(errors, "v{} (TypedArrayDataAddress) takes no storage offset", node_id.0);

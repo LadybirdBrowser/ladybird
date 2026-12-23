@@ -213,7 +213,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | LoadTypedArrayDataOffset | The offset of the cached data of a typed array in the primitive storage cage, invalid while its data is not cached. Calls that may detach or resize a buffer invalidate it. Growing an ordinary array preserves it. | | Typed array storage | | |
 | LoadAtomicTypedArrayLength, LoadAtomicTypedArrayDataOffset | Like the two ops above, and also for the views of a fixed-length SharedArrayBuffer, whose data is in a store that agents share and that never moves. Those views cache no data offset, so that the plain element accesses of the interpreter and of compiled code take their slow paths; the buffer keeps the offset of its store for the atomic accesses alone, to which the view's byte offset is added. | | Typed array storage | | |
 | LoadTypedArrayKind | The kind of a typed array (its element type), which never changes. | | | | cse |
-| TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, or a `LoadAtomicTypedArrayDataOffset`, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. It keeps no typed array alive: only typed array element accesses, their atomic accesses and DataView accesses may use it, with the view (see 3.5). | | | | cse |
+| TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, a constant the code depends on (`TypedArrayStorage`, section 5), or a `LoadAtomicTypedArrayDataOffset`, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. It keeps no typed array alive: only typed array element accesses, their atomic accesses and DataView accesses may use it, with the view (see 3.5). | | | | cse |
 | CheckAppendableArray | Exits unless `push` can append to the array without observable steps. The value is the array, refined. | E | Any | | |
 | LoadElementsLength, LoadElementsCapacity | The array-like size, and the room of packed or holey storage (which holey elements may have less of than their size). | | Elements | | |
 | ProbePropertyCache | The cached data property (own or of an unchanged prototype chain), `undefined` for a missing one, or the empty value for a miss. For a direct getter, also reads its field after checking the actual getter and receiver class. The runtime probes the other entries out of line. | | Named, host fields for direct getters | | saves registers |
@@ -427,7 +427,8 @@ compiled again once catches keep happening there, and the recompile calls the ca
 Compiled code may assume facts that hold until a rare runtime event (`code::Dependency`): a
 prototype chain stays valid, a shape stays stable, a prototype keeps the value of a property, a
 global binding or a property of the global object is never assigned, the global declarative
-environment gets no bindings, no `[[IsHTMLDDA]]` object exists. Each of the first, the third and
+environment gets no bindings, a typed array keeps its data where it is, no `[[IsHTMLDDA]]` object
+exists. Each of the first, the third and
 the last kinds is a `WatchpointSet` that stays valid (`runtime/watchpoint_set.rs`), such as one of
 a realm for the iterator protocol (`runtime/realm_watchpoints.rs`) or the one of a prototype's slot
 (`Shape::watch_slot_for_replacements()`).
@@ -453,6 +454,11 @@ a realm for the iterator protocol (`runtime/realm_watchpoints.rs`) or the one of
   value it holds (CreateGlobalFunctionBinding) is no assignment. Code only depends on this while
   the global object's shape is a dictionary: no other object gets that shape or one it leads to,
   so caches filled by writes to other objects never apply to the global object.
+- The data of a typed array (`TypedArrayStorage`) stops being at the offset its view caches when its
+  buffer is detached, resized or gets other storage. All of these go through
+  `ViewWindow::set_cached_data_offset()`, the only writer of the cached offset. Code that knows a
+  typed array of a fixed length then uses the address of its data as a constant, which all views of
+  the start of a buffer share, and checks only the index.
 
 ## 6. Passes
 

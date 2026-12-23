@@ -264,6 +264,7 @@ pub mod calls {
 
 pub mod dependencies {
     use super::Vm;
+    use crate::layout::cell::Gc;
     use crate::layout::object::Object;
 
     /// A cell that JIT code depends on, which nothing reads without the JIT.
@@ -298,6 +299,8 @@ pub mod dependencies {
     }
 
     pub fn note_global_object_slot_assignments(_vm: &Vm, _object: &Object, _offsets: core::ops::Range<u32>) {}
+
+    pub fn note_moved_view_storage(_vm: &Vm, _view: Gc<Object>, _offset: usize) {}
 
     pub fn note_htmldda_object(_vm: &Vm) {}
 }
