@@ -364,7 +364,7 @@ impl CompositorCore {
         {
             return;
         }
-        self.add_backing_store_for_pending_frame_if_needed(context_id);
+        self.have_backing_store_for_pending_frame(context_id, now);
         let pending_frame = presenting.borrow_mut().take_pending_present_frame_if_unblocked();
         if let Some(pending_frame) = pending_frame {
             self.present_frame(context_id, pending_frame, now);
@@ -415,7 +415,7 @@ impl CompositorCore {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        self.add_backing_store_for_pending_frame_if_needed(context_id);
+        self.have_backing_store_for_pending_frame(context_id, now);
         let pending_frame = presenting.borrow_mut().take_pending_present_frame_if_unblocked();
         let Some(pending_frame) = pending_frame else {
             return;
@@ -877,8 +877,11 @@ impl CompositorCore {
         else {
             return StoreResizeOutcome::Unchanged;
         };
-        // A hidden context renders nothing into its stores, so they are fitted to it once it is shown again.
-        if presenting.borrow().stores_are_retired_while_hidden() {
+        // The stores are made for the first frame that a shown context paints, and fitted to it for as long as it is
+        // shown.
+        if !self.context_is_effectively_visible_inner(context_id)
+            || presenting.borrow().frame_rect_to_repaint().is_none()
+        {
             return StoreResizeOutcome::Unchanged;
         }
         let (bound_presentation, display_list, gpu_sharing_allowed) = {
@@ -922,7 +925,8 @@ impl CompositorCore {
         outcome
     }
 
-    pub(super) fn add_backing_store_for_pending_frame_if_needed(&self, context_id: CompositorContextId) {
+    fn have_backing_store_for_pending_frame(&self, context_id: CompositorContextId, now: MonotonicTime) {
+        self.resize_backing_stores_if_needed(context_id, now);
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
             return;
@@ -1474,7 +1478,7 @@ impl CompositorCore {
                 continue;
             }
 
-            self.add_backing_store_for_pending_frame_if_needed(context_id);
+            self.have_backing_store_for_pending_frame(context_id, now);
             let pending_frame = presenting.borrow_mut().take_pending_present_frame_if_unblocked();
             let Some(pending_frame) = pending_frame else {
                 if present_is_scheduled_on_tick_display() || (tick.needs_animation_frames && context_is_on_tick_display)

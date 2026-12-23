@@ -470,6 +470,9 @@ impl ContextPresenting {
         self.viewport_size = viewport_size;
         self.device_pixel_ratio = device_pixel_ratio;
         self.window_resize_in_progress = window_resize_in_progress;
+        if !self.presents_to_client {
+            self.fit_surface_drawn_by_parent_to_viewport();
+        }
     }
 
     pub fn window_resize_in_progress(&self) -> bool {
@@ -506,11 +509,7 @@ impl ContextPresenting {
         gpu_sharing_allowed: bool,
         presentation_id: Option<u64>,
     ) -> StoreResizeOutcome {
-        if !self.presents_to_client {
-            self.fit_surface_drawn_by_parent_to_viewport();
-            return StoreResizeOutcome::Unchanged;
-        }
-        if self.backing_stores.is_rendering() {
+        if !self.presents_to_client || self.backing_stores.is_rendering() {
             return StoreResizeOutcome::Unchanged;
         }
         let Some(allocation) =
@@ -747,10 +746,6 @@ impl ContextPresenting {
         };
         Self::report_retired_stores(raster, context_id, publishing_presentation, &retired_bitmap_ids);
         true
-    }
-
-    pub fn stores_are_retired_while_hidden(&self) -> bool {
-        self.stores_are_retired_while_hidden
     }
 
     pub fn schedule_hidden_tile_drop(&self, context_id: CompositorContextId, host: &Host) {
