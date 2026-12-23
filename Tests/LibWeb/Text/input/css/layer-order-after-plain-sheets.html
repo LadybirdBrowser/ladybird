@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<span id="target"></span>
+<div id="host"></div>
+<script>
+    test(() => {
+        function addSheet(parent, rules) {
+            const style = document.createElement("style");
+            style.textContent = rules;
+            parent.append(style);
+            return style;
+        }
+
+        const plain = "span { display: block; }";
+        const first = "@layer first { span { color: red; } }";
+        const second = "@layer second { span { color: blue; } }";
+        const reverse = "@layer second, first;";
+        // Only CSSOM edits introduce layers in the document.
+        const order = addSheet(document.head, plain);
+        const colors = addSheet(document.head, plain);
+        order.sheet.insertRule(reverse, 0);
+        colors.sheet.insertRule(first, 0);
+        colors.sheet.insertRule(second, 1);
+        addSheet(document.head, plain);
+        const target = document.getElementById("target");
+        println(getComputedStyle(target).color);
+
+        order.sheet.deleteRule(0);
+        addSheet(document.head, plain);
+        println(getComputedStyle(target).color);
+
+        const root = document.getElementById("host").attachShadow({ mode: "open" });
+        const child = root.appendChild(document.createElement("span"));
+        const earlier = addSheet(root, plain);
+        const adopted = new CSSStyleSheet();
+        adopted.replaceSync(reverse + first + second);
+        root.adoptedStyleSheets = [adopted];
+        addSheet(root, plain);
+        println(getComputedStyle(child).color);
+
+        earlier.textContent = "@layer first, second;";
+        addSheet(root, plain);
+        println(getComputedStyle(child).color);
+    });
+</script>
