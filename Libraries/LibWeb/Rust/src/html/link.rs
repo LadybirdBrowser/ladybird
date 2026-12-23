@@ -55,6 +55,7 @@ use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::queries::is_browsing_context_connected;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_slice;
@@ -564,18 +565,6 @@ fn is_supported_style_sheet_type_attribute(type_: Option<Utf16StringUnits<'_>>) 
         .is_some_and(|mime_type| mime_type.type_() == "text" && mime_type.subtype() == "css")
 }
 
-/// https://html.spec.whatwg.org/multipage/infrastructure.html#browsing-context-connected
-fn is_browsing_context_connected(node: NodeRef) -> bool {
-    // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is
-    // non-null.
-    // NB: A connected node's shadow-including root is its node document.
-    node.is_connected() && node_document_has_a_browsing_context(node)
-}
-
-fn node_document_has_a_browsing_context(node: NodeRef) -> bool {
-    node.document_core().has_browsing_context()
-}
-
 /// Whether the link types in `relationship` fetch and process a linked resource.
 fn should_fetch_and_process_resource_type(relationship: u8) -> bool {
     // https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource
@@ -855,7 +844,7 @@ pub(crate) fn adopting_steps(_: &mut MainThread<'_>, link: NodeRef, _old_documen
 
 /// The insertion steps of a link element.
 pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, link: NodeRef) {
-    if !node_document_has_a_browsing_context(link) {
+    if !link.document_core().has_browsing_context() {
         return;
     }
 

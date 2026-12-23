@@ -42,7 +42,6 @@
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/HTMLParagraphElement.h>
 #include <LibWeb/HTML/HTMLProgressElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
@@ -411,7 +410,6 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     }
 
     Base::attribute_changed(name, old_value, value, namespace_);
-    HTMLOrSVGOrMathMLElement::attribute_changed(*this, name, value, namespace_);
 
     if (name == HTML::AttributeNames::contenteditable) {
         auto state = DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0);
@@ -494,20 +492,13 @@ void HTMLElement::rust_inertness_step(DOM::Node* node, DOM::RustFFI::InertnessSt
     VERIFY_NOT_REACHED();
 }
 
-WebIDL::ExceptionOr<void> HTMLElement::cloned(Web::DOM::Node& copy, bool clone_children) const
-{
-    TRY(Base::cloned(copy, clone_children));
-    HTMLOrSVGOrMathMLElement::cloned(*this, as<DOM::Element>(copy));
-    return {};
-}
-
 void HTMLElement::inserted()
 {
     // NB: libweb_rust leaves out the call for some elements where these steps have nothing to do for them, as
     //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, which a change to these
     //     steps must keep in step.
     Base::inserted();
-    HTMLOrSVGOrMathMLElement::inserted(*this);
+    DOM::RustFFI::rust_html_or_svg_element_insertion_steps(this);
 
     DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InsertedOrMoved);
 

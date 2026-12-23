@@ -178,7 +178,6 @@ set(SOURCES
     HTML/DocumentState.cpp
     HTML/DOMParser.cpp
     HTML/DOMStringList.cpp
-    HTML/DOMStringMap.cpp
     HTML/DragDataStore.cpp
     HTML/DragEvent.cpp
     HTML/ErrorEvent.cpp
@@ -210,7 +209,6 @@ set(SOURCES
     HTML/MediaControls.cpp
     HTML/MediaStatistics.cpp
     HTML/HTMLObjectElement.cpp
-    HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLScriptElement.cpp
     HTML/HTMLTextAreaElement.cpp
     HTML/HTMLTrackElement.cpp

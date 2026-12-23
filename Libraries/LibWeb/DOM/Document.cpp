@@ -135,6 +135,7 @@
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -3304,6 +3305,27 @@ bool RustFFI::web_dom_document_or_an_ancestor_has_target_element(Node* document)
         parent_navigable = ancestor_navigable.parent();
     }
     return false;
+}
+
+bool RustFFI::web_html_document_has_header_delivered_csp(Node* document)
+{
+    return as<Document>(*document).policy_container()->csp_list.contains_header_delivered_policy();
+}
+
+bool RustFFI::web_html_document_has_sandboxed_automatic_features(Node* document)
+{
+    return has_flag(as<Document>(*document).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedAutomaticFeatures);
+}
+
+bool RustFFI::web_html_document_allow_focus(Node* document)
+{
+    return as<Document>(*document).allow_focus();
+}
+
+Node* RustFFI::web_html_document_top_level_document(Node* document)
+{
+    auto* top_level_traversable = as_if<HTML::LocalTraversableNavigable>(*document->navigable()->top_level_traversable());
+    return top_level_traversable ? top_level_traversable->active_document().ptr() : nullptr;
 }
 
 void Document::set_accessibility_focus_target(GC::Ptr<Element> element)

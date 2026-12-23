@@ -370,8 +370,6 @@ public:
     bool update_inside_blocking_wheel_event_handler_state();
     void update_inside_blocking_wheel_event_handler_state_for_subtree();
 
-    [[nodiscard]] bool is_browsing_context_connected() const;
-
     Node* parent_node() { return parent(); }
     Node const* parent_node() const { return parent(); }
 

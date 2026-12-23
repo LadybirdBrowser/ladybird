@@ -10,10 +10,10 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, KeptObject};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, kept_object};
 use crate::bindings::interface::{Interface, Ref, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_style_properties::CSSStyleProperties;
@@ -26,15 +26,12 @@ use crate::html::html_element::FocusOptions;
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub(crate) enum HTMLOrSVGObject {
-    Dataset = 0,
-    Style = 1,
-    AttributeStyleMap = 2,
+    Style = 0,
+    AttributeStyleMap = 1,
 }
 
 unsafe extern "C" {
     fn web_html_or_svg_element_object(element: *mut c_void, which: HTMLOrSVGObject) -> *mut c_void;
-    fn web_html_or_svg_element_nonce(element: *mut c_void) -> usize;
-    fn web_html_or_svg_element_set_nonce(element: *mut c_void, nonce: usize);
 }
 
 /// The object of the element, as the start of its cell, which is null where the element has none.
@@ -50,26 +47,26 @@ pub(crate) fn html_or_svg_element_interface<T: Interface>(this: &DomNode, which:
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-dataset
-pub(crate) fn dataset(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMStringMap>> {
-    Ok(html_or_svg_element_interface(this, HTMLOrSVGObject::Dataset))
+pub(crate) fn dataset(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMStringMap>> {
+    Ok(kept_object(this, cx, KeptObject::Dataset, |vm| {
+        // SAFETY: The node is a live element.
+        DOMStringMap::create(vm, unsafe { CppElement::from_raw(this.as_ptr()) })
+    }))
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-pub(crate) fn nonce(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live HTML, SVG or MathML element, and LibWeb returns an owned string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_html_or_svg_element_nonce(this.as_ptr())) })
+pub(crate) fn nonce(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::nonce(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
 pub(crate) fn nonce_of_element(element: &CppElement) -> Utf16String {
-    // SAFETY: The element is a live HTML element, and LibWeb returns an owned string.
-    unsafe { Utf16String::from_raw_owned(web_html_or_svg_element_nonce(element.as_ptr())) }
+    dom_bindings::nonce(element.on_main_thread(), element.cell())
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-pub(crate) fn set_nonce(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live HTML, SVG or MathML element, and the string is lent for the call.
-    unsafe { web_html_or_svg_element_set_nonce(this.as_ptr(), value.raw_identity()) };
+pub(crate) fn set_nonce(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_nonce(cx, this.cell(), value);
     Ok(())
 }
 

@@ -9,11 +9,11 @@
 #include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Element and HTMLElement that query the layout
@@ -44,7 +44,6 @@ enum class CheckVisibilityFlag : u8 {
 
 // The objects of an HTML, SVG or MathML element that web_html_or_svg_element_object() reads.
 enum class HTMLOrSVGObject : u8 {
-    Dataset,
     Style,
     AttributeStyleMap,
 };
@@ -59,8 +58,6 @@ void* web_dom_element_object(Element*, ElementObject);
 bool web_dom_element_check_visibility(Element*, u8 flags);
 bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
-FlatPtr web_html_or_svg_element_nonce(Element*);
-void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -129,24 +126,12 @@ bool web_dom_element_attach_shadow(RustFFI::HookException* exception, Element* e
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
 {
     switch (which) {
-    case HTMLOrSVGObject::Dataset:
-        return HTML::HTMLOrSVGOrMathMLElement::dataset(*element).ptr();
     case HTMLOrSVGObject::Style:
         return element->style().ptr();
     case HTMLOrSVGObject::AttributeStyleMap:
         return element->attribute_style_map().ptr();
     }
     VERIFY_NOT_REACHED();
-}
-
-FlatPtr web_html_or_svg_element_nonce(Element* element)
-{
-    return HTML::HTMLOrSVGOrMathMLElement::nonce(*element).to_raw_leaked();
-}
-
-void web_html_or_svg_element_set_nonce(Element* element, FlatPtr nonce)
-{
-    HTML::HTMLOrSVGOrMathMLElement::set_nonce(*element, Utf16String::from_raw(nonce));
 }
 }
 

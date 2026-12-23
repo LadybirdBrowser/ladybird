@@ -231,6 +231,18 @@ fn active_document_origin(navigable: NonNull<c_void>) -> Option<Origin> {
     receive_from(|context| unsafe { web_html_navigable_active_document_origin(navigable, context, receive_origin) })
 }
 
+/// Whether an ancestor of the node navigable of `document` has an active document whose origin is not the same as that of
+/// `document`.
+pub(super) fn has_cross_origin_ancestor(document: NodeRef) -> bool {
+    let Some(navigable) = node_navigable(document) else {
+        return false;
+    };
+    let origin = document_origin(document.cell());
+    inclusive_ancestors(navigable).skip(1).any(|ancestor| {
+        active_document_origin(ancestor).is_none_or(|ancestor_origin| !origin.is_same_origin(&ancestor_origin))
+    })
+}
+
 fn urls_equal_excluding_fragments(a: &Url, b: &Url) -> bool {
     a.serialize(ExcludeFragment::Yes) == b.serialize(ExcludeFragment::Yes)
 }

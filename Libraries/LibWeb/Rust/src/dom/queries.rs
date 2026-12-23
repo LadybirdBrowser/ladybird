@@ -395,6 +395,14 @@ pub unsafe extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: &NodeCell, b: 
     is_closed_shadow_hidden_from(a, b)
 }
 
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#browsing-context-connected
+pub(crate) fn is_browsing_context_connected(node: NodeRef) -> bool {
+    // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is
+    // non-null.
+    // NB: A connected node's shadow-including root is its node document.
+    node.is_connected() && node.document_core().has_browsing_context()
+}
+
 /// The shadow root whose tree holds the node, where it is no shadow root, or the one whose tree holds the host of the
 /// shadow root the node is, or none.
 pub(crate) fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {

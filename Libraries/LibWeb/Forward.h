@@ -475,7 +475,6 @@ class DecodedImageData;
 class DedicatedWorkerThreadLink;
 class DocumentState;
 class DOMStringList;
-class DOMStringMap;
 class EventLoop;
 class Favicon;
 class FormAssociatedElement;

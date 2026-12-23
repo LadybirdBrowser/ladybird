@@ -70,6 +70,9 @@ pub enum KeptObject {
     /// The cached attr-associated elements objects of an element, by the content attribute they are for.
     /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#cached-attr-associated-elements-object
     CachedAttrAssociatedElementsObjects,
+    /// The DOMStringMap of an element.
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-dataset
+    Dataset,
 }
 
 /// An object that a reflecting IDL attribute of an element returned, and the key it is kept under.

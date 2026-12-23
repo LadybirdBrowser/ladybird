@@ -27,6 +27,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::editing::document_editing::WeakNode;
+use crate::html::html_or_svg_element;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::in_quirks_mode;
 use crate::render_state::BegunRead;
@@ -42,12 +43,6 @@ use core::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 
 unsafe extern "C" {
-    /// Runs the attribute change steps for the nonce attribute, whose new value is the raw word `value`, or 0 for none.
-    fn web_svg_element_nonce_attribute_changed(element: RawNodeRef, value: usize);
-    /// The insertion steps that `element` has as an HTMLOrSVGElement, for its nonce and its autofocus attribute.
-    fn web_svg_element_html_or_svg_insertion_steps(element: RawNodeRef);
-    /// The cloning steps that `node`, whose copy is `copy`, has as an HTMLOrSVGElement.
-    fn web_svg_element_html_or_svg_cloning_steps(node: RawNodeRef, copy: RawNodeRef);
     /// Has the changed presentation attribute style of the connected `element` published.
     fn web_svg_presentation_attribute_style_changed(element: RawNodeRef);
     /// Notes that what the paint servers and the filters of `document` describe may have changed.
@@ -330,12 +325,7 @@ pub(crate) fn attribute_change_steps(
     let local_name = name.local_name().raw_identity();
     let has_namespace = name.namespace().is_some();
 
-    if !has_namespace && local_name == ak::fly_string_raw!("nonce") {
-        let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
-        // SAFETY: The element is live, and holds the value.
-        unsafe { web_svg_element_nonce_attribute_changed(element, value.unwrap_or(0)) };
-    }
-
+    html_or_svg_element::attribute_change_steps(main_thread, element, name);
     global_event_handler_attribute_change_steps(main_thread, element, name);
 
     // NB: The elements that fit their content into a viewport lay it out by their viewBox and preserveAspectRatio.
@@ -437,8 +427,7 @@ fn layout_reads_attribute(class: NodeClassId, name: usize) -> bool {
 }
 
 pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { web_svg_element_html_or_svg_insertion_steps(element) };
+    html_or_svg_element::insertion_steps(main_thread, element);
     use_element::svg_element_inserted(main_thread, element);
     note_paint_resource_description_may_have_changed(element);
 }
@@ -497,11 +486,6 @@ pub(crate) fn children_changed_steps(
 pub(crate) fn adopting_steps(_main_thread: &mut MainThread<'_>, element: NodeRef, _old_document: NodeRef) {
     // NB: How a presentation attribute parses depends on the mode of the node document.
     state(&element).presentation_attribute_style.replace(None);
-}
-
-pub(crate) fn html_or_svg_cloning_steps(_main_thread: &mut MainThread<'_>, node: NodeRef, copy: NodeRef) {
-    // SAFETY: The nodes are live.
-    unsafe { web_svg_element_html_or_svg_cloning_steps(node, copy) };
 }
 
 fn is_resource_element(element: NodeRef) -> bool {

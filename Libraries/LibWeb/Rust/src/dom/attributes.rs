@@ -86,6 +86,7 @@ use crate::dom::element::as_element;
 use crate::editing::history;
 use crate::html::attr_associated::aria_attribute_change_steps;
 use crate::html::custom_element_reactions::enqueue_an_attribute_changed_callback_reaction;
+use crate::html::html_or_svg_element;
 use crate::html::input_attributes;
 use crate::html::named_properties;
 use crate::html::named_properties::ChangedAttribute;
@@ -800,6 +801,13 @@ fn handle_attribute_changes_of(
             parts.namespace().map_or(0, |namespace| namespace.raw_identity()),
             || (old_value.map(to_string), new_value.map(to_string)),
         );
+    }
+
+    if !has_namespace
+        && name_facts & LOCAL_NAME_HAS_HTML_ELEMENT_STEPS != 0
+        && element.class_id().is_a(NodeClassId::HTMLElement)
+    {
+        html_or_svg_element::attribute_change_steps(main_thread, element, parts);
     }
 
     if steps & ATTRIBUTE_CHANGE_STEPS != 0 {

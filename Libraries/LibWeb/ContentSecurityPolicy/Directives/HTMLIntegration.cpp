@@ -14,7 +14,6 @@
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
@@ -123,7 +122,7 @@ Nonceable is_element_nonceable(GC::Ptr<DOM::Element const> element)
 
     // INTEROP: An element whose [[CryptographicNonce]] was set through the nonce IDL attribute, which intentionally
     //          does not update the content attribute, is treated as if it had a nonce attribute.
-    auto const& internal_nonce = HTML::HTMLOrSVGOrMathMLElement::nonce(*element);
+    auto internal_nonce = Utf16String::adopt_raw(DOM::RustFFI::rust_html_nonce(element.ptr()));
     if (!element->has_attribute(HTML::AttributeNames::nonce) && internal_nonce.is_empty())
         return Nonceable::No;
 
@@ -193,7 +192,7 @@ static MatchResult does_element_match_source_list_for_type_and_source(GC::Ptr<DO
                 VERIFY(element);
                 VERIFY(is<HTML::HTMLElement>(element.ptr()) || is<SVG::SVGElement>(element.ptr()));
 
-                if (HTML::HTMLOrSVGOrMathMLElement::nonce(*element) == nonce_source_parse_result->base64_value.value())
+                if (Utf16String::adopt_raw(DOM::RustFFI::rust_html_nonce(element.ptr())) == nonce_source_parse_result->base64_value.value())
                     return MatchResult::Matches;
             }
         }

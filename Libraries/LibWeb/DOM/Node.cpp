@@ -443,14 +443,6 @@ bool Node::is_tracked_by_style_engine() const
     return is_connected() && document().style_engine_tracks_tree();
 }
 
-// https://html.spec.whatwg.org/multipage/infrastructure.html#browsing-context-connected
-bool Node::is_browsing_context_connected() const
-{
-    // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is non-null.
-    // NB: A connected node's shadow-including root is its node document.
-    return is_connected() && document().browsing_context();
-}
-
 // NB: Rust lays out the slot, and C++ alone makes and destroys the exception in its storage.
 static_assert(sizeof(WebIDL::Exception) <= sizeof(RustFFI::HookException::storage));
 static_assert(alignof(WebIDL::Exception) <= alignof(RustFFI::HookException));

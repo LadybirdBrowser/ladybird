@@ -69,7 +69,6 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/DOMStringMap.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -166,7 +165,6 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
 
 void Element::RareData::AdditionalData::visit_edges(Cell::Visitor& visitor)
 {
-    visitor.visit(dataset);
     visitor.visit(registered_intersection_observers);
     visitor.visit(registered_resize_observers);
 }
