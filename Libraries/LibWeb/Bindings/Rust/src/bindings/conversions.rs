@@ -221,35 +221,19 @@ pub(crate) fn to_byte_string(vm: &Vm, value: Value) -> ThrowCompletionOr<ByteStr
     ))
 }
 
-/// The value of an enumeration that a JS value names, https://webidl.spec.whatwg.org/#js-enumeration: the index of
-/// the string that the value converts to among the values of the enumeration, which are ASCII.
-pub(crate) fn to_enumeration_value(
-    vm: &Vm,
-    value: Value,
-    enumeration_name: &str,
-    enumeration_values: &[&str],
-) -> ThrowCompletionOr<usize> {
-    // 1. Let S be the result of calling ? ToString(V).
-    let string = value.to_utf16_string(vm)?;
+pub(crate) trait Enumeration: Sized {
+    fn from_string(s: &Utf16String) -> Option<Self>;
+}
 
-    // 2. If S is not one of E's enumeration values, then throw a TypeError.
-    // 3. Return the enumeration value of type E that is equal to S.
-    let index = enumeration_values
+pub(crate) fn enumeration_index(string: &Utf16String, enumeration_values: &[&str]) -> Option<usize> {
+    enumeration_values
         .iter()
         .position(|enumeration_value| match string.as_units() {
             Utf16StringUnits::Ascii(units) => units == enumeration_value.as_bytes(),
             // NB: Every enumeration value is ASCII.
             Utf16StringUnits::Latin1(_) => false,
             Utf16StringUnits::Utf16(units) => units.iter().copied().eq(enumeration_value.bytes().map(u16::from)),
-        });
-    match index {
-        Some(index) => Ok(index),
-        None => vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::InvalidEnumerationValue,
-            &[&string, &enumeration_name],
-        ),
-    }
+        })
 }
 
 /// A value of an enumeration, with AK's one-word representation of it when it is a short string, which is computed when

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const cue = new VTTCue(0, 1, "");
+        cue.align = "start";
+        cue.align = "invalid";
+        println(`After an unknown keyword: ${cue.align}`);
+
+        const sentinel = new Error();
+        try {
+            cue.align = {
+                toString() {
+                    throw sentinel;
+                },
+            };
+        } catch (error) {
+            println(`Rethrew the original exception: ${error === sentinel}`);
+        }
+        println(`After a throwing conversion: ${cue.align}`);
+
+        cue.align = {
+            toString() {
+                println("Converting a valid keyword");
+                return "end";
+            },
+        };
+        println(`After a recognized keyword: ${cue.align}`);
+    });
+</script>

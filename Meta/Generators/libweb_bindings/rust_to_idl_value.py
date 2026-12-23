@@ -637,13 +637,28 @@ def write_enumeration_from_js(out: TextIO, context: GenerationContext, enumerati
     )
     out.write(
         f"""
-    /// The conversion of a JS value to the enumeration {enumeration.name},
-    /// https://webidl.spec.whatwg.org/#js-enumeration
-    impl FromJs for {rust_enumeration_path(enumeration, context)} {{
-        fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {{
-            Ok(match to_enumeration_value(vm, value, "{enumeration.name}", &[{values}])? {{
-{arms}                _ => unreachable!("the value is one of the values of the enumeration"),
+    impl Enumeration for {rust_enumeration_path(enumeration, context)} {{
+        fn from_string(s: &Utf16String) -> Option<Self> {{
+            let index = crate::bindings::conversions::enumeration_index(s, &[{values}])?;
+            Some(match index {{
+{arms}                _ => unreachable!("index is within the enumeration values"),
             }})
+        }}
+    }}
+
+    impl FromJs for {rust_enumeration_path(enumeration, context)} {{
+        // https://webidl.spec.whatwg.org/#js-to-enumeration
+        fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {{
+            // 1. Let S be the result of calling ? ToString(V).
+            let s = value.to_utf16_string(vm)?;
+
+            // 2. If S is not one of E’s enumeration values, then throw a TypeError.
+            let Some(value) = <Self as Enumeration>::from_string(&s) else {{
+                return vm.throw_completion(ErrorKind::TypeError, ErrorType::InvalidEnumerationValue, &[&s, &"{enumeration.name}"]);
+            }};
+
+            // 3. Return the enumeration value of type E that is equal to S.
+            Ok(value)
         }}
     }}
 """

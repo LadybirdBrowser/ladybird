@@ -36,7 +36,7 @@ set direction to stopped: mid null, direction stopped, current direction null
 set direction to undefined: mid null, direction stopped, current direction null
 set direction to null: mid null, direction stopped, current direction null
 set direction with an object: mid null, direction recvonly, current direction null toString
-set direction with a symbol: mid null, direction recvonly, current direction null
+set direction with a symbol: TypeError Cannot convert symbol to string
 other: mid null, direction sendonly, current direction null
 stop: undefined mid null, direction inactive, current direction null
 receiver track after stop: ended
