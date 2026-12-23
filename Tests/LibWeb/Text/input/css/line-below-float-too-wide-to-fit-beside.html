@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<style>
+.case {
+    display: flow-root;
+    width: 100px;
+    margin-bottom: 10px;
+    font: 10px/20px monospace;
+}
+b {
+    float: left;
+    width: 90px;
+    height: 10px;
+}
+i {
+    display: inline-block;
+    width: 30px;
+    height: 5px;
+    vertical-align: top;
+}
+</style>
+<script src="../include.js"></script>
+<body>
+<script>
+const cases = {
+    "text": '<b></b>abcde',
+    "inline-block": '<b></b><i></i>',
+    "float 25 high": '<b style="height:25px"></b><i></i>',
+    "stairs": '<b style="height:5px"></b><b style="height:7px;width:80px"></b><i></i>',
+    "stairs, fits second": '<b style="width:50px;height:30px"></b><b style="width:40px;height:12px"></b><i></i>',
+    "after a line": '<i style="width:95px"></i> <b></b><i></i>',
+    "text then float": 'ab<b style="width:60px"></b> <i style="width:70px"></i>',
+    "full width float": '<b style="width:100px"></b><i></i>',
+    "wider float": '<b style="width:120px"></b><i></i>',
+    "after br": '<b style="height:25px"></b><br><i></i>',
+    "br in full": '<b style="width:100px"></b>x<br><i></i>',
+    "right": '<b style="float:right"></b><i></i>',
+    "long text": '<b style="width:70px"></b>abcdef gh ijklmnop',
+    "floats on both sides": '<b style="width:60px;height:7px"></b><b style="float:right;width:30px;height:16px"></b><i style="width:50px"></i>',
+    "floats on both sides, taller on the left": '<b style="width:30px;height:26px"></b><b style="float:right;width:60px;height:13px"></b><i style="width:50px"></i>',
+    "floats on both sides, too wide for either": '<b style="width:60px;height:7px"></b><b style="float:right;width:30px;height:16px"></b><i style="width:90px"></i>',
+    "three floats": '<b style="width:30px;height:28px"></b><b style="width:30px;height:18px"></b><b style="width:30px;height:8px"></b><i style="width:60px"></i>',
+    "taller content after the line moved": '<b style="width:80px"></b><i></i><i style="height:40px"></i>',
+    "taller content after the line moved beside a float": '<b style="width:50px;height:45px"></b><b style="width:40px;height:12px"></b><i></i><i style="width:15px;height:40px"></i>',
+    "taller content that reaches a lower float": '<b style="width:80px;height:8px"></b><b style="width:60px;height:30px;clear:left"></b><i></i><i style="width:10px;height:40px"></i>',
+    "taller line than the float": '<b style="height:10px"></b><i style="height:35px"></i>',
+    "rtl": '<div dir="rtl"><b style="float:right"></b><i></i></div>',
+};
+test(() => {
+    for (const [name, html] of Object.entries(cases)) {
+        const container = document.createElement("div");
+        container.className = "case";
+        container.innerHTML = html;
+        document.body.append(container);
+        const range = document.createRange();
+        range.selectNode([...container.querySelectorAll("i")].at(-1) ?? container.lastChild);
+        const box = container.getBoundingClientRect();
+        const content = range.getClientRects()[0];
+        println(`${name}: ${Math.round(content.left - box.left)},${Math.round(content.top - box.top)} height ${Math.round(box.height)}`);
+        container.remove();
+    }
+});
+</script>
