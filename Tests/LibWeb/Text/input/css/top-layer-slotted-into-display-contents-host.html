@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+const CONTENTS = "<style>:host { display: contents }</style>";
+const DIALOG = "<dialog><slot></slot></dialog>";
+const POPOVER = "<div popover><slot></slot></div>";
+
+function addShadow(element, html) {
+    element.attachShadow({ mode: "open" }).innerHTML = html;
+}
+
+function build(html, { nested = false } = {}) {
+    const host = document.createElement("div");
+    host.innerHTML = "<span>text</span><div></div>";
+    addShadow(host, CONTENTS + html);
+    addShadow(host.querySelector("div"), CONTENTS + "<button>button</button>");
+    const member = host.shadowRoot.querySelector("dialog, [popover]");
+    if (nested) {
+        const wrapper = document.createElement("section");
+        addShadow(wrapper, CONTENTS + "<slot></slot>");
+        wrapper.append(...host.childNodes);
+        host.append(wrapper);
+    }
+    document.body.append(host);
+    document.body.offsetWidth;
+    return { host, member };
+}
+
+function report(name, host) {
+    const state = element => {
+        const { width, height } = element.getBoundingClientRect();
+        return width > 0 && height > 0 ? "box" : "no box";
+    };
+    const parts = [];
+    const text = host.querySelector("span");
+    if (text)
+        parts.push(`text: ${state(text)}`);
+    for (const inner of host.querySelectorAll("div"))
+        parts.push(`button: ${state(inner.shadowRoot.querySelector("button"))}`);
+    println(`${name}: ${parts.join(", ")}`);
+}
+
+function run(name, html, open, close, options) {
+    const { host, member } = build(html, options);
+    println(`-- ${name}`);
+    report("before opening", host);
+    open(member);
+    report("open", host);
+
+    const added = document.createElement("div");
+    addShadow(added, CONTENTS + "<button>added</button>");
+    (host.querySelector("section") ?? host).append(added);
+    report("child added", host);
+
+    document.body.append(document.createElement("p"));
+    document.documentElement.style.display = "flow-root";
+    report("root rebuilt", host);
+    document.documentElement.style.display = "";
+
+    const text = host.querySelector("span");
+    const parent = text.parentNode;
+    text.remove();
+    report("text removed", host);
+    parent.prepend(text);
+    report("text put back", host);
+
+    text.slot = "none";
+    report("text unassigned", host);
+    text.slot = "";
+    report("text assigned", host);
+
+    close(member);
+    report("closed", host);
+    open(member);
+    report("reopened", host);
+    member.remove();
+    report("top layer element removed", host);
+    host.remove();
+}
+
+test(() => {
+    const showModal = dialog => dialog.showModal();
+    const closeDialog = dialog => dialog.close();
+    const showPopover = popover => popover.showPopover();
+    const hidePopover = popover => popover.hidePopover();
+    run("modal dialog", DIALOG, showModal, closeDialog);
+    run("modal dialog, nested slots", DIALOG, showModal, closeDialog, { nested: true });
+    run("modal dialog in a display:contents element", `<div style="display: contents">${DIALOG}</div>`, showModal, closeDialog);
+    run("popover", POPOVER, showPopover, hidePopover);
+    run("non-modal dialog", DIALOG, dialog => dialog.show(), closeDialog);
+});
+</script>
