@@ -58,10 +58,10 @@ use crate::runtime::function_prototype::{self, with_list_from_array_like};
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::math_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::reflect_object;
 use crate::runtime::shared_function_instance_data::{ConstructorKind, FunctionKind, ThisMode};
+use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value_conversions;
 use crate::runtime::{date, date_prototype};
@@ -1510,7 +1510,7 @@ pub extern "C" fn libjs_jit_store_holey_element(object: &Object, index: u32, val
 }
 
 /// `u64 libjs_jit_primitive_to_string(VM*, u64 primitive)`: `String(primitive)`, which is ToString of the primitive,
-/// but the descriptive string of a symbol.
+/// but the descriptive string of a symbol, or the empty value if it would be too long.
 ///
 /// JIT code calls this with its VM and a primitive.
 #[jit_abi]
@@ -1519,7 +1519,9 @@ pub extern "C" fn libjs_jit_primitive_to_string(vm: &Vm, primitive: u64) -> u64 
     assert!(!primitive.is_object());
     // 22.1.1.1 String ( value ), https://tc39.es/ecma262/#sec-string-constructor-string-value
     if primitive.is_symbol() {
-        return Value::from_string(PrimitiveString::create(vm, primitive.as_symbol().descriptive_string())).0;
+        return SymbolPrototype::descriptive_string(vm, primitive.as_symbol())
+            .unwrap_or(Value::EMPTY)
+            .0;
     }
     // NB: ToString of other primitives runs no code and cannot throw.
     Value::from_string(primitive.to_primitive_string(vm).must()).0

@@ -26,8 +26,8 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     TemplateMatch, append_replacement_part, append_substitution_with_captures, call_function_object,
-    call_native_function_with_steps, construct, length_of_array_like, max_js_string_length, replace_with_template,
-    species_constructor,
+    call_native_function_with_steps, checked_js_string_length_sum, construct, length_of_array_like,
+    max_js_string_length, replace_with_template, species_constructor,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -2620,10 +2620,10 @@ impl RegExpPrototype {
         // 5. Let src be R.[[OriginalSource]].
         // 6. Let flags be R.[[OriginalFlags]].
         // 7. Return EscapeRegExpPattern(src, flags).
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            typed_regexp_object.escape_regexp_pattern(),
-        )))
+        let Some(source) = typed_regexp_object.escape_regexp_pattern() else {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        };
+        Ok(Value::from_string(PrimitiveString::create(vm, source)))
     }
 
     // 22.2.6.14 RegExp.prototype [ @@split ] ( string, limit ), https://tc39.es/ecma262/#sec-regexp.prototype-@@split
@@ -3156,22 +3156,28 @@ impl RegExpPrototype {
         // 3. Let pattern be ? ToString(? Get(R, "source")).
         let source_attribute =
             regexp_object.get_with_cache(vm, &NAMES.source, cache(vm, CacheSite::RegExpPrototypeToStringSource))?;
-        let pattern = source_attribute.to_utf16_string(vm)?;
+        let pattern = source_attribute.to_primitive_string(vm)?;
 
         // 4. Let flags be ? ToString(? Get(R, "flags")).
         let flags_attribute =
             regexp_object.get_with_cache(vm, &NAMES.flags, cache(vm, CacheSite::RegExpPrototypeToStringFlags))?;
-        let flags = flags_attribute.to_utf16_string(vm)?;
+        let flags = flags_attribute.to_primitive_string(vm)?;
 
         // 5. Let result be the string-concatenation of "/", pattern, "/", and flags.
+        checked_js_string_length_sum(
+            vm,
+            pattern.length_in_utf16_code_units() + 2,
+            flags.length_in_utf16_code_units(),
+            ErrorType::StringSizeMustNotOverflow,
+        )?;
         // 6. Return result.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
             concatenate(&[
                 Utf16View::Ascii(b"/"),
-                Utf16View::of_string(&pattern),
+                pattern.utf16_string_view(),
                 Utf16View::Ascii(b"/"),
-                Utf16View::of_string(&flags),
+                flags.utf16_string_view(),
             ]),
         )))
     }

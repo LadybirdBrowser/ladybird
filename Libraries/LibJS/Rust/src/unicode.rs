@@ -11,7 +11,7 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 
-use crate::utf16::Utf16View;
+use crate::utf16::{MAX_STRING_LENGTH, Utf16View};
 
 pub mod calendar;
 pub mod date_time_format;
@@ -35,16 +35,23 @@ pub(crate) struct UnicodeTextMappingOutput {
 }
 
 unsafe extern "C" {
-    fn unicode_apply_case_mapping(
+    fn unicode_try_apply_case_mapping(
         text: *const u16,
         length: usize,
         mapping: u8,
         locale: *const u16,
         locale_length: usize,
         preserve_existing: bool,
+        max_length: usize,
         output: UnicodeTextMappingOutput,
-    );
-    fn unicode_normalize(text: *const u16, length: usize, form: u8, output: UnicodeTextMappingOutput);
+    ) -> bool;
+    fn unicode_normalize(
+        text: *const u16,
+        length: usize,
+        form: u8,
+        max_length: usize,
+        output: UnicodeTextMappingOutput,
+    ) -> bool;
 }
 
 /// Unicode::CaseMapping.
@@ -88,10 +95,11 @@ pub(crate) fn collect_text<R>(write: impl FnOnce(UnicodeTextMappingOutput) -> R)
 }
 
 /// Calls a LibUnicode text mapping with `text` and collects the text it writes.
-fn map_text(text: Utf16View<'_>, map: impl FnOnce(&[u16], UnicodeTextMappingOutput)) -> Utf16String {
-    let code_units: Vec<u16> = text.code_units().collect();
-    let ((), output) = collect_text(|output| map(&code_units, output));
-    Utf16String::from_utf16(&output)
+fn map_text(text: Utf16View<'_>, map: impl FnOnce(&[u16], UnicodeTextMappingOutput) -> bool) -> Option<Utf16String> {
+    text.with_utf16_code_units(|units| {
+        let (fits, output) = collect_text(|output| map(units, output));
+        fits.then(|| Utf16String::from_utf16(&output))
+    })
 }
 
 /// Unicode::apply_case_mapping: the full case mapping of `text`, in `locale` or else the root locale.
@@ -100,7 +108,7 @@ pub fn apply_case_mapping(
     mapping: CaseMapping,
     locale: Option<Utf16View<'_>>,
     preserve_existing: bool,
-) -> Utf16String {
+) -> Option<Utf16String> {
     let locale_code_units: Option<Vec<u16>> = locale.map(|locale| locale.code_units().collect());
     map_text(text, |code_units, output| {
         let (locale_pointer, locale_length) = locale_code_units
@@ -108,23 +116,32 @@ pub fn apply_case_mapping(
             .map_or((core::ptr::null(), 0), |locale| (locale.as_ptr(), locale.len()));
         // SAFETY: The text and locale buffers are valid for their lengths, and the output writes into a Vec.
         unsafe {
-            unicode_apply_case_mapping(
+            unicode_try_apply_case_mapping(
                 code_units.as_ptr(),
                 code_units.len(),
                 mapping as u8,
                 locale_pointer,
                 locale_length,
                 preserve_existing,
+                MAX_STRING_LENGTH,
                 output,
-            );
+            )
         }
     })
 }
 
 /// Unicode::normalize: `text` in the normalization form `form`.
-pub fn normalize(text: Utf16View<'_>, form: NormalizationForm) -> Utf16String {
+pub fn normalize(text: Utf16View<'_>, form: NormalizationForm) -> Option<Utf16String> {
     map_text(text, |code_units, output| {
         // SAFETY: The text buffer is valid for its length, and the output writes into a Vec.
-        unsafe { unicode_normalize(code_units.as_ptr(), code_units.len(), form as u8, output) };
+        unsafe {
+            unicode_normalize(
+                code_units.as_ptr(),
+                code_units.len(),
+                form as u8,
+                MAX_STRING_LENGTH,
+                output,
+            )
+        }
     })
 }

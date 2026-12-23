@@ -649,7 +649,7 @@ define_ops! {
         /// runtime's `to_boolean` helper. This is the slow path of `BranchTruthy`.
         ToBoolean,
         /// `String(value)` of the primitive input 0, through the runtime:
-        /// ToString, but the descriptive string of a symbol.
+        /// ToString, but the descriptive string of a symbol, or the empty value on overflow.
         PrimitiveToString,
         /// The builtin `intrinsic` of the `this` value input 0 and the
         /// arguments in the other inputs, of the kinds and representations its

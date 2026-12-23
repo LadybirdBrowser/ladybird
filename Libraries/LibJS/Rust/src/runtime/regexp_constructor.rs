@@ -13,7 +13,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER;
+use crate::runtime::abstract_operations::{SYMBOL_SPECIES_GETTER, checked_js_string_length_sum, max_js_string_length};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -332,7 +332,22 @@ impl RegExpConstructor {
         // 2. Let escaped be the empty String.
         let code_point_list = string.as_string().utf16_string();
         let code_point_list = Utf16View::of_string(&code_point_list);
-        let mut escaped = Utf16StringBuilder::with_capacity(code_point_list.length_in_code_units());
+        let mut capacity = code_point_list.length_in_code_units();
+        if capacity > max_js_string_length() / 6 {
+            let mut position = 0;
+            capacity = 0;
+            while position < code_point_list.length_in_code_units() {
+                let point = code_point_at(code_point_list, position);
+                let size = if position == 0 && is_ascii_alphanumeric(point.code_point) {
+                    4
+                } else {
+                    Utf16View::of_string(&encode_for_regexp_escape(point.code_point)).length_in_code_units()
+                };
+                capacity = checked_js_string_length_sum(vm, capacity, size, ErrorType::StringSizeMustNotOverflow)?;
+                position += point.code_unit_count;
+            }
+        }
+        let mut escaped = Utf16StringBuilder::with_capacity(capacity);
 
         // 3. Let cpList be StringToCodePoints(S).
 

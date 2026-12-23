@@ -12,7 +12,7 @@
 
 namespace Unicode {
 
-static void apply_case_mapping_to(Utf16View const& string, CaseMapping mapping, Optional<Utf16View> const& locale, bool preserve_existing, UnicodeTextMappingOutput output)
+static bool apply_case_mapping_to(Utf16View const& string, CaseMapping mapping, Optional<Utf16View> const& locale, bool preserve_existing, size_t max_length, UnicodeTextMappingOutput output)
 {
     auto icu_source = icu_string(string);
     auto const* source = reinterpret_cast<char16_t const*>(icu_source.getBuffer());
@@ -45,6 +45,8 @@ static void apply_case_mapping_to(Utf16View const& string, CaseMapping mapping, 
 
     UErrorCode status = U_ZERO_ERROR;
     auto const destination_length = map(nullptr, 0, nullptr, status);
+    if (destination_length < 0 || static_cast<size_t>(destination_length) > max_length || status == U_INDEX_OUTOFBOUNDS_ERROR)
+        return false;
     if (status != U_BUFFER_OVERFLOW_ERROR)
         verify_icu_success(status);
 
@@ -65,14 +67,20 @@ static void apply_case_mapping_to(Utf16View const& string, CaseMapping mapping, 
             static_cast<size_t>(iterator.newLength()));
     }
     verify_icu_success(status);
+    return true;
 }
 
 }
 
 extern "C" void unicode_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, UnicodeTextMappingOutput output)
 {
+    VERIFY(unicode_try_apply_case_mapping(text, length, mapping, locale, locale_length, preserve_existing, NumericLimits<size_t>::max(), output));
+}
+
+extern "C" bool unicode_try_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, size_t max_length, UnicodeTextMappingOutput output)
+{
     VERIFY(mapping <= to_underlying(Unicode::CaseMapping::Titlecase));
     auto locale_view = locale ? Optional<Utf16View> { Utf16View { reinterpret_cast<char16_t const*>(locale), locale_length } } : Optional<Utf16View> {};
-    Unicode::apply_case_mapping_to({ reinterpret_cast<char16_t const*>(text), length }, static_cast<Unicode::CaseMapping>(mapping), locale_view,
-        preserve_existing, output);
+    return Unicode::apply_case_mapping_to({ reinterpret_cast<char16_t const*>(text), length }, static_cast<Unicode::CaseMapping>(mapping), locale_view,
+        preserve_existing, max_length, output);
 }

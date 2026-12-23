@@ -1204,14 +1204,22 @@ extern "C" fn get_array_iterator(vm: &Vm, value: u64) -> ValueResult {
 
 /// `string.toLowerCase()`.
 #[jit_abi]
-extern "C" fn string_to_lowercase(vm: &Vm, string_value: u64) -> StringResult {
-    StringResult(StringPrototype::to_lowercase_string(vm, string(string_value).as_string()).0)
+extern "C" fn string_to_lowercase(vm: &Vm, string_value: u64) -> ValueResult {
+    ValueResult(
+        StringPrototype::to_lowercase_string(vm, string(string_value).as_string())
+            .unwrap_or(Value::EMPTY)
+            .0,
+    )
 }
 
 /// `string.toUpperCase()`.
 #[jit_abi]
-extern "C" fn string_to_uppercase(vm: &Vm, string_value: u64) -> StringResult {
-    StringResult(StringPrototype::to_uppercase_string(vm, string(string_value).as_string()).0)
+extern "C" fn string_to_uppercase(vm: &Vm, string_value: u64) -> ValueResult {
+    ValueResult(
+        StringPrototype::to_uppercase_string(vm, string(string_value).as_string())
+            .unwrap_or(Value::EMPTY)
+            .0,
+    )
 }
 
 /// `string.lastIndexOf(search_string, position)`.
@@ -1416,30 +1424,30 @@ extern "C" fn string_locale_compare(vm: &Vm, string_value: u64, that_value: u64)
 
 /// `string.toLocaleLowerCase()`, which maps the case for the default locale.
 #[jit_abi]
-extern "C" fn string_to_locale_lowercase(vm: &Vm, string_value: u64) -> StringResult {
-    StringResult(
+extern "C" fn string_to_locale_lowercase(vm: &Vm, string_value: u64) -> ValueResult {
+    ValueResult(
         transform_case_string(
             vm,
             string(string_value).as_string(),
             Value::UNDEFINED,
             TargetCase::Lower,
         )
-        .must()
+        .unwrap_or(Value::EMPTY)
         .0,
     )
 }
 
 /// `string.toLocaleUpperCase()`, which maps the case for the default locale.
 #[jit_abi]
-extern "C" fn string_to_locale_uppercase(vm: &Vm, string_value: u64) -> StringResult {
-    StringResult(
+extern "C" fn string_to_locale_uppercase(vm: &Vm, string_value: u64) -> ValueResult {
+    ValueResult(
         transform_case_string(
             vm,
             string(string_value).as_string(),
             Value::UNDEFINED,
             TargetCase::Upper,
         )
-        .must()
+        .unwrap_or(Value::EMPTY)
         .0,
     )
 }
@@ -1497,7 +1505,11 @@ extern "C" fn symbol_to_string(vm: &Vm, symbol: u64) -> ValueResult {
     if !symbol.is_symbol() {
         return ValueResult::DECLINED;
     }
-    ValueResult(SymbolPrototype::descriptive_string(vm, symbol.as_symbol()).0)
+    ValueResult(
+        SymbolPrototype::descriptive_string(vm, symbol.as_symbol())
+            .unwrap_or(Value::EMPTY)
+            .0,
+    )
 }
 
 /// `regexp.test(string)`, or the empty value when the call needs the ordinary path.

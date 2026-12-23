@@ -35,7 +35,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
-use crate::utf16::{Utf16StringBuilder, Utf16View};
+use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
 
 /// RegExpObject::Flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -435,7 +435,7 @@ impl RegExpObject {
     }
 
     // 22.2.6.13.1 EscapeRegExpPattern ( P, F ), https://tc39.es/ecma262/#sec-escaperegexppattern
-    pub fn escape_regexp_pattern(&self) -> Utf16String {
+    pub fn escape_regexp_pattern(&self) -> Option<Utf16String> {
         // 1. Let S be a String in the form of a Pattern[~UnicodeMode] (Pattern[+UnicodeMode] if F contains "u") equivalent
         //    to P interpreted as UTF-16 encoded Unicode code points (6.1.4), in which certain code points are escaped as
         //    described below. S may or may not be identical to P; however, the Abstract Closure that would result from
@@ -452,59 +452,51 @@ impl RegExpObject {
         let pattern = self.pattern();
         let pattern = Utf16View::of_string(&pattern);
         if pattern.is_empty() {
-            return Utf16String::from_utf8("(?:)");
+            return Some(Utf16String::from_utf8("(?:)"));
         }
 
         // FIXME: Check the 'u' and 'v' flags and escape accordingly
         // NB: Only code points of the BMP are ever escaped, so walking the pattern by code unit gives the same string
         //     as walking it by code point.
-        let mut builder = Utf16StringBuilder::new();
-        let mut escaped = false;
-        let mut in_character_class = false;
-
-        for code_unit in pattern.code_units() {
-            if escaped {
-                escaped = false;
-                builder.append_ascii("\\");
-
-                match code_unit {
-                    0x0a => builder.append_ascii("n"),
-                    0x0d => builder.append_ascii("r"),
-                    LINE_SEPARATOR => builder.append_ascii("u2028"),
-                    PARAGRAPH_SEPARATOR => builder.append_ascii("u2029"),
-                    _ => builder.append_code_unit(code_unit),
-                }
-                continue;
-            }
-
-            if code_unit == u16::from(b'\\') {
-                escaped = true;
-                continue;
-            }
-
-            if code_unit == u16::from(b'[') {
-                in_character_class = true;
-            } else if code_unit == u16::from(b']') {
-                in_character_class = false;
-            }
-
-            match code_unit {
-                0x2f => {
-                    if in_character_class {
-                        builder.append_ascii("/");
-                    } else {
-                        builder.append_ascii("\\/");
+        let parts = || {
+            let mut escaped = false;
+            let mut in_character_class = false;
+            pattern.code_units().map(move |unit| {
+                let was_escaped = escaped;
+                escaped = !was_escaped && unit == u16::from(b'\\');
+                if !was_escaped {
+                    match unit {
+                        0x5b => in_character_class = true,
+                        0x5d => in_character_class = false,
+                        _ => {}
                     }
                 }
-                0x0a => builder.append_ascii("\\n"),
-                0x0d => builder.append_ascii("\\r"),
-                LINE_SEPARATOR => builder.append_ascii("\\u2028"),
-                PARAGRAPH_SEPARATOR => builder.append_ascii("\\u2029"),
-                _ => builder.append_code_unit(code_unit),
+                let escape = match unit {
+                    0x2f if !in_character_class && !was_escaped => "\\/",
+                    0x0a => "\\n",
+                    0x0d => "\\r",
+                    LINE_SEPARATOR => "\\u2028",
+                    PARAGRAPH_SEPARATOR => "\\u2029",
+                    _ => return (unit, None),
+                };
+                (unit, Some(if was_escaped { &escape[1..] } else { escape }))
+            })
+        };
+        if pattern.length_in_code_units() > MAX_STRING_LENGTH / 6 {
+            parts().try_fold(0usize, |length, (_, escape)| {
+                let length = length + escape.map_or(1, str::len);
+                (length <= MAX_STRING_LENGTH).then_some(length)
+            })?;
+        }
+        let mut builder = Utf16StringBuilder::new();
+        for (unit, escape) in parts() {
+            if let Some(escape) = escape {
+                builder.append_ascii(escape);
+            } else {
+                builder.append_code_unit(unit);
             }
         }
-
-        builder.to_utf16_string()
+        Some(builder.to_utf16_string())
     }
 }
 

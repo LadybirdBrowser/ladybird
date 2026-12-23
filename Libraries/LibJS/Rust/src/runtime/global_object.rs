@@ -16,7 +16,9 @@ use crate::interpreter::vm::{EvalMode, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{CallerMode, perform_eval};
+use crate::runtime::abstract_operations::{
+    CallerMode, checked_js_string_length_sum, max_js_string_length, perform_eval,
+};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -690,11 +692,25 @@ impl GlobalObject {
         let string = vm.argument(0).to_utf16_string(vm)?;
         let string = Utf16View::of_string(&string);
 
-        // 3. Let R be the empty String.
-        let mut escaped = Vec::with_capacity(string.length_in_code_units());
-
         // 4. Let unescapedSet be the string-concatenation of the ASCII word characters and "@*+-./".
         let unescaped_set = AsciiSet::new(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@*_+-./");
+
+        let mut length = string.length_in_code_units();
+        if length > max_js_string_length() / 6 {
+            for unit in string.code_units() {
+                if !unescaped_set.contains(unit) {
+                    length = checked_js_string_length_sum(
+                        vm,
+                        length,
+                        if unit < 256 { 2 } else { 5 },
+                        ErrorType::StringSizeMustNotOverflow,
+                    )?;
+                }
+            }
+        }
+
+        // 3. Let R be the empty String.
+        let mut escaped = Vec::with_capacity(length);
 
         // 2. Let length be the length of string.
         // 5. Let k be 0.
@@ -832,13 +848,32 @@ fn encode(vm: &Vm, string: Utf16View<'_>, unescaped_set: &str) -> ThrowCompletio
     // 1. Let strLen be the length of string.
     let string_length = string.length_in_code_units();
 
-    // 2. Let R be the empty String.
-    let mut encoded_builder = Vec::with_capacity(string_length);
-
     // 3. Let alwaysUnescaped be the string-concatenation of the ASCII word characters and "-.!~*'()".
     // 4. Let unescapedSet be the string-concatenation of alwaysUnescaped and extraUnescaped.
     // OPTIMIZATION: We pass in the entire unescapedSet as a StringView to avoid an extra allocation.
     let unescaped_set = AsciiSet::new(unescaped_set.as_bytes());
+
+    let mut capacity = string_length;
+    if string_length > max_js_string_length() / 9 {
+        let mut index = 0;
+        capacity = 0;
+        while index < string_length {
+            let point = code_point_at(string, index);
+            let Some(character) = char::from_u32(point.code_point) else {
+                return vm.throw_completion(ErrorKind::URIError, ErrorType::URIMalformed, &[]);
+            };
+            let size = if unescaped_set.contains(string.code_unit_at(index)) {
+                1
+            } else {
+                3 * character.len_utf8()
+            };
+            capacity = checked_js_string_length_sum(vm, capacity, size, ErrorType::StringSizeMustNotOverflow)?;
+            index += point.code_unit_count;
+        }
+    }
+
+    // 2. Let R be the empty String.
+    let mut encoded_builder = Vec::with_capacity(capacity);
 
     // 5. Let k be 0.
     let mut k = 0;

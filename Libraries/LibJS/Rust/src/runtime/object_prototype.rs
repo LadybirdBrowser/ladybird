@@ -14,7 +14,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::require_object_coercible;
+use crate::runtime::abstract_operations::{checked_js_string_length_sum, require_object_coercible};
 use crate::runtime::boolean_object::BooleanObject;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -321,6 +321,12 @@ impl ObjectPrototype {
         let tag = if !to_string_tag.is_string() {
             Utf16View::Ascii(builtin_tag.as_bytes())
         } else {
+            checked_js_string_length_sum(
+                vm,
+                to_string_tag.as_string().length_in_utf16_code_units(),
+                "[object ]".len(),
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
             custom_tag = to_string_tag.as_string().utf16_string();
             Utf16View::of_string(&custom_tag)
         };

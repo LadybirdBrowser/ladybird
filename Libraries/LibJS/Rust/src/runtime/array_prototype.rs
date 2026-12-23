@@ -5,7 +5,6 @@
  */
 
 use core::cell::RefCell;
-use liballocator::Vector;
 use std::collections::HashSet;
 
 use ak::Utf16String;
@@ -1407,7 +1406,7 @@ impl ArrayPrototype {
         let separator = Utf16View::Ascii(b",");
 
         // 4. Let R be the empty String.
-        let mut builder = Vector::new();
+        let mut builder = Utf16StringBuilder::new();
 
         // 5. Let k be 0.
         // 6. Repeat, while k < len,
@@ -1415,7 +1414,13 @@ impl ArrayPrototype {
             // a. If k > 0, then
             if i > 0 {
                 // i. Set R to the string-concatenation of R and separator.
-                separator.append_to(&mut builder);
+                checked_js_string_length_sum(
+                    vm,
+                    builder.len(),
+                    separator.length_in_code_units(),
+                    ErrorType::StringSizeMustNotOverflow,
+                )?;
+                builder.append(separator);
             }
 
             // b. Let nextElement be ? Get(array, ! ToString(k)).
@@ -1427,8 +1432,14 @@ impl ArrayPrototype {
                 let locale_string_result = value.invoke(vm, &NAMES.toLocaleString, &[locales, options])?;
 
                 // ii. Set R to the string-concatenation of R and S.
-                let string = locale_string_result.to_utf16_string(vm)?;
-                Utf16View::of_string(&string).append_to(&mut builder);
+                let string = locale_string_result.to_primitive_string(vm)?;
+                checked_js_string_length_sum(
+                    vm,
+                    builder.len(),
+                    string.length_in_utf16_code_units(),
+                    ErrorType::StringSizeMustNotOverflow,
+                )?;
+                builder.append(string.utf16_string_view());
             }
 
             // d. Increase k by 1.
@@ -1437,7 +1448,7 @@ impl ArrayPrototype {
         // 7. Return R.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            Utf16String::from_utf16(&builder),
+            builder.to_utf16_string(),
         )))
     }
 
