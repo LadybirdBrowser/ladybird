@@ -7,7 +7,7 @@
 //! Runs the commands of a recording of cargo's builds (see recorder.py), with the stand-ins that build scripts printed
 //! while cargo was recorded replaced by what they print when they run.
 //!
-//!   driver rustc <depfile> <tag>=<build script output>... -- <rustc> <args>...
+//!   driver rustc <depfile> <dependencies file> <tag>=<build script output>... -- <rustc> <args>...
 //!   driver build-script <output> <tag>=<build script output>... -- <build script>
 //!
 //! While recording, each build script prints one of each kind of output, tagged c2n_<hash>, so cargo puts the tags
@@ -15,7 +15,9 @@
 //! its metadata as DEP_ variables. Swapping each tag for the real output leaves cargo's rules to cargo.
 //!
 //! Both run in the environment of the recording, which the command line they're run from sets, and show what the
-//! command printed only when it fails, as a build with cargo does.
+//! command printed only when it fails, as a build with cargo does. With $CARGO_REPLAY_DISTRIBUTOR set, the rustc of a
+//! lib is handed to it instead (see distribution_command()), along with the dependencies file, which lists what rustc
+//! reads of the dependencies.
 
 use std::collections::{BTreeMap, HashMap};
 use std::env;
@@ -330,6 +332,71 @@ fn split_arguments(args: &[String], fixed: usize) -> Result<Arguments<'_>, Strin
     })
 }
 
+fn json_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Whether a distributor can build the unit elsewhere: rustc links nothing for a lib, so it needs no linker there.
+fn distributable(argv: &[String]) -> bool {
+    let types: Vec<&String> = argv
+        .windows(2)
+        .filter(|w| w[0] == "--crate-type")
+        .map(|w| &w[1])
+        .collect();
+    !types.is_empty() && types.iter().all(|t| matches!(t.as_str(), "lib" | "rlib" | "staticlib"))
+}
+
+/// The command that hands the job to $CARGO_REPLAY_DISTRIBUTOR as a JSON file of its command line, environment,
+/// directory, depfile and the dependencies it reads, and the file; the distributor runs it somewhere and leaves the
+/// outputs where rustc would. The environment may hold secrets, so only the user reads the file, which is removed once
+/// the distributor is done with it.
+fn distribution_command(
+    distributor: &str,
+    argv: &[String],
+    environment: &Environment,
+    depfile: &str,
+    dependencies: &str,
+) -> Result<(Command, String), String> {
+    let cwd = env::current_dir().map_err(|e| e.to_string())?;
+    let list = |items: Vec<String>| items.join(",");
+    let job = format!(
+        "{{\"argv\":[{}],\"env\":{{{}}},\"cwd\":{},\"depfile\":{},\"dependencies\":{}}}",
+        list(argv.iter().map(|a| json_string(a)).collect()),
+        list(
+            environment
+                .iter()
+                .map(|(k, v)| format!("{}:{}", json_string(k), json_string(v)))
+                .collect()
+        ),
+        json_string(&cwd.to_string_lossy()),
+        json_string(depfile),
+        json_string(dependencies),
+    );
+    let job_file = format!("{depfile}.job.json");
+    let mut file = fs::OpenOptions::new();
+    file.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    std::io::Write::write_all(
+        &mut file.open(&job_file).map_err(|e| format!("{job_file}: {e}"))?,
+        job.as_bytes(),
+    )
+    .map_err(|e| format!("{job_file}: {e}"))?;
+    let mut command = Command::new(distributor);
+    command.arg(&job_file);
+    Ok((command, job_file))
+}
+
 /// The JSON string that starts at the beginning of s, decoded.
 fn decode_json_string(s: &str) -> Option<String> {
     let mut chars = s.strip_prefix('"')?.chars();
@@ -396,15 +463,29 @@ fn print_output(stdout: &[u8], stderr: &str) {
 }
 
 fn run_rustc(args: &[String]) -> Result<i32, String> {
-    let arguments = split_arguments(args, 1)?;
+    let arguments = split_arguments(args, 2)?;
     let depfile = &arguments.fixed[0];
+    let dependencies = &arguments.fixed[1];
     let outputs = read_outputs(arguments.tags)?;
     let (argv, environment) = substitute_rustc(arguments.command, env::vars().collect(), &outputs)?;
-    let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).env_clear().envs(environment);
-    let slot = local_slot()?;
-    let result = command.output().map_err(|e| format!("{}: {e}", argv[0]))?;
+    // What another machine compiles doesn't take a slot here.
+    let (mut command, slot, job_file) = match env::var("CARGO_REPLAY_DISTRIBUTOR") {
+        Ok(distributor) if !distributor.is_empty() && distributable(&argv) && !depfile.is_empty() => {
+            let (command, job_file) = distribution_command(&distributor, &argv, &environment, depfile, dependencies)?;
+            (command, None, Some(job_file))
+        }
+        _ => {
+            let mut command = Command::new(&argv[0]);
+            command.args(&argv[1..]).env_clear().envs(environment);
+            (command, Some(local_slot()?), None)
+        }
+    };
+    let result = command.output();
     drop(slot);
+    if let Some(job_file) = job_file {
+        fs::remove_file(&job_file).ok();
+    }
+    let result = result.map_err(|e| format!("{}: {e}", argv[0]))?;
     let code = result.status.code().unwrap_or(1);
     if code != 0 {
         print_output(
