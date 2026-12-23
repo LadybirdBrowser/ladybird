@@ -194,13 +194,8 @@ impl TypedArrayBase {
         kind: Kind,
     ) -> TypedArrayBase {
         let element_size = kind.element_type().size() as u8;
-        let object = Object::new_with_prototype(
-            vm,
-            class,
-            realm,
-            Some(prototype),
-            MayInterfereWithIndexedPropertyAccess::Yes,
-        );
+        let shape = realm.intrinsics().shape_for_new_typed_array(vm, prototype);
+        let object = Object::new_with_shape(class, shape, MayInterfereWithIndexedPropertyAccess::Yes);
         object.set_is_typed_array();
         let typed_array = TypedArrayBase {
             base: object,
