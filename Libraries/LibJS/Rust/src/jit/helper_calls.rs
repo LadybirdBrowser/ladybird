@@ -194,24 +194,41 @@ macro_rules! jit_intrinsics {
     };
 }
 
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether `signature` (see `jit_function_signature!`) is that of a function of the types `parameters` that returns a
+/// `result`.
+pub(super) const fn signature_is(signature: (&[&str], &str), parameters: &[&str], result: &str) -> bool {
+    if signature.0.len() != parameters.len() || !same(signature.1, result) {
+        return false;
+    }
+    let mut i = 0;
+    while i < parameters.len() {
+        if !same(signature.0[i], parameters[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Whether a helper of the parameter and return types `signature` (see `jit_function_signature!`) takes what JIT code
 /// passes for `call` and returns what it expects: the VM, then a u64 for each tagged operand, an i32 for each int32
 /// operand, and a pointer and a count for `HelperOperand::Values`, and a u64 back.
 const fn helper_takes(call: Option<HelperCall>, (parameters, result): (&[&str], &str)) -> bool {
-    const fn same(a: &str, b: &str) -> bool {
-        let (a, b) = (a.as_bytes(), b.as_bytes());
-        if a.len() != b.len() {
-            return false;
-        }
-        let mut i = 0;
-        while i < a.len() {
-            if a[i] != b[i] {
-                return false;
-            }
-            i += 1;
-        }
-        true
-    }
     let Some(call) = call else {
         return false;
     };

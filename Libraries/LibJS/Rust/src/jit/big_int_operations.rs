@@ -11,9 +11,10 @@
 use core::convert::identity;
 
 use libjs_jit::bytecode::OpCode;
-use libjs_runtime_macros::{jit_abi, jit_function_address};
+use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature};
 use num_bigint::Sign;
 
+use super::helper_calls::signature_is;
 use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -42,6 +43,11 @@ macro_rules! define_operations {
             extern "C" fn $name(vm: &Vm, lhs: u64, rhs: u64) -> u64 {
                 apply(vm, lhs, rhs, $($argument),*)
             }
+
+            const _: () = assert!(
+                signature_is(jit_function_signature!($name), &["&Vm", "u64", "u64"], "u64"),
+                concat!(stringify!($name), " does not take or return what JIT code passes and expects"),
+            );
         )*
 
         /// The address of the runtime helper of the operator of `opcode`, or 0 if it has none.
