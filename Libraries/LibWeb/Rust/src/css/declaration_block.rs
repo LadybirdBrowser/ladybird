@@ -691,6 +691,35 @@ impl DeclarationBlockBuilder {
         }
     }
 
+    /// Distinct longhands, as in most lists of presentation attributes, already have their
+    /// specified order. Move them into place without expanding them or repeatedly looking
+    /// through earlier declarations for duplicates and shorthands pending substitution.
+    pub(crate) fn from_specified_properties(mut declarations: impl ExactSizeIterator<Item = DeclaredProperty>) -> Self {
+        let mut block = Self {
+            properties: Vec::with_capacity(declarations.len()),
+            ..Self::default()
+        };
+        let mut seen = [0; PROPERTY_BITSET_WORDS];
+        while let Some(declaration) = declarations.next() {
+            let id = declaration.property_id;
+            if MutableDeclarationBlock::has_bit(&seen, id)
+                || property_is_shorthand(id)
+                || matches!(&*declaration.value, StyleValueData::Shorthand(_))
+            {
+                // Expansion can introduce duplicates and pending substitutions. Leave the
+                // rest, including this declaration, to the ordinary ordering rules.
+                block.append_in_specified_order(declaration);
+                for remaining in declarations {
+                    block.append_in_specified_order(remaining);
+                }
+                break;
+            }
+            MutableDeclarationBlock::set_bit(&mut seen, id);
+            block.properties.push(declaration);
+        }
+        block
+    }
+
     // https://drafts.csswg.org/cssom/#concept-declarations-specified-order
     pub(crate) fn append_in_specified_order(&mut self, declaration: DeclaredProperty) {
         // The specified order for declarations is the same as specified, but with shorthand properties expanded into their
@@ -1289,10 +1318,9 @@ pub unsafe extern "C" fn rust_declaration_block_create(
     custom_properties: *const FfiDeclaredProperty,
     custom_property_count: usize,
 ) -> *mut DeclarationBlock {
-    let mut data = DeclarationBlockBuilder::default();
-    for index in 0..property_count {
-        data.append_in_specified_order(unsafe { declaration_from_view(&*properties.add(index)) });
-    }
+    let mut data = DeclarationBlockBuilder::from_specified_properties(
+        (0..property_count).map(|index| unsafe { declaration_from_view(&*properties.add(index)) }),
+    );
     for index in 0..custom_property_count {
         let property = unsafe { &*custom_properties.add(index) };
         data.set_custom_property(CssString::from_utf16(&property.name.to_utf16().unwrap()), unsafe {
@@ -1675,6 +1703,42 @@ mod tests {
             important: declaration.important,
             value: declaration.value.clone(),
         }
+    }
+
+    #[test]
+    fn specified_properties_keep_order_and_importance_after_distinct_longhands() {
+        let hint = |property_id, important| DeclaredProperty {
+            property_id,
+            important,
+            value: crate::css::style_value::shared_style_value(StyleValueData::Keyword {
+                keyword: crate::css::style_compute::keyword::INHERIT,
+            }),
+        };
+        let width = hint(property_id::WIDTH, false);
+        let height = hint(property_id::HEIGHT, false);
+        let margin = hint(property_id::MARGIN_TOP, true);
+        let distinct = DeclarationBlockBuilder::from_specified_properties(
+            [width.clone(), height.clone(), margin.clone()].into_iter(),
+        );
+        assert_eq!(distinct.properties.len(), 3);
+        assert_eq!(distinct.properties[0].property_id, property_id::WIDTH);
+        assert_eq!(distinct.properties[1].property_id, property_id::HEIGHT);
+        assert_eq!(distinct.properties[2].property_id, property_id::MARGIN_TOP);
+        assert!(distinct.properties[2].important);
+
+        let repeated = DeclarationBlockBuilder::from_specified_properties(
+            [width.clone(), height, hint(property_id::WIDTH, true), width].into_iter(),
+        );
+        assert_eq!(repeated.properties.len(), 2);
+        assert_eq!(repeated.properties[0].property_id, property_id::HEIGHT);
+        assert_eq!(repeated.properties[1].property_id, property_id::WIDTH);
+        assert!(repeated.properties[1].important);
+
+        let shorthand =
+            DeclarationBlockBuilder::from_specified_properties([margin, hint(property_id::MARGIN, false)].into_iter());
+        assert_eq!(shorthand.properties.len(), 4);
+        assert_eq!(shorthand.properties[0].property_id, property_id::MARGIN_TOP);
+        assert!(shorthand.properties[0].important);
     }
 
     #[test]

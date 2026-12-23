@@ -1481,11 +1481,12 @@ pub unsafe extern "C" fn style_engine_set_element_presentational_hint_properties
     };
     // A hint may name a shorthand. Expanded as any declaration block is, it declares every longhand it decides, and so
     // do all declarations the engine is given.
-    let mut hints = crate::css::declaration_block::DeclarationBlockBuilder::default();
-    for property in properties {
+    let hints = crate::css::declaration_block::DeclarationBlockBuilder::from_specified_properties(
         // SAFETY: Guaranteed by the caller.
-        hints.append_in_specified_order(unsafe { declaration_from_view(property) });
-    }
+        properties
+            .iter()
+            .map(|property| unsafe { declaration_from_view(property) }),
+    );
     let has_transitions = declares_transitions(
         hints
             .properties
