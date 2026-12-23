@@ -15,6 +15,12 @@
 //! as it is; readers that need a tagged value box it. Comparisons that jump
 //! branch on the raw comparison result.
 //!
+//! The interpreter boxes doubles that are integers as int32 values, so
+//! feedback says int32 as well where floating point data was integral so far,
+//! like the zeros and ones of an identity matrix. An operation on a value
+//! that the graph knows to come from floating point data takes the doubles
+//! instead: that needs no conversions, and no exit once the data changes.
+//!
 //! Instructions that only saw numbers, including doubles, check their operands
 //! once and operate on unboxed doubles. Bitwise operations convert those to
 //! int32 values. These checks let representation selection unbox loop phis,
@@ -41,6 +47,7 @@ use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
+use crate::ir::ElementsKind;
 use crate::ir::Float64UnaryOp;
 use crate::ir::NodeId;
 use crate::ir::Op;
@@ -566,6 +573,86 @@ impl<'a> GraphBuilder<'a, '_> {
 
     // Int32 speculation.
 
+    /// Whether `value` is a number made from floating point data (elements of
+    /// float typed arrays and DataViews, and arithmetic on them), which only
+    /// happens to be an int32 where feedback says so. Results of rounding are
+    /// not: code rounds to get integers.
+    fn is_floating_point_data(&self, value: NodeId) -> bool {
+        // NB: Layers of merges with many inputs would take exponential time without a limit on the nodes to visit.
+        const MAX_VISITS: u32 = 64;
+        self.is_floating_point_data_within(value, 0, &mut { MAX_VISITS })
+    }
+
+    /// The same, looking at no more than `visits` nodes, which it counts down.
+    fn is_floating_point_data_within(&self, value: NodeId, depth: u32, visits: &mut u32) -> bool {
+        const MAX_DEPTH: u32 = 6;
+        if depth > MAX_DEPTH || *visits == 0 {
+            return false;
+        }
+        *visits -= 1;
+        let node = self.graph.node(value);
+        match node.op {
+            Op::BoxFloat64 => self.is_floating_point_data_within(node.inputs[0], depth + 1, visits),
+            Op::LoadElementAt {
+                kind: ElementsKind::TypedArray(element),
+            }
+            | Op::LoadDataViewValue { element } => element.is_float(),
+            Op::Float64Unary {
+                op: Float64UnaryOp::Negate | Float64UnaryOp::Sqrt | Float64UnaryOp::Abs,
+            } => self.is_floating_point_data_within(node.inputs[0], depth + 1, visits),
+            Op::Float64Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div,
+            } => node
+                .inputs
+                .iter()
+                .any(|input| self.is_floating_point_data_within(*input, depth + 1, visits)),
+            // NB: Constants fit in with both kinds of numbers.
+            Op::Phi => {
+                let is_constant = |input: NodeId| self.graph.constant_value(input).is_some();
+                let mut inputs = node
+                    .inputs
+                    .iter()
+                    .copied()
+                    .filter(|input| !is_constant(*input))
+                    .peekable();
+                inputs.peek().is_some()
+                    && inputs.all(|input| self.is_floating_point_data_within(input, depth + 1, visits))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `operation` computes with floating point data, and can do so with doubles.
+    fn computes_with_floating_point_data(&mut self, operation: Operation) -> Result<bool, CompileFailure> {
+        let (first, second) = match operation {
+            Operation::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
+                lhs,
+                rhs,
+                ..
+            } => (lhs, Some(rhs)),
+            Operation::Compare { lhs, rhs, .. } => (OperationInput::Operand(lhs), Some(rhs)),
+            Operation::Unary {
+                op: UnaryOp::Plus | UnaryOp::Minus,
+                src,
+                ..
+            }
+            | Operation::Update { src, .. } => (OperationInput::Operand(src), None),
+            Operation::Binary { .. } | Operation::Unary { .. } => return Ok(false),
+        };
+        // NB: Operations on doubles exit for other operands than numbers.
+        if !self.may_speculate(ExitKind::BadType) {
+            return Ok(false);
+        }
+        for input in [Some(first), second].into_iter().flatten() {
+            let value = self.read_input(input)?;
+            if self.is_floating_point_data(value) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether the instruction being built may speculate that its operands
     /// are int32 values, and its result too if `can_overflow`.
     fn may_speculate_int32(&self, instruction: &Instruction, can_overflow: bool) -> bool {
@@ -626,6 +713,9 @@ impl<'a> GraphBuilder<'a, '_> {
         instruction: &Instruction,
         operation: Operation,
     ) -> Result<Option<Flow>, CompileFailure> {
+        if self.computes_with_floating_point_data(operation)? {
+            return Ok(None);
+        }
         match operation {
             Operation::Binary { op, dst, lhs, rhs } => {
                 if op == BinaryOp::Div || !self.may_speculate_int32(instruction, op.int32_can_overflow()) {

@@ -16,8 +16,7 @@ jit.compile(countBelow);
 // CHECK-FUNCTION: countBelow
 // CHECK-PASS: graph building
 // CHECK: [[KEY:v[0-9]+]]:float64 = LoadElementAt TypedArray(Float64)
-// CHECK-NEXT: [[BOXED:v[0-9]+]] = BoxFloat64 ([[KEY]])
-// CHECK: CheckInt32 ([[BOXED]])
+// CHECK: Float64LessThan ([[KEY]],
 // CHECK-PASS: dead code elimination#2
 // CHECK: Float64LessThan ([[KEY]],
 // CHECK-NOT: BoxFloat64 ([[KEY]])
