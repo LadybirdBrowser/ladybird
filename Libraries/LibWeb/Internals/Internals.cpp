@@ -471,8 +471,8 @@ static bool has_pending_image_loads(HTML::Window& window)
         if (it.value && it.value->is_fetching())
             return true;
     }
-    // An image that its draws have decoded again at another size is shown at that size once the decode lands.
-    return DOM::RustFFI::rust_bitmap_images_have_decodes_at_other_sizes_in_flight();
+    // An image that is decoded for its draws is shown once the decode lands.
+    return DOM::RustFFI::rust_bitmap_images_have_decodes_in_flight();
 }
 
 static WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zone)

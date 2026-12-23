@@ -4857,6 +4857,18 @@ void LocalNavigable::render_screenshot_frame(ScreenshotFrame frame, Function<voi
     });
 }
 
+// Decodes the images that the last recordings of the documents drew nothing for, as they have no frame, and answers
+// whether there were any.
+static bool decode_drawn_images_without_frames(ReadonlySpan<GC::Root<LocalNavigable>> navigables)
+{
+    bool decoded_any = false;
+    for (auto const& navigable : navigables) {
+        if (auto document = navigable->active_document())
+            decoded_any |= document->decode_drawn_images_without_frames();
+    }
+    return decoded_any;
+}
+
 void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Function<void(Compositor::ScreenshotResult)> callback)
 {
     if (has_been_destroyed() || !has_compositor_context()) {
@@ -4871,23 +4883,38 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
     // The compositor composes the display lists this process last published for the navigables of the subtree. A
     // descendant that has not painted since it changed, such as one whose document has just loaded, would be missing
     // from the screenshot, so paint it first as the rendering update would, after preparing the canvases.
+    auto update_layout = [&] {
+        if (auto document = active_document())
+            document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+    };
     // NB: The wait for the remote descendants lets tasks run, and one can change the document after the layout that
     //     the screenshot was asked for with, so it's laid out again before it's painted.
-    if (auto document = active_document())
-        document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+    update_layout();
     page().prepare_canvas_contexts_for_compositing();
     auto navigables = hosted_inclusive_descendant_navigables();
-    for (auto& navigable : navigables.in_reverse()) {
-        if (navigable.ptr() != this)
-            navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::ProcessScreenshot);
-    }
+    // The screenshot is of what the compositor composes, so every committed frame is presented before it is taken.
+    auto commit_and_present_frames = [&] {
+        for (auto& navigable : navigables.in_reverse()) {
+            if (navigable.ptr() != this)
+                navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::ProcessScreenshot);
+        }
+        if (!commit_frame(frame.paint_config))
+            return false;
+        main_thread_event_loop().take_committed_frames_in();
+        return true;
+    };
 
     // A transport that has closed leaves no connection behind, possibly before the page hears of the loss.
     auto wait_for_lost_compositor = [&] {
         page().did_lose_compositor();
         render_screenshot_frame_once_compositor_reconnects(frame, move(callback));
     };
-    if (!commit_frame(frame.paint_config)) {
+    bool presented_frames = commit_and_present_frames();
+    if (presented_frames && decode_drawn_images_without_frames(navigables)) {
+        update_layout();
+        presented_frames = commit_and_present_frames();
+    }
+    if (!presented_frames) {
         if (!compositor_context().has_compositor_connection()) {
             wait_for_lost_compositor();
             return;
@@ -4895,8 +4922,6 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
         fail_screenshot_frame(page(), frame.request_id, move(callback));
         return;
     }
-    // The screenshot is of what the compositor composes, so every frame committed before it is presented first.
-    main_thread_event_loop().take_committed_frames_in();
     if (!compositor_context().name_screenshot_frame(frame.request_id, frame.size, frame.origin)) {
         wait_for_lost_compositor();
         return;
