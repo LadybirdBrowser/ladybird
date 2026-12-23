@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // The frame of a JPEG decoded at a reduced size that is discarded to save memory is decoded again at the same
-    // reduced size, and its pixels can still be read at full size.
+    // The frame of a JPEG decoded at a reduced size that is discarded to save memory leaves the image its natural size,
+    // and its pixels can still be read at full size.
     function jpegURL() {
         const canvas = document.createElement("canvas");
         canvas.width = 2048;
@@ -25,7 +25,7 @@
 
         println(`frame before discard: ${internals.decodedImageFrameSize(image)}`);
         println(`discarded at least one frame: ${internals.discardDecodedImageFrames() > 0}`);
-        println(`frame after discard: ${internals.decodedImageFrameSize(image)}`);
+        println(`frame after discard: ${internals.decodedImageFrameSize(image) || "none"}`);
         println(`natural size after discard: ${image.naturalWidth}x${image.naturalHeight}`);
 
         const canvas = document.createElement("canvas");

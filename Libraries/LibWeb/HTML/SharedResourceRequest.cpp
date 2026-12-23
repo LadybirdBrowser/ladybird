@@ -262,15 +262,14 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
     if (auto sniffed_type = MimeSniff::Resource::sniff(data, { .sniffing_context = MimeSniff::SniffingContext::Image }); sniffed_type.is_image())
         facts().resource->image_mime_type = sniffed_type.essence();
 
-    // NB: Nothing tells the document of an SVG image how large it draws its images, so they are decoded at full size.
-    bool may_decode_at_reduced_sizes = !document().is_decoded_svg();
-    auto ideal_size = may_decode_at_reduced_sizes ? ideal_size_for_first_decode_in(document()) : Optional<Gfx::IntSize> {};
+    // NB: The images of the document of an SVG image are decoded at full size, see create_bitmap_decoded_image_data().
+    auto ideal_size = document().is_decoded_svg() ? Optional<Gfx::IntSize> {} : ideal_size_for_first_decode_in(document());
 
     // NB: Keeping the encoded data lets the decoded image data discard its frame while it is not in use. The decode
     //     request copies the bytes before it returns, so the handler can own the buffer they are read from.
     auto encoded_data = make<ByteBuffer>(move(data));
     auto encoded_bytes = encoded_data->bytes();
-    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, may_decode_at_reduced_sizes, encoded_data = move(encoded_data)](Web::Platform::DecodedImage& result) mutable -> ErrorOr<void> {
+    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, encoded_data = move(encoded_data)](Web::Platform::DecodedImage& result) mutable -> ErrorOr<void> {
         GC::Ptr<DecodedImageData> image_data;
         if (result.session_id != 0) {
             // Streaming animated decode, which the compositor moves through.
@@ -284,7 +283,7 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
             // Single-shot decode, which keeps only the first frame.
             VERIFY(!result.frames.is_empty());
             auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space, move(result.gain_map)));
-            image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), move(*encoded_data), result.natural_size, may_decode_at_reduced_sizes && result.can_decode_at_reduced_sizes);
+            image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), move(*encoded_data), result.natural_size, result.can_decode_at_reduced_sizes);
         }
         image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         web_rust_shared_resource_request_did_load(strong_this.ptr(), image_data.ptr());

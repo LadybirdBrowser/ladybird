@@ -824,11 +824,22 @@ void CompositorConnection::paint_contexts_for_screenshot(Vector<Web::CompositorC
     }
     // A document that has just loaded may not have painted since, and the screenshot would show the frame it painted
     // before, so paint each one.
-    for (auto& navigable : navigables)
-        navigable->paint_next_frame_if_needed(Web::DOM::UpdateLayoutReason::ProcessScreenshot);
-    // The frames reach the compositor on this connection once the Paint thread has handed them over, ahead of the
-    // answer.
-    Web::HTML::main_thread_event_loop().take_committed_frames_in();
+    auto paint_navigables = [&] {
+        for (auto& navigable : navigables)
+            navigable->paint_next_frame_if_needed(Web::DOM::UpdateLayoutReason::ProcessScreenshot);
+        // The frames reach the compositor on this connection once the Paint thread has handed them over, ahead of the
+        // answer.
+        Web::HTML::main_thread_event_loop().take_committed_frames_in();
+    };
+    paint_navigables();
+    // The screenshot can't wait for the images that these frames would draw to be decoded beside the event loop.
+    bool decoded_images = false;
+    for (auto& navigable : navigables) {
+        if (auto document = navigable->active_document())
+            decoded_images |= document->decode_drawn_images_without_frames();
+    }
+    if (decoded_images)
+        paint_navigables();
     reply();
 }
 

@@ -1234,8 +1234,21 @@ fn take_in_presented_recording(
     host.take_in_recording(output, publishes_recording);
 }
 
-/// Decodes the images that the recording `host`'s document took in last draws at another size than their frames hold
-/// pixels for again, at the size their draws need, where the device pixels the draws are in are shown at
+/// Decodes the images that the recording `host`'s document took in last draws and that have no frame while the caller
+/// waits, for a painting that cannot wait for them, and answers whether there were any.
+///
+/// # Safety
+///
+/// `host` must be a live document host, on its document's thread, which is the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_decode_drawn_images_without_frames(
+    host: &crate::render_state::DocumentHost,
+) -> bool {
+    crate::html::bitmap_image::decode_drawn_images_without_frames(&host.image_draw_scales_of_landed_recording())
+}
+
+/// Decodes the images that the recording `host`'s document took in last draws without a frame, or at another size than
+/// their frames hold pixels for, at the size their draws need, where the device pixels the draws are in are shown at
 /// `device_pixel_scale` times their size.
 ///
 /// # Safety

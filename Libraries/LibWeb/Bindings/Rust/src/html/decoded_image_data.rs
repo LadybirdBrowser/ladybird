@@ -683,6 +683,7 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
     natural_width: i32,
     natural_height: i32,
     can_decode_at_reduced_sizes: bool,
+    draws_are_reported: bool,
     encoded_data: *mut c_void,
     encoded_data_size: usize,
 ) -> NonNull<c_void> {
@@ -698,6 +699,7 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
             natural_width,
             natural_height,
             can_decode_at_reduced_sizes,
+            draws_are_reported,
             encoded_data,
             encoded_data_size,
         )
