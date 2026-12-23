@@ -1636,33 +1636,44 @@ impl ToJs for CppInterface {
     }
 }
 
-/// An IDL sequence converted to a JS value, https://webidl.spec.whatwg.org/#js-sequence, with the conversion of its
-/// elements.
+// https://webidl.spec.whatwg.org/#sequence-to-js
 pub(crate) fn sequence_to_js<T>(
     cx: &BrandedCallContext<'_>,
-    sequence: Vec<T>,
+    sequence: impl IntoIterator<Item = T, IntoIter: ExactSizeIterator>,
     mut element_to_js: impl FnMut(T) -> ThrowCompletionOr<Value>,
 ) -> ThrowCompletionOr<Value> {
     // 1. Let n be the length of S.
+    let sequence = sequence.into_iter();
+    let n = sequence.len();
+
     // 2. Let A be a new Array object created as if by the expression [].
-    let array = Array::create(cx.vm(), cx.realm(), sequence.len() as u64, None)?;
+    // OPTIMIZATION: Keep converted values rooted and initialize the array with all its indexed properties at once.
+    if n > u32::MAX as usize {
+        return cx
+            .vm()
+            .throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"array"]);
+    }
+    let elements = MarkedVec::with_capacity(cx.vm(), n);
 
     // 3. Initialize i to be 0.
     // 4. While i < n:
-    for (index, element) in sequence.into_iter().enumerate() {
-        // 1. Let V be the value in S at index i.
-        // 2. Let E be the result of converting V to a JavaScript value.
-        let element = element_to_js(element)?;
+    for v in sequence {
+        //     1. Let V be the value in S at index i.
+        //     2. Let E be the result of converting V to a JavaScript value.
+        let e = element_to_js(v)?;
 
-        // 3. Let P be the result of calling ! ToString(i).
-        // 4. Perform ! CreateDataPropertyOrThrow(A, P, E).
-        // 5. Set i to i + 1.
-        let index = u32::try_from(index).expect("an array of the length of the sequence was created");
-        array.create_data_property(cx.vm(), &PropertyKey::from(index), element, None, None)?;
+        //     3. Let P be the result of calling ! ToString(i).
+        //     4. Perform ! CreateDataPropertyOrThrow(A, P, E).
+        //     5. Set i to i + 1.
+        elements.push(e);
     }
 
     // 5. Return A.
-    Ok(Value::from_object(array))
+    Ok(Value::from_object(Array::create_from_list(
+        cx.vm(),
+        cx.realm(),
+        &elements,
+    )))
 }
 
 /// https://webidl.spec.whatwg.org/#js-frozen-array
@@ -1687,15 +1698,9 @@ pub(crate) fn frozen_array_to_js(
 pub(crate) fn rooted_sequence_to_js<T: Trace + Clone + 'static>(
     cx: &BrandedCallContext<'_>,
     sequence: MarkedVec<'_, T>,
-    mut element_to_js: impl FnMut(&T) -> ThrowCompletionOr<Value>,
+    element_to_js: impl FnMut(&T) -> ThrowCompletionOr<Value>,
 ) -> ThrowCompletionOr<Value> {
-    let array = Array::create(cx.vm(), cx.realm(), sequence.len() as u64, None)?;
-    for (index, element) in sequence.values().iter().enumerate() {
-        let element = element_to_js(element)?;
-        let index = u32::try_from(index).expect("an array of the length of the sequence was created");
-        array.create_data_property(cx.vm(), &PropertyKey::from(index), element, None, None)?;
-    }
-    Ok(Value::from_object(array))
+    sequence_to_js(cx, sequence.values().iter(), element_to_js)
 }
 
 /// The elements of a sequence of a dictionary in a MarkedVec, which keeps them alive while the dictionary is converted.

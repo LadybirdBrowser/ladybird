@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const params = new URLSearchParams("a=first&a=second");
+        const data = new FormData();
+        const file = new File(["value"], "file");
+        data.append("a", file);
+        data.append("a", "second");
+        let plain, rooted;
+        Object.defineProperty(Array.prototype, 0, {
+            configurable: true,
+            set() { throw new Error("unexpected inherited setter"); }
+        });
+        try {
+            plain = params.getAll("a");
+            rooted = data.getAll("a");
+        } finally {
+            delete Array.prototype[0];
+        }
+        for (const result of [plain, rooted]) {
+            const d = Object.getOwnPropertyDescriptor(result, 0);
+            println(`${Array.isArray(result)} ${result.length} ${d.writable} ${d.enumerable} ${d.configurable}`);
+            println(result[1]);
+        }
+        println(plain[0]);
+        println(rooted[0] === file);
+        println(params.getAll("a") !== plain);
+        println(data.getAll("absent").length);
+    });
+</script>
