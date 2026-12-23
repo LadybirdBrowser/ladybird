@@ -2645,9 +2645,16 @@ Compositing::ScreenshotRequestId Application::request_screenshot(WebContentPage&
 
 void Application::ask_compositor_for_screenshot(Compositing::ScreenshotRequestId request_id, i32 web_content_connection_id)
 {
-    // A Compositor that dies before it is asked is asked once it is replaced.
-    if (can_send_compositor_process_ipc(m_compositor_client))
-        (void)m_compositor_client->try_take_screenshot(web_content_connection_id, request_id);
+    // A Compositor that dies before it answers is asked again once it is replaced.
+    if (!can_send_compositor_process_ipc(m_compositor_client))
+        return;
+    auto request = make<IPC::ReplyScope>();
+    m_compositor_client->async_take_screenshot(web_content_connection_id, request_id, request->track([this, request_id](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> screenshot) {
+        if (!screenshot.is_error())
+            did_take_screenshot(request_id, screenshot.release_value());
+    }));
+    m_pending_screenshots.get(request_id)->request = move(request);
+    (void)m_compositor_client->try_wait_for_earlier_messages();
 }
 
 void Application::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
@@ -2655,8 +2662,6 @@ void Application::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
     auto screenshot = m_pending_screenshots.take(request_id);
     if (!screenshot.has_value())
         return;
-    if (can_send_compositor_process_ipc(m_compositor_client))
-        m_compositor_client->async_cancel_screenshot(request_id);
     if (screenshot->client && screenshot->client->is_open())
         screenshot->client->async_screenshot_finished(screenshot->page_id, request_id);
 }
@@ -2667,8 +2672,6 @@ void Application::web_content_did_cancel_screenshot(WebContentClient& web_conten
     auto screenshot = m_pending_screenshots.get(request_id);
     if (!screenshot.has_value() || screenshot->client.ptr() != &web_content_client)
         return;
-    if (can_send_compositor_process_ipc(m_compositor_client))
-        m_compositor_client->async_cancel_screenshot(request_id);
     if (auto pending = m_pending_screenshots.take(request_id); pending.has_value())
         pending->callback({});
 }
@@ -3402,9 +3405,6 @@ ErrorOr<void> Application::launch_compositor_process()
     };
     m_compositor_client->on_gpu_device_reported = [this](Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) {
         compositor_reported_gpu_device({ move(identity), render_node });
-    };
-    m_compositor_client->on_screenshot_taken = [this](Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) {
-        did_take_screenshot(request_id, move(screenshot));
     };
 
     update_compositor_high_dynamic_range_surfaces();

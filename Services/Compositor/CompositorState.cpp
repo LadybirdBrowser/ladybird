@@ -498,11 +498,13 @@ void CompositorState::set_context_visibility(Web::CompositorContextId context_id
 // they have.
 static constexpr auto SCREENSHOT_VIDEO_SINK_LIMIT = AK::Duration::from_seconds(2);
 
-void CompositorState::request_screenshot(Compositing::ScreenshotRequestId request_id, ConnectionFromWebContent& client)
+void CompositorState::request_screenshot(Compositing::ScreenshotRequestId request_id, ConnectionFromWebContent& client, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
 {
     // The Browser asks for each screenshot once, and again only of a Compositor that has replaced the one it asked.
     VERIFY(!m_requested_screenshots.contains(request_id));
     m_requested_screenshots.set(request_id, client.web_content_client_id());
+    reply.on_cancelled([this, request_id] { cancel_screenshot(request_id); });
+    m_screenshot_replies.set(request_id, move(reply));
 }
 
 void CompositorState::screenshot_frame_ready(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, Gfx::IntSize size, Gfx::IntPoint origin)
@@ -541,8 +543,8 @@ void CompositorState::cancel_screenshot(Compositing::ScreenshotRequestId request
 
 void CompositorState::finish_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot)
 {
-    if (on_screenshot_taken)
-        on_screenshot_taken(request_id, move(screenshot));
+    if (auto reply = m_screenshot_replies.take(request_id); reply.has_value())
+        (*reply)(screenshot);
 }
 
 void CompositorState::take_screenshot_of_frame(ScreenshotFrame frame)

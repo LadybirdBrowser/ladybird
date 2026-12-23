@@ -2,6 +2,7 @@
 #include <LibCompositing/Types.h>
 #include <LibCompositing/UIOverlays.h>
 #include <LibGfx/Point.h>
+#include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/File.h>
 
@@ -40,10 +41,10 @@ endpoint CompositorControlServer
 
     set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility) =|
 
-    // Waits for the WebContent process to name the context and area of the screenshot, which it is told of after this
-    // returns. The screenshot is answered with did_take_screenshot().
-    take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id) => ()
-    cancel_screenshot(Compositing::ScreenshotRequestId request_id) =|
+    // Waits for the WebContent process to name the context and area of the screenshot. The process does so on another
+    // connection, so it is told of the screenshot after wait_for_earlier_messages() returns.
+    take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id) => async (Optional<Gfx::ShareableBitmap> screenshot)
+    wait_for_earlier_messages() => ()
     [RustReceiver] set_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory) =|
     [RustReceiver] set_context_scales_frames_to_fit(Web::CompositorContextId context_id, bool scales_frames_to_fit) =|
     crash() =|
