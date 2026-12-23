@@ -302,7 +302,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         return;
     }
     if (auto const* canvas = as_if<HTML::HTMLCanvasElement>(element))
-        set_replaced_content_input(style_engine, node, Kind::Canvas, 0, canvas->width(), canvas->height());
+        set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
 }
 
 void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer& style_computer, Layout::BegunRead const& read)

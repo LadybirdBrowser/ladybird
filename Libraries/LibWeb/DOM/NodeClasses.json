@@ -25,7 +25,7 @@
                     "HTML::HTMLBaseElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLBodyElement": ["shell", "moving steps"],
                     "HTML::HTMLButtonElement": ["shell", "activation behavior"],
-                    "HTML::HTMLCanvasElement": {},
+                    "HTML::HTMLCanvasElement": ["shell", "inlines"],
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
                     "HTML::HTMLDataListElement": ["shell", "insertion steps", "removing steps", "children changed steps"],

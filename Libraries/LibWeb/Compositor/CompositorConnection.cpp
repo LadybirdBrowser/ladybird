@@ -800,7 +800,7 @@ void CompositorConnection::overlay_scrollbar_visibilities_changed(Vector<Web::Ov
 
 void CompositorConnection::placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean)
 {
-    Web::HTML::HTMLCanvasElement::placeholder_frame_committed(canvas_id, size, origin_clean);
+    Web::HTML::placeholder_canvas_frame_committed(canvas_id, size, origin_clean);
 }
 
 void CompositorConnection::paint_contexts_for_screenshot(Vector<Web::CompositorContextId> context_ids, IPC::Reply<> reply)

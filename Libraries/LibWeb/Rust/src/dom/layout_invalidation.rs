@@ -10,8 +10,21 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::stage::MainThread;
 
+/// The reasons of C++'s SetNeedsLayoutReason that Rust uses.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum LayoutUpdateReason {
+    CanvasWidthOrHeightChange,
+}
+
 unsafe extern "C" {
+    fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
     fn web_dom_set_needs_layout_tree_update(node: RawNodeRef);
+}
+
+pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
+    // SAFETY: The node is live.
+    unsafe { web_dom_set_needs_layout_update(node, reason) };
 }
 
 pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef) {
