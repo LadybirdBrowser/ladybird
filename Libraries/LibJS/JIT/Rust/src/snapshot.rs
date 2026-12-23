@@ -1537,6 +1537,7 @@ macro_rules! helper {
                     reads: Locations::NONE$($(.union(Locations::$read))+)?,
                     writes: Locations::NONE$($(.union(Locations::$write))+)?,
                     extra_arguments_are_observable: false,
+                    declines_for_whole_kinds: false,
                 };
                 $($(let call = HelperCall { $fact: true, ..call };)+)?
                 call
@@ -1607,7 +1608,7 @@ impl Intrinsic {
             //     has not made the shape of the descriptor object yet. It reads a property and makes an
             //     object, which changes nothing that compiled code caches.
             Intrinsic::ObjectGetOwnPropertyDescriptor => Some(helper!(
-                Value; [Value, Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS)
+                Value; [Value, Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
             )),
             // NB: The helpers decline, before they define anything, where the
             //     fields of the attributes are not data properties of
@@ -1626,7 +1627,7 @@ impl Intrinsic {
                 Value; [Value, OptionalValue] => Value,
                 reads(NAMED | ELEMENT_COUNTS),
                 writes(NAMED),
-                facts(extra_arguments_are_observable),
+                facts(extra_arguments_are_observable, declines_for_whole_kinds),
             )),
             // NB: The helper declines where binding may run other code. The
             //     first bound function of a realm makes the shape of bound
@@ -1800,7 +1801,10 @@ impl Intrinsic {
             //     watch writes shapes, like `ArrayPrototypeConcat`. It looks
             //     for an own `constructor` of the array.
             Intrinsic::ArraySpeciesCreate => Some(helper!(
-                Value; [Value, Int32 { absent: None }] => Value, reads(NAMED), writes(SHAPES)
+                Value; [Value, Int32 { absent: None }] => Value,
+                reads(NAMED),
+                writes(SHAPES),
+                facts(declines_for_whole_kinds),
             )),
             Intrinsic::ArrayPrototypeConcat => Some(helper!(
                 Value; [Value] => Value,
@@ -1928,15 +1932,19 @@ impl Intrinsic {
             //     they queue are in no location: only calls change them, and
             //     calls that allocate stay where they are and in their order.
             //     Absent arguments are undefined.
-            Intrinsic::PromisePrototypeThen => Some(helper!(Value; [OptionalValue, OptionalValue] => Value)),
+            Intrinsic::PromisePrototypeThen => Some(helper!(
+                Value; [OptionalValue, OptionalValue] => Value, facts(declines_for_whole_kinds)
+            )),
             Intrinsic::PromisePrototypeCatch | Intrinsic::PromisePrototypeFinally => Some(helper!(
-                Value; [OptionalValue] => Value
+                Value; [OptionalValue] => Value, facts(declines_for_whole_kinds)
             )),
             // NB: The receiver is the constructor, for which the helper
             //     declines unless it is %Promise% of the realm. It declines
             //     for objects whose resolution may run code (see
             //     `try_promise_resolve()`).
-            Intrinsic::PromiseResolve => Some(helper!(Value; [OptionalValue] => Value)),
+            Intrinsic::PromiseResolve => Some(helper!(
+                Value; [OptionalValue] => Value, facts(declines_for_whole_kinds)
+            )),
             // NB: The helper declines for receivers that are no typed array,
             //     negative offsets, and sources whose steps would run code,
             //     clone a buffer or throw (see
