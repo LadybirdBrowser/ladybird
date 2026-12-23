@@ -986,20 +986,21 @@ pub struct ExtensionRegistry {
     forgotten_origins: Vec<String>,
     /// The optional permissions that the user granted extensions that are not installed, by ID, which are kept for as
     /// long as the browser runs.
-    session_grants: HashMap<String, Permissions>,
+    session_grants: HashMap<String, (Permissions, u64)>,
     /// The extensions that are not installed that may run in private windows, by ID, for as long as the browser runs.
     session_private_browsing: HashSet<String>,
     /// The loaded extensions whose manifest keeps them out of private windows, by ID.
     private_browsing_refused: HashSet<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct InstalledGrants {
     uuid: String,
     version: String,
     update_time: u64,
     grants: Grants,
     incognito_not_allowed: bool,
+    optional_user_scripts: bool,
 }
 
 #[derive(Debug)]
@@ -1153,12 +1154,16 @@ fn required_permissions(extension: &Extension) -> Permissions {
 
 /// Grants the extension that just loaded those of the stored optional permissions that it may still have. Returns
 /// whether some of them were left out.
-fn grant_stored_permissions(extension: &mut Extension, stored: &Permissions) -> bool {
-    let granted = permissions::grantable(
+fn grant_stored_permissions(extension: &mut Extension, stored: &Permissions, user_scripts_approved: bool) -> bool {
+    let mut granted = permissions::grantable(
         stored,
         &extension.manifest.optional_permissions,
         &extension.manifest.permissions,
     );
+    // The name alone doesn't tell us if the user saw the warning, and Manifest V2 uses a different API.
+    if extension.manifest.manifest_version == 3 && !user_scripts_approved {
+        granted.api.retain(|name| name != "userScripts");
+    }
     let is_changed = granted != *stored;
     permissions::add(&mut extension.manifest.permissions, &granted);
     extension.granted_optional_permissions = granted;
@@ -1292,12 +1297,19 @@ impl ExtensionRegistry {
         }
         if !is_installed {
             extension.private_browsing_allowed = self.session_private_browsing.contains(&extension.id);
-            let granted = self.session_grants.get(&extension.id).cloned().unwrap_or_default();
+            let (granted, version) = self.session_grants.get(&extension.id).cloned().unwrap_or_default();
             // NB: Grants that this version does not name as optional are forgotten, so that a later one that names
             //     them again does not get them back unasked.
-            if grant_stored_permissions(&mut extension, &granted) {
-                self.session_grants
-                    .insert(extension.id.clone(), extension.granted_optional_permissions.clone());
+            if grant_stored_permissions(&mut extension, &granted, version == 3)
+                || version != extension.manifest.manifest_version && !granted.is_empty()
+            {
+                self.session_grants.insert(
+                    extension.id.clone(),
+                    (
+                        extension.granted_optional_permissions.clone(),
+                        extension.manifest.manifest_version,
+                    ),
+                );
             }
         }
         Ok(extension)
@@ -1371,9 +1383,17 @@ impl ExtensionRegistry {
             return Err("The extension has too many permissions".to_owned());
         }
         if self.loaded_installed.contains_key(&extension.id) {
-            self.installed.set_granted_permissions(&extension.id, &granted)?;
+            self.installed.set_granted_permissions(
+                &extension.id,
+                &granted,
+                extension.manifest.manifest_version,
+                change.has("userScripts").then_some(is_grant),
+            )?;
         } else {
-            self.session_grants.insert(extension.id.clone(), granted.clone());
+            self.session_grants.insert(
+                extension.id.clone(),
+                (granted.clone(), extension.manifest.manifest_version),
+            );
         }
         extension.manifest.permissions = required;
         permissions::add(&mut extension.manifest.permissions, &granted);
@@ -1443,7 +1463,7 @@ impl ExtensionRegistry {
         self.installed_entry(id).is_some_and(|installed| {
             self.read_installed_manifest(installed)
                 .ok()
-                .is_none_or(|(_, refused)| refused)
+                .is_none_or(|manifest| manifest.incognito_not_allowed)
         })
     }
 
@@ -1762,6 +1782,7 @@ impl ExtensionRegistry {
         let previous_version = extension.previous_version.clone();
         let approved_hosts = extension.approved_hosts.clone();
         let granted_permissions = extension.granted_permissions.clone();
+        let user_scripts_approved = extension.user_scripts_approved;
         let private_browsing_allowed = extension.private_browsing_allowed;
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
         let digest = extension.package_digest.clone();
@@ -1778,9 +1799,14 @@ impl ExtensionRegistry {
         loaded.manifest.keep_approved_hosts(approved_hosts.as_deref());
         // NB: A new version keeps only the grants that it still names as optional, and the list forgets the others, so
         //     that a later version that names them again does not get them back unasked.
-        if grant_stored_permissions(&mut loaded, &granted_permissions) {
+        if grant_stored_permissions(&mut loaded, &granted_permissions, user_scripts_approved) {
             let kept = loaded.granted_optional_permissions.clone();
-            if let Err(error) = self.installed.set_granted_permissions(id, &kept) {
+            if let Err(error) = self.installed.set_granted_permissions(
+                id,
+                &kept,
+                loaded.manifest.manifest_version,
+                (!loaded.manifest.optional_permissions.has("userScripts")).then_some(false),
+            ) {
                 self.installed_warnings.push(error);
             }
         }
@@ -2089,11 +2115,10 @@ impl ExtensionRegistry {
     // What the installed extension was granted, as its package in the profile tells, read as it loads but with its
     // UUID kept in memory only.
     fn grants_of_installed(&self, installed: &InstalledExtension) -> Result<Grants, String> {
-        self.read_installed_manifest(installed).map(|(grants, _)| grants)
+        self.read_installed_manifest(installed).map(|manifest| manifest.grants)
     }
 
-    /// What the package of the installed extension grants, and whether its manifest keeps it out of private windows.
-    fn read_installed_manifest(&self, installed: &InstalledExtension) -> Result<(Grants, bool), String> {
+    fn read_installed_manifest(&self, installed: &InstalledExtension) -> Result<InstalledGrants, String> {
         // NB: A package in the profile changes only as it is installed again. Another browser of the profile that does
         //     that gives it another update time.
         if let Some(known) = self.installed_grants.borrow().get(&installed.id)
@@ -2101,7 +2126,7 @@ impl ExtensionRegistry {
             && known.version == installed.version
             && known.update_time == installed.update_time
         {
-            return Ok((known.grants.clone(), known.incognito_not_allowed));
+            return Ok(known.clone());
         }
         let path = self
             .installed
@@ -2125,18 +2150,37 @@ impl ExtensionRegistry {
         .map_err(|error| error.to_string())?;
         let mut manifest = extension.manifest;
         manifest.keep_approved_hosts(installed.approved_hosts.as_deref());
-        let grants = Grants::of_manifest(&manifest);
-        self.installed_grants.borrow_mut().insert(
-            installed.id.clone(),
-            InstalledGrants {
-                uuid: installed.uuid.clone(),
-                version: installed.version.clone(),
-                update_time: installed.update_time,
-                grants: grants.clone(),
-                incognito_not_allowed: manifest.incognito_not_allowed,
-            },
-        );
-        Ok((grants, manifest.incognito_not_allowed))
+        let known = InstalledGrants {
+            uuid: installed.uuid.clone(),
+            version: installed.version.clone(),
+            update_time: installed.update_time,
+            grants: Grants::of_manifest(&manifest),
+            incognito_not_allowed: manifest.incognito_not_allowed,
+            optional_user_scripts: manifest.manifest_version == 3 && manifest.optional_permissions.has("userScripts"),
+        };
+        self.installed_grants
+            .borrow_mut()
+            .insert(installed.id.clone(), known.clone());
+        Ok(known)
+    }
+
+    pub fn installed_user_scripts_allowed(&self, installed: &InstalledExtension) -> Option<bool> {
+        self.read_installed_manifest(installed)
+            .ok()?
+            .optional_user_scripts
+            .then(|| installed.user_scripts_approved && installed.granted_permissions.has("userScripts"))
+    }
+
+    /// Keeps whether the user lets the installed extension run user scripts. A loaded extension that has userScripts, or
+    /// lacks it, stays as it is.
+    pub fn store_user_scripts_allowed(&mut self, id: &str, allowed: bool) -> Result<(), String> {
+        let Some(entry) = self.installed.find(id) else {
+            return Err("The extension isn't installed".to_owned());
+        };
+        if self.installed_user_scripts_allowed(entry).is_none() {
+            return Err("The extension can't change this permission here".to_owned());
+        }
+        self.installed.set_user_scripts_allowed(id, allowed)
     }
 
     /// What the installed extension with the ID may do, in plain words, as its package in the profile tells.
@@ -4004,7 +4048,10 @@ mod tests {
             hosts: vec!["https://a.example.org/*".to_owned()],
             ..Permissions::default()
         };
-        registry.installed.set_granted_permissions(&id, &grant).unwrap();
+        registry
+            .installed
+            .set_granted_permissions(&id, &grant, 2, None)
+            .unwrap();
         remove_package_approvals(&profile);
         let mut owner = profile_registry(&profile);
         let mut reader = profile_registry(&profile);
@@ -4018,6 +4065,147 @@ mod tests {
         let loaded = reader.load_installed(&id).unwrap();
         assert_eq!(loaded.granted_optional_permissions, Permissions::default());
         assert_eq!(reader.installed_load_error(&id), None);
+    }
+
+    #[test]
+    fn user_scripts_revocation_survives_a_write_from_another_browser() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(
+            &downloads,
+            "optional.xpi",
+            r#"{"manifest_version":3,"name":"Optional","version":"1",
+                "browser_specific_settings":{"gecko":{"id":"optional@example.com"}},
+                "optional_permissions":["userScripts","storage"]}"#,
+        );
+        let (request, _) = registry.begin_install(&package).unwrap();
+        let (id, _) = registry.answer_install(request, true, 10).unwrap().unwrap();
+        let mut owner = registry.load_installed(&id).unwrap();
+        let scripts = Permissions {
+            api: vec!["userScripts".to_owned()],
+            ..Permissions::default()
+        };
+        registry.change_granted_permissions(&mut owner, &scripts, true).unwrap();
+
+        let mut other = profile_registry(&profile);
+        other.prepare_installed_for_start(ProfileOwnership::NotOwner);
+        let mut loaded = other.load_installed(&id).unwrap();
+        assert!(loaded.manifest.permissions.has("userScripts"));
+        registry
+            .change_granted_permissions(&mut owner, &scripts, false)
+            .unwrap();
+        let storage = Permissions {
+            api: vec!["storage".to_owned()],
+            ..Permissions::default()
+        };
+        other.change_granted_permissions(&mut loaded, &storage, true).unwrap();
+        let mut restarted = profile_registry(&profile);
+        let restored = restarted.load_installed(&id).unwrap();
+        assert!(restored.manifest.permissions.has("storage"));
+        assert!(!restored.manifest.permissions.has("userScripts"));
+    }
+
+    #[test]
+    fn allowing_user_scripts_keeps_a_grant_from_another_browser() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(
+            &downloads,
+            "optional.xpi",
+            r#"{"manifest_version":3,"name":"Optional","version":"1",
+                "browser_specific_settings":{"gecko":{"id":"optional@example.com"}},
+                "optional_permissions":["userScripts","storage"]}"#,
+        );
+        let (request, _) = registry.begin_install(&package).unwrap();
+        let (id, _) = registry.answer_install(request, true, 10).unwrap().unwrap();
+
+        let mut other = profile_registry(&profile);
+        let mut loaded = other.load_installed(&id).unwrap();
+        let storage = Permissions {
+            api: vec!["storage".to_owned()],
+            ..Permissions::default()
+        };
+        other.change_granted_permissions(&mut loaded, &storage, true).unwrap();
+        for allowed in [true, false] {
+            registry.store_user_scripts_allowed(&id, allowed).unwrap();
+            let restored = profile_registry(&profile).load_installed(&id).unwrap();
+            assert!(restored.manifest.permissions.has("storage"));
+            assert_eq!(restored.manifest.permissions.has("userScripts"), allowed);
+        }
+    }
+
+    #[test]
+    fn user_scripts_can_be_disallowed_after_another_browser_allowed_them() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(
+            &downloads,
+            "optional.xpi",
+            r#"{"manifest_version":3,"name":"Optional","version":"1",
+                "browser_specific_settings":{"gecko":{"id":"optional@example.com"}},
+                "optional_permissions":["userScripts","storage"]}"#,
+        );
+        let (request, _) = registry.begin_install(&package).unwrap();
+        let (id, _) = registry.answer_install(request, true, 10).unwrap().unwrap();
+        let mut loaded = registry.load_installed(&id).unwrap();
+        let mut other = profile_registry(&profile);
+        other.store_user_scripts_allowed(&id, true).unwrap();
+        let storage = Permissions {
+            api: vec!["storage".to_owned()],
+            ..Permissions::default()
+        };
+        registry
+            .change_granted_permissions(&mut loaded, &storage, true)
+            .unwrap();
+        assert!(!loaded.manifest.permissions.has("userScripts"));
+        registry.store_user_scripts_allowed(&id, false).unwrap();
+        let restored = profile_registry(&profile).load_installed(&id).unwrap();
+        assert!(restored.manifest.permissions.has("storage"));
+        assert!(!restored.manifest.permissions.has("userScripts"));
+    }
+
+    #[test]
+    fn user_scripts_grant_requires_the_warning_across_restarts() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(
+            &downloads,
+            "optional.xpi",
+            r#"{"manifest_version":3,"name":"Optional","version":"1",
+                "browser_specific_settings":{"gecko":{"id":"optional@example.com"}},
+                "optional_permissions":["userScripts","storage"]}"#,
+        );
+        let (request, _) = registry.begin_install(&package).unwrap();
+        let (id, _) = registry.answer_install(request, true, 10).unwrap().unwrap();
+        drop(registry);
+
+        let list = profile.path.join("Extensions").join(installed::LIST_FILE_NAME);
+        let mut data: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        data["extensionsV2"][0]["grantedPermissions"] = serde_json::json!({
+            "permissions": ["storage", "userScripts"], "origins": []
+        });
+        std::fs::write(&list, data.to_string()).unwrap();
+
+        let scripts = Permissions {
+            api: vec!["userScripts".to_owned()],
+            ..Permissions::default()
+        };
+        for restart in 1..=4 {
+            let mut registry = profile_registry(&profile);
+            let mut extension = registry.load_installed(&id).unwrap();
+            assert!(extension.manifest.permissions.has("storage"));
+            assert_eq!(extension.manifest.permissions.has("userScripts"), restart == 3);
+            if restart == 2 || restart == 3 {
+                assert_eq!(
+                    registry.change_granted_permissions(&mut extension, &scripts, restart == 2),
+                    Ok(scripts.clone())
+                );
+            }
+        }
     }
 
     #[test]

@@ -2885,10 +2885,10 @@
         // NB: Only an extension with the scripting permission has the scripting API.
         if (hasPermission("scripting")) api.scripting = buildScripting();
         if (bootstrap.manifest.manifest_version === 2) api.contentScripts = buildContentScripts(isChrome);
-        // NB: Only an extension of Manifest V2 whose manifest has the user_scripts key has the API.
         const userScriptsKey = bootstrap.manifest.user_scripts;
         if (bootstrap.manifest.manifest_version === 2 && typeof userScriptsKey === "object" && userScriptsKey !== null)
             api.userScripts = buildUserScripts(isChrome);
+        if (bootstrap.manifest.manifest_version === 3 && hasPermission("userScripts")) api.userScripts = {};
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
         if (hasPermission("cookies")) {
             const cookiesFunction = hubFunctions("cookies");

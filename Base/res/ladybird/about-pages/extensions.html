@@ -51,7 +51,8 @@
                 gap: 6px;
             }
 
-            .extension-private {
+            .extension-private,
+            .extension-user-scripts {
                 margin-top: 6px;
             }
 
@@ -109,6 +110,13 @@
                             Allows the extension to see and change what you do in private windows.
                         </div>
                     </div>
+                    <div class="extension-user-scripts">
+                        <label class="extension-enabled-label">
+                            <input type="checkbox" class="extension-user-scripts-allowed" />
+                            Allow user scripts
+                        </label>
+                        <div class="extension-detail"></div>
+                    </div>
                     <details class="extension-permissions">
                         <summary class="extension-permissions-summary">Permissions</summary>
                     </details>
@@ -162,6 +170,7 @@
                 const className = [
                     "extension-enabled",
                     "extension-private-allowed",
+                    "extension-user-scripts-allowed",
                     "extension-options",
                     "extension-review",
                     "extension-remove",
@@ -265,6 +274,24 @@
                             fromFolder: !!extension.fromFolder,
                         })
                     );
+
+                    const scripts = row.querySelector(".extension-user-scripts");
+                    if (extension.userScriptsAllowed == null) {
+                        scripts.remove();
+                    } else {
+                        scripts.querySelector(".extension-detail").textContent = extension.userScriptsWarning;
+                        const box = scripts.querySelector("input");
+                        box.checked = extension.userScriptsAllowed;
+                        box.disabled = extension.removed;
+                        box.addEventListener("change", event => {
+                            if (!event.isTrusted) return;
+                            ladybird.sendMessage("setUserScriptsAllowed", {
+                                id: extension.id,
+                                fromFolder: !!extension.fromFolder,
+                                allowed: box.checked,
+                            });
+                        });
+                    }
 
                     const options = row.querySelector(".extension-options");
                     options.classList.toggle("hidden", !extension.hasOptions);
