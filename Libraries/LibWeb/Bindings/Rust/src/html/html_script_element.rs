@@ -106,16 +106,24 @@ pub(crate) fn src(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<T
     let attribute_value = dom_bindings::get_attribute_ns(cx, this.cell(), None, &Utf16String::from_ascii(b"src"));
 
     // 2. If attribute is null, then return the empty string.
+    let Some(attribute_value) = attribute_value else {
+        return Ok(TrustedScriptURLOrUSVString::USVString(UsvString::from_ascii(b"")));
+    };
+
     // 3. Let urlString be the result of encoding-parsing-and-serializing a URL given attribute's value, relative to
     //    this's node document.
-    let url_string = attribute_value
-        .and_then(|value| dom_bindings::encoding_parse_and_serialize_url(cx, this.cell(), value.as_units()));
+    let url_string = dom_bindings::encoding_parse_and_serialize_url(cx, this.cell(), attribute_value.as_units());
 
     // 4. If urlString is not failure, then return urlString.
+    if let Some(url_string) = url_string {
+        return Ok(TrustedScriptURLOrUSVString::USVString(UsvString::from_ascii_string(
+            url_string,
+        )));
+    }
+
     // 5. Return attribute's value, converted to a scalar value string.
-    // FIXME: This returns the empty string rather than attribute's value where urlString is failure.
-    Ok(TrustedScriptURLOrUSVString::USVString(UsvString::from_ascii_string(
-        url_string.unwrap_or_default(),
+    Ok(TrustedScriptURLOrUSVString::USVString(UsvString::from_utf16_string(
+        &attribute_value,
     )))
 }
 
