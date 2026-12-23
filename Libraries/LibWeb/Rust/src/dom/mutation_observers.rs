@@ -374,7 +374,7 @@ impl RareDataField {
 
     /// Whether the node has no rare data.
     #[inline(always)]
-    pub(super) fn is_null(&self) -> bool {
+    pub(crate) fn is_null(&self) -> bool {
         self.0.get().is_null()
     }
 

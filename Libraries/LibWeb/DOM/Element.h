@@ -559,8 +559,8 @@ public:
 
     bool is_void_element() const;
 
-    virtual void did_receive_focus() { }
-    virtual void did_lose_focus() { }
+    virtual void did_receive_focus();
+    virtual void did_lose_focus();
     bool should_indicate_focus() const;
     virtual bool is_focusable() const override;
 
@@ -691,9 +691,6 @@ public:
 
     virtual void initialize_element() { }
 
-    void prepare_for_style_computation(Badge<CSS::StyleComputer>) { prepare_for_style_computation(); }
-    virtual bool needs_preparation_for_style_computation() const { return false; }
-
     // Whether the element holds a style node whose initial features the style engine has not been told yet.
     bool initial_style_features_pending() const { return has_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING); }
     void set_initial_style_features_pending(bool value) { set_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING, value); }
@@ -704,6 +701,11 @@ public:
     // The state the element's class keeps in its core, which libweb_rust reads and writes, see
     // Rust/src/dom/element_core.rs.
     u8 class_state() const { return m_element_core.class_state; }
+
+    // The RustFFI::HTML_ELEMENT_STATE_* bits of an HTML element.
+    u8 html_element_state() const { return m_html_element_state; }
+
+    bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
 
 protected:
     // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
@@ -716,7 +718,6 @@ protected:
 
     void set_class_state(u8 state) { m_element_core.class_state = state; }
 
-    bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
     void set_element_core_flag(u8 flag, bool value) { m_element_core.flags = static_cast<u8>(value ? (m_element_core.flags | flag) : (m_element_core.flags & ~flag)); }
     bool has_element_state_flag(u8 flag) const { return m_element_core.state_flags & flag; }
     void set_element_state_flag(u8 flag, bool value) { m_element_core.state_flags = static_cast<u8>(value ? (m_element_core.state_flags | flag) : (m_element_core.state_flags & ~flag)); }
@@ -729,9 +730,6 @@ protected:
 
     // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
     MUST_UPCALL virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
-
-    virtual void computed_properties_changed() { }
-    virtual void prepare_for_style_computation() { }
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
@@ -856,13 +854,11 @@ private:
     // https://dom.spec.whatwg.org/#concept-element-custom-element-state
     CustomElementState m_custom_element_state { CustomElementState::Undefined };
 
-protected:
     // The state of an HTML::HTMLElement that fits in bits, kept here, in a byte that is free, so that an HTML element
     // is no larger than an element. The content editable state is in the low bits.
     // NB: libweb_rust reads and writes this as ElementPrefix::html_element_state.
     u8 m_html_element_state { RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT };
 
-private:
     // NB: This is declared next to the flags above, so that they pack without padding.
     GC::Member<CSS::CSSStyleProperties> m_inline_style;
 

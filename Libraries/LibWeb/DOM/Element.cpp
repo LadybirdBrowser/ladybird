@@ -71,7 +71,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
@@ -171,6 +170,10 @@ void Element::RareData::AdditionalData::visit_edges(Cell::Visitor& visitor)
 
 OwnPtr<Node::RareData> Element::create_rare_data() const
 {
+    // NB: Many elements have rare data only for their class list or pseudo-elements, so it fits a 128-byte allocation.
+#if ARCH(X86_64)
+    static_assert(sizeof(RareData) <= 128);
+#endif
     return make<RareData>();
 }
 
@@ -1347,8 +1350,8 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
     if (has_flag(effects, CSS::MainEffects::Timelines))
         document().did_change_timeline_declarations();
 
-    if (has_flag(effects, CSS::MainEffects::FormControl))
-        computed_properties_changed();
+    if (has_flag(effects, CSS::MainEffects::FormControl) && is_html_element())
+        RustFFI::rust_dom_run_class_computed_properties_change_steps(this);
 
     // The host styles the boxes of the element and its pseudo-elements the render side left to it.
     if (has_flag(effects, CSS::MainEffects::HostBoxFacts)) {
@@ -1980,6 +1983,9 @@ void Element::inserted()
     // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
     if (m_element_core.shadow_root)
         document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
+
+    if (is_html_element())
+        RustFFI::rust_html_element_insertion_steps(this);
 }
 
 void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
@@ -2033,6 +2039,9 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
     // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
     if (m_element_core.shadow_root)
         document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
+
+    if (is_html_element())
+        RustFFI::rust_html_element_removing_steps(this, old_ancestor);
 }
 
 void Element::unregister_anchor_names_before_leaving_tree_scope(Badge<Node>, Node& tree_root)
@@ -2060,11 +2069,14 @@ void Element::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancest
     }
 
     if (is_subtree_root == IsSubtreeRoot::Yes)
-        HTML::FormAssociatedElement::reposition_associated_elements_after_move({}, *this);
+        RustFFI::rust_html_reposition_associated_elements_after_move(this);
 
     // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
     if (m_element_core.shadow_root)
         document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
+
+    if (is_html_element())
+        RustFFI::rust_html_element_moving_steps(this, old_ancestor.ptr());
 }
 
 void Element::children_changed(ChildrenChangedMetadata const& metadata)
@@ -2810,7 +2822,8 @@ void Element::set_computed_style(Layout::BegunRead const& read, Optional<CSS::Ps
     }
     note_style_moved_for_animations();
     replace_installed_style(read, move(style));
-    computed_properties_changed();
+    if (is_html_element())
+        RustFFI::rust_dom_run_class_computed_properties_change_steps(this);
 }
 
 void Element::refresh_computed_style(Layout::BegunRead const& read, Optional<CSS::PseudoElement> pseudo_element_type, CSS::InstalledStyle style)
@@ -3791,9 +3804,23 @@ bool Element::should_indicate_focus() const
 // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 bool Element::is_focusable() const
 {
+    if (is_html_element())
+        return RustFFI::rust_html_element_is_focusable(this);
     if (is_svg_element())
         return RustFFI::rust_svg_is_focusable(this);
     return RustFFI::rust_html_is_focusable_by_tabindex(this);
+}
+
+void Element::did_receive_focus()
+{
+    if (is_html_element())
+        RustFFI::rust_html_editing_host_focus_changed(this, true);
+}
+
+void Element::did_lose_focus()
+{
+    if (is_html_element())
+        RustFFI::rust_html_editing_host_focus_changed(this, false);
 }
 
 void Element::set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>)

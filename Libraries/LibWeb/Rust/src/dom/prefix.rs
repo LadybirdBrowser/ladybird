@@ -688,12 +688,16 @@ impl HTMLElementPrefix {
             .set(if value { state | mask } else { state & !mask });
     }
 
-    /// HTML::HTMLElement::content_editable_state(), a CONTENT_EDITABLE_STATE_* number, which C++ writes as the
-    /// contenteditable attribute changes, and Rust reads.
+    /// The state of the contenteditable attribute, a CONTENT_EDITABLE_STATE_* number.
     /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
     #[inline(always)]
     pub(crate) fn content_editable_state(&self) -> u8 {
         self.element.html_element_state.get() & HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK
+    }
+
+    pub(crate) fn set_content_editable_state(&self, content_editable_state: u8) {
+        let state = self.element.html_element_state.get() & !HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK;
+        self.element.html_element_state.set(state | content_editable_state);
     }
 
     /// The click in progress flag, which only Rust reads and writes.

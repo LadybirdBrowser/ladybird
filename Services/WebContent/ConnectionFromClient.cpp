@@ -2383,7 +2383,7 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
             update_input_method_state(page_id);
         } else if (action == "press"sv || action == "click"sv) {
             if (auto* html_element = as_if<Web::HTML::HTMLElement>(element))
-                html_element->click();
+                Web::HTML::click_element(*html_element);
         } else if (action == "focus"sv) {
             // This early return on walked_up_from_text prevents VoiceOver from incorrectly identifying elements with
             // focused text nodes as "selectable groups", and then unexpectedly interrupting its reading to announce
@@ -2951,7 +2951,7 @@ static void append_page_text(Web::Page& page, StringBuilder& builder)
         return;
     }
 
-    builder.append(body->inner_text());
+    builder.append(Web::HTML::get_the_text_steps(*body));
 }
 
 static void append_layout_tree(Web::Page& page, StringBuilder& builder)
@@ -3477,7 +3477,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             auto const* input_element = as_if<Web::HTML::HTMLInputElement>(html_element);
             // NB: Of the input elements, only those that hold text to edit take text input. That includes the email
             //     and number fields, which have no selection API: They take text input with no surrounding text.
-            is_enabled = text_control->is_mutable();
+            is_enabled = Web::HTML::is_mutable(*text_control);
             if (input_element && !Web::HTML::input_has_type_fact(*input_element, Web::DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT))
                 is_enabled = false;
             input_mode = input_mode_of(html_element);

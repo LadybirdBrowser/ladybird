@@ -226,7 +226,7 @@ impl NodeRef {
 
     /// The node's rare data field, which C++ writes as it allocates the rare data.
     #[inline(always)]
-    pub(super) fn rare_data(&self) -> &RareDataField {
+    pub(crate) fn rare_data(&self) -> &RareDataField {
         // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
         //         reference is held.
         &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.rare_data
@@ -601,7 +601,7 @@ impl NodeRef {
         if !self.class_id().is_a(NodeClassId::HTMLElement) {
             return None;
         }
-        // SAFETY: Every HTML element starts with an HTMLElementPrefix, which HTMLElement.cpp asserts.
+        // SAFETY: Every HTML element starts with an HTMLElementPrefix, which ElementObjects.cpp asserts.
         Some(unsafe { prefix_of::<HTMLElementPrefix, _>(self.pinned_cell()) })
     }
 

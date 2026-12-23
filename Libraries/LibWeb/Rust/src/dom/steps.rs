@@ -14,7 +14,7 @@
 //! When none of that changes either, the steps are skipped. The editable flag, which the cores keep, is written here
 //! instead.
 //!
-//! The steps are those of DOM::Node, DOM::Element and HTML::HTMLElement. The steps a class adds of its own, or that a
+//! The steps are those of DOM::Node, DOM::Element and html/html_element.rs. The steps a class adds of its own, or that a
 //! form-associated, body or frameset element has, its NODE_CLASS_HAS_* bits say (see node_class.rs), which
 //! DOM/NodeClassSteps.cpp works out from the class's overrides, and where it also makes sure that character data and
 //! doctypes add none. A form-associated custom element has ELEMENT_IS_FORM_ASSOCIATED_CUSTOM. What the steps do for a
@@ -33,12 +33,12 @@
 //!   styles of the element and its synthetic pseudo-elements. An element only takes a style while it has an identity in
 //!   the style engine, and drops it in the removing steps that run as it disconnects. Fullscreen elements and the
 //!   animations it plays or cancels are connected.
-//! - HTMLElement::inserted() also makes the subtree inert if the nearest HTML element of the parent is inert.
-//!   HTMLElement::removed_from() only recomputes inertness for an inert element. A popover that shows is connected.
+//! - The insertion steps of an HTML element also make it inert if the nearest HTML element of the parent is inert. Its
+//!   removing steps only recompute inertness for an inert element. A popover that shows is connected.
 //! - Node::moved_from() recomputes the editable flag and the blocking wheel event handler state as Node::inserted()
 //!   does, and publishes the paint facts of a node with an identity in the style engine. Element::moved_from() does
 //!   its work for a connected element, a shadow host, and the element a move starts from, whose subtree's
-//!   form-associated elements it repositions in their forms. HTMLElement::moved_from() makes an element inert, or no
+//!   form-associated elements it repositions in their forms. The moving steps of an HTML element make it inert, or no
 //!   longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way around.
 //! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
 //!   cancels the animations of elements the style engine tracked, which are connected.
@@ -199,7 +199,7 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
         // A detached button or input resets its form owner to its nearest form ancestor, even with a form
         // attribute. With neither an owner nor a form ancestor there is no change. Neither the control nor
         // its fieldsets can publish validity or placeholder state while detached. A radio button still has to
-        // join its group. See HTMLElement::inserted() and HTMLInputElement::inserted().
+        // join its group. See the insertion steps in html_element.rs and html_input_element.rs.
         if node.class_id().steps() & NODE_CLASS_HAS_INSERTION_STEPS != 0
             && (!is_unowned_control_outside_radio_group(node)
                 || has_ancestor_of_class(node, &[NodeClassId::HTMLFormElement]))
@@ -509,7 +509,7 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
 
 /// Finish removing an HTML element where we can account for all its steps.
 /// The node has already been disconnected. A subtree root arrives here only from a connected tree.
-/// Keep in sync with Node::removed_from(), Element::removed_from() and HTMLElement::removed_from().
+/// Keep in sync with Node::removed_from(), Element::removed_from() and removing_steps() in html_element.rs.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 #[inline]
 pub(super) fn try_finish_element_removing_steps(

@@ -19,6 +19,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use super::custom_state_set::CustomStateSet;
+use super::html_label_element::labels_of;
 use super::validity_state::ValidityState;
 use crate::bindings::attr_associated_elements::CachedAttrAssociatedElementsObjects;
 use crate::bindings::conversions::{CppInterface, UsvString};
@@ -26,7 +27,7 @@ use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::document_or_shadow_root::{NodeObject, node_object, states_set};
+use crate::dom::document_or_shadow_root::states_set;
 use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
 use crate::file_api::file::File;
@@ -320,7 +321,7 @@ impl ElementInternals {
         // form-associated custom element. Otherwise, it must return that NodeList object, and that same value must always
         // be returned.
         let element = self.form_associated_custom_target_element(cx)?;
-        Ok(node_object(&element, NodeObject::Labels).expect("a form-associated custom element is labelable"))
+        Ok(labels_of(&element, cx).expect("a form-associated custom element is labelable"))
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-states

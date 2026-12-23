@@ -1027,33 +1027,6 @@ pub unsafe fn set_uncompiled_event_handler_value(handler: &UncompiledEventHandle
     }
 }
 
-/// The attribute change steps of the event handler content attributes of GlobalEventHandlers of `element`, given the
-/// attribute without a namespace whose local name is the string whose raw word is `local_name`, whose value is now the
-/// string whose raw word is `value`, or none, for C++.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
-///
-/// # Safety
-///
-/// The element must be live, the caller must hold references to the strings, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_event_handler_attribute_changed(
-    element: &super::node::NodeCell,
-    local_name: usize,
-    value: usize,
-    has_value: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    element_event_handler_attribute_changed(
-        &mut main_thread,
-        element,
-        EventHandlerContentAttributes::Global,
-        local_name,
-        has_value.then_some(value),
-    );
-}
-
 /// Erases all event listeners and handlers of `event_target`, for C++.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
 ///

@@ -36,7 +36,6 @@ use super::node_class::NODE_CLASS_HAS_FOCUSABILITY;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
-use super::node_class::NODE_CLASS_HAS_MUTABILITY;
 use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
@@ -62,6 +61,7 @@ use crate::html::details;
 use crate::html::dialog;
 use crate::html::embed;
 use crate::html::field_set;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
@@ -80,6 +80,7 @@ use crate::html::image;
 use crate::html::image_button;
 use crate::html::input_activation;
 use crate::html::input_attributes;
+use crate::html::input_shadow_tree;
 use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
@@ -204,6 +205,8 @@ pub(crate) type IsFocusableStep = fn(&mut MainThread<'_>, NodeRef) -> bool;
 pub(crate) type IsMutableStep = fn(&MainThread<'_>, NodeRef) -> bool;
 /// The bool is whether the element receives the focus.
 pub(crate) type FocusChangeStep = fn(&mut MainThread<'_>, NodeRef, bool);
+/// Runs once the computed properties of the element changed.
+pub(crate) type ComputedPropertiesChangeStep = fn(&mut MainThread<'_>, NodeRef);
 
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
@@ -263,19 +266,18 @@ pub(crate) struct ElementSteps {
     pub(crate) creation_steps: Option<CreationStep>,
     /// The finalizer of a class whose C++ class is a shell, see element_objects.rs.
     pub(crate) finalizer: Option<Finalizer>,
-    /// The reset algorithm of a class of resettable elements, which html/form_controls.rs runs. That of a class that
-    /// Rust has none for is that of its C++ class.
+    /// The reset algorithm of a class of resettable elements, which html/form_controls.rs runs.
     pub(crate) reset_algorithm: Option<ResetStep>,
     /// The clear algorithm of a class of resettable elements, which html/form_controls.rs runs. Where Rust has a reset
     /// algorithm for a class but no clear algorithm, the clear algorithm invokes the reset algorithm.
     /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
     pub(crate) clear_algorithm: Option<ResetStep>,
     /// The value of the elements of a class, which C++ asks for as it constructs the entry list of a form and wherever
-    /// else it reads the value or the optional value of a form control. Those of a class that Rust has none for are those
-    /// of its C++ class.
+    /// else it reads the value or the optional value of a form control.
     pub(crate) form_value: Option<FormValueStep>,
     pub(crate) is_focusable: Option<IsFocusableStep>,
     pub(crate) focus_change_steps: Option<FocusChangeStep>,
+    pub(crate) computed_properties_change_steps: Option<ComputedPropertiesChangeStep>,
     pub(crate) is_mutable: Option<IsMutableStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
@@ -309,6 +311,7 @@ impl ElementSteps {
         form_value: None,
         is_focusable: None,
         focus_change_steps: None,
+        computed_properties_change_steps: None,
         is_mutable: None,
         payload: None,
     };
@@ -503,6 +506,16 @@ impl ElementSteps {
         }
     }
 
+    const fn with_computed_properties_change_steps(
+        self,
+        computed_properties_change_steps: ComputedPropertiesChangeStep,
+    ) -> Self {
+        Self {
+            computed_properties_change_steps: Some(computed_properties_change_steps),
+            ..self
+        }
+    }
+
     const fn with_mutability(self, is_mutable: IsMutableStep) -> Self {
         Self {
             is_mutable: Some(is_mutable),
@@ -543,6 +556,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_payload(&hyperlink::ANCHOR_PAYLOAD)
             .with_attribute_change_steps(hyperlink::attribute_change_steps)
             .ignoring_id_and_class()
+            .with_focusability(hyperlink::is_anchor_focusable)
             .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (
@@ -553,6 +567,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .ignoring_id_and_class()
             .with_insertion_steps(map::insertion_steps)
             .with_removing_steps(map::removing_steps)
+            .with_focusability(map::is_area_focusable)
+            .with_focus_change_steps(map::area_focus_change_steps)
             .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (
@@ -580,6 +596,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_creation_steps(button::creation_steps)
             .with_attribute_change_steps(button::attribute_change_steps)
             .ignoring_id_and_class()
+            .with_focusability(button::is_focusable)
             .with_activation_behavior(button::activation_behavior)
             .with_form_value(button::optional_value),
     ),
@@ -614,7 +631,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(dialog::insertion_steps)
             .with_removing_steps(dialog::removing_steps)
             .with_attribute_change_steps(dialog::attribute_change_steps)
-            .ignoring_id_and_class(),
+            .ignoring_id_and_class()
+            // NB: Whether dialog elements are generally focusable is up to the user agent, see the dialog focusing steps.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (NodeClassId::HTMLDivElement, html::DIV),
     (
@@ -722,7 +741,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::NONE
             .with_payload(&gauges::METER_PAYLOAD)
             .with_attribute_change_steps(gauges::meter_attribute_change_steps)
-            .with_insertion_steps(gauges::meter_insertion_steps),
+            .with_insertion_steps(gauges::meter_insertion_steps)
+            .with_computed_properties_change_steps(gauges::computed_properties_changed),
     ),
     (NodeClassId::HTMLOListElement, html::OLIST),
     (
@@ -758,7 +778,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::NONE
             .with_payload(&gauges::PROGRESS_PAYLOAD)
             .with_attribute_change_steps(gauges::progress_attribute_change_steps)
-            .with_insertion_steps(gauges::progress_insertion_steps),
+            .with_insertion_steps(gauges::progress_insertion_steps)
+            .with_computed_properties_change_steps(gauges::computed_properties_changed),
     ),
     (
         NodeClassId::HTMLScriptElement,
@@ -779,6 +800,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(select_rendering::insertion_steps)
             .with_removing_steps(select_rendering::removing_steps)
             .with_children_changed_steps(select_rendering::children_changed_steps)
+            .with_focusability(select_rendering::is_focusable)
+            .with_focus_change_steps(select_rendering::focus_change_steps)
+            .with_computed_properties_change_steps(select_rendering::computed_properties_changed)
             .with_activation_behavior(select_rendering::activation_behavior)
             .with_reset_algorithm(select::reset_algorithm)
             .with_form_value(select::form_value),
@@ -816,7 +840,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLSummaryElement,
-        ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),
+        ElementSteps::NONE
+            .with_focusability(summary::is_focusable)
+            .with_activation_behavior(summary::activation_behavior),
     ),
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
     (NodeClassId::HTMLTableCellElement, html::TABLE_CELL),
@@ -861,6 +887,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_moving_steps(html_input_element::moving_steps)
             .with_focusability(input_state::is_focusable)
             .with_focus_change_steps(html_input_element::focus_change_steps)
+            .with_computed_properties_change_steps(input_shadow_tree::computed_properties_changed)
             .with_mutability(html_input_element::is_mutable)
             .with_activation_behavior_where(
                 input_activation::activation_behavior,
@@ -921,7 +948,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(frame::attribute_change_steps)
             .ignoring_id_and_class()
             .with_post_connection_steps(frame::post_connection_steps)
-            .with_removing_steps(frame::removing_steps),
+            .with_removing_steps(frame::removing_steps)
+            // NB: A navigable container is a focusable area.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLIFrameElement,
@@ -932,7 +961,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(iframe::attribute_change_steps)
             .ignoring_id_and_class()
             .with_post_connection_steps(iframe::post_connection_steps)
-            .with_removing_steps(iframe::removing_steps),
+            .with_removing_steps(iframe::removing_steps)
+            // NB: A navigable container is a focusable area.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLObjectElement,
@@ -944,7 +975,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(object::attribute_change_steps)
             .ignoring_id_and_class()
             .with_removing_steps(object::removing_steps)
-            .with_adopting_steps(object::adopting_steps),
+            .with_adopting_steps(object::adopting_steps)
+            // NB: A navigable container is a focusable area.
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
     (
@@ -1206,9 +1239,6 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.focus_change_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
         }
-        if steps.is_mutable.is_some() {
-            bits[index] |= NODE_CLASS_HAS_MUTABILITY;
-        }
         if NodeClassId::from_index(index).is_a(NodeClassId::SVGElement) {
             bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
@@ -1284,6 +1314,12 @@ pub(crate) fn reset_algorithm(class: NodeClassId) -> Option<ResetStep> {
 #[inline(always)]
 pub(crate) fn form_value(class: NodeClassId) -> Option<FormValueStep> {
     element_steps(class).form_value
+}
+
+/// The mutability that Rust works out for the class `class`, if any.
+#[inline(always)]
+pub(crate) fn is_mutable(class: NodeClassId) -> Option<IsMutableStep> {
+    element_steps(class).is_mutable
 }
 
 /// The activation behavior that Rust has for the class `class`, if any.
@@ -1391,14 +1427,13 @@ pub extern "C" fn rust_dom_run_class_focus_change_steps(element: EntryNode<'_>, 
     focus_change_steps(&mut main_thread, element, has_focus);
 }
 
-/// The override of HTML::HTMLElement::is_mutable() in the C++ class of `element`.
+/// Runs the steps that Rust has for the class of `element`, if any, once the computed properties of `element` changed.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_class_mutable(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    let is_mutable = element_steps(element.class_id())
-        .is_mutable
-        .expect("only the C++ class of a class whose mutability Rust decides forwards to it");
-    is_mutable(&main_thread, element)
+pub extern "C" fn rust_dom_run_class_computed_properties_change_steps(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    if let Some(computed_properties_change_steps) = element_steps(element.class_id()).computed_properties_change_steps {
+        computed_properties_change_steps(&mut main_thread, element);
+    }
 }
 
 /// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its

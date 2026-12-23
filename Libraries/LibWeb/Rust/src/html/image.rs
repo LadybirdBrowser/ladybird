@@ -2418,14 +2418,6 @@ pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_
     false
 }
 
-/// Whether an img element associated with the map element that is an ancestor of the area element `area` is being
-/// rendered and is not inert. Updates the style of the img elements it asks about, and runs no script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_area_has_rendered_associated_image(area: EntryNode<'_>) -> bool {
-    let (mut main_thread, area) = area.enter();
-    area_has_rendered_associated_image(&mut main_thread, area)
-}
-
 /// No img element is associated with the map of the area element, or the document has no layout node arena.
 pub const AREA_IMAGES_NONE: u8 = 0;
 /// The document repaints, and records its display list again for none of the img elements.

@@ -8,11 +8,12 @@
 
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
+use crate::html::focus::is_html_element_focusable;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the open attribute of details elements.
@@ -60,13 +61,12 @@ pub(crate) fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
     associated_details_element(summary).is_some()
 }
 
-/// Whether `summary`, a summary element, is the summary for its parent details, which C++ asks as it works out whether
-/// the element is focusable and whether a key activates it.
-/// https://html.spec.whatwg.org/multipage/interactive-elements.html#summary-for-its-parent-details
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_summary_is_summary_for_its_parent_details(summary: EntryNode<'_>) -> bool {
-    let (_, summary) = summary.enter();
-    is_summary_for_its_parent_details(summary)
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-summary-element
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, summary: NodeRef) -> bool {
+    // summary elements that are the first summary element child of a details element
+    is_html_element_focusable(main_thread, summary)
+        || (is_summary_for_its_parent_details(summary)
+            && meets_focusable_area_rendering_requirements(main_thread, summary))
 }
 
 /// The activation behavior of a summary element.

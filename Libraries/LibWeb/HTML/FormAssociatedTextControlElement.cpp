@@ -89,7 +89,7 @@ bool can_select_accessible_text(FormAssociatedTextControlElement const& text_con
 
 bool can_edit_accessible_text(FormAssociatedTextControlElement const& text_control, Page const& page)
 {
-    return can_select_accessible_text(text_control, page) && text_control.is_mutable()
+    return can_select_accessible_text(text_control, page) && is_mutable(text_control)
         && text_control.get_attribute("aria-readonly"_utf16_fly_string).value_or({}) != "true"sv;
 }
 

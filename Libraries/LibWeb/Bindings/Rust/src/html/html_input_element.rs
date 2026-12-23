@@ -17,6 +17,7 @@ pub(crate) use super::form_associated_element::{
     check_validity, form, form_action, report_validity, set_custom_validity, set_form_action, validation_message,
     validity, will_validate,
 };
+use super::html_label_element::labels_of;
 pub(crate) use super::popover_target_attributes::{popover_target_element, set_popover_target_element};
 use super::text_control::{
     input_exception, selection_direction_or_null, selection_end_or_null, selection_start_or_null,
@@ -27,7 +28,6 @@ use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::document_or_shadow_root::{NodeObject, node_object};
 use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
 use crate::file_api::file_list::FileList;
@@ -204,6 +204,6 @@ pub(crate) fn show_picker(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
-pub(crate) fn labels(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<NodeList>>> {
-    Ok(node_object(this, NodeObject::Labels))
+pub(crate) fn labels(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<NodeList>>> {
+    Ok(labels_of(this, cx))
 }

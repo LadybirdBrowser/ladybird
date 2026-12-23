@@ -136,13 +136,6 @@ fn hide_an_elements_nonce(main_thread: &mut MainThread<'_>, element: NodeRef) {
     }
 }
 
-/// Runs insertion_steps() for the C++ class of `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_or_svg_element_insertion_steps(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    insertion_steps(&mut main_thread, element);
-}
-
 /// The [[CryptographicNonce]] of `element`, as the raw word of a string that the caller owns.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_nonce(element: EntryNode<'_>) -> usize {

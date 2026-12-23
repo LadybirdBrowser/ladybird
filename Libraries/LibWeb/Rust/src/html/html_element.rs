@@ -1,17 +1,14 @@
 /*
+ * Copyright (c) 2018-2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The IDL attributes of HTMLElement that read and write content attributes: translate, dir, hidden, draggable,
-//! spellcheck, writingSuggestions, autocapitalize and autocorrect, and the states of elements they are built on.
+//! The IDL attributes and methods of HTMLElement, the states of elements they are built on, the computed heading levels
+//! of heading elements, and the steps that every HTML element runs before those of its class.
 //! https://html.spec.whatwg.org/multipage/dom.html#htmlelement
-//!
-//! Also the contentEditable, isContentEditable and accessKeyLabel IDL attributes, the click() method, and the computed
-//! heading levels of heading elements.
-//!
-//! Whether an element is editable or an editing host is C++'s, which the spellcheck getter reaches through a hook.
 
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
@@ -19,32 +16,59 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
+use crate::css::element_states::element_matches_state;
+use crate::css::state_invalidation::invalidate_after_read_write_state_change;
+use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::document_element;
 use crate::dom::editability;
 use crate::dom::element::as_element;
+use crate::dom::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
+use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
+use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_TRUE;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::rare_extras;
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::form_controls::is_disabled_form_control;
+use crate::html::form_owner;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::form_owner::is_form_associated_element;
+use crate::html::html_or_svg_element;
+use crate::html::inertness;
+use crate::html::inertness::InertnessUpdate;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
+use crate::html::popover;
+use crate::html::popover::FireEvents;
+use crate::html::popover::FocusPreviousElement;
+use crate::html::popover::IgnoreDomState;
+use crate::html::popover::ThrowExceptions;
+use crate::html::popover::hide_popover;
+use crate::html::popover::not_thrown;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    fn web_dom_node_recompute_editable_subtree_flags_and_repaint(node: RawNodeRef);
+    /// Tells the UI that the input method state of the focused area of `document` changed.
+    fn web_html_document_input_method_context_changed(document: RawNodeRef);
+}
 
 /// The IDL attributes of HTMLElement of type boolean that are implemented here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -648,22 +672,12 @@ pub(crate) fn content_editable(this: NodeRef) -> &'static str {
     }
 }
 
-/// The state of the contenteditable attribute whose value is the string whose raw word is `value`, or 0 for an absent
-/// attribute, as HTML::ContentEditableState numbers it.
 /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
-///
-/// # Safety
-///
-/// `value` must be 0 or the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_content_editable_state(value: usize) -> u8 {
+fn content_editable_state(value: Option<Utf16StringUnits<'_>>) -> u8 {
     // No value maps to the "inherit" state.
-    if value == 0 {
+    let Some(units) = value else {
         return CONTENT_EDITABLE_STATE_INHERIT;
-    }
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { BorrowedString::from_raw(value) };
-    let units = value.units();
+    };
     if units.eq_ignore_ascii_case("") || units.eq_ignore_ascii_case("true") {
         // "true", an empty string or a missing value map to the "true" state.
         CONTENT_EDITABLE_STATE_TRUE
@@ -827,7 +841,6 @@ pub(crate) fn computed_heading_level(main_thread: &MainThread<'_>, element: Node
     assert!(level != 0, "the element is a heading element");
 
     // 9. Increment level by the result of getting an element's computed heading offset given element.
-    // NB: The sum wraps around as the unsigned integers of HTMLElement.cpp did.
     let level = level.wrapping_add(computed_heading_offset(main_thread, element));
 
     // 10. If level is greater than 9, then return 9.
@@ -860,7 +873,6 @@ pub(crate) fn computed_heading_offset(main_thread: &MainThread<'_>, element: Nod
         }
 
         // 3. Increment offset by nextOffset.
-        // NB: The sum wraps around as the unsigned integers of HTMLElement.cpp did.
         offset = offset.wrapping_add(next_offset);
 
         // 4. If inclusiveAncestor is an HTML element and has a headingreset attribute, then return offset.
@@ -889,23 +901,261 @@ pub extern "C" fn rust_html_element_click(element: EntryNode<'_>) {
     click(&mut main_thread, element);
 }
 
-/// The computed heading level of `element`, a heading element.
-/// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_computed_heading_level(element: EntryNode<'_>) -> u32 {
-    let (main_thread, element) = element.enter();
-    computed_heading_level(&main_thread, element)
-}
-
-/// Whether the spellcheck IDL attribute of `element`, an HTML element, would return true.
-/// https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_spellcheck(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    spellcheck(&mut main_thread, element)
-}
-
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
 pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(element)?.rarer()?.attached_internals.get()
+}
+
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#html-attribute-change-steps
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<Utf16StringUnits<'_>>,
+    value: Option<Utf16StringUnits<'_>>,
+    value_changed: bool,
+) {
+    // 1. If namespace is not null, then return.
+    // NB: The caller runs these steps only where namespace is null.
+
+    // 2. If element's namespace is the HTML namespace, and this standard defines HTML element attribute change steps
+    //    for element's local name, then run the corresponding HTML element attribute change steps given element,
+    //    localName, oldValue, and value.
+    // NB: The class of the element runs these.
+
+    // NB: html_or_svg_element::attribute_change_steps() performs step 3.
+    html_or_svg_element::attribute_change_steps(main_thread, element, name);
+
+    // 4. If element has an explicitly set localName-element, then set it to null.
+    // 5. If element has explicitly set localName-elements, then set it to null.
+    // NB: aria_attribute_change_steps() and the classes of the elements with such attributes do this.
+
+    // 6. If localName is form and element is a listed form-associated element, then reset the form owner of element.
+    // NB: form_controls::attribute_change_steps() does this.
+
+    // FIXME: 7. If localName is accesskey and element is an HTML element, then update the assigned access key given
+    //           element.
+
+    // 8. If localName is "blocking", oldValue is not value, and element is render-blocking but is no longer potentially
+    //    render-blocking, then unblock rendering on element.
+    // FIXME: Only link elements with an expect internal resource link do this, in link::attribute_change_steps().
+
+    // 9. If localName is id, then reset the form owners with a form attribute given element's root and
+    //    « oldValue, value ».
+    // NB: Document::element_id_changed() does this.
+
+    // 10. If element is not on a stack of open elements of an HTML parser, and either of the following is true:
+    //     - localName is id; or
+    //     - localName is name and element is an a element,
+    //     then process internal resource links given element's node document.
+    // NB: The DOM attribute change steps do this for all namespaces.
+
+    // 11. If all of the following are true:
+    //     - element is an HTML element;
+    //     - localName is popover;
+    //     - element's popover visibility state is showing; and
+    //     - oldValue and value are in different states,
+    //     then run the hide popover algorithm given element, true, true, false, and null.
+    popover::attribute_change_steps(main_thread, element, name, old_value, value);
+
+    // 12. If localName is the name of an event handler content attribute on element, then synchronize event handlers
+    //     given element, localName, and value.
+    global_event_handler_attribute_change_steps(main_thread, element, name);
+
+    // AD-HOC: Update editability, inertness and the input mode
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("contenteditable") {
+        if value_changed {
+            content_editable_attribute_changed(main_thread, element, value);
+        }
+    } else if local_name == ak::fly_string_raw!("inert") {
+        inertness::inertness_may_have_changed(main_thread, element, InertnessUpdate::InertAttributeChanged);
+    } else if local_name == ak::fly_string_raw!("inputmode") {
+        // NB: The input mode of the focused area is part of the input method state, which asks the UI for a keyboard.
+        let document = element.document();
+        if document.document_core().focused_area() == Some(element) {
+            // SAFETY: The document is live.
+            unsafe { web_html_document_input_method_context_changed(document) };
+        }
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
+fn content_editable_attribute_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    value: Option<Utf16StringUnits<'_>>,
+) {
+    with_rooted_nodes(main_thread, |main_thread, elements| {
+        let mut previous_read_write_states = Vec::new();
+        for node in element.inclusive_descendants().filter(|node| node.is_element()) {
+            elements.push(node);
+            previous_read_write_states.push(element_matches_state(main_thread, node, StateFact::ReadWrite));
+        }
+
+        let state = content_editable_state(value);
+        element
+            .html_element_prefix()
+            .expect("the node is an HTML element")
+            .set_content_editable_state(state);
+        element.element_core().expect("an HTML element is an element").set_flag(
+            ELEMENT_HAS_CONTENT_EDITABLE_STATE,
+            state != CONTENT_EDITABLE_STATE_INHERIT,
+        );
+        // SAFETY: The element is live.
+        unsafe { web_dom_node_recompute_editable_subtree_flags_and_repaint(element) };
+
+        for (&element, &was_read_write) in elements.as_slice().iter().zip(&previous_read_write_states) {
+            invalidate_after_read_write_state_change(main_thread, element, was_read_write);
+        }
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
+fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+    // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
+
+    // NB: html_or_svg_element::insertion_steps() performs steps 1 and 6.
+    html_or_svg_element::insertion_steps(main_thread, inserted_node);
+
+    // AD-HOC: Update inertness
+    inertness::inertness_may_have_changed(main_thread, inserted_node, InertnessUpdate::InsertedOrMoved);
+
+    // 2. If insertedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
+    //    insertion steps for insertedNode's local name, then run the corresponding HTML element insertion steps given
+    //    insertedNode.
+    // NB: The class of the element runs these.
+
+    // 3. If insertedNode is a form-associated element or the ancestor of a form-associated element:
+    //    If the form-associated element's parser inserted flag is not set, then reset the form owner of the
+    //    form-associated element.
+    if is_form_associated_element(inserted_node) {
+        form_owner::form_associated_element_was_inserted(main_thread, inserted_node);
+
+        // NB: The constraints of a control decide the :valid and :invalid states of its form and fieldset ancestors.
+        hooks::invalidate_style_after_validity_change(main_thread, inserted_node);
+    }
+
+    // 4. If insertedNode is an Element with an ID, then reset the form owners with a form attribute given
+    //    insertedNode's root and « insertedNode's ID ».
+    // NB: Document::element_with_id_was_added() does this.
+
+    // 5. If insertedNode is an Element that is not on the stack of open elements of an HTML parser, then process
+    //    internal resource links given insertedNode's node document.
+    // NB: The DOM insertion algorithm does this for all namespaces.
+}
+
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#html-removing-steps
+fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: Option<NodeRef>) {
+    // NB: Node::removed_from() performs steps 1 and 2, which fix up focus for all namespaces.
+
+    // 3. If removedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
+    //    removing steps for removedNode's local name, then run the corresponding HTML element removing steps given
+    //    removedNode and oldAncestor.
+    // NB: The class of the element runs these.
+
+    // 4. If either of the following is true:
+    //    - removedNode is a form-associated element with a non-null form owner and removedNode and its form owner are
+    //      no longer in the same tree; or
+    //    - removedNode is a listed form-associated element with a form attribute and oldAncestor is connected,
+    //    then reset the form owner of removedNode.
+    // FIXME: Follow the spec here.
+    if is_form_associated_element(removed_node) {
+        // NB: An element without rare data has no form owner.
+        if !removed_node.rare_data().is_null() || is_form_associated_custom_element(removed_node) {
+            form_owner::form_associated_element_was_removed(main_thread, removed_node);
+        }
+        invalidate_style_after_form_control_left(main_thread, removed_node, old_ancestor);
+    }
+
+    // 5. If removedNode is an Element with an ID, then reset the form owners with a form attribute given oldAncestor's
+    //    root and « removedNode's ID ».
+    // NB: Document::element_with_id_was_removed() does this.
+
+    // 6. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
+    //    removedNode, false, false, false, and null.
+    // NB: removedNode is no longer connected, so its DOM state is ignored.
+    // OPTIMIZATION: The hide popover algorithm immediately returns for a hidden popover, so avoid parsing the
+    //               attribute unless removal can actually hide it.
+    if popover::is_showing(removed_node) {
+        not_thrown(hide_popover(
+            main_thread,
+            removed_node,
+            FocusPreviousElement::No,
+            FireEvents::No,
+            ThrowExceptions::No,
+            IgnoreDomState::Yes,
+            None,
+        ));
+    }
+
+    // AD-HOC: Update inertness
+    inertness::inertness_may_have_changed(main_thread, removed_node, InertnessUpdate::Removed);
+}
+
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#html-moving-steps
+fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef, old_ancestor: Option<NodeRef>) {
+    // 1. If movedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
+    //    moving steps for movedNode's local name, then run the corresponding HTML element moving steps given
+    //    movedNode, oldAncestor, and subtreeRoot.
+    // NB: The class of the element runs these.
+
+    // 2. If movedNode is a form-associated element and either of the following is true:
+    //    - movedNode's parser inserted flag is not set; or
+    //    - movedNode's form owner is not a shadow-including inclusive descendant of subtreeRoot,
+    //    then reset the form owner of movedNode.
+    // FIXME: Follow the spec here.
+    if is_form_associated_element(moved_node) {
+        form_owner::form_associated_element_was_moved(main_thread, moved_node);
+
+        // NB: A move can take the control out of a datalist or into one, which bars it from constraint validation, and
+        //     its constraints move between forms and fieldsets like on a removal and an insertion.
+        invalidate_style_after_form_control_left(main_thread, moved_node, old_ancestor);
+        hooks::invalidate_style_after_validity_change(main_thread, moved_node);
+    }
+
+    // 3. If movedNode is an Element with an ID:
+    //    3.1. Reset the form owners with a form attribute given movedNode's root and « movedNode's ID ».
+    //    3.2. If oldAncestor's root is not movedNode's root, then reset the form owners with a form attribute given
+    //         oldAncestor's root and « movedNode's ID ».
+    // NB: rust_html_reset_form_owners_after_subtree_move() does this.
+
+    // AD-HOC: Update inertness
+    inertness::inertness_may_have_changed(main_thread, moved_node, InertnessUpdate::InsertedOrMoved);
+}
+
+fn invalidate_style_after_form_control_left(
+    main_thread: &mut MainThread<'_>,
+    control: NodeRef,
+    old_ancestor: Option<NodeRef>,
+) {
+    if let Some(old_ancestor) = old_ancestor
+        && control.document_core().has_form_or_fieldset_element()
+    {
+        hooks::invalidate_style_after_form_control_left(main_thread, old_ancestor);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_element_insertion_steps(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    insertion_steps(&mut main_thread, element);
+}
+
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_element_removing_steps(element: EntryNode<'_>, old_ancestor: RawNullableNodeRef) {
+    let (mut main_thread, element) = element.enter();
+    removing_steps(&mut main_thread, element, old_ancestor.into());
+}
+
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_element_moving_steps(element: EntryNode<'_>, old_ancestor: RawNullableNodeRef) {
+    let (mut main_thread, element) = element.enter();
+    moving_steps(&mut main_thread, element, old_ancestor.into());
 }

@@ -24,7 +24,7 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/EventTiming/EventTiming.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
+#include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -335,10 +335,8 @@ bool web_dom_uncompiled_event_handler(EventTarget& event_target, EventTarget** e
 
     // 5. If element is not null and element has a form owner, let form owner be that form owner. Otherwise, let form owner be null.
     GC::Ptr<HTML::HTMLFormElement> form_owner;
-    if (auto* form_associated_element = as_if<HTML::FormAssociatedElement>(element.ptr())) {
-        if (auto* form = form_associated_element->form())
-            form_owner = form;
-    }
+    if (auto const* html_element = as_if<HTML::HTMLElement>(element.ptr()))
+        form_owner = HTML::form_owner(*html_element);
 
     // 6. Let settings object be the relevant settings object of document.
     *settings_object_out = &document->relevant_settings_object();
@@ -378,13 +376,6 @@ WebIDL::CallbackType* web_dom_event_handler_callback_for_event(Event& event, Web
     *is_beforeunload = name == HTML::EventNames::beforeunload;
 
     return &callback;
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
-void EventTarget::element_event_handler_attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& value)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/event_handlers.rs.
-    RustFFI::rust_dom_element_event_handler_attribute_changed(&as<Node>(*this), local_name.raw_identity(), value.has_value() ? value->raw_identity() : 0, value.has_value());
 }
 
 bool EventTarget::dispatch_event(Event& event)

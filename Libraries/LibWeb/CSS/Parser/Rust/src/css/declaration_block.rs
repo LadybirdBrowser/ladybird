@@ -1348,16 +1348,6 @@ pub extern "C" fn rust_declaration_block_share(block: &DeclarationBlock) -> *mut
     Box::into_raw(Box::new(DeclarationBlock::new(block.data())))
 }
 
-/// Whether both blocks hold the same immutable declarations, as after one shared those of the other and before either
-/// changes.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_blocks_share_declarations(
-    block: &DeclarationBlock,
-    other: &DeclarationBlock,
-) -> bool {
-    SharedDeclarationBlock::ptr_eq(&block.data(), &other.data())
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_declaration_block_destroy(block: OwnedBox<DeclarationBlock>) {
     drop(block);

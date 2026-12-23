@@ -27,6 +27,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
+use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
 use crate::dom::element_core::{
@@ -153,10 +154,10 @@ fn is_inert_html_element(node: NodeRef) -> bool {
             .is_some_and(|core| core.flags() & ELEMENT_IS_INERT != 0)
 }
 
-/// Whether `node` is inert, as DOM::Node::is_inert() works it out: an HTML element is inert where its inert flag is set,
-/// which takes the inert attributes of its ancestors and a modal dialog that blocks the document into account. Any other
-/// node is inert where its nearest flat tree ancestor that is an HTML element is, or, with none, where it is connected to
-/// a document blocked by a modal dialog, as an unassigned slottable whose flat tree ends short of the document is.
+/// Whether `node` is inert: an HTML element is inert where its inert flag is set, which takes the inert attributes of its
+/// ancestors and a modal dialog that blocks the document into account. Any other node is inert where its nearest flat
+/// tree ancestor that is an HTML element is, or, with none, where it is connected to a document blocked by a modal
+/// dialog, as an unassigned slottable whose flat tree ends short of the document is.
 pub(crate) fn is_inert(node: NodeRef) -> bool {
     if node.class_id().is_a(NodeClassId::HTMLElement) {
         return is_inert_html_element(node);
@@ -184,7 +185,7 @@ fn shadow_root_delegating_focus(element: NodeRef) -> Option<NodeRef> {
 /// Whether the DOM anchor of `node` is inert, as the focusing steps need it.
 pub(crate) fn is_inert_for_focus(node: NodeRef) -> bool {
     // NB: The shapes of area elements in an image map have their associated img element as their DOM anchor, so
-    //     inertness applies to the image rather than the area element. HTMLElement::is_focusable() accounts for the
+    //     inertness applies to the image rather than the area element. map::is_area_focusable() accounts for the
     //     inertness of the associated image.
     if node.class_id().is_a(NodeClassId::HTMLAreaElement) {
         return false;
@@ -708,13 +709,37 @@ pub(crate) fn is_focusable_by_tabindex(main_thread: &mut MainThread<'_>, element
     // fallback content.
     tabindex_value(main_thread, element).is_some()
         && !is_actually_disabled(main_thread, element)
-        && hooks::focus_step(main_thread, element, FocusStep::MeetsFocusableAreaRenderingRequirements).0
+        && meets_focusable_area_rendering_requirements(main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+pub(crate) fn is_html_element_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    is_focusable_by_tabindex(main_thread, element)
+        || (editability::is_editing_host(main_thread, element)
+            && meets_focusable_area_rendering_requirements(main_thread, element))
+}
+
+pub(crate) fn meets_focusable_area_rendering_requirements(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    hooks::focus_step(main_thread, element, FocusStep::MeetsFocusableAreaRenderingRequirements).0
+}
+
+/// Whether `node` is inert, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_is_inert(node: EntryNode<'_>) -> bool {
+    let (_, node) = node.enter();
+    is_inert(node)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_is_focusable_by_tabindex(element: EntryNode<'_>) -> bool {
     let (mut main_thread, element) = element.enter();
     is_focusable_by_tabindex(&mut main_thread, element)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_element_is_focusable(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
+    is_html_element_focusable(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

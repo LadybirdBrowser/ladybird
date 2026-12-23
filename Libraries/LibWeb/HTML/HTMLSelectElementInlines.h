@@ -21,7 +21,4 @@ inline DOM::RustFFI::SelectCore const& select_core(HTMLSelectElement const& sele
     return *reinterpret_cast<DOM::RustFFI::SelectCore const*>(reinterpret_cast<u8 const*>(&select) + sizeof(DOM::RustFFI::HTMLElementPrefix));
 }
 
-// Forgets the keys typed into the type-ahead search of the select element, as it loses focus.
-void forget_select_type_ahead(HTMLSelectElement const&);
-
 }

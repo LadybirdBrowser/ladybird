@@ -8,12 +8,11 @@
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-progress-element
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-meter-element
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
-use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
+use crate::css::css_enums;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::set_an_attribute_value;
@@ -25,14 +24,12 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
 use crate::dom::hooks::ShadowHostPseudoElement;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_equal_ascii;
-use crate::html::html_element::set_attribute_value;
+use crate::html::input_shadow_tree::set_style;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::presentational_hints::attribute;
@@ -72,24 +69,13 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef)
 fn set_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: Option<f64>) {
     // NB: The fill grows along the inline axis, so it follows the writing mode of its gauge. Its style attribute holds
     //     only that declaration, as the CSSOM would serialize it.
-    let current = attribute(as_element(main_thread, fill), ak::fly_string_raw!("style"));
     let style = match percentage {
         // NB: A value that is not a number does not parse as a percentage, so the CSSOM would keep the declaration.
         Some(percentage) if !percentage.is_finite() => return,
         Some(percentage) => format!("inline-size: {}%;", ak::float_format::format_f64(percentage)),
-        // NB: Removing a declaration that is not there leaves the style attribute as it is.
-        None if current.is_none_or(|current| current.units().is_empty()) => return,
         None => String::new(),
     };
-    if current.is_some_and(|current| units_equal_ascii(current.units(), &style)) {
-        return;
-    }
-    set_attribute_value(
-        main_thread,
-        fill,
-        const { BorrowedString::constant("style") },
-        ak::Utf16String::from_ascii(style.as_bytes()),
-    );
+    set_style(main_thread, fill, &style);
 }
 
 /// The region of the gauge of a meter element that its actual value is in, which the :optimal-value,
@@ -615,20 +601,26 @@ pub(crate) fn progress_values(main_thread: &MainThread<'_>, progress: NodeRef) -
     }
 }
 
-/// The bar of the shadow tree of `element`, a progress or meter element, which draws as a slider track, or null if it
-/// has none yet.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_slider_track(element: EntryNode<'_>) -> Option<NonNull<NodeCell>> {
-    let (_, element) = element.enter();
+pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let bar = match element.class_id() {
         NodeClassId::HTMLMeterElement => &meter_core(&element).bar,
         NodeClassId::HTMLProgressElement => &progress_core(&element).bar,
         _ => unreachable!("only progress and meter elements have slider tracks"),
     };
     // SAFETY: The element keeps the elements of its shadow tree alive.
-    unsafe { NodeRef::from_member(bar) }.map(|bar| NonNull::from(bar.cell()))
+    let Some(bar) = (unsafe { NodeRef::from_member(bar) }) else {
+        return;
+    };
+    let Some(style) = as_element(main_thread, element).installed_style() else {
+        return;
+    };
+    let values = style.computed_values();
+    let has_native_appearance =
+        values.appearance() != css_enums::appearance::NONE && !values.native_appearance_disabled();
+    let style = if has_native_appearance {
+        ""
+    } else {
+        "block-size: 100%; margin-block-start: 0; border-radius: 0; background-color: gray;"
+    };
+    set_style(main_thread, bar, style);
 }

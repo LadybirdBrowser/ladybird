@@ -41,6 +41,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -424,6 +425,13 @@ fn has_form_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
         .is_some_and(|element| has_attribute(element, ak::fly_string_raw!("form")))
 }
 
+unsafe extern "C" {
+    /// The parent of the subtree of `document` whose insertion steps are running, if any are.
+    fn web_dom_subtree_insertion_parent(document: RawNodeRef) -> RawNullableNodeRef;
+    /// The nearest inclusive ancestor of that parent that is a form element, if it has one.
+    fn web_dom_nearest_inclusive_form_ancestor_of_subtree_insertion_parent(document: RawNodeRef) -> RawNullableNodeRef;
+}
+
 /// The parent of a subtree whose insertion steps are running, and the nearest inclusive ancestor of it that is a form
 /// element, if it has one.
 #[derive(Clone, Copy)]
@@ -677,42 +685,32 @@ pub extern "C" fn rust_html_reposition_associated_elements_after_move(root: Entr
     }
 }
 
-/// Runs the insertion steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
-/// `subtree_insertion_parent` is the parent of the subtree whose insertion steps are running, if C++ knows of one, and
-/// `nearest_inclusive_form_ancestor_of_parent` the nearest inclusive ancestor of that parent that is a form element.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(
-    element: EntryNode<'_>,
-    subtree_insertion_parent: RawNullableNodeRef,
-    nearest_inclusive_form_ancestor_of_parent: RawNullableNodeRef,
-) {
-    let (mut main_thread, element) = element.enter();
-    let subtree_insertion = Option::<NodeRef>::from(subtree_insertion_parent).map(|parent| SubtreeInsertion {
-        parent,
-        nearest_inclusive_form_ancestor_of_parent: nearest_inclusive_form_ancestor_of_parent.into(),
-    });
-    insertion_steps(&mut main_thread, element, subtree_insertion);
-    update_face_disabled_state(&mut main_thread, element);
+pub(crate) fn form_associated_element_was_inserted(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let document = element.document();
+    // SAFETY: The document is live.
+    let subtree_insertion =
+        Option::<NodeRef>::from(unsafe { web_dom_subtree_insertion_parent(document) }).map(|parent| {
+            SubtreeInsertion {
+                parent,
+                // SAFETY: As above.
+                nearest_inclusive_form_ancestor_of_parent: unsafe {
+                    web_dom_nearest_inclusive_form_ancestor_of_subtree_insertion_parent(document)
+                }
+                .into(),
+            }
+        });
+    insertion_steps(main_thread, element, subtree_insertion);
+    update_face_disabled_state(main_thread, element);
 }
 
-/// Runs the removing steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_form_associated_element_was_removed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    removing_steps(&mut main_thread, element);
-    update_face_disabled_state(&mut main_thread, element);
+pub(crate) fn form_associated_element_was_removed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    removing_steps(main_thread, element);
+    update_face_disabled_state(main_thread, element);
 }
 
-/// Runs the moving steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_form_associated_element_was_moved(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    moving_steps(&mut main_thread, element);
-    update_face_disabled_state(&mut main_thread, element);
+pub(crate) fn form_associated_element_was_moved(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    moving_steps(main_thread, element);
+    update_face_disabled_state(main_thread, element);
 }
 
 /// Runs the steps for the form content attribute of `element`, a form-associated element, which was set, changed or

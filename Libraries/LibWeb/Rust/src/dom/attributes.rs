@@ -86,7 +86,7 @@ use crate::dom::element::as_element;
 use crate::editing::history;
 use crate::html::attr_associated::aria_attribute_change_steps;
 use crate::html::custom_element_reactions::enqueue_an_attribute_changed_callback_reaction;
-use crate::html::html_or_svg_element;
+use crate::html::html_element;
 use crate::html::input_attributes;
 use crate::html::named_properties;
 use crate::html::named_properties::ChangedAttribute;
@@ -765,13 +765,7 @@ fn handle_attribute_changes_of(
             || (changed_element != ChangedElement::Any && base_steps_need_existing_element(parts)))
     {
         // NB: These were all the attribute change steps for the change.
-    } else if has_attribute_change_steps(
-        has_own_steps,
-        element.class_id().is_a(NodeClassId::HTMLElement),
-        has_namespace,
-        name_facts,
-        value_changed,
-    ) {
+    } else if has_attribute_change_steps(has_own_steps, has_namespace, name_facts, value_changed) {
         steps |= ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
     } else if value_changed && style_engine_hears {
         steps |= ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
@@ -807,7 +801,16 @@ fn handle_attribute_changes_of(
         && name_facts & LOCAL_NAME_HAS_HTML_ELEMENT_STEPS != 0
         && element.class_id().is_a(NodeClassId::HTMLElement)
     {
-        html_or_svg_element::attribute_change_steps(main_thread, element, parts);
+        // SAFETY: The caller holds a reference to the new value.
+        let borrowed_new_value = new_value.map(|new_value| unsafe { BorrowedString::from_raw(new_value) });
+        html_element::attribute_change_steps(
+            main_thread,
+            element,
+            parts,
+            borrowed_old_value.as_ref().map(BorrowedString::units),
+            borrowed_new_value.as_ref().map(BorrowedString::units),
+            value_changed,
+        );
     }
 
     if steps & ATTRIBUTE_CHANGE_STEPS != 0 {
@@ -1086,8 +1089,7 @@ fn has_own_cxx_attribute_change_steps(element: NodeRef, name: &QualifiedNameImpl
     }
     // OPTIMIZATION: A class that lists the local names its steps act on has the subtree name filter bits of those
     //               names, so a change to an attribute whose bit it lacks skips the steps of the class, which do
-    //               nothing for it. Those of every element and every HTML element still run for it where they act on
-    //               it.
+    //               nothing for it. Those of every element still run for it where they act on it.
     let mask = class_id.cxx_attribute_change_name_mask();
     if mask & name.local_name_filter_bit() == 0 {
         return false;
@@ -1101,15 +1103,9 @@ fn has_own_cxx_attribute_change_steps(element: NodeRef, name: &QualifiedNameImpl
 /// Whether the attribute change steps for a change to the attribute of an element whose name has the LOCAL_NAME_* facts
 /// `name_facts`, in a namespace where `has_namespace` says so, which changes its value where `value_changed` says so,
 /// do anything, which they do in C++: those of the element itself where `has_own_steps` says it has some, and those
-/// that every element, and every HTML element where `is_html_element` says it is one, has for the names they act on.
+/// that every element has for the names they act on.
 #[inline(always)]
-fn has_attribute_change_steps(
-    has_own_steps: bool,
-    is_html_element: bool,
-    has_namespace: bool,
-    name_facts: u16,
-    value_changed: bool,
-) -> bool {
+fn has_attribute_change_steps(has_own_steps: bool, has_namespace: bool, name_facts: u16, value_changed: bool) -> bool {
     if has_own_steps {
         return true;
     }
@@ -1117,17 +1113,15 @@ fn has_attribute_change_steps(
     if has_namespace {
         return true;
     }
-    has_base_attribute_change_steps(name_facts, is_html_element, value_changed)
+    has_base_attribute_change_steps(name_facts, value_changed)
 }
 
-/// Whether the attribute change steps of every element, or of every HTML element where `is_html_element` says so, do
-/// something for a change to an attribute without a namespace whose name has the LOCAL_NAME_* facts `name_facts`, which
-/// changes its value where `value_changed` says so.
+/// Whether the attribute change steps of every element do something in C++ for a change to an attribute without a
+/// namespace whose name has the LOCAL_NAME_* facts `name_facts`, which changes its value where `value_changed` says so.
 #[inline(always)]
-fn has_base_attribute_change_steps(name_facts: u16, is_html_element: bool, value_changed: bool) -> bool {
+fn has_base_attribute_change_steps(name_facts: u16, value_changed: bool) -> bool {
     name_facts & LOCAL_NAME_HAS_BASE_STEPS != 0
         || (value_changed && name_facts & LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE != 0)
-        || (is_html_element && name_facts & LOCAL_NAME_HAS_HTML_ELEMENT_STEPS != 0)
 }
 
 /// The index of the attribute the element has whose qualified name is `qualified_name`, or -1 for none, for the C++ of

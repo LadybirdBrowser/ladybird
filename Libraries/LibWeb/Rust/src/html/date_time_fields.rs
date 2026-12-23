@@ -23,7 +23,6 @@ use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
 
-use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME;
@@ -49,14 +48,13 @@ use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::remove::remove_all_children;
 use crate::dom::strings::BorrowedString;
-use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
-use crate::dom::strings::units_equal_ascii;
 use crate::html::focus::focused_area;
 use crate::html::frameset::trim_ascii_space;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
 use crate::html::input_shadow_tree;
+use crate::html::input_shadow_tree::set_style;
 use crate::html::input_state;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::select_rendering::append;
@@ -640,25 +638,9 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
         let is_active = is_focused && index == state.active_field.get();
         let style = if is_active { ACTIVE_FIELD_STYLE } else { FIELD_STYLE };
-        let has_style = attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("style"))
-            .is_some_and(|value: &StringField| units_equal_ascii(value.units(), style));
-        if !has_style {
-            set_style(main_thread, element, style);
-        }
+        set_style(main_thread, element, style);
         index += 1;
     }
-}
-
-fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
-    let local_name = ak::fly_string!("style");
-    set_an_attribute_value(
-        main_thread,
-        element,
-        BorrowedString::of(&local_name),
-        ak::Utf16String::from_ascii(style.as_bytes()),
-        None,
-        None,
-    );
 }
 
 fn set_active_field(main_thread: &mut MainThread<'_>, input: NodeRef, index: usize) {

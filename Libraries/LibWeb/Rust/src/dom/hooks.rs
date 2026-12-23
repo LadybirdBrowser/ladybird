@@ -662,8 +662,8 @@ pub struct ElementStepHooks {
     /// See [`download_the_hyperlink`].
     pub download_the_hyperlink:
         unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: UserNavigationInvolvement),
-    /// See [`area_shape_changed`].
-    pub area_shape_changed: extern "C" fn(area: RawNodeRef),
+    /// See [`repaint_images_associated_with_area`].
+    pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
     /// See [`invalidate_style_after_validity_change`].
     pub invalidate_style_after_validity_change: extern "C" fn(element: RawNodeRef),
     /// See [`invalidate_style_after_form_control_left`].
@@ -1246,7 +1246,7 @@ pub(crate) fn invalidate_style_after_validity_change(main_thread: &mut MainThrea
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(super) fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, old_parent: NodeRef) {
+pub(crate) fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, old_parent: NodeRef) {
     (hooks(main_thread)
         .element_steps
         .invalidate_style_after_form_control_left)(old_parent);
@@ -2370,9 +2370,6 @@ pub enum SelectStep {
     /// Answers whether the origin of the relevant settings object of the element, which may be an input element, is
     /// same origin with its top-level origin.
     IsSameOriginWithTopLevelOrigin,
-    /// Answers whether the element meets the rendering requirements of a focusable area, which treats an element
-    /// outside a display: none subtree as being rendered, without forcing layout.
-    MeetsFocusableAreaRenderingRequirements,
     /// Has the box of the element built again, as it switched between rendering as a drop-down box and as a list box,
     /// which its construction facts record.
     RebuildBox,
@@ -3030,12 +3027,11 @@ pub(crate) fn download_the_hyperlink(
     }
 }
 
-/// Has the images that use the image map of `area`, an area element whose shape changed, repaint the focus outline of
-/// the area, where it is focused.
+/// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.
 ///
 /// Runs no script, and leaves the tree as it is.
-pub(crate) fn area_shape_changed(main_thread: &mut MainThread<'_>, area: NodeRef) {
-    (hooks(main_thread).element_steps.area_shape_changed)(area);
+pub(crate) fn repaint_images_associated_with_area(main_thread: &mut MainThread<'_>, area: NodeRef) {
+    (hooks(main_thread).element_steps.repaint_images_associated_with_area)(area);
 }
 
 /// The container of the node navigable of the node document of `node`, if it has one.

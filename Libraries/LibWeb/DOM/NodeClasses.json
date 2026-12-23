@@ -18,19 +18,19 @@
                 "DOM::ShadowRoot": {}
             },
             "DOM::Element": {
-                "HTML::HTMLElement": {
-                    "HTML::HTMLAnchorElement": ["shell", "activation behavior"],
-                    "HTML::HTMLAreaElement": ["shell", "insertion steps", "removing steps", "activation behavior"],
+                "HTML::HTMLElement": ["shell", "inlines", {
+                    "HTML::HTMLAnchorElement": ["shell", "activation behavior", "focusability"],
+                    "HTML::HTMLAreaElement": ["shell", "insertion steps", "removing steps", "activation behavior", "focusability", "focus change steps"],
                     "HTML::HTMLBRElement": "shell",
                     "HTML::HTMLBaseElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLBodyElement": ["shell", "moving steps"],
-                    "HTML::HTMLButtonElement": ["shell", "activation behavior"],
+                    "HTML::HTMLButtonElement": ["shell", "activation behavior", "focusability"],
                     "HTML::HTMLCanvasElement": ["shell", "inlines"],
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
                     "HTML::HTMLDataListElement": ["shell", "insertion steps", "removing steps", "children changed steps"],
                     "HTML::HTMLDetailsElement": ["shell", "insertion steps", "children changed steps"],
-                    "HTML::HTMLDialogElement": ["shell", "inlines", "insertion steps", "removing steps"],
+                    "HTML::HTMLDialogElement": ["shell", "inlines", "insertion steps", "removing steps", "focusability"],
                     "HTML::HTMLDirectoryElement": "shell",
                     "HTML::HTMLDivElement": "shell",
                     "HTML::HTMLFieldSetElement": ["shell", "insertion steps", "children changed steps"],
@@ -67,13 +67,13 @@
                     "HTML::HTMLProgressElement": ["shell", "insertion steps"],
                     "HTML::HTMLQuoteElement": "shell",
                     "HTML::HTMLScriptElement": ["shell", "post-connection steps", "children changed steps", "adopting steps"],
-                    "HTML::HTMLSelectElement": ["shell", "inlines", "insertion steps", "removing steps", "children changed steps", "activation behavior"],
+                    "HTML::HTMLSelectElement": ["shell", "inlines", "insertion steps", "removing steps", "children changed steps", "activation behavior", "focusability", "focus change steps"],
                     "HTML::HTMLSelectedContentElement": ["shell", "removing steps", "post-connection steps"],
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
                     "HTML::HTMLSourceElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": ["shell", "insertion steps", "removing steps", "moving steps", "children changed steps", "adopting steps"],
-                    "HTML::HTMLSummaryElement": ["non-IDL shell", "activation behavior"],
+                    "HTML::HTMLSummaryElement": ["non-IDL shell", "activation behavior", "focusability"],
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": "shell",
                     "HTML::HTMLTableColElement": "shell",
@@ -87,16 +87,16 @@
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::FormAssociatedTextControlElement": ["non-IDL shell", "inlines", {
-                        "HTML::HTMLInputElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "adopting steps", "activation behavior", "focusability", "focus change steps", "mutability"],
-                        "HTML::HTMLTextAreaElement": ["shell", "insertion steps", "children changed steps", "focusability", "focus change steps", "mutability"]
+                        "HTML::HTMLInputElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "adopting steps", "activation behavior", "focusability", "focus change steps"],
+                        "HTML::HTMLTextAreaElement": ["shell", "insertion steps", "children changed steps", "focusability", "focus change steps"]
                     }],
                     "HTML::NavigableContainer": {
                         "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "removing steps", "adopting steps"],
-                        "HTML::HTMLFrameElement": ["shell", "post-connection steps", "removing steps"],
-                        "HTML::HTMLIFrameElement": ["shell", "inlines", "post-connection steps", "removing steps"],
-                        "HTML::HTMLObjectElement": ["shell", "removing steps", "adopting steps"]
+                        "HTML::HTMLFrameElement": ["shell", "post-connection steps", "removing steps", "focusability"],
+                        "HTML::HTMLIFrameElement": ["shell", "inlines", "post-connection steps", "removing steps", "focusability"],
+                        "HTML::HTMLObjectElement": ["shell", "removing steps", "adopting steps", "focusability"]
                     }
-                },
+                }],
                 "MathML::MathMLElement": ["shell", "insertion steps", {
                     "MathML::MathMLAnchorElement": ["shell", "activation behavior", "focusability"],
                     "MathML::MathMLMiElement": "non-IDL shell",

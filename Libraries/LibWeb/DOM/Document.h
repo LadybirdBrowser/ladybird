@@ -1366,17 +1366,7 @@ public:
     }
 
     // https://drafts.csswg.org/css-position-4/#document-top-layer
-    // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs. Its members are elements, which the caller
-    //     reads while the top layer does not change.
-    ReadonlySpan<GC::Member<Node>> top_layer_elements() const
-    {
-        if (!has_top_layer_elements())
-            return {};
-        size_t count = 0;
-        auto const* elements = RustFFI::rust_dom_top_layer_elements(this, &count);
-        return { elements, count };
-    }
-
+    // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
 

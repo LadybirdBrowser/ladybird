@@ -3328,6 +3328,11 @@ Node* RustFFI::web_html_document_top_level_document(Node* document)
     return top_level_traversable ? top_level_traversable->active_document().ptr() : nullptr;
 }
 
+void RustFFI::web_html_document_input_method_context_changed(Node* document)
+{
+    as<Document>(*document).page().client().page_did_change_input_method_context();
+}
+
 void Document::set_accessibility_focus_target(GC::Ptr<Element> element)
 {
     if (m_accessibility_focus_target == element)

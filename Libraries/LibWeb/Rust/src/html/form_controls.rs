@@ -119,6 +119,13 @@ pub extern "C" fn rust_html_optional_value(element: EntryNode<'_>) -> usize {
         .map_or(0, ak::Utf16String::into_raw)
 }
 
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_is_mutable(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
+    element_steps::is_mutable(element.class_id()).is_none_or(|is_mutable| is_mutable(&main_thread, element))
+}
+
 /// Invokes the reset algorithm of `element`, a resettable element that the fragment parser just made and has not
 /// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
 ///

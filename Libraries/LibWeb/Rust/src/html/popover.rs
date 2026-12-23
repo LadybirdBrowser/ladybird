@@ -31,6 +31,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::flat_tree_ancestor_html_element;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -387,7 +388,7 @@ pub enum PopoverException {
 }
 
 /// The result of a popover algorithm that runs with throwExceptions false, which throws no exception.
-fn not_thrown<T>(result: Result<T, PopoverException>) -> T {
+pub(crate) fn not_thrown<T>(result: Result<T, PopoverException>) -> T {
     result.unwrap_or_else(|_| unreachable!("the popover algorithms only throw when they are asked to"))
 }
 
@@ -1552,40 +1553,28 @@ pub(crate) fn hide_popovers_until_topmost_popover_ancestor(main_thread: &mut Mai
     );
 }
 
-/// The popover attribute change steps, which C++ runs for a change of the popover attribute in no namespace of
-/// `element`, whose popover visibility state is showing, from the string whose raw word is `old_value`, or from null
-/// for 0, to that whose raw word is `value`, or to null for 0.
 /// https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute:concept-element-attributes-change-ext
 /// https://whatpr.org/html/9457/popover.html#the-popover-attribute:concept-element-attributes-change-ext
-///
-/// # Safety
-///
-/// The element must be live, the strings live for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: EntryNode<'_>, old_value: usize, value: usize) {
-    let (mut main_thread, element) = element.enter();
-    // SAFETY: The strings are live for the call.
-    let (old_value, value) = unsafe {
-        (
-            (old_value != 0).then(|| BorrowedString::from_raw(old_value)),
-            (value != 0).then(|| BorrowedString::from_raw(value)),
-        )
-    };
-
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<Utf16StringUnits<'_>>,
+    value: Option<Utf16StringUnits<'_>>,
+) {
     // The following attribute change steps, given element, localName, oldValue, value, and namespace, are used for all
     // HTML elements:
     // 1. If namespace is not null, then return.
     // 2. If localName is not popover, then return.
-    // NB: C++ only calls this for the popover attribute in no namespace.
+    if name.namespace().is_some() || name.local_name().raw_identity() != ak::fly_string_raw!("popover") {
+        return;
+    }
 
     // 3. If element's popover visibility state is in the showing state and oldValue and value are in different states,
     //    then run the hide popover algorithm given element, true, true, false, true, and null.
-    if is_showing(element)
-        && popover_value_to_state(old_value.as_ref().map(BorrowedString::units))
-            != popover_value_to_state(value.as_ref().map(BorrowedString::units))
-    {
+    if is_showing(element) && popover_value_to_state(old_value) != popover_value_to_state(value) {
         not_thrown(hide_popover(
-            &mut main_thread,
+            main_thread,
             element,
             FocusPreviousElement::Yes,
             FireEvents::Yes,
@@ -1594,28 +1583,6 @@ pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: EntryNode<
             None,
         ));
     }
-}
-
-/// The step of the HTML element removing steps that hides a removed popover, which C++ runs for `removed_node`, an HTML
-/// element whose popover visibility state is showing.
-/// https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_popover_removing_steps(removed_node: EntryNode<'_>) {
-    let (mut main_thread, removed_node) = removed_node.enter();
-
-    // 5. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
-    //    removedNode, false, false, false, true, and null.
-    // OPTIMIZATION: The hide popover algorithm immediately returns for a hidden popover, so C++ only calls this where
-    //               removal can actually hide it.
-    not_thrown(hide_popover(
-        &mut main_thread,
-        removed_node,
-        FocusPreviousElement::No,
-        FireEvents::No,
-        ThrowExceptions::No,
-        IgnoreDomState::Yes,
-        None,
-    ));
 }
 
 /// The closeAction of the popover close watcher of `element`, which is to hide a popover given element, true, true,

@@ -218,8 +218,10 @@ void StyleComputer::prepare_elements_for_style_computation()
                 continue;
             if (is<SVG::SVGUseElement>(*element))
                 DOM::RustFFI::rust_svg_use_element_prepare_for_style_computation(element.ptr());
-            else
-                element->prepare_for_style_computation({});
+            else if (is<HTML::HTMLDetailsElement>(*element))
+                DOM::RustFFI::rust_html_details_create_default_summary_if_needed(element.ptr());
+            else if (is<HTML::HTMLImageElement>(*element))
+                DOM::RustFFI::rust_html_image_create_alt_text_shadow_tree_if_needed(element.ptr());
         }
     }
 }
