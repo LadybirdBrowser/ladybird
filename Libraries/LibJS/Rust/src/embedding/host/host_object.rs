@@ -82,6 +82,13 @@ impl Deref for HostObject {
     }
 }
 
+/// Whether the own lookup of the objects of a host class table can answer for a name itself, before their prototype
+/// chain does: the table has a hook for their own properties or for [[Get]].
+fn host_objects_answer_for_names(table: &'static JSHostClass) -> bool {
+    let hooks = table.host_object_hooks();
+    hooks.get_own_property.is_some() || hooks.get.is_some()
+}
+
 /// The internal methods of the objects of a host class table: those of an ordinary object, with each method that the
 /// table has a hook for calling the hook, as modified by the table's flags.
 fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
@@ -493,6 +500,18 @@ impl HostObject {
         if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS) {
             return None;
         }
+        assert!(
+            table.kind == JS_HOST_CLASS_OBJECT,
+            "the host class {} is not a class of host objects",
+            table.class_name()
+        );
+        if host_objects_answer_for_names(table) {
+            return Some(
+                realm
+                    .intrinsics()
+                    .shape_for_new_host_object_answering_for_names(vm, table, prototype),
+            );
+        }
         Some(Object::shape_for_new_object_with_prototype(vm, realm, prototype))
     }
 
@@ -582,6 +601,15 @@ impl HostObject {
         wrappable: Option<NonNull<c_void>>,
         host_data: Option<NonNull<c_void>>,
     ) -> Gc<HostObject> {
+        // NB: An embedder that keeps the shared shape of a class passes it to the callers of this, so check that it is the one the
+        //     lineage of the class gives for the prototype. The objects of a class that is not cacheable across realms
+        //     each get a new shape, which no other object has.
+        debug_assert!(
+            table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS)
+                || Self::shared_shape_for_new_object(vm, shape.realm(), table, shape.prototype()) == Some(shape),
+            "a new host object of the class {} gets a shape of another lineage",
+            table.class_name()
+        );
         // OPTIMIZATION: The class of a host class table of this kind extends HostObject and has cells of its size, which
         //               was asserted once, when the allocator of the table was created (see
         //               runtime_class_and_allocator_of_host_class()), so neither the object nor its allocation walks the

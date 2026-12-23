@@ -1,0 +1,15 @@
+DOMStringMap: ok
+HTMLFormElement: ok
+Document: ok
+Document, lookalike with its own properties: ok
+HTMLFormControlsCollection: ok
+HTMLCollection: ok
+HTMLAllCollection: ok
+NamedNodeMap: ok
+Storage: ok
+Window: ok
+DOMStringMap stores: ok
+Storage stores: ok
+typed array and form: ok
+typed array and collection: ok
+form and collection: ok

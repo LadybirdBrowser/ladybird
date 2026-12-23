@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<div id="host" data-probe="own" data-solo="own"></div>
+<form id="form"><input name="probe" /><input name="solo" /></form>
+<img name="solo" />
+<script src="include.js"></script>
+<script>
+    // Legacy platform objects answer for their named properties themselves. Property caches that saw an ordinary object
+    // with the same prototype must not apply what they found there to them, nor the reverse.
+    test(() => {
+        const host = document.getElementById("host");
+        host.setAttribute("solo", "attribute");
+        const form = document.getElementById("form");
+        let storage = null;
+        try {
+            storage = window.localStorage;
+            storage.clear();
+            storage.setItem("solo", "own");
+        } catch {}
+
+        const cases = [
+            ["DOMStringMap", () => host.dataset],
+            ["HTMLFormElement", () => form],
+            ["Document", () => document],
+            ["Document, lookalike with its own properties", () => document, true],
+            ["HTMLFormControlsCollection", () => form.elements],
+            ["HTMLCollection", () => document.getElementsByTagName("img")],
+            ["HTMLAllCollection", () => document.all],
+            ["NamedNodeMap", () => host.attributes],
+            ["Storage", () => storage],
+            ["Window", () => window],
+        ];
+
+        const rounds = 500;
+        // NB: Several elements of one name give a new collection of them on each read.
+        const comparable = value => (value instanceof HTMLCollection ? `collection of ${value.length}` : value);
+        // NB: A lookalike can also take the own properties that the real object has besides its named properties, like
+        //     the [LegacyUnforgeable] location of a Document, to make the same shape transitions.
+        const makeLookalike = (prototype, real, copyOwnProperties) => {
+            const lookalike = Object.create(prototype);
+            if (copyOwnProperties) {
+                for (const key of Reflect.ownKeys(real))
+                    Object.defineProperty(lookalike, key, Object.getOwnPropertyDescriptor(real, key));
+            }
+            return lookalike;
+        };
+
+        for (const [name, make, copyOwnProperties] of cases) {
+            const real = make();
+            if (real === null) {
+                println(`${name}: unavailable`);
+                continue;
+            }
+            const prototype = Object.getPrototypeOf(real);
+            Object.defineProperty(prototype, "probe", { value: "inherited", configurable: true, writable: true });
+            const wrong = [];
+            for (const property of ["probe", "solo"]) {
+                for (const first of ["lookalike", "real"]) {
+                    const reads = {
+                        named: new Function("o", `return o.${property};`),
+                        keyed: new Function("o", "k", "return o[k];"),
+                    };
+                    for (const [kind, read] of Object.entries(reads)) {
+                        const lookalike = makeLookalike(prototype, real, copyOwnProperties);
+                        const order = first === "lookalike" ? [lookalike, real] : [real, lookalike];
+                        for (const object of order) {
+                            const expected = comparable(Reflect.get(object, property));
+                            for (let i = 0; i < rounds; ++i) {
+                                const value = comparable(read(object, property));
+                                if (value !== expected) {
+                                    wrong.push(
+                                        `${kind} read of ${property}, ${first} first, on the ${object === real ? "real object" : "lookalike"}`
+                                    );
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            delete prototype.probe;
+            println(`${name}: ${wrong.length ? "wrong: " + wrong.join("; ") : "ok"}`);
+        }
+
+        // Stores of names that the object has a named setter for.
+        const stores = [
+            ["DOMStringMap", () => host.dataset, () => host.getAttribute("data-added")],
+            ["Storage", () => storage, () => storage.getItem("added")],
+        ];
+        for (const [name, make, stored] of stores) {
+            const real = make();
+            if (!real) {
+                println(`${name} stores: unavailable`);
+                continue;
+            }
+            const prototype = Object.getPrototypeOf(real);
+            const wrong = [];
+            const writes = {
+                named: new Function("o", "v", "o.added = v;"),
+                keyed: new Function("o", "k", "v", "o[k] = v;"),
+            };
+            for (const [kind, write] of Object.entries(writes)) {
+                for (let i = 0; i < rounds; ++i) {
+                    const lookalike = Object.create(prototype);
+                    if (kind === "named") write(lookalike, "lookalike");
+                    else write(lookalike, "added", "lookalike");
+                }
+                if (kind === "named") write(real, `${kind} value`);
+                else write(real, "added", `${kind} value`);
+                if (stored() !== `${kind} value`) wrong.push(`${kind} store gave ${stored()}`);
+                if (Object.getOwnPropertyNames(real).includes("added") && stored() === null)
+                    wrong.push(`${kind} store made an ordinary property`);
+                delete real.added;
+            }
+            println(`${name} stores: ${wrong.length ? "wrong: " + wrong.join("; ") : "ok"}`);
+        }
+        if (storage) storage.clear();
+
+        // Objects of two classes that answer for different names, with the same prototype: a typed array or a
+        // customized built-in form made with another interface's prototype as that of its new target.
+        const withPrototype = (constructor, prototype, args = []) => {
+            function NewTarget() {}
+            NewTarget.prototype = prototype;
+            return Reflect.construct(constructor, args, NewTarget);
+        };
+        const spans = document.getElementsByTagName("span");
+        document.body.appendChild(document.createElement("span")).id = "probe";
+        // NB: The HTML constructor finds the definition by the new target, and takes the prototype from it when it
+        //     constructs, so the defined constructor's prototype can be another interface's by then.
+        function CustomForm() {}
+        CustomForm.prototype = Object.create(HTMLFormElement.prototype);
+        customElements.define("custom-form", CustomForm, { extends: "form" });
+        CustomForm.prototype = HTMLCollection.prototype;
+        const customForm = Reflect.construct(HTMLFormElement, [], CustomForm);
+        Node.prototype.appendChild.call(customForm, document.createElement("input")).name = "probe";
+        const pairs = [
+            ["typed array and form", () => withPrototype(Uint8Array, HTMLFormElement.prototype, [1]), form, "probe"],
+            ["typed array and collection", () => withPrototype(Uint8Array, HTMLCollection.prototype, [1]), spans, "-1"],
+            ["form and collection", () => customForm, spans, "probe"],
+        ];
+        for (const [name, makeOther, real, property] of pairs) {
+            const other = makeOther();
+            const prototype = Object.getPrototypeOf(real);
+            if (Object.getPrototypeOf(other) !== prototype) {
+                println(`${name}: no shared prototype`);
+                continue;
+            }
+            Object.defineProperty(prototype, property, { value: "inherited", configurable: true, writable: true });
+            const wrong = [];
+            for (const first of ["other", "real"]) {
+                const reads = {
+                    named: new Function(
+                        "o",
+                        /^\w+$/.test(property) ? `return o.${property};` : `return o[${JSON.stringify(property)}];`
+                    ),
+                    keyed: new Function("o", "k", "return o[k];"),
+                };
+                for (const [kind, read] of Object.entries(reads)) {
+                    const order = first === "other" ? [other, real] : [real, other];
+                    for (const object of order) {
+                        const expected = comparable(Reflect.get(object, property));
+                        for (let i = 0; i < rounds; ++i) {
+                            if (comparable(read(object, property)) !== expected) {
+                                wrong.push(
+                                    `${kind} read, ${first} first, on the ${object === real ? "real" : "other"} object`
+                                );
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            delete prototype[property];
+            println(`${name}: ${wrong.length ? "wrong: " + wrong.join("; ") : "ok"}`);
+        }
+    });
+</script>
