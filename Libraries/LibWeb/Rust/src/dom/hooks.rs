@@ -257,19 +257,13 @@ pub struct SlotHooks {
     /// See [`assigned_slot_changed`].
     pub assigned_slot_changed:
         unsafe extern "C" fn(slottable: RawNodeRef, old_slot: RawNullableNodeRef, new_slot: RawNullableNodeRef),
-    /// See [`slot_changed`].
-    pub slot_changed: unsafe extern "C" fn(slot: RawNodeRef, steps: u8),
+    /// See [`signal_a_slot_change`].
+    pub signal_a_slot_change: unsafe extern "C" fn(slot: RawNodeRef),
+    /// See [`slot_assignment_changed`].
+    pub slot_assignment_changed: unsafe extern "C" fn(slot: RawNodeRef),
     /// See [`shadow_root_needs_slot_assignment`].
     pub shadow_root_needs_slot_assignment: unsafe extern "C" fn(shadow_root: RawNodeRef),
 }
-
-// What the slot_changed hook runs, a bit each in its steps byte.
-
-/// Append the slot to its relevant agent's signal slots, and queue a mutation observer microtask.
-/// https://dom.spec.whatwg.org/#signal-a-slot-change
-pub const SLOT_CHANGE_SIGNAL: u8 = 1 << 0;
-/// Invalidate the layout tree and the style that the slot's assignment changes.
-pub const SLOT_CHANGE_INVALIDATE: u8 = 1 << 2;
 
 /// The callbacks of one kind of insertion, see InsertionKind.
 #[repr(C)]
@@ -3981,7 +3975,7 @@ pub(crate) fn enqueue_mutation_records(
     }
 }
 
-/// Steps 1.6 to 1.8 of adding transient registered observers, for `observer`, a DOM::MutationObserver, which a new
+/// Steps 1.6 to 1.8 of adding transient registered observers, for `observer`, a MutationObserver, which a new
 /// transient registered observer on `node` has: appends a weak reference to `node` to the observer's transient node set,
 /// appends the observer to the surrounding agent's pending mutation observers, and queues a mutation observer
 /// microtask.
@@ -4078,13 +4072,23 @@ pub(crate) fn assigned_slot_changed(
     unsafe { (hooks(main_thread).slots.assigned_slot_changed)(slottable, old_slot.into(), new_slot.into()) }
 }
 
-/// Runs the C++ steps for `slot` that `steps` names, see SLOT_CHANGE_*.
+/// Appends `slot` to its relevant agent's signal slots, and queues a mutation observer microtask.
+/// https://dom.spec.whatwg.org/#signal-a-slot-change
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn slot_changed(main_thread: &mut MainThread<'_>, slot: NodeRef, steps: u8) {
+pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).slots.slot_changed)(slot, steps) }
+    unsafe { (hooks(main_thread).slots.signal_a_slot_change)(slot) }
+}
+
+/// Invalidates the layout tree, the style and the accessibility tree that the changed assignment of `slot` changes.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).slots.slot_assignment_changed)(slot) }
 }
 
 /// Has the document of `shadow_root`, a slot of whose tree has just come to need assignment, bring the assigned nodes

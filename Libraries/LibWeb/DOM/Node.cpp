@@ -50,7 +50,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/HTMLCollection.h>
-#include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Node.h>
@@ -105,7 +104,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SubmitEvent.h>
 #include <LibWeb/HTML/ToggleEvent.h>
@@ -2153,8 +2151,9 @@ static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == siz
 // and the steps whose state C++ keeps.
 extern "C" {
 // Defined in Bindings/Rust/src/dom/mutation_observer.rs.
-void web_mutation_observer_enqueue_records(size_t type, void* target, RustFFI::MutationRecordFacts const*, void* added_nodes, void* removed_nodes, void* previous_sibling, void* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
-void web_mutation_observer_append_to_transient_node_set(MutationObserver* observer, void* node);
+void web_mutation_observer_enqueue_records(Node* target, RustFFI::MutationRecordFacts const*, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
+void web_mutation_observer_transient_registered_observer_added(void const* observer, Node* node);
+void web_mutation_observer_signal_a_slot_change(Node* slot);
 }
 
 // NB: Only the focused select takes typed keys, so one type-ahead search serves every select, rather than each select
@@ -2566,30 +2565,15 @@ public:
         }
     }
 
-    static void slot_changed(Node* slot, u8 steps)
+    static void slot_assignment_changed(Node* slot)
     {
         auto& slot_element = static_cast<HTML::HTMLSlotElement&>(*slot);
-
-        // https://dom.spec.whatwg.org/#signal-a-slot-change
-        if (steps & RustFFI::SLOT_CHANGE_SIGNAL) {
-            // 1. Append slot to slot's relevant agent's signal slots.
-            // NB: signal_slots is supposed to be a set, so ensure the slot is not already there.
-            auto& signal_slots = HTML::relevant_similar_origin_window_agent(slot_element).signal_slots;
-            if (!signal_slots.contains_slow(GC::Ref { slot_element }))
-                signal_slots.append(slot_element);
-
-            // 2. Queue a mutation observer microtask.
-            queue_mutation_observer_microtask(HTML::relevant_similar_origin_window_agent(slot_element));
-        }
-
-        if (steps & RustFFI::SLOT_CHANGE_INVALIDATE) {
-            slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(&slot_element, CSS::StyleEngineFFI::ElementInputChange::SlotAssignment);
-        }
+        slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
+        CSS::StyleEngineFFI::style_engine_record_element_input_changed(&slot_element, CSS::StyleEngineFFI::ElementInputChange::SlotAssignment);
 
         // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
         //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
-        if (auto& page = slot_element.document().page(); (steps & RustFFI::SLOT_CHANGE_INVALIDATE) && page.accessibility_interested()) {
+        if (auto& page = slot_element.document().page(); page.accessibility_interested()) {
             slot_element.document().invalidate_cached_accessibility_data(slot_element);
             page.client().page_did_change_accessibility_tree();
         }
@@ -2654,54 +2638,6 @@ public:
         // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
         if (page.listen_for_dom_mutations())
             page.client().page_did_mutate_dom(type, *target, NodeList::create_static(added_nodes), NodeList::create_static(removed_nodes), previous_sibling, next_sibling, attribute_name);
-    }
-
-    // https://dom.spec.whatwg.org/#queue-a-mutation-record
-    static void enqueue_mutation_records(Node* target, RustFFI::MutationRecordFacts const* facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers)
-    {
-        // NB: The observers come as pointers from libweb_rust's memory, which a collection would not keep in place.
-        GC::DeferGC defer_gc(target->heap());
-
-        auto added_nodes_list = NodeList::create_static(added_nodes);
-        auto removed_nodes_list = NodeList::create_static(removed_nodes);
-        auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*target);
-
-        // 5. For each observer → mappedOldValue of interestedObservers:
-        //    1. Let record be a new MutationRecord object with its type set to type, target set to target, attributeName
-        //       set to name, attributeNamespace set to namespace, oldValue set to mappedOldValue, addedNodes set to
-        //       addedNodes, removedNodes set to removedNodes, previousSibling set to previousSibling, and nextSibling
-        //       set to nextSibling.
-        //    2. Enqueue record to observer’s record queue.
-        // NB: Rust makes the records, see Bindings/Rust/src/dom/mutation_observer.rs.
-        web_mutation_observer_enqueue_records(mutation_record_type(facts->record_type).raw_identity(), static_cast<GC::Cell*>(target), facts, static_cast<Bindings::RustInterfaceCell*>(added_nodes_list.ptr()), static_cast<Bindings::RustInterfaceCell*>(removed_nodes_list.ptr()), static_cast<GC::Cell*>(previous_sibling), static_cast<GC::Cell*>(next_sibling), interested_observers);
-
-        for (auto const& interested_observer : interested_observers) {
-            auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(interested_observer.observer));
-
-            //    3. Append observer to the surrounding agent’s pending mutation observers.
-            if (!surrounding_agent.pending_mutation_observers.contains_slow(GC::Ref { observer }))
-                surrounding_agent.pending_mutation_observers.append(observer);
-        }
-
-        // 6. Queue a mutation observer microtask.
-        queue_mutation_observer_microtask(surrounding_agent);
-    }
-
-    // https://dom.spec.whatwg.org/#add-transient-registered-observers
-    static void transient_registered_observer_added(void const* observer_pointer, Node* node)
-    {
-        auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(observer_pointer));
-
-        // 6. Append a weak reference to node to observer’s transient node set.
-        web_mutation_observer_append_to_transient_node_set(&observer, static_cast<GC::Cell*>(node));
-
-        // 7. Append observer to the surrounding agent’s pending mutation observers.
-        auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*node);
-        if (!surrounding_agent.pending_mutation_observers.contains_slow(GC::Ref { observer }))
-            surrounding_agent.pending_mutation_observers.append(observer);
-
-        // 8. Queue a mutation observer microtask.
-        queue_mutation_observer_microtask(surrounding_agent);
     }
 
     static bool is_presentational_hint(Node* element, size_t name)
@@ -3879,7 +3815,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     },
     .slots = {
         .assigned_slot_changed = RustDOMHooks::assigned_slot_changed,
-        .slot_changed = RustDOMHooks::slot_changed,
+        .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
+        .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
         .shadow_root_needs_slot_assignment = RustDOMHooks::shadow_root_needs_slot_assignment,
     },
     .selected_range_changed = RustRangeHooks::selected_range_changed,
@@ -3889,8 +3826,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .create_collection = web_dom_create_collection,
     .invalidate_property_lookup_caches_of_main_world_wrapper = web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
-    .enqueue_mutation_records = RustDOMHooks::enqueue_mutation_records,
-    .transient_registered_observer_added = RustDOMHooks::transient_registered_observer_added,
+    .enqueue_mutation_records = web_mutation_observer_enqueue_records,
+    .transient_registered_observer_added = web_mutation_observer_transient_registered_observer_added,
     .attribute_changed = RustAttributeHooks::attribute_changed,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },

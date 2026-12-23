@@ -9,7 +9,6 @@
 
 #include <LibURL/Origin.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
