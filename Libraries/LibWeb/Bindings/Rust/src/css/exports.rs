@@ -10,42 +10,14 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::Vm;
-use libweb_rust::{NativeMediaList, NativeRule, NativeRuleType, NativeStyleSheet};
+use libweb_rust::{NativeRule, NativeRuleType, NativeStyleSheet};
 
 use super::css_import_rule::CSSImportRule;
 use super::css_rule::RuleText;
 use super::css_style_sheet::CSSStyleSheet;
-use super::media_query_list::MediaQueryList;
 use super::style_property_map::StylePropertyMap;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, cell_from_abi, cell_into_abi};
-
-/// A new MediaQueryList of the document, whose media query list shares the queries of the one that C++ passes.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_query_list_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    document: &LentCppCell<cpp_class::Document>,
-    media: &NativeMediaList,
-) -> *mut c_void {
-    let vm = settings.vm();
-    // NB: The relevant realm of the document.
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let document = CppCell::from_lent(document);
-    cell_into_abi(MediaQueryList::create(vm, realm, document, media.queries()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_query_list_has_change_listener(list: &InterfaceCell) -> bool {
-    list.object::<MediaQueryList>().has_change_listener()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_query_list_evaluate_and_report_change(list: &InterfaceCell) {
-    let vm = list.vm();
-    let list = list.object::<MediaQueryList>();
-    list.evaluate_and_report_change(vm);
-}
 
 /// A new StylePropertyMap of the declaration.
 #[unsafe(no_mangle)]

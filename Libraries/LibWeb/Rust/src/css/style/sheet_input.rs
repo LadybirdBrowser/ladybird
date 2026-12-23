@@ -15,6 +15,7 @@ use super::pipeline::rule_store::SheetID;
 use super::scope_sheets::ScopeSheet;
 use super::sheet_owners::SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE;
 use super::tree::TreeScopeID;
+use crate::css::media_list::MediaQueries;
 use crate::css::parser::query_parser::FfiMediaEnvironment;
 use crate::css::rule::compilation::{
     CompilationHost, NativeCompilationPurpose, NativeStylePublication, style_sheet_compile,
@@ -38,21 +39,35 @@ use std::sync::OnceLock;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+/// What reads a media environment.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaEnvironmentReaders {
+    /// The @media rules of the document.
+    MediaRules,
+    /// The MediaQueryLists of the document, and the media attributes of its elements.
+    MediaQueryLists,
+}
+
 unsafe extern "C" {
     fn web_css_flush_deferred_style_change_event(document: &NodeCell);
     /// Submits what was recorded of `document` to its style engine and flushes it.
     fn web_css_flush_style_engine(document: &NodeCell);
     /// The Layout::RustFFI::DocumentHost of the style engine of `document`.
     fn web_css_style_engine_host(document: &NodeCell) -> *const c_void;
-    /// Lends the media environment of `document` to `call`, which it makes with `context`.
+    /// Lends the media environment of `document` to `call`, which it makes with `context`. What `readers` read of the
+    /// viewport narrows the sizes over which they answer the same.
     fn web_css_lend_media_environment(
         document: &NodeCell,
+        readers: MediaEnvironmentReaders,
         context: *mut c_void,
         call: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
     );
     /// Takes in the subtrees that wait to arrive in `document`, under a read of its render state.
     fn web_css_take_in_pending_style_arrivals(document: &NodeCell);
     fn web_css_note_css_transitions_may_observe_style_changes(document: &NodeCell);
+    /// Notes that script asked for a dark color scheme with a media query that matches `document`.
+    fn web_css_note_matching_dark_color_scheme_query(document: &NodeCell);
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
     /// style update, while it has a navigable.
     fn web_css_streams_rule_writes(document: &NodeCell) -> bool;
@@ -148,7 +163,11 @@ pub(crate) fn flush_style_engine(document: NodeRef) {
     unsafe { web_css_flush_style_engine(document.cell()) };
 }
 
-fn with_media_environment(document: NodeRef, visit: &mut dyn FnMut(FfiMediaEnvironment<'_>)) {
+fn with_media_environment(
+    document: NodeRef,
+    readers: MediaEnvironmentReaders,
+    visit: &mut dyn FnMut(FfiMediaEnvironment<'_>),
+) {
     unsafe extern "C" fn call(visit: *mut c_void, environment: FfiMediaEnvironment<'_>) {
         // SAFETY: The context is the visit below, for the duration of the call.
         let visit = unsafe { &mut *visit.cast::<&mut dyn FnMut(FfiMediaEnvironment<'_>)>() };
@@ -157,8 +176,32 @@ fn with_media_environment(document: NodeRef, visit: &mut dyn FnMut(FfiMediaEnvir
     let mut visit = visit;
     // SAFETY: The document is live, and the visit outlives the call.
     unsafe {
-        web_css_lend_media_environment(document.cell(), (&raw mut visit).cast(), call);
+        web_css_lend_media_environment(document.cell(), readers, (&raw mut visit).cast(), call);
     }
+}
+
+/// Whether `queries` match `document`. A list of script's, which `is_of_script` says they are of, turns off the forced
+/// dark colors of a document it asked for a dark color scheme, where a query that does matches.
+pub fn media_queries_match_document(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    queries: &MediaQueries,
+    is_of_script: bool,
+) -> bool {
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let mut matches = false;
+    let mut matches_dark_color_scheme = false;
+    with_media_environment(document, MediaEnvironmentReaders::MediaQueryLists, &mut |environment| {
+        matches = queries.evaluate(
+            environment.borrow(),
+            is_of_script.then_some(&mut matches_dark_color_scheme),
+        );
+    });
+    if matches_dark_color_scheme {
+        // SAFETY: The document is live.
+        unsafe { web_css_note_matching_dark_color_scheme_query(document.cell()) };
+    }
+    matches
 }
 
 fn queue_style_change(host: &DocumentHost, change: StyleChange) {
@@ -330,7 +373,7 @@ fn compile_rules_into(
         },
     };
     let publication = NativeStylePublication { host, sheet: sheet_id };
-    with_media_environment(document, &mut |environment| {
+    with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         // SAFETY: The publication names the live host of the document and a sheet of its engine.
         unsafe { style_sheet_compile(sheet, rule_identity, purpose, environment, compilation, &publication) };
     });
@@ -342,7 +385,7 @@ fn compile_rules_into(
 }
 
 fn publish_user_agent_sheet(sheet: &NativeStyleSheet, document: NodeRef) {
-    with_media_environment(document, &mut |environment| {
+    with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         user_agent_style_sheet_publish(sheet, environment);
     });
 }
@@ -434,7 +477,7 @@ fn share_compiled_style_sheet(
             sheet,
             tree_scope,
             base_url,
-            &mut |compile| with_media_environment(document, compile),
+            &mut |compile| with_media_environment(document, MediaEnvironmentReaders::MediaRules, compile),
             &mut declares_transitions,
         );
     };
@@ -641,7 +684,7 @@ fn record_stylesheet_rule_conditions(engine_sheet: &NativeStyleSheet, document: 
     let host = host_of(document);
     // Imported rules inherit the conditions of every enclosing import. Starting at an imported sheet would lose those
     // gates and could re-enable rules beneath a non-matching import.
-    with_media_environment(document, &mut |environment| {
+    with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         crate::css::style_sheet::publish_conditions(engine_sheet, host, environment, gates_non_author_sheet);
     });
 }
@@ -815,7 +858,7 @@ pub(crate) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef
     }
     let mut result = NativeStyleSheetMediaEvaluation::default();
     let mut conditions = Vec::new();
-    with_media_environment(document, &mut |environment| {
+    with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         result = sheet.with_document_media_state(&host.sheet_inputs().media_states_token, |state| {
             sheet.evaluate_media_queries(environment.borrow(), state, &mut |identity, holds| {
                 conditions.push((identity, holds));
@@ -1371,7 +1414,7 @@ pub unsafe extern "C" fn rust_sheet_record_non_author_sheets(
         if origins[index] == FfiCascadeOrigin::UserAgent {
             publish_user_agent_sheet(sheet, document);
             let mut sheet_id = 0;
-            with_media_environment(document, &mut |environment| {
+            with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
                 sheet_id = crate::css::style_sheet::user_agent_style_sheet_attach(sheet, host, successor, environment);
             });
             register_sheet_source(host, sheet);
@@ -1435,6 +1478,7 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_lend_media_environment(
         _: &NodeCell,
+        _: MediaEnvironmentReaders,
         _: *mut c_void,
         _: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
     ) {
@@ -1443,6 +1487,8 @@ mod ffi_test_stubs {
     extern "C" fn web_css_take_in_pending_style_arrivals(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_note_css_transitions_may_observe_style_changes(_: &NodeCell) {}
+    #[unsafe(no_mangle)]
+    extern "C" fn web_css_note_matching_dark_color_scheme_query(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_streams_rule_writes(_: &NodeCell) -> bool {
         false

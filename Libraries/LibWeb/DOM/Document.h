@@ -947,12 +947,12 @@ public:
     void release_video_frames_held_for_callbacks();
 
     void evaluate_media_queries_and_report_changes();
-    bool needs_media_query_list_evaluation() const { return m_needs_media_query_list_evaluation; }
+    bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
     bool needs_media_rule_evaluation() const { return m_needs_media_rule_evaluation; }
     void evaluate_media_rules_for_style_update() { evaluate_media_rules(); }
     void set_needs_media_query_evaluation()
     {
-        m_needs_media_query_list_evaluation = true;
+        m_document_core.needs_media_query_list_evaluation = true;
         m_needs_media_rule_evaluation = true;
     }
     void set_needs_media_query_evaluation_for_viewport_change();
@@ -961,7 +961,6 @@ public:
     bool has_matching_dark_color_scheme_query() const;
     void note_matching_dark_color_scheme_query();
     void invalidate_dark_color_scheme_query_cache();
-    void add_media_query_list(GC::Ref<CSS::MediaQueryList>);
 
     double visual_viewport_scale() const { return m_document_core.visual_viewport.scale; }
     CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
@@ -1970,9 +1969,6 @@ private:
     HashTable<ViewportClient*> m_viewport_clients;
 
     // Used by evaluate_media_queries_and_report_changes().
-    bool m_needs_media_query_list_evaluation { false };
-    // Whether the media query lists are being evaluated, which a change listener can add to but must not compact.
-    bool m_evaluating_media_query_lists { false };
     bool m_needs_media_rule_evaluation { false };
 
     // The viewport sizes over which what was evaluated last answers the same. Evaluating in the environments lent to
@@ -1985,7 +1981,6 @@ private:
     bool m_script_matched_dark_color_scheme { false };
     mutable u64 m_dark_color_scheme_query_generation { 0 };
     mutable Optional<bool> m_style_sheets_match_dark_color_scheme;
-    Vector<GC::Weak<CSS::MediaQueryList>> m_media_query_lists;
 
     bool m_has_completed_style_update { false };
     // NB: Declared beside the flags above, so that they pack without padding.

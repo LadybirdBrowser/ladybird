@@ -240,7 +240,11 @@ impl MediaQueries {
 
     /// Whether the media queries match `environment`, which is the case if there are none or any of them matches,
     /// and whether a query that matches asks for a dark color scheme, if `matches_dark_color_scheme` asks that.
-    fn evaluate(&self, environment: MediaEnvironment<'_>, matches_dark_color_scheme: Option<&mut bool>) -> bool {
+    pub(crate) fn evaluate(
+        &self,
+        environment: MediaEnvironment<'_>,
+        matches_dark_color_scheme: Option<&mut bool>,
+    ) -> bool {
         let queries = &self.0;
         let mut matching = queries
             .iter()
@@ -287,17 +291,6 @@ pub extern "C" fn rust_media_list_free(list: OwnedBox<MediaList>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_set_text(list: &MediaList, source: FfiUtf16View) {
     list.set_text(source.units().unwrap());
-}
-
-/// Whether `queries` match `environment`, and whether a query that matches asks for a dark color scheme, if
-/// `matches_dark_color_scheme` is not null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_queries_evaluate(
-    queries: &MediaQueries,
-    environment: FfiMediaEnvironment<'_>,
-    matches_dark_color_scheme: Option<&mut bool>,
-) -> bool {
-    queries.evaluate(environment.borrow(), matches_dark_color_scheme)
 }
 
 #[unsafe(no_mangle)]

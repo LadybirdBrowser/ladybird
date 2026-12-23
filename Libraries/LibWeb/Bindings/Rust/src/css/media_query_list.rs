@@ -14,32 +14,19 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
-use libweb_rust::{NativeMediaList, NativeMediaQueries};
+use libweb_rust::NativeMediaQueries;
+use libweb_rust::dom::cssom_view::update_layout_for_media_queries_of_a_frame;
+use libweb_rust::media_queries_match_document;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackInterface;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::css::document_media_query_lists::add_media_query_list;
 use crate::css::media_query_list_event::{MediaQueryListEvent, MediaQueryListEventInit};
+use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
-
-unsafe extern "C" {
-    fn web_css_media_query_list_evaluate(
-        document: *mut c_void,
-        media: *const c_void,
-        is_media_query_list: bool,
-    ) -> bool;
-    fn web_css_media_query_list_update_container_layout(document: *mut c_void) -> bool;
-}
-
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
-pub(crate) fn matches_the_environment(media: &NativeMediaList, document: *mut c_void) -> bool {
-    let queries = media.queries();
-    // SAFETY: The callers pass a live document, and the media queries are lent for the call.
-    unsafe { web_css_media_query_list_evaluate(document, core::ptr::from_ref(&queries).cast(), false) }
-}
 
 const CHANGE: &str = "change";
 
@@ -50,7 +37,7 @@ pub(crate) struct MediaQueryList {
     realm: Gc<Realm>,
 
     // A MediaQueryList object has an associated media query list and an associated document set on creation.
-    document: CppCell,
+    document: CppDocument,
     #[gc(untraced)]
     media: NativeMediaQueries,
 
@@ -76,37 +63,40 @@ impl GetTheParent for MediaQueryList {
 }
 
 impl MediaQueryList {
-    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, document: CppCell, media: NativeMediaQueries) -> Ref<Self> {
+    /// A new MediaQueryList of `document`, whose media query list is `media`.
+    pub(crate) fn create(vm: &Vm, document: CppDocument, media: NativeMediaQueries) -> Ref<Self> {
         let object = allocate(vm, |_| MediaQueryList {
             event_target: CppEventTarget::new(),
-            realm,
+            realm: document.relevant_settings_object().realm(),
             document,
             media,
             matches: Cell::new(false),
             has_changed_state: Cell::new(false),
         });
         object.event_target.set_owner(object);
-        object.evaluate();
+        object.evaluate(vm);
+        add_media_query_list(vm, on_main_thread(vm), object.document.cell(), object);
         object
     }
 
-    fn evaluate(&self) -> bool {
-        // SAFETY: The list keeps its document alive and lends its media for the call.
-        let matches = unsafe {
-            web_css_media_query_list_evaluate(self.document.as_ptr(), core::ptr::from_ref(&self.media).cast(), true)
-        };
+    fn evaluate(&self, vm: &Vm) -> bool {
+        let matches = media_queries_match_document(on_main_thread(vm), self.document.cell(), &self.media, true);
         self.matches.set(matches);
         matches
     }
 
-    fn current_matches(&self) -> bool {
+    fn current_matches(&self, vm: &Vm) -> bool {
         let did_match = self.matches.get();
 
         // NB: If our document is inside a frame, we need to update layout since that may cause our frame (and thus
         //     viewport) to resize.
-        // SAFETY: The document is live.
-        if unsafe { web_css_media_query_list_update_container_layout(self.document.as_ptr()) } {
-            self.evaluate();
+        if let Some(container_document) = self
+            .document
+            .navigable()
+            .and_then(|navigable| navigable.container_document())
+        {
+            update_layout_for_media_queries_of_a_frame(on_main_thread(vm), container_document.cell());
+            self.evaluate(vm);
         }
 
         let now_matches = self.matches.get();
@@ -123,8 +113,8 @@ impl MediaQueryList {
 
     // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
     pub(crate) fn evaluate_and_report_change(&self, vm: &Vm) {
-        let did_match = self.current_matches();
-        let now_matches = self.evaluate();
+        let did_match = self.current_matches(vm);
+        let now_matches = self.evaluate(vm);
         let did_change_internally = self.has_changed_state.replace(false);
 
         // 1. If target’s matches state has changed since the last time these steps were run, fire an event at target
@@ -153,8 +143,8 @@ impl MediaQueryList {
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-mediaquerylist-matches
-    pub(crate) fn matches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(self.current_matches())
+    pub(crate) fn matches(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(self.current_matches(cx.vm()))
     }
 
     // https://www.w3.org/TR/cssom-view/#dom-mediaquerylist-addlistener

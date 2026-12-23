@@ -767,6 +767,12 @@ pub struct DocumentCore {
     highlight_styles_dom_tree_version: Cell<u64>,
     /// The DOCUMENT_HIGHLIGHT_* flags.
     highlight_flags: Cell<u16>,
+    /// Whether the next rendering update is to evaluate the media query lists of the document, which C++ sets and clears
+    /// as well.
+    needs_media_query_list_evaluation: Cell<bool>,
+    /// The cell of the MediaQueryLists of the document, or none where script made none, see
+    /// Bindings/Rust/src/css/document_media_query_lists.rs.
+    media_query_lists: WrappableMember,
     /// The visual viewport of the document, see visual_viewport.rs.
     visual_viewport: VisualViewportState,
 }
@@ -850,6 +856,8 @@ impl DocumentCore {
             highlights: DocumentHighlightsField::null(),
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
+            needs_media_query_list_evaluation: Cell::new(false),
+            media_query_lists: WrappableMember::null(),
             visual_viewport: VisualViewportState::new(),
         }
     }
@@ -899,6 +907,18 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn highlights(&self) -> &DocumentHighlightsField {
         &self.highlights
+    }
+
+    /// The field of the cell of the document's MediaQueryLists.
+    #[inline(always)]
+    pub(super) fn media_query_lists(&self) -> &WrappableMember {
+        &self.media_query_lists
+    }
+
+    /// Has the next rendering update evaluate the media query lists of the document.
+    #[inline(always)]
+    pub(super) fn set_needs_media_query_list_evaluation(&self) {
+        self.needs_media_query_list_evaluation.set(true);
     }
 
     /// The visual viewport of the document.

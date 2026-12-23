@@ -4433,6 +4433,9 @@ pub enum GeometryRead {
     LayoutIsUsable,
     /// Brings layout up to date for the element, as a property of its computed style reads it.
     ComputedStyleProperty,
+    /// Brings the whole layout of the node, a document, up to date, as the matches of a MediaQueryList of a document in
+    /// a frame of it read it, whose viewport that can resize.
+    MediaQueryListMatches,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.

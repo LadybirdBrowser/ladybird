@@ -21,7 +21,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -1138,18 +1137,6 @@ Variant<GC::Ref<DOM::Event>, Empty> Window::event(Bindings::WrapperWorld const& 
     if (auto* current_event = this->current_event(world))
         return GC::Ref<DOM::Event> { *current_event };
     return Empty {};
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-matchmedia
-WebIDL::ExceptionOr<GC::Ref<CSS::MediaQueryList>> Window::match_media(Utf16View query)
-{
-    // 1. Let parsed media query list be the result of parsing query.
-    auto parsed_media_query_list = CSS::RustMediaList::parse(query);
-
-    // 2. Return a new MediaQueryList object, with this's associated Document as the document, with parsed media query list as its associated media query list.
-    auto media_query_list = CSS::MediaQueryList::create(associated_document(), parsed_media_query_list);
-    associated_document().add_media_query_list(media_query_list);
-    return media_query_list;
 }
 
 // The viewport of a nested navigable has the size of the box of its container, which the layout of the container
