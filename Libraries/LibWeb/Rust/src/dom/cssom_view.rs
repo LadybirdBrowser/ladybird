@@ -1761,7 +1761,7 @@ fn resize_element(
         if !changed {
             continue;
         }
-        let value = format!("{:.2}px", length.to_double().max(0.0));
+        let value = format!("{}px", length.round().to_int().max(0));
         hooks::set_inline_style_property(
             main_thread,
             element,
