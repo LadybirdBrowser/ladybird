@@ -5,6 +5,8 @@
         const descriptor = Object.getOwnPropertyDescriptor(window, "chrome");
         println(`typeof chrome: ${typeof chrome}`);
         println(`writable ${descriptor.writable}, enumerable ${descriptor.enumerable}, configurable ${descriptor.configurable}`);
+        const names = ["CookieStore", "chrome", "window"];
+        println(`order: ${Object.getOwnPropertyNames(window).filter(name => names.includes(name)).join(", ")}`);
         println(`prototype is Object.prototype: ${Object.getPrototypeOf(chrome) === Object.prototype}`);
         println(`keys: ${Object.keys(chrome).join(", ")}`);
         println(`app keys: ${Object.keys(chrome.app).join(", ")}`);

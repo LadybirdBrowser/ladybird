@@ -1,5 +1,6 @@
 typeof chrome: object
 writable true, enumerable true, configurable false
+order: window, chrome, CookieStore
 prototype is Object.prototype: true
 keys: loadTimes, csi, app
 app keys: isInstalled, getDetails, getIsInstalled, installState, runningState, InstallState, RunningState

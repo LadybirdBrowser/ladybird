@@ -346,12 +346,15 @@ fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>)
             out.write("}\n")
 
     def write_global_object_initialization(self, interface: Interface) -> None:
-        """Sets up the global object of a realm, a wrapper of the global: the interfaces exposed on it, and the members of
-        the global's interface, which are properties of the global object itself."""
+        """Sets up the global object of a realm, a wrapper of the global: the members of the global's interface, which
+        are properties of the global object itself, and the interfaces exposed on it, which a window gets separately."""
         out = self.out
         name = snake(interface)
         id = self.value(interface.name)
-        out.write(f"\nfn initialize_{name}_global_object(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n")
+        visibility = "pub(crate) " if interface.name == "Window" else ""
+        out.write(
+            f"\n{visibility}fn initialize_{name}_global_object(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n"
+        )
         if interface.name == "Window":
             out.write(
                 f"""    if object.shape().prototype().is_none() {{
@@ -364,14 +367,16 @@ fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>)
 
 """
             )
-        out.write(f"    define_exposed_interfaces(vm, realm, object, &{GLOBAL_EXPOSURE_TABLES[interface.name]});\n\n")
-        out.write(f"    object.set_prototype(vm, Some(interface_prototype_object(realm, {id})));\n")
-        self.write_members(interface)
-        self.write_constants(interface)
-        if interface.name == "Window":
             self.write_attributes(interface, unforgeable=True)
             self.write_operations(interface, unforgeable=True)
             self.write_stringifier(interface, unforgeable=True)
+        else:
+            out.write(
+                f"    define_exposed_interfaces(vm, realm, object, &{GLOBAL_EXPOSURE_TABLES[interface.name]});\n\n"
+            )
+        out.write(f"    object.set_prototype(vm, Some(interface_prototype_object(realm, {id})));\n")
+        self.write_members(interface)
+        self.write_constants(interface)
         out.write("}\n")
 
     def unforgeable_members_function(self, interface: Interface) -> Optional[str]:
@@ -590,7 +595,7 @@ pub(crate) static INTERFACE_EXPOSURES: [InterfaceExposure; {len(entries)}] = [
             legacy_constructor = lookup_legacy_constructor(interface)
             if legacy_constructor is not None:
                 entries.append(entry(legacy_constructor.name, f"legacy_factory_function_accessor::<{id}>", interface))
-        self.out.write(f"\nstatic {table}: [ExposedInterface; {len(entries)}] = [\n{''.join(entries)}];\n")
+        self.out.write(f"\npub(crate) static {table}: [ExposedInterface; {len(entries)}] = [\n{''.join(entries)}];\n")
 
 
 IMPORTS = """    use core::ffi::c_void;
@@ -700,20 +705,18 @@ pub(crate) fn iterator_prototype_definition(interface_name: u16) -> &'static Ite
     arms = "".join(
         f"        {values[name]} => initialize_{title_case_to_snake_case(name)}_global_object(vm, realm, global),\n"
         for name in GLOBAL_EXPOSURE_TABLES
+        if name != "Window"
     )
     out.write(
         f"""
-/// The value of Web::Bindings::InterfaceName of Window.
-pub(crate) const WINDOW_INTERFACE_NAME: u16 = {values["Window"]};
-
 /// The value of Web::Bindings::InterfaceName of CSSStyleSheet.
 pub(crate) const CSS_STYLE_SHEET_INTERFACE_NAME: u16 = {values["CSSStyleSheet"]};
 
-/// Sets up the global object of the realm, a wrapper of the global whose interface the value of
+/// Sets up the global object of the realm, a wrapper of the global other than a window whose interface the value of
 /// Web::Bindings::InterfaceName names: the interfaces exposed on it, and the members of that interface.
 pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, global: Gc<Object>, interface_name: u16) {{
     match interface_name {{
-{arms}        _ => unreachable!("the interface is that of a global"),
+{arms}        _ => unreachable!("the interface is that of a global other than a window"),
     }}
 }}
 }}
