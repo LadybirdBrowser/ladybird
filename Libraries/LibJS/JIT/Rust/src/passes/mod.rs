@@ -34,6 +34,7 @@ mod representation;
 pub(crate) mod simplify;
 pub(crate) use simplify::may_stand_for_result;
 mod truncation;
+mod uint32_conversions;
 pub mod verify;
 
 #[cfg(test)]
@@ -127,6 +128,10 @@ const EARLY_PASSES: &[Pass] = &[
     Pass {
         name: "trivial phi removal",
         run: Run::Once(edit::remove_trivial_phis),
+    },
+    Pass {
+        name: "uint32 conversions",
+        run: Run::Once(uint32_conversions::run),
     },
     Pass {
         name: "truncation",
