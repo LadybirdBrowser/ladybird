@@ -53,6 +53,8 @@ use crate::dom::event::AnyEvent;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::dom::range::Range;
+use crate::geolocation::geolocation_coordinates::GeolocationCoordinates;
+use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
@@ -69,6 +71,7 @@ use crate::internals::internal_gamepad::InternalGamepad;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
+use crate::page::geolocation::EmulatedPositionData;
 use crate::page::state::{PageState, PageStateRef};
 use crate::page::text_services::{TextService, editing_services};
 use crate::service_worker::service_worker::ServiceWorker;
@@ -603,17 +606,6 @@ unsafe extern "C" {
         has_cookie: &mut bool,
     ) -> bool;
     fn web_internals_set_environments_top_level_url(window: *mut c_void, url: usize);
-    fn web_internals_set_geolocation_emulated_position(
-        window: *mut c_void,
-        latitude: f64,
-        longitude: f64,
-        accuracy: f64,
-        altitude: Option<&f64>,
-        altitude_accuracy: Option<&f64>,
-        heading: Option<&f64>,
-        speed: Option<&f64>,
-    );
-    fn web_internals_set_geolocation_emulated_position_unavailable(window: *mut c_void);
     fn web_internals_request_permission(exception: *mut HookException, window: *mut c_void, name: usize)
     -> *mut c_void;
     fn web_internals_set_permission(window: *mut c_void, name: usize, state: usize) -> *mut c_void;
@@ -4488,7 +4480,7 @@ impl Internals {
     #[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
     pub(crate) fn set_geolocation_emulated_position(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         latitude: f64,
         longitude: f64,
         accuracy: f64,
@@ -4497,25 +4489,26 @@ impl Internals {
         heading: Option<f64>,
         speed: Option<f64>,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_set_geolocation_emulated_position(
-                self.window.as_ptr(),
-                latitude,
-                longitude,
-                accuracy,
-                altitude.as_ref(),
-                altitude_accuracy.as_ref(),
-                heading.as_ref(),
-                speed.as_ref(),
-            );
-        }
+        let coordinates = allocate(cx.vm(), |_| GeolocationCoordinates {
+            accuracy,
+            latitude,
+            longitude,
+            altitude,
+            altitude_accuracy,
+            heading,
+            speed,
+        });
+        page(cx).set_emulated_position_data(cx.vm(), EmulatedPositionData::Coordinates(coordinates));
         Ok(())
     }
 
-    pub(crate) fn set_geolocation_emulated_position_unavailable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_set_geolocation_emulated_position_unavailable(self.window.as_ptr()) };
+    /// Every position request then fails with POSITION_UNAVAILABLE, as it does when no position can be found.
+    pub(crate) fn set_geolocation_emulated_position_unavailable(
+        &self,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<()> {
+        let data = EmulatedPositionData::Error(GeolocationPositionErrorCode::PositionUnavailable);
+        page(cx).set_emulated_position_data(cx.vm(), data);
         Ok(())
     }
 

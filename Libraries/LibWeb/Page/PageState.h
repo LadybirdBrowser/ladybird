@@ -52,6 +52,10 @@ void web_page_did_deny_fullscreen_window(GC::ForeignCell&);
 void web_page_container_fullscreen_complete(GC::ForeignCell&, HTML::CrossProcessId const* hosted_root_id);
 void web_page_container_unfullscreen_complete(GC::ForeignCell&, HTML::CrossProcessId const* hosted_root_id);
 
+// Defined in Bindings/Rust/src/page/geolocation.rs.
+void web_page_receive_geolocation_position(GC::ForeignCell&, u64 id, Geolocation::GeolocationPositionResult const*);
+void web_page_set_emulated_position_data(GC::ForeignCell&, Geolocation::GeolocationPositionResult const*);
+
 // Defined in Bindings/Rust/src/page/translation.rs.
 void web_page_did_completely_load_document(DOM::Document&);
 void web_page_start_translation(GC::ForeignCell&, ReadonlyBytes source_language, ReadonlyBytes target_language);

@@ -150,8 +150,6 @@ set(SOURCES
     FileSystem/Locks.cpp
     Gamepad/GamepadRegistry.cpp
     Gamepad/NavigatorGamepad.cpp
-    Geolocation/Geolocation.cpp
-    Geolocation/GeolocationCoordinates.cpp
     Geometry/DOMMatrixReadOnly.cpp
     Geometry/DOMPoint.cpp
     Geometry/DOMPointReadOnly.cpp

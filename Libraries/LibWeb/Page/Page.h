@@ -50,8 +50,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/Geolocation/Geolocation.h>
-#include <LibWeb/Geolocation/GeolocationCoordinates.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 #include <LibWeb/HTML/NavigationSourceSnapshot.h>
 #include <LibWeb/HTML/PreparedNavigationDescriptor.h>
@@ -421,16 +419,7 @@ public:
     bool writing_suggestions_available() const { return m_writing_suggestions_available; }
     void set_writing_suggestions_available(bool available) { m_writing_suggestions_available = available; }
     using TextReplacementRequest = GC::Ref<GC::Function<void(Optional<TextReplacement>)>>;
-    using GeolocationPositionResult = Variant<Geolocation::CoordinatesData, Geolocation::GeolocationPositionErrorCode>;
-    using GeolocationPositionCallback = GC::Ref<GC::Function<void(GeolocationPositionResult)>>;
-    enum class GeolocationRequestType : u8 {
-        OneShot,
-        Watch,
-    };
-    u64 request_geolocation_position(HTML::CrossProcessId requesting_document_id, GeolocationPositionCallback, GeolocationRequestType = GeolocationRequestType::OneShot);
-    void cancel_geolocation_position_request(u64 request_id);
-    void start_next_geolocation_position_request();
-    void receive_geolocation_position(u64 request_id, GeolocationPositionResult);
+    void receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const&);
 
     // Asks the UI process to have the user select a display to capture for the document, of the kinds of surface given,
     // of which there is at least one, and says whether the page wants the cursor in the frames. A grant names the
@@ -453,11 +442,7 @@ public:
 
     // https://w3c.github.io/geolocation/#dfn-emulated-position-data
     // NB: The top-level traversable's, which the UI process tells every page representing it.
-    Geolocation::EmulatedPositionData const& emulated_position_data() const { return m_emulated_position_data; }
-    void set_emulated_position_data(Geolocation::EmulatedPositionData);
-    void set_emulated_position_data(Geolocation::CoordinatesData);
-    u64 register_emulated_position_data_observer(GC::Ref<GC::Function<void()>>);
-    void unregister_emulated_position_data_observer(u64 observer_id);
+    void set_emulated_position_data(Geolocation::GeolocationPositionResult const*);
 
     enum class PendingNonBlockingDialog {
         None,
@@ -725,23 +710,8 @@ private:
 
     bool m_spell_checking_available { false };
     bool m_writing_suggestions_available { false };
-    struct PendingGeolocationRequest {
-        GeolocationPositionCallback callback;
-        GeolocationRequestType type;
-        HTML::CrossProcessId requesting_document_id;
-    };
-    HashMap<u64, PendingGeolocationRequest> m_pending_geolocation_requests;
-    u64 m_next_geolocation_request_id { 0 };
-    Optional<u64> m_active_geolocation_request_id;
-
     HashMap<u64, GC::Ref<NotificationsAPI::Notification>> m_notifications_list;
     u64 m_next_notification_id { 0 };
-
-    // AD-HOC: Denied until the UI process sends the browser-wide setting, so a request cannot observe the test
-    //         position in the short window before that arrives.
-    Geolocation::EmulatedPositionData m_emulated_position_data { Geolocation::GeolocationPositionErrorCode::PermissionDenied };
-    HashMap<u64, GC::Ref<GC::Function<void()>>> m_emulated_position_data_observers;
-    u64 m_next_emulated_position_data_observer_id { 0 };
 
     Vector<UniqueNodeID> m_media_elements;
     NonnullOwnPtr<MediaSession::ActiveMediaSessionTracker> m_active_media_session_tracker;
@@ -992,7 +962,7 @@ public:
     virtual void page_did_show_validation_message(HTML::CrossProcessId, CSSPixelPoint, Utf16String) { }
     virtual void page_did_close_select_dropdown() { }
     virtual void page_did_request_select_dropdown([[maybe_unused]] HTML::CrossProcessId local_root_id, [[maybe_unused]] Web::DevicePixelRect select_rect, [[maybe_unused]] Web::CSSPixels item_font_size, [[maybe_unused]] Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>>) { }
-    virtual void page_did_request_geolocation_position([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id, Page::GeolocationPositionCallback) { }
+    virtual void page_did_request_geolocation_position([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
     // The page has one such request at a time.
     virtual void page_did_cancel_geolocation_position_request() { }
     virtual void page_did_start_geolocation_position_watch([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
