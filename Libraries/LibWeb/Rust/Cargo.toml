@@ -22,7 +22,6 @@ hashbrown = "0.17.1"
 indexmap = "2"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libcompositing_rust = { path = "../../LibCompositing/Rust" }
-libcompress_rust = { path = "../../LibCompress/Rust" }
 libgc_api = { path = "../../LibGC/RustAPI" }
 libgfx_rust = { path = "../../LibGfx/Rust", default-features = false }
 libipc_rust = { path = "../../LibIPC/Rust" }
