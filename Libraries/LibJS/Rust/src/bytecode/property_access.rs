@@ -622,8 +622,8 @@ pub(crate) fn get_after_property_cache_miss_as<A: AccessorCalls>(
         property_absence_is_cacheable: !property_name.is_number()
             && base_obj.is_cacheable_for_absence_of(vm, property_name),
         // NB: An entry for a value an accessor keeps on the receiver loads it from the object the access is on. The
-        //     probes of keyed accesses take no entries of a prototype chain, and miss the check for the prototype
-        //     chain without a prototype.
+        //     probes of keyed accesses take an entry of a prototype chain without a prototype for one of an own
+        //     property, and would miss the check for the prototype chain.
         receiver_values_are_cacheable: cache_key == 0 && this_is_base && this_value == Value::from_object(base_obj),
         ..Default::default()
     };
