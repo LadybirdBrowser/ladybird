@@ -15,11 +15,13 @@ div {
 <div id="gains-override">fi</div>
 <section id="parent" lang="en"><div>fi</div></section>
 <div id="breaks-anywhere" lang="tr" style="word-break: break-all">fi</div>
+<div id="spaced" style="white-space: break-spaces">fi fit fat  fi fit f́i fi fit  fi</div>
 <script>
 window.onload = async () => {
     const nextFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await document.fonts.ready;
     await nextFrames();
+    document.getElementById("spaced").setAttribute("lang", "tr");
     document.getElementById("gains-lang").setAttribute("lang", "tr");
     document.getElementById("loses-lang").removeAttribute("lang");
     document.getElementById("gains-override").style.fontLanguageOverride = '"TRK"';
