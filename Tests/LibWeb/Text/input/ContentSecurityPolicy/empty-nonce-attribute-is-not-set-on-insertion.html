@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function recordsForInsertionWithNonce(nonce) {
+        const element = document.createElement("div");
+        element.setAttribute("nonce", nonce);
+        const observer = new MutationObserver(() => {});
+        observer.observe(element, { attributes: true });
+        document.body.appendChild(element);
+        return observer.takeRecords().length;
+    }
+
+    test(() => {
+        println(`Records for an empty nonce: ${recordsForInsertionWithNonce("")}`);
+        println(`Records for a nonce: ${recordsForInsertionWithNonce("value")}`);
+    });
+</script>

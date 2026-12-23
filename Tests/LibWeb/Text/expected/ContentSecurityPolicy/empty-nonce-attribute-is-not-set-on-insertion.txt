@@ -1,0 +1,2 @@
+Records for an empty nonce: 0
+Records for a nonce: 1

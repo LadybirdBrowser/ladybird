@@ -16,7 +16,7 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::is_browsing_context_connected;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
-use crate::dom::strings::BorrowedString;
+use crate::dom::strings::{BorrowedString, StringField};
 use crate::html::focus::register_an_autofocus_candidate;
 use crate::html::html_element::set_attribute_value;
 use crate::html::presentational_hints::attribute;
@@ -59,12 +59,15 @@ pub(crate) fn is_html_or_svg_or_math_ml_element(node: NodeRef) -> bool {
         || class.is_a(NodeClassId::MathMLElement)
 }
 
-fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
+fn attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: usize) -> Option<&'a StringField> {
     let element = as_element(main_thread, element);
     // OPTIMIZATION: The subtree name filter rules out the attribute for most elements without a lookup.
     // SAFETY: The callers name static strings.
     let filter_bit = unsafe { name_filter_bit(name) };
-    element.subtree_name_filter() & filter_bit != 0 && attribute(element, name).is_some()
+    if element.subtree_name_filter() & filter_bit == 0 {
+        return None;
+    }
+    attribute(element, name)
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-attribute-change-steps
@@ -103,7 +106,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
     // 6. If insertedNode is an element with an autofocus attribute and is in a document tree, then register an
     //    autofocus candidate given insertedNode.
-    if has_attribute(main_thread, inserted_node, ak::fly_string_raw!("autofocus")) {
+    if attribute_value(main_thread, inserted_node, ak::fly_string_raw!("autofocus")).is_some() {
         register_an_autofocus_candidate(main_thread, inserted_node);
     }
 }
@@ -117,7 +120,8 @@ fn hide_an_elements_nonce(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 2. If CSP list contains a header-delivered Content Security Policy, and element has a nonce content attribute
     //    whose value is not the empty string:
     // SAFETY: The document is live.
-    if has_attribute(main_thread, element, ak::fly_string_raw!("nonce"))
+    if attribute_value(main_thread, element, ak::fly_string_raw!("nonce"))
+        .is_some_and(|nonce| !nonce.units().is_empty())
         && unsafe { web_html_document_has_header_delivered_csp(element.document()) }
     {
         // 2.1. Let nonce be element's [[CryptographicNonce]].
