@@ -64,6 +64,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::frame;
 use crate::html::frameset;
 use crate::html::gauges;
+use crate::html::html_html_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image;
@@ -526,7 +527,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLBodyElement,
-        html::BODY.with_attribute_change_steps(body::attribute_change_steps),
+        html::BODY
+            .with_attribute_change_steps(body::attribute_change_steps)
+            .with_moving_steps(body::moving_steps),
     ),
     (
         NodeClassId::HTMLButtonElement,
@@ -588,10 +591,15 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLFrameSetElement,
         ElementSteps::box_kind(ElementBoxKind::FrameSet)
             .with_attribute_change_steps(frameset::attribute_change_steps)
+            .with_moving_steps(body::moving_steps)
             .with_children_changed_steps(frameset::children_changed_steps),
     ),
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),
+    (
+        NodeClassId::HTMLHtmlElement,
+        ElementSteps::NONE.with_children_changed_steps(html_html_element::children_changed_steps),
+    ),
     (
         NodeClassId::HTMLImageElement,
         html::IMAGE.with_attribute_change_steps(image::attribute_change_steps),

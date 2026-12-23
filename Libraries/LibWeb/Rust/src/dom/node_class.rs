@@ -124,8 +124,7 @@ pub const NODE_CLASS_HAS_INSERTION_STEPS: u16 = 1 << 0;
 /// Whether the class has removing steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 pub const NODE_CLASS_HAS_REMOVING_STEPS: u16 = 1 << 1;
-/// Whether the class has moving steps of its own, is form-associated, or is a body or frameset element, whose moving
-/// steps DOM::Node runs.
+/// Whether the class has moving steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-move-ext
 pub const NODE_CLASS_HAS_MOVING_STEPS: u16 = 1 << 2;
 /// Whether the class has post-connection steps, which only a class that overrides post_connection() has.

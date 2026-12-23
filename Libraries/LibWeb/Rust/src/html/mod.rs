@@ -49,6 +49,7 @@ pub(crate) mod frame;
 pub(crate) mod frameset;
 pub(crate) mod gauges;
 pub(crate) mod html_element;
+pub(crate) mod html_html_element;
 pub(crate) mod hyperlink;
 pub(crate) mod iframe;
 pub mod image;

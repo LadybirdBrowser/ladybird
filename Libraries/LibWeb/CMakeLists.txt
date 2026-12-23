@@ -210,7 +210,6 @@ set(SOURCES
     HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp
     HTML/HTMLEmbedElement.cpp
-    HTML/HTMLHtmlElement.cpp
     HTML/HTMLIFrameElement.cpp
     HTML/HTMLImageElement.cpp
     HTML/HTMLInputElement.cpp
@@ -610,6 +609,7 @@ generate_rust_ffi_headers(
         HTML/HTMLHRElement.h
         HTML/HTMLHeadElement.h
         HTML/HTMLHeadingElement.h
+        HTML/HTMLHtmlElement.h
         HTML/HTMLIFrameElement.h
         HTML/HTMLLIElement.h
         HTML/HTMLLabelElement.h

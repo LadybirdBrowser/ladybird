@@ -8,6 +8,7 @@
 
 use ak::Utf16StringUnits;
 
+use super::html_html_element::publish_body_construction_facts;
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::parse_legacy_color_value;
 use super::presentational_hints::attribute;
@@ -16,13 +17,20 @@ use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::event_handlers;
 use crate::dom::hooks;
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::LinkColor;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    // Defined in Page/Page.cpp.
+    fn web_page_keyboard_scroll_dom_tree_changed(node: RawNodeRef);
+}
 
 /// The local names of the event handler content attributes of the WindowEventHandlers interface mixin, which a body
 /// element and a frameset element have as the event handlers of the window of their node document.
@@ -89,6 +97,28 @@ pub(crate) fn attribute_change_steps(
             name.local_name().raw_identity(),
             value,
         );
+    }
+}
+
+pub(crate) fn moving_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+) {
+    // NB: Moving a body element within its parent can change the default target of keyboard events.
+    // SAFETY: The element is live.
+    unsafe { web_page_keyboard_scroll_dom_tree_changed(element) };
+
+    if is_subtree_root == IsSubtreeRoot::No {
+        return;
+    }
+    // NB: A move runs no children changed steps for the html element.
+    let new_parent = element.parent().filter(|&parent| parent != old_ancestor);
+    for parent in [Some(old_ancestor), new_parent].into_iter().flatten() {
+        if parent.class_id() == NodeClassId::HTMLHtmlElement {
+            publish_body_construction_facts(main_thread, parent);
+        }
     }
 }
 

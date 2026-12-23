@@ -46,6 +46,7 @@ pub mod id_map;
 pub mod insert;
 pub mod intersection_observation;
 pub mod language;
+pub(crate) mod layout_invalidation;
 pub mod links;
 pub mod move_node;
 pub mod mutation_observers;
