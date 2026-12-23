@@ -243,8 +243,6 @@ public:
     int client_left() const;
     [[nodiscard]] double current_css_zoom() const;
 
-    void for_each_attribute(Function<void(Attr const&)>) const;
-
     void for_each_attribute(Function<void(QualifiedName, Utf16String)>) const;
     void for_each_attribute(Function<void(Utf16FlyString, Utf16String)>) const;
     void synchronize_all_attributes() const;

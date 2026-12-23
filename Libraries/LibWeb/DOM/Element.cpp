@@ -2737,16 +2737,6 @@ bool Element::is_custom() const
     return m_custom_element_state == CustomElementState::Custom;
 }
 
-void Element::for_each_attribute(Function<void(Attr const&)> callback) const
-{
-    synchronize_all_attributes();
-    if (m_element_core.data.is_empty())
-        return;
-    (void)attributes();
-    for (size_t i = 0; i < m_element_core.data.size(); ++i)
-        callback(static_cast<Attr const&>(*RustFFI::rust_dom_named_node_map_item(this, i)));
-}
-
 void Element::for_each_attribute(Function<void(Utf16FlyString, Utf16String)> callback) const
 {
     synchronize_all_attributes();

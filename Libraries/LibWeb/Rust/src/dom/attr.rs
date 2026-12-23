@@ -552,20 +552,6 @@ pub(super) fn named_node_map_item(main_thread: &mut MainThread<'_>, element: Nod
     Some(ensure_attribute_node_at(main_thread, element, index))
 }
 
-/// The Attr node for the attribute at `index` of the element's attribute list, if it has one there, for DOM::Element.
-///
-/// # Safety
-///
-/// `element` must be a live element with a NamedNodeMap, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_named_node_map_item(element: &NodeCell, index: usize) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    let attr = named_node_map_item(&mut main_thread, element, index)?;
-    // SAFETY: The NamedNodeMap of the element holds the node.
-    Some(unsafe { &*core::ptr::from_ref(attr.cell()) })
-}
-
 /// Whether to remove the attribute that getting an attribute finds, as removing an attribute by name or by namespace
 /// and local name does, or to only get it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
