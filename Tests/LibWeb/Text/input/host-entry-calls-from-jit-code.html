@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    // Enough calls for the interpreter to collect the feedback of each calling function.
+    const WARM_UP_CALLS = 100;
+
+    // Calls `call` with the warm-up receiver and argument, compiles it, then calls it once with each other receiver
+    // and argument, and prints what each call returned, or the name of what it threw and whether it is an exception
+    // of `realm`. Compiled code calls the entry for receivers of the shape the warm-up saw. Receivers of other shapes
+    // leave compiled code at the property lookup and run in the interpreter; a call through Function.prototype.call
+    // reaches the receiver check in compiled code with any receiver.
+    function check(name, call, [receiver, argument], others, realm = window) {
+        println(name);
+        for (let i = 0; i < WARM_UP_CALLS; ++i)
+            call(receiver, argument);
+        if (!internals.compileFunction(call))
+            println("FAIL: not compiled");
+        for (const [label, otherReceiver, otherArgument] of others) {
+            try {
+                println(`${label}: ${call(otherReceiver, otherArgument)}`);
+            } catch (e) {
+                const ofRealm = e instanceof realm.Error || e instanceof realm.DOMException;
+                println(`${label}: ${e.name}, of the realm of the function: ${ofRealm}`);
+            }
+        }
+    }
+
+    function constructWithPrototype(constructor, prototype) {
+        function NewTarget() {}
+        NewTarget.prototype = prototype;
+        return Reflect.construct(constructor, [], NewTarget);
+    }
+
+    test(() => {
+        const element = document.createElement("div");
+        element.setAttribute("data-x", "1");
+        const span = document.createElement("span");
+        span.setAttribute("data-x", "2");
+        const text = document.createTextNode("text");
+        const event = new Event("custom", { cancelable: true });
+
+        // A member of nodes, with receivers of the warm-up shape and of other shapes.
+        check("Element.getAttribute", (receiver, name) => receiver.getAttribute(name), [element, "data-x"], [
+            ["element", element, "data-x"],
+            ["element of another class", span, "data-x"],
+            ["text node", text, "data-x"],
+            ["plain object", { getAttribute: Element.prototype.getAttribute }, "data-x"],
+            ["ordinary object with the element's prototype", Object.create(HTMLDivElement.prototype), "data-x"],
+            [
+                "file reader with the element's prototype",
+                constructWithPrototype(FileReader, HTMLDivElement.prototype),
+                "data-x",
+            ],
+            ["element again", element, "data-x"],
+        ]);
+
+        // The same member through Function.prototype.call, with receivers that fail the check in compiled code.
+        const getAttribute = Element.prototype.getAttribute;
+        check("Element.getAttribute through call", (receiver, name) => getAttribute.call(receiver, name), [element, "data-x"], [
+            ["element", element, "data-x"],
+            ["undefined", undefined, "data-x"],
+            ["number", 1, "data-x"],
+        ]);
+
+        // A getter and a setter of a member of nodes.
+        check("CharacterData.data", (receiver) => receiver.data, [text], [
+            ["text node", text],
+            ["element", element],
+        ]);
+        check("CharacterData.data setter", (receiver, value) => (receiver.data = value), [text, "written"], [
+            ["text node", text, "again"],
+        ]);
+        println(`data after the setter: ${text.data}`);
+        text.data = "text";
+
+        // A member of an interface in Rust, whose check is that of a host class.
+        const preventDefault = (receiver) => {
+            receiver.preventDefault();
+            return receiver.defaultPrevented;
+        };
+        check("Event.preventDefault", preventDefault, [event], [
+            ["event", new Event("custom", { cancelable: true })],
+            ["custom event", new CustomEvent("custom", { cancelable: true })],
+            ["plain object", { preventDefault: Event.prototype.preventDefault }],
+        ]);
+
+        // Exceptions that the steps and the conversions of the arguments throw.
+        check("CharacterData.substringData", (receiver, offset) => receiver.substringData(offset, 1), [text, 0], [
+            ["in range", text, 1],
+            ["out of range", text, 100],
+        ]);
+        check("Element.setAttribute", (receiver, name) => receiver.setAttribute(name, "v"), [element, "data-y"], [
+            ["symbol name", element, Symbol()],
+            ["invalid name", element, "a b"],
+        ]);
+
+        // The functions of another realm throw the exceptions of their realm. Compiled code does not forward a call
+        // through Function.prototype.call of another realm, so these calls run through the native functions.
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const other = iframe.contentWindow;
+        const otherSubstringData = other.CharacterData.prototype.substringData;
+        const otherSetAttribute = other.Element.prototype.setAttribute;
+        const otherGetAttribute = other.Element.prototype.getAttribute;
+        check(
+            "substringData of another realm",
+            (receiver, offset) => otherSubstringData.call(receiver, offset, 1),
+            [text, 0],
+            [
+                ["in range", text, 1],
+                ["out of range", text, 100],
+            ],
+            other
+        );
+        check(
+            "setAttribute of another realm",
+            (receiver, name) => otherSetAttribute.call(receiver, name, "v"),
+            [element, "data-z"],
+            [
+                ["symbol name", element, Symbol()],
+                ["invalid name", element, "a b"],
+            ],
+            other
+        );
+        check(
+            "getAttribute of another realm",
+            (receiver, name) => otherGetAttribute.call(receiver, name),
+            [element, "data-x"],
+            [
+                ["element", element, "data-x"],
+                ["text node", text, "data-x"],
+            ],
+            other
+        );
+
+        // Nodes of another realm, whose members compiled code of this realm calls directly: the entries run in the
+        // realm of their functions, so what they throw and make is of the other realm, not of this one.
+        function checkOtherRealm(name, call, [receiver, argument], others) {
+            println(name);
+            for (let i = 0; i < WARM_UP_CALLS; ++i)
+                call(receiver, argument);
+            if (!internals.compileFunction(call))
+                println("FAIL: not compiled");
+            for (const [label, otherReceiver, otherArgument] of others) {
+                let result;
+                try {
+                    result = call(otherReceiver, otherArgument);
+                } catch (e) {
+                    result = e;
+                }
+                const ofOther = result instanceof other.Object;
+                const ofThis = result instanceof Object;
+                const what = ofOther || ofThis ? (result.name ?? result.constructor.name) : result;
+                println(`${label}: ${what}, of the other realm: ${ofOther}, of this realm: ${ofThis}`);
+            }
+        }
+        const otherText = other.document.createTextNode("text");
+        const otherElement = other.document.createElement("div");
+        checkOtherRealm("substringData of a node of another realm", (receiver, offset) => receiver.substringData(offset, 1), [otherText, 0], [
+            ["out of range", otherText, 100],
+            ["in range", otherText, 1],
+            ["failing receiver", Object.create(other.CharacterData.prototype), 0],
+        ]);
+        checkOtherRealm("setAttribute of a node of another realm", (receiver, name) => receiver.setAttribute(name, "v"), [otherElement, "data-y"], [
+            ["invalid name", otherElement, "a b"],
+            ["valid name", otherElement, "data-z"],
+        ]);
+        checkOtherRealm("classList of a node of another realm", (receiver) => receiver.classList, [otherElement], [
+            ["element", otherElement],
+        ]);
+    });
+</script>
