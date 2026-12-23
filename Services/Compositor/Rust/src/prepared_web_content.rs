@@ -11,12 +11,16 @@ use crate::context_state::PreparedDisplayListInstallation;
 use crate::display_list_chunk_stores::{DisplayListChunkStores, chunks_of_list_sent_whole};
 use crate::host::WebContentClientId;
 use crate::raster_host::FfiSharedMemoryMapper;
+use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
+use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
 use libcompositing_rust::display_list::validate::{ValidationError, validate_canvas_2d_tape};
 use libcompositing_rust::display_list::window::RecordedWindow;
 use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messages::*};
-use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, SharedDisplayList};
+use libcompositing_rust::ipc_types::{
+    Compositing_Canvas2DCommandStreamSegment, Core_AnonymousBuffer, SharedDisplayList,
+};
 use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{Color, FloatPoint, IntSize};
@@ -30,7 +34,7 @@ pub enum PreparedWebContentMessage {
     RasterizeDisplayList(Box<PreparedRasterization>),
     RasterizeDisplayListWithoutReply(Box<PreparedRasterization>),
     CreateSnapshot(Box<PreparedSnapshot>),
-    Canvas2dStream(Result<UpdateCanvas2dStream, ValidationError>),
+    Canvas2dStream(Result<Vec<PreparedCanvas2DSegment>, ValidationError>),
 }
 
 type PrepareMessage = fn(
@@ -96,11 +100,9 @@ impl PreparedWebContentMessage {
             },
             UpdateCanvas2dStream::MESSAGE_ID => |decoder, _, _, _| {
                 let message: UpdateCanvas2dStream = decoder.decode()?;
-                let validation = message
-                    .segments
-                    .iter()
-                    .try_for_each(|segment| validate_canvas_2d_tape(&segment.tape));
-                Ok(Self::Canvas2dStream(validation.map(|()| message)))
+                Ok(Self::Canvas2dStream(
+                    message.segments.into_iter().map(PreparedCanvas2DSegment::new).collect(),
+                ))
             },
             _ => return None,
         })
@@ -124,6 +126,26 @@ impl PreparedWebContentMessage {
         }
         let prepare = Self::preparation(id).ok_or(DecodeError::InvalidValue("message ID"))?;
         prepare(&mut decoder, client, stores, mapper)
+    }
+}
+
+pub struct PreparedCanvas2DSegment {
+    pub canvas_id: CanvasId,
+    pub tape: Vec<u8>,
+    pub summary: Canvas2DTapeSummary,
+    /// Whether the canvas shows what it drew once the tape is played.
+    pub present: bool,
+}
+
+impl PreparedCanvas2DSegment {
+    fn new(segment: Compositing_Canvas2DCommandStreamSegment) -> Result<Self, ValidationError> {
+        validate_canvas_2d_tape(&segment.tape)?;
+        Ok(Self {
+            canvas_id: segment.canvas_id,
+            summary: Canvas2DTapeSummary::of(&segment.tape),
+            tape: segment.tape,
+            present: segment.present,
+        })
     }
 }
 

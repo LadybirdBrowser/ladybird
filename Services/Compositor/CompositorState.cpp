@@ -1406,6 +1406,10 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             }
             return &surface.release_value().leak_ref();
         },
+        .keep_canvas_2d_resources = [](void* host, u64 client, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids, RustFFI::FfiCppObject* resources) {
+            resources->object = state_of(host).canvas_host_of(WebContentClientId { client }).keep_canvas_2d_resources(font_ids, image_frame_ids).leak_ptr();
+            resources->destroy = [](void* object) { delete static_cast<Canvas2DResources*>(object); }; },
+        .set_canvas_2d_resources = [](void* host, u64 client, void const* resources) { state_of(host).canvas_host_of(WebContentClientId { client }).set_canvas_2d_resources(static_cast<Canvas2DResources const*>(resources)); },
         .begin_canvas_2d_painting = [](void* host, u64 client, Gfx::PaintingSurface const* surface, Compositing::RustFFI::FfiRasterPainter* painter) {
             // The painter lives until the core ends the painting.
             *painter = state_of(host).canvas_host_of(WebContentClientId { client }).create_2d_painter(mutable_surface(surface)).leak_ptr()->raster_painter(); },
