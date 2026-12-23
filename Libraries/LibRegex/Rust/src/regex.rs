@@ -85,11 +85,28 @@ impl Regex {
         error: impl FnOnce(parser::Error<'_>) -> E,
     ) -> Result<Self, E> {
         with_work_zone(|zone| {
-            let source = zone.alloc_slice_from_iter(
-                char::decode_utf16(pattern.iter().copied())
-                    .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER)),
-            );
+            let source = Self::decode_utf16_in_zone(zone, pattern);
             Self::compile_in_zone(zone, source, flags).map_err(error)
+        })
+    }
+
+    fn decode_utf16_in_zone<'z>(zone: &'z Zone, pattern: &[u16]) -> &'z [char] {
+        zone.alloc_slice_from_iter(
+            char::decode_utf16(pattern.iter().copied())
+                .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER)),
+        )
+    }
+
+    /// Check that a pattern of UTF-16 code units is valid with the given flags, without compiling it. A valid pattern
+    /// compiles, unless that takes more stack than there is (see `compile_utf16()`).
+    pub fn validate_utf16<E>(
+        pattern: &[u16],
+        flags: Flags,
+        error: impl FnOnce(parser::Error<'_>) -> E,
+    ) -> Result<(), E> {
+        with_work_zone(|zone| {
+            let source = Self::decode_utf16_in_zone(zone, pattern);
+            parser::parse(zone, source, flags).map(|_| ()).map_err(error)
         })
     }
 
