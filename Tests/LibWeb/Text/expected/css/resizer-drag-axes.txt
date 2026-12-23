@@ -9,6 +9,7 @@ div inline (40, 20) writing-mode: vertical-lr: width= height=100px
 div block (40, 20) writing-mode: vertical-lr: width=140px height=
 div inline (-40, 20) writing-mode: vertical-rl: width= height=100px
 div block (-40, 20) writing-mode: vertical-rl: width=140px height=
+div both (40, 20) width: 100.4px; height: 80.6px: width=140px height=101px
 div both (40, 0): width=140px height=
 div both (0, 20): width= height=100px
 div both (0, 0): width= height=
