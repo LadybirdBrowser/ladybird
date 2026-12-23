@@ -1212,18 +1212,12 @@ void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16S
         reply({});
 }
 
-void HubConnection::view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply)
+void HubConnection::view_request_authentication(u64 view_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_authentication)
-        view->on_request_authentication(request_id, url, navigates_top_level_traversable, move(reply));
+        view->on_request_authentication(url, navigates_top_level_traversable, move(reply));
     else
         reply({}, {});
-}
-
-void HubConnection::view_cancel_authentication_request(u64 view_id, u64 request_id)
-{
-    if (auto* view = RemoteView::find(view_id); view && view->on_cancel_authentication_request)
-        view->on_cancel_authentication_request(request_id);
 }
 
 void HubConnection::view_page_cover_change(u64 view_id, bool is_covered)

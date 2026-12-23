@@ -98,6 +98,7 @@ private:
     IPC::ReplyScope m_file_picker_replies;
     IPC::ReplyScope m_date_picker_replies;
     IPC::ReplyScope m_permission_replies;
+    IPC::ReplyScope m_authentication_reply;
     IPC::ReplyScope m_security_key_prompt;
 };
 

@@ -82,6 +82,8 @@ private:
         bool navigates_top_level_traversable { false };
         IPC::Reply<Optional<Utf16String>, Utf16String> reply;
     };
+    void cancel_authentication_request(u64 request_id);
+    u64 m_next_authentication_request_id { 0 };
     Optional<AuthenticationRequest> m_waiting_authentication_request;
     Optional<AuthenticationRequest> m_shown_authentication_request;
     QPointer<QColorDialog> m_color_picker_dialog;

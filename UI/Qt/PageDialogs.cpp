@@ -112,6 +112,16 @@ void PageDialogs::show_the_waiting_authentication_request()
     m_javascript_dialog->show_authentication(qstring_from_ak_string(request.url.origin().serialize()), message);
 }
 
+void PageDialogs::cancel_authentication_request(u64 request_id)
+{
+    if (m_waiting_authentication_request.has_value() && m_waiting_authentication_request->id == request_id)
+        m_waiting_authentication_request.clear();
+    if (!m_shown_authentication_request.has_value() || m_shown_authentication_request->id != request_id)
+        return;
+    m_shown_authentication_request.clear();
+    m_javascript_dialog->reset();
+}
+
 void PageDialogs::update_page_cover()
 {
     // The cover comes with the dialog of the first request, which waits for a dialog of the page to close.
@@ -222,7 +232,9 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->set_prompt_text(qstring_from_utf16_string(message));
     };
 
-    m_view.on_request_authentication = [this](u64 request_id, auto const& url, bool navigates_top_level_traversable, auto reply) {
+    m_view.on_request_authentication = [this](auto const& url, bool navigates_top_level_traversable, auto reply) {
+        auto request_id = m_next_authentication_request_id++;
+        reply.on_cancelled([this, request_id] { cancel_authentication_request(request_id); });
         // The request waits for the dialog of a page to close.
         m_waiting_authentication_request = AuthenticationRequest { request_id, url, navigates_top_level_traversable, AK::move(reply) };
         show_the_waiting_authentication_request();
@@ -231,15 +243,6 @@ void PageDialogs::connect_javascript_dialogs()
     m_view.on_page_cover_change = [this](bool is_covered) {
         m_navigation_covers_page = is_covered;
         update_page_cover();
-    };
-
-    m_view.on_cancel_authentication_request = [this](u64 request_id) {
-        if (m_waiting_authentication_request.has_value() && m_waiting_authentication_request->id == request_id)
-            m_waiting_authentication_request.clear();
-        if (!m_shown_authentication_request.has_value() || m_shown_authentication_request->id != request_id)
-            return;
-        m_shown_authentication_request.clear();
-        m_javascript_dialog->reset();
     };
 
     m_javascript_dialog->on_complete = [this](auto type, bool accepted, auto const& prompt_text, auto const& password) {
