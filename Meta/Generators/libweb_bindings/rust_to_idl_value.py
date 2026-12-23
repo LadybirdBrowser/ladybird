@@ -63,10 +63,7 @@ from Utils.webidl_parser import IDLUnionType
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import OperationParameter
 
-# NB: CSSOMString is a string type that an implementation chooses, https://drafts.csswg.org/cssom/#cssomstring-type,
-#     and it is a DOMString here, as it is in the C++ bindings.
-DOM_STRING_TYPES = ("CSSOMString", "DOMString")
-STRING_TYPES = ("ByteString", *DOM_STRING_TYPES, "USVString")
+STRING_TYPES = ("ByteString", "DOMString", "USVString")
 
 
 def buffer_source_rules(idl_type: IDLType, parameter_attributes: dict[str, str]) -> str:
@@ -111,7 +108,7 @@ def rust_to_idl_value(
         string_members = [
             member_type
             for member_type in union_member_types(idl_type, context)
-            if member_type.name in DOM_STRING_TYPES and not member_type.nullable
+            if member_type.name == "DOMString" and not member_type.nullable
         ]
         if len(string_members) == 1 and not any(
             member_type.nullable or context.dictionary(member_type) is not None
@@ -141,7 +138,7 @@ def rust_to_idl_value(
             # 1. If V is null and the conversion is to an IDL type associated with the [LegacyNullToEmptyString]
             #    extended attribute, then return the DOMString value that represents the empty string.
             return f"if {value}.is_null() {{ Ok({variant}(Utf16String::default())) }} else {{ {conversion} }}"
-    if "LegacyNullToEmptyString" in attributes and (idl_type.nullable or name not in DOM_STRING_TYPES):
+    if "LegacyNullToEmptyString" in attributes and (idl_type.nullable or name != "DOMString"):
         raise UnsupportedByRustBindings(
             f"{what} has the type {idl_type} with [LegacyNullToEmptyString], which applies to DOMString only"
         )
@@ -183,7 +180,7 @@ def rust_to_idl_value(
         raise UnsupportedByRustBindings(
             f"{what} has the type {idl_type}, which the Rust bindings do not convert to yet"
         )
-    if name in DOM_STRING_TYPES:
+    if name == "DOMString":
         if "LegacyNullToEmptyString" in attributes:
             return f"to_dom_string_treating_null_as_empty(vm, {value})"
         return f"to_dom_string(vm, {value})"

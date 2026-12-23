@@ -22,7 +22,6 @@ def is_numeric_type(type_name: str) -> bool:
 
 def is_string_type(type_name: str) -> bool:
     return type_name in (
-        "CSSOMString",
         "DOMString",
         "USVString",
         "ByteString",

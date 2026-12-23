@@ -41,7 +41,6 @@ SUPPORTED_EXTENDED_ATTRIBUTES = {
 # The functions of crate::bindings::reflection::ReflectedAttribute that make the entry of each type that the Rust
 # bindings reflect, by the name of the type.
 REFLECTED_TYPES = {
-    "CSSOMString": "string",
     "DOMString": "string",
     "USVString": "usv_string",
     "boolean": "boolean",
@@ -96,9 +95,9 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
         return (
             attribute.type.nullable and attribute.type.name == "DOMString" and "Enumerated" not in extended_attributes
         )
-    if "Enumerated" in extended_attributes and attribute.type.name not in ("CSSOMString", "DOMString"):
+    if "Enumerated" in extended_attributes and attribute.type.name != "DOMString":
         return False
-    if "LegacyNullToEmptyString" in extended_attributes and attribute.type.name not in ("CSSOMString", "DOMString"):
+    if "LegacyNullToEmptyString" in extended_attributes and attribute.type.name != "DOMString":
         return False
     if "URL" in extended_attributes and attribute.type.name != "USVString":
         return False
