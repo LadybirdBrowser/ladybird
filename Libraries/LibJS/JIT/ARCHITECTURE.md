@@ -146,138 +146,151 @@ differed only in their refinements. Register allocation and code generation neve
 
 ### 3.3 Op reference
 
-Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" means `is_call`.
-`cse` marks ops two of which with the same inputs compute the same value.
+How each op exits, what it reads and writes, whether it calls out or allocates, and which inputs
+it takes are decided in one exhaustive match, `Op::info()` in `ir/info.rs`, which the passes and
+the verifier read. Global value numbering shares the ops that read, write and allocate nothing and
+cannot exit lazily (`gvn::is_numbered()`). This table says what each op does; a test checks that it
+names every op.
 
-| Op | Semantics | Exits | Reads | Writes | Other |
-|---|---|---|---|---|---|
-| **Values** | | | | | |
-| Constant | A NaN-boxed constant. | | | | cse |
-| Phi | One input per predecessor, in predecessor order. | | | | |
-| LoadSlot | Reads a frame slot: at an entry, right after a node that writes it, or at a merge of loads of it. | | Frame | | |
-| StoreSlot | Writes input 0 to a frame slot: a written constant, an argument the legacy `arguments` shows, or a slot the next call reading the frame or `Suspend` reads. The verifier enforces this. | | | Frame | |
-| BoxInt32, BoxBool | The tagged value of an unboxed input. | | | | cse |
-| CheckInt32 | Input 0 as an int32; exits unless it is one. | E | | | cse |
-| CheckFloat64Int32 | The float64 input 0 as an int32; exits unless it is one (-0 is none). What an int32 check of a boxed double becomes once checks of doubles no longer go. | E | | | cse |
-| CheckNumber | Input 0 as a float64; exits unless it is a number. | E | | | cse |
-| EmptyToUndefined | Input 0 with the empty value replaced by `undefined`. | | | | cse |
-| CellAddress | The cell pointer of a tagged value, shared by the nodes accessing the object. | | | | cse |
-| UnboxInt32, UnboxDouble | The int32 or float64 of a tagged value that a branch established is an int32 or a double. | | | | cse |
-| BoxFloat64 | The tagged number of a float64 (an int32 where it is one, NaN canonicalized). | | | | cse |
-| StringAddress | The cell pointer of a string. | | | | cse |
-| **Arithmetic and tests** | | | | | |
-| Int32Binary | Int32 arithmetic; exits where the result is no int32 (overflow, -0, a zero divisor). | E if it can overflow | | | cse |
-| Uint32ShiftRight, Uint32ToFloat64 | `>>>` of int32 values as the bits of the unsigned result, and the float64 of such bits. | | | | cse |
-| Int32Compare | Int32 comparison as a bool. | | | | cse |
-| TaggedEquals | Bit equality of tagged values, for values where that is strict equality. | | | | cse |
-| Int32Abs, Int32CountLeadingZeros, Int32ToFloat64, Float64Unary | Int32 absolute value, leading zero bits (`Math.clz32`), conversion to float64, negation and `Math` operations on float64. | | | | cse |
-| Int32Min, Int32Max, Float64Min, Float64Max | `Math.min` and `Math.max` of two int32 values, and of two float64 values (NaN if either is NaN, -0 below +0), without branches where the target can. | | | | cse |
-| Uint32Min | The smaller of two int32 values as unsigned numbers: the bound of packed and holey element indices, below both their counts. | | | | cse |
-| Float64Binary, Float64Compare, Float64ToInt32, Float64ToUint8Clamped | Float64 arithmetic, comparison as a bool (false for NaN but in inequalities), ToInt32, and ToUint8Clamp. | | | | cse |
-| IsCallable | Whether input 0 is a function object. | | | | cse |
-| Typeof, TypeofIs | `typeof` of input 0, or whether it is one kind. | | | | cse |
-| StrictlyEquals | Strict equality or inequality of tagged values, through the runtime, preserving every register. | | | | cse |
-| ToBoolean | Truthiness through the runtime's `to_boolean`; the slow path of `BranchTruthy`. | | | | call, cse |
-| CallFloat64Function | `Math.exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `pow`, `cbrt`, the trigonometric and hyperbolic functions and their inverses (`atan2` included), and `hypot` of two to four float64 values, through the runtime's function of doubles for each, which only computes. `Math.random()` is one too: it takes the callee's realm, and reads and writes the random generator of that realm, so two of them never merge. So is `Date.now()`, which takes nothing and reads and writes the clock, so that two of them never merge and none leaves its loop. So are the getters of `Date.prototype` (but `getTime`) of the time value of a Date object, with the function the builtin computes its result with; the local ones (all but the UTC ones) read the system time zone, as part of the dates. So is the TimeClip of the number of `new Date(number)`, which only computes. | | | | call, cse |
-| PrimitiveToString, ToObject | ToString of a primitive, and ToObject of a primitive (but undefined and null) as a builtin of the running realm makes it (else the empty value), through the runtime. | | | | call, allocates |
-| CallIntrinsic | A builtin of a `this` value and arguments of the kinds its `HelperCall` lists (like a string and an int32 position for `String.prototype.indexOf`, or the `this` value alone for the getter of `Map.prototype.size`), through its runtime helper, without a native frame, also where `Function.prototype.call` forwards to the builtin, with its first argument as the `this` value; the helper runs in the realm of the calling code. `new T(length)` and `new T()` of a typed array constructor `T` the site saw call the helper of `NewTypedArray` with `T` as the `this` value, which constructs what the construct of `T` makes, in the realm of `T`; `new ArrayBuffer(length)` and `new SharedArrayBuffer(length)` call the helpers of `NewArrayBuffer` and `NewSharedArrayBuffer` likewise. Getters with helpers are called this way from gets by name and from keyed gets whose key check passes (like `array[Symbol.toStringTag]`). The accessors of `DataView.prototype` of Float16 and BigInt values (like `DataViewPrototypeGetBigInt64`) take the view, a byte index, the value for setters and a byte order flag, as the inline accessors do. `IteratorStep` and `IteratorNextUnpack` call the step of Map, Set and String iterators (like `MapIteratorStep`) where the next method is the builtin one of the realm and the site saw iterators of that kind, as the runtime takes those steps without calling the method. `GetIterator` of a string, where the site saw String iterators, makes the String iterator that `%String.prototype%[@@iterator]` makes (`GetStringIterator`) while the realm knows that it and the next method of String iterators are its builtins; the code depends on the watchpoint set of that knowledge. `GetIterator` of a Map or Set, an iterator of one, or an array iterator, where the site saw iterators of that kind, gets the iterator the runtime gets for it without calling a method (`GetMapIterator`, `GetSetIterator`, `GetArrayIterator`): a new one of a collection, an iterator itself, while the realm knows that the methods involved are its builtins, on which the code depends likewise. Array iterators are only got there where the site got iterators that were the iterable itself. The helpers of `Promise.prototype.then`, `catch` and `finally` and of `Promise.resolve` take promises with the premade shape of promises of the realm of the code while the realm knows, without watching anything, that `%Promise.prototype%.constructor`, `%Promise%[@@species]` and `%Promise.prototype%.then` are its builtins (`promise_species`, `promise_then`), so the steps of the builtin run no code; they decline for other promises and for a rejected promise that nothing handled, whose handling `HostPromiseRejectionTracker` reports from the running execution context, and in inlined callees of another script, whose frames the host hooks of the reaction jobs would not see. Arguments a helper takes as optional are the empty value where the call passes none. A last `HelperOperand::Values` takes the rest of the arguments, however many (like the arguments to bind of `Function.prototype.bind`), which are passed on the native stack, where GC can see them, as a pointer and a count. Helpers that return any value return the empty value where they decline, having done nothing observable. Helpers that write shapes (like `Object.create`, whose first object with a prototype makes the shape of the prototype a prototype shape) move objects off their shapes, which may invalidate the code, so they count as running code. Lookups (`HelperResult::Lookup`, like `Map.prototype.has`) make no cells, write nothing, and exit where their helper declines instead of calling the builtin, so they can leave loops that write nothing they read. | | Per `HelperCall` | Per `HelperCall` | call, allocates (but lookups), runs code if it writes shapes |
-| CallArraySplice | `Array.prototype.splice` of a plain packed array with int32 start and delete count and up to three inserted values, through the runtime without a native frame. The inserted values are passed on the native stack, where GC can see them. The helper checks the receiver, prototype chain and default species before allocating the removed-elements array and moving the suffix in bulk; it returns the empty value without observable effects for other cases, which take the call's slow path. | | Named, Elements | Elements | call, allocates |
-| ArrayCreate | `new Array(length)` as the running realm's `Array` constructor makes it, through the runtime. | | | | call, allocates |
-| **Checks** | | | | | |
-| CheckObject, CheckObjectOrNull, CheckValue, CheckClosure, CheckIdentityComparable | Exit unless input 0 is an object, an object or null, a given value, a closure of a given function, or identity comparable. The value is input 0, refined (section 3.2). | E | | | cse |
-| CheckShape | Exits unless the object has one of the shapes. The value is the object, refined. | E | Named | | |
-| CheckPrototypeChainValid | Exits unless a prototype chain validity cell is still valid. | E | Named | | |
-| CheckAccessorFunction | Exits unless an accessor property holds a given getter or setter. The value is the object, refined. | E | Named | | |
-| CheckElements | Exits unless the object has elements of a kind. The value is the object, refined. | E | Elements | | |
-| CheckTypedArray | Exits unless the object is a typed array, of any kind. The value is the object, refined. | E | | | |
-| CheckArray | Exits unless the object has an array's magical length property, independent of its elements storage kind. The value is the object, refined. | E | | | |
-| CheckDate | Exits unless input 0 is a Date object, of any realm. The value is input 0, refined. | E | | | cse |
-| CheckNonNegativeInt32 | Exits unless the int32 input is nonnegative, guarding unsigned lengths above i32::MAX before boxing. The value is the input, refined. | E | | | |
-| Refine | Input 0, refined by the edge of a branch on the same condition and inputs: at the head of the block only that edge reaches (section 3.2). Never moved; gone before register allocation. | | | | cse |
-| CheckBounds | Exits unless the index (input 0) is below the count (input 1), unsigned. The value is the index, refined. | E | | | cse |
-| CheckTypedArrayStorage | Exits unless the storage offset of a typed array (input 0) is valid. Typed arrays whose length the snapshot knows to be fixed use it as a constant past this check, so accesses with a constant index rely on it alone. The value is the offset, refined. | E | | | cse |
-| CheckNotHole | Exits at holes (the empty value). The value is input 0, refined. | E | | | cse |
-| CheckInitialized | Exits unless the binding or local variable (input 0) is initialized (not the empty value). The value is input 0, refined. | E | | | cse |
-| AssumeValid | Exits if the code was invalidated; a patchable no-op (section 5). | E | Any | | |
-| CheckInterrupt | Exits if another thread interrupted the VM (section 9, "Interrupts"). At every loop back edge; never moved. | E | | Interrupt | |
-| AssumeLegacyArgumentsUnread | After an instruction whose calls may run code reading the legacy `arguments` of inlined frames; escape analysis makes it an `AssumeValid` or removes it (section 4, "Legacy arguments"). | E | Any | | |
-| **Object memory** | | | | | |
-| LoadNamed | A named property at an offset; exits for accessors, unless the shape check of its object input ensures that it `holds_data` (the own property is writable in the checked shape, and accessor properties never are). Loads from prototypes always check: no check guards their constant object as an input, so they could move above their guards. | E unless `holds_data` | Named | | cse |
-| StoreNamed | Stores an existing named property; exits for accessors, unless it `holds_data` like a `LoadNamed`. | E unless `holds_data` | Named | Named | |
-| AddNamed | Adds a property to a fresh object and gives it the new shape. | | Named | Named | |
-| LoadAccessorFunction | The getter or setter of an accessor property. | E | Named | | |
-| LoadDirectGetter | Reads a field after checking the getter and receiver class. Exits where the getter needs to run. After an exit at the access, `CallNativeAccessor` tries the same load with a native call as its fallback. | E | Host fields unless immutable | | |
-| HasInPrototypeChain | Whether input 1 is on input 0's prototype chain (the loop of OrdinaryHasInstance and of `Object.prototype.isPrototypeOf`). | E | Named | | |
-| LoadElementAt, StoreElementAt | An element of a known elements kind at an index in bounds, without checks; holes load as the empty value. Typed arrays load int32 or float64 and store int32 (integer kinds) or float64; their accesses take the `TypedArrayDataAddress` of the typed array in place of the object, and address their element at it plus the zero-extended index, scaled. They also take the address of the typed array as their last input, which no code reads: it keeps the typed array alive up to the access (see 3.5). | | (Load) Elements | (Store) Elements | |
-| LoadDataViewValue | A value of a known type in the bytes of a DataView, from a byte index in bounds back to its first byte, without checks, in the byte order of a flag input (big-endian where it is zero): its bytes are swapped where the order is not that of the target, behind a branch where the flag is not constant. Integers load as the int32 of their bits, floats as float64. It takes the `TypedArrayDataAddress` and the address of the DataView, like typed array element accesses. | | Elements | | |
-| StoreDataViewValue | Stores an int32 (the bits of integers) or a float64 as a value of a known type in the bytes of a DataView, like `LoadDataViewValue` loads one. | | | Elements | |
-| AtomicsAccess | An atomic load, store, read-modify-write (add, sub, and, or, xor, exchange) or compare-exchange of the element of a known integer type of a typed array at an index in bounds, without checks, sequentially consistent with the other atomic accesses of every thread: what the functions of `Atomics` of those names do. Operands are int32 values of which the low bytes count; the value is the old element as an int32 (the bits of a Uint32, the others extended by their sign or zero). It takes the `TypedArrayDataAddress` of a `LoadAtomicTypedArrayDataOffset` and the address of the typed array, like typed array element accesses. Even loads write elements: another thread may have written any of them by the time a load synchronizes with it, so no load is reused or moved across it, and it stays in its loop. | | Elements | Elements | |
-| SpinLoopHint | The hint of `Atomics.pause()` that the code spins waiting for another thread (`pause` on x86-64, `isb` on AArch64). | | | Host time | |
-| LoadDateValue | The time value of a Date object (NaN for an invalid date), at the address of what a `CheckDate` or a branch on `BranchCondition::Date` checked. | | Dates | | |
-| LoadTypedArrayLength | The length of a typed array, or 0 while its data is not cached (detached or resizable buffers). A DataView has its byte length, byte offset and cached data offset at the offsets of those of a typed array, so this and the two ops below are also its byte length, its data offset and the address of its bytes. | | Typed array storage | | |
-| LoadTypedArrayDataOffset | The offset of the cached data of a typed array in the primitive storage cage, invalid while its data is not cached. Calls that may detach or resize a buffer invalidate it. Growing an ordinary array preserves it. | | Typed array storage | | |
-| LoadAtomicTypedArrayLength, LoadAtomicTypedArrayDataOffset | Like the two ops above, and also for the views of a fixed-length SharedArrayBuffer, whose data is in a store that agents share and that never moves. Those views cache no data offset, so that the plain element accesses of the interpreter and of compiled code take their slow paths; the buffer keeps the offset of its store for the atomic accesses alone, to which the view's byte offset is added. | | Typed array storage | | |
-| LoadTypedArrayKind | The kind of a typed array (its element type), which never changes. | | | | cse |
-| TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, a constant the code depends on (`TypedArrayStorage`, section 5), or a `LoadAtomicTypedArrayDataOffset`, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. It keeps no typed array alive: only typed array element accesses, their atomic accesses and DataView accesses may use it, with the view (see 3.5). | | | | cse |
-| CheckAppendableArray | Exits unless `push` can append to the array without observable steps. The value is the array, refined. | E | Any | | |
-| LoadElementsLength, LoadElementsCapacity | The array-like size, and the room of packed or holey storage (which holey elements may have less of than their size). | | Elements | | |
-| ProbePropertyCache | The cached data property (own or of an unchanged prototype chain), `undefined` for a missing one, or the empty value for a miss. For a direct getter, also reads its field after checking the actual getter and receiver class. The runtime probes the other entries out of line. | | Named, host fields for direct getters | | saves registers |
-| ProbeDirectIndexedGetter | A cached object at an integer index of a host object, or the empty value on a miss. | | Host fields | | |
-| ProbeKeyedCache | The own data property, or `undefined` for a missing one, that the keyed cache or the VM's keyed cache has for the object and key; the empty value if none. | | Named | | |
-| ProbePropertyStore, ProbeKeyedStore, ProbeFieldDefinition | Stores (or adds) the property through such an entry, like `PutById`, `PutByValue` and `DefineField` (of a field whose name differs between evaluations of the class), as a bool telling whether it did. The named one also probes through the runtime, outside inlined callees. | | Named | Named | allocates, saves registers |
-| ProbeGlobalCache, ProbeGlobalStore | The global variable a global variable cache is for (a data property of the global object of the cached shape, or an initialized binding of the global declarative environment), like `GetGlobal` and `SetGlobal`; the empty value, or false, where the cache does not apply. Inputs: the realm and the executable (and for stores, the value first). | | Any | (Store) Any | |
-| ProbeHasProperty | Whether the object has the property the key names, as its own (`hasOwnProperty`, `Object.hasOwn`) or at all (`in`, `Reflect.has`), where the VM can tell without running code: from the VM's keyed cache and the elements inline, and from the runtime's lookup out of line; the empty value otherwise. | | Any | | saves registers |
-| AppendElement | Appends an element below the capacity. | | Elements | Elements | |
-| PopElement | Takes the last packed element, below the capacity, leaving the empty value in its place. | | Elements | Elements | |
-| CallArrayPush | Appends an element, growing the elements, preserving every register. Pushes of several values that do not fit call it for each, and so do stores at the length that do not fit. | | Elements | Elements | allocates |
-| CallStoreHoleyElement | Stores an element below the length of the holey elements of an array that `BranchCondition::HoleFillableArray` established runs no code, growing the elements where they have no room for it (or making them a dictionary, where the store is sparse), and making them packed where it filled their last hole, preserving every register. | | Elements | Elements | allocates |
-| **Strings and for-in** | | | | | |
-| StringLength, LoadStringCodeUnit | The length of a string, and a code unit of a readable string at an index in bounds, which the refinements of their branches establish. Strings never change. | | | | cse |
-| SingleCharacterString | The VM's string of an ASCII code unit (refined below 128). | | | | cse |
-| StringsEqual | Equality or inequality of two strings. May compare their contents out of line through the runtime. | | | | cse |
-| StringEqualsValue | StringsEqual for a string and a value, which need not be a string. | | | | cse |
-| ConcatenateStrings | The concatenation of two strings, a rope or a cached short string, or the empty value where only the slow path makes it. If it is a `key` (`ConcatenateKeyStrings` in dumps), it is the string that the same two strings made when it became a property key before, where the VM remembers that, which the caches of keyed accesses know. | | | | allocates |
-| IntegerToString | The VM's cached string of an int32, or the empty value. | | | | cse |
-| LoadPropertyIteratorKeyCount, LoadPropertyIteratorKey | The keys of a property iterator cache, at an index refined to be in bounds. The keys never change. | | | | cse |
-| OpenArrayIteration | `GetIterator` in fast array mode, through a runtime call that preserves every register: the iterable, if it is an array that iterates with `%Array.prototype.values%` and whose array iterators have the builtin `next`, or the empty value. The iteration then keeps the index of the next element in the iterator operand and the array in the next operand, and makes no iterator. | | Any | | |
-| LoadArrayIteratorArray, LoadArrayIteratorIndex | The iterated array (`undefined` once done) and the low 32 bits of the next index of an array iterator (a `Repr::Pointer` that `BranchCondition::ArrayIterator` established is one). | | Iterators | | |
-| StoreArrayIteratorIndex, FinishArrayIterator | Sets the next index of an array iterator, or makes it done. | | | Iterators | |
-| LoadGlobalBinding | A binding of the global declarative environment; exits while uninitialized. | E | Global | | cse |
-| StoreGlobalBinding | Stores a mutable global binding; exits while uninitialized. | E | Global | Global | |
-| **Allocation** | | | | | |
-| AllocateObject, AllocateArray | A new plain object or packed array; nothing can see it before it is stored. | | | | allocates |
-| AllocateFunction, AllocateEnvironment | A new closure or lexical environment from its template. | | | | allocates |
-| InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. | | | Named / Elements | |
-| VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the `AllocateObject` it stands for, which is the same object at every site of the code. | | | | |
-| **Frames and environments** | | | | | |
-| InitializeFrame, EnsureFrameInitialized | The `Enter` bytecode: publishes the frame, empties the registers and locals, copies the constants (the second only if the frame is not initialized yet). | | | Frame | |
-| PublishFrame | Makes the frame the running execution context, which direct calls leave to their callee's code. | | | Frame | |
-| Suspend | Records where the frame's generator or async function resumes and what the value it returns is (yielded, an iterator result, or awaited), right before the `Return` of a `Yield`, `YieldIteratorResult` or `Await` (section 4.1). | | Frame | Frame | |
-| LoadFrameField | A field of the running execution context (an environment, the realm, the executable) as a pointer. The builder loads each once per path, until an instruction may replace it. | | Frame | | |
-| SetLexicalEnvironment | Makes a cell value the frame's lexical environment; its value is the environment's pointer. | | Frame | Frame | |
-| LeavePrivateEnvironment | Makes the private environment's outer one the frame's. | | Frame | Frame | |
-| BoxCell | The tagged cell value of a pointer to an environment, as registers hold it. | | | | cse |
-| LoadFunctionEnvironment | A closure's lexical or private environment as a pointer, fixed for its lifetime. | | | | cse |
-| LoadOuterEnvironment | The outer environment of an environment, which never changes. | | | | cse |
-| LoadEnvironmentBinding | A binding of a declarative environment, or the empty value while it is uninitialized. | | Bindings | | |
-| StoreEnvironmentBinding | Stores a binding of a declarative environment. | | | Bindings | |
-| ArgumentCount | The running frame's passed argument count. | | Frame | | cse |
-| LoadArgument | `arguments[i]` of an arguments object never created; exits out of range. | E | Frame | | cse |
-| SliceArguments | `Array.prototype.slice.call(arguments, start)` of an arguments object never created. | E | Frame | | call, allocates |
-| **Calls** | | | | | |
-| CallDirect | A `Call` to its feedback's ECMAScript target, entering its code directly. | L, throws | Any | Any | call, allocates |
-| CallNative | A `Call` to its feedback's raw or capturing native target, in the interpreter's lightweight frame, or of `Function.prototype.call` to the native target it forwarded to, with the arguments shifted. A `CallConstruct` of its native target constructs it in that frame, without a `this` value, as its own new target (see `NativeFunction::construct_entry`). Capturing functions enter through a thunk that reads the function from that frame. | L, throws | Any | Any | call, allocates |
-| CallNativeAccessor | The raw native getter (of a `GetById` or `GetLength`) or setter (of a `PutById`) that the checks before it established the property has, called like `CallNative` calls its target. For a direct getter, tries the guarded field load before calling the getter. The getter's result (for the setter, its result too). | L, throws | Any | Any | call, allocates |
-| CallForwardingArguments | `f.apply(this, arguments)` with an arguments object never created. | L, throws | Any | Any | call, allocates |
-| CallSlowPath | One bytecode instruction through the interpreter's slow path, on SSA operands, with SSA outputs, with a frame state after the instruction. `saves_registers`: in a cold block, preserving every register. A `Call` calls the native function a `CallNative` of it would call like that node does where the callee is that function (as where a builtin's helper declined), and makes the dynamic call otherwise; a `CallConstruct` constructs it likewise, else through the construct stub. Both take that function from the graph's `GenericCall` record of the node. | L unless it saves registers; throws per opcode | Any | Any | call unless it saves registers; allocates |
-| SlowPathOutput | A further output of the `CallSlowPath` right before it, which is its input (the verifier checks that it follows it). | | | | |
-| Generic | One instruction through its slow path, on frame memory only. Left for instructions that read the whole frame (`eval`, `CreateArguments`, ...) and reads of an arguments object never created. | L, throws per opcode | Any | Any | call, allocates |
-| **Control** | | | | | |
-| Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values), `ProxyObject`, `Date` (as `CheckDate` checks), `DataView` and `TypedArray` (as `CheckTypedArray` checks). Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. | | | | |
-| ShapeSwitch | Continues at the case of the object's shape; exits for other shapes. Each case starts with a `Refine` on `Shape` of the object. | E | Named | | |
-| Return | Returns input 0. | | | | |
-| Exit | Exits to the interpreter unconditionally. | E | | | |
-| Unreachable | Control never reaches the end of the block. | | | | |
+| Op | Semantics |
+|---|---|
+| **Values** | |
+| Constant | A NaN-boxed constant. |
+| Phi | One input per predecessor, in predecessor order. |
+| LoadSlot | Reads a frame slot: at an entry, right after a node that writes it, or at a merge of loads of it. |
+| StoreSlot | Writes input 0 to a frame slot: a written constant, an argument the legacy `arguments` shows, or a slot the next call reading the frame or `Suspend` reads. The verifier enforces this. |
+| BoxInt32, BoxBool | The tagged value of an unboxed input. |
+| CheckInt32 | Input 0 as an int32; exits unless it is one. |
+| CheckFloat64Int32 | The float64 input 0 as an int32; exits unless it is one (-0 is none). What an int32 check of a boxed double becomes once checks of doubles no longer go. |
+| CheckNumber | Input 0 as a float64; exits unless it is a number. |
+| EmptyToUndefined | Input 0 with the empty value replaced by `undefined`. |
+| CellAddress | The cell pointer of a tagged value, shared by the nodes accessing the object. |
+| UnboxInt32, UnboxDouble | The int32 or float64 of a tagged value that a branch established is an int32 or a double. |
+| BoxFloat64 | The tagged number of a float64 (an int32 where it is one, NaN canonicalized). |
+| StringAddress | The cell pointer of a string. |
+| **Arithmetic and tests** | |
+| Int32Binary | Int32 arithmetic; exits where the result is no int32 (overflow, -0, a zero divisor). |
+| Uint32ShiftRight, Uint32ToFloat64 | `>>>` of int32 values as the bits of the unsigned result, and the float64 of such bits. |
+| Int32Compare | Int32 comparison as a bool. |
+| Int32WrappingBinary | The low 32 bits of int32 `+`, `-`, `*` (`Math.imul`) and `>>>`; never exits. The truncation pass makes the int32 operations whose users only read the low 32 bits of their results these. |
+| BoolToInt32 | The int32 0 or 1 of a bool, like ToInt32 of a boolean. |
+| TaggedEquals | Bit equality of tagged values, for values where that is strict equality. |
+| SameValue | SameValue of tagged values as a bool. Identical bits suffice even for NaN. |
+| Int32Abs, Int32CountLeadingZeros, Int32ToFloat64, Float64Unary | Int32 absolute value, leading zero bits (`Math.clz32`), conversion to float64, negation and `Math` operations on float64. |
+| Int32Min, Int32Max, Float64Min, Float64Max | `Math.min` and `Math.max` of two int32 values, and of two float64 values (NaN if either is NaN, -0 below +0), without branches where the target can. |
+| Uint32Min | The smaller of two int32 values as unsigned numbers: the bound of packed and holey element indices, below both their counts. |
+| Float64Binary, Float64Compare, Float64ToInt32, Float64ToUint8Clamped | Float64 arithmetic, comparison as a bool (false for NaN but in inequalities), ToInt32, and ToUint8Clamp. |
+| IsCallable | Whether input 0 is a function object. |
+| Typeof, TypeofIs | `typeof` of input 0, or whether it is one kind. |
+| StrictlyEquals | Strict equality or inequality of tagged values, through the runtime, preserving every register. |
+| ToBoolean | Truthiness through the runtime's `to_boolean`; the slow path of `BranchTruthy`. |
+| CallFloat64Function | `Math.exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `pow`, `cbrt`, the trigonometric and hyperbolic functions and their inverses (`atan2` included), and `hypot` of two to four float64 values, through the runtime's function of doubles for each, which only computes. `Math.random()` is one too: it takes the callee's realm, and reads and writes the random generator of that realm, so two of them never merge. So is `Date.now()`, which takes nothing and reads and writes the clock, so that two of them never merge and none leaves its loop. So are the getters of `Date.prototype` (but `getTime`) of the time value of a Date object, with the function the builtin computes its result with; the local ones (all but the UTC ones) read the system time zone, as part of the dates. So is the TimeClip of the number of `new Date(number)`, which only computes. |
+| PrimitiveToString, ToObject | ToString of a primitive, and ToObject of a primitive (but undefined and null) as a builtin of the running realm makes it (else the empty value), through the runtime. |
+| CallIntrinsic | A builtin of a `this` value and arguments of the kinds its `HelperCall` lists (like a string and an int32 position for `String.prototype.indexOf`, or the `this` value alone for the getter of `Map.prototype.size`), through its runtime helper, without a native frame, also where `Function.prototype.call` forwards to the builtin, with its first argument as the `this` value; the helper runs in the realm of the calling code. `new T(length)` and `new T()` of a typed array constructor `T` the site saw call the helper of `NewTypedArray` with `T` as the `this` value, which constructs what the construct of `T` makes, in the realm of `T`; `new ArrayBuffer(length)` and `new SharedArrayBuffer(length)` call the helpers of `NewArrayBuffer` and `NewSharedArrayBuffer` likewise. Getters with helpers are called this way from gets by name and from keyed gets whose key check passes (like `array[Symbol.toStringTag]`). The accessors of `DataView.prototype` of Float16 and BigInt values (like `DataViewPrototypeGetBigInt64`) take the view, a byte index, the value for setters and a byte order flag, as the inline accessors do. `IteratorStep` and `IteratorNextUnpack` call the step of Map, Set and String iterators (like `MapIteratorStep`) where the next method is the builtin one of the realm and the site saw iterators of that kind, as the runtime takes those steps without calling the method. `GetIterator` of a string, where the site saw String iterators, makes the String iterator that `%String.prototype%[@@iterator]` makes (`GetStringIterator`) while the realm knows that it and the next method of String iterators are its builtins; the code depends on the watchpoint set of that knowledge. `GetIterator` of a Map or Set, an iterator of one, or an array iterator, where the site saw iterators of that kind, gets the iterator the runtime gets for it without calling a method (`GetMapIterator`, `GetSetIterator`, `GetArrayIterator`): a new one of a collection, an iterator itself, while the realm knows that the methods involved are its builtins, on which the code depends likewise. Array iterators are only got there where the site got iterators that were the iterable itself. The helpers of `Promise.prototype.then`, `catch` and `finally` and of `Promise.resolve` take promises with the premade shape of promises of the realm of the code while the realm knows, without watching anything, that `%Promise.prototype%.constructor`, `%Promise%[@@species]` and `%Promise.prototype%.then` are its builtins (`promise_species`, `promise_then`), so the steps of the builtin run no code; they decline for other promises and for a rejected promise that nothing handled, whose handling `HostPromiseRejectionTracker` reports from the running execution context, and in inlined callees of another script, whose frames the host hooks of the reaction jobs would not see. Arguments a helper takes as optional are the empty value where the call passes none. A last `HelperOperand::Values` takes the rest of the arguments, however many (like the arguments to bind of `Function.prototype.bind`), which are passed on the native stack, where GC can see them, as a pointer and a count. Helpers that return any value return the empty value where they decline, having done nothing observable. Helpers that write shapes (like `Object.create`, whose first object with a prototype makes the shape of the prototype a prototype shape) move objects off their shapes, which may invalidate the code, so they count as running code. Lookups (`HelperResult::Lookup`, like `Map.prototype.has`) make no cells, write nothing, and exit where their helper declines instead of calling the builtin, so they can leave loops that write nothing they read. |
+| CallArraySplice | `Array.prototype.splice` of a plain packed array with int32 start and delete count and up to three inserted values, through the runtime without a native frame. The inserted values are passed on the native stack, where GC can see them. The helper checks the receiver, prototype chain and default species before allocating the removed-elements array and moving the suffix in bulk; it returns the empty value without observable effects for other cases, which take the call's slow path. |
+| ArrayCreate | `new Array(length)` as the running realm's `Array` constructor makes it, through the runtime. |
+| **Checks** | |
+| CheckObject, CheckObjectOrNull, CheckValue, CheckClosure, CheckIdentityComparable | Exit unless input 0 is an object, an object or null, a given value, a closure of a given function, or identity comparable. The value is input 0, refined (section 3.2). |
+| CheckShape | Exits unless the object has one of the shapes. The value is the object, refined. |
+| CheckPrototypeChainValid | Exits unless a prototype chain validity cell is still valid. |
+| CheckAccessorFunction | Exits unless an accessor property holds a given getter or setter. The value is the object, refined. |
+| CheckElements | Exits unless the object has elements of a kind. The value is the object, refined. |
+| CheckTypedArray | Exits unless the object is a typed array, of any kind. The value is the object, refined. |
+| CheckArray | Exits unless the object has an array's magical length property, independent of its elements storage kind. The value is the object, refined. |
+| CheckDate | Exits unless input 0 is a Date object, of any realm. The value is input 0, refined. |
+| CheckNonNegativeInt32 | Exits unless the int32 input is nonnegative, guarding unsigned lengths above i32::MAX before boxing. The value is the input, refined. |
+| CheckUint32IsInt32 | Exits unless the int32 input, the bits of a uint32, is an int32 too: what a `CheckFloat64Int32` of the double of the uint32 checks. The value is the input, refined. |
+| CheckPropertyAbsenceCacheable | Exits unless the object has no other properties than those of its shape, for the names a `GetMissingProperty` cache entry can be for, like the interpreter checks before it relies on such an entry. The value is the object, refined. |
+| CheckNoAlias | Exits if two tagged values have the same bits. Loop invariant code motion uses it to keep a store from changing a hoisted load. |
+| Refine | Input 0, refined by the edge of a branch on the same condition and inputs: at the head of the block only that edge reaches (section 3.2). Never moved; gone before register allocation. |
+| CheckBounds | Exits unless the index (input 0) is below the count (input 1), unsigned. The value is the index, refined. |
+| CheckTypedArrayStorage | Exits unless the storage offset of a typed array (input 0) is valid. Typed arrays whose length the snapshot knows to be fixed use it as a constant past this check, so accesses with a constant index rely on it alone. The value is the offset, refined. |
+| CheckNotHole | Exits at holes (the empty value). The value is input 0, refined. |
+| CheckInitialized | Exits unless the binding or local variable (input 0) is initialized (not the empty value). The value is input 0, refined. |
+| AssumeValid | Exits if the code was invalidated; a patchable no-op (section 5). |
+| CheckInterrupt | Exits if another thread interrupted the VM (section 9, "Interrupts"). At every loop back edge; never moved. |
+| AssumeLegacyArgumentsUnread | After an instruction whose calls may run code reading the legacy `arguments` of inlined frames; escape analysis makes it an `AssumeValid` or removes it (section 4, "Legacy arguments"). |
+| **Object memory** | |
+| LoadNamed | A named property at an offset; exits for accessors, unless the shape check of its object input ensures that it `holds_data` (the own property is writable in the checked shape, and accessor properties never are). Loads from prototypes always check: no check guards their constant object as an input, so they could move above their guards. |
+| StoreNamed | Stores an existing named property; exits for accessors, unless it `holds_data` like a `LoadNamed`. |
+| AddNamed | Adds a property to a fresh object and gives it the new shape. |
+| LoadAccessorFunction | The getter or setter of an accessor property. |
+| LoadDirectGetter | Reads a field after checking the getter and receiver class. Exits where the getter needs to run. After an exit at the access, `CallNativeAccessor` tries the same load with a native call as its fallback. |
+| HasInPrototypeChain | Whether input 1 is on input 0's prototype chain (the loop of OrdinaryHasInstance and of `Object.prototype.isPrototypeOf`). |
+| LoadElementAt, StoreElementAt | An element of a known elements kind at an index in bounds, without checks; holes load as the empty value. Typed arrays load int32 or float64 and store int32 (integer kinds) or float64; their accesses take the `TypedArrayDataAddress` of the typed array in place of the object, and address their element at it plus the zero-extended index, scaled. They also take the address of the typed array as their last input, which no code reads: it keeps the typed array alive up to the access (see 3.5). |
+| LoadDataViewValue | A value of a known type in the bytes of a DataView, from a byte index in bounds back to its first byte, without checks, in the byte order of a flag input (big-endian where it is zero): its bytes are swapped where the order is not that of the target, behind a branch where the flag is not constant. Integers load as the int32 of their bits, floats as float64. It takes the `TypedArrayDataAddress` and the address of the DataView, like typed array element accesses. |
+| StoreDataViewValue | Stores an int32 (the bits of integers) or a float64 as a value of a known type in the bytes of a DataView, like `LoadDataViewValue` loads one. |
+| AtomicsAccess | An atomic load, store, read-modify-write (add, sub, and, or, xor, exchange) or compare-exchange of the element of a known integer type of a typed array at an index in bounds, without checks, sequentially consistent with the other atomic accesses of every thread: what the functions of `Atomics` of those names do. Operands are int32 values of which the low bytes count; the value is the old element as an int32 (the bits of a Uint32, the others extended by their sign or zero). It takes the `TypedArrayDataAddress` of a `LoadAtomicTypedArrayDataOffset` and the address of the typed array, like typed array element accesses. Even loads write elements: another thread may have written any of them by the time a load synchronizes with it, so no load is reused or moved across it, and it stays in its loop. |
+| SpinLoopHint | The hint of `Atomics.pause()` that the code spins waiting for another thread (`pause` on x86-64, `isb` on AArch64). |
+| LoadDateValue | The time value of a Date object (NaN for an invalid date), at the address of what a `CheckDate` or a branch on `BranchCondition::Date` checked. |
+| LoadTypedArrayLength | The length of a typed array, or 0 while its data is not cached (detached or resizable buffers). A DataView has its byte length, byte offset and cached data offset at the offsets of those of a typed array, so this and the two ops below are also its byte length, its data offset and the address of its bytes. |
+| LoadTypedArrayDataOffset | The offset of the cached data of a typed array in the primitive storage cage, invalid while its data is not cached. Calls that may detach or resize a buffer invalidate it. Growing an ordinary array preserves it. |
+| LoadAtomicTypedArrayLength, LoadAtomicTypedArrayDataOffset | Like the two ops above, and also for the views of a fixed-length SharedArrayBuffer, whose data is in a store that agents share and that never moves. Those views cache no data offset, so that the plain element accesses of the interpreter and of compiled code take their slow paths; the buffer keeps the offset of its store for the atomic accesses alone, to which the view's byte offset is added. |
+| LoadTypedArrayKind | The kind of a typed array (its element type), which never changes. |
+| TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, a constant the code depends on (`TypedArrayStorage`, section 5), or a `LoadAtomicTypedArrayDataOffset`, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. It keeps no typed array alive: only typed array element accesses, their atomic accesses and DataView accesses may use it, with the view (see 3.5). |
+| CheckAppendableArray | Exits unless `push` can append to the array without observable steps. The value is the array, refined. |
+| LoadElementsLength, LoadElementsCapacity | The array-like size, and the room of packed or holey storage (which holey elements may have less of than their size). |
+| ProbePropertyCache | The cached data property (own or of an unchanged prototype chain), `undefined` for a missing one, or the empty value for a miss. For a direct getter, also reads its field after checking the actual getter and receiver class. The runtime probes the other entries out of line. |
+| ProbeDirectIndexedGetter | A cached object at an integer index of a host object, or the empty value on a miss. |
+| ProbeKeyedCache | The own data property, or `undefined` for a missing one, that the keyed cache or the VM's keyed cache has for the object and key; the empty value if none. |
+| ProbePropertyStore, ProbeKeyedStore, ProbeFieldDefinition | Stores (or adds) the property through such an entry, like `PutById`, `PutByValue` and `DefineField` (of a field whose name differs between evaluations of the class), as a bool telling whether it did. The named one also probes through the runtime, outside inlined callees. |
+| ProbeGlobalCache, ProbeGlobalStore | The global variable a global variable cache is for (a data property of the global object of the cached shape, or an initialized binding of the global declarative environment), like `GetGlobal` and `SetGlobal`; the empty value, or false, where the cache does not apply. Inputs: the realm and the executable (and for stores, the value first). |
+| ProbeHasProperty | Whether the object has the property the key names, as its own (`hasOwnProperty`, `Object.hasOwn`) or at all (`in`, `Reflect.has`), where the VM can tell without running code: from the VM's keyed cache and the elements inline, and from the runtime's lookup out of line; the empty value otherwise. |
+| AppendElement | Appends an element below the capacity. |
+| PopElement | Takes the last packed element, below the capacity, leaving the empty value in its place. |
+| CallArrayPush | Appends an element, growing the elements, preserving every register. Pushes of several values that do not fit call it for each, and so do stores at the length that do not fit. |
+| CallStoreHoleyElement | Stores an element below the length of the holey elements of an array that `BranchCondition::HoleFillableArray` established runs no code, growing the elements where they have no room for it (or making them a dictionary, where the store is sparse), and making them packed where it filled their last hole, preserving every register. |
+| **Strings and for-in** | |
+| StringLength, LoadStringCodeUnit | The length of a string, and a code unit of a readable string at an index in bounds, which the refinements of their branches establish. Strings never change. |
+| SingleCharacterString | The VM's string of an ASCII code unit (refined below 128). |
+| StringsEqual | Equality or inequality of two strings. May compare their contents out of line through the runtime. |
+| StringEqualsValue | StringsEqual for a string and a value, which need not be a string. |
+| ConcatenateStrings | The concatenation of two strings, a rope or a cached short string, or the empty value where only the slow path makes it. If it is a `key` (`ConcatenateKeyStrings` in dumps), it is the string that the same two strings made when it became a property key before, where the VM remembers that, which the caches of keyed accesses know. |
+| IntegerToString | The VM's cached string of an int32, or the empty value. |
+| LoadPropertyIteratorKeyCount, LoadPropertyIteratorKey | The keys of a property iterator cache, at an index refined to be in bounds. The keys never change. |
+| OpenArrayIteration | `GetIterator` in fast array mode, through a runtime call that preserves every register: the iterable, if it is an array that iterates with `%Array.prototype.values%` and whose array iterators have the builtin `next`, or the empty value. The iteration then keeps the index of the next element in the iterator operand and the array in the next operand, and makes no iterator. |
+| OpenPropertyIteration | The cached keys of an object for for-in, or the empty value on a miss, through a runtime call that preserves every register, like `OpenArrayIteration`. |
+| LoadArrayIteratorArray, LoadArrayIteratorIndex | The iterated array (`undefined` once done) and the low 32 bits of the next index of an array iterator (a `Repr::Pointer` that `BranchCondition::ArrayIterator` established is one). |
+| StoreArrayIteratorIndex, FinishArrayIterator | Sets the next index of an array iterator, or makes it done. |
+| LoadGlobalBinding | A binding of the global declarative environment; exits while uninitialized. |
+| StoreGlobalBinding | Stores a mutable global binding; exits while uninitialized. |
+| **Allocation** | |
+| AllocateObject, AllocateArray | A new plain object or packed array; nothing can see it before it is stored. |
+| AllocateFunction, AllocateEnvironment | A new closure or lexical environment from its template. |
+| InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. |
+| VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the `AllocateObject` it stands for, which is the same object at every site of the code. |
+| **Frames and environments** | |
+| InitializeFrame, EnsureFrameInitialized | The `Enter` bytecode: publishes the frame, empties the registers and locals, copies the constants (the second only if the frame is not initialized yet). |
+| PublishFrame | Makes the frame the running execution context, which direct calls leave to their callee's code. |
+| Suspend | Records where the frame's generator or async function resumes and what the value it returns is (yielded, an iterator result, or awaited), right before the `Return` of a `Yield`, `YieldIteratorResult` or `Await` (section 4.1). |
+| LoadFrameField | A field of the running execution context (an environment, the realm, the executable) as a pointer. The builder loads each once per path, until an instruction may replace it. |
+| SetLexicalEnvironment | Makes a cell value the frame's lexical environment; its value is the environment's pointer. |
+| SetLexicalAndVariableEnvironment | Like `SetLexicalEnvironment`, and makes the same environment the frame's variable environment too (`CreateVariableEnvironment`). |
+| LeavePrivateEnvironment | Makes the private environment's outer one the frame's. |
+| KeepOwnEnvironments | What `EnterWithOwnEnvironments` does besides `InitializeFrame`: the frame of a function keeps the function's private environment and its lexical environment as its variable environment. |
+| BoxCell | The tagged cell value of a pointer to an environment, as registers hold it. |
+| LoadFunctionEnvironment | A closure's lexical or private environment as a pointer, fixed for its lifetime. |
+| LoadOuterEnvironment | The outer environment of an environment, which never changes. |
+| LoadEnvironmentBinding | A binding of a declarative environment, or the empty value while it is uninitialized. |
+| LoadImmutableEnvironmentBinding | A static immutable binding of a declarative environment whose initialization dominates the read. Only the binding is invariant: the object it holds may still change. |
+| StoreEnvironmentBinding | Stores a binding of a declarative environment. |
+| ArgumentCount | The running frame's passed argument count. |
+| LoadArgument | `arguments[i]` of an arguments object never created; exits out of range. |
+| SliceArguments | `Array.prototype.slice.call(arguments, start)` of an arguments object never created. |
+| **Calls** | |
+| CallDirect | A `Call` to its feedback's ECMAScript target, entering its code directly. |
+| CallNative | A `Call` to its feedback's raw or capturing native target, in the interpreter's lightweight frame, or of `Function.prototype.call` to the native target it forwarded to, with the arguments shifted. A `CallConstruct` of its native target constructs it in that frame, without a `this` value, as its own new target (see `NativeFunction::construct_entry`). Capturing functions enter through a thunk that reads the function from that frame. |
+| CallNativeAccessor | The raw native getter (of a `GetById` or `GetLength`) or setter (of a `PutById`) that the checks before it established the property has, called like `CallNative` calls its target. For a direct getter, tries the guarded field load before calling the getter. The getter's result (for the setter, its result too). |
+| CallForwardingArguments | `f.apply(this, arguments)` with an arguments object never created. |
+| CallSlowPath | One bytecode instruction through the interpreter's slow path, on SSA operands, with SSA outputs, with a frame state after the instruction. `saves_registers`: in a cold block, preserving every register. A `Call` calls the native function a `CallNative` of it would call like that node does where the callee is that function (as where a builtin's helper declined), and makes the dynamic call otherwise; a `CallConstruct` constructs it likewise, else through the construct stub. Both take that function from the graph's `GenericCall` record of the node. |
+| SlowPathOutput | A further output of the `CallSlowPath` right before it, which is its input (the verifier checks that it follows it). |
+| Generic | One instruction through its slow path, on frame memory only. Left for instructions that read the whole frame (`eval`, `CreateArguments`, ...) and reads of an arguments object never created. |
+| **Control** | |
+| Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values), `ProxyObject`, `Date` (as `CheckDate` checks), `DataView` and `TypedArray` (as `CheckTypedArray` checks). Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. |
+| ShapeSwitch | Continues at the case of the object's shape; exits for other shapes. Each case starts with a `Refine` on `Shape` of the object. |
+| Return | Returns input 0. |
+| Exit | Exits to the interpreter unconditionally. |
+| Unreachable | Control never reaches the end of the block. |
 
 ### 3.4 Representations
 

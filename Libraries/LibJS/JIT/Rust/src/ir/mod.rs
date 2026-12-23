@@ -531,6 +531,10 @@ macro_rules! define_ops {
         }
 
         impl Op<'_> {
+            /// The name of every op, in order of definition.
+            #[cfg(test)]
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($variant)),*];
+
             pub fn name(&self) -> &'static str {
                 match self {
                     $(Op::$variant { .. } => stringify!($variant)),*
@@ -2800,5 +2804,31 @@ mod tests {
         );
         let empty = state(&mut graph, vec![], None);
         assert_eq!(graph.frame_state_values(empty, crate::test_zone()).count(), 0);
+    }
+
+    // NB: The op table of ARCHITECTURE.md says what each op does. Nothing else keeps it in step with the ops.
+    #[test]
+    fn op_table_of_architecture_document_names_every_op() {
+        let document = include_str!("../../../ARCHITECTURE.md");
+        let table = &document[document.find("### 3.3 Op reference").unwrap()..document.find("### 3.4").unwrap()];
+        let named: Vec<&str> = table
+            .lines()
+            .filter_map(|line| line.strip_prefix("| ")?.split(" |").next())
+            .flat_map(|ops| ops.split(", "))
+            .collect();
+        let missing: Vec<&str> = Op::NAMES.iter().copied().filter(|op| !named.contains(op)).collect();
+        assert!(
+            missing.is_empty(),
+            "ops missing from the op table of ARCHITECTURE.md: {missing:?}"
+        );
+        let unknown: Vec<&str> = named
+            .iter()
+            .copied()
+            .filter(|op| !matches!(*op, "Op" | "---") && !op.starts_with("**") && !Op::NAMES.contains(op))
+            .collect();
+        assert!(
+            unknown.is_empty(),
+            "names in the op table of ARCHITECTURE.md that are no ops: {unknown:?}"
+        );
     }
 }
