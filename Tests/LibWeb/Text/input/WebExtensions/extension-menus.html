@@ -153,12 +153,19 @@
             await nextMessage(message => message.frameReady);
             const frameRect = otherSite.getBoundingClientRect();
             // NB: The frame is in another process, which the input reaches only through the UI process.
-            const [x, y] = [frameRect.left + otherSite.clientLeft + 4, frameRect.top + otherSite.clientTop + 6];
-            await openMenu(async () => {
-                await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
-                await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
-            });
+            const rightClickFrame = ({ left, top }) =>
+                openMenu(async () => {
+                    const [x, y] = [left + otherSite.clientLeft + 4, top + otherSite.clientTop + 6];
+                    await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
+                    await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+                });
+            await rightClickFrame(frameRect);
             await click((await items("link of a frame of another site", "")).own[0]);
+
+            await run("ownPages");
+            iframe.scrollIntoView();
+            await rightClickFrame(iframe.getBoundingClientRect());
+            await items("frame of the extension", "");
 
             await run("removeAll");
             await items("page after removeAll", {});

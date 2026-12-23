@@ -182,11 +182,13 @@ pub struct ExtensionMenus {
     items: Vec<Item>,
     /// The name of the context of the menu of the toolbar button.
     button_context: &'static str,
+    /// The host of the URLs of the extension's pages.
+    extension_host: String,
 }
 
 impl Default for ExtensionMenus {
     fn default() -> Self {
-        Self::new("action")
+        Self::new("action", "")
     }
 }
 
@@ -203,7 +205,11 @@ fn key_of(id: &Value) -> String {
     id.to_string()
 }
 
-fn patterns(properties: &Map<String, Value>, key: &str) -> Result<Option<Option<MatchPatternSet>>, String> {
+fn patterns(
+    properties: &Map<String, Value>,
+    key: &str,
+    extension_host: &str,
+) -> Result<Option<Option<MatchPatternSet>>, String> {
     match properties.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -220,7 +226,7 @@ fn patterns(properties: &Map<String, Value>, key: &str) -> Result<Option<Option<
             let set = if key == "targetUrlPatterns" {
                 MatchPatternSet::parse_link_targets(patterns)?
             } else {
-                MatchPatternSet::parse_naming_invalid(patterns)?
+                MatchPatternSet::parse_documents(patterns, extension_host)?
             };
             Ok(Some(Some(set)))
         }
@@ -243,11 +249,12 @@ impl Tree {
 impl ExtensionMenus {
     /// The menus of an extension whose toolbar button is for the context of the name: "action" in Manifest V3, and
     /// "browser_action" or "page_action" before it, as other browsers name them. An item for the other names is valid
-    /// there too, but no menu shows it.
-    pub fn new(button_context: &'static str) -> Self {
+    /// there too, but no menu shows it. The host is that of the URLs of the extension's pages.
+    pub fn new(button_context: &'static str, extension_host: &str) -> Self {
         Self {
             items: Vec::new(),
             button_context,
+            extension_host: extension_host.to_owned(),
         }
     }
 
@@ -340,10 +347,10 @@ impl ExtensionMenus {
                 }
             }
         }
-        if let Some(patterns) = patterns(properties, "documentUrlPatterns")? {
+        if let Some(patterns) = patterns(properties, "documentUrlPatterns", &self.extension_host)? {
             item.document_patterns = patterns;
         }
-        if let Some(patterns) = patterns(properties, "targetUrlPatterns")? {
+        if let Some(patterns) = patterns(properties, "targetUrlPatterns", &self.extension_host)? {
             item.target_patterns = patterns;
         }
         for (key, value) in [("enabled", &mut item.enabled), ("visible", &mut item.visible)] {
@@ -733,7 +740,7 @@ mod tests {
             for_button: true,
             ..PAGE
         };
-        let mut menus = ExtensionMenus::new("browser_action");
+        let mut menus = ExtensionMenus::new("browser_action", "");
         for (id, contexts) in [
             ("page", json!(["page"])),
             ("all", json!(["all"])),
@@ -891,6 +898,30 @@ mod tests {
         let shown = menus.shown_items(&selection);
         assert_eq!(ids(&shown), [json!("sel"), json!("b")]);
         assert_eq!(shown[0]["title"], "Find word");
+    }
+
+    #[test]
+    fn document_patterns_may_name_the_pages_of_the_extension() {
+        let mut menus = ExtensionMenus::new("action", "own");
+        for (id, pattern) in [
+            ("any", "moz-extension://*/*"),
+            ("own", "moz-extension://own/*"),
+            ("other", "moz-extension://other/*"),
+            ("web", "https://*/*"),
+        ] {
+            create(
+                &mut menus,
+                json!({ "id": id, "title": id, "documentUrlPatterns": [pattern] }),
+            )
+            .unwrap();
+        }
+        let page = |url| MenuContext { page_url: url, ..PAGE };
+        assert_eq!(
+            ids(&menus.shown_items(&page("moz-extension://own/page.html"))),
+            [json!("any"), json!("own")]
+        );
+        assert!(ids(&menus.shown_items(&page("moz-extension://other/page.html"))).is_empty());
+        assert_eq!(ids(&menus.shown_items(&PAGE)), [json!("web")]);
     }
 
     #[test]

@@ -592,11 +592,11 @@ impl MatchPatternSet {
         Self::parse_each(patterns, |_| true, &[])
     }
 
-    /// Parses the URL patterns of tabs.query(), which may also name the URLs of the pages of the extension whose URLs
-    /// have the host, and fails on the first that is not valid with a message that names it. A pattern of the URLs of
-    /// extension pages matches only those of the extension: one that names another extension matches nothing, so that
-    /// no extension learns of the pages of another.
-    pub fn parse_tab_query<'a>(
+    /// Parses the URL patterns of tabs.query(), or of the documents that a menu item is for, which may also name the
+    /// URLs of the pages of the extension whose URLs have the host, and fails on the first that is not valid with a
+    /// message that names it. A pattern of the URLs of extension pages matches only those of the extension: one that
+    /// names another extension matches nothing, so that no extension learns of the pages of another.
+    pub fn parse_documents<'a>(
         patterns: impl IntoIterator<Item = &'a str>,
         extension_host: &str,
     ) -> Result<Self, String> {

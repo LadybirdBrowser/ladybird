@@ -92,6 +92,21 @@ const commands = {
     async takeOnclick() {
         report(`take onclick: ${await describe(browser.menus.update("callback", { onclick: onclick("taken") }))}`);
     },
+    async ownPages() {
+        const { protocol } = new URL(browser.runtime.getURL(""));
+        for (const [title, host] of [
+            ["Any extension", "*"],
+            ["Another extension", "12345678-1234-1234-1234-123456789012"],
+        ]) {
+            const error = await new Promise(resolve =>
+                chrome.contextMenus.create(
+                    { id: title, title, contexts: ["frame"], documentUrlPatterns: [`${protocol}//${host}/*`] },
+                    () => resolve(chrome.runtime.lastError?.message)
+                )
+            );
+            report(`${title}: ${error}`);
+        }
+    },
     async removeAll() {
         report(`removeAll: ${await describe(browser.contextMenus.removeAll())}`);
     },
