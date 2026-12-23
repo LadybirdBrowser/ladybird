@@ -7,6 +7,7 @@
 
 use crate::decoders::registry::decoder_capabilities;
 use crate::live_demuxer::LiveDemuxer;
+use crate::live_playback_delay::LivePlaybackDelay;
 use crate::playback_states::playback_state_handler::{PlaybackStateHandler, Transition};
 use crate::playback_states::starting_state_handler::StartingStateHandler;
 use crate::processors::audio_mixer::AudioMixer;
@@ -217,6 +218,7 @@ pub(crate) struct PlaybackManagerCore {
     debug_info_timer: Option<Timer>,
     clock: Arc<dyn MediaClock>,
     pub(crate) time_reader: MediaTimeReader,
+    live_playback_delay: Arc<LivePlaybackDelay>,
     host_hooks: HostHooks,
     pub(crate) playback_rate: f32,
     volume: f64,
@@ -284,6 +286,7 @@ impl PlaybackManager {
                     debug_info_timer: None,
                     clock,
                     time_reader,
+                    live_playback_delay: Arc::default(),
                     host_hooks: HostHooks::default(),
                     playback_rate: 1.0,
                     volume: 1.0,
@@ -2023,7 +2026,7 @@ impl PlaybackManagerCore {
     fn add_live_source(&mut self, live_source: &Arc<LiveDemuxer>, promise: AddMediaSourcePromise) {
         // Live playback keeps its monotonic clock, so the source is given the only clock it will have.
         assert!(self.mode == PlaybackMode::Live);
-        live_source.set_time_reader(self.time_reader.clone());
+        live_source.set_playback_timing(self.time_reader.clone(), self.live_playback_delay.clone());
         let demuxer: Arc<dyn Demuxer> = live_source.clone();
         self.add_media_source_from_demuxer(&demuxer, promise, CodecSupportCheck::Skipped);
     }

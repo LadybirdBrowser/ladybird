@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::sinks::live_audio_sink::LiveAudioSink;
 use crate::tests::*;
 use libaudio_rust::channel_map::ChannelMap;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
@@ -13,7 +14,7 @@ use libmedia_rust::video_frame::VideoFramePixels;
 use std::sync::atomic::AtomicUsize;
 
 const SAMPLE_RATE: u32 = 48_000;
-const DELAY: Duration = LiveDemuxer::PLAYBACK_DELAY;
+const DELAY: Duration = LivePlaybackDelay::MINIMUM;
 
 fn advancing_clock_at(time: Duration) -> AnchoredClock {
     AnchoredClock::new(time, MediaTimeProgression::Advancing)
@@ -30,13 +31,13 @@ fn create_audio_demuxer(event_loop: &Arc<ManuallyPumpedEventLoop>, clock: &Ancho
         SampleSpecification::new(SAMPLE_RATE, ChannelMap::stereo()),
         Utf16String::default(),
     );
-    demuxer.set_time_reader(clock.reader());
+    demuxer.set_playback_timing(clock.reader(), Arc::default());
     demuxer
 }
 
 fn create_video_demuxer(event_loop: &Arc<ManuallyPumpedEventLoop>, clock: &AnchoredClock) -> Arc<LiveDemuxer> {
     let demuxer = LiveDemuxer::create_for_video(event_loop.handle(), 1, Utf16String::default());
-    demuxer.set_time_reader(clock.reader());
+    demuxer.set_playback_timing(clock.reader(), Arc::default());
     demuxer
 }
 
@@ -115,6 +116,29 @@ fn audio_plays_the_delay_after_it_was_captured() {
     assert_eq!(first_sample_of(&block), 0.5);
     // The first block starts a decode sequence.
     assert!(block.new_codec_configuration().is_some());
+}
+
+#[test]
+fn late_audio_delays_all_the_media_of_its_playback() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = advancing_clock_at(Duration::from_seconds(5));
+    let audio = create_audio_demuxer(&event_loop, &clock);
+    let video = create_video_demuxer(&event_loop, &clock);
+    let delay = Arc::<LivePlaybackDelay>::default();
+    audio.set_playback_timing(clock.reader(), delay.clone());
+    video.set_playback_timing(clock.reader(), delay.clone());
+
+    let captured_at = MonotonicTime::now() - milliseconds(200);
+    push_audio(&audio, 480, 0.5, captured_at);
+    push_video_frame(&video, true, captured_at);
+    assert!(delay.current() > milliseconds(200) + LiveAudioSink::OUTPUT_LATENCY);
+
+    let expected_timestamp = Duration::from_seconds(5) + (captured_at - clock.anchor) + delay.current();
+    for demuxer in [audio, video] {
+        let frame = create_reader(&demuxer).get_next_sample_for_track().unwrap();
+        let error = (frame.presentation_timestamp() - expected_timestamp).to_milliseconds();
+        assert!(error.abs() <= 1, "off by {error} ms");
+    }
 }
 
 #[test]
