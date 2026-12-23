@@ -37,7 +37,6 @@ set(TEST_SOURCES
     TestLocalTraversableNavigable.cpp
     TestMimeSniff.cpp
     TestNumbers.cpp
-    TestPageHoverLink.cpp
     TestSecureContexts.cpp
     TestSessionHistoryEntry.cpp
     TestSharedCompiledStyleSheet.cpp

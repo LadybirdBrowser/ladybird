@@ -93,6 +93,7 @@ Page::Page(GC::Ref<PageClient> client)
     : m_client(client)
     , m_history_executor(GC::Heap::the().allocate<HTML::HistoryExecutor>(*this))
     , m_picture_in_picture_controller(GC::Heap::the().allocate<PictureInPicture::PictureInPictureController>(*this))
+    , m_hover_link(DOM::RustFFI::rust_page_hover_link_create())
     , m_active_media_session_tracker(make<MediaSession::ActiveMediaSessionTracker>(*this))
 {
 }
@@ -102,7 +103,18 @@ Page::~Page() = default;
 void Page::finalize()
 {
     forget_rendering_pending(*this);
+    DOM::RustFFI::rust_page_hover_link_release(exchange(m_hover_link, nullptr));
     Base::finalize();
+}
+
+void Page::set_hover_link_client(void* connection, void (*show)(void* connection, u64 page_id, void const* url), u64 page_id)
+{
+    DOM::RustFFI::rust_page_hover_link_set_client(m_hover_link, connection, page_id, show);
+}
+
+void Page::reset_hover_link_for_testing()
+{
+    DOM::RustFFI::rust_page_hover_link_reset_for_testing(m_hover_link);
 }
 
 void Page::acquire_screen_wake_lock()

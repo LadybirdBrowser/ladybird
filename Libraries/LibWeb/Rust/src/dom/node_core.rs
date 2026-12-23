@@ -35,6 +35,7 @@ use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility::DocumentAccessibilityField;
+use crate::html::hover_link::HoverLinksField;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::HtmlParserMember;
 use crate::html::the_end::EndStateField;
@@ -766,6 +767,9 @@ pub struct DocumentCore {
     /// What the document remembers for its accessibility tree, see html/document_accessibility.rs.
     #[gc(untraced = "it holds no cells")]
     accessibility: DocumentAccessibilityField,
+    /// The links of the document that a hover of the render clock reports, see html/hover_link.rs.
+    #[gc(untraced = "it holds no cells")]
+    hover_links: HoverLinksField,
     /// The DOM tree version of the document when the DOCUMENT_HIGHLIGHT_*_STYLE_NEEDS_UPDATE flags last took a change to
     /// the tree into account.
     highlight_styles_dom_tree_version: Cell<u64>,
@@ -795,7 +799,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 384);
+const _: () = assert!(size_of::<DocumentCore>() == 392);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -862,6 +866,7 @@ impl DocumentCore {
             selector_queries: SelectorQueryCacheField::empty(),
             highlights: DocumentHighlightsField::null(),
             accessibility: DocumentAccessibilityField::null(),
+            hover_links: HoverLinksField::null(),
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             needs_media_query_list_evaluation: Cell::new(false),
@@ -912,6 +917,8 @@ impl DocumentCore {
         unsafe { self.highlights.release() };
         // SAFETY: As above.
         unsafe { self.accessibility.release() };
+        // SAFETY: As above.
+        unsafe { self.hover_links.release() };
     }
 
     #[inline(always)]
@@ -981,6 +988,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn selection_cell(&self) -> Option<NonNull<core::ffi::c_void>> {
         self.selection.0.get()
+    }
+
+    /// The links of the document that a hover of the render clock reports.
+    #[inline(always)]
+    pub(crate) fn hover_links(&self) -> &HoverLinksField {
+        &self.hover_links
     }
 
     /// The field that owns the document's editing history, spellchecker and writing suggestions.

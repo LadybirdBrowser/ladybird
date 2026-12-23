@@ -83,7 +83,6 @@
 
 namespace Web {
 
-class HoverLinkReporter;
 struct RenderingStats;
 
 }
@@ -415,8 +414,6 @@ public:
     String const& serialized_url() const;
     String const& serialized_base_url() const;
     // What a hover of the render clock tells the page the link it is over with.
-    HoverLinkReporter& hover_link_reporter();
-    void update_hover_link_base();
 
     // Takes in which of the document's base elements are the first with an href attribute and the first with a target
     // attribute, in tree order, which libweb_rust works out where either may have changed (see Rust/src/html/base.rs),
@@ -1938,8 +1935,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
     Optional<URL::URL> m_about_base_url;
-
-    RefPtr<HoverLinkReporter> m_hover_link_reporter;
 
     // https://dom.spec.whatwg.org/#document-base-url-override
     Optional<URL::URL> m_base_url_override;

@@ -314,17 +314,7 @@ FlatPtr web_dom_node_base_uri(Node const* node)
 
 Element const* Node::enclosing_link_element() const
 {
-    // The walk follows the flat tree, so a link covers the content of a shadow tree inside it, and a slot's enclosing
-    // link covers the content assigned to that slot — as Blink's and WebKit's Node::EnclosingLinkEventParentOrSelf()
-    // do, with FlatTreeTraversal::Parent() and parentInComposedTree().
-    for (auto* node = this; node; node = node->flat_tree_parent()) {
-        auto const* element = as_if<Element>(*node);
-        if (!element)
-            continue;
-        if (element->creates_a_hyperlink())
-            return element;
-    }
-    return nullptr;
+    return static_cast<Element const*>(RustFFI::rust_html_enclosing_link_element(this));
 }
 
 Optional<Utf16String> Node::alternative_text() const
@@ -2839,12 +2829,9 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void hyperlink_state_changed(Node* element, bool href_attribute_changed)
+    static void hyperlink_state_changed(Node* element)
     {
-        auto& link = as<Element>(*element);
-        if (href_attribute_changed)
-            link.update_hover_link();
-        CSS::Invalidation::invalidate_style_after_hyperlink_state_change(link);
+        CSS::Invalidation::invalidate_style_after_hyperlink_state_change(as<Element>(*element));
     }
 
     static RustFFI::HyperlinkActivationFacts hyperlink_activation_facts(Node* element, Event* event)

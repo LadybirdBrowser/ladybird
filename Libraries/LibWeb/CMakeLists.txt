@@ -348,7 +348,6 @@ set(SOURCES
     Page/EventHandler.cpp
     Page/Page.cpp
     Page/PageCursor.cpp
-    Page/PageHoverLink.cpp
     Page/RenderingStats.cpp
     Page/ScreenWakeLockHandle.cpp
     Painting/BoxViews.cpp

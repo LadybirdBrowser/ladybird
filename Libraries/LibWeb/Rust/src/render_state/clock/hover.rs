@@ -19,6 +19,7 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixels};
 use crate::css::style::hover_lane::{HoverBoxRebuild, HoverInstall, hover_row_generated_for};
 use crate::css::style::style_job::SealedStyleInputs;
 use crate::css::style::tree::StyleNodeID;
+use crate::html::hover_link::{DocumentHoverLinks, HoverLinkReporter, PageHoverLink};
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::tree_mutation::{HostCalls, OwedHostWork};
 use crate::painting::ffi::FfiChromeMetrics;
@@ -37,8 +38,9 @@ pub struct FfiHoverPlanInputs {
     pub chrome_metrics: FfiChromeMetrics,
     /// The cursor of the document's page, which the hover asks to show the cursor of what it hovers.
     pub page_cursor: FfiPageCursor,
-    /// What tells the document's page the link the hover is over.
-    pub link_reporter: FfiHoverLinkReporter,
+    /// The link of the document's page, which the hover tells of what it is over, and the links of the document.
+    pub page_hover_link: *const PageHoverLink,
+    pub document_hover_links: *const DocumentHoverLinks,
     /// The timings the host runs the effects of elements on without sampling them, as the compositor runs them: the
     /// element's style node, the effect's identity, and the timing, an `EffectTimingSnapshot`, by effect.
     pub effect_timing_nodes: *const u32,
@@ -223,87 +225,6 @@ impl Drop for PageCursor {
     }
 }
 
-/// What tells a document's page the link a hover is over, which the host hands a hover with its plan: the calls that
-/// reach it from any thread. It is retained for as long as a plan holds it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiHoverLinkReporter {
-    pub reporter: *const std::ffi::c_void,
-    pub retain: Option<unsafe extern "C" fn(*const std::ffi::c_void)>,
-    pub release: Option<unsafe extern "C" fn(*const std::ffi::c_void)>,
-    /// Whether the given style node is a link.
-    pub is_link: Option<unsafe extern "C" fn(*const std::ffi::c_void, u32) -> bool>,
-    /// Tells the page of the link the given style node is, or of no link where it is none.
-    pub report: Option<unsafe extern "C" fn(*const std::ffi::c_void, u32, u64)>,
-    /// Tells the page that the pointer left the document, which ends the link it showed over the document.
-    pub withdraw: Option<unsafe extern "C" fn(*const std::ffi::c_void, u64)>,
-}
-
-/// What tells a document's page the link a hover is over, which a plan holds a reference to.
-struct HoverLinkReporter(FfiHoverLinkReporter);
-
-// SAFETY: The reporter takes calls from any thread, and is retained and released atomically.
-unsafe impl Send for HoverLinkReporter {}
-// SAFETY: As above.
-unsafe impl Sync for HoverLinkReporter {}
-
-impl HoverLinkReporter {
-    /// A reference to the reporter `ffi` names, or none where it names none.
-    ///
-    /// # Safety
-    ///
-    /// `ffi.reporter` must point at a live reporter, which `ffi.retain` and `ffi.release` reference, or be null.
-    unsafe fn retained(ffi: FfiHoverLinkReporter) -> Option<Self> {
-        if ffi.reporter.is_null()
-            || ffi.release.is_none()
-            || ffi.is_link.is_none()
-            || ffi.report.is_none()
-            || ffi.withdraw.is_none()
-        {
-            return None;
-        }
-        let retain = ffi.retain?;
-        // SAFETY: Guaranteed by the caller.
-        unsafe { retain(ffi.reporter) };
-        Some(Self(ffi))
-    }
-
-    /// Whether `element` is a link.
-    fn is_link(&self, element: StyleNodeID) -> bool {
-        // SAFETY: The reference keeps the reporter live.
-        self.0
-            .is_link
-            .is_some_and(|is_link| unsafe { is_link(self.0.reporter, element.raw()) })
-    }
-
-    /// Tells the page of the link `link` describes, as an element's lookup answers: the link, none for no link, and
-    /// nothing at all where only the host knows, which tells as it handles the move.
-    fn report(&self, link: Option<Option<StyleNodeID>>, input_event_id: u64) {
-        let (Some(link), Some(report)) = (link, self.0.report) else {
-            return;
-        };
-        // SAFETY: The reference keeps the reporter live.
-        unsafe { report(self.0.reporter, link.map_or(0, StyleNodeID::raw), input_event_id) };
-    }
-
-    /// Tells the page that the pointer left the document.
-    fn withdraw(&self, input_event_id: u64) {
-        if let Some(withdraw) = self.0.withdraw {
-            // SAFETY: The reference keeps the reporter live.
-            unsafe { withdraw(self.0.reporter, input_event_id) };
-        }
-    }
-}
-
-impl Drop for HoverLinkReporter {
-    fn drop(&mut self) {
-        if let Some(release) = self.0.release {
-            // SAFETY: The reference was retained in `retained`, and is released once.
-            unsafe { release(self.0.reporter) };
-        }
-    }
-}
-
 /// A frame paints the overlays of its stacking contexts, the scrollbars among them, which a hit test of what the
 /// frame shows finds.
 pub(super) const FRAMES_PAINT_OVERLAYS: bool = true;
@@ -351,8 +272,8 @@ impl HoverPlan {
     /// # Safety
     ///
     /// The effect timing arrays of `inputs` must point at `inputs.effect_timing_count` entries each, or be null,
-    /// `inputs.page_cursor` must name a live page cursor, or none, and `inputs.link_reporter` a live link reporter, or
-    /// none.
+    /// `inputs.page_cursor` must name a live page cursor, or none, and its links must be null or held by a live
+    /// page and document.
     pub(crate) unsafe fn from_ffi(inputs: &FfiHoverPlanInputs, scroll_offsets: Vec<FloatPoint>) -> Self {
         let effect_timings = if inputs.effect_timing_count == 0 {
             Vec::new()
@@ -384,7 +305,7 @@ impl HoverPlan {
             // SAFETY: Guaranteed by the caller.
             page_cursor: unsafe { PageCursor::retained(inputs.page_cursor) },
             // SAFETY: Guaranteed by the caller.
-            link_reporter: unsafe { HoverLinkReporter::retained(inputs.link_reporter) },
+            link_reporter: unsafe { HoverLinkReporter::retained(inputs.page_hover_link, inputs.document_hover_links) },
             effect_timings,
             selection_drag: super::selection::SelectionDrag::new(
                 inputs.selection_drag_anchor,

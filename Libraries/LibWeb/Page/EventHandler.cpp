@@ -4242,22 +4242,17 @@ void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
     // clock may have reported before this handler heard that the pointer left.
     if (!target) {
         if (auto document = m_navigable->active_document())
-            page.hover_link().withdraw(document->unique_id(), input_event_id);
+            DOM::RustFFI::rust_page_hover_link_withdraw(&page.hover_link(), document.ptr(), input_event_id);
         if (page.hover_reporting_navigable() == m_navigable)
             page.set_hover_reporting_navigable({}, nullptr);
         return;
     }
 
-    Optional<URL::URL> hovered_link_url;
-    // NB: A link in editable content is text to edit, which clicking does not follow.
-    auto const* hovered_link_element = target->enclosing_link_element();
-    if (hovered_link_element && !hovered_link_element->is_editable_or_editing_host())
-        hovered_link_url = target->document().encoding_parse_url(hovered_link_element->hyperlink_href());
-    page.hover_link().request(move(hovered_link_url), target->document().unique_id(), input_event_id);
+    auto shows_link = DOM::RustFFI::rust_page_hover_link_report(&page.hover_link(), target.ptr(), input_event_id);
 
     // Whatever the client shows now, this handler reported — so the hover is this handler's to end.
     GC::Ptr<HTML::LocalNavigable> hover_reporting_navigable;
-    if (page.hover_link().has_link() || page.is_in_tooltip_area())
+    if (shows_link || page.is_in_tooltip_area())
         hover_reporting_navigable = m_navigable;
     page.set_hover_reporting_navigable({}, hover_reporting_navigable);
 }
@@ -4286,16 +4281,10 @@ void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigab
     m_mouse_pointer.capture_target = nullptr;
     m_mouse_pointer.buttons = 0;
     m_additional_pointers.clear();
-    // A hover of the render clock shows the frame on screen, which may be of the outgoing document for a while yet. It
-    // must not bring back a link of that document once the client has heard that the hover ended.
-    auto document = m_navigable->active_document();
-    if (document)
-        document->hover_link_reporter().retire();
+    if (auto document = m_navigable->active_document())
+        DOM::RustFFI::rust_page_hover_link_retire_document(&m_navigable->page().hover_link(), document.ptr());
     if (m_navigable->page().hover_reporting_navigable() == m_navigable)
         report_hovered_node_to_client(nullptr);
-    // A hover of the render clock may have told of a link there, of which no handler has heard yet.
-    if (document)
-        m_navigable->page().hover_link().withdraw(document->unique_id());
 }
 
 void EventHandler::record_last_known_mouse_position(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers)

@@ -48,6 +48,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
+use crate::html::hover_link::update_hover_link;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
 use crate::html::presentational_hints::attribute;
@@ -231,7 +232,7 @@ fn dom_string_with_prefix(prefix: u8, string: &str) -> ak::Utf16String {
 }
 
 /// The element of `element`, a node that is an element.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
+pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
     element
         .read(main_thread)
         .as_element()
@@ -320,7 +321,7 @@ fn set_the_url(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
     // NB: Whether the element matches :local-link can follow its url.
     if invalidates_style && state.get() != old_url.as_ref() {
-        hooks::hyperlink_state_changed(main_thread, element, false);
+        hooks::hyperlink_state_changed(main_thread, element);
     }
 }
 
@@ -383,7 +384,8 @@ pub(crate) fn href_attribute_changed(main_thread: &mut MainThread<'_>, element: 
         drop(state.replace(None));
         state.invalidates_style_after_url_change.set(false);
     }
-    hooks::hyperlink_state_changed(main_thread, element, true);
+    update_hover_link(main_thread, element);
+    hooks::hyperlink_state_changed(main_thread, element);
 }
 
 /// Runs `steps` with the url of `element`, an element that creates hyperlinks, once it is reinitialized, unless it is
