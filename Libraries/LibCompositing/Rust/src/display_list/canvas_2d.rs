@@ -415,6 +415,7 @@ pub struct Canvas2DTapeSummary {
     pub draws: bool,
     pub font_ids: Vec<u64>,
     pub image_frame_ids: Vec<u64>,
+    pub canvas_ids: Vec<u64>,
 }
 
 impl Canvas2DTapeSummary {
@@ -424,7 +425,11 @@ impl Canvas2DTapeSummary {
         for_each_canvas_2d_command(tape, |command_type, payload| {
             summary.note_command(command_type, payload);
         });
-        for ids in [&mut summary.font_ids, &mut summary.image_frame_ids] {
+        for ids in [
+            &mut summary.font_ids,
+            &mut summary.image_frame_ids,
+            &mut summary.canvas_ids,
+        ] {
             ids.sort_unstable();
             ids.dedup();
         }
@@ -461,7 +466,9 @@ impl Canvas2DTapeSummary {
                 self.image_frame_ids.push(command.frame_id.0);
             }
             DisplayListCommandType::Canvas2DDrawCanvas => {
-                self.note_compositing(payload, &read_command::<Canvas2DDrawCanvas>(payload).compositing);
+                let command: Canvas2DDrawCanvas = read_command(payload);
+                self.canvas_ids.push(command.source_canvas_id.0);
+                self.note_compositing(payload, &command.compositing);
             }
             DisplayListCommandType::Canvas2DDrawVideoFrame => {
                 self.note_compositing(payload, &read_command::<Canvas2DDrawVideoFrame>(payload).compositing);
@@ -685,6 +692,7 @@ mod tests {
             );
             writer.put_image_frame(ImageFrameResourceId(4), IntPoint { x: 0, y: 0 });
             writer.draw_image_frame(ImageFrameResourceId(6), rect, rect, ScalingMode::Bilinear, &filtered);
+            writer.draw_canvas(CanvasId(3), rect, rect, ScalingMode::Bilinear, &filtered);
         }
         assert_eq!(validate_canvas_2d_tape(writer.bytes()), Ok(()));
         assert_eq!(
@@ -693,6 +701,7 @@ mod tests {
                 draws: true,
                 font_ids: vec![7, 8],
                 image_frame_ids: vec![4, 5, 6, 9],
+                canvas_ids: vec![3],
             }
         );
     }

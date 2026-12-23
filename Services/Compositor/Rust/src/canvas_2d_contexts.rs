@@ -8,7 +8,7 @@ use crate::host::WebContentClientId;
 use crate::prepared_web_content::PreparedCanvas2DSegment;
 use crate::raster_host::{Canvas2DPainter, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
-use crate::surfaces::presentable_surface::PresentableSurfacePool;
+use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::WebGLHost;
 use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_size;
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
@@ -62,12 +62,45 @@ struct ClientContexts {
 struct Context {
     draw_surface: Rc<PaintingSurface>,
     painter: Canvas2DPainter,
-    presented_surfaces: PresentableSurfacePool,
     state: Canvas2DState,
+    presented: PresentedContent,
     drew_since_presenting: bool,
     drawing_count: u64,
-    /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
-    is_double_buffered: bool,
+}
+
+/// A canvas counts as one that nothing shows once it presented this often without anything asking for its pixels.
+const PRESENTS_UNTIL_NOTHING_SHOWS_CANVAS: u32 = 8;
+
+/// The content that a canvas shows, which is what its context had drawn when it last presented.
+#[derive(Default)]
+struct PresentedContent {
+    generation: u64,
+    is_on_draw_surface: bool,
+    /// Made where something needs the content on a surface of its own.
+    copy: Option<Rc<PresentableSurface>>,
+    surfaces_for_copies: PresentableSurfacePool,
+    /// None before the canvas presents what it drew for the first time.
+    presents_since_pixels_were_asked_for: Option<u32>,
+}
+
+impl PresentedContent {
+    fn replace_with_content_of_draw_surface(&mut self, raster: &RasterHost) {
+        self.generation = raster.canvas_surfaces().next_content_generation();
+        self.is_on_draw_surface = true;
+        self.copy = None;
+    }
+
+    fn copy(&mut self, raster: &RasterHost, draw_surface: &Rc<PaintingSurface>) -> Option<&Rc<PresentableSurface>> {
+        if self.copy.is_none() && self.is_on_draw_surface {
+            self.copy = raster.copy_into_surface_of_pool(&mut self.surfaces_for_copies, draw_surface);
+        }
+        self.copy.as_ref()
+    }
+
+    fn something_may_show_it(&self) -> bool {
+        self.presents_since_pixels_were_asked_for
+            .is_some_and(|presents| presents < PRESENTS_UNTIL_NOTHING_SHOWS_CANVAS)
+    }
 }
 
 impl Context {
@@ -91,21 +124,30 @@ impl Context {
         if !creation.alpha {
             raster.clear(&draw_surface, Color::from_rgb(0, 0, 0));
         }
+        let mut presented = PresentedContent::default();
+        presented.replace_with_content_of_draw_surface(raster);
         Some(Self {
             painter: raster.begin_canvas_2d_painting(client, &draw_surface),
             draw_surface,
-            presented_surfaces: PresentableSurfacePool::default(),
             state: Canvas2DState::default(),
+            presented,
             drew_since_presenting: false,
             drawing_count: 0,
-            // NB: A canvas that draws in memory still presents onto the GPU, if there is one. A present then uploads it
-            //     once, instead of every composited frame uploading a fresh snapshot of it.
-            is_double_buffered: creation.will_read_frequently,
         })
     }
 
+    fn draws_in_memory_beside_gpu(&self, raster: &RasterHost) -> bool {
+        self.draw_surface.gpu_backend_context() != raster.gpu_backend_context()
+    }
+
     /// Answers whether the segment read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
-    fn play(&mut self, client: WebContentClientId, raster: &RasterHost, segment: &PreparedCanvas2DSegment) -> bool {
+    fn play(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        segment: &PreparedCanvas2DSegment,
+        draw_surfaces_of_canvases_read: &HashMap<CanvasId, Rc<PaintingSurface>>,
+    ) -> bool {
         let Self {
             draw_surface,
             painter,
@@ -121,10 +163,12 @@ impl Context {
         let canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
             // A 2D source resolves to the surface its context draws into: the shared command stream replays in
             // recording order, so at this point the surface holds exactly the commands recorded before the draw.
-            if let Some(surface) = raster.canvas_surfaces().drawn_into(client, canvas_id) {
-                return Some(surface);
+            if let Some(surface) = draw_surfaces_of_canvases_read.get(&canvas_id) {
+                return Some(surface.clone());
             }
-            let surface = raster.canvas_surfaces().shown(client, canvas_id)?;
+            let surface = raster
+                .canvas_surfaces()
+                .surface_of_webgl_or_placeholder_canvas(client, canvas_id)?;
             // WebGL draws into its surfaces outside Skia, which then can't order a later frame after a draw that reads
             // one.
             read_webgl_canvas_on_gpu.set(draws_on_gpu);
@@ -152,31 +196,35 @@ impl Context {
             );
         });
         self.drawing_count += u64::from(segment.summary.draws);
-        self.drew_since_presenting = true;
+        self.drew_since_presenting |= segment.summary.draws;
         raster.canvas_2d_took_up_video_frame_on_gpu(client) || read_webgl_canvas_on_gpu.get()
     }
 
-    /// Makes what the context drew the content that the canvas shows, and answers whether it could.
-    fn try_present(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) -> bool {
-        // The surface that a canvas shows without double buffering already holds the new content.
-        if !self.is_double_buffered {
-            raster.canvas_surfaces().show(client, canvas_id, &self.draw_surface);
-            return true;
+    fn will_draw(&mut self, raster: &RasterHost) {
+        if self.presented.something_may_show_it() {
+            self.presented.copy(raster, &self.draw_surface);
         }
-        // Without a surface to copy it into, the canvas goes on showing what it showed before, and presents again with
-        // its next commands.
-        let Some(surface) = raster.copy_into_surface_of_pool(&mut self.presented_surfaces, &self.draw_surface) else {
-            return false;
-        };
-        raster.canvas_surfaces().show(client, canvas_id, &surface);
-        true
+        self.presented.is_on_draw_surface = false;
     }
 
-    fn try_double_buffer_again(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) {
-        if let Some(surface) = raster.copy_into_surface_of_pool(&mut self.presented_surfaces, &self.draw_surface) {
-            raster.canvas_surfaces().move_content(client, canvas_id, &surface);
-            self.is_double_buffered = true;
+    fn present(&mut self, raster: &RasterHost) {
+        self.presented.replace_with_content_of_draw_surface(raster);
+        let presents = self.presented.presents_since_pixels_were_asked_for;
+        self.presented.presents_since_pixels_were_asked_for =
+            Some(presents.map_or(0, |presents| presents.saturating_add(1)));
+        self.drew_since_presenting = false;
+    }
+
+    fn shown_surface(&mut self, raster: &RasterHost) -> Rc<PaintingSurface> {
+        self.presented.presents_since_pixels_were_asked_for = Some(0);
+        // NB: The copy of what a canvas draws in memory is on the GPU, if there is one. The canvas is then uploaded
+        //     once for each present, instead of by every frame that draws it.
+        if (!self.presented.is_on_draw_surface || self.draws_in_memory_beside_gpu(raster))
+            && let Some(copy) = self.presented.copy(raster, &self.draw_surface)
+        {
+            return copy.painting_surface().clone();
         }
+        self.draw_surface.clone()
     }
 }
 
@@ -212,35 +260,57 @@ impl Canvas2DContexts {
         }
         contexts.reserved_ids.start += 1;
         // NB: A context that cannot be created is not a protocol violation: commands recorded for it are dropped.
-        let Some(mut context) = Context::new(client, raster, &creation) else {
-            return Ok(());
-        };
-        if !context.try_present(client, raster, creation.canvas_id) {
-            return Ok(());
+        if let Some(context) = Context::new(client, raster, &creation) {
+            contexts.contexts.insert(creation.canvas_id, context);
         }
-        raster
-            .canvas_surfaces()
-            .set_drawn_into(client, creation.canvas_id, context.draw_surface.clone());
-        contexts.contexts.insert(creation.canvas_id, context);
         Ok(())
     }
 
     /// The canvas shows the same pixels for as long as this answers the same.
     pub(crate) fn drawing_count(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<u64> {
-        Some(self.clients.get(&client)?.contexts.get(&canvas_id)?.drawing_count)
+        Some(self.context(client, canvas_id)?.drawing_count)
     }
 
-    pub fn destroy(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) {
-        let Some(contexts) = self.clients.get_mut(&client) else {
-            return;
-        };
-        if contexts.contexts.remove(&canvas_id).is_some() {
-            raster.canvas_surfaces().remove(client, canvas_id);
+    pub fn destroy(&mut self, client: WebContentClientId, canvas_id: CanvasId) {
+        if let Some(contexts) = self.clients.get_mut(&client) {
+            contexts.contexts.remove(&canvas_id);
         }
     }
 
-    /// A canvas with drawing it has not presented stays double buffered where a context can show it.
-    pub fn stop_double_buffering(
+    /// The canvas shows the same content for as long as this answers the same.
+    pub fn generation_of_shown_content(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<u64> {
+        Some(self.context(client, canvas_id)?.presented.generation)
+    }
+
+    /// The surface that holds what the canvas shows now.
+    pub fn shown_surface(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+    ) -> Option<Rc<PaintingSurface>> {
+        Some(self.context_mut(client, canvas_id)?.shown_surface(raster))
+    }
+
+    /// The surface that holds what the canvas shows now, for the window server to show.
+    pub fn presentable_surface(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+    ) -> Option<Rc<PresentableSurface>> {
+        let context = self.context_mut(client, canvas_id)?;
+        context.presented.presents_since_pixels_were_asked_for = Some(0);
+        context.presented.copy(raster, &context.draw_surface).cloned()
+    }
+
+    /// The surface that holds everything that the context of the canvas drew.
+    pub fn draw_surface(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<Rc<PaintingSurface>> {
+        Some(self.context(client, canvas_id)?.draw_surface.clone())
+    }
+
+    /// Lets go of the surfaces that a canvas which stopped changing does not need.
+    pub fn canvas_came_to_rest(
         &mut self,
         client: WebContentClientId,
         raster: &RasterHost,
@@ -250,36 +320,17 @@ impl Canvas2DContexts {
         let Some(context) = self.context_mut(client, canvas_id) else {
             return;
         };
-        if !context.is_double_buffered || (context.drew_since_presenting && some_context_draws_it()) {
+        if context.draws_in_memory_beside_gpu(raster)
+            || (!context.presented.is_on_draw_surface && some_context_draws_it())
+        {
             return;
         }
-        // NB: A canvas that draws in memory presents onto the GPU, where frames draw it without uploading it again.
-        if context.draw_surface.gpu_backend_context() != raster.gpu_backend_context() {
-            return;
-        }
-        context.is_double_buffered = false;
-        context.presented_surfaces = PresentableSurfacePool::default();
-        raster
-            .canvas_surfaces()
-            .move_content(client, canvas_id, &context.draw_surface);
-        // The drawing it has not presented shows now.
-        if context.drew_since_presenting {
-            context.try_present(client, raster, canvas_id);
-        }
+        context.presented.copy = None;
+        context.presented.surfaces_for_copies = PresentableSurfacePool::default();
     }
 
-    pub fn double_buffer_again_if_presented(
-        &mut self,
-        client: WebContentClientId,
-        raster: &RasterHost,
-        canvas_id: CanvasId,
-    ) {
-        let Some(context) = self.context_mut(client, canvas_id) else {
-            return;
-        };
-        if !context.is_double_buffered && !context.drew_since_presenting {
-            context.try_double_buffer_again(client, raster, canvas_id);
-        }
+    fn context(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<&Context> {
+        self.clients.get(&client)?.contexts.get(&canvas_id)
     }
 
     fn context_mut(&mut self, client: WebContentClientId, canvas_id: CanvasId) -> Option<&mut Context> {
@@ -292,57 +343,38 @@ impl Canvas2DContexts {
         client: WebContentClientId,
         raster: &RasterHost,
         segments: &[PreparedCanvas2DSegment],
-        some_context_draws: &dyn Fn(CanvasId) -> bool,
     ) -> Vec<CanvasId> {
         let Some(contexts) = self.clients.get_mut(&client) else {
             return Vec::new();
         };
-        // What is drawn into a canvas that is not double buffered shows at once, so a canvas that the stream leaves
-        // with drawing it has not presented is double buffered again first.
-        let mut draws_without_presenting: HashMap<CanvasId, bool> = HashMap::new();
-        for segment in segments {
-            let Some(context) = contexts.contexts.get(&segment.canvas_id) else {
-                continue;
-            };
-            if context.is_double_buffered {
-                continue;
-            }
-            let drew = draws_without_presenting
-                .entry(segment.canvas_id)
-                .or_insert(context.drew_since_presenting);
-            *drew = (*drew || !segment.tape.is_empty()) && !segment.present;
-        }
-        for (canvas_id, drew) in draws_without_presenting {
-            if drew
-                && some_context_draws(canvas_id)
-                && let Some(context) = contexts.contexts.get_mut(&canvas_id)
-            {
-                context.try_double_buffer_again(client, raster, canvas_id);
-            }
-        }
-
         let mut canvases_that_presented = Vec::new();
         let mut canvases_that_read_gpu_pixels_that_change_outside_skia = Vec::new();
         for segment in segments {
+            let draw_surfaces_of_canvases_read: HashMap<CanvasId, Rc<PaintingSurface>> = segment
+                .summary
+                .canvas_ids
+                .iter()
+                .filter_map(|&id| Some((CanvasId(id), contexts.contexts.get(&CanvasId(id))?.draw_surface.clone())))
+                .collect();
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
             let Some(context) = contexts.contexts.get_mut(&segment.canvas_id) else {
                 continue;
             };
+            if segment.summary.draws {
+                context.will_draw(raster);
+            }
             if !segment.tape.is_empty() {
                 self.canvas_switches
                     .will_draw_into(raster, segment.canvas_id, &context.draw_surface);
-                if context.play(client, raster, segment)
+                if context.play(client, raster, segment, &draw_surfaces_of_canvases_read)
                     && !canvases_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
                 {
                     canvases_that_read_gpu_pixels_that_change_outside_skia.push(segment.canvas_id);
                 }
             }
-            if segment.present
-                && context.drew_since_presenting
-                && context.try_present(client, raster, segment.canvas_id)
-            {
-                context.drew_since_presenting = false;
+            if segment.present && context.drew_since_presenting {
+                context.present(raster);
                 canvases_that_presented.push(segment.canvas_id);
             }
         }

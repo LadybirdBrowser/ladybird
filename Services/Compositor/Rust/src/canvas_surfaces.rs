@@ -4,11 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The surfaces of the canvases of WebContent processes: the one that a canvas shows, and the one that the context of a
-//! 2D canvas draws into.
+//! The surfaces that the WebGL and the placeholder canvases of WebContent processes show, and what the canvases of every
+//! kind share: where their IDs and the generations of their content come from.
 
 use crate::host::WebContentClientId;
-use crate::raster_host::CanvasContent;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::PresentableSurface;
 use libcompositing_rust::display_list::commands::CanvasId;
@@ -53,7 +52,6 @@ type OwnedCanvasId = (WebContentClientId, CanvasId);
 #[derive(Default)]
 pub struct CanvasSurfaces {
     shown: RefCell<HashMap<OwnedCanvasId, ShownContent>>,
-    drawn_into: RefCell<HashMap<OwnedCanvasId, Rc<PaintingSurface>>>,
     last_reserved_id: Cell<u64>,
     last_content_generation: Cell<u64>,
 }
@@ -66,56 +64,53 @@ impl CanvasSurfaces {
         last_id + 1
     }
 
-    /// The canvas shows the new content of the surface.
-    pub fn show(&self, client: WebContentClientId, canvas_id: CanvasId, surface: impl Into<CanvasSurface>) {
+    /// A generation that no content of a canvas has had.
+    pub fn next_content_generation(&self) -> u64 {
         let generation = self.last_content_generation.get() + 1;
         self.last_content_generation.set(generation);
+        generation
+    }
+
+    /// The canvas shows the new content of the surface.
+    pub fn show(&self, client: WebContentClientId, canvas_id: CanvasId, surface: impl Into<CanvasSurface>) {
         let content = ShownContent {
             surface: surface.into(),
-            generation,
+            generation: self.next_content_generation(),
         };
         self.shown.borrow_mut().insert((client, canvas_id), content);
     }
 
-    /// The canvas shows the same content from another surface, so what was drawn of it stays current.
-    pub fn move_content(&self, client: WebContentClientId, canvas_id: CanvasId, surface: impl Into<CanvasSurface>) {
-        let mut shown = self.shown.borrow_mut();
-        let content = shown.get_mut(&(client, canvas_id));
-        content.expect("the canvas shows content").surface = surface.into();
-    }
-
-    pub fn set_drawn_into(&self, client: WebContentClientId, canvas_id: CanvasId, surface: Rc<PaintingSurface>) {
-        self.drawn_into.borrow_mut().insert((client, canvas_id), surface);
-    }
-
     pub fn remove(&self, client: WebContentClientId, canvas_id: CanvasId) {
         self.shown.borrow_mut().remove(&(client, canvas_id));
-        self.drawn_into.borrow_mut().remove(&(client, canvas_id));
     }
 
     pub fn forget_client(&self, client: WebContentClientId) {
         self.shown.borrow_mut().retain(|&(owner, _), _| owner != client);
-        self.drawn_into.borrow_mut().retain(|&(owner, _), _| owner != client);
     }
 
-    /// The surface that the canvas shows now, if it shows one.
-    pub fn shown(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<Rc<PaintingSurface>> {
+    /// The surface that the canvas shows now. None for a 2D canvas, which `RasterHost::surface_shown_by_canvas` finds.
+    pub fn surface_of_webgl_or_placeholder_canvas(
+        &self,
+        client: WebContentClientId,
+        canvas_id: CanvasId,
+    ) -> Option<Rc<PaintingSurface>> {
         let shown = self.shown.borrow();
         Some(shown.get(&(client, canvas_id))?.surface.painting_surface.clone())
     }
 
-    /// The surface that the context of the canvas draws into, if it is a 2D context.
-    pub fn drawn_into(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<Rc<PaintingSurface>> {
-        self.drawn_into.borrow().get(&(client, canvas_id)).cloned()
+    /// The surface that the canvas shows now, if the window server can show it.
+    pub fn presentable_surface(
+        &self,
+        client: WebContentClientId,
+        canvas_id: CanvasId,
+    ) -> Option<Rc<PresentableSurface>> {
+        let shown = self.shown.borrow();
+        shown.get(&(client, canvas_id))?.surface.presentable_surface.upgrade()
     }
 
-    pub fn content(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<CanvasContent> {
-        let shown = self.shown.borrow();
-        let content = shown.get(&(client, canvas_id))?;
-        Some(CanvasContent {
-            content_generation: content.generation,
-            presentable_surface: content.surface.presentable_surface.upgrade(),
-        })
+    /// The canvas shows the same content for as long as this answers the same.
+    pub fn generation_of_shown_content(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<u64> {
+        Some(self.shown.borrow().get(&(client, canvas_id))?.generation)
     }
 }
 
@@ -137,40 +132,34 @@ mod tests {
         let surfaces = CanvasSurfaces::default();
         let canvas = CanvasId(surfaces.reserve_ids(1));
         let shown = surface();
-        let drawn_into = surface();
         surfaces.show(OWNER, canvas, &shown);
-        surfaces.set_drawn_into(OWNER, canvas, drawn_into.clone());
 
-        assert!(Rc::ptr_eq(&surfaces.shown(OWNER, canvas).unwrap(), &shown));
-        assert!(Rc::ptr_eq(&surfaces.drawn_into(OWNER, canvas).unwrap(), &drawn_into));
-        assert!(surfaces.shown(OTHER, canvas).is_none());
-        assert!(surfaces.drawn_into(OTHER, canvas).is_none());
-        assert!(surfaces.content(OTHER, canvas).is_none());
+        assert!(Rc::ptr_eq(
+            &surfaces.surface_of_webgl_or_placeholder_canvas(OWNER, canvas).unwrap(),
+            &shown
+        ));
+        assert!(surfaces.surface_of_webgl_or_placeholder_canvas(OTHER, canvas).is_none());
+        assert!(surfaces.generation_of_shown_content(OTHER, canvas).is_none());
 
         surfaces.remove(OTHER, canvas);
         surfaces.forget_client(OTHER);
-        assert!(surfaces.shown(OWNER, canvas).is_some());
+        assert!(surfaces.surface_of_webgl_or_placeholder_canvas(OWNER, canvas).is_some());
         surfaces.forget_client(OWNER);
-        assert!(surfaces.shown(OWNER, canvas).is_none());
-        assert!(surfaces.drawn_into(OWNER, canvas).is_none());
+        assert!(surfaces.surface_of_webgl_or_placeholder_canvas(OWNER, canvas).is_none());
     }
 
     #[test]
-    fn content_stays_current_when_it_moves_to_another_surface() {
+    fn a_canvas_shows_the_latest_content_it_was_given() {
         let surfaces = CanvasSurfaces::default();
         let canvas = CanvasId(surfaces.reserve_ids(1));
-        let generation = || surfaces.content(OWNER, canvas).unwrap().content_generation;
         surfaces.show(OWNER, canvas, &surface());
-        let shown_first = generation();
+        let first_generation = surfaces.generation_of_shown_content(OWNER, canvas);
+        assert!(surfaces.presentable_surface(OWNER, canvas).is_none());
 
         let presentable_surface = PresentableSurface::shown_by_no_window_server(surface());
-        surfaces.move_content(OWNER, canvas, &presentable_surface);
-        assert_eq!(generation(), shown_first);
-        let content = surfaces.content(OWNER, canvas).unwrap();
-        assert!(Rc::ptr_eq(&content.presentable_surface.unwrap(), &presentable_surface));
-
-        surfaces.show(OWNER, canvas, &surface());
-        assert_ne!(generation(), shown_first);
-        assert!(surfaces.content(OWNER, canvas).unwrap().presentable_surface.is_none());
+        surfaces.show(OWNER, canvas, &presentable_surface);
+        assert_ne!(surfaces.generation_of_shown_content(OWNER, canvas), first_generation);
+        let shown = surfaces.presentable_surface(OWNER, canvas).unwrap();
+        assert!(Rc::ptr_eq(&shown, &presentable_surface));
     }
 }
