@@ -1,0 +1,23 @@
+width=140px height= box=140 image=140
+width=70px height= box=70 image=70
+div none (40, 20): width= height=
+div horizontal (40, 20): width=140px height=
+div vertical (40, 20): width= height=100px
+div inline (40, 20): width=140px height=
+div block (40, 20): width= height=100px
+div inline (40, 20) writing-mode: vertical-lr: width= height=100px
+div block (40, 20) writing-mode: vertical-lr: width=140px height=
+div inline (-40, 20) writing-mode: vertical-rl: width= height=100px
+div block (-40, 20) writing-mode: vertical-rl: width=140px height=
+div both (40, 0): width=140px height=
+div both (0, 20): width= height=100px
+div both (0, 0): width= height=
+div both (40, 20) and back: width=100px height=80px
+div horizontal (0, 20): width= height=
+div vertical (40, 0): width= height=
+textarea horizontal (40, 20): width=140px height=
+textarea vertical (40, 20): width= height=100px
+div horizontal (40, 20) box-sizing: border-box: width=140px height=
+div horizontal (40, 20) height: 50%: width=140px height=50%
+div horizontal (40, 20) height: 70px !important: width=140px height=70px !important
+div horizontal (40, 20) width: 90px !important: width=130px height=

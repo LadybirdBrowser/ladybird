@@ -21,6 +21,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point_in_flat_tree};
 use crate::html::focus::is_inert;
+use crate::painting::chrome_geometry::{PhysicalAxes, is_chrome_mirrored, physical_resize_axes};
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
@@ -551,39 +552,28 @@ pub(crate) fn resized_size(
     slot: NodeSlotId,
     initial_border_box_size: FfiCssPixelSize,
     delta: CssPixelPoint,
-) -> Option<FfiCssPixelSize> {
-    use crate::css::css_enums::{box_sizing, resize, writing_mode};
+) -> Option<(FfiCssPixelSize, PhysicalAxes)> {
+    use crate::css::css_enums::box_sizing;
 
     read_rows(host, |rows| {
         if !rows.paintable_row_is_populated(slot) {
             return None;
         }
         let style = rows.node_style_if_live(slot)?;
-        let resize = style.box_values().resize;
-        if resize == resize::NONE {
+        let axes = physical_resize_axes(rows, slot);
+        if !axes.horizontal && !axes.vertical {
             return None;
         }
 
-        let horizontal_writing_mode = style.writing_mode() == writing_mode::HORIZONTAL_TB;
-        let resize_x = resize == resize::BOTH
-            || resize == resize::HORIZONTAL
-            || (resize == resize::INLINE && horizontal_writing_mode)
-            || (resize == resize::BLOCK && !horizontal_writing_mode);
-        let resize_y = resize == resize::BOTH
-            || resize == resize::VERTICAL
-            || (resize == resize::INLINE && !horizontal_writing_mode)
-            || (resize == resize::BLOCK && horizontal_writing_mode);
-
-        let zero = CssPixels::from_raw(0);
-        let mut dx = if resize_x { delta.x } else { zero };
-        let dy = if resize_y { delta.y } else { zero };
-        if crate::painting::chrome_geometry::is_chrome_mirrored(rows, slot) {
-            dx = -dx;
-        }
+        let dx = if is_chrome_mirrored(rows, slot) {
+            -delta.x
+        } else {
+            delta.x
+        };
         // NB: The element stays at least as large as its resizer is without zoom, as ChromeMetrics sizes it.
         let zoom_invariant_resize_gripper_size = CssPixels::from_integer(12);
         let mut width = zoom_invariant_resize_gripper_size.max(initial_border_box_size.width + dx);
-        let mut height = zoom_invariant_resize_gripper_size.max(initial_border_box_size.height + dy);
+        let mut height = zoom_invariant_resize_gripper_size.max(initial_border_box_size.height + delta.y);
 
         if let Some(containing_block) = rows.node_containing_block_if_live(slot)
             && rows.paintable_row_is_populated(containing_block)
@@ -606,7 +596,7 @@ pub(crate) fn resized_size(
             height -= padding.top + padding.bottom + style.border_top_width() + style.border_bottom_width();
         }
 
-        Some(FfiCssPixelSize { width, height })
+        Some((FfiCssPixelSize { width, height }, axes))
     })
 }
 

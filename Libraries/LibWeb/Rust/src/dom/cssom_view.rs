@@ -1630,6 +1630,7 @@ pub enum ResizerPointerEvent {
 pub(crate) struct ResizeAction {
     element: crate::editing::document_editing::WeakNode,
     pointer_down_origin: CssPixelPoint,
+    last_delta: CssPixelPoint,
     initial_border_box_size: crate::layout::used_values::FfiCssPixelSize,
 }
 
@@ -1691,11 +1692,12 @@ pub fn resizer_pointer_event(
             ResizeAction {
                 element: crate::editing::document_editing::WeakNode::new(element),
                 pointer_down_origin: position,
+                last_delta: CssPixelPoint::default(),
                 initial_border_box_size,
             }
         }
-        Some(action) => {
-            resize_element(&mut main_thread, element, &action, position);
+        Some(mut action) => {
+            resize_element(&mut main_thread, element, &mut action, position);
             action
         }
     };
@@ -1732,7 +1734,7 @@ pub fn cancel_resize_if_target_removed(cx: impl OnMainThread, document: &NodeCel
 fn resize_element(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    action: &ResizeAction,
+    action: &mut ResizeAction,
     pointer_position: CssPixelPoint,
 ) {
     use crate::css::property_metadata::property_id;
@@ -1740,13 +1742,25 @@ fn resize_element(
         x: pointer_position.x - action.pointer_down_origin.x,
         y: pointer_position.y - action.pointer_down_origin.y,
     };
-    let Some(size) = host_of(main_thread, element).and_then(|host| {
+    let previous = core::mem::replace(&mut action.last_delta, delta);
+    if delta == previous {
+        return;
+    }
+    let Some((size, axes)) = host_of(main_thread, element).and_then(|host| {
         let slot = layout_node(main_thread, host, element)?;
         crate::layout::script_entries::resized_size(host, slot, action.initial_border_box_size, delta)
     }) else {
         return;
     };
-    for (property, length) in [(property_id::WIDTH, size.width), (property_id::HEIGHT, size.height)] {
+    // https://drafts.csswg.org/css-ui/#resize
+    // If an element is resized in only one dimension, only the corresponding property is set, not both.
+    for (property, length, changed) in [
+        (property_id::WIDTH, size.width, axes.horizontal && delta.x != previous.x),
+        (property_id::HEIGHT, size.height, axes.vertical && delta.y != previous.y),
+    ] {
+        if !changed {
+            continue;
+        }
         let value = format!("{:.2}px", length.to_double().max(0.0));
         hooks::set_inline_style_property(
             main_thread,

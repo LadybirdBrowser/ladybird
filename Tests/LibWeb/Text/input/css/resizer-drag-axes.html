@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div, textarea {
+        overflow: auto;
+        width: 100px;
+        height: 80px;
+        padding: 5px;
+        border: 3px solid;
+        margin: 50px;
+    }
+
+    #image-box {
+        resize: horizontal;
+        overflow: hidden;
+        height: auto;
+        padding: 0;
+        border: none;
+    }
+
+    img {
+        display: block;
+        width: 100%;
+        height: auto;
+    }
+</style>
+<div id="image-box"><img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'/>"></div>
+<script>
+    function drag(element, dx, dy, back = false) {
+        const rect = element.getBoundingClientRect();
+        const x = element.style.writingMode === "vertical-rl" ? rect.left + 5 : rect.right - 5;
+        const y = rect.bottom - 5;
+        internals.mouseDown(x, y);
+        if (dx || dy) {
+            internals.mouseMove(x + dx / 2, y + dy / 2, 0, 1);
+            internals.mouseMove(x + dx, y + dy, 0, 1);
+        }
+        if (back)
+            internals.mouseMove(x, y, 0, 1);
+        internals.mouseUp(back ? x : x + dx, back ? y : y + dy);
+    }
+
+    function check(resize, dx, dy, { style = "", tag = "div", back = false } = {}) {
+        const element = document.createElement(tag);
+        element.style.cssText = style;
+        element.style.resize = resize;
+        document.body.append(element);
+        drag(element, dx, dy, back);
+        const size = property => element.style[property] + (element.style.getPropertyPriority(property) ? " !important" : "");
+        println(`${tag} ${resize} (${dx}, ${dy})${back ? " and back" : ""}${style ? " " + style : ""}: width=${size("width")} height=${size("height")}`);
+        element.remove();
+    }
+
+    promiseTest(async () => {
+        const box = document.getElementById("image-box");
+        const image = box.firstElementChild;
+        await image.decode();
+        for (const dx of [40, -70]) {
+            drag(box, dx, 20);
+            println(`width=${box.style.width} height=${box.style.height} box=${box.offsetHeight} image=${image.offsetHeight}`);
+        }
+        box.remove();
+
+        check("none", 40, 20);
+        check("horizontal", 40, 20);
+        check("vertical", 40, 20);
+        check("inline", 40, 20);
+        check("block", 40, 20);
+        for (const mode of ["vertical-lr", "vertical-rl"]) {
+            const style = `writing-mode: ${mode}`;
+            const dx = mode === "vertical-lr" ? 40 : -40;
+            check("inline", dx, 20, { style });
+            check("block", dx, 20, { style });
+        }
+        check("both", 40, 0);
+        check("both", 0, 20);
+        check("both", 0, 0);
+        check("both", 40, 20, { back: true });
+        check("horizontal", 0, 20);
+        check("vertical", 40, 0);
+        check("horizontal", 40, 20, { tag: "textarea" });
+        check("vertical", 40, 20, { tag: "textarea" });
+        check("horizontal", 40, 20, { style: "box-sizing: border-box" });
+        check("horizontal", 40, 20, { style: "height: 50%" });
+        check("horizontal", 40, 20, { style: "height: 70px !important" });
+        check("horizontal", 40, 20, { style: "width: 90px !important" });
+    });
+</script>
