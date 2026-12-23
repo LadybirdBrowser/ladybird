@@ -296,15 +296,14 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 return;
             }
             push_state_to_ui();
-            FFI::async_view_request_display_capture_choice(ui->service(), view_id(), choice_id, options, origin_of_asking_document, m_replies.track([this, choice_id](IPC::ReplyOr<Optional<WebView::DisplayCaptureChoice>> reply) {
-                answer_display_capture_choice(choice_id, reply.value_or({}));
+            FFI::async_view_request_display_capture_choice(ui->service(), view_id(), options, origin_of_asking_document, m_display_capture_choice.track([this, choice_id](IPC::ReplyOr<Optional<WebView::DisplayCaptureChoice>> reply) {
+                if (!was_superseded(reply))
+                    answer_display_capture_choice(choice_id, reply.value_or({}));
             }));
         };
 
-        on_withdraw_display_capture_choice = [this](u64 choice_id) {
-            if (auto* ui = ConnectionFromUI::the())
-                ui->send<Messages::HubClient::ViewWithdrawDisplayCaptureChoice>(view_id(), choice_id);
-        };
+        // NB: The Hub asks for one choice at a time in the whole browser.
+        on_withdraw_display_capture_choice = [this](u64) { m_display_capture_choice.cancel_all(); };
 
         on_request_security_key_prompt = [this](WebView::SecurityKeyPromptKind kind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel) {
             auto* ui = ConnectionFromUI::the();

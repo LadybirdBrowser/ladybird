@@ -43,7 +43,8 @@ public:
 private:
     bool is_host_shown_to_user() const;
     PasskeyPopover& passkey_popover();
-    void show_display_source_picker(u64 choice_id, ScreenCapture::SelectionOptions, URL::Origin const& origin_of_asking_document, Function<void(Optional<WebView::DisplayCaptureChoice>)> on_answer);
+    void show_display_source_picker(ScreenCapture::SelectionOptions, URL::Origin const& origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>>);
+    void withdraw_display_source_picker();
 
     QWidget& m_host;
     WebContentView& m_view;
@@ -52,7 +53,6 @@ private:
     PermissionPromptQueue m_permission_prompts;
     QPointer<PasskeyPopover> m_passkey_popover;
     QPointer<DisplaySourcePicker> m_display_source_picker;
-    u64 m_display_source_picker_choice_id { 0 };
 };
 
 }

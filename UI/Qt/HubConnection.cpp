@@ -1348,18 +1348,12 @@ void HubConnection::view_cancel_paste_confirmation(u64 view_id)
         view->on_cancel_paste_confirmation();
 }
 
-void HubConnection::view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply)
+void HubConnection::view_request_display_capture_choice(u64 view_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_display_capture_choice)
-        view->on_request_display_capture_choice(choice_id, options, origin_of_asking_document, move(reply));
+        view->on_request_display_capture_choice(options, origin_of_asking_document, move(reply));
     else
         reply({});
-}
-
-void HubConnection::view_withdraw_display_capture_choice(u64 view_id, u64 choice_id)
-{
-    if (auto* view = RemoteView::find(view_id); view && view->on_withdraw_display_capture_choice)
-        view->on_withdraw_display_capture_choice(choice_id);
 }
 
 void HubConnection::view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible)
