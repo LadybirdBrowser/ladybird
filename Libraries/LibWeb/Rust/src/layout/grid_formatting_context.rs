@@ -7139,7 +7139,12 @@ impl<'pass> GridFormattingContext<'pass> {
             formatting_context::LaidOutChild {
                 node: item.box_,
                 metrics: &metrics,
-                content_baselines: laid_out_item.content_baselines,
+                // NB: A scroll container gives the baselines it aligns by, which are clamped to its border edge.
+                content_baselines: self.clamp_scroll_container_content_baselines(
+                    item,
+                    &metrics,
+                    laid_out_item.content_baselines,
+                ),
                 content_offset: laid_out_item.content_offset.unwrap_or_default(),
             },
             baseline_set,
@@ -7175,8 +7180,8 @@ impl<'pass> GridFormattingContext<'pass> {
                 .grid_lanes_baseline_item(lanes, baseline_set)
                 .map(|(baseline, _, _)| baseline);
         }
-        let (item, source) = self.baseline_item(baseline_set)?;
-        self.baseline_of_placed_item(item, baseline_set, source)
+        let (item, item_baseline_set, source) = self.baseline_item(baseline_set)?;
+        self.baseline_of_placed_item(item, item_baseline_set, source)
     }
 
     /// The mirror shift of the baseline of `baseline_set` the items give the container, see
@@ -7185,62 +7190,94 @@ impl<'pass> GridFormattingContext<'pass> {
         let baseline_item = match self.lanes {
             Some(lanes) if !lanes.stacking_axis().is_column() => self
                 .grid_lanes_baseline_item(lanes, baseline_set)
-                .map(|(_, item, source)| (item, source)),
+                .map(|(_, item, source)| (item, baseline_set, source)),
             _ => self.baseline_item(baseline_set),
         };
-        baseline_item.map_or_else(CssPixels::default, |(item, source)| {
+        baseline_item.map_or_else(CssPixels::default, |(item, baseline_set, source)| {
             // NB: The last baseline of a scroll container's contents is exported where mirroring puts it already.
             if self.exports_scroll_container_last_baseline(item, baseline_set, source) {
                 return CssPixels::default();
             }
+            let metrics = self.cells_of(item);
             formatting_context::mirror_shift_of_child_baseline(
                 &self.run.pass,
                 item.box_,
-                &self.cells_of(item),
-                self.laid_out_item(item).content_baselines,
+                &metrics,
+                self.clamp_scroll_container_content_baselines(
+                    item,
+                    &metrics,
+                    self.laid_out_item(item).content_baselines,
+                ),
                 baseline_set,
                 source,
             )
         })
     }
 
-    /// The item whose baseline gives the container its baseline of `baseline_set`, with where that baseline comes from.
+    /// The item whose baseline gives the container its baseline of `baseline_set`, with the baseline set of the item
+    /// that gives it and where that baseline comes from.
     fn baseline_item(
         &self,
         baseline_set: formatting_context::BaselineSet,
-    ) -> Option<(GridItem, formatting_context::ChildBaselineSource)> {
+    ) -> Option<(
+        GridItem,
+        formatting_context::BaselineSet,
+        formatting_context::ChildBaselineSource,
+    )> {
         let row_major_order = |item: &&GridItem| (item.row, item.column);
         // 1. If any of the grid items whose areas intersect the grid container's first row/column participate in
         //    baseline alignment in that axis, the grid container's baseline set is generated from the shared alignment
         //    baseline of those grid items.
-        let participating = (baseline_set == formatting_context::BaselineSet::First)
-            .then(|| {
-                self.items
-                    .iter()
-                    .filter(|item| {
-                        // NB: Auto margins disable the effects of self-alignment, baseline alignment included.
-                        item.row == 0
-                            && self.item_alignment(**item, Axis::Row).position == SelfPosition::Baseline
-                            && !self.item_has_auto_margin_in_rows(**item)
-                    })
-                    .min_by_key(row_major_order)
-            })
-            .flatten();
+        // INTEROP: Like other browsers, the last baseline comes from the items in the last row in the same way. The
+        //          group of the items that align by the same baseline set as the container's baseline is preferred,
+        //          and the group of the other set is used where there is none.
+        let row = match baseline_set {
+            formatting_context::BaselineSet::First => Some(0),
+            formatting_context::BaselineSet::Last => self
+                .items
+                .iter()
+                .map(|item| item.row.max(0) as usize + item.span(Axis::Row).max(1) - 1)
+                .max(),
+        };
+        let group_item = |group: formatting_context::BaselineSet| {
+            self.items
+                .iter()
+                .filter(|item| {
+                    Some(self.item_row_baseline_track(**item)) == row
+                        && self.item_participates_in_row_baseline_alignment(**item)
+                        && self.item_row_baseline_set(**item) == group
+                })
+                .min_by_key(row_major_order)
+        };
+        let other_set = match baseline_set {
+            formatting_context::BaselineSet::First => formatting_context::BaselineSet::Last,
+            formatting_context::BaselineSet::Last => formatting_context::BaselineSet::First,
+        };
+        let participating = group_item(baseline_set)
+            .or_else(|| group_item(other_set))
+            .map(|item| (item, self.item_row_baseline_set(*item)));
         // 2. Otherwise, if the grid container has at least one grid item, the grid container's first (last) baseline
         //    set is generated from the alignment baseline of the first (last) grid item in row-major grid order
         //    (according to the writing mode of the grid container). If the grid item has no alignment baseline in the
         //    grid's inline axis, then one is first synthesized from its border edges.
-        let item = participating.or_else(|| match baseline_set {
-            formatting_context::BaselineSet::First => self.items.iter().min_by_key(row_major_order),
-            formatting_context::BaselineSet::Last => self.items.iter().max_by_key(row_major_order),
+        let is_participating = participating.is_some();
+        let (item, item_baseline_set) = participating.or_else(|| {
+            match baseline_set {
+                formatting_context::BaselineSet::First => self.items.iter().min_by_key(row_major_order),
+                formatting_context::BaselineSet::Last => self.items.iter().max_by_key(row_major_order),
+            }
+            .map(|item| (item, baseline_set))
         })?;
-        // NB: An item in another writing mode has no baseline in the grid's inline axis.
-        let source = if self.item_style(*item).writing_mode() != self.container_style.writing_mode() {
+        // NB: An item in another writing mode has no baseline in the grid's inline axis, unless only its block flow
+        //     runs the other way. An item that aligns by its baseline gives the container the baseline it aligned by.
+        let source = if self.item_style(*item).writing_mode() != self.container_style.writing_mode()
+            && (!is_participating || self.item_establishes_orthogonal_flow(*item))
+        {
             formatting_context::ChildBaselineSource::Synthesized
         } else {
             formatting_context::ChildBaselineSource::OwnOrSynthesized
         };
-        Some((*item, source))
+        Some((*item, item_baseline_set, source))
     }
 
     fn used_track_list_data(&self, axis: Axis, subgrid: bool) -> OwnedUsedGridTrackList {
