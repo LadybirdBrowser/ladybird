@@ -322,10 +322,11 @@ pub struct FfiRasterHost {
         bool,
         Web_Bindings_PredefinedColorSpace,
     ) -> *const PaintingSurface,
-    /// Arguments: the client, the fonts it described last, the image frames it registered, and where what keeps them is
-    /// written. Those that the client replaces or takes back afterwards stay as they are now.
+    /// Arguments: the client, the fonts it described last, the image frames it registered, where the size of the pixels
+    /// of each image frame is written, and where what keeps them is. Those that the client replaces or takes back
+    /// afterwards stay as they are now.
     pub keep_canvas_2d_resources:
-        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>, ak::Span<'_, u64>, *mut FfiCppObject),
+        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>, ak::Span<'_, u64>, *mut usize, *mut FfiCppObject),
     /// Arguments: the client, and what `keep_canvas_2d_resources` made for it, or null. The 2D canvases of the client
     /// draw with it until this is called again.
     pub set_canvas_2d_resources: unsafe extern "C" fn(*mut c_void, u64, *const c_void),
@@ -589,7 +590,7 @@ impl RasterHost {
         client: WebContentClientId,
         canvas_id: CanvasId,
     ) -> Option<Rc<PaintingSurface>> {
-        self.canvas_2d_contexts().draw_surface(client, canvas_id)
+        self.canvas_2d_contexts().draw_surface(client, self, canvas_id)
     }
 
     fn generation_of_shown_canvas_content(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<u64> {
@@ -1043,27 +1044,30 @@ impl RasterHost {
         }
     }
 
-    /// None where the commands draw nothing that has to be kept.
+    /// Answers what keeps the resources, if the commands draw any, and the size of the pixels of each image frame.
     pub fn keep_canvas_2d_resources(
         &self,
         client: WebContentClientId,
         summary: &Canvas2DTapeSummary,
-    ) -> Option<Canvas2DResources> {
+    ) -> (Option<Canvas2DResources>, Vec<usize>) {
+        let mut image_frame_sizes = vec![0; summary.image_frame_ids.len()];
         if summary.font_ids.is_empty() && summary.image_frame_ids.is_empty() {
-            return None;
+            return (None, image_frame_sizes);
         }
         let mut resources = FfiCppObject::default();
-        // SAFETY: The host outlives this, and hands over the object it writes.
-        unsafe {
+        // SAFETY: The host outlives this, writes one size for each image frame, and hands over the object it writes.
+        let resources = unsafe {
             (self.0.keep_canvas_2d_resources)(
                 self.host(),
                 client.0,
                 ak::Span::new(&summary.font_ids),
                 ak::Span::new(&summary.image_frame_ids),
+                image_frame_sizes.as_mut_ptr(),
                 &raw mut resources,
             );
             CppObject::adopt(resources).map(Canvas2DResources)
-        }
+        };
+        (resources, image_frame_sizes)
     }
 
     pub fn with_canvas_2d_resources(

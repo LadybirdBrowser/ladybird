@@ -413,6 +413,7 @@ fn only_changes_state(command_type: DisplayListCommandType) -> bool {
 pub struct Canvas2DTapeSummary {
     /// Whether the commands draw, rather than only change the state that later commands draw with.
     pub draws: bool,
+    pub draws_video_frames: bool,
     pub font_ids: Vec<u64>,
     pub image_frame_ids: Vec<u64>,
     pub canvas_ids: Vec<u64>,
@@ -471,6 +472,7 @@ impl Canvas2DTapeSummary {
                 self.note_compositing(payload, &command.compositing);
             }
             DisplayListCommandType::Canvas2DDrawVideoFrame => {
+                self.draws_video_frames = true;
                 self.note_compositing(payload, &read_command::<Canvas2DDrawVideoFrame>(payload).compositing);
             }
             _ => {}
@@ -699,6 +701,7 @@ mod tests {
             Canvas2DTapeSummary::of(writer.bytes()),
             Canvas2DTapeSummary {
                 draws: true,
+                draws_video_frames: false,
                 font_ids: vec![7, 8],
                 image_frame_ids: vec![4, 5, 6, 9],
                 canvas_ids: vec![3],

@@ -60,7 +60,7 @@ public:
     void destroy_webgl_context(Compositing::CanvasId);
 
     [[nodiscard]] bool describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const&, Compositing::RegisteredTypefaces const&);
-    NonnullOwnPtr<Canvas2DResources> keep_canvas_2d_resources(ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) const;
+    NonnullOwnPtr<Canvas2DResources> keep_canvas_2d_resources(ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids, size_t* image_frame_sizes) const;
     void set_canvas_2d_resources(Canvas2DResources const* resources) { m_canvas_2d_resources = resources; }
     // The painter draws with the resources that are set when it does, and this host has to outlive it.
     NonnullOwnPtr<SkiaPainter> create_2d_painter(Gfx::PaintingSurface&);
