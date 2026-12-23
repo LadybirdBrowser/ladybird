@@ -110,7 +110,7 @@ def main():
                 yield libs[n][which]
                 yield from under(libs[n][2], seen_names, which)
 
-    commands = []  # (record, argv, outputs, inputs, depfile, comment)
+    commands = []  # (record, argv, outputs, inputs, depfile, comment, dependencies)
     for r in units:
         package = r["env"].get("CARGO_PKG_NAME", "")
         tags = sorted(subst.tags_in(r["argv"], r["env"]))
@@ -119,7 +119,7 @@ def main():
             ins = [r["argv"][0]] + [stamps[t] for t in tags] + package_depends.get(package, [])
             ins += [r["env"][v] for v in options.file_variable if r["env"].get(v)]
             comment = f"Running build script of {package}"
-            commands.append((r, r["argv"], [stamp], ins, stamp + ".d", comment))
+            commands.append((r, r["argv"], [stamp], ins, stamp + ".d", comment, []))
             continue
         argv = r["argv"]
         args = argv[1:]
@@ -133,18 +133,21 @@ def main():
         if linking:
             # Linking takes the rlibs of everything below, not just the metadata the compile needs.
             ins += sorted(p for p in set(under(externs(args), set(), 0)) if not p.endswith((".so", ".dylib")))
+        # What rustc reads of the dependencies, for a distributor that sends the job elsewhere: their metadata, and
+        # that of what they depend on, which rustc finds in the dependency directory.
+        dependencies = sorted(set(externs(args)) | set(under(externs(args), set(), 0 if linking else 1)))
         built = [p for k, p in outs.items() if k != "dep-info"]
-        commands.append((r, argv, built, ins, outs.get("dep-info"), f"Compiling {package or crate}"))
+        commands.append((r, argv, built, ins, outs.get("dep-info"), f"Compiling {package or crate}", dependencies))
         for built_path, uplifted in r["uplifts"]:
             # NB: Linked, as cargo does, which also leaves one that cargo linked before alone.
-            commands.append((r, ["ln", "-f", built_path, uplifted], [uplifted], [built_path], None, None))
+            commands.append((r, ["ln", "-f", built_path, uplifted], [uplifted], [built_path], None, None, []))
 
     os.makedirs(options.scripts, exist_ok=True)
     scripts = set()
     produced = set()
     packages = set()
     cmake = []
-    for r, argv, outs, ins, depfile, comment in commands:
+    for r, argv, outs, ins, depfile, comment, dependencies in commands:
         env = r["env"]
         run_in_env = "env " + " ".join(
             [f"-u {shlex.quote(k)}" for k in r["unset"]] + [shlex.quote(f"{k}={v}") for k, v in env.items()]
@@ -158,7 +161,11 @@ def main():
             run = [options.driver, "build-script", outs[0]] + tags + ["--"] + argv
             lines.append(f"{run_in_env} {shlex.join(run)}")
         else:
-            run = [options.driver, "rustc", depfile or ""] + tags + ["--"] + argv
+            listed = "".join(d + "\n" for d in dependencies)
+            dependencies_file = os.path.join(options.scripts, name_of(listed) + ".deps")
+            write_if_changed(dependencies_file, listed)
+            scripts.add(os.path.basename(dependencies_file))
+            run = [options.driver, "rustc", depfile or "", dependencies_file] + tags + ["--"] + argv
             lines.append(f"{run_in_env} {shlex.join(run)}")
             if arg(argv[1:], "--crate-name") == "build_script_build":
                 # cargo runs the build script through a hardlink without the hash.
