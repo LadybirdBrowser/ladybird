@@ -28,6 +28,6 @@ createScriptURL("reject", TrustedScriptURL, HTMLScriptElement src)
 src = "reject": TypeError: Sink HTMLScriptElement src of type 'script' requires a TrustedType to be used
 src = "https://example.com/own.js": "https://example.com/own.js" attribute "https://example.com/own.js"
 createScriptURL("http://[bad", TrustedScriptURL, HTMLScriptElement src)
-src = "http://[bad": "" attribute "http://[bad?checked"
+src = "http://[bad": "http://[bad?checked" attribute "http://[bad?checked"
 supports: true true true false false
 wrong this: TypeError
