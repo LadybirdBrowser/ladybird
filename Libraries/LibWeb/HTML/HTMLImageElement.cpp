@@ -19,10 +19,7 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
-#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -56,7 +53,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 392);
+static_assert(sizeof(HTMLImageElement) == 384);
 #endif
 
 extern "C" {
@@ -85,8 +82,6 @@ static GC::Ref<GC::Function<void()>> steps_with_cell(GC::Cell& cell, void (*step
 
 void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_change()
 {
-    CSS::record_element_replaced_content_input(*this);
-    update_alt_text_shadow_tree();
     if (m_image_document_zoom_level.has_value())
         update_image_document_zoom();
     Painting::push_replaced_image_paint_facts(*this);
@@ -97,20 +92,12 @@ void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_chang
     mark_box(marks);
 }
 
-// Publishes which box the image asks for. A box of the kind it asked for before is built again.
-void HTMLImageElement::record_box_kind()
-{
-    CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
-    auto box_kind = this->box_kind();
-    if (exchange(m_recorded_box_kind, box_kind) != box_kind)
-        set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLImageElementUpdateTheImageData);
-}
-
 HTMLImageElement::HTMLImageElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
     // NB: libweb_rust reads the core of an img element at this offset, see IMAGE_CORE_OFFSET in Rust/src/html/image.rs.
     static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
+    m_image_core.recorded_box_kind = to_underlying(CSS::ElementBoxKind::Image);
     document().register_viewport_client(*this);
 }
 
@@ -275,7 +262,7 @@ void HTMLImageElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(static_cast<DecodedImageData*>(request->image_data));
         visitor.visit(static_cast<SharedResourceRequest*>(request->shared_resource_request));
     }
-    visitor.visit(m_alt_text_node);
+    visitor.visit(m_image_core.alt_text_node);
     visitor.visit(m_document_observer);
     visitor.visit(m_dimension_attribute_source);
     // NB: libweb_rust keeps the map element the img element was found to be associated with, which it keeps alive.
@@ -318,74 +305,6 @@ void HTMLImageElement::inserted()
     //         is first painted, so its load time is no earlier than its insertion.
     if (is<DOM::Document>(root()) && current_request_state() == DOM::RustFFI::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE)
         web_rust_paint_timing_process_an_image_that_finished_loading(*this, current_src().into_raw(), decoded_image_data().ptr(), false, 0, 0);
-}
-
-CSS::ElementBoxKind HTMLImageElement::box_kind() const
-{
-    if (renders_as_alt_text() && !alt().is_empty())
-        return CSS::ElementBoxKind::FromDisplay;
-    return CSS::ElementBoxKind::Image;
-}
-
-void HTMLImageElement::create_alt_text_shadow_tree()
-{
-    VERIFY(!shadow_root());
-
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-
-    auto wrapper = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    // Keep the wrapper from introducing a block or a bidi isolate so the fallback behaves as
-    // ordinary phrasing content.
-    wrapper->set_attribute_value(HTML::AttributeNames::style, "display: inline; unicode-bidi: normal;"_utf16);
-    m_alt_text_node = DOM::Text::create(document(), alt());
-    MUST(wrapper->append_child(*m_alt_text_node));
-    MUST(shadow_root->append_child(*wrapper));
-}
-
-void HTMLImageElement::remove_alt_text_shadow_tree()
-{
-    // A new request can stop the image rendering as its alternative text, which changes the box it asks for.
-    record_box_kind();
-    if (!m_alt_text_node)
-        return;
-
-    set_shadow_root(nullptr);
-    m_alt_text_node = nullptr;
-}
-
-void HTMLImageElement::update_alt_text_shadow_tree()
-{
-    // Whether the image renders as its alternative text decides which box it asks for.
-    record_box_kind();
-    auto alt_text = alt();
-    if (!renders_as_alt_text() || alt_text.is_empty()) {
-        remove_alt_text_shadow_tree();
-        return;
-    }
-
-    if (!m_alt_text_node) {
-        // OPTIMIZATION: Only a connected image is rendered, so one that is not connected gets its alternative text as
-        //               it is prepared for style computation once it connects. An image that the parser or a script
-        //               gives an alt attribute before a src attribute, which makes it pending, never needs it then.
-        if (is_connected())
-            create_alt_text_shadow_tree();
-        return;
-    }
-
-    m_alt_text_node->set_data(alt_text);
-}
-
-bool HTMLImageElement::needs_preparation_for_style_computation() const
-{
-    return !m_alt_text_node && renders_as_alt_text() && !alt().is_empty();
-}
-
-void HTMLImageElement::prepare_for_style_computation()
-{
-    if (needs_preparation_for_style_computation())
-        create_alt_text_shadow_tree();
 }
 
 // NB: Before the img element has its current request, it has one with the initial state.
@@ -629,9 +548,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     case SettleDecodesWaitingForLazyLoad:
         image.settle_decodes_waiting_for_lazy_load(number != 0 ? LazyLoadOutcome::Resumed : LazyLoadOutcome::Superseded);
         return 0;
-    case RemoveAltTextShadowTree:
-        image.remove_alt_text_shadow_tree();
-        return 0;
     case SharedResourceRequestIsTheDocumentsForItsKey: {
         auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(shared_resource_request->key());
         return shared_resource_request->can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == shared_resource_request;
@@ -694,9 +610,6 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
         image.m_last_seen_viewport_size = image.document().viewport_rect().size();
         return 0;
     }
-    case DOM::RustFFI::ImageStep::UpdateAltTextShadowTree:
-        as<HTMLImageElement>(*node).update_alt_text_shadow_tree();
-        return 0;
     case DOM::RustFFI::ImageStep::RequestDocumentRepaint:
         Painting::request_document_repaint(as<DOM::Document>(*node), InvalidateDisplayList::PaintCommands);
         return 0;
@@ -734,33 +647,6 @@ bool HTMLImageElement::allows_auto_sizes() const
 GC::Ptr<DecodedImageData> HTMLImageElement::decoded_image_data() const
 {
     return static_cast<DecodedImageData*>(current_request().image_data);
-}
-
-bool HTMLImageElement::is_image_pending() const
-{
-    // INTEROP: Modeled on Blink's ImageIsPotentiallyAvailable: an image whose fetch is still in
-    //          progress, or whose lazy load is deferred, is expected to produce image data later,
-    //          so the element renders as blank space instead of its alt text while waiting.
-    auto const& current_request = this->current_request();
-    if (current_request.state == DOM::RustFFI::IMAGE_REQUEST_STATE_BROKEN)
-        return false;
-    if (auto shared_resource_request = current_shared_resource_request(); (shared_resource_request && shared_resource_request->is_fetching()) || m_image_core.pending_request)
-        return true;
-    if (m_image_core.lazy_load_resumption_steps)
-        return true;
-    // Every failure path of "update the image data" sets the broken state synchronously, so an
-    // unavailable request on an element with a source is never final: it is either awaiting the
-    // fetch, fetching, or awaiting delivery of a finished fetch's data (the successful-fetch
-    // callback is deferred through a queued task, during which is_fetching() is already
-    // false). A picture parent alone does not count: an img with neither attribute never runs
-    // "update the image data", so it must keep rendering its alt text.
-    if (current_request.state == DOM::RustFFI::IMAGE_REQUEST_STATE_UNAVAILABLE) {
-        if (auto const& src = attribute(HTML::AttributeNames::src); src.has_value() && !src->is_empty())
-            return true;
-        if (has_attribute(HTML::AttributeNames::srcset))
-            return true;
-    }
-    return false;
 }
 
 }

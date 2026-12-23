@@ -44,7 +44,7 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::tree::shadow_including_inclusive_descendants;
 use crate::dom::{slots, top_layer};
 use crate::html::custom_states::with_custom_states;
-use crate::html::{directionality, frameset, html_element, input_shadow_tree, table};
+use crate::html::{directionality, frameset, html_element, html_image_element, input_shadow_tree, table};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
@@ -69,18 +69,16 @@ unsafe extern "C" {
 pub const SIZE_CONTAINER_IS_QUERIED: u8 = 1 << 0;
 pub const SIZE_CONTAINER_DEPENDENT: u8 = 1 << 1;
 
-pub const ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY: u8 = 1 << 0;
-pub const ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES: u8 = 1 << 1;
-pub const ARRIVAL_ASKS_LOCAL_LINK: u8 = 1 << 2;
-pub const ARRIVAL_ASKS_FOCUS_VISIBLE: u8 = 1 << 3;
-pub const ARRIVAL_ASKS_MEDIA_STATES: u8 = 1 << 4;
-pub const ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD: u8 = 1 << 5;
-pub const ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD: u8 = 1 << 6;
+pub const ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES: u8 = 1 << 0;
+pub const ARRIVAL_ASKS_LOCAL_LINK: u8 = 1 << 1;
+pub const ARRIVAL_ASKS_FOCUS_VISIBLE: u8 = 1 << 2;
+pub const ARRIVAL_ASKS_MEDIA_STATES: u8 = 1 << 3;
+pub const ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD: u8 = 1 << 4;
+pub const ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD: u8 = 1 << 5;
 
-pub const ARRIVAL_ANSWERS_NEEDS_PREPARATION: u16 = 1 << 0;
-pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 1;
-pub const ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT: u16 = 1 << 2;
-pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 3;
+pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 0;
+pub const ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT: u16 = 1 << 1;
+pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 2;
 
 pub const BESIDE_ROW_HINTS: u8 = 1 << 0;
 pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 1;
@@ -680,16 +678,13 @@ pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
     true
 }
 
-fn needs_preparation_for_style_computation(element: NodeRef) -> bool {
+fn needs_preparation_for_style_computation(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     let class = element.class_id();
     if class.is_a(NodeClassId::SVGUseElement) {
         return crate::svg::use_element::needs_preparation_for_style_computation(element);
     }
     if class.is_a(NodeClassId::HTMLImageElement) {
-        let mut facts = FfiElementArrivalFacts::default();
-        // SAFETY: The element is live.
-        unsafe { web_css_element_arrival_facts(element.cell(), ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY, &mut facts) };
-        return facts.answers & ARRIVAL_ANSWERS_NEEDS_PREPARATION != 0;
+        return html_image_element::needs_preparation_for_style_computation(main_thread, element);
     }
     // Departure cancels a queued update. Check an existing placeholder again
     // when the control reconnects, including in another document.
@@ -697,20 +692,20 @@ fn needs_preparation_for_style_computation(element: NodeRef) -> bool {
         || (class.is_a(NodeClassId::HTMLInputElement) && input_shadow_tree::placeholder_element(element).is_some())
 }
 
-fn note_element_awaiting_preparation(host: &DocumentHost, element: NodeRef) {
-    if needs_preparation_for_style_computation(element)
+fn note_element_awaiting_preparation(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) {
+    if needs_preparation_for_style_computation(main_thread, element)
         && let Some(node) = element.style_node_id()
     {
         host.engine_memo().initial_features.note_awaiting_preparation(node);
     }
 }
 
-fn defer_element_initial_features(host: &DocumentHost, element: NodeRef) {
+fn defer_element_initial_features(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) {
     let core = element.element_core().expect("the node is an element");
     core.set_flag(ELEMENT_INITIAL_STYLE_FEATURES_PENDING, true);
     let node = element.style_node_id().expect("a deferred element has an identity");
     host.engine_memo().initial_features.deferred.borrow_mut().push(node);
-    note_element_awaiting_preparation(host, element);
+    note_element_awaiting_preparation(main_thread, host, element);
 }
 
 /// Records the arrival of `elements` in the engine's tree, each standing in no tree before.
@@ -1002,7 +997,7 @@ fn record_subtree_arrivals_with(
                         let assigned_slot = assigned_slot_identity_of(element);
                         match publication.as_deref_mut() {
                             Some(publication) if element.is_connected() => {
-                                note_element_awaiting_preparation(host, element);
+                                note_element_awaiting_preparation(main_thread, host, element);
                                 publication.publish_arrival(
                                     main_thread,
                                     element,
@@ -1011,7 +1006,7 @@ fn record_subtree_arrivals_with(
                             }
                             _ => {
                                 arriving_elements.push((element, unique_node_id, assigned_slot));
-                                defer_element_initial_features(host, element);
+                                defer_element_initial_features(main_thread, host, element);
                             }
                         }
                     }
@@ -1084,7 +1079,7 @@ fn publish_pending_element_features(
                         continue;
                     }
                     if !element.is_connected() {
-                        defer_element_initial_features(host, element);
+                        defer_element_initial_features(main_thread, host, element);
                         continue;
                     }
                     core.set_flag(ELEMENT_INITIAL_STYLE_FEATURES_PENDING, false);

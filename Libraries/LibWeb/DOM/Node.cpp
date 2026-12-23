@@ -312,11 +312,6 @@ Element const* Node::enclosing_link_element() const
     return static_cast<Element const*>(RustFFI::rust_html_enclosing_link_element(this));
 }
 
-Optional<Utf16String> Node::alternative_text() const
-{
-    return {};
-}
-
 // https://dom.spec.whatwg.org/#dom-node-nodename
 Utf16String Node::node_name() const
 {
