@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::sync::{Arc, OnceLock};
+
 use ak::parse_ascii_digits;
 
 use crate::header::{
@@ -246,9 +248,18 @@ pub trait HeaderListView {
 }
 
 // https://fetch.spec.whatwg.org/#concept-header-list
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Eq)]
 pub struct HeaderList {
     headers: Vec<Header>,
+    revision: OnceLock<Arc<()>>,
+}
+
+pub struct HeaderListRevision(Arc<()>);
+
+impl PartialEq for HeaderList {
+    fn eq(&self, other: &Self) -> bool {
+        self.headers == other.headers
+    }
 }
 
 impl HeaderListView for HeaderList {
@@ -261,7 +272,10 @@ impl HeaderListView for HeaderList {
 
 impl From<Vec<Header>> for HeaderList {
     fn from(headers: Vec<Header>) -> Self {
-        Self { headers }
+        Self {
+            headers,
+            ..Self::default()
+        }
     }
 }
 
@@ -274,6 +288,21 @@ impl HeaderList {
         &self.headers
     }
 
+    pub fn revision(&self) -> HeaderListRevision {
+        HeaderListRevision(self.revision.get_or_init(Arc::default).clone())
+    }
+
+    pub fn is_current(&self, revision: &HeaderListRevision) -> bool {
+        self.revision
+            .get()
+            .is_some_and(|current| Arc::ptr_eq(current, &revision.0))
+    }
+
+    fn headers_mut(&mut self) -> &mut Vec<Header> {
+        self.revision.take();
+        &mut self.headers
+    }
+
     pub fn into_headers(self) -> Vec<Header> {
         self.headers
     }
@@ -283,7 +312,7 @@ impl HeaderList {
     }
 
     pub fn clear(&mut self) {
-        self.headers.clear();
+        self.headers_mut().clear();
     }
 
     fn position(&self, name: &[u8]) -> Option<usize> {
@@ -302,32 +331,34 @@ impl HeaderList {
         }
 
         // 2. Append (name, value) to list.
-        self.headers.push(header);
+        self.headers_mut().push(header);
     }
 
     /// Appends a header whose name the caller has spelled as the headers of that name in the list are.
     pub fn append_with_normalized_name(&mut self, header: Header) {
-        self.headers.push(header);
+        self.headers_mut().push(header);
     }
 
     // https://fetch.spec.whatwg.org/#concept-header-list-delete
     pub fn delete(&mut self, name: &[u8]) {
         // To delete a header name name from a header list list, remove all headers whose name is a byte-case-insensitive
         // match for name from list.
-        self.headers.retain(|header| !header.name.eq_ignore_ascii_case(name));
+        self.headers_mut()
+            .retain(|header| !header.name.eq_ignore_ascii_case(name));
     }
 
     pub fn delete_all_matching(&mut self, mut predicate: impl FnMut(&Header) -> bool) {
-        self.headers.retain(|header| !predicate(header));
+        self.headers_mut().retain(|header| !predicate(header));
     }
 
     // https://fetch.spec.whatwg.org/#concept-header-list-set
     pub fn set(&mut self, header: Header) {
         // 1. If list contains name, then set the value of the first such header to value and remove the others.
         if let Some(position) = self.position(&header.name) {
-            self.headers[position].value = header.value;
+            let headers = self.headers_mut();
+            headers[position].value = header.value;
             let mut index = 0;
-            self.headers.retain(|existing_header| {
+            headers.retain(|existing_header| {
                 let is_later_header = index > position;
                 index += 1;
                 !(is_later_header && existing_header.name.eq_ignore_ascii_case(&header.name))
@@ -335,7 +366,7 @@ impl HeaderList {
         }
         // 2. Otherwise, append header (name, value) to list.
         else {
-            self.headers.push(header);
+            self.headers_mut().push(header);
         }
     }
 
@@ -344,13 +375,13 @@ impl HeaderList {
         // 1. If list contains name, then set the value of the first such header to its value, followed by 0x2C 0x20,
         //    followed by value.
         if let Some(position) = self.position(&header.name) {
-            let value = &mut self.headers[position].value;
+            let value = &mut self.headers_mut()[position].value;
             value.extend_from_slice(b", ");
             value.extend_from_slice(&header.value);
         }
         // 2. Otherwise, append (name, value) to list.
         else {
-            self.headers.push(header);
+            self.headers_mut().push(header);
         }
     }
 
@@ -379,6 +410,28 @@ mod tests {
             .map(|(name, value)| Header::new(*name, *value))
             .collect::<Vec<_>>()
             .into()
+    }
+
+    #[test]
+    fn mutations_invalidate_the_revision_of_only_the_changed_list() {
+        let original = list(&[("a", "1")]);
+        let revision = original.revision();
+        assert_eq!(original, list(&[("a", "1")]));
+        for change in [
+            |headers: &mut HeaderList| headers.append(Header::new("b", "2")),
+            |headers: &mut HeaderList| headers.append_with_normalized_name(Header::new("b", "2")),
+            |headers: &mut HeaderList| headers.set(Header::new("a", "2")),
+            |headers: &mut HeaderList| headers.combine(Header::new("a", "2")),
+            |headers: &mut HeaderList| headers.delete(b"a"),
+            |headers: &mut HeaderList| headers.delete_all_matching(|_| true),
+            |headers: &mut HeaderList| headers.clear(),
+        ] {
+            let mut headers = original.clone();
+            assert!(headers.is_current(&revision));
+            change(&mut headers);
+            assert!(!headers.is_current(&revision));
+            assert!(original.is_current(&revision));
+        }
     }
 
     #[test]
