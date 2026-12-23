@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    for (const version of ["webgl", "webgl2"]) {
+        const gl = new OffscreenCanvas(2, 2).getContext(version);
+        const frame = new VideoFrame(new Uint8Array(16), {
+            format: "RGBA", codedWidth: 2, codedHeight: 2, timestamp: 0,
+        });
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        if (version === "webgl2")
+            gl.bindTexture(gl.TEXTURE_3D, gl.createTexture());
+
+        for (const closed of [false, true]) {
+            if (closed)
+                frame.close();
+            function check(name) {
+                const error = gl.getError();
+                const expected = closed ? gl.INVALID_OPERATION : gl.NO_ERROR;
+                println(`${version} ${name} ${closed ? "closed" : "open"}: ${error === expected ? "PASS" : error}`);
+            }
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+            check("texImage2D");
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+            check("texSubImage2D");
+            if (version === "webgl2") {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+                check("texImage2D sized");
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+                check("texSubImage2D sized");
+                gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 2, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+                check("texImage3D");
+                gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, 2, 2, 1, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+                check("texSubImage3D");
+            }
+        }
+    }
+});
+</script>

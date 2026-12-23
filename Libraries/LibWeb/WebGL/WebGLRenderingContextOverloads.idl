@@ -3,8 +3,8 @@ typedef (ImageBitmap or
          HTMLImageElement or
          HTMLCanvasElement or
          HTMLVideoElement or
-         OffscreenCanvas
-         // FIXME: VideoFrame
+         OffscreenCanvas or
+         VideoFrame
          ) TexImageSource;
 
 typedef ([AllowShared] Int32Array or sequence<GLint>) Int32List;

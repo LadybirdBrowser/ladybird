@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../MediaCapture/blue-camera.js"></script>
+<script>
+    const gl = new OffscreenCanvas(1, 1).getContext("webgl");
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+
+    function upload(source, width, height) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR)
+            throw new Error("WebGL error " + error);
+        return pixels;
+    }
+
+    function compare(operation, pixels, reference) {
+        const i = pixels.findIndex((value, index) => Math.abs(value - reference[index]) > 2);
+        if (i !== -1)
+            println(`${operation} at byte ${i}: got ${pixels[i]}, expected ${reference[i]}`);
+    }
+
+    async function describePlanes(frame, name) {
+        const { codedWidth, codedHeight, format, colorSpace } = frame;
+        const bytes = new Uint8Array(frame.allocationSize());
+        const layout = await frame.copyTo(bytes);
+        let description = `${format} ${codedWidth}x${codedHeight} ${bytes.length} bytes`;
+        if (name.includes("-ramp-") || name.includes("-alpha-"))
+            description += ` ${colorSpace.primaries} ${colorSpace.transfer} ${colorSpace.matrix} ${colorSpace.fullRange}`;
+        if (name.endsWith("-17x13.webm")) {
+            const samples = layout.map(plane => bytes[plane.offset]);
+            description += ` ${colorSpace.matrix} ${colorSpace.fullRange ? "full" : "limited"} ${samples}`;
+        }
+        return description;
+    }
+
+    async function check(video, name, { pixelsOnly, expectedIfPlanar } = {}) {
+        const frame = new VideoFrame(video);
+        const { codedWidth: width, codedHeight: height } = frame;
+        const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+        function draw(source) {
+            context.clearRect(0, 0, width, height);
+            context.drawImage(source, 0, 0, width, height);
+            return context.getImageData(0, 0, width, height).data;
+        }
+        const reference = draw(video);
+        const textureReference = upload(video, width, height);
+        if (pixelsOnly || expectedIfPlanar) {
+            println(name);
+            if (expectedIfPlanar && frame.format !== "BGRA") {
+                const actual = await describePlanes(frame, name);
+                if (actual !== expectedIfPlanar)
+                    println(`Got ${actual}, expected ${expectedIfPlanar}`);
+            }
+        } else {
+            println(`${name}: ${await describePlanes(frame, name)}`);
+        }
+        const copied = new Uint8Array(width * height * 4);
+        await frame.copyTo(copied, { format: "RGBA" });
+        compare("drawImage", draw(frame), reference);
+        compare("copyTo", copied, reference);
+        compare("texImage2D", upload(frame, width, height), textureReference);
+        frame.close();
+    }
+
+    promiseTest(async () => {
+        const video = document.createElement("video");
+        video.muted = true;
+        document.body.append(video);
+        async function checkFile(name, options) {
+            await new Promise((resolve, reject) => {
+                video.onloadeddata = resolve;
+                video.onerror = () => reject(new Error(name));
+                video.src = "../../../Assets/" + name;
+            });
+            await check(video, name, options);
+        }
+        for (const name of [
+            "h264-reordered-frames.mp4",
+            "solid-blue-160x120.webm",
+            "solid-blue-10bit-160x120.webm",
+            "av1-aac-fragmented.mp4",
+        ]) {
+            await checkFile(name, { pixelsOnly: true });
+        }
+        await checkFile("vp9-alpha-64x36.webm", { expectedIfPlanar: "I420A 64x36 5760 bytes null null null false" });
+        for (const transfer of ["pq", "hlg"]) {
+            await checkFile(`${transfer}-ramp-8bit-64x36.webm`, {
+                expectedIfPlanar: `I420 64x36 3456 bytes bt2020 ${transfer} bt2020-ncl false`,
+            });
+            await checkFile(`${transfer}-ramp-10bit-64x36.webm`, {
+                expectedIfPlanar: `I420P10 64x36 6912 bytes bt2020 ${transfer} bt2020-ncl false`,
+            });
+        }
+        await checkFile("vp9-420-bt709-tv-17x13.webm", { expectedIfPlanar: "I420 17x13 347 bytes bt709 limited 111,88,173" });
+        await checkFile("vp9-422-bt709-pc-17x13.webm");
+        await checkFile("vp9-444-smpte170m-tv-17x13.webm");
+        const stream = await openBlueCamera();
+        try {
+            await playBlueCamera(video, stream);
+            await new Promise(resolve => {
+                video.requestVideoFrameCallback(() => resolve(check(video, "camera")));
+            });
+        } finally {
+            stream.getTracks().forEach(track => track.stop());
+            video.remove();
+        }
+    });
+</script>

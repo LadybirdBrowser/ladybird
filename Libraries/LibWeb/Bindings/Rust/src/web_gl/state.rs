@@ -723,6 +723,21 @@ impl ContextState {
             return Ok(None);
         }
         let frame = match *source {
+            TexImageSource::VideoFrame(video) => match video
+                .held_frame()
+                .map(Frame::Video)
+                .or_else(|| video.frame().map(Frame::Image))
+            {
+                Some(frame) => format_and_type_upload_images.then_some(frame),
+                None => {
+                    self.set_error(if video.is_closed() {
+                        GL_INVALID_OPERATION
+                    } else {
+                        GL_INVALID_VALUE
+                    });
+                    return Ok(None);
+                }
+            },
             TexImageSource::ImageBitmap(image_bitmap) => match image_bitmap.frame() {
                 Some(image_frame) => format_and_type_upload_images.then_some(Frame::Image(image_frame)),
                 // If this function is called with an ImageBitmap that has been neutered, an INVALID_VALUE error is
@@ -1107,7 +1122,7 @@ fn reject_texture_image_source_that_is_not_origin_clean(source: &TexImageSource)
 fn tex_image_source_is_not_origin_clean(source: &TexImageSource) -> bool {
     match *source {
         TexImageSource::ImageBitmap(image_bitmap) => !image_bitmap.origin_clean(),
-        TexImageSource::ImageData(_) => false,
+        TexImageSource::ImageData(_) | TexImageSource::VideoFrame(_) => false,
         TexImageSource::HTMLImageElement(object) => CanvasImageSourceKind::HTMLImageElement.is_not_origin_clean(object),
         TexImageSource::HTMLCanvasElement(object) => !html_canvas_element::is_origin_clean(&canvas_element(object)),
         TexImageSource::HTMLVideoElement(object) => CanvasImageSourceKind::HTMLVideoElement.is_not_origin_clean(object),

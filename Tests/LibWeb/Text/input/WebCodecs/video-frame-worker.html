@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+    const source = document.createElement("canvas");
+    source.width = 64;
+    source.height = 36;
+    const context = source.getContext("2d");
+    context.fillStyle = "red";
+    const paint = () => context.fillRect(0, 0, 64, 36);
+    paint();
+    const stream = source.captureStream();
+    const video = document.createElement("video");
+    video.muted = true;
+    video.srcObject = stream;
+    const draw = setInterval(paint, 30);
+    const worker = new Worker("video-frame-worker.js");
+    try {
+        await video.play();
+        const probe = new OffscreenCanvas(1, 1).getContext("2d");
+        const deadline = performance.now() + 10000;
+        for (;;) {
+            probe.drawImage(video, 0, 0, 1, 1);
+            if (probe.getImageData(0, 0, 1, 1).data[0] > 220)
+                break;
+            if (performance.now() > deadline)
+                throw new Error("The video never showed the source pixels");
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        const result = new Promise((resolve, reject) => {
+            worker.onmessage = event => resolve(event.data);
+            worker.onerror = event => reject(new Error(event.message));
+        });
+        const frame = new VideoFrame(video, { timestamp: 123 });
+        const canvas = document.createElement("canvas").transferControlToOffscreen();
+        worker.postMessage({ frame, canvas }, [frame, canvas]);
+        println(`after transfer: ${frame.codedWidth}`);
+        frame.close();
+        const { width, height, timestamp, pixel, error } = await result;
+        if (error)
+            throw new Error(error);
+        println(`${width}x${height} at ${timestamp}`);
+        const [r, g, b, a] = pixel;
+        println(r > 220 && g < 35 && b < 35 && a === 255 ? "red" : `unexpected pixel: ${pixel}`);
+    } finally {
+        clearInterval(draw);
+        worker.terminate();
+        stream.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+    }
+});
+</script>

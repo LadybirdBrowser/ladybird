@@ -1,0 +1,16 @@
+webgl texImage2D open: PASS
+webgl texSubImage2D open: PASS
+webgl texImage2D closed: PASS
+webgl texSubImage2D closed: PASS
+webgl2 texImage2D open: PASS
+webgl2 texSubImage2D open: PASS
+webgl2 texImage2D sized open: PASS
+webgl2 texSubImage2D sized open: PASS
+webgl2 texImage3D open: PASS
+webgl2 texSubImage3D open: PASS
+webgl2 texImage2D closed: PASS
+webgl2 texSubImage2D closed: PASS
+webgl2 texImage2D sized closed: PASS
+webgl2 texSubImage2D sized closed: PASS
+webgl2 texImage3D closed: PASS
+webgl2 texSubImage3D closed: PASS
