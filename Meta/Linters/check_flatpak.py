@@ -58,7 +58,6 @@ flatpak_runtime_libs = [
     "libvpx",
     "nghttp2",
     "sqlite3",
-    "tiff",
     "vulkan",
     "vulkan-headers",
     "zlib",

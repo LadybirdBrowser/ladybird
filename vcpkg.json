@@ -100,7 +100,6 @@
     {
       "name": "libwebp",
       "features": [
-        "anim",
         "libwebpmux",
         "simd"
       ]
@@ -229,12 +228,6 @@
       ]
     },
     "sqlite3",
-    {
-      "name": "tiff",
-      "features": [
-        "zstd"
-      ]
-    },
     {
       "name": "vulkan",
       "platform": "linux | bsd | android"
@@ -457,10 +450,6 @@
     {
       "name": "sqlite3",
       "version": "3.54.1#0"
-    },
-    {
-      "name": "tiff",
-      "version": "4.7.2#0"
     },
     {
       "name": "vcpkg-tool-meson",
