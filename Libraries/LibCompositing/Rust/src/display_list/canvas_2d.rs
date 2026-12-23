@@ -78,6 +78,19 @@ impl Default for Compositing<'_> {
     }
 }
 
+impl Compositing<'_> {
+    /// Whether an opaque color drawn like this is what every pixel that it covers ends up as.
+    pub fn replaces_what_is_below_with_opaque_color(&self) -> bool {
+        self.filter.is_none()
+            && self.shadow.is_none()
+            && self.global_alpha >= 1.0
+            && matches!(
+                self.compositing_and_blending_operator,
+                CompositingAndBlendingOperator::SourceOver | CompositingAndBlendingOperator::Copy
+            )
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Stroke<'a> {
     pub thickness: f32,
@@ -373,17 +386,34 @@ impl TapeWriter {
         self.append_plain(&Canvas2DClearCanvas { color });
     }
 
-    pub fn put_image_frame(&mut self, frame_id: ImageFrameResourceId, position: IntPoint) {
-        self.append_plain(&Canvas2DPutImageFrame { frame_id, position });
+    pub fn put_image_frame(
+        &mut self,
+        frame_id: ImageFrameResourceId,
+        position: IntPoint,
+        replaces_every_pixel_of_canvas: bool,
+    ) {
+        self.append_plain(&Canvas2DPutImageFrame {
+            frame_id,
+            position,
+            replaces_every_pixel_of_canvas,
+        });
     }
 
     /// Writes `pixels`, the rows of unpremultiplied RGBA8888 pixels of a size, one after another, at the position.
-    pub fn put_pixels(&mut self, pixels: &[u8], position: IntPoint, size: IntSize, color_space: Canvas2DColorSpace) {
+    pub fn put_pixels(
+        &mut self,
+        pixels: &[u8],
+        position: IntPoint,
+        size: IntSize,
+        color_space: Canvas2DColorSpace,
+        replaces_every_pixel_of_canvas: bool,
+    ) {
         self.append_with_inline_data(|inline_data| Canvas2DPutPixels {
             pixels: inline_data.append(pixels, 4),
             position,
             size,
             color_space,
+            replaces_every_pixel_of_canvas,
         });
     }
 }
@@ -692,7 +722,7 @@ mod tests {
                 &pattern,
                 &Compositing::default(),
             );
-            writer.put_image_frame(ImageFrameResourceId(4), IntPoint { x: 0, y: 0 });
+            writer.put_image_frame(ImageFrameResourceId(4), IntPoint { x: 0, y: 0 }, false);
             writer.draw_image_frame(ImageFrameResourceId(6), rect, rect, ScalingMode::Bilinear, &filtered);
             writer.draw_canvas(CanvasId(3), rect, rect, ScalingMode::Bilinear, &filtered);
         }
@@ -949,6 +979,7 @@ mod tests {
                 IntPoint { x: 0, y: 0 },
                 size,
                 Canvas2DColorSpace::Srgb,
+                false,
             );
             let expected = if valid {
                 Ok(())

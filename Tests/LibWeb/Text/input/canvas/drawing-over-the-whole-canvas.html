@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const willReadFrequently of [false, true]) {
+            const contextOfNewCanvas = () => new OffscreenCanvas(200, 100).getContext("2d", { willReadFrequently });
+
+            function fill(context, color, x = 0, y = 0, width = 200, height = 100) {
+                context.fillStyle = color;
+                context.fillRect(x, y, width, height);
+            }
+
+            function clip(context, x, y, width, height) {
+                context.beginPath();
+                context.rect(x, y, width, height);
+                context.clip();
+            }
+
+            function describe(name, context) {
+                const pixels = [50, 150].map(x => context.getImageData(x, 50, 1, 1).data.join(","));
+                println(`${name}: ${pixels.join(" | ")}`);
+            }
+
+            println(`willReadFrequently: ${willReadFrequently}`);
+
+            const source = contextOfNewCanvas();
+            const reader = contextOfNewCanvas();
+            fill(source, "red");
+            reader.drawImage(source.canvas, 0, 0);
+            fill(source, "lime");
+            await animationFrame();
+            reader.drawImage(source.canvas, 100, 0);
+            fill(source, "blue");
+            await animationFrame();
+            describe("source read between fills", reader);
+            describe("source after the last fill", source);
+
+            const clipped = contextOfNewCanvas();
+            fill(clipped, "red");
+            await animationFrame();
+            clipped.save();
+            clip(clipped, 0, 0, 100, 100);
+            fill(clipped, "lime");
+            describe("filled inside a clip", clipped);
+            clipped.clearRect(0, 0, 200, 100);
+            describe("cleared inside a clip", clipped);
+            clipped.restore();
+            fill(clipped, "blue");
+            describe("filled after the clip", clipped);
+
+            const scaled = contextOfNewCanvas();
+            fill(scaled, "red");
+            scaled.scale(0.5, 1);
+            fill(scaled, "lime");
+            describe("filled in half the size", scaled);
+            scaled.scale(4, 1);
+            fill(scaled, "blue");
+            describe("filled in twice the size", scaled);
+
+            const blended = contextOfNewCanvas();
+            fill(blended, "red", 0, 0, 100, 100);
+            blended.globalCompositeOperation = "destination-over";
+            fill(blended, "lime");
+            describe("filled below", blended);
+            blended.globalCompositeOperation = "source-over";
+            blended.globalAlpha = 0;
+            fill(blended, "blue");
+            describe("filled with no alpha", blended);
+
+            const put = contextOfNewCanvas();
+            const white = new ImageData(200, 100);
+            white.data.fill(255);
+            fill(put, "red");
+            put.putImageData(white, 100, 0);
+            describe("pixels put over half", put);
+            await animationFrame();
+            put.putImageData(white, 0, 0);
+            describe("pixels put over all", put);
+
+            // Only the last frame is ever seen, inside a clip and a transform that earlier frames set up.
+            const animated = contextOfNewCanvas();
+            clip(animated, 100, 0, 200, 100);
+            animated.translate(-100, 0);
+            for (let frame = 0; frame < 10; ++frame) {
+                animated.save();
+                animated.translate(10, 0);
+                fill(animated, "red", 0, 0, 400, 100);
+                animated.restore();
+                animated.putImageData(new ImageData(200, 100), 0, 0);
+                fill(animated, frame === 9 ? "lime" : "yellow", 0, 0, 260, 100);
+                await animationFrame();
+            }
+            describe("animated", animated);
+            fill(animated, "blue", 0, 0, 400, 100);
+            describe("filled once more", animated);
+        }
+    });
+</script>

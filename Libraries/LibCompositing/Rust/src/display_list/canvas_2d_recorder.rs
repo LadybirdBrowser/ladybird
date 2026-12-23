@@ -102,9 +102,29 @@ pub trait Transport {
     ) -> Option<Self::ImageFrame>;
 }
 
+fn path_of_rect(rect: FloatRect) -> Path {
+    let mut path = Path::new();
+    path.move_to(rect.top_left());
+    path.line_to(rect.top_right());
+    path.line_to(rect.bottom_right());
+    path.line_to(rect.bottom_left());
+    path.close();
+    path
+}
+
+/// What decides, of the state that the Compositor draws with, where a draw reaches.
+#[derive(Clone, Copy, Default)]
+struct RecordedState {
+    transform: AffineTransform,
+    is_clipped: bool,
+}
+
 pub struct Recorder<T: Transport> {
     transport: T,
     tape: TapeWriter,
+    size: IntSize,
+    state: RecordedState,
+    saved_states: Vec<RecordedState>,
 }
 
 impl<T: Transport> Recorder<T> {
@@ -112,16 +132,20 @@ impl<T: Transport> Recorder<T> {
         Self {
             transport,
             tape: TapeWriter::default(),
+            size: IntSize::default(),
+            state: RecordedState::default(),
+            saved_states: Vec::new(),
         }
     }
 
     pub fn create_context(
-        &self,
+        &mut self,
         size: IntSize,
         alpha: bool,
         will_read_frequently: bool,
         color_space: ColorSpace,
     ) -> bool {
+        self.size = size;
         self.transport
             .create_context(size, alpha, will_read_frequently, color_space)
     }
@@ -175,7 +199,33 @@ impl<T: Transport> Recorder<T> {
         self.transport.append_command(self.tape.bytes(), canvas_read);
     }
 
+    fn canvas_rect(&self) -> FloatRect {
+        IntRect::new(0, 0, self.size.width, self.size.height).to_float()
+    }
+
+    fn draw_within_bounds_may_cover_canvas(&self, bounds: FloatRect) -> bool {
+        !self.state.is_clipped && self.state.transform.map_rect(bounds).contains_rect(self.canvas_rect())
+    }
+
+    fn surely_covers_canvas(&self, path: &Path, winding_rule: WindingRule) -> bool {
+        // OPTIMIZATION: The bounds rule out nearly every path without making a copy of it.
+        self.draw_within_bounds_may_cover_canvas(FloatRect::from_array(path.bounding_box()))
+            && path
+                .copy_transformed(self.state.transform.values)
+                .surely_covers_rect(self.canvas_rect(), winding_rule)
+    }
+
+    /// A fill that replaces every pixel of the canvas with one color is recorded as a clear with it, so that what was
+    /// drawn before does not have to be.
     pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
+        if let Paint::Color(color) = *paint
+            && compositing.replaces_what_is_below_with_opaque_color()
+            && color.alpha() == 255
+            && self.surely_covers_canvas(path, winding_rule)
+        {
+            self.clear_canvas(color);
+            return;
+        }
         self.record(|tape| tape.fill_path(path, paint, winding_rule, compositing));
     }
 
@@ -204,6 +254,12 @@ impl<T: Transport> Recorder<T> {
     }
 
     pub fn clear_rect(&mut self, rect: FloatRect, color: Color) {
+        if self.draw_within_bounds_may_cover_canvas(rect)
+            && self.surely_covers_canvas(&path_of_rect(rect), WindingRule::Nonzero)
+        {
+            self.clear_canvas(color);
+            return;
+        }
         self.record(|tape| tape.clear_rect(rect, color));
     }
 
@@ -230,19 +286,23 @@ impl<T: Transport> Recorder<T> {
         copy_rows: impl FnOnce(&mut Vec<u8>),
         frame_of_pixels: impl FnOnce() -> Option<T::ImageFrame>,
     ) -> bool {
+        let replaces_every_pixel_of_canvas = position.x <= 0
+            && position.y <= 0
+            && i64::from(position.x) + i64::from(size.width) >= i64::from(self.size.width)
+            && i64::from(position.y) + i64::from(size.height) >= i64::from(self.size.height);
         let pixels_size = usize::try_from(i64::from(size.width) * i64::from(size.height) * 4).unwrap_or(usize::MAX);
         if pixels_size > LARGEST_INLINE_PUT_PIXELS_SIZE {
             let Some(frame) = frame_of_pixels() else {
                 return false;
             };
             let frame_id = self.transport.add_image_frame(&frame);
-            self.record(|tape| tape.put_image_frame(frame_id, position));
+            self.record(|tape| tape.put_image_frame(frame_id, position, replaces_every_pixel_of_canvas));
             return true;
         }
         let mut pixels = Vec::with_capacity(pixels_size);
         copy_rows(&mut pixels);
         debug_assert_eq!(pixels.len(), pixels_size);
-        self.record(|tape| tape.put_pixels(&pixels, position, size, color_space));
+        self.record(|tape| tape.put_pixels(&pixels, position, size, color_space, replaces_every_pixel_of_canvas));
         true
     }
 
@@ -288,22 +348,30 @@ impl<T: Transport> Recorder<T> {
     }
 
     pub fn set_transform(&mut self, transform: AffineTransform) {
+        self.state.transform = transform;
         self.record(|tape| tape.set_transform(transform));
     }
 
     pub fn save(&mut self) {
+        self.saved_states.push(self.state);
         self.record(TapeWriter::save);
     }
 
     pub fn restore(&mut self) {
+        if let Some(state) = self.saved_states.pop() {
+            self.state = state;
+        }
         self.record(TapeWriter::restore);
     }
 
     pub fn clip_path(&mut self, path: &Path, winding_rule: WindingRule) {
+        self.state.is_clipped = true;
         self.record(|tape| tape.clip_path(path, winding_rule));
     }
 
     pub fn reset(&mut self) {
+        self.state = RecordedState::default();
+        self.saved_states.clear();
         self.record(TapeWriter::reset);
     }
 
@@ -517,9 +585,99 @@ mod tests {
         assert_eq!(commands_in_batch(put_pixels), largest_count);
     }
 
+    fn types_recorded_by(draw: impl FnOnce(&mut Recorder<FakeTransport>)) -> Vec<DisplayListCommandType> {
+        let mut recorder = Recorder::new(FakeTransport::default());
+        let size = IntSize { width: 100, height: 50 };
+        assert!(recorder.create_context(size, true, false, ColorSpace::Srgb));
+        draw(&mut recorder);
+        let events = recorder.transport.events.borrow();
+        events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Record(command_type) => Some(*command_type),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn fill_rect(recorder: &mut Recorder<FakeTransport>, rect: FloatRect, color: Color, compositing: &Compositing) {
+        recorder.fill_path(
+            &path_of_rect(rect),
+            &Paint::Color(color),
+            WindingRule::EvenOdd,
+            compositing,
+        );
+    }
+
+    #[test]
+    fn a_draw_that_replaces_every_pixel_with_one_color_is_recorded_as_a_clear() {
+        const RED: Color = Color::from_rgb(255, 0, 0);
+        let whole_canvas = FloatRect::new(0.0, 0.0, 100.0, 50.0);
+        let half_of_canvas = FloatRect::new(0.0, 0.0, 50.0, 50.0);
+        let twice_as_wide = AffineTransform::new(2.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        let last_type_after =
+            |prepare: &dyn Fn(&mut Recorder<FakeTransport>), rect, color, compositing: &Compositing| {
+                *types_recorded_by(|recorder| {
+                    prepare(recorder);
+                    fill_rect(recorder, rect, color, compositing);
+                })
+                .last()
+                .unwrap()
+            };
+        let plain = Compositing::default();
+        let clear = DisplayListCommandType::Canvas2DClearCanvas;
+        let fill = DisplayListCommandType::Canvas2DFillPath;
+        assert_eq!(last_type_after(&|_| {}, whole_canvas, RED, &plain), clear);
+        assert_eq!(last_type_after(&|_| {}, half_of_canvas, RED, &plain), fill);
+        assert_eq!(
+            last_type_after(&|_| {}, whole_canvas, RED.with_alpha(254), &plain),
+            fill
+        );
+        let faint = Compositing {
+            global_alpha: 0.5,
+            ..plain
+        };
+        assert_eq!(last_type_after(&|_| {}, whole_canvas, RED, &faint), fill);
+
+        let scale = |recorder: &mut Recorder<FakeTransport>| recorder.set_transform(twice_as_wide);
+        assert_eq!(last_type_after(&scale, half_of_canvas, RED, &plain), clear);
+        let scroll = |recorder: &mut Recorder<FakeTransport>| {
+            recorder.set_transform(AffineTransform::new(1.0, 0.0, 0.0, 1.0, -300.0, -20.0));
+        };
+        let what_is_scrolled_to = FloatRect::new(300.0, 20.0, 100.0, 50.0);
+        assert_eq!(last_type_after(&scroll, what_is_scrolled_to, RED, &plain), clear);
+        assert_eq!(last_type_after(&scroll, whole_canvas, RED, &plain), fill);
+        let clip = |recorder: &mut Recorder<FakeTransport>| {
+            recorder.save();
+            recorder.set_transform(twice_as_wide);
+            recorder.clip_path(&path_of_rect(half_of_canvas), WindingRule::Nonzero);
+        };
+        assert_eq!(last_type_after(&clip, whole_canvas, RED, &plain), fill);
+        let clip_and_restore = |recorder: &mut Recorder<FakeTransport>| {
+            clip(recorder);
+            recorder.restore();
+        };
+        assert_eq!(last_type_after(&clip_and_restore, whole_canvas, RED, &plain), clear);
+        assert_eq!(last_type_after(&clip_and_restore, half_of_canvas, RED, &plain), fill);
+        let clip_and_reset = |recorder: &mut Recorder<FakeTransport>| {
+            clip(recorder);
+            recorder.reset();
+        };
+        assert_eq!(last_type_after(&clip_and_reset, whole_canvas, RED, &plain), clear);
+
+        assert_eq!(
+            types_recorded_by(|recorder| recorder.clear_rect(whole_canvas, RED)),
+            [clear]
+        );
+        assert_eq!(
+            types_recorded_by(|recorder| recorder.clear_rect(half_of_canvas, RED)),
+            [DisplayListCommandType::Canvas2DClearRect]
+        );
+    }
+
     #[test]
     fn the_calls_of_the_context_reach_the_transport() {
-        let recorder = Recorder::new(FakeTransport::default());
+        let mut recorder = Recorder::new(FakeTransport::default());
         assert!(recorder.create_context(IntSize { width: 2, height: 2 }, true, false, ColorSpace::Srgb));
         assert_eq!(recorder.canvas_id(), Some(CanvasId(5)));
         recorder.present();
