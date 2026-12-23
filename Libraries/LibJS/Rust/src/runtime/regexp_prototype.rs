@@ -255,6 +255,20 @@ pub struct RegexCache {
 }
 
 impl RegexCache {
+    pub(crate) fn get(&self, pattern: &Utf16String, flags: RegExpFlags) -> Option<Rc<EcmaScriptRegex>> {
+        let key = RegexCacheKey {
+            pattern: pattern.clone(),
+            flags,
+        };
+        self.regexes.borrow().get(&key).cloned()
+    }
+
+    pub(crate) fn insert(&self, pattern: Utf16String, flags: RegExpFlags, regex: Rc<EcmaScriptRegex>) {
+        self.regexes
+            .borrow_mut()
+            .insert(RegexCacheKey { pattern, flags }, regex);
+    }
+
     /// Lets go of every regex, for a process that is short of memory.
     pub(crate) fn clear(&self) {
         let mut regexes = self.regexes.borrow_mut();
@@ -280,33 +294,24 @@ fn get_or_compile_regex(vm: &Vm, regexp_object: &RegExpObject) -> Option<Rc<Ecma
     let pattern = regexp_object.pattern();
     let flag_bits = regexp_object.flag_bits();
 
-    let cache_key = RegexCacheKey {
-        pattern,
-        flags: flag_bits,
-    };
-
-    if let Some(cached) = vm.regex_cache().regexes.borrow().get(&cache_key).cloned() {
+    if let Some(cached) = vm.regex_cache().get(&pattern, flag_bits) {
         regexp_object.set_cached_regex(Some(Rc::clone(&cached)));
         return Some(cached);
     }
-    let pattern = &cache_key.pattern;
 
     let unicode = flag_bits.has(RegExpFlags::UNICODE);
     let unicode_sets = flag_bits.has(RegExpFlags::UNICODE_SETS);
 
     // Normalize non-ASCII code units to ASCII escapes before compiling the pattern.
     let mut pattern_code_units = Vector::new();
-    Utf16View::of_string(pattern).append_to(&mut pattern_code_units);
+    Utf16View::of_string(&pattern).append_to(&mut pattern_code_units);
     let normalized_pattern = parse_regex_pattern(&pattern_code_units, unicode, unicode_sets).ok()?;
 
     let compiled =
         EcmaScriptRegex::compile(Utf16View::Utf16(&normalized_pattern), compile_flags_for(flag_bits)).ok()?;
 
     let compiled = Rc::new(compiled);
-    vm.regex_cache()
-        .regexes
-        .borrow_mut()
-        .insert(cache_key, Rc::clone(&compiled));
+    vm.regex_cache().insert(pattern, flag_bits, Rc::clone(&compiled));
     regexp_object.set_cached_regex(Some(Rc::clone(&compiled)));
     Some(compiled)
 }
