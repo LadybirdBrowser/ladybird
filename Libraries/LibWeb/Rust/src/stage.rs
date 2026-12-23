@@ -331,6 +331,7 @@ ffi_entry!(crate::html::source_set::MainThreadFfiEntry);
 ffi_entry!(crate::html::summary::MainThreadFfiEntry);
 ffi_entry!(crate::html::template::MainThreadFfiEntry);
 ffi_entry!(crate::html::title::MainThreadFfiEntry);
+ffi_entry!(crate::html::body::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_steps::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_kind_facts::MainThreadFfiEntry);
 ffi_entry!(crate::dom::qualified_name::MainThreadFfiEntry);

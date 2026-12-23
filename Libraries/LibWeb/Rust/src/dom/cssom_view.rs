@@ -166,7 +166,7 @@ fn has_sticky_positioned_inclusive_ancestor(rows: &impl PaintRead, slot: NodeSlo
 fn root_and_body(element: NodeRef) -> (bool, bool) {
     let document = element.document();
     let is_root = document_element(document) == Some(element);
-    let is_body = crate::html::title::body_element(document) == Some(element);
+    let is_body = crate::html::body::body_element(document) == Some(element);
     (is_root, is_body)
 }
 
