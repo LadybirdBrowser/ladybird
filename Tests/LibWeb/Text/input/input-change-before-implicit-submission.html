@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="include.js"></script>
+<form>
+    <input />
+</form>
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        input.onchange = () => println("change");
+        input.form.onsubmit = event => {
+            event.preventDefault();
+            println("submit");
+        };
+
+        input.focus();
+        internals.sendText(input, "a");
+        internals.sendKey(input, "Return");
+        input.blur();
+    });
+</script>
