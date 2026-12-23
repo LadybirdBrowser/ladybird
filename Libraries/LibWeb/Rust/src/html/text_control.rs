@@ -19,6 +19,7 @@ use core::ptr::NonNull;
 
 use crate::css::style::language_inputs;
 use crate::dom::character_data;
+use crate::dom::dispatch::retarget_node;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
@@ -29,7 +30,7 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::editing::history;
-use crate::html::focus::{RequestedFocusVisibility, ScrollIntoViewOnFocus, focus};
+use crate::html::focus::{RequestedFocusVisibility, ScrollIntoViewOnFocus, focus, focused_area};
 use crate::html::input::InputException;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
@@ -911,13 +912,34 @@ pub(crate) fn set_range_text(
     Ok(())
 }
 
+/// The text control that is the active element of `document`, if one is.
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
+pub(crate) fn active_text_control(document: NodeRef) -> Option<NodeRef> {
+    // 1. Let candidate be this's node document's focused area's DOM anchor.
+    // 2. Set candidate to the result of retargeting candidate against this.
+    let candidate = retarget_node(focused_area(document)?, document);
+    // 3. If candidate's root is not this, then return null.
+    // 4. If candidate is not a Document object, then return candidate.
+    (is_text_control(&candidate) && candidate.root() == document).then_some(candidate)
+}
+
+/// The selected text of the text control that is the active element of `document`, if one is and has selected text.
+/// https://w3c.github.io/selection-api/#dom-selection-stringifier
+pub(crate) fn selected_text_of_active_text_control(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> Option<ak::Utf16String> {
+    // FIXME: According to https://bugzilla.mozilla.org/show_bug.cgi?id=85686#c69,
+    //        sometimes you want the selection from a previously focused form text, probably
+    //        when a button or context menu has temporarily stolen focus but page scripts
+    //        still expect window.getSelection() to have the goodies.
+    selected_text_for_stringifier(main_thread, active_text_control(document)?)
+}
+
 /// The selected text of `text_control`, as the stringifier of the selection has it where the element is active, or
 /// none where it has no selected text to show.
 /// https://w3c.github.io/selection-api/#dom-selection-stringifier
-pub(crate) fn selected_text_for_stringifier(
-    main_thread: &mut MainThread<'_>,
-    text_control: NodeRef,
-) -> Option<ak::Utf16String> {
+fn selected_text_for_stringifier(main_thread: &mut MainThread<'_>, text_control: NodeRef) -> Option<ak::Utf16String> {
     let is_input = text_control.class_id() == NodeClassId::HTMLInputElement;
     if is_input && is_input_without(text_control, INPUT_FACT_HAS_SELECTABLE_TEXT) {
         return None;
@@ -1004,17 +1026,4 @@ pub unsafe extern "C" fn rust_html_text_control_set_the_selection_range(
         direction,
         source,
     );
-}
-
-/// The selected text of `text_control`, an input or textarea element, for the stringifier of the selection, which
-/// passes to the caller as a raw reference, or 0 where it has none, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_selected_text_for_stringifier(text_control: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { text_control_entry(text_control) };
-    selected_text_for_stringifier(&mut main_thread, text_control).map_or(0, ak::Utf16String::into_raw)
 }

@@ -22,7 +22,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/Clipboard/ClipboardEvent.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
@@ -34,7 +33,6 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
-#include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -75,7 +73,6 @@
 #include <LibWeb/UIEvents/PointerTypes.h>
 #include <LibWeb/UIEvents/Touch.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
-#include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web {
@@ -2203,93 +2200,19 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
     return EventResult::Handled;
 }
 
-// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
-static bool dispatch_clipboard_event(DOM::Document& document, Utf16FlyString const& event_name, HTML::DragDataStore const& store, GC::Ptr<DOM::Node> target)
-{
-    if (!target)
-        return true;
-
-    DOM::EventInit event_init {};
-    event_init.bubbles = true;
-    event_init.cancelable = true;
-    event_init.composed = true;
-
-    auto event = Clipboard::create_clipboard_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)), event_name, event_init, store);
-    return target->dispatch_event(event);
-}
-
-// https://w3c.github.io/clipboard-apis/#write-content-to-the-clipboard
-static void write_data_transfer_to_clipboard(DOM::Document& document, HTML::DragDataStore const& data_store)
-{
-    Vector<Clipboard::SystemClipboardRepresentation> representations;
-    for (size_t index = 0; index < data_store.size(); ++index) {
-        auto item = data_store.item_at(index);
-        if (item.is_file)
-            continue;
-        if (item.type_string != u"text/plain"sv && item.type_string != u"text/html"sv)
-            continue;
-        auto mime_type = item.type_string == u"text/plain"sv ? "text/plain"_string : "text/html"_string;
-        representations.empend(move(mime_type), item.data.to_byte_string());
-    }
-    if (!representations.is_empty())
-        document.page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, document.id());
-}
-
 bool EventHandler::perform_copy_action(ClipboardActionTrigger trigger)
 {
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    return DOM::RustFFI::rust_html_perform_clipboard_action(this, &state, DOM::RustFFI::ClipboardAction::Copy, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
+    return DOM::RustFFI::rust_html_perform_clipboard_action(this, DOM::RustFFI::ClipboardAction::Copy, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
 }
 
 bool EventHandler::perform_cut_action(ClipboardActionTrigger trigger)
 {
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    return DOM::RustFFI::rust_html_perform_clipboard_action(this, &state, DOM::RustFFI::ClipboardAction::Cut, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
+    return DOM::RustFFI::rust_html_perform_clipboard_action(this, DOM::RustFFI::ClipboardAction::Cut, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
 }
 
-// Whether script may write to the clipboard, which it may do while its window has transient activation.
-bool EventHandler::script_may_access_clipboard(DOM::Node* document)
-{
-    auto window = as<DOM::Document>(*document).window();
-    return window && window->has_transient_activation();
-}
-
-// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
-bool EventHandler::fire_clipboard_event(DOM::Node* target, DOM::Node* document_node, DOM::RustFFI::ClipboardAction action, bool may_access_clipboard, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
-{
-    auto& document = as<DOM::Document>(*document_node);
-    auto data_store = HTML::DragDataStore::create();
-    data_store->set_mode(HTML::DragDataStore::Mode::ReadWrite);
-    auto const& event_name = action == DOM::RustFFI::ClipboardAction::Copy ? HTML::EventNames::copy : HTML::EventNames::cut;
-    bool event_was_not_canceled = dispatch_clipboard_event(document, event_name, *data_store, target);
-    data_store->set_mode(HTML::DragDataStore::Mode::Protected);
-    state_handler->fill_key_input_state(*state);
-
-    // NB: The content of a canceled event goes to the clipboard where the script may access it and the listeners left
-    //     the document fully active, as the steps of the action check right after this.
-    if (!event_was_not_canceled && may_access_clipboard && document.is_fully_active())
-        write_data_transfer_to_clipboard(document, data_store);
-    return event_was_not_canceled;
-}
-
-DOM::RustFFI::SelectedContentsCopy EventHandler::copy_selected_contents(EventHandler* handler, DOM::Node* document, bool leave_selected_contents)
-{
-    auto text = handler->m_navigable->selected_text();
-    auto html = handler->m_navigable->selected_html_for_clipboard();
-    if (text.is_empty() && html.is_empty())
-        return DOM::RustFFI::SelectedContentsCopy::NothingSelected;
-    if (leave_selected_contents)
-        return DOM::RustFFI::SelectedContentsCopy::Left;
-
-    Vector<Clipboard::SystemClipboardRepresentation> representations;
-    if (!html.is_empty())
-        representations.empend("text/html"_string, html.to_byte_string());
-    if (!text.is_empty())
-        representations.empend("text/plain"_string, text.to_byte_string());
-    document->document().page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, document->document().id());
-    return DOM::RustFFI::SelectedContentsCopy::Copied;
+extern "C" {
+// Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
+DOM::RustFFI::EventResult web_clipboard_perform_paste_action(EventHandler*, DOM::Document*, Vector<Clipboard::SystemClipboardItem>*, FlatPtr text);
 }
 
 // https://w3c.github.io/clipboard-apis/#paste-action
@@ -2307,58 +2230,17 @@ EventResult EventHandler::perform_paste_action(Clipboard::PasteMode paste_mode)
             Clipboard::apply_paste_mode(item, paste_mode);
 
         if (auto navigable = document->navigable())
-            navigable->event_handler().perform_paste_action(move(system_clipboard_data));
+            navigable->event_handler().perform_paste_action(&system_clipboard_data);
     }));
 
     return EventResult::Handled;
 }
 
 // https://w3c.github.io/clipboard-apis/#paste-action
-// This is the paste action from the point where the system clipboard's contents are in hand, either because async
-// retrieval of them above finished, or because the UI process handed them over with its own Paste command.
-EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboardItem> system_clipboard_data)
-{
-    auto data_store = HTML::DragDataStore::create();
-
-    if (!system_clipboard_data.is_empty()) {
-        for (auto& representation : system_clipboard_data.first().system_clipboard_representations) {
-            auto mime_type = MimeSniff::MimeType::parse(representation.name);
-            if (!mime_type.has_value())
-                continue;
-
-            auto essence = Utf16FlyString::from_utf8(mime_type->essence());
-
-            representation.data.visit(
-                [&](ByteString const& text) {
-                    auto data = String::from_utf8_with_replacement_character(text);
-
-                    if (essence.is_one_of("text/plain"sv, "text/html"sv)) {
-                        data_store->add_text(essence, Utf16String::from_utf8_with_replacement_character(text));
-                    } else if (essence == "image/png"sv) {
-                        // AD-HOC: The spec doesn't say what to do here, but other engines add a file named
-                        //         image.png for any PNG inserted via navigator.clipboard. Note that only PNG
-                        //         images are supported via that API.
-                        data_store->add_file(essence, text.to_byte_buffer(), "image.png"_utf16);
-                    }
-                },
-                [&](HTML::SelectedFile& file) {
-                    auto contents = file.take_contents();
-                    if (contents.is_error()) {
-                        warnln("Unable to read clipboard file {}: {}", file.name(), contents.error());
-                        return;
-                    }
-                    data_store->add_file(essence, contents.release_value(), file.name());
-                });
-        }
-    }
-
-    return perform_paste_action(data_store, &system_clipboard_data);
-}
-
-// https://w3c.github.io/clipboard-apis/#paste-action
-// This is the paste action from the point where the content to paste is in a data store: the system clipboard's contents,
-// or content that the UI process hands over in their place through LocalNavigable::paste().
-EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore> const& data_store, Vector<Clipboard::SystemClipboardItem> const* system_clipboard_data)
+// This is the paste action from the point where the content to paste is in hand: the system clipboard's contents, which
+// async retrieval of them above or the UI process with its own Paste command hands over, or where that is null, the text
+// that the UI process pastes in their place through LocalNavigable::paste().
+EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboardItem>* system_clipboard_data, Utf16String const& text)
 {
     auto document = m_navigable->active_document();
     if (!document || !document->is_fully_active())
@@ -2366,43 +2248,7 @@ EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore
 
     // NB: Only the user pastes, with a key or the UI's Paste command, so an edit the page makes in response is theirs.
     TemporaryChange handling_user_paste { s_is_handling_user_key_press_or_paste, true };
-
-    data_store->set_mode(HTML::DragDataStore::Mode::ReadOnly);
-
-    // NB: Pasting the system clipboard is the user's interaction with the user agent's "Paste" control, so script
-    //     running as a result of the paste event may read the data being pasted. A paste of handed-over content lets
-    //     the page see only that content.
-    GC::Ref window = *document->window();
-    auto const* data_being_pasted = window->system_clipboard_data_being_pasted();
-    window->set_system_clipboard_data_being_pasted(system_clipboard_data);
-
-    // 2. Fire a clipboard event named paste.
-    bool event_was_not_canceled = dispatch_clipboard_event(*document, HTML::EventNames::paste, *data_store, DOM::RustFFI::rust_html_clipboard_event_target(document.ptr(), document->focused_area().ptr()));
-    window->set_system_clipboard_data_being_pasted(data_being_pasted);
-    data_store->set_mode(HTML::DragDataStore::Mode::Protected);
-
-    // 3. If the event was not canceled, then: if there is a selection or cursor in an editable context where
-    //    pasting is enabled, insert the most suitable content found on the clipboard, if any, into the context.
-    auto result = EventResult::Handled;
-    if (event_was_not_canceled) {
-        Optional<Utf16String> html;
-        Utf16String plain_text;
-
-        for (size_t index = 0; index < data_store->size(); ++index) {
-            auto item = data_store->item_at(index);
-            if (item.type_string == "text/html"sv) {
-                html = item.data;
-            } else if (item.type_string == "text/plain"sv) {
-                plain_text = item.data;
-            } else if (item.type_string.starts_with("image/"sv)) {
-                if (auto base64 = data_store->file_data_as_base64(index); !base64.is_error())
-                    html = Utf16String::formatted("<img src=\"data:{};base64,{}\" />", item.type_string, base64.value());
-            }
-        }
-
-        if (html.has_value() || !plain_text.is_empty())
-            result = insert_pasted_content(plain_text, html);
-    }
+    auto result = from_rust(web_clipboard_perform_paste_action(this, document.ptr(), system_clipboard_data, text.raw_identity()));
 
     // The trigger starting a paste can finish before the paste action does — so any input-method state pushed to the UI
     // when the trigger finishes carries the state from before the paste. Notify the client here — where every paste
@@ -2413,37 +2259,12 @@ EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore
     return result;
 }
 
-EventResult EventHandler::insert_pasted_content(Utf16View plain_text, Optional<Utf16String> const& html)
-{
-    // Clipboard text can contain CRLF or lone CR line breaks (e.g. from the system clipboard); normalize them to
-    // newlines like other browsers, so that no raw carriage returns end up in the document.
-    auto normalized_text = Infra::normalize_newlines(plain_text);
-    return insert_text(DOM::RustFFI::InputType::InsertFromPaste, normalized_text, html.has_value() ? &*html : nullptr);
-}
-
 // https://w3c.github.io/input-events/#interface-InputEvent-Attributes
 // "insertReplacementText": insert or replace existing content by means of a spell checker, auto-correct, writing
 // suggestions or similar
 EventResult EventHandler::insert_replacement_text(Utf16String const& text)
 {
-    // FIXME: For an editing host, data should be null and dataTransfer should hold the text, but InputEvent has no
-    //        dataTransfer yet.
-    return insert_text(DOM::RustFFI::InputType::InsertReplacementText, text, nullptr);
-}
-
-EventResult EventHandler::insert_text(DOM::RustFFI::InputType input_type, Utf16String const& text, Utf16String const* html)
-{
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    // NB: The strings outlive the call, which keeps their references.
-    DOM::RustFFI::InputData data {
-        .string = text.raw_identity(),
-        .code_point = 0,
-        .has_code_point = false,
-        .html = html ? html->raw_identity() : 0,
-        .has_html = html != nullptr,
-    };
-    return from_rust(DOM::RustFFI::rust_html_insert_text(this, &state, input_type, &data));
+    return from_rust(DOM::RustFFI::rust_html_insert_replacement_text(this, text.raw_identity()));
 }
 
 void EventHandler::handle_gamepad_connected(Gamepad::GamepadDescription const& description)

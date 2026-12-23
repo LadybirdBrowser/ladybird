@@ -53,7 +53,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DocumentState.h>
-#include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
@@ -3638,40 +3637,7 @@ Utf16String LocalNavigable::selected_text() const
     if (!document)
         return Utf16String {};
 
-    document->update_layout(DOM::UpdateLayoutReason::NavigableSelectedText);
-
-    auto const* input_element = as_if<HTML::HTMLInputElement>(document->active_element());
-    if (input_element && input_element->type_state() == HTML::HTMLInputElement::TypeAttributeState::Password) {
-        // Apparently nobody wants bullet characters. We leave the clipboard alone here like other browsers.
-        return Utf16String {};
-    }
-    auto selection = document->get_selection();
-    if (auto form_text = selection->try_form_control_selected_text_for_stringifier(); form_text.has_value())
-        return form_text.release_value();
-
-    auto range = selection->range();
-    if (!range)
-        return Utf16String {};
-    // NB: libweb_rust serializes the range, see Rust/src/editing/clipboard.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_plain_text_for_clipboard(range.ptr()));
-}
-
-Utf16String LocalNavigable::selected_html_for_clipboard() const
-{
-    auto document = active_document();
-    if (!document)
-        return {};
-
-    auto selection = document->get_selection();
-    if (selection->try_form_control_selected_text_for_stringifier().has_value())
-        return {};
-
-    auto range = selection->range();
-    if (!range || range->collapsed())
-        return {};
-    document->update_layout_if_needed_for_node(range->common_ancestor_container(), DOM::UpdateLayoutReason::NavigableSelectedText);
-    // NB: libweb_rust serializes the range, see Rust/src/editing/clipboard.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_html_for_clipboard(range.ptr()));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_selected_text(document.ptr()));
 }
 
 void LocalNavigable::copy_selection()
@@ -3712,16 +3678,14 @@ void LocalNavigable::paste(Utf16View text)
     // clipboard event fires, and canceling suppresses the insertion (as for a paste initiated with keyboard shortcut).
     // INTEROP: For middle-click paste, Gecko and Blink also fire the paste event — with the event's clipboard data
     //          reading from the primary selection.
-    auto data_store = DragDataStore::create();
-    data_store->add_text("text/plain"_utf16_fly_string, Utf16String::from_utf16(text));
-    m_event_handler.perform_paste_action(data_store, nullptr);
+    m_event_handler.perform_paste_action(nullptr, Utf16String::from_utf16(text));
 }
 
 void LocalNavigable::paste_from_clipboard(Vector<Clipboard::SystemClipboardItem> system_clipboard_data)
 {
     // The UI process hands over the system clipboard's contents with its Paste command, keeping every supported
     // clipboard representation — where a bare-text handover would keep only the text.
-    (void)m_event_handler.perform_paste_action(move(system_clipboard_data));
+    (void)m_event_handler.perform_paste_action(&system_clipboard_data);
 }
 
 void LocalNavigable::undo()

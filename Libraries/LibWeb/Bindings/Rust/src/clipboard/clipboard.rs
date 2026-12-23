@@ -235,6 +235,17 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
         });
     }
 
+    insert_system_clipboard_item(window, &representations, presentation_style);
+
+    // FIXME: 3. Write web custom formats given webCustomFormats.
+}
+
+/// Has the system clipboard hold the representations, as its one item.
+pub(super) fn insert_system_clipboard_item(
+    window: &CppWindow,
+    representations: &[SystemClipboardRepresentation],
+    presentation_style: &str,
+) {
     let representations: Vec<SystemClipboardRepresentationAbi<'_>> = representations
         .iter()
         .map(|representation| SystemClipboardRepresentationAbi {
@@ -250,8 +261,6 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
             ak::Span::new(presentation_style.as_bytes()),
         );
     }
-
-    // FIXME: 3. Write web custom formats given webCustomFormats.
 }
 
 // AD-HOC: Besides true and false, checking the clipboard read permission can allow reading only data that the reader's

@@ -37,16 +37,6 @@ use crate::dom::abstract_range::cell_of_range;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::dom::range::{Range, range_exception};
 
-unsafe extern "C" {
-    /// Writes the selected text of the text control the selection of the document is within to `text`, and answers
-    /// whether there is one. Otherwise, brings the layout up to date where `range_has_contents` holds.
-    fn web_selection_stringify_text_control_or_update_layout(
-        document: *mut c_void,
-        range_has_contents: bool,
-        text: &mut usize,
-    ) -> bool;
-}
-
 /// What a method of a selection that the C++ callers call answers: none, or the exception it throws.
 #[repr(C)]
 pub(crate) struct SelectionOutcome {
@@ -455,30 +445,8 @@ impl Selection {
 
     // https://w3c.github.io/selection-api/#dom-selection-stringifier
     fn stringify(&self) -> Utf16String {
-        let range = self.core.range();
-        // SAFETY: The selection keeps the range alive.
-        let range_has_contents =
-            range.is_some_and(|range| unsafe { !libweb_rust::dom::range::range_collapsed(range.as_ref().core()) });
-        // If the selection is within a textarea or input element, it must return the selected substring in its value.
-        let mut text = 0;
-        // SAFETY: The document is live, and C++ writes a string whose reference passes to the caller.
-        if unsafe {
-            web_selection_stringify_text_control_or_update_layout(
-                selection_core::document_cell(&self.core).as_ptr(),
-                range_has_contents,
-                &mut text,
-            )
-        } {
-            // SAFETY: As above.
-            return unsafe { Utf16String::from_raw_owned(text) };
-        }
-        match range {
-            // SAFETY: The selection keeps the range alive, and the bindings run on the main thread.
-            Some(range) if range_has_contents => unsafe {
-                selection_core::stringify_range(OnMainThreadByContract::new(), range.as_ref())
-            },
-            _ => Utf16String::default(),
-        }
+        // SAFETY: The bindings run on the main thread.
+        unsafe { selection_core::stringify(OnMainThreadByContract::new(), &self.core) }
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-stringifier

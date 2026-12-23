@@ -155,16 +155,12 @@ public:
     static void fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers);
     static void show_the_picker_if_applicable(DOM::Node* input);
     static void scroll_for_key(EventHandler*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
-    static bool script_may_access_clipboard(DOM::Node* document);
-    static bool fire_clipboard_event(DOM::Node* target, DOM::Node* document, DOM::RustFFI::ClipboardAction, bool may_access_clipboard, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
-    static DOM::RustFFI::SelectedContentsCopy copy_selected_contents(EventHandler*, DOM::Node* document, bool leave_selected_contents);
 
     EventResult handle_drag_and_drop_event(DragEvent::Type, CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
     EventResult handle_pinch_event(CSSPixelPoint, PinchEvent const&, Optional<RemoteInputEventTarget>* remote_target);
     [[nodiscard]] EventResult perform_paste_action(Clipboard::PasteMode);
-    EventResult perform_paste_action(Vector<Clipboard::SystemClipboardItem> system_clipboard_data);
-    // A null system_clipboard_data stands for content the UI process pastes in its place, like the primary selection.
-    EventResult perform_paste_action(NonnullRefPtr<HTML::DragDataStore> const&, Vector<Clipboard::SystemClipboardItem> const* system_clipboard_data);
+    // A null system_clipboard_data stands for text the UI process pastes in its place, like the primary selection.
+    EventResult perform_paste_action(Vector<Clipboard::SystemClipboardItem>* system_clipboard_data, Utf16String const& text = {});
 
     enum class ClipboardActionTrigger {
         User,
@@ -215,9 +211,6 @@ private:
     GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
 
     void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
-    EventResult insert_text(DOM::RustFFI::InputType, Utf16String const& text, Utf16String const* html);
-
-    EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16String> const& html);
 
     struct MouseEventCoordinates {
         CSSPixelPoint page_offset;

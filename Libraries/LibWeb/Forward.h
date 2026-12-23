@@ -479,7 +479,6 @@ class DedicatedWorkerThreadLink;
 class DocumentState;
 class DOMStringList;
 class DOMStringMap;
-class DragDataStore;
 class EventLoop;
 class FormAssociatedElement;
 class FormAssociatedTextControlElement;

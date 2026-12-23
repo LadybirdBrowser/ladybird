@@ -254,15 +254,6 @@ void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node*
         input->show_data_list_suggestions();
 }
 
-// https://w3c.github.io/selection-api/#dom-selection-stringifier
-// NB: Used for clipboard copy and window.getSelection().toString() when this element is active.
-Optional<Utf16String> FormAssociatedTextControlElement::selected_text_for_stringifier() const
-{
-    if (auto raw = DOM::RustFFI::rust_html_text_control_selected_text_for_stringifier(&text_control_to_html_element()))
-        return Utf16String::adopt_raw(raw);
-    return {};
-}
-
 // INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
 //          edits it, as near as it takes and respecting their scroll padding.
 static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* text_node, WebIDL::UnsignedLong selection_end)
