@@ -19,8 +19,9 @@ use libjs_rust::api::{
     GcRefCell, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, Promise, PromiseCapability, PropertyKey,
     Realm, ThrowCompletionOr, Trace, TypedArrayBase, TypedArrayKind, Value, Vm, create_typed_array_on_buffer,
     get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds,
-    is_view_out_of_bounds, iterator_step_value, make_data_view_with_buffer_witness_record,
-    make_typed_array_with_buffer_witness_record, to_well_formed, typed_array_byte_length, wrappable_of,
+    is_view_out_of_bounds, iterated_array_like_element, iterator_step_value, make_data_view_with_buffer_witness_record,
+    make_typed_array_with_buffer_witness_record, packed_array_iteration_is_unobservable, to_well_formed,
+    typed_array_byte_length, wrappable_of,
 };
 
 use crate::ak_format::ak_formatted;
@@ -1099,8 +1100,7 @@ pub(crate) fn iterator_method(vm: &Vm, value: Value) -> ThrowCompletionOr<Option
     value.get_method(vm, &PropertyKey::from(vm.well_known_symbols().iterator))
 }
 
-/// An IDL sequence in `sequence` created from an iterable and its iterator getter method,
-/// https://webidl.spec.whatwg.org/#create-sequence-from-iterable
+// https://webidl.spec.whatwg.org/#create-sequence-from-iterable
 pub(crate) fn sequence_from_iterable<T, S: SequenceStorage<T>>(
     vm: &Vm,
     iterable: Value,
@@ -1109,6 +1109,21 @@ pub(crate) fn sequence_from_iterable<T, S: SequenceStorage<T>>(
     mut element_from_js: impl FnMut(Value) -> ThrowCompletionOr<T>,
 ) -> ThrowCompletionOr<S> {
     // 1. Let iteratorRecord be ? GetIteratorFromMethod(iterable, method).
+    // OPTIMIZATION: The built-in array iterator captures next once, but conversion can change the length and elements.
+    if iterable.is_object()
+        && let Some(array) = iterable.as_object().downcast::<Array>()
+        && let Some(realm) = vm.current_realm()
+        && packed_array_iteration_is_unobservable(vm, realm, &array, method)
+    {
+        let mut i = 0;
+        while i < array.indexed_array_like_size() {
+            let next = iterated_array_like_element(vm, &array, u64::from(i))?;
+            sequence.append(element_from_js(next)?);
+            i += 1;
+        }
+        return Ok(sequence);
+    }
+
     let iterator_record = get_iterator_from_method_impl(vm, iterable, method)?;
 
     // 2. Initialize i to be 0.
