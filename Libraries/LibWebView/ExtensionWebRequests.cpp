@@ -660,17 +660,16 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
     pending->requester = requester;
     auto event_type = MUST(String::formatted("webRequest.{}", event_name));
 
-    bool checked_documents = false;
+    bool forgot_listeners = false;
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->uses_web_requests() || !extension->may_run_in(is_private))
             continue;
-        checked_documents = true;
         Vector<Web::HTML::CrossProcessId> documents;
         HashMap<Web::HTML::CrossProcessId, NonnullRefPtr<WebContentPage>> pages;
         WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
             documents.append(document_id);
             pages.set(document_id, page); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-        extension->for_each_web_request_recipient(event_name, modified.has_value() ? *modified : request, documents, [&](Web::HTML::CrossProcessId document_id, bool blocking, String arguments_json) {
+        forgot_listeners |= extension->for_each_web_request_recipient(event_name, modified.has_value() ? *modified : request, documents, [&](Web::HTML::CrossProcessId document_id, bool blocking, String arguments_json) {
             auto page = pages.get(document_id);
             if (!page.has_value())
                 return;
@@ -700,8 +699,8 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
             (*page)->async_deliver_extension_web_request_event(document_id, delivery_token, event_type, move(arguments_json), is_request_of_this_process);
         });
     }
-    // NB: Finding the recipients forgot the listeners of the documents that went away.
-    if (checked_documents)
+    // OPTIMIZATION: Finding the recipients only changes the listeners if it forgot those of a document that went away.
+    if (forgot_listeners)
         listeners_may_have_changed();
 
     if (pending->awaited_documents.is_empty()) {

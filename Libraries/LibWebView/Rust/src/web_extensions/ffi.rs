@@ -3041,7 +3041,8 @@ unsafe fn request_body_of(request: &FfiWebRequest) -> Option<RequestBody> {
     )
 }
 
-/// As web_extensions_extension_web_navigation_recipients().
+/// As web_extensions_extension_web_navigation_recipients(). Returns whether the extension forgot the listeners of a
+/// document that is not one of the documents.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `documents` must point to
@@ -3061,10 +3062,10 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
         blocking: bool,
         arguments_json: FfiBytes,
     ),
-) {
+) -> bool {
     abort_on_panic(|| {
         let Some(web_requests) = extension.web_requests.as_mut() else {
-            return;
+            return false;
         };
         // SAFETY: The caller lends the bytes and the pairs.
         let (
@@ -3100,7 +3101,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             .iter()
             .map(|&[namespace_id, local_id]| (namespace_id, local_id))
             .collect();
-        web_requests.retain_documents(&documents);
+        let forgot_listeners = web_requests.retain_documents(&documents);
         // SAFETY: The caller lends the headers.
         let (request_headers, response_headers, challenge_headers) = unsafe {
             (
@@ -3144,7 +3145,8 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             // SAFETY: The caller passes a callback for `ctx`.
             unsafe { on_recipient(ctx, namespace_id, local_id, recipient.blocking, arguments) };
         }
-    });
+        forgot_listeners
+    })
 }
 
 /// Calls `on_header` with each header that replaces those of the request, `on_credentials` with the credentials that
