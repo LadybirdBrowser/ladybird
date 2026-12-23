@@ -213,6 +213,15 @@ pub fn has_lagom_library(library_directory: &Path, library: &str) -> bool {
     })
 }
 
+/// Links the runtimes of the sanitizers that Ladybird's build uses into the binaries that cargo links for the crate.
+/// Crates that link the shared libraries of the build need this, as those call into the runtimes without linking them.
+pub fn link_sanitizer_runtimes() {
+    println!("cargo::rerun-if-env-changed=LADYBIRD_SANITIZERS");
+    if let Some(sanitizers) = env::var("LADYBIRD_SANITIZERS").ok().filter(|value| !value.is_empty()) {
+        println!("cargo::rustc-link-arg=-fsanitize={sanitizers}");
+    }
+}
+
 // Links the shared libraries of Ladybird's build in the directory, named by what follows "liblagom-", into the
 // binaries that cargo links for the crate.
 pub fn link_lagom_libraries(library_directory: &Path, libraries: &[&str]) {
@@ -228,6 +237,8 @@ pub fn link_lagom_libraries(library_directory: &Path, libraries: &[&str]) {
         }
         return;
     }
+
+    link_sanitizer_runtimes();
 
     // Linked with rustc-link-lib, the libraries would also be linked into the binaries of the crates that depend on
     // this one, which have no rpath to find them.

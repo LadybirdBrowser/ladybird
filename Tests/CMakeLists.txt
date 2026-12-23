@@ -44,10 +44,21 @@ add_subdirectory(Meta)
 if (NOT WIN32)
     string(TOUPPER "${RUST_TARGET_TRIPLE}" rust_target_upper)
     string(REPLACE "-" "_" rust_target_upper "${rust_target_upper}")
-    set(rust_test_env
-        "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${RUSTC_TEST_TARGET_FLAGS}"
+    set(rust_test_flags "${RUSTC_TEST_TARGET_FLAGS}")
+    set(rust_test_env)
+    if (RUST_SANITIZERS)
+        # Only the compiler of the build has the sanitizer runtimes that match the C++ libraries. rustc does not use the
+        # LLD that it comes with when it is given a compiler to link with, so name the linker as well.
+        list(APPEND rust_test_env "CARGO_TARGET_${rust_target_upper}_LINKER=${CMAKE_C_COMPILER}")
+        if (LAGOM_USE_LINKER)
+            string(APPEND rust_test_flags " -Clink-arg=-fuse-ld=${LAGOM_USE_LINKER}")
+        endif()
+    endif()
+    list(APPEND rust_test_env
+        "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${rust_test_flags}"
         "LLVM_LIBC_INCLUDE_DIR=${LLVM_LIBC_INCLUDE_DIR}/llvm-libc"
         "LADYBIRD_PYTHON=${Python3_EXECUTABLE}"
+        "LADYBIRD_SANITIZERS=${RUST_SANITIZERS}"
     )
     # Test binaries link OpenSSL themselves where libcrypto_rust is asked to; see its build script.
     if (OPENSSL_CRYPTO_LIBRARY)
@@ -64,16 +75,20 @@ if (NOT WIN32)
     # And libyuv where cameraserver_service converts frames; see its build script.
     list(APPEND rust_test_env "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
 
-    # The Rust tests need shared libraries to call into C++, and have no sanitizer runtime. An empty build directory
-    # leaves out those tests in the media and audio crates, but RequestServer's tests always link the service.
+    # The tests of the crates excluded here always call into C++.
     set(rust_test_exclusions)
-    set(rust_test_cpp_library_directory "")
-    if (NOT BUILD_SHARED_LIBS OR ENABLE_ADDRESS_SANITIZER OR ENABLE_MEMORY_SANITIZER
-        OR ENABLE_THREAD_SANITIZER OR ENABLE_UNDEFINED_SANITIZER)
+    if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
+        list(APPEND rust_test_env "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:AK>")
+    else()
         list(APPEND rust_test_exclusions --exclude requestserver_service)
-    elseif (TARGET LibMediaCodecs)
+    endif()
+
+    # An empty build directory leaves out only the tests that call into C++ in the media and audio crates.
+    # FIXME: Run these with the address and undefined behavior sanitizers too.
+    set(rust_test_cpp_library_directory "")
+    if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES AND TARGET LibMediaCodecs
+        AND NOT ENABLE_ADDRESS_SANITIZER AND NOT ENABLE_UNDEFINED_SANITIZER)
         set(rust_test_cpp_library_directory "${CMAKE_BINARY_DIR}")
-        list(APPEND rust_test_env "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibMediaCodecs>")
     endif()
     list(APPEND rust_test_env "LADYBIRD_BUILD_DIRECTORY=${rust_test_cpp_library_directory}")
 
@@ -143,7 +158,7 @@ if (NOT WIN32)
     )
     add_custom_target(rust-tests ALL DEPENDS "${rust_tests_stamp}")
     add_dependencies(rust-tests generate_RustEchoServerEndpoint.h)
-    if (NOT rust_test_exclusions)
+    if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
         add_dependencies(rust-tests AK LibUnicode LibURL)
     endif()
     if (rust_test_cpp_library_directory)
