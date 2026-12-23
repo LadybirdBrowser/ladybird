@@ -1034,20 +1034,19 @@ impl Procedures<'_> {
             return Ok(());
         }
 
-        // 3. Let seek time be a time value that is initially unresolved.
-        let mut seek_time = None;
-
-        // 4. Let has finite timeline be true if animation has an associated timeline that is not monotonically
+        // https://drafts.csswg.org/web-animations-2/#pausing-an-animation-section
+        // 3. Let has finite timeline be true if animation has an associated timeline that is not monotonically
         //    increasing.
         let has_finite_timeline = self.has_finite_timeline();
 
-        // 5. If the animation’s current time is unresolved, perform the steps according to the first matching
-        //    condition below:
-        if self.current_time().is_none() {
+        // 4. If the animation’s current time is unresolved and has finite timeline is false, perform the steps
+        //    according to the first matching condition below:
+        let current_time_is_unresolved = self.current_time().is_none();
+        if current_time_is_unresolved && !has_finite_timeline {
             // -> If animation’s playback rate is ≥ 0,
             if self.playback_rate() >= 0.0 {
-                // Set seek time to zero.
-                seek_time = Some(self.zero());
+                // Set hold time to zero.
+                self.set_hold_time(Some(self.zero()));
             }
             // -> Otherwise
             else {
@@ -1061,23 +1060,15 @@ impl Procedures<'_> {
                 }
 
                 // Otherwise,
-                //     Set seek time to animation’s associated effect end.
-                seek_time = Some(associated_effect_end);
+                //     Set hold time to animation’s associated effect end.
+                self.set_hold_time(Some(associated_effect_end));
             }
         }
 
-        // 6. If seek time is resolved,
-        if let Some(seek_time) = seek_time {
-            // If has finite timeline is true,
-            if has_finite_timeline {
-                // Set animation’s start time to seek time.
-                self.set_start_time(Some(seek_time));
-            }
-            // Otherwise,
-            else {
-                // Set animation’s hold time to seek time.
-                self.set_hold_time(Some(seek_time));
-            }
+        // 5. If has finite timeline is true, and the animation’s current time is unresolved
+        //    * Set the auto align start time flag to true.
+        if has_finite_timeline && current_time_is_unresolved {
+            self.set_auto_align_start_time(true);
         }
 
         // 7. Let has pending ready promise be a boolean flag that is initially false.
@@ -1726,6 +1717,25 @@ impl Procedures<'_> {
                 self.set_start_time(None);
             }
             self.set_hold_time(None);
+        }
+
+        // AD-HOC: A pause on a finite timeline with no current time leaves both times unresolved for an auto-aligned
+        //         start time. A timeline that is not finite never aligns one, so the pending pause takes the seek time
+        //         that pausing on it would have given.
+        if !to_finite_timeline
+            && self.playback().has_pending_pause_task
+            && self.start_time().is_none()
+            && self.hold_time().is_none()
+        {
+            self.set_auto_align_start_time(false);
+            if self.playback_rate() >= 0.0 {
+                self.set_hold_time(Some(self.zero()));
+            } else {
+                let associated_effect_end = self.associated_effect_end();
+                if associated_effect_end.value != f64::INFINITY {
+                    self.set_hold_time(Some(associated_effect_end));
+                }
+            }
         }
 
         // 11. Run the procedure to update an animation’s finished state for animation with the did seek flag set to
