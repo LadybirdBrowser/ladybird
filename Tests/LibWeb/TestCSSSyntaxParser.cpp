@@ -6,269 +6,52 @@
 
 #include <AK/RefPtr.h>
 #include <LibTest/TestCase.h>
-#include <LibThreading/Thread.h>
-#include <LibWeb/CSS/Parser/Parser.h>
+#include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/RustPageSelectors.h>
 #include <LibWeb/CSS/RustRule.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
 namespace Web::CSS::Parser {
 
-static RustDeclarationBlock parse_native_declaration_block(Utf16View);
-
 TEST_CASE(native_import_resource_owner_retains_rules_without_cssom)
 {
     ValueParserFFI::ParseContext context {};
     auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(u"@import url('sheet.css') layer(外) screen;"sv), &context);
-    RustRuleList roots { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-    auto identity = roots.at(0).identity();
     RefPtr<StyleSheetImport> import;
-    roots.for_each_rule([&](RustRuleView const& rule) {
-        import = StyleSheetImport::create(rule, nullptr);
-        return true;
-    });
-    roots.clear();
+    {
+        RustRuleList roots { ValueParserFFI::rust_css_syntax_native_rules(parse) };
+        ValueParserFFI::rust_css_syntax_parse_free(parse);
+        roots.for_each_rule([&](RustRuleView const& rule) {
+            import = StyleSheetImport::create(rule, nullptr);
+            return true;
+        });
+    }
 
-    EXPECT_EQ(import->native_rule().identity(), identity);
     EXPECT_EQ(import->href(), "sheet.css"sv);
-    EXPECT_EQ(RustMediaList { ValueParserFFI::rust_media_list_retain(import->native_rule().payload().media) }.media_text(), u"screen"sv);
-    EXPECT_EQ(import->native_rule().internal_layer_name().value(), u"外"sv);
     EXPECT(!import->loaded_style_sheet());
     EXPECT(!import->parent_style_sheet());
     EXPECT_EQ(import->loading_state(), StyleSheetState::LoadingState::Unloaded);
-}
-
-TEST_CASE(native_rule_lists_own_live_payloads_and_child_order)
-{
-    IGNORE_USE_IN_ESCAPING_LAMBDA ValueParserFFI::NativeRuleList const* root = nullptr;
-    auto thread = Threading::Thread::construct("CSS native rule owners"sv, [&] {
-        ValueParserFFI::ParseContext context {};
-        auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(u"@media all { .色 { width: 13px } } @page 原:left { margin-left: 17px }"sv), &context);
-        root = ValueParserFFI::rust_css_syntax_native_rules(parse);
-        ValueParserFFI::rust_css_syntax_parse_free(parse);
-        return 0;
-    });
-    thread->start();
-    MUST(thread->join());
-
-    auto* retained = ValueParserFFI::rust_rule_list_retain(root);
-    RustRule media { ValueParserFFI::rust_rule_list_at(root, 0) };
-    RustRule page { ValueParserFFI::rust_rule_list_at(root, 1) };
-    EXPECT_EQ(media.type(), RustRule::Type::Media);
-    EXPECT_NE(media.identity(), page.identity());
-    auto* children = ValueParserFFI::rust_rule_children(media.handle());
-    EXPECT_EQ(ValueParserFFI::rust_rule_list_count(children), 1u);
-    RustRule style { ValueParserFFI::rust_rule_list_at(children, 0) };
-    RustRule style_owner { style };
-    auto declarations = style.declarations().release_value();
-    EXPECT_EQ(declarations.identity(), style_owner.declarations()->identity());
-    auto replacement = parse_native_declaration_block(u"width: 29px"sv);
-    style_owner.declarations()->replace(replacement);
-    EXPECT_EQ(declarations.properties()[0].value->to_utf16_string(SerializationMode::Normal), u"29px"sv);
-
-    RustPageSelectors original_selectors { page.payload().page_selectors };
-    auto replacement_selectors = RustPageSelectors::parse(u"新しい:right"sv).release_value();
-    ValueParserFFI::rust_rule_set_page_selectors(page.handle(), replacement_selectors.handle());
-    EXPECT_EQ(RustPageSelectors { page.payload().page_selectors }.serialize(), u"新しい:right"sv);
-    EXPECT_EQ(original_selectors.serialize(), u"原:left"sv);
-
-    ValueParserFFI::rust_rule_list_remove(root, 0);
-    EXPECT_EQ(ValueParserFFI::rust_rule_list_count(retained), 1u);
-    EXPECT_EQ(ValueParserFFI::rust_rule_identity(ValueParserFFI::rust_rule_list_at(retained, 0)), page.identity());
-    ValueParserFFI::rust_rule_list_insert(root, 1, media.handle());
-    EXPECT_EQ(ValueParserFFI::rust_rule_identity(ValueParserFFI::rust_rule_list_at(retained, 1)), media.identity());
-    ValueParserFFI::rust_rule_list_release(root);
-    ValueParserFFI::rust_rule_list_clear(retained);
-    EXPECT_EQ(ValueParserFFI::rust_rule_list_count(children), 1u);
-    ValueParserFFI::rust_rule_list_release(retained);
-    EXPECT_EQ(style.declarations()->identity(), declarations.identity());
-}
-
-TEST_CASE(native_rule_factory_preserves_declaration_context_and_cached_data)
-{
-    auto source = u"@import 'sheet.css'; @layer 雪;\n.色 { width: 13px; @media all {} height: 17px; } @function --幅() { --長さ: 19px; @media all { result: var(--長さ); } } @page 原:left { @TOP-LEFT { width: 23px; } }"sv;
-    ValueParserFFI::ParseContext context {};
-    auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(source), &context);
-    RustRuleList rules { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    auto original_layer = rules.at(1).payload().layer_names;
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-
-    // The native root, not a C++ parse wrapper, keeps the weak cache entry alive.
-    auto* cached = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(source), &context);
-    RustRuleList other { ValueParserFFI::rust_css_syntax_native_rules(cached) };
-    ValueParserFFI::rust_css_syntax_parse_free(cached);
-    EXPECT_EQ(other.at(1).payload().layer_names, original_layer);
-    EXPECT_NE(rules.at(2).identity(), other.at(2).identity());
-    EXPECT_EQ(rules.size(), 5u);
-
-    auto style = rules.at(2);
-    EXPECT(style.payload().has_source_position);
-    auto* nested = ValueParserFFI::rust_rule_children(style.handle());
-    EXPECT_EQ(ValueParserFFI::rust_rule_list_count(nested), 2u);
-    RustRule declarations { ValueParserFFI::rust_rule_list_at(nested, 1) };
-    EXPECT_EQ(declarations.type(), RustRule::Type::NestedDeclarations);
-    EXPECT(declarations.payload().has_source_position);
-    EXPECT_EQ(declarations.declarations()->properties()[0].value->to_utf16_string(SerializationMode::Normal), u"17px"sv);
-
-    auto* function_children = ValueParserFFI::rust_rule_children(rules.at(3).handle());
-    EXPECT_EQ(ValueParserFFI::rust_rule_type(ValueParserFFI::rust_rule_list_at(function_children, 0)), RustRule::Type::FunctionDeclarations);
-    auto* conditional_children = ValueParserFFI::rust_rule_children(ValueParserFFI::rust_rule_list_at(function_children, 1));
-    EXPECT_EQ(ValueParserFFI::rust_rule_type(ValueParserFFI::rust_rule_list_at(conditional_children, 0)), RustRule::Type::FunctionDeclarations);
-
-    auto* margins = ValueParserFFI::rust_rule_children(rules.at(4).handle());
-    EXPECT_EQ(ValueParserFFI::rust_rule_list_count(margins), 1u);
-    RustRule margin { ValueParserFFI::rust_rule_list_at(margins, 0) };
-    EXPECT_EQ(margin.type(), RustRule::Type::Margin);
-    auto name = margin.payload().name;
-    EXPECT_EQ((Utf16View { reinterpret_cast<char16_t const*>(name.utf16), name.length }), u"top-left"sv);
-
-    auto replacement = parse_native_declaration_block(u"width: 29px"sv);
-    style.declarations()->replace(replacement);
-    EXPECT_EQ(other.at(2).declarations()->properties()[0].value->to_utf16_string(SerializationMode::Normal), u"13px"sv);
-    rules.remove_imports();
-    EXPECT_EQ(rules.size(), 4u);
-    EXPECT_EQ(other.size(), 5u);
-    auto* original_list = rules.handle();
-    rules.replace(other);
-    EXPECT_EQ(rules.handle(), original_list);
-    EXPECT_EQ(rules.at(2).identity(), other.at(2).identity());
-    EXPECT_EQ(style.declarations()->properties()[0].value->to_utf16_string(SerializationMode::Normal), u"29px"sv);
-}
-
-TEST_CASE(native_function_fragments_preserve_declaration_context)
-{
-    ValueParserFFI::ParseContext context {};
-    u8 rule_context = to_underlying(RuleContext::AtFunction);
-    auto* parse = ValueParserFFI::rust_parse_css_rule_syntax(ffi_utf16_view(u"@supports (display: block) { result: 50px; }"sv), ReadonlyBytes { &rule_context, 1 }, true, &context);
-    RustRuleList rules { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-    EXPECT_EQ(rules.size(), 1u);
-    auto* children = ValueParserFFI::rust_rule_children(rules.at(0).handle());
-    EXPECT_EQ(ValueParserFFI::rust_rule_list_count(children), 1u);
-    RustRule declarations { ValueParserFFI::rust_rule_list_at(children, 0) };
-    EXPECT_EQ(declarations.type(), RustRule::Type::FunctionDeclarations);
-    parse = ValueParserFFI::rust_parse_css_block_syntax(ffi_utf16_view(u"result: 60px;"sv), ReadonlyBytes { &rule_context, 1 }, &context, false);
-    RustRuleList block { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-    EXPECT_EQ(block.size(), 1u);
-    EXPECT_EQ(block.at(0).type(), RustRule::Type::FunctionDeclarations);
-}
-
-TEST_CASE(native_rule_image_traversal_preserves_attachment_resources)
-{
-    ValueParserFFI::ParseContext context {};
-    auto source = u"@import 'imported.css'; .根 { background-image: url(root.png); & .子 { content: url(child.png); } background-image: url(nested-declaration.png); } @media not all { .隠 { border-image-source: image-set(url(one.png) 1x, url(two.png) 2x); } } @supports (unknown: value) { .無 { background-image: url(unsupported.png); } } @keyframes 動 { from { background-image: url(frame.png); } }"sv;
-    auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(source), &context);
-    RustRuleList rules { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-
-    auto images = [&] {
-        Vector<NonnullRefPtr<StyleValue const>> values;
-        ValueParserFFI::rust_rule_list_visit_images(rules.handle(), &values, [](void* context, void const* value) {
-            auto retained = StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(value));
-            static_cast<Vector<NonnullRefPtr<StyleValue const>>*>(context)->append(StyleValue::adopt_rust_style_value_data(retained));
-        });
-        return values;
-    };
-    auto retained_images = images();
-    EXPECT_EQ(retained_images.size(), 4u);
-    EXPECT(retained_images[0]->is_image());
-    EXPECT(retained_images[1]->is_image());
-    EXPECT(retained_images[2]->is_image_set());
-    EXPECT(retained_images[3]->is_image());
-
-    rules.remove(1);
-    EXPECT_EQ(images().size(), 2u);
-    rules.clear();
-    EXPECT(images().is_empty());
-    EXPECT_EQ(retained_images[0]->to_utf16_string(SerializationMode::Normal), u"url(\"child.png\")"sv);
-    EXPECT_EQ(retained_images[1]->to_utf16_string(SerializationMode::Normal), u"url(\"root.png\")"sv);
-}
-
-static RustDeclarationBlock parse_native_declaration_block(Utf16View source)
-{
-    ValueParserFFI::ParseContext context {};
-    u8 rule_context = to_underlying(RuleContext::Style);
-    auto* parse = ValueParserFFI::rust_parse_css_block_syntax(
-        { nullptr, reinterpret_cast<u16 const*>(source.utf16_span().data()), source.length_in_code_units() }, ReadonlyBytes { &rule_context, 1 }, &context, false);
-    auto* block = ValueParserFFI::rust_css_syntax_parse_declaration_block(parse);
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-    return RustDeclarationBlock { block };
-}
-
-TEST_CASE(style_engine_consumes_native_inline_declaration_blocks)
-{
-    StyleEngine engine;
-    auto node = engine.mint_style_node();
-    auto declarations = parse_native_declaration_block(u"color: rgb(20, 24, 28); margin: var(--gap); --gap: 13px"sv);
-    auto shared = declarations.share();
-    auto transitions = parse_native_declaration_block(u"transition-duration: 1s"sv);
-    auto retained = declarations.retain();
-    engine.set_element_inline_style_properties(node, declarations.handle());
-    EXPECT(!engine.css_transitions_may_observe_style_changes());
-    engine.set_element_inline_style_properties(node, shared.handle());
-    engine.set_element_inline_style_properties(node, nullptr);
-    declarations.replace(transitions);
-    engine.set_element_inline_style_properties(node, retained.handle());
-    EXPECT(engine.css_transitions_may_observe_style_changes());
 }
 
 TEST_CASE(style_engine_expands_presentation_hint_shorthands_in_rust)
 {
     StyleEngine engine;
     auto node = engine.mint_style_node();
-    auto inherited = parse_native_declaration_block(u"color: inherit"sv);
-    Vector<PresentationalHint> hints { PresentationalHint { PropertyID::Border, RustStyleValueHandle::retained(inherited.properties()[0].value->rust_style_value_data()) } };
+    auto inherited = KeywordStyleValue::create(Keyword::Inherit);
+    Vector<PresentationalHint> hints { PresentationalHint { PropertyID::Border, RustStyleValueHandle::retained(inherited->rust_style_value_data()) } };
     engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, hints);
     EXPECT(!engine.css_transitions_may_observe_style_changes());
-    auto transitions = parse_native_declaration_block(u"transition-duration: 1s"sv);
-    Vector<PresentationalHint> transition_hints;
-    for (auto const& property : transitions.properties())
-        transition_hints.append({ property.property_id, RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
+    Vector<PresentationalHint> transition_hints { PresentationalHint { PropertyID::TransitionDuration, RustStyleValueHandle::retained(inherited->rust_style_value_data()) } };
     engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, transition_hints);
     EXPECT(engine.css_transitions_may_observe_style_changes());
     engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, {});
-}
-
-TEST_CASE(native_declaration_block_specified_order)
-{
-    auto block = parse_native_declaration_block(u"margin: 2px !important; margin-left: 5px; width: 1px; width: 3px; --色: first; --other: second; --色: last"sv);
-    EXPECT_EQ(block.properties().size(), 5u);
-    EXPECT_EQ(block.properties()[0].property_id, PropertyID::MarginTop);
-    EXPECT_EQ(block.properties()[3].property_id, PropertyID::MarginLeft);
-    EXPECT_EQ(block.properties()[3].important, Important::Yes);
-    EXPECT_EQ(block.properties()[3].value->to_utf16_string(SerializationMode::Normal), u"2px"sv);
-    EXPECT_EQ(block.properties()[4].value->to_utf16_string(SerializationMode::Normal), u"3px"sv);
-    EXPECT_EQ(block.custom_properties().size(), 2u);
-    EXPECT_EQ(block.custom_properties().begin()->key, u"--色"sv);
-    EXPECT_EQ(block.custom_properties().begin()->value.value->to_utf16_string(SerializationMode::Normal), u"last"sv);
-}
-
-TEST_CASE(native_declaration_block_merges_lists_without_expanding_again)
-{
-    auto block = parse_native_declaration_block(u"margin: var(--gap); color: red !important; --色: first; @media all { width: 999px; } margin-left: 7px; color: blue; --色: last"sv);
-    // NB: margin-left no longer pends the margin shorthand, so the block drops that declaration.
-    EXPECT_EQ(block.properties().size(), 5u);
-    EXPECT_EQ(block.properties()[0].property_id, PropertyID::MarginTop);
-    EXPECT_EQ(block.properties()[3].property_id, PropertyID::Color);
-    EXPECT_EQ(block.properties()[3].important, Important::Yes);
-    EXPECT_EQ(block.properties()[4].property_id, PropertyID::MarginLeft);
-    EXPECT_EQ(block.properties()[4].value->to_utf16_string(SerializationMode::Normal), u"7px"sv);
-    EXPECT_EQ(block.custom_properties().size(), 1u);
-    EXPECT_EQ(block.custom_properties().begin()->value.value->to_utf16_string(SerializationMode::Normal), u"last"sv);
-
-    EXPECT(parse_native_declaration_block(u"@media all { width: 999px; }"sv).is_empty());
-    EXPECT(parse_native_declaration_block(u""sv).is_empty());
 }
 
 static void compare_parsed_syntax_serialization(Utf16View source, Utf16View expected)

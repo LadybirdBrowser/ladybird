@@ -3078,8 +3078,6 @@ fn evaluate_media_query(query: &MediaQuery, environment: MediaEnvironment<'_>) -
     result
 }
 
-pub(crate) type VisitQuerySerialization = unsafe extern "C" fn(*mut c_void, *const u16, usize);
-
 enum SourceSizeValue {
     Auto,
     Length(StyleValueData),

@@ -115,7 +115,6 @@ mod tests {
     use crate::css::media_list::MediaList;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::rust_rule_list_remove;
 
     fn sheet(source: &str) -> Rc<NativeStyleSheet> {
         let units: Vec<_> = source.encode_utf16().collect();
@@ -160,7 +159,7 @@ mod tests {
         assert!(declares_layer(&import));
         assert!(!declares_layer(&nested_import));
 
-        rust_rule_list_remove(root.rules(), 0);
+        root.rules().remove(0);
         root.set_import(import.identity, None);
         let removed = unsafe { removed_rules(&import, &root, Some(&imported)) };
         let kinds: Vec<_> = removed.iter().map(|rule| rule.rule_type).collect();

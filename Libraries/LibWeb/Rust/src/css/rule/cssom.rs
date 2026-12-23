@@ -313,7 +313,7 @@ impl NativeRule {
         }
     }
 
-    fn descriptor_block(&self) -> &FfiDescriptorBlock {
+    pub(crate) fn descriptor_block(&self) -> &FfiDescriptorBlock {
         match &self.payload {
             RulePayload::FontFace(block)
             | RulePayload::FunctionDeclarations(block)

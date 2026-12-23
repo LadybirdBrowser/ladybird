@@ -589,9 +589,6 @@ pub struct EditingHooks {
     /// See [`create_contextual_fragment`].
     pub create_contextual_fragment:
         unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
-    /// See [`inline_style_without_redundant_declarations`].
-    pub inline_style_without_redundant_declarations:
-        unsafe extern "C" fn(element: RawNodeRef, serialized_style: &mut usize) -> InlineStyleRedundancyKind,
     /// See [`materialized_legacy_font_color`].
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
     /// See [`script_edits_for_the_user`].
@@ -775,8 +772,8 @@ pub struct ElementStepHooks {
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManagerField>,
     /// See [`window_step`].
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
-    /// See [`update_layout_for_caret_navigation`].
-    pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`update_layout_if_needed_for_node`].
+    pub update_layout_if_needed_for_node: unsafe extern "C" fn(node: RawNodeRef, read: LayoutRead),
     /// See [`inline_style_declarations`].
     pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
     /// See [`fire_an_untrusted_synthetic_click_event`].
@@ -1862,14 +1859,24 @@ pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetR
     unsafe { (hooks(main_thread).element_steps.window_step)(window, step) }
 }
 
-/// Updates the layout of the document of `node`, where `node` is connected, as caret navigation reads it, and catches up
-/// with the animations whose style a throttled update skipped that `node` and its subtree show.
+/// What a caller of [`update_layout_if_needed_for_node`] goes on to read.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutRead {
+    /// The geometry of the boxes, as caret navigation reads it. Pending style that cannot change it may stay pending.
+    CaretGeometry,
+    /// The computed styles.
+    ComputedStyle,
+}
+
+/// Updates the layout of the document of `node`, where `node` is connected, for `read`, and catches up with the
+/// animations whose style a throttled update skipped that `node` and its subtree show.
 ///
 /// Allocates and updates the layout. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn update_layout_for_caret_navigation(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn update_layout_if_needed_for_node(main_thread: &mut MainThread<'_>, node: NodeRef, read: LayoutRead) {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).element_steps.update_layout_for_caret_navigation)(node) }
+    unsafe { (hooks(main_thread).element_steps.update_layout_if_needed_for_node)(node, read) }
 }
 
 /// The declarations of the style attribute of `element`, or none where it has none.
@@ -5066,52 +5073,6 @@ pub(crate) fn create_contextual_fragment(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
     unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity(), inert) }.into()
-}
-
-/// Which declarations of the inline style of an element repeat what the element computes without them, as
-/// [`inline_style_without_redundant_declarations`] answers.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InlineStyleRedundancyKind {
-    /// None of them, or the element has no inline style or computed style to compare.
-    NoneRedundant,
-    /// Some of them: the serialization of the rest is the out-param.
-    SomeRedundant,
-    /// All of them.
-    AllRedundant,
-}
-
-/// What is left of the inline style of an element once the declarations that repeat what the element computes without
-/// them are removed.
-pub(crate) enum InlineStyleRedundancy {
-    /// The style to set, where it changes.
-    Retained(Option<ak::Utf16String>),
-    /// Nothing: every declaration is redundant.
-    AllRedundant,
-}
-
-/// Compares what `element` computes with and without its inline style, as the selection replacement does to remove
-/// the declarations of pasted content that merely repeat its cascade context.
-///
-/// Brings the style and the layout of `element` up to date. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn inline_style_without_redundant_declarations(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> InlineStyleRedundancy {
-    let mut serialized_style = 0;
-    // SAFETY: The callback is called on the main thread with a live element, and passes the reference of the string it
-    //         writes to the caller.
-    match unsafe {
-        (hooks(main_thread).editing.inline_style_without_redundant_declarations)(element, &mut serialized_style)
-    } {
-        InlineStyleRedundancyKind::NoneRedundant => InlineStyleRedundancy::Retained(None),
-        // SAFETY: The callback wrote a string whose reference passes to the caller.
-        InlineStyleRedundancyKind::SomeRedundant => {
-            InlineStyleRedundancy::Retained(Some(unsafe { ak::Utf16String::from_raw_owned(serialized_style) }))
-        }
-        InlineStyleRedundancyKind::AllRedundant => InlineStyleRedundancy::AllRedundant,
-    }
 }
 
 /// The color with which the color attribute of the font element `font` is materialized as inline style when editing

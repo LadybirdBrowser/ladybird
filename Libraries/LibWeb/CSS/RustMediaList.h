@@ -80,23 +80,8 @@ public:
     }
 
     RustMediaList retain() const { return RustMediaList { Parser::ValueParserFFI::rust_media_list_retain(m_list) }; }
-    size_t length() const { return Parser::ValueParserFFI::rust_media_list_length(m_list); }
     bool evaluate(DOM::Document const&) const;
     void set_text(Utf16View text) const { Parser::ValueParserFFI::rust_media_list_set_text(m_list, view(text)); }
-    Utf16String media_text() const
-    {
-        Utf16String result;
-        Parser::ValueParserFFI::rust_media_list_serialize(m_list, &result, copy_text);
-        return result;
-    }
-    Optional<Utf16String> item(size_t index) const
-    {
-        Utf16String result;
-        if (!Parser::ValueParserFFI::rust_media_list_item(m_list, index, &result, copy_text))
-            return {};
-        return result;
-    }
-    WEB_API void dump(StringBuilder&, int indent_levels = 0) const;
     Parser::ValueParserFFI::MediaList const* handle() const { return m_list; }
 
 private:
@@ -104,10 +89,6 @@ private:
     {
         return { text.has_latin1_storage() ? text.latin1_span().data() : nullptr,
             text.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(text.utf16_span().data()), text.length_in_code_units() };
-    }
-    static void copy_text(void* context, u16 const* data, size_t length)
-    {
-        *static_cast<Utf16String*>(context) = Utf16String::from_utf16({ reinterpret_cast<char16_t const*>(data), length });
     }
     Parser::ValueParserFFI::MediaList const* m_list;
     Ownership m_ownership { Ownership::Adopt };

@@ -361,7 +361,7 @@ impl<'m> Navigator<'_, 'm> {
         {
             return;
         }
-        hooks::update_layout_for_caret_navigation(self.main_thread, node);
+        hooks::update_layout_if_needed_for_node(self.main_thread, node, hooks::LayoutRead::CaretGeometry);
         self.layout_updated_for = Some(node);
     }
 

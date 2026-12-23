@@ -143,7 +143,6 @@ set(SOURCES
     Dump.cpp
     Editing/EditingHistory.cpp
     Editing/LegacyFontStyle.cpp
-    Editing/ReplacementStyleCleanup.cpp
     Editing/TextReplacement.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp

@@ -3857,11 +3857,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiFontGroupBuildInputs".to_string(),
         "TextResetValues".to_string(),
         "AnchorValues".to_string(),
-        "FfiEffectiveLonghandValue".to_string(),
         "FfiUtf16View".to_string(),
-        "EFFECTIVE_LONGHAND_SOURCE_TABLE".to_string(),
-        "EFFECTIVE_LONGHAND_SOURCE_OVERLAY".to_string(),
-        "EFFECTIVE_LONGHAND_SOURCE_SPECIFIED".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut computed_values_config);
     // An effect the host samples carries its easing as the compositing crate describes one.

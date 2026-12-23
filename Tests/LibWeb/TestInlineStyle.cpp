@@ -61,26 +61,6 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     replace_block(""_utf16, "rgb(0, 0, 0)"_utf16);
 }
 
-TEST_CASE(views_of_a_declaration_block_keep_the_wrappers_of_unchanged_values)
-{
-    using namespace Web::CSS;
-    StyleProperty margin { Important::No, PropertyID::MarginLeft, LengthStyleValue::create(Length::make_px(2.5)) };
-    StyleProperty width { Important::No, PropertyID::Width, LengthStyleValue::create(Length::make_px(3.5)) };
-    StyleProperty height { Important::No, PropertyID::Height, LengthStyleValue::create(Length::make_px(4.5)) };
-
-    RustDeclarationBlock block { { margin, width }, {} };
-    auto const view = block.retain();
-    EXPECT_EQ(view.properties().size(), 2u);
-    auto margin_value = view.properties()[0].value;
-
-    block.replace(RustDeclarationBlock { { margin, width, height }, {} });
-    EXPECT_EQ(view.properties().size(), 3u);
-    EXPECT_EQ(view.properties()[0].value.ptr(), margin_value.ptr());
-    block.replace(RustDeclarationBlock { { margin, height }, {} });
-    EXPECT_EQ(view.properties().size(), 2u);
-    EXPECT_EQ(view.properties()[0].value.ptr(), margin_value.ptr());
-}
-
 TEST_CASE(content_blocking_policy_isolated_between_pages)
 {
     install_font_plugin();

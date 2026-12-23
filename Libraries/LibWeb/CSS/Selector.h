@@ -7,14 +7,9 @@
 
 #pragma once
 
-#include <AK/RefCounted.h>
-#include <AK/Utf16FlyString.h>
+#include <AK/Optional.h>
 #include <AK/Utf16String.h>
-#include <AK/Vector.h>
-#include <LibGC/Ptr.h>
-#include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/PseudoElement.h>
-#include <LibWeb/Forward.h>
 
 namespace Web::CSS {
 

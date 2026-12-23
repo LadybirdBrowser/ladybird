@@ -167,7 +167,6 @@ mod tests {
     use crate::css::media_list::MediaList;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::{rust_rule_identity, rust_rule_list_clear};
     use crate::css::style::StyleEngine;
     use crate::css::style::pipeline::rule_store::{CascadeOrigin, RuleKind};
     use crate::css::style_sheet::NativeStyleSheet;
@@ -188,7 +187,7 @@ mod tests {
     fn native_rule_inputs_do_not_retain_document_local_sheets_or_rules() {
         let source = source();
         let rule = source.rules().rule_at(0);
-        let identity = rust_rule_identity(&rule);
+        let identity = rule.cssom_identity();
         let source_weak = Rc::downgrade(&source);
         let source_identity = source.identity();
         let rule_weak = Rc::downgrade(&rule);
@@ -249,7 +248,7 @@ mod tests {
         let id = engine.add_non_matching_rule(sheet, None, RuleKind::Function);
         engine.register_native_rule(
             id,
-            rust_rule_identity(rule),
+            rule.cssom_identity(),
             source.identity(),
             std::sync::Arc::default(),
             Box::default(),
@@ -276,7 +275,7 @@ mod tests {
         let second = engine.current_rule_version(id).declaration_block;
         assert_ne!(first, second);
         assert_eq!(notifications, [id.0 + 1, id.0 + 1]);
-        rust_rule_list_clear(children);
+        children.clear();
         declarations_changed(&mut engine, &mut notifications);
         assert_eq!(engine.current_rule_version(id).declaration_block, second);
         assert_eq!(notifications.len(), 2);
@@ -293,7 +292,7 @@ mod tests {
         let id = engine.add_non_matching_rule(sheet, None, RuleKind::Function);
         engine.register_native_rule(
             id,
-            rust_rule_identity(old_rule),
+            old_rule.cssom_identity(),
             old_source.identity(),
             std::sync::Arc::default(),
             Box::default(),
@@ -301,23 +300,14 @@ mod tests {
         );
         engine.register_native_rule(
             id,
-            rust_rule_identity(new_rule),
+            new_rule.cssom_identity(),
             new_source.identity(),
             std::sync::Arc::default(),
             Box::default(),
             false,
         );
-        assert!(
-            !engine
-                .rules
-                .native
-                .identities
-                .contains_key(&rust_rule_identity(old_rule))
-        );
-        assert_eq!(
-            engine.rules.native.identities.get(&rust_rule_identity(new_rule)),
-            Some(id)
-        );
+        assert!(!engine.rules.native.identities.contains_key(&old_rule.cssom_identity()));
+        assert_eq!(engine.rules.native.identities.get(&new_rule.cssom_identity()), Some(id));
         assert_eq!(engine.rules.native.targets.len(), 1);
     }
 }

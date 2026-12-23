@@ -8199,23 +8199,6 @@ mod working_set;
 pub(crate) use adjustments::*;
 pub use working_set::AnimationWorkingSet;
 
-/// The value of `property` the element whose style is `record` reads, with what `overlay` composes over it where
-/// `with_animations` asks for that, and which source it is.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_record_effective_value(
-    record: &crate::css::style::pipeline::Record,
-    overlay: Option<&AnimatedOverlay>,
-    property: u16,
-    with_animations: bool,
-) -> crate::css::computed_longhand_table::FfiEffectiveLonghandValue {
-    let longhands = crate::css::style::ViewLonghands::of_record(record);
-    let (value, source) = longhands.effective_value_and_source(overlay, property, with_animations);
-    crate::css::computed_longhand_table::FfiEffectiveLonghandValue {
-        value: value.pointer().cast(),
-        source,
-    }
-}
-
 /// The computed value of `property` that the style `record` holds, or null, borrowed while the
 /// record lives.
 #[unsafe(no_mangle)]

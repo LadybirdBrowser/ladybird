@@ -20,7 +20,6 @@ struct RustEditingHooks {
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
     static DOM::Node* create_contextual_fragment(DOM::AbstractRange* range, size_t html, bool inert);
-    static DOM::RustFFI::InlineStyleRedundancyKind inline_style_without_redundant_declarations(DOM::Node* element, size_t* serialized_style);
     static bool materialized_legacy_font_color(DOM::Node* font, size_t* color);
     static bool script_edits_for_the_user(DOM::Node* document);
     static void did_make_user_edit(DOM::Node* document);

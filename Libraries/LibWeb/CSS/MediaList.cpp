@@ -7,7 +7,6 @@
 
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Dump.h>
 #include <LibWeb/HTML/Window.h>
 
 namespace Web::CSS {
@@ -46,16 +45,6 @@ bool RustMediaList::evaluate(DOM::Document const& document) const
 {
     MediaEnvironmentSnapshot environment { document };
     return Parser::ValueParserFFI::rust_media_list_evaluate(m_list, environment.ffi_environment(&document.steady_viewport_for_media_query_lists()));
-}
-
-void RustMediaList::dump(StringBuilder& builder, int indent_levels) const
-{
-    dump_indent(builder, indent_levels);
-    builder.appendff("Media list ({}):\n", length());
-    for (size_t index = 0; index < length(); ++index) {
-        dump_indent(builder, indent_levels + 1);
-        builder.appendff("Media query: `{}` (matches = {})\n", *item(index), Parser::ValueParserFFI::rust_media_list_item_matches(m_list, index));
-    }
 }
 
 }
