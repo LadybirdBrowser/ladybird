@@ -32,7 +32,7 @@ use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
 use crate::crypto::crypto::generate_random_uuid;
-use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
+use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
@@ -573,22 +573,13 @@ fn content_document_of(container: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document
-///
-/// # Safety
-///
-/// `container` must be a navigable container. The returned document is only guaranteed to stay alive until the caller
-/// next calls into C++, so the caller must root it before then.
-pub unsafe fn content_document(cx: impl OnMainThread, container: &NodeCell) -> Option<&NodeCell> {
+pub fn content_document(cx: impl OnMainThread, container: &NodeCell) -> Option<NodeRef> {
     let (_, node) = main_thread_and_node_of_call(cx, container);
-    content_document_of(node).map(|document| cell_of(container, document))
+    content_document_of(node)
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dom-media-getsvgdocument
-///
-/// # Safety
-///
-/// As for [`content_document`].
-pub unsafe fn get_svg_document(cx: impl OnMainThread, container: &NodeCell) -> Option<&NodeCell> {
+pub fn get_svg_document(cx: impl OnMainThread, container: &NodeCell) -> Option<NodeRef> {
     let (_, node) = main_thread_and_node_of_call(cx, container);
 
     // 1. Let document be this element's content document.
@@ -599,7 +590,7 @@ pub unsafe fn get_svg_document(cx: impl OnMainThread, container: &NodeCell) -> O
         // SAFETY: The document is live.
         && unsafe { web_html_navigable_container_document_is_svg(document) }
     {
-        return Some(cell_of(container, document));
+        return Some(document);
     }
 
     // 3. Return null.

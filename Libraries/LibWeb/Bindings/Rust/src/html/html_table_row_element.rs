@@ -35,8 +35,7 @@ pub(crate) fn cells(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-insertcell
 pub(crate) fn insert_cell(this: &DomNode, cx: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    node_or_exception(unsafe { dom_bindings::insert_cell(cx, this.cell(), index) })
+    node_or_exception(dom_bindings::insert_cell(cx, this.cell(), index))
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell

@@ -187,8 +187,7 @@ fn upgrade_an_element(
     let result = (|| {
         // 1. If definition's disable shadow is true and element's shadow root is non-null, then throw a
         //    "NotSupportedError" DOMException.
-        // SAFETY: Only whether the element has a shadow root is read.
-        if definition.disable_shadow() && unsafe { dom_bindings::shadow_root(cx, element_node.cell()) }.is_some() {
+        if definition.disable_shadow() && dom_bindings::shadow_root(cx, element_node.cell()).is_some() {
             // SAFETY: The element is a live node.
             let realm = document_relevant_realm(unsafe { web_html_node_document(element_ptr) });
             return Err(not_supported_error(

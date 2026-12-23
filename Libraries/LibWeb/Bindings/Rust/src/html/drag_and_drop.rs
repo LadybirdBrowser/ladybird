@@ -138,12 +138,6 @@ impl EmbedderValue for DragAndDropOperation {
 
 pub(crate) type DragAndDropOperationRef = Gc<EmbedderCell<DragAndDropOperation>>;
 
-/// The node `cell` is the cell of.
-fn dom_node_of_cell(cell: &libweb_rust::dom::node::NodeCell) -> DomNode {
-    // SAFETY: The cell is the cell of a live node.
-    unsafe { DomNode::from_cell(cell) }
-}
-
 /// Whether the node is an element.
 fn is_element(node: DomNode) -> bool {
     // SAFETY: The cell of a live node is its wrappable.
@@ -375,11 +369,9 @@ impl DragAndDropOperation {
                 // FIXME: Spec isue: Contrary to the spec, all browsers do not require the user script to cancel the
                 //        dragenter event. See: https://github.com/whatwg/html/issues/11608
                 let immediate_user_selection = self.immediate_user_selection.get().expect("it was set above");
-                // SAFETY: The node is wrapped before anything calls into C++.
-                let element = unsafe {
-                    dom_steps::inclusive_ancestor_element(on_main_thread(vm), immediate_user_selection.cell())
-                };
-                self.current_target_element.set(element.map(dom_node_of_cell));
+                let element =
+                    dom_steps::inclusive_ancestor_element(on_main_thread(vm), immediate_user_selection.cell());
+                self.current_target_element.set(element.map(DomNode::from));
             }
 
             // 2. If the previous step caused the current target element to change, and if the previous target element
@@ -589,9 +581,8 @@ pub(crate) fn start_drag_and_drop(
     //    the document or application where the drag was started.
     let dragged_node = match drag_target {
         Some(drag_target) => {
-            // SAFETY: Nothing calls into C++ before the element is wrapped.
-            let element = unsafe { dom_steps::draggable_inclusive_ancestor(cx, drag_target.cell()) }?;
-            Some(dom_node_of_cell(element))
+            let element = dom_steps::draggable_inclusive_ancestor(cx, drag_target.cell())?;
+            Some(DomNode::from(element))
         }
         None => None,
     };
@@ -692,9 +683,7 @@ pub(crate) fn start_drag_and_drop(
     drag_data_store.set_default_feedback(source_node.and_then(|element| {
         DragImage::default_feedback_of(element, (drag_origin.x.to_double(), drag_origin.y.to_double()))
     }));
-    // SAFETY: The source node is live, and the operation keeps its node document alive before anything calls into C++.
-    let feedback_document =
-        source_node.map(|node| unsafe { DomNode::from_cell(dom_bindings::node_document(cx, node.cell())) });
+    let feedback_document = source_node.map(|node| DomNode::from(dom_bindings::node_document(cx, node.cell())));
 
     let operation = DRAG_AND_DROP_OPERATION_CLASS.allocate(vm, |_| DragAndDropOperation {
         drag_data_store: RefCell::new(Some(drag_data_store)),

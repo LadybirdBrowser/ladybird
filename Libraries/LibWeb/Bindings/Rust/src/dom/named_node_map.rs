@@ -18,6 +18,7 @@ use libweb_rust::dom::bindings::{
     self as dom_bindings, HookException, NAMED_NODE_MAP_CORE_OFFSET, NamedNodeMapCore, SetAnAttributeResult,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_ref::NodeRef;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -28,7 +29,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::node::node_of;
 use crate::dom::node_iterator::node_of_wrapper;
 
-fn attr_to_js(cx: &BrandedCallContext<'_>, attr: &NodeCell) -> CppInterface {
+fn attr_to_js(cx: &BrandedCallContext<'_>, attr: NodeRef) -> CppInterface {
     // SAFETY: The wrapper is a wrapper of an Attr.
     unsafe { CppInterface::from_wrapper(wrap_node(cx, node_of(attr))) }
 }
@@ -74,8 +75,7 @@ impl NamedNodeMap {
 
     // https://dom.spec.whatwg.org/#dom-namednodemap-item
     pub(crate) fn item(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<CppInterface>> {
-        // SAFETY: The node is wrapped before anything calls into C++.
-        Ok(unsafe { dom_bindings::named_node_map_item(cx, self.element(), index) }.map(|attr| attr_to_js(cx, attr)))
+        Ok(dom_bindings::named_node_map_item(cx, self.element(), index).map(|attr| attr_to_js(cx, attr)))
     }
 
     // https://dom.spec.whatwg.org/#dom-namednodemap-getnameditem
@@ -86,11 +86,7 @@ impl NamedNodeMap {
     ) -> WebIdlResult<Option<CppInterface>> {
         // The getNamedItem(qualifiedName) method steps are to return the result of getting an attribute given
         // qualifiedName and element.
-        // SAFETY: The node is wrapped before anything calls into C++.
-        Ok(
-            unsafe { dom_bindings::get_attribute_node(cx, self.element(), &qualified_name) }
-                .map(|attr| attr_to_js(cx, attr)),
-        )
+        Ok(dom_bindings::get_attribute_node(cx, self.element(), &qualified_name).map(|attr| attr_to_js(cx, attr)))
     }
 
     // https://dom.spec.whatwg.org/#dom-namednodemap-getnameditemns
@@ -102,9 +98,8 @@ impl NamedNodeMap {
     ) -> WebIdlResult<Option<CppInterface>> {
         // The getNamedItemNS(namespace, localName) method steps are to return the result of getting an attribute given
         // namespace, localName, and element.
-        // SAFETY: The node is wrapped before anything calls into C++.
         Ok(
-            unsafe { dom_bindings::get_attribute_node_ns(cx, self.element(), namespace.as_ref(), &local_name) }
+            dom_bindings::get_attribute_node_ns(cx, self.element(), namespace.as_ref(), &local_name)
                 .map(|attr| attr_to_js(cx, attr)),
         )
     }
@@ -119,8 +114,7 @@ impl NamedNodeMap {
         // given attr and element.
         let attr = node_of_wrapper(attr);
         let mut exception = HookException::new();
-        // SAFETY: The node is wrapped before anything calls into C++.
-        match unsafe { dom_bindings::set_attribute_node(cx, self.element(), attr.cell(), &mut exception) } {
+        match dom_bindings::set_attribute_node(cx, self.element(), attr.cell(), &mut exception) {
             Ok(old_attr) => Ok(old_attr.map(|attr| attr_to_js(cx, attr))),
             Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
                 "InUseAttributeError",
@@ -147,8 +141,7 @@ impl NamedNodeMap {
         qualified_name: Utf16String,
     ) -> WebIdlResult<CppInterface> {
         // 1. Let attr be the result of removing an attribute given qualifiedName and element.
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let attr = unsafe { dom_bindings::remove_attribute_node_by_name(cx, self.element(), &qualified_name) };
+        let attr = dom_bindings::remove_attribute_node_by_name(cx, self.element(), &qualified_name);
 
         // 2. If attr is null, then throw a "NotFoundError" DOMException.
         let Some(attr) = attr else {
@@ -170,15 +163,12 @@ impl NamedNodeMap {
         local_name: Utf16String,
     ) -> WebIdlResult<CppInterface> {
         // 1. Let attr be the result of removing an attribute given namespace, localName, and element.
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let attr = unsafe {
-            dom_bindings::remove_attribute_node_by_namespace_and_local_name(
-                cx,
-                self.element(),
-                namespace.as_ref(),
-                &local_name,
-            )
-        };
+        let attr = dom_bindings::remove_attribute_node_by_namespace_and_local_name(
+            cx,
+            self.element(),
+            namespace.as_ref(),
+            &local_name,
+        );
 
         // 2. If attr is null, then throw a "NotFoundError" DOMException.
         let Some(attr) = attr else {

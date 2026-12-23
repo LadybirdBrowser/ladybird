@@ -193,8 +193,7 @@ pub(crate) fn set_indeterminate(this: &DomNode, cx: &BrandedCallContext<'_>, val
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-list
 pub(crate) fn list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::input_list(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::input_list(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type

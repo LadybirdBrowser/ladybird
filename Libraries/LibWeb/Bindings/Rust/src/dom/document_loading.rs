@@ -417,15 +417,12 @@ impl ProcessBody for LoadTextDocumentSteps {
             //         style that wraps long lines, so a line of text never runs off the side of the page. The
             //         Content-Security-Policy of the response must not block that style, so set it directly rather than
             //         through a style attribute.
-            // SAFETY: The document keeps the body element and its child alive, as no script runs before they are used.
-            let pre = unsafe {
-                dom_bindings::document_body(on_main_thread(vm), document.cell())
-                    .and_then(|body| dom_bindings::first_element_child(on_main_thread(vm), body))
-            };
+            let pre = dom_bindings::document_body(on_main_thread(vm), document.cell())
+                .and_then(|body| dom_bindings::first_element_child(on_main_thread(vm), body.cell()));
             if let Some(pre) = pre {
                 let declarations = Utf16String::from_utf8("word-wrap: break-word; white-space: pre-wrap;");
                 // SAFETY: The element and the string are live.
-                unsafe { web_dom_element_set_inline_style_declarations(pre, declarations.raw_identity()) };
+                unsafe { web_dom_element_set_inline_style_declarations(pre.cell(), declarations.raw_identity()) };
             }
 
             parser.switch_the_tokenizer_to_the_plaintext_state();

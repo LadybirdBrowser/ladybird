@@ -244,10 +244,10 @@ impl Pointers {
         // NB: The event path of a child of a shadow root goes on to its host.
         let is_removed = |slot: &NodeSlot| slot.get().is_some_and(|node| !is_connected(vm, node));
         let set_to_ancestor = |slot: &NodeSlot| {
-            // SAFETY: The next node of the event path is live.
-            slot.set(Some(unsafe {
-                DomNode::from_cell(pointer_input::next_in_event_path_of_child(cx, parent.cell()))
-            }));
+            slot.set(Some(DomNode::from(pointer_input::next_in_event_path_of_child(
+                cx,
+                parent.cell(),
+            ))));
         };
         let move_off_removed = |node: &NodeSlot, ancestor: &NodeSlot| {
             if is_removed(node) || is_removed(ancestor) {

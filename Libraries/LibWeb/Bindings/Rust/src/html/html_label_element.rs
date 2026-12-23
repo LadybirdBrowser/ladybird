@@ -19,14 +19,12 @@ use crate::dom::node_list::NodeList;
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
 pub(crate) fn control(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::label_element_control(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::label_element_control(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-form
 pub(crate) fn form(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::label_element_form(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::label_element_form(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels

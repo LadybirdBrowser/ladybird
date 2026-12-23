@@ -16,8 +16,7 @@ use crate::dom::node::node_of;
 
 // https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__targetElement
 pub(crate) fn target_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { svg_animation::animation_target_element(cx, this.cell()) }.map(node_of))
+    Ok(svg_animation::animation_target_element(cx, this.cell()).map(node_of))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getStartTime

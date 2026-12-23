@@ -1057,12 +1057,10 @@ impl<'a> Serializer<'a> {
             // 6. Let child node count be the size of value's children.
             // 7. Set serialized["childNodeCount"] to child node count.
             let mut child_node_count = 0;
-            // SAFETY: Each child is only counted.
-            let mut child = unsafe { dom_bindings::tree_link(cx, node.cell(), TreeLink::FirstChild) };
+            let mut child = dom_bindings::tree_link(cx, node.cell(), TreeLink::FirstChild);
             while let Some(current) = child {
                 child_node_count += 1;
-                // SAFETY: As above.
-                child = unsafe { dom_bindings::tree_link(cx, current, TreeLink::NextSibling) };
+                child = dom_bindings::tree_link(cx, current.cell(), TreeLink::NextSibling);
             }
             serialized.set("childNodeCount", Json::Integer(child_node_count));
 
@@ -1083,9 +1081,8 @@ impl<'a> Serializer<'a> {
                 }
                 attributes
             });
-            // SAFETY: The shadow root is wrapped before anything calls into C++.
             let shadow_root = is_element
-                .then(|| unsafe { dom_bindings::shadow_root(cx, node.cell()) }.map(node_of))
+                .then(|| dom_bindings::shadow_root(cx, node.cell()).map(node_of))
                 .flatten();
             let is_shadow_root = is_a(node, NodeClassId::ShadowRoot);
             let is_closed = is_shadow_root && dom_bindings::shadow_root_mode_is_closed(cx, node.cell());
@@ -1148,9 +1145,8 @@ impl<'a> Serializer<'a> {
         ownership_type: ResultOwnership,
     ) -> Vec<Json> {
         let mut children = Vec::new();
-        // SAFETY: The node is wrapped before anything calls into C++.
         let mut child =
-            unsafe { dom_bindings::tree_link(on_main_thread(self.vm), node.cell(), TreeLink::FirstChild) }.map(node_of);
+            dom_bindings::tree_link(on_main_thread(self.vm), node.cell(), TreeLink::FirstChild).map(node_of);
         while let Some(current) = child {
             // 1. Let child serialization options be a clone of serialization options.
             let mut child_serialization_options = serialization_options;
@@ -1174,9 +1170,8 @@ impl<'a> Serializer<'a> {
                 ownership_type,
             ));
 
-            // SAFETY: The node is wrapped before anything calls into C++.
-            child = unsafe { dom_bindings::tree_link(on_main_thread(self.vm), current.cell(), TreeLink::NextSibling) }
-                .map(node_of);
+            child =
+                dom_bindings::tree_link(on_main_thread(self.vm), current.cell(), TreeLink::NextSibling).map(node_of);
         }
         children
     }
@@ -2398,7 +2393,7 @@ impl Command<'_> {
                         //    the argument.
                         // 2. Append node to returned nodes.
                         // SAFETY: See above.
-                        result_nodes.push(unsafe { DomNode::from_cell(node.as_ref()) });
+                        result_nodes.push(DomNode::from(unsafe { node.as_ref() }));
 
                         // 3. If maximum returned node count not null and size of returned nodes is equal to maximum
                         //    returned node count, return success with data returned nodes.
@@ -2530,7 +2525,7 @@ impl Command<'_> {
                 let container = unsafe {
                     dom_bindings::find_shadow_including_descendant(on_main_thread(self.vm), document.cell(), |node| {
                         string_given_by_cpp(|context, steps| {
-                            web_bidi_content_navigable_id(NonNull::from(node).as_ptr().cast(), context, steps);
+                            web_bidi_content_navigable_id(NonNull::from(node.cell()).as_ptr().cast(), context, steps);
                         })
                         .is_some_and(|id| id == context_id)
                     })
@@ -2604,14 +2599,12 @@ pub(crate) fn is_a(node: DomNode, class: NodeClassId) -> bool {
 /// The children of the node that are elements, as the children of a node are for locating nodes.
 fn element_children(vm: &Vm, node: DomNode) -> MarkedVec<'_, DomNode> {
     let children = MarkedVec::new(vm);
-    // SAFETY: Each child is pushed to the marked list before anything calls into C++.
-    let mut child = unsafe { dom_bindings::tree_link(on_main_thread(vm), node.cell(), TreeLink::FirstChild) };
+    let mut child = dom_bindings::tree_link(on_main_thread(vm), node.cell(), TreeLink::FirstChild);
     while let Some(current) = child {
         if is_a(node_of(current), NodeClassId::Element) {
             children.push(node_of(current));
         }
-        // SAFETY: As above.
-        child = unsafe { dom_bindings::tree_link(on_main_thread(vm), current, TreeLink::NextSibling) };
+        child = dom_bindings::tree_link(on_main_thread(vm), current.cell(), TreeLink::NextSibling);
     }
     children
 }

@@ -675,75 +675,44 @@ pub fn is_connected(cx: impl OnMainThread, this: &NodeCell) -> bool {
     this.is_connected()
 }
 
-/// The cell of a node that the DOM keeps alive for as long as it keeps `this` alive, which the caller holds.
-#[inline(always)]
-pub(crate) fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
-    // SAFETY: The node lives as long as the node the caller holds, for as long as the caller makes no call into C++.
-    unsafe { &*core::ptr::from_ref(node.cell()) }
-}
-
 /// https://dom.spec.whatwg.org/#dom-node-ownerdocument
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn owner_document(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn owner_document(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
     if node.node_type() == NodeType::DOCUMENT_NODE {
         return None;
     }
-    Some(cell_of(this, node.document()))
+    Some(node.document())
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-getrootnode
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_root_node(cx: impl OnMainThread, this: &NodeCell, composed: bool) -> &NodeCell {
+pub fn get_root_node(cx: impl OnMainThread, this: &NodeCell, composed: bool) -> NodeRef {
     let node = node(cx, this);
     // The getRootNode(options) method steps are to return this’s shadow-including root if options["composed"] is
     // true; otherwise this’s root.
-    let root = match composed {
+
+    match composed {
         true => shadow_including_root(node),
         false => node.root(),
-    };
-    cell_of(this, root)
+    }
 }
 
 /// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn pointer_lock_element<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    pointer_lock_target: &NodeCell,
-) -> Option<&'a NodeCell> {
+pub fn pointer_lock_element(cx: impl OnMainThread, this: &NodeCell, pointer_lock_target: &NodeCell) -> Option<NodeRef> {
     let (this_node, target) = (node(cx, this), node(cx, pointer_lock_target));
     // While the pointer is locked, returns the result of retargeting the element, which is the target for mouse events,
     // against this element if the result and this element are in the same tree, otherwise returns null.
     let candidate = retarget_node(target, this_node);
-    (candidate.root() == this_node.root()).then(|| cell_of(this, candidate))
+    (candidate.root() == this_node.root()).then_some(candidate)
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-document
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn node_document(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+pub fn node_document(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let node = node(cx, this);
-    cell_of(this, node.document())
+    node.document()
 }
 
 /// The parent of the node in the flat tree. https://drafts.csswg.org/css-shadow-1/#flat-tree
@@ -762,33 +731,23 @@ pub fn is_shadow_including_inclusive_ancestor_of(cx: impl OnMainThread, this: &N
 /// The first shadow-including descendant of the node, in shadow-including tree order, for which the predicate, which
 /// must not change the tree, holds.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-descendant
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn find_shadow_including_descendant(
+pub fn find_shadow_including_descendant(
     cx: impl OnMainThread,
     this: &NodeCell,
-    mut predicate: impl FnMut(&NodeCell) -> bool,
-) -> Option<&NodeCell> {
-    let descendant = shadow_including_inclusive_descendants(node(cx, this))
+    mut predicate: impl FnMut(NodeRef) -> bool,
+) -> Option<NodeRef> {
+    shadow_including_inclusive_descendants(node(cx, this))
         .skip(1)
-        .find(|descendant| predicate(cell_of(this, *descendant)))?;
-    Some(cell_of(this, descendant))
+        .find(|descendant| predicate(*descendant))
 }
 
 /// The behavior of the direct getter of a tree link of the node, which the engine calls only when it does not follow
 /// the link itself, see direct_getters::NODE_PARENT_NODE and the other tree links.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn tree_link(cx: impl OnMainThread, this: &NodeCell, link: TreeLink) -> Option<&NodeCell> {
+pub fn tree_link(cx: impl OnMainThread, this: &NodeCell, link: TreeLink) -> Option<NodeRef> {
     let node = node(cx, this);
-    let linked = match link {
+
+    match link {
         // https://dom.spec.whatwg.org/#dom-node-parentnode
         // The parentNode getter steps are to return this’s parent.
         TreeLink::Parent => node.parent(),
@@ -804,8 +763,7 @@ pub unsafe fn tree_link(cx: impl OnMainThread, this: &NodeCell, link: TreeLink) 
         // https://dom.spec.whatwg.org/#dom-node-nextsibling
         // The nextSibling getter steps are to return this’s next sibling.
         TreeLink::NextSibling => node.next_sibling(),
-    };
-    linked.map(|linked| cell_of(this, linked))
+    }
 }
 
 /// A tree link of a node that an attribute of Node returns.
@@ -819,18 +777,11 @@ pub enum TreeLink {
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-parentelement
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn parent_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn parent_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The parentElement getter steps are to return this’s parent element.
-    node.parent()
-        .filter(|parent| parent.is_element())
-        .map(|parent| cell_of(this, parent))
+    node.parent().filter(|parent| parent.is_element())
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-haschildnodes
@@ -874,33 +825,19 @@ pub fn contains(cx: impl OnMainThread, this: &NodeCell, other: Option<&NodeCell>
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn first_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn first_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The firstElementChild getter steps are to return the first child that is an element; otherwise null.
-    node.children()
-        .find(|child| child.is_element())
-        .map(|child| cell_of(this, child))
+    node.children().find(|child| child.is_element())
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-lastelementchild
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn last_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn last_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The lastElementChild getter steps are to return the last child that is an element; otherwise null.
-    core::iter::successors(node.last_child(), |child| child.previous_sibling())
-        .find(|child| child.is_element())
-        .map(|child| cell_of(this, child))
+    core::iter::successors(node.last_child(), |child| child.previous_sibling()).find(|child| child.is_element())
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
@@ -914,35 +851,22 @@ pub fn child_element_count(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn previous_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn previous_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The previousElementSibling getter steps are to return the first preceding sibling that is an element; otherwise
     // null.
     core::iter::successors(node.previous_sibling(), |sibling| sibling.previous_sibling())
         .find(|sibling| sibling.is_element())
-        .map(|sibling| cell_of(this, sibling))
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-nextelementsibling
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn next_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn next_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The nextElementSibling getter steps are to return the first following sibling that is an element; otherwise
     // null.
-    core::iter::successors(node.next_sibling(), |sibling| sibling.next_sibling())
-        .find(|sibling| sibling.is_element())
-        .map(|sibling| cell_of(this, sibling))
+    core::iter::successors(node.next_sibling(), |sibling| sibling.next_sibling()).find(|sibling| sibling.is_element())
 }
 
 /// https://dom.spec.whatwg.org/#dom-text-wholetext
@@ -996,16 +920,11 @@ pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Str
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn legend_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn legend_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let legend = node(cx, this);
     let form = legend::form(legend)?;
-    Some(cell_of(this, form))
+    Some(form)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-willvalidate
@@ -1068,19 +987,14 @@ fn is_valid_doctype_name(name: ak::Utf16StringUnits<'_>) -> bool {
 /// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
 ///
 /// `document` is the associated document of this. Answers none where it throws an "InvalidCharacterError" DOMException.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_document_type<'a>(
+pub fn create_document_type(
     cx: impl OnMainThread,
-    document: &'a NodeCell,
+    document: &NodeCell,
     name: &ak::Utf16String,
     public_id: ak::Utf16String,
     system_id: ak::Utf16String,
-) -> Option<&'a NodeCell> {
+) -> Option<NodeRef> {
     // 1. If name is not a valid doctype name, then throw an "InvalidCharacterError" DOMException.
     if !is_valid_doctype_name(name.as_units()) {
         return None;
@@ -1091,7 +1005,7 @@ pub unsafe fn create_document_type<'a>(
     let name = fly_string_of(BorrowedString::of(name));
     let (mut main_thread, document_ref) = main_thread_and_node(cx, document);
     let doctype = node_objects_create_document_type(&mut main_thread, document_ref, name, public_id, system_id);
-    Some(cell_of(document, doctype))
+    Some(doctype)
 }
 
 /// Whether the element is a form-associated custom element.
@@ -1171,16 +1085,11 @@ pub fn input_step_up_or_down(
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-list
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn input_list(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn input_list(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let (main_thread, input) = main_thread_and_node(cx, this);
     // The list IDL attribute must return the current suggestions source element, if any, or null otherwise.
     let data_list = input_shadow_tree::suggestions_source_element(&main_thread, input)?;
-    Some(cell_of(this, data_list))
+    Some(data_list)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
@@ -1364,18 +1273,13 @@ pub fn text_area_text_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn form_associated_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn form_associated_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let element = node(cx, this);
     // Listed form-associated elements except for form-associated custom elements have a form IDL attribute, which, on
     // getting, must return the element's form owner, or null if there isn't one.
     let form = form_owner::form_owner(element)?;
-    Some(cell_of(this, form))
+    Some(form)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
@@ -1393,21 +1297,16 @@ pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &Nod
 /// The result of running get the attr-associated element of the reflected target `target` of the element `this`, which
 /// an IDL attribute of type Element? that reflects `attribute` returns.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#attr-associated-element
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn attr_associated_element(
+pub fn attr_associated_element(
     cx: impl OnMainThread,
     this: &NodeCell,
     target: ReflectedTarget,
     attribute: ReflectedElementAttribute,
-) -> Option<&NodeCell> {
+) -> Option<NodeRef> {
     let (main_thread, element) = main_thread_and_node(cx, this);
     let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, target, attribute)?;
-    Some(cell_of(this, associated))
+    Some(associated)
 }
 
 /// Hands `append` each of the attr-associated elements of the reflected target `target` of the element `this` for
@@ -1418,11 +1317,11 @@ pub fn attr_associated_elements(
     this: &NodeCell,
     target: ReflectedTarget,
     attribute: ReflectedElementsAttribute,
-    mut append: impl FnMut(&NodeCell),
+    mut append: impl FnMut(NodeRef),
 ) -> bool {
     let (main_thread, element) = main_thread_and_node(cx, this);
     attr_associated::get_the_attr_associated_elements(&main_thread, element, target, attribute, |attr_element| {
-        append(cell_of(this, attr_element));
+        append(attr_element);
     })
 }
 
@@ -1837,16 +1736,11 @@ pub fn option_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-form
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn option_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn option_form(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let option = node(cx, this);
     let form = option::form(option)?;
-    Some(cell_of(this, form))
+    Some(form)
 }
 
 /// The legacy factory function's step that sets the selectedness of `this`, a new option element, to `selected`.
@@ -1929,21 +1823,15 @@ pub fn collection_length(cx: impl OnMainThread, collection: &Collection) -> u32 
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-item
 /// https://dom.spec.whatwg.org/#dom-nodelist-item
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn collection_item(cx: impl OnMainThread, collection: &Collection, index: u32) -> Option<&NodeCell> {
+pub fn collection_item(cx: impl OnMainThread, collection: &Collection, index: u32) -> Option<NodeRef> {
     // NB: A collection never represents as many nodes as its length then tells it does not know.
     if index == COLLECTION_LENGTH_UNKNOWN {
         return None;
     }
     let mut main_thread = main_thread(cx);
     let node = collection::item(&mut main_thread, collection, index)?;
-    // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
-    Some(unsafe { &*core::ptr::from_ref(node.cell()) })
+    Some(node)
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
@@ -2425,33 +2313,19 @@ pub fn select_show_picker(cx: impl OnMainThread, this: &NodeCell) -> Result<(), 
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn select_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> Option<&NodeCell> {
+pub fn select_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> Option<NodeRef> {
     let (mut main_thread, select) = main_thread_and_node(cx, this);
     let option = options_collection::item(&mut main_thread, select, index)?;
-    Some(cell_of(this, option))
+    Some(option)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn select_named_item<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    name: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+pub fn select_named_item(cx: impl OnMainThread, this: &NodeCell, name: &ak::Utf16String) -> Option<NodeRef> {
     let (mut main_thread, select) = main_thread_and_node(cx, this);
     let option = options_collection::named_item(&mut main_thread, select, name)?;
-    Some(cell_of(this, option))
+    Some(option)
 }
 
 /// The before argument of add() of HTMLOptionsCollection and HTMLSelectElement.
@@ -2496,30 +2370,20 @@ pub fn select_options_remove(cx: impl OnMainThread, this: &NodeCell, index: i32)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn label_element_control(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn label_element_control(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let (main_thread, label) = main_thread_and_node(cx, this);
     // The control IDL attribute must return the label element's labeled control, if any, or null if there isn't one.
     let control = label::control(&main_thread, label)?;
-    Some(cell_of(this, control))
+    Some(control)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-form
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn label_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn label_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let (main_thread, label) = main_thread_and_node(cx, this);
     let form = label::form(&main_thread, label)?;
-    Some(cell_of(this, form))
+    Some(form)
 }
 
 /// The start of the cell of the collection rooted at `this` with the filter `filter`, which `this` keeps and returns each
@@ -2588,20 +2452,15 @@ pub enum TableChild {
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn table_child(cx: impl OnMainThread, this: &NodeCell, child: TableChild) -> Option<&NodeCell> {
+pub fn table_child(cx: impl OnMainThread, this: &NodeCell, child: TableChild) -> Option<NodeRef> {
     let (main_thread, table_element) = main_thread_and_node(cx, this);
     let child = match child {
         TableChild::Caption => table::caption(table_element),
         TableChild::THead => table::t_head(&main_thread, table_element),
         TableChild::TFoot => table::t_foot(&main_thread, table_element),
     }?;
-    Some(cell_of(this, child))
+    Some(child)
 }
 
 /// The setters of the caption, tHead and tFoot attributes.
@@ -2627,24 +2486,19 @@ pub fn set_table_child(
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createcaption
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createthead
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtfoot
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_table_child(
+pub fn create_table_child(
     cx: impl OnMainThread,
     this: &NodeCell,
     child: TableChild,
-) -> Result<&NodeCell, TableException> {
+) -> Result<NodeRef, TableException> {
     let (mut main_thread, table_element) = main_thread_and_node(cx, this);
     let child = match child {
         TableChild::Caption => table::create_caption(&mut main_thread, table_element),
         TableChild::THead => table::create_t_head(&mut main_thread, table_element),
         TableChild::TFoot => table::create_t_foot(&mut main_thread, table_element),
     }?;
-    Ok(cell_of(this, child))
+    Ok(child)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletecaption
@@ -2661,16 +2515,11 @@ pub fn delete_table_child(cx: impl OnMainThread, this: &NodeCell, child: TableCh
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtbody
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_t_body(cx: impl OnMainThread, this: &NodeCell) -> Result<&NodeCell, TableException> {
+pub fn create_t_body(cx: impl OnMainThread, this: &NodeCell) -> Result<NodeRef, TableException> {
     let (mut main_thread, table_element) = main_thread_and_node(cx, this);
     let tbody = table::create_t_body(&mut main_thread, table_element)?;
-    Ok(cell_of(this, tbody))
+    Ok(tbody)
 }
 
 /// The element whose rows insertRow() and deleteRow() work on.
@@ -2682,24 +2531,19 @@ pub enum RowsOf {
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-insertrow
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-insertrow
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn insert_row(
+pub fn insert_row(
     cx: impl OnMainThread,
     this: &NodeCell,
     rows_of: RowsOf,
     index: i32,
-) -> Result<&NodeCell, TableException> {
+) -> Result<NodeRef, TableException> {
     let (mut main_thread, node) = main_thread_and_node(cx, this);
     let row = match rows_of {
         RowsOf::Table => table::insert_row_into_table(&mut main_thread, node, index),
         RowsOf::Section => table::insert_row_into_section(&mut main_thread, node, index),
     }?;
-    Ok(cell_of(this, row))
+    Ok(row)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
@@ -2714,16 +2558,11 @@ pub fn delete_row(cx: impl OnMainThread, this: &NodeCell, rows_of: RowsOf, index
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-insertcell
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn insert_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result<&NodeCell, TableException> {
+pub fn insert_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result<NodeRef, TableException> {
     let (mut main_thread, row) = main_thread_and_node(cx, this);
     let cell = table::insert_cell(&mut main_thread, row, index)?;
-    Ok(cell_of(this, cell))
+    Ok(cell)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
@@ -2765,18 +2604,18 @@ pub fn table_index(cx: impl OnMainThread, this: &NodeCell, index: TableIndex) ->
 /// `callback` runs while the slot's assigned nodes are iterated, so it must not call into C++, which any entry point
 /// that takes a call context may do, and it must root each node it keeps past its own return.
 #[inline(always)]
-pub unsafe fn slot_element_assigned_nodes<'a>(
+pub unsafe fn slot_element_assigned_nodes(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     flatten: bool,
     elements_only: bool,
-    mut callback: impl FnMut(&'a NodeCell),
+    mut callback: impl FnMut(NodeRef),
 ) {
     let (mut main_thread, slot) = main_thread_and_node(cx, this);
     slots::for_each_assigned_node(&mut main_thread, slot, flatten, |node| {
         // NB: assignedElements() filters the nodes to contain only Element nodes.
         if !elements_only || node.is_element() {
-            callback(cell_of(this, node));
+            callback(node);
         }
     });
 }
@@ -2793,13 +2632,8 @@ pub fn slot_element_assign(cx: impl OnMainThread, this: &NodeCell, nodes: &[&Nod
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-template-content
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn template_element_content(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+pub fn template_element_content(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let template = node(cx, this);
     // 1. Assert: this's template contents is not a ShadowRoot node.
     let contents = template::template_contents(template);
@@ -2808,7 +2642,7 @@ pub unsafe fn template_element_content(cx: impl OnMainThread, this: &NodeCell) -
         "the template contents of a template element in a tree is no shadow root"
     );
     // 2. Return this's template contents.
-    cell_of(this, contents)
+    contents
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
@@ -3046,26 +2880,17 @@ pub fn kept_object_if_any(cx: impl OnMainThread, this: &NodeCell, which: KeptObj
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn svg_owner_svg_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn svg_owner_svg_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let element = node(cx, this);
-    crate::dom::svg_graphics_element::owner_svg_element(element).map(|owner| cell_of(this, owner))
+    crate::dom::svg_graphics_element::owner_svg_element(element)
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__viewportElement
-///
-/// # Safety
-///
-/// As for svg_owner_svg_element().
 #[inline(always)]
-pub unsafe fn svg_viewport_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn svg_viewport_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let element = node(cx, this);
-    crate::dom::svg_graphics_element::viewport_element(element).map(|viewport| cell_of(this, viewport))
+    crate::dom::svg_graphics_element::viewport_element(element)
 }
 
 /// The width and height of the ‘viewBox’ of the SVG element `svg`, where it is present and valid.
@@ -3161,19 +2986,11 @@ pub fn attr_name_part(cx: impl OnMainThread, this: &NodeCell, part: AttrNamePart
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-ownerelement
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn attr_owner_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn attr_owner_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The ownerElement getter steps are to return this’s element.
-    node.attr_core()
-        .expect("the node is an Attr node")
-        .owner_element()
-        .map(|element| cell_of(this, element))
+    node.attr_core().expect("the node is an Attr node").owner_element()
 }
 
 /// https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name
@@ -3257,22 +3074,18 @@ pub fn node_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn parse_html_fragment<'a>(
+pub fn parse_html_fragment(
     cx: impl OnMainThread,
-    target: &'a NodeCell,
+    target: &NodeCell,
     input: &ak::Utf16String,
     allow_declarative_shadow_roots: bool,
     scripting_mode: ParserScriptingMode,
     allow_fast_path: bool,
     configuration: Option<Box<SanitizerConfiguration>>,
-) -> &'a NodeCell {
+) -> NodeRef {
     let (mut main_thread, target_node) = main_thread_and_node(cx, target);
-    let fragment = parser::parse_html_fragment(
+
+    parser::parse_html_fragment(
         &mut main_thread,
         target_node,
         input.as_units().into(),
@@ -3280,8 +3093,7 @@ pub unsafe fn parse_html_fragment<'a>(
         scripting_mode,
         allow_fast_path,
         configuration,
-    );
-    cell_of(target, fragment)
+    )
 }
 
 /// See fragment_fast_path::try_replace_all_with_parsed_html().
@@ -3529,13 +3341,8 @@ pub enum SplitTextError {
 }
 
 /// https://dom.spec.whatwg.org/#dom-text-splittext
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn split_text(cx: impl OnMainThread, this: &NodeCell, offset: usize) -> Result<&NodeCell, SplitTextError> {
+pub fn split_text(cx: impl OnMainThread, this: &NodeCell, offset: usize) -> Result<NodeRef, SplitTextError> {
     // https://dom.spec.whatwg.org/#concept-text-split
     // 1. Let length be node’s length.
     let length = character_data_length_in_code_units(cx, this);
@@ -3549,7 +3356,7 @@ pub unsafe fn split_text(cx: impl OnMainThread, this: &NodeCell, offset: usize) 
     // NB: split_text_after_checking_offset() runs steps 3 to 9.
     let new_node = split_text_after_checking_offset(&mut main_thread, node, offset)
         .ok_or(SplitTextError::ReplacementOffsetOutOfRange)?;
-    Ok(cell_of(this, new_node))
+    Ok(new_node)
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-value
@@ -3650,12 +3457,12 @@ pub enum CloneNodeError {
 ///
 /// The node must be live, `exception` must hold no exception.
 #[inline(always)]
-pub unsafe fn clone_node<'a>(
+pub unsafe fn clone_node(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     subtree: bool,
     exception: &mut HookException,
-) -> Result<&'a NodeCell, CloneNodeError> {
+) -> Result<NodeRef, CloneNodeError> {
     let (mut main_thread, node) = main_thread_and_node(cx, this);
 
     // 1. If this is a shadow root, then throw a "NotSupportedError" DOMException.
@@ -3676,7 +3483,7 @@ pub unsafe fn clone_node<'a>(
         with_rooted_node_list(|copies| clone_a_node(&mut main_thread, &mut cloning, node, subtree, None, false, copies))
     };
     match copy {
-        Ok(copy) => Ok(cell_of(this, copy)),
+        Ok(copy) => Ok(copy),
         Err(CloneError::Append(validity)) => Err(CloneNodeError::Append(validity)),
         Err(CloneError::Threw) => Err(CloneNodeError::Threw),
     }
@@ -4265,44 +4072,30 @@ pub fn attribute_map(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributenode
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_attribute_node<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    qualified_name: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+pub fn get_attribute_node(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak::Utf16String) -> Option<NodeRef> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given
     // qualifiedName and this.
     let index = get_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element, index, GetOrRemove::Get)?;
-    Some(cell_of(this, attr))
+    Some(attr)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributenodens
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_attribute_node_ns<'a>(
+pub fn get_attribute_node_ns(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+) -> Option<NodeRef> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given
     // namespace, localName, and this.
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name);
     let attr = get_or_remove_attribute_node(&mut main_thread, element, index, GetOrRemove::Get)?;
-    Some(cell_of(this, attr))
+    Some(attr)
 }
 
 pub use super::attr::SetAnAttributeResult;
@@ -4311,25 +4104,20 @@ pub use super::attr::SetAnAttributeResult;
 ///
 /// Answers the old attribute, or why it threw, where a step that C++ runs threw the exception that `exception` then
 /// holds.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn set_attribute_node<'a>(
+pub fn set_attribute_node(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     attr: &NodeCell,
     exception: &mut HookException,
-) -> Result<Option<&'a NodeCell>, SetAnAttributeResult> {
+) -> Result<Option<NodeRef>, SetAnAttributeResult> {
     let mut main_thread = main_thread(cx);
     let reference = |cell| self::node(cx, cell);
     let (element, attr) = (reference(this), reference(attr));
     // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an
     // attribute given attr and this.
     let old_attr = set_an_attribute_node(&mut main_thread, exception, attr, element)?;
-    Ok(old_attr.map(|old_attr| cell_of(this, old_attr)))
+    Ok(old_attr)
 }
 
 #[inline(always)]
@@ -4359,56 +4147,41 @@ pub fn attribute_list_size(cx: impl OnMainThread, element: &NodeCell) -> usize {
 }
 
 /// https://dom.spec.whatwg.org/#dom-namednodemap-item
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn named_node_map_item(cx: impl OnMainThread, element: &NodeCell, index: u32) -> Option<&NodeCell> {
+pub fn named_node_map_item(cx: impl OnMainThread, element: &NodeCell, index: u32) -> Option<NodeRef> {
     let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
     let attr = attr_named_node_map_item(&mut main_thread, element_ref, index as usize)?;
-    Some(cell_of(element, attr))
+    Some(attr)
 }
 
 /// The Attr node of the attribute that removing an attribute given `qualified_name` and the element removes, if any.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn remove_attribute_node_by_name<'a>(
+pub fn remove_attribute_node_by_name(
     cx: impl OnMainThread,
-    element: &'a NodeCell,
+    element: &NodeCell,
     qualified_name: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+) -> Option<NodeRef> {
     let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
     let index = get_an_attribute_by_name(&mut main_thread, element_ref, BorrowedString::of(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
-    Some(cell_of(element, attr))
+    Some(attr)
 }
 
 /// The Attr node of the attribute that removing an attribute given `namespace`, `local_name` and the element removes,
 /// if any.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn remove_attribute_node_by_namespace_and_local_name<'a>(
+pub fn remove_attribute_node_by_namespace_and_local_name(
     cx: impl OnMainThread,
-    element: &'a NodeCell,
+    element: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+) -> Option<NodeRef> {
     let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element_ref, namespace, local_name);
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
-    Some(cell_of(element, attr))
+    Some(attr)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-removeattributenode
@@ -4444,39 +4217,25 @@ pub fn remove_attribute_node(cx: impl OnMainThread, this: &NodeCell, attr: &Node
 }
 
 /// https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_element_by_id<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    element_id: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+pub fn get_element_by_id(cx: impl OnMainThread, this: &NodeCell, element_id: &ak::Utf16String) -> Option<NodeRef> {
     let node = node(cx, this);
     // The getElementById(elementId) method steps are to return the result of getting an element by ID given this and
     // elementId.
-    get_an_element_by_id(node, element_id.as_units()).map(|element| cell_of(this, element))
+    get_an_element_by_id(node, element_id.as_units())
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-queryselector
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
-pub unsafe fn query_selector<'a>(
+pub fn query_selector(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     selectors: &ak::Utf16String,
-) -> Result<Option<&'a NodeCell>, InvalidSelectors> {
+) -> Result<Option<NodeRef>, InvalidSelectors> {
     let (mut main_thread, node) = main_thread_and_node(cx, this);
     // The querySelector(selectors) method steps are to return the first result of running scope-match a selectors
     // string selectors against this, if the result is not an empty list; otherwise null.
     let element = selector_query::query_selector(&mut main_thread, node, selectors)?;
-    Ok(element.map(|element| cell_of(this, element)))
+    Ok(element)
 }
 
 /// Runs `steps` with the elements that querySelectorAll() returns the static result of, which stay alive for the call.
@@ -4500,71 +4259,44 @@ pub fn matches(cx: impl OnMainThread, this: &NodeCell, selectors: &ak::Utf16Stri
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-closest
-///
-/// # Safety
-///
-/// As for [`query_selector`].
-pub unsafe fn closest<'a>(
+pub fn closest(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     selectors: &ak::Utf16String,
-) -> Result<Option<&'a NodeCell>, InvalidSelectors> {
+) -> Result<Option<NodeRef>, InvalidSelectors> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     let found = selector_query::closest(&mut main_thread, element, selectors)?;
-    Ok(found.map(|element| cell_of(this, element)))
+    Ok(found)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-doctype
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn doctype(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn doctype(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The doctype getter steps are to return the child of this that is a doctype; otherwise null.
     node.children()
         .find(|child| child.node_type() == NodeType::DOCUMENT_TYPE_NODE)
-        .map(|child| cell_of(this, child))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-documentelement
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn document_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let node = node(cx, this);
     // The documentElement getter steps are to return this’s document element.
     // NB: The document element of a document is the element whose parent is that document, if it exists; otherwise
     //     null.
-    node.children()
-        .find(|child| child.is_element())
-        .map(|child| cell_of(this, child))
+    node.children().find(|child| child.is_element())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
-///
-/// # Safety
-///
-/// The returned cell must be held for as long as it is used.
-pub unsafe fn document_head(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn document_head(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     // The head attribute, on getting, must return the head element of the document (a head element or null).
-    crate::html::title::head_element(node(cx, this)).map(|head| cell_of(this, head))
+    crate::html::title::head_element(node(cx, this))
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
-///
-/// # Safety
-///
-/// The returned cell must be held for as long as it is used.
-pub unsafe fn document_root_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { document_element(cx, this) }
-        .filter(|element| node(cx, element).class_id().is_a(NodeClassId::SVGSVGElement))
+pub fn document_root_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
+    document_element(cx, this).filter(|element| element.class_id().is_a(NodeClassId::SVGSVGElement))
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
@@ -4583,11 +4315,7 @@ fn document_of_document_or_shadow_root(node: NodeRef) -> (NodeRef, bool) {
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
-///
-/// # Safety
-///
-/// The returned cell must be held for as long as it is used.
-pub unsafe fn fullscreen_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn fullscreen_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let this_node = node(cx, this);
     let (document, is_shadow_root_of_disconnected_host) = document_of_document_or_shadow_root(this_node);
 
@@ -4603,15 +4331,11 @@ pub unsafe fn fullscreen_element(cx: impl OnMainThread, this: &NodeCell) -> Opti
 
     // 3. If candidate and this are in the same tree, then return candidate.
     // 4. Return null.
-    (candidate.root() == this_node.root()).then(|| cell_of(this, candidate))
+    (candidate.root() == this_node.root()).then_some(candidate)
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
-///
-/// # Safety
-///
-/// The returned cell must be held for as long as it is used.
-pub unsafe fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let this_node = node(cx, this);
     let (document, is_shadow_root_of_disconnected_host) = document_of_document_or_shadow_root(this_node);
 
@@ -4626,7 +4350,7 @@ pub unsafe fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell)
 
     // 3. If candidate and this are in the same tree, return candidate and abort these steps.
     if candidate.root() == this_node.root() {
-        return Some(cell_of(this, candidate));
+        return Some(candidate);
     }
 
     // AD-HOC: An element that was never inserted into this document is not in its tree, but the spec intends to
@@ -4634,7 +4358,7 @@ pub unsafe fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell)
     //         https://github.com/w3c/picture-in-picture/pull/253.
     // If this is a Document and candidate's node document is this, return candidate.
     if this_node.is_document() && candidate.document() == this_node {
-        return Some(cell_of(this, candidate));
+        return Some(candidate);
     }
 
     // 4. Return null.
@@ -4654,13 +4378,8 @@ pub fn document_compat_mode(cx: impl OnMainThread, this: &NodeCell) -> &'static 
 /// The script element that the document's currentScript returns, and whether it is an HTML script element rather
 /// than an SVG one.
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_current_script(cx: impl OnMainThread, this: &NodeCell) -> Option<(&NodeCell, bool)> {
+pub fn document_current_script(cx: impl OnMainThread, this: &NodeCell) -> Option<(NodeRef, bool)> {
     let node = node(cx, this);
     let script = node.document_core().current_script()?;
     let is_html_script = script
@@ -4670,52 +4389,37 @@ pub unsafe fn document_current_script(cx: impl OnMainThread, this: &NodeCell) ->
         .parts()
         .namespace()
         .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
-    Some((cell_of(this, script), is_html_script))
+    Some((script, is_html_script))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_document_fragment(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+pub fn create_document_fragment(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     // The createDocumentFragment() method steps are to return a new DocumentFragment node whose node document is
     // this.
-    let fragment = node_objects_create_document_fragment(&mut main_thread, document);
-    cell_of(this, fragment)
+
+    node_objects_create_document_fragment(&mut main_thread, document)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createtextnode
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_text_node(cx: impl OnMainThread, this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
+pub fn create_text_node(cx: impl OnMainThread, this: &NodeCell, data: ak::Utf16String) -> NodeRef {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     // The createTextNode(data) method steps are to return a new Text node whose data is data and node document is
     // this.
-    let text = create_text(&mut main_thread, document, data);
-    cell_of(this, text)
+
+    create_text(&mut main_thread, document, data)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createcomment
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_comment(cx: impl OnMainThread, this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
+pub fn create_comment(cx: impl OnMainThread, this: &NodeCell, data: ak::Utf16String) -> NodeRef {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     // The createComment(data) method steps are to return a new Comment node whose data is data and node document is
     // this.
-    let comment = node_objects_create_comment(&mut main_thread, document, data);
-    cell_of(this, comment)
+
+    node_objects_create_comment(&mut main_thread, document, data)
 }
 
 /// Why createCDATASection() threw.
@@ -4727,17 +4431,12 @@ pub enum CreateCDATASectionError {
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createcdatasection
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_cdata_section(
+pub fn create_cdata_section(
     cx: impl OnMainThread,
     this: &NodeCell,
     data: ak::Utf16String,
-) -> Result<&NodeCell, CreateCDATASectionError> {
+) -> Result<NodeRef, CreateCDATASectionError> {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
 
     // 1. If this is an HTML document, then throw a "NotSupportedError" DOMException.
@@ -4752,7 +4451,7 @@ pub unsafe fn create_cdata_section(
 
     // 3. Return a new CDATASection node with its data set to data and node document set to this.
     let section = node_objects_create_cdata_section(&mut main_thread, document, data);
-    Ok(cell_of(this, section))
+    Ok(section)
 }
 
 /// Why createProcessingInstruction() threw.
@@ -4764,18 +4463,13 @@ pub enum CreateProcessingInstructionError {
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_processing_instruction<'a>(
+pub fn create_processing_instruction(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     target: &ak::Utf16String,
     data: ak::Utf16String,
-) -> Result<&'a NodeCell, CreateProcessingInstructionError> {
+) -> Result<NodeRef, CreateProcessingInstructionError> {
     // 1. If target does not match the Name production, then throw an "InvalidCharacterError" DOMException.
     if !is_valid_name(target.as_units()) {
         return Err(CreateProcessingInstructionError::InvalidTarget);
@@ -4792,23 +4486,14 @@ pub unsafe fn create_processing_instruction<'a>(
     let target = fly_string_of(BorrowedString::of(target));
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     let processing_instruction = node_objects_create_processing_instruction(&mut main_thread, document, data, target);
-    Ok(cell_of(this, processing_instruction))
+    Ok(processing_instruction)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createattribute
 ///
 /// Answers none where it throws an "InvalidCharacterError" DOMException.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_attribute<'a>(
-    cx: impl OnMainThread,
-    this: &'a NodeCell,
-    local_name: &ak::Utf16String,
-) -> Option<&'a NodeCell> {
+pub fn create_attribute(cx: impl OnMainThread, this: &NodeCell, local_name: &ak::Utf16String) -> Option<NodeRef> {
     // 1. If localName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
     if !qualified_name_is_valid_attribute_local_name(local_name.as_units()) {
         return None;
@@ -4827,24 +4512,19 @@ pub unsafe fn create_attribute<'a>(
     // SAFETY: The interned string lives for the call.
     let name = unsafe { ensure_qualified_name(&mut main_thread, local_name.raw_identity(), 0, 0) };
     let attr = create_attr(&mut main_thread, document, name, ak::Utf16String::default(), None);
-    Some(cell_of(this, attr))
+    Some(attr)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createattributens
 ///
 /// Answers the VALIDATE_AND_EXTRACT_* value that names the DOMException it throws, if it throws one.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_attribute_ns<'a>(
+pub fn create_attribute_ns(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     qualified_name: &ak::Utf16String,
-) -> Result<&'a NodeCell, u8> {
+) -> Result<NodeRef, u8> {
     // NB: The parts of a qualified name are interned strings.
     let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
     let qualified_name = fly_string_of(BorrowedString::of(qualified_name));
@@ -4870,7 +4550,7 @@ pub unsafe fn create_attribute_ns<'a>(
     let document = node(cx, this);
     // NB: The reference to the name that validating and extracting passes on passes to the attribute.
     let attr = create_attr(&mut main_thread, document, name, ak::Utf16String::default(), None);
-    Ok(cell_of(this, attr))
+    Ok(attr)
 }
 
 /// Run the steps of a [CEReactions] construct. Pop the queue and invoke its reactions even when the steps
@@ -5027,20 +4707,15 @@ pub unsafe fn finish_html_element_constructor(
 
 /// Steps 9.1 to 9.5 of https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors, for an element of the
 /// class `class_id`.
-///
-/// # Safety
-///
-/// `document` must be a live document. The returned element is only guaranteed to stay alive until the caller next
-/// calls into C++, which any entry point that takes a call context may do, so the caller must root it, as wrapping it
-/// does, before then.
-pub unsafe fn create_element_for_html_constructor<'a>(
+pub fn create_element_for_html_constructor(
     cx: impl OnMainThread,
-    document: &'a NodeCell,
+    document: &NodeCell,
     class_id: NodeClassId,
     local_name: &ak::Utf16FlyString,
-) -> &'a NodeCell {
+) -> NodeRef {
     let (mut main_thread, document_node) = main_thread_and_node(cx, document);
-    let element = with_qualified_name(
+
+    with_qualified_name(
         &mut main_thread,
         local_name,
         None,
@@ -5055,8 +4730,7 @@ pub unsafe fn create_element_for_html_constructor<'a>(
                 CUSTOM_ELEMENT_STATE_UNDEFINED,
             )
         },
-    );
-    cell_of(document, element)
+    )
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-particular-elements-within-a-document
@@ -5185,14 +4859,14 @@ pub unsafe fn create_element_ns(
 ///
 /// `custom_element_registry` must be null or live, and `exception` must hold no exception. The returned node is only
 /// guaranteed to stay alive until the caller next calls into C++, so the caller must root it before then.
-pub unsafe fn import_node<'a>(
+pub unsafe fn import_node(
     cx: impl OnMainThread,
-    this: &'a NodeCell,
+    this: &NodeCell,
     node: &NodeCell,
     custom_element_registry: RawCustomElementRegistry,
     self_only: bool,
     exception: &mut HookException,
-) -> Result<&'a NodeCell, ImportNodeError> {
+) -> Result<NodeRef, ImportNodeError> {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     let node = self::node(cx, node);
     let options = document_steps::ImportNodeOptions {
@@ -5206,7 +4880,6 @@ pub unsafe fn import_node<'a>(
             document_steps::import_node(&mut main_thread, document, node, &options, exception, copies)
         })
     }
-    .map(|copy| cell_of(this, copy))
 }
 
 /// What a WebVTT Node Object of a cue's text is, as it is turned into a DOM node.
@@ -5234,14 +4907,10 @@ pub struct CueNode {
 
 /// A new DocumentFragment of `document` that holds the DOM nodes of `nodes`, which are in tree order.
 /// https://w3c.github.io/webvtt/#dom-construction-rules
-///
-/// # Safety
-///
-/// The returned fragment is only guaranteed to stay alive until the caller next calls into C++, so the caller must root
-/// it, as wrapping it does, before then.
-pub unsafe fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Vec<CueNode>) -> &NodeCell {
+pub fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Vec<CueNode>) -> NodeRef {
     let (mut main_thread, document_node) = main_thread_and_node(cx, document);
-    let fragment = with_rooted_nodes(&mut main_thread, |main_thread, tree| {
+
+    with_rooted_nodes(&mut main_thread, |main_thread, tree| {
         tree.push(node_objects_create_document_fragment(main_thread, document_node));
         for node in nodes {
             let child = match node.kind {
@@ -5296,8 +4965,7 @@ pub unsafe fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, no
             tree.push(child);
         }
         tree.get(0)
-    });
-    cell_of(document, fragment)
+    })
 }
 
 /// Why adoptNode() threw.
@@ -5334,13 +5002,8 @@ pub fn adopt_node(cx: impl OnMainThread, this: &NodeCell, node: &NodeCell) -> Re
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-shadowroot
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn open_shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn open_shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let element = node(cx, this);
     // 1. Let shadow be this’s shadow root.
     let shadow = element.shadow_root()?;
@@ -5351,20 +5014,15 @@ pub unsafe fn open_shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option
     }
 
     // 3. Return shadow.
-    Some(cell_of(this, shadow))
+    Some(shadow)
 }
 
 /// The shadow root of the element, which is null if the element is no shadow host.
 /// https://dom.spec.whatwg.org/#concept-element-shadow-root
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let element = node(cx, this);
-    Some(cell_of(this, element.shadow_root()?))
+    element.shadow_root()
 }
 
 pub fn ensure_input_shadow_tree(cx: impl OnMainThread, this: &NodeCell) {
@@ -5451,17 +5109,12 @@ unsafe fn shadow_root_core_of(this: &NodeCell) -> &ShadowRootCore {
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-host
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn shadow_root_host(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+pub fn shadow_root_host(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let shadow_root = node(cx, this);
     // The host getter steps are to return this’s host.
-    let host = shadow_root.host().expect("a shadow root has a host");
-    cell_of(this, host)
+
+    shadow_root.host().expect("a shadow root has a host")
 }
 
 /// Whether the node is an object of the C++ class `class`, or of a class that descends from it.
@@ -5471,27 +5124,17 @@ pub fn node_is_a(cx: impl OnMainThread, this: &NodeCell, class: NodeClassId) -> 
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#template-contents
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn template_contents(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+pub fn template_contents(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let template = node(cx, this);
-    cell_of(this, template::template_contents(template))
+    template::template_contents(template)
 }
 
 /// https://dom.spec.whatwg.org/#concept-documentfragment-host
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_fragment_host(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn document_fragment_host(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let fragment = node(cx, this);
-    fragment.host().map(|host| cell_of(this, host))
+    fragment.host()
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-replace-all
@@ -5549,67 +5192,46 @@ pub fn form_element_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn form_element_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> Option<&NodeCell> {
+pub fn form_element_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> Option<NodeRef> {
     let (mut main_thread, form) = main_thread_and_node(cx, this);
     let element = form::item(&mut main_thread, form, index)?;
-    Some(cell_of(this, element))
+    Some(element)
 }
 
 /// What the named property of a form element is.
-pub enum FormNamedItem<'a> {
+pub enum FormNamedItem {
     None,
-    One(&'a NodeCell),
+    One(NodeRef),
     /// A live RadioNodeList of the elements of the form that the filter matches.
     Many(CollectionFilter),
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
-///
-/// # Safety
-///
-/// As for collection_item().
-pub unsafe fn form_element_named_item<'a>(
-    cx: impl OnMainThread,
-    form: &'a NodeCell,
-    name: &ak::Utf16FlyString,
-) -> FormNamedItem<'a> {
+pub fn form_element_named_item(cx: impl OnMainThread, form: &NodeCell, name: &ak::Utf16FlyString) -> FormNamedItem {
     let (main_thread, form_ref) = main_thread_and_node(cx, form);
     match form::named_item(&main_thread, form_ref, name) {
         form::NamedItem::None => FormNamedItem::None,
-        form::NamedItem::One(node) => FormNamedItem::One(cell_of(form, node)),
+        form::NamedItem::One(node) => FormNamedItem::One(node),
         form::NamedItem::Many { images: true } => FormNamedItem::Many(CollectionFilter::NamedFormImages),
         form::NamedItem::Many { images: false } => FormNamedItem::Many(CollectionFilter::NamedFormControls),
     }
 }
 
 /// What the named property of a document or a window with a name is, of the elements that it can be.
-pub enum NamedElement<'a> {
+pub enum NamedElement {
     /// The only element with the name.
-    One(&'a NodeCell),
+    One(NodeRef),
     /// None or several, which an HTMLCollection rooted at the document whose filter is this finds.
     Collection(CollectionFilter),
 }
 
 /// The named elements of the document with the name, which are in a document tree with the document as their root.
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
-///
-/// # Safety
-///
-/// As for collection_item().
-pub unsafe fn document_named_element<'a>(
-    cx: impl OnMainThread,
-    document: &'a NodeCell,
-    name: &ak::Utf16FlyString,
-) -> NamedElement<'a> {
+pub fn document_named_element(cx: impl OnMainThread, document: &NodeCell, name: &ak::Utf16FlyString) -> NamedElement {
     let (main_thread, document_ref) = main_thread_and_node(cx, document);
     match named_properties::document_named_elements(&main_thread, document_ref, name.as_units()) {
-        named_properties::NamedElements::One(element) => NamedElement::One(cell_of(document, element)),
+        named_properties::NamedElements::One(element) => NamedElement::One(element),
         named_properties::NamedElements::NoneOrSeveral => {
             NamedElement::Collection(CollectionFilter::NamedElementsOfDocument)
         }
@@ -5618,18 +5240,10 @@ pub unsafe fn document_named_element<'a>(
 
 /// The elements among the named objects of the window whose associated Document is the document with the name.
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-nameditem-filter
-///
-/// # Safety
-///
-/// As for collection_item().
-pub unsafe fn window_named_element<'a>(
-    cx: impl OnMainThread,
-    document: &'a NodeCell,
-    name: &ak::Utf16FlyString,
-) -> NamedElement<'a> {
+pub fn window_named_element(cx: impl OnMainThread, document: &NodeCell, name: &ak::Utf16FlyString) -> NamedElement {
     let (main_thread, document_ref) = main_thread_and_node(cx, document);
     match named_properties::window_named_elements(&main_thread, document_ref, name) {
-        named_properties::NamedElements::One(element) => NamedElement::One(cell_of(document, element)),
+        named_properties::NamedElements::One(element) => NamedElement::One(element),
         named_properties::NamedElements::NoneOrSeveral => {
             NamedElement::Collection(CollectionFilter::NamedElementsOfWindow)
         }
@@ -5730,15 +5344,10 @@ pub fn set_document_title(cx: impl OnMainThread, this: &NodeCell, value: &ak::Ut
 }
 
 /// The body IDL attribute of `this`, a document.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
-/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_body(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+pub fn document_body(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let document = node(cx, this);
-    crate::html::body::body_element(document).map(|body| cell_of(this, body))
+    crate::html::body::body_element(document)
 }
 
 /// Sets the body IDL attribute of `this`, a document, to `new_body`.

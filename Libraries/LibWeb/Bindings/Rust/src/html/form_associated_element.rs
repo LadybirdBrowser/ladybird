@@ -22,8 +22,7 @@ use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
 pub(crate) fn form(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::form_associated_element_form(cx, this.cell()) }.map(node_of))
+    Ok(dom_bindings::form_associated_element_form(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction

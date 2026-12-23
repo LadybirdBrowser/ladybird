@@ -457,7 +457,7 @@ impl Selection {
 
 fn node_to_js(cx: &BrandedCallContext<'_>, node: &NodeCell) -> CppInterface {
     // SAFETY: The range keeps the node alive, and the wrapper is a wrapper of a Node.
-    unsafe { CppInterface::from_wrapper(wrap_node(cx, DomNode::from_cell(node))) }
+    unsafe { CppInterface::from_wrapper(wrap_node(cx, DomNode::from(node))) }
 }
 
 fn null_or(node: Option<BoundaryPoint<'_>>) -> *mut c_void {

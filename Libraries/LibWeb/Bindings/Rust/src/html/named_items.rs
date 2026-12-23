@@ -48,7 +48,7 @@ fn window_proxy_value(cx: &BrandedCallContext<'_>, window_proxy: *mut c_void, no
 fn named_element_value(
     cx: &BrandedCallContext<'_>,
     document: &NodeCell,
-    element: NamedElement<'_>,
+    element: NamedElement,
     name: &Utf16FlyString,
 ) -> Value {
     match element {
@@ -87,8 +87,7 @@ pub(crate) fn window_named_item_value(realm: Gc<Realm>, window: NonNull<c_void>,
         // 3. Otherwise, if objects has only one element, return that element.
         // 4. Otherwise return an HTMLCollection rooted at window's associated Document,
         //    whose filter matches only named objects of window with the name name. (By definition, these will all be elements.)
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let element = unsafe { dom_bindings::window_named_element(cx, document, name) };
+        let element = dom_bindings::window_named_element(cx, document, name);
         named_element_value(cx, document, element, name)
     })
 }
@@ -99,15 +98,14 @@ pub(crate) fn document_named_item_value(realm: Gc<Realm>, document: &NodeCell, n
     with_call_context(Vm::of_this_thread(), realm, |cx| {
         // 1. Let elements be the list of named elements with the name name that are in a document tree with the Document as their root.
         // NOTE: There will be at least one such element, since the algorithm would otherwise not have been invoked by Web IDL.
-        // SAFETY: Nothing calls into C++ before the element is used.
-        let element = unsafe { dom_bindings::document_named_element(cx, document, name) };
+        let element = dom_bindings::document_named_element(cx, document, name);
 
         // 2. If elements has only one element, and that element is an iframe element, and that iframe element's content navigable is not null,
         //    then return the active WindowProxy of the element's content navigable.
         if let NamedElement::One(element) = element {
             let iframe = node_of(element);
             // SAFETY: The element is live.
-            let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(element).cast()) };
+            let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(element.cell()).cast()) };
             if class_id.is_a(NodeClassId::HTMLIFrameElement)
                 && let Some(window_proxy) = active_window_proxy_of_content_navigable(cx, iframe.cell())
             {
@@ -124,14 +122,15 @@ pub(crate) fn document_named_item_value(realm: Gc<Realm>, document: &NodeCell, n
 /// The named item of the form with the name, https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem, as a
 /// JS value in the realm, or undefined, for the named property getter of the form.
 pub(crate) fn form_named_item_value(realm: Gc<Realm>, form: DomNode, name: &Utf16FlyString) -> Value {
-    with_call_context(Vm::of_this_thread(), realm, |cx| {
-        // SAFETY: The node is wrapped before anything calls into C++.
-        match unsafe { dom_bindings::form_element_named_item(cx, form.cell(), name) } {
+    with_call_context(
+        Vm::of_this_thread(),
+        realm,
+        |cx| match dom_bindings::form_element_named_item(cx, form.cell(), name) {
             FormNamedItem::None => Value::UNDEFINED,
             FormNamedItem::One(node) => Value::from_object(wrap_node(cx, node_of(node))),
             FormNamedItem::Many(filter) => RadioNodeList::create(cx.vm(), form.cell(), filter, name.clone())
                 .to_js(cx)
                 .expect("wrapping an object does not throw"),
-        }
-    })
+        },
+    )
 }

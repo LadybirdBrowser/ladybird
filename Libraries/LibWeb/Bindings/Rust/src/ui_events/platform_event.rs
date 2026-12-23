@@ -275,11 +275,8 @@ pub(crate) unsafe extern "C" fn web_ui_events_fire_a_synthetic_pointer_event(
     modifiers: u32,
 ) -> bool {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let (target, document) = unsafe {
-        let document = dom_bindings::node_document(on_main_thread(vm), target);
-        (DomNode::from_cell(target), DomNode::from_cell(document))
-    };
+    let document = DomNode::from(dom_bindings::node_document(on_main_thread(vm), target));
+    let target = DomNode::from(target);
 
     // 1. Let event be the result of creating an event using PointerEvent.
     // 2. Initialize event's type attribute to e.
@@ -501,8 +498,7 @@ pub(crate) fn create_platform_wheel_event(
 
 /// Fires the events of a click of the mouse at `node`. Answers whether the click may run its activation behavior.
 pub(crate) fn fire_click_events(vm: &Vm, node: DomNode, input: &PlatformPointerInput) -> bool {
-    // SAFETY: The document of a live node is live.
-    let document = unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node.cell())) };
+    let document = DomNode::from(dom_bindings::node_document(on_main_thread(vm), node.cell()));
     let fire = |event: AnyEvent| {
         // SAFETY: The node is a live EventTarget, and the event is live.
         unsafe { web_bindings_dispatch_event(node.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }

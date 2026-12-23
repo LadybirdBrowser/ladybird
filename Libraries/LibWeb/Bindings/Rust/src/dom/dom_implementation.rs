@@ -57,9 +57,7 @@ impl DOMImplementation {
         system_id: Utf16String,
     ) -> WebIdlResult<DomNode> {
         let associated_document = self.associated_document.node();
-        // SAFETY: The node is wrapped before anything calls into C++.
-        match unsafe { dom_bindings::create_document_type(cx, associated_document.cell(), &name, public_id, system_id) }
-        {
+        match dom_bindings::create_document_type(cx, associated_document.cell(), &name, public_id, system_id) {
             Some(doctype) => Ok(node_of(doctype)),
             None => Err(dom_exception("InvalidCharacterError", "Invalid doctype name")),
         }
@@ -150,17 +148,14 @@ impl DOMImplementation {
         doc.set_content_type("text/html");
 
         // 3. Append a new doctype, with "html" as its name and with its node document set to doc, to doc.
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let doctype = unsafe {
-            dom_bindings::create_document_type(
-                cx,
-                doc.node().cell(),
-                &Utf16String::from_utf8("html"),
-                Utf16String::default(),
-                Utf16String::default(),
-            )
-            .map(node_of)
-        }
+        let doctype = dom_bindings::create_document_type(
+            cx,
+            doc.node().cell(),
+            &Utf16String::from_utf8("html"),
+            Utf16String::default(),
+            Utf16String::default(),
+        )
+        .map(node_of)
         .expect("html is a valid doctype name");
         append(cx, doctype, doc.node()).must();
 
@@ -179,8 +174,7 @@ impl DOMImplementation {
             append(cx, title_element, head_element).must();
 
             // 2. Append a new Text node, with its data set to title (which could be the empty string) and its node document set to doc, to the title element created earlier.
-            // SAFETY: The node is wrapped before anything calls into C++.
-            let text_node = unsafe { node_of(dom_bindings::create_text_node(cx, doc.node().cell(), title)) };
+            let text_node = node_of(dom_bindings::create_text_node(cx, doc.node().cell(), title));
             append(cx, text_node, title_element).must();
         }
 

@@ -42,12 +42,11 @@ pub(crate) fn element_node_cell(target: &CppCell) -> &NodeCell {
 pub(crate) fn calculate_depth_for_node(node: &CppCell, cx: impl OnMainThread) -> usize {
     // 1. Let p be the parent-traversal path from node to a root Element of this element’s flattened DOM tree.
     // 2. Return number of nodes in p.
-    let mut depth = 0;
-    let mut current = Some(element_node_cell(node));
-    while let Some(node) = current {
+    let mut depth = 1;
+    let mut parent = tree_link(cx, element_node_cell(node), TreeLink::Parent);
+    while let Some(node) = parent {
         depth += 1;
-        // SAFETY: The walk calls into no C++, so the ancestors of the node stay alive while it runs.
-        current = unsafe { tree_link(cx, node, TreeLink::Parent) };
+        parent = tree_link(cx, node.cell(), TreeLink::Parent);
     }
     depth
 }

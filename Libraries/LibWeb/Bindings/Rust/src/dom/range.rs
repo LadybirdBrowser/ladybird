@@ -514,8 +514,7 @@ fn create_contextual_fragment_from_compliant_input(
     let element = if node_is_a(NodeClassId::Element) {
         Some(*node)
     } else if node_is_a(NodeClassId::Text) || node_is_a(NodeClassId::Comment) {
-        // SAFETY: The node is wrapped before anything calls into C++.
-        unsafe { dom_bindings::parent_element(cx, node.cell()) }.map(node_of)
+        dom_bindings::parent_element(cx, node.cell()).map(node_of)
     } else {
         None
     };

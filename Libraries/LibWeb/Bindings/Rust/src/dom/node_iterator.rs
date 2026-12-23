@@ -43,7 +43,7 @@ pub(crate) type NodeFilter = TypedCallbackInterface<u16>;
 /// The wrapper of the node, which `_holder` keeps alive.
 pub(super) fn node_to_js<T>(cx: &BrandedCallContext<'_>, _holder: &T, node: &NodeCell) -> CppInterface {
     // SAFETY: The holder keeps the node alive, and the wrapper is a wrapper of a Node.
-    unsafe { CppInterface::from_wrapper(wrap_node(cx, DomNode::from_cell(node))) }
+    unsafe { CppInterface::from_wrapper(wrap_node(cx, DomNode::from(node))) }
 }
 
 /// https://dom.spec.whatwg.org/#concept-traversal-filter
@@ -75,8 +75,7 @@ pub(super) fn traverse_with_filter(
             // 6. Let result be the return value of call a user object’s operation with traverser’s filter,
             //    "acceptNode", and « node ».
             // NB: The node is wrapped in the associated realm of the filter.
-            // SAFETY: The traverser passes a live node.
-            let node = unsafe { DomNode::from_cell(node) };
+            let node = DomNode::from(node);
             // NB: The filter converts the result to an unsigned short in its realm, before it leaves its world.
             let result = filter.call(vm, (node,));
             match result {
@@ -100,7 +99,7 @@ pub(super) fn traverse_with_filter(
         Ok(node) => Ok(node.map(|node| {
             // SAFETY: The traverser keeps the node it returns alive, as its reference or its current, and the
             //         conservative scan keeps it alive here in any case.
-            let node = unsafe { DomNode::from_cell(node.as_ref()) };
+            let node = DomNode::from(unsafe { node.as_ref() });
             // SAFETY: The wrapper is a wrapper of a Node.
             unsafe { CppInterface::from_wrapper(wrap_node(cx, node)) }
         })),

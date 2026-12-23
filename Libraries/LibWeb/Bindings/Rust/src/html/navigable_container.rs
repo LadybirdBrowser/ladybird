@@ -16,10 +16,8 @@ use crate::bindings::world::BrandedCallContext;
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentdocument
 pub(crate) fn content_document(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The element is a navigable container, and nothing calls into C++ before the document is held.
-    let document = unsafe { navigable_container::content_document(cx, this.cell()) };
-    // SAFETY: The document is live.
-    Ok(document.map(|document| unsafe { DomNode::from_cell(document) }))
+    let document = navigable_container::content_document(cx, this.cell());
+    Ok(document.map(DomNode::from))
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
@@ -31,8 +29,6 @@ pub(crate) fn content_window(this: &DomNode, cx: &BrandedCallContext<'_>) -> Web
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dom-media-getsvgdocument
 pub(crate) fn get_svg_document(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The element is a navigable container, and nothing calls into C++ before the document is held.
-    let document = unsafe { navigable_container::get_svg_document(cx, this.cell()) };
-    // SAFETY: The document is live.
-    Ok(document.map(|document| unsafe { DomNode::from_cell(document) }))
+    let document = navigable_container::get_svg_document(cx, this.cell());
+    Ok(document.map(DomNode::from))
 }

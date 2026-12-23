@@ -295,10 +295,11 @@ pub(crate) extern "C" fn web_page_pointers_selection_drag_for_lanes(
     // NB: A press on something draggable drags it once the pointer leaves the drag threshold, which ends the selection.
     let drags_something_else = || {
         pointers.press.is_drag_candidate.get()
-            && pointers.press.target.get().is_some_and(|target| {
-                // SAFETY: Only whether there is an element is asked.
-                unsafe { draggable_inclusive_ancestor(on_main_thread(vm), target.cell()) }.is_some()
-            })
+            && pointers
+                .press
+                .target
+                .get()
+                .is_some_and(|target| draggable_inclusive_ancestor(on_main_thread(vm), target.cell()).is_some())
     };
     let Some(drag) = pointers
         .selection
@@ -425,8 +426,7 @@ pub(crate) extern "C" fn web_page_pointers_did_change_browser_zoom(
 /// `parent` must be a live node.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn web_page_pointers_did_remove_nodes_from(pointers: &LentPointers, parent: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    pointers.did_remove_nodes_from(Vm::of_this_thread(), unsafe { DomNode::from_cell(parent) });
+    pointers.did_remove_nodes_from(Vm::of_this_thread(), DomNode::from(parent));
 }
 
 /// See [`Pointers::handle_pointer_input`].

@@ -253,8 +253,7 @@ pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: Stored
         // 1. Let global be this's relevant global object.
         // NB: The relevant settings object of the node document only names the global object that tasks are queued
         //     for, and the promise settles in its own realm.
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let document = node_of(unsafe { dom_bindings::node_document(on_main_thread(vm), image.cell()) });
+        let document = node_of(dom_bindings::node_document(on_main_thread(vm), image.cell()));
         let global_realm = document_relevant_realm(document.as_ptr());
 
         // 2. If any of the following are true:
@@ -324,8 +323,7 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
     //         CompletelyAvailable, leaving the image dimensions at zero when callers inspect them.
     let on_finish = OnceSteps::new(vm, waiter.clone(), |vm, waiter| {
         let image = waiter.image();
-        // SAFETY: The node is wrapped before anything calls into C++.
-        let document = node_of(unsafe { dom_bindings::node_document(on_main_thread(vm), image.cell()) }).as_ptr();
+        let document = node_of(dom_bindings::node_document(on_main_thread(vm), image.cell())).as_ptr();
         let cell = pending_steps(vm, waiter, |vm, waiter| {
             let facts = decode_facts(waiter.image());
             if let Some(error) = waiter.error_once_fetched(&facts) {
@@ -416,8 +414,7 @@ impl ImageContinuationCaptures {
         state: &ImageContinuationState,
     ) -> Self {
         Self {
-            // SAFETY: Guaranteed by the caller.
-            image: unsafe { DomNode::from_cell(image) },
+            image: DomNode::from(image),
             core: NonNull::from(core),
             continuation,
             image_request: state.image_request,
@@ -544,8 +541,7 @@ fn queue_image_microtask(vm: &Vm, captures: ImageContinuationCaptures) {
 //     by then.
 fn queue_image_task(vm: &Vm, captures: ImageContinuationCaptures) {
     let cx = on_main_thread(vm);
-    // SAFETY: The node is wrapped before anything calls into C++.
-    let document = node_of(unsafe { dom_bindings::node_document(cx, captures.image.cell()) });
+    let document = node_of(dom_bindings::node_document(cx, captures.image.cell()));
     let cell = pending_steps(vm, captures, |_, captures| {
         captures.run();
     });

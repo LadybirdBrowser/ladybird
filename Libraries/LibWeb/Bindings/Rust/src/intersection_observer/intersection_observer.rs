@@ -469,7 +469,8 @@ impl IntersectionObserver {
 
 fn node_document(node: &CppCell, cx: impl OnMainThread) -> *mut c_void {
     let cell = element_node_cell(node);
-    // SAFETY: A node keeps its node document alive, and the caller holds the node.
-    let document = unsafe { dom_bindings::owner_document(cx, cell) }.unwrap_or(cell);
-    core::ptr::from_ref(document).cast_mut().cast()
+    let document = dom_bindings::owner_document(cx, cell);
+    core::ptr::from_ref(document.as_ref().map_or(cell, |document| document.cell()))
+        .cast_mut()
+        .cast()
 }

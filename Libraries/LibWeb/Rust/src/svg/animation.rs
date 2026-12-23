@@ -50,7 +50,7 @@ use crate::css::style_value::{
 };
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::transform_functions::transform_function;
-use crate::dom::bindings::{cell_of, main_thread_and_node as bindings_main_thread_and_node, node};
+use crate::dom::bindings::{main_thread_and_node as bindings_main_thread_and_node, node};
 use crate::dom::element::as_element;
 use crate::dom::hooks::{self, FormStep, IsSubtreeRoot};
 use crate::dom::id_map::get_an_element_by_id;
@@ -587,14 +587,9 @@ fn target_element(main_thread: &MainThread<'_>, element: NodeRef) -> Option<Node
 }
 
 /// The targetElement attribute of an animation element.
-///
-/// # Safety
-///
-/// The returned node is only guaranteed to stay alive until the caller next calls into C++, so the caller must root it,
-/// as wrapping it does, before then.
-pub unsafe fn animation_target_element(cx: impl OnMainThread, element: &NodeCell) -> Option<&NodeCell> {
+pub fn animation_target_element(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeRef> {
     let (main_thread, animation) = bindings_main_thread_and_node(cx, element);
-    target_element(&main_thread, animation).map(|target| cell_of(element, target))
+    target_element(&main_thread, animation)
 }
 
 // https://svgwg.org/specs/animations/#AttributeNameAttribute

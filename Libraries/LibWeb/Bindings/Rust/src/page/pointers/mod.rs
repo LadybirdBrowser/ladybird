@@ -378,8 +378,7 @@ fn is_connected(vm: &Vm, node: DomNode) -> bool {
 }
 
 fn node_document(vm: &Vm, node: DomNode) -> DomNode {
-    // SAFETY: The document of a live node is live.
-    unsafe { DomNode::from_cell(dom_bindings::node_document(on_main_thread(vm), node.cell())) }
+    DomNode::from(dom_bindings::node_document(on_main_thread(vm), node.cell()))
 }
 
 fn is_fully_active(document: DomNode) -> bool {
@@ -392,7 +391,7 @@ fn is_fully_active(document: DomNode) -> bool {
 /// `node` must be a live node.
 unsafe fn dom_node(node: NonNull<NodeCell>) -> DomNode {
     // SAFETY: Guaranteed by the caller.
-    unsafe { DomNode::from_cell(node.as_ref()) }
+    DomNode::from(unsafe { node.as_ref() })
 }
 
 /// Dispatches `event` to `target`, and answers whether it was not canceled. Runs script.

@@ -16,16 +16,12 @@ use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/popover.html#dom-popovertargetelement
 pub(crate) fn popover_target_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live element that includes PopoverTargetAttributes, and the bindings run on the main thread.
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe {
-        dom_bindings::attr_associated_element(
-            cx,
-            this.cell(),
-            ReflectedTarget::Element,
-            ReflectedElementAttribute::PopoverTarget,
-        )
-    }
+    Ok(dom_bindings::attr_associated_element(
+        cx,
+        this.cell(),
+        ReflectedTarget::Element,
+        ReflectedElementAttribute::PopoverTarget,
+    )
     .map(node_of))
 }
 

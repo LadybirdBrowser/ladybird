@@ -98,8 +98,7 @@ pub(crate) fn clonable(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
 /// https://dom.spec.whatwg.org/#dom-shadowroot-host
 #[inline(always)]
 pub(crate) fn host(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(node_of(unsafe { dom_bindings::shadow_root_host(cx, this.cell()) }))
+    Ok(node_of(dom_bindings::shadow_root_host(cx, this.cell())))
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-sethtml

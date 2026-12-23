@@ -888,9 +888,8 @@ fn attr_associated_value<'a, const NUMBER: usize>(
         // The getter steps are to return the result of running this's get the attr-associated element.
         ReflectedType::Element => {
             let attribute = element_attribute::<NUMBER>();
-            // SAFETY: The element is wrapped before anything calls into C++.
             let associated =
-                unsafe { dom_bindings::attr_associated_element(on_main_thread(vm), element.cell(), target, attribute) };
+                dom_bindings::attr_associated_element(on_main_thread(vm), element.cell(), target, attribute);
             associated.map_or(Value::NULL, |associated| {
                 Value::from_object(cx.with_brand(|cx| wrap_node(cx, node_of(associated))))
             })

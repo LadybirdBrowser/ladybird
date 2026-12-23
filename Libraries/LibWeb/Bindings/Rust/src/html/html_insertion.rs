@@ -130,16 +130,14 @@ fn is_template_element(node: &DomNode, cx: impl OnMainThread) -> bool {
 
 /// The host of a DocumentFragment node.
 fn host(fragment: &DomNode, cx: impl OnMainThread) -> Option<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    unsafe { dom_bindings::document_fragment_host(cx, fragment.cell()) }.map(node_of)
+    dom_bindings::document_fragment_host(cx, fragment.cell()).map(node_of)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#target-for-html-insertion
 pub(crate) fn target_for_html_insertion(element: &DomNode, cx: impl OnMainThread) -> DomNode {
     // 1. If element is a template element, then return element's template contents.
     if is_template_element(element, cx) {
-        // SAFETY: The node is wrapped before anything calls into C++.
-        return node_of(unsafe { dom_bindings::template_contents(cx, element.cell()) });
+        return node_of(dom_bindings::template_contents(cx, element.cell()));
     }
 
     // 2. Return element.
@@ -149,8 +147,7 @@ pub(crate) fn target_for_html_insertion(element: &DomNode, cx: impl OnMainThread
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parent-for-html-insertion
 pub(crate) fn parent_for_html_insertion(node: &DomNode, cx: impl OnMainThread) -> WebIdlResult<Option<DomNode>> {
     // 1. Let parent be node's parent.
-    // SAFETY: The node is wrapped before anything calls into C++.
-    let parent = unsafe { dom_bindings::tree_link(cx, node.cell(), TreeLink::Parent) }.map(node_of);
+    let parent = dom_bindings::tree_link(cx, node.cell(), TreeLink::Parent).map(node_of);
 
     // 2. If parent is null, then return null.
     let Some(parent) = parent else {
@@ -386,18 +383,15 @@ pub(crate) fn fragment_parsing_algorithm_steps(
         true => ParserScriptingMode::Fragment,
         false => ParserScriptingMode::Inert,
     };
-    // SAFETY: Nothing here calls into C++ after this.
-    let fragment = unsafe {
-        dom_bindings::parse_html_fragment(
-            cx,
-            target.cell(),
-            markup,
-            allow_declarative_shadow_roots,
-            scripting_mode,
-            fast_path == FragmentFastPath::Allow,
-            sanitizer_config.map(Box::new),
-        )
-    };
+    let fragment = dom_bindings::parse_html_fragment(
+        cx,
+        target.cell(),
+        markup,
+        allow_declarative_shadow_roots,
+        scripting_mode,
+        fast_path == FragmentFastPath::Allow,
+        sanitizer_config.map(Box::new),
+    );
     Ok(node_of(fragment))
 }
 

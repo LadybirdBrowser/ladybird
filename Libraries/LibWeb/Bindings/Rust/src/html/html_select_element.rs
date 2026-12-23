@@ -122,8 +122,7 @@ pub(crate) fn show_picker(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
 pub(crate) fn item(this: &DomNode, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::select_item(cx, this.cell(), index) }.map(node_of))
+    Ok(dom_bindings::select_item(cx, this.cell(), index).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
@@ -132,8 +131,7 @@ pub(crate) fn named_item(
     cx: &BrandedCallContext<'_>,
     name: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe { dom_bindings::select_named_item(cx, this.cell(), &name) }.map(node_of))
+    Ok(dom_bindings::select_named_item(cx, this.cell(), &name).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-add

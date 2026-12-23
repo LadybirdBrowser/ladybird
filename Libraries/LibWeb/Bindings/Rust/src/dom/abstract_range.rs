@@ -51,8 +51,7 @@ impl AbstractRange {
     pub(crate) fn start_container(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
         // SAFETY: The node is wrapped before anything calls into C++.
         let node = unsafe { dom_bindings::range_start_container(cx, &self.core) };
-        // SAFETY: A range keeps its start node alive.
-        Ok(unsafe { DomNode::from_cell(node) })
+        Ok(DomNode::from(node))
     }
 
     // https://dom.spec.whatwg.org/#dom-range-startoffset
@@ -66,8 +65,7 @@ impl AbstractRange {
     pub(crate) fn end_container(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
         // SAFETY: The node is wrapped before anything calls into C++.
         let node = unsafe { dom_bindings::range_end_container(cx, &self.core) };
-        // SAFETY: A range keeps its end node alive.
-        Ok(unsafe { DomNode::from_cell(node) })
+        Ok(DomNode::from(node))
     }
 
     // https://dom.spec.whatwg.org/#dom-range-endoffset

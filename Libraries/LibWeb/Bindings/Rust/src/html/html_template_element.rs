@@ -16,8 +16,5 @@ use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-template-content
 pub(crate) fn content(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(node_of(unsafe {
-        dom_bindings::template_element_content(cx, this.cell())
-    }))
+    Ok(node_of(dom_bindings::template_element_content(cx, this.cell())))
 }

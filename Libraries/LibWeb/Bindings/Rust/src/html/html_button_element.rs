@@ -24,16 +24,12 @@ pub(crate) use super::popover_target_attributes::{popover_target_element, set_po
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-button-commandforelement
 pub(crate) fn command_for_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live button element, and the bindings run on the main thread.
-    // SAFETY: The node is wrapped before anything calls into C++.
-    Ok(unsafe {
-        dom_bindings::attr_associated_element(
-            cx,
-            this.cell(),
-            ReflectedTarget::Element,
-            ReflectedElementAttribute::CommandFor,
-        )
-    }
+    Ok(dom_bindings::attr_associated_element(
+        cx,
+        this.cell(),
+        ReflectedTarget::Element,
+        ReflectedElementAttribute::CommandFor,
+    )
     .map(node_of))
 }
 
