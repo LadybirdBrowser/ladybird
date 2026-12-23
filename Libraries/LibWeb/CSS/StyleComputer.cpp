@@ -725,9 +725,6 @@ Optional<StyleComputer::SampledAnimationOverlay> StyleComputer::sample_transitio
     auto& element = abstract_element.element();
     auto pseudo_element = abstract_element.pseudo_element();
 
-    if (before_change_style)
-        record_transition_baseline_for_later_passes(element.style_node_id(), pseudo_element, before_change_style);
-
     // OPTIMIZATION: The transition entries and existing transitions `start_needed_transitions` decides over, plus this
     //               element's own provisional states. With none of them there is nothing to decide, and the
     //               after-change style need not be reconstructed at all.
