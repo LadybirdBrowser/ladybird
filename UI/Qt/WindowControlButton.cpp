@@ -121,7 +121,16 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
         glyph.lineTo(8.5, 5);
         break;
     case ControlButton::Maximize:
-        glyph.addRoundedRect(QRectF(1.5, 1.5, 7, 7), 1.5, 1.5);
+        if (window()->isMaximized()) {
+            // The restored window, in front of the top and right edges of another.
+            glyph.addRoundedRect(QRectF(1, 3.5, 5.5, 5.5), 1.5, 1.5);
+            glyph.moveTo(3.5, 1);
+            glyph.lineTo(7.5, 1);
+            glyph.quadTo(9, 1, 9, 2.5);
+            glyph.lineTo(9, 6.5);
+        } else {
+            glyph.addRoundedRect(QRectF(1.5, 1.5, 7, 7), 1.5, 1.5);
+        }
         break;
     case ControlButton::Close:
         glyph.moveTo(1.5, 1.5);

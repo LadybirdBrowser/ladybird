@@ -60,6 +60,7 @@ set(TEST_SOURCES
     TestWebContentViewInputMethod.cpp
     TestWheelInput.cpp
     TestWindowCloseCoordinator.cpp
+    TestWindowControlButton.cpp
 )
 
 # Crash reports are only saved on macOS and Linux.
