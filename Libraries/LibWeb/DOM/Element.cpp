@@ -65,7 +65,6 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
@@ -1774,36 +1773,6 @@ WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> Element::attach_shadow(ShadowRootOption
 
     // 5. Return this’s shadow root.
     return GC::Ref { *shadow_root() };
-}
-
-// https://dom.spec.whatwg.org/#dom-element-matches
-WebIDL::ExceptionOr<bool> Element::matches(Utf16String const& selectors) const
-{
-    // 1. Let s be the result of parse a selector from selectors.
-    auto query = document().selector_query_for(selectors);
-
-    // 2. If s is failure, then throw a "SyntaxError" DOMException.
-    if (!query)
-        return WebIDL::SyntaxError::create("Failed to parse selector"_utf16);
-
-    // 3. If the result of match a selector against an element, using s, this, and scoping root this, returns success, then return true; otherwise, return false.
-    return query->matches(*this, *this);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-closest
-WebIDL::ExceptionOr<DOM::Element const*> Element::closest(Utf16String const& selectors) const
-{
-    // 1. Let s be the result of parse a selector from selectors.
-    auto query = document().selector_query_for(selectors);
-
-    // 2. If s is failure, then throw a "SyntaxError" DOMException.
-    if (!query)
-        return WebIDL::SyntaxError::create("Failed to parse selector"_utf16);
-
-    // 3. Let elements be this’s inclusive ancestors that are elements, in reverse tree order.
-    // 4. For each element in elements, if match a selector against an element, using s, element, and scoping root this, returns success, return element.
-    // 5. Return null.
-    return query->closest(*this).ptr();
 }
 
 extern "C" {

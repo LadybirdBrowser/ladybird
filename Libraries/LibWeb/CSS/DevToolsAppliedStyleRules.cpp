@@ -50,7 +50,6 @@
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/AttributeNames.h>
@@ -360,10 +359,7 @@ static JsonObject serialize_devtools_applied_rule(DOM::Document& document, CSSRu
         auto const& selector = selectors[index];
         serialized_selectors.must_append(selector->serialize().to_utf8());
         specificities.must_append(selector->specificity());
-        SelectorList selector_query_list;
-        selector_query_list.append(selector);
-        auto selector_query = DOM::SelectorQuery::create(move(selector_query_list));
-        if (selector_query->matches(element.element(), document))
+        if (DOM::RustFFI::rust_dom_element_matches_selector(&element.element(), &selector->rust_selector(), &document))
             matched_selector_indexes.must_append(index);
     }
 

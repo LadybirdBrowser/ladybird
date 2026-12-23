@@ -391,7 +391,7 @@ pub enum FfiScopeSheets {
     InjectedUser,
 }
 
-pub(super) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
+pub(crate) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
     let Some(data) = field_of(scope).get() else {
         return;
     };

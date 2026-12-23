@@ -586,8 +586,6 @@ pub struct EditingHooks {
     /// See [`parse_a_css_color`].
     pub parse_a_css_color:
         unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
-    /// See [`author_style_sheet_sets_white_space`].
-    pub author_style_sheet_sets_white_space: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`create_contextual_fragment`].
     pub create_contextual_fragment:
         unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
@@ -5052,16 +5050,6 @@ pub(crate) fn parse_a_css_color(
         is_current_color: flags & CSS_COLOR_IS_CURRENT_COLOR != 0,
         depends_on_context: flags & CSS_COLOR_DEPENDS_ON_CONTEXT != 0,
     }
-}
-
-/// Whether a style rule in one of the author style sheets of the document of `element` sets its white-space style.
-/// This looks at the rules that match `element`, and not at the cascade, so it also finds rules that are overridden.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).editing.author_style_sheet_sets_white_space)(element) }
 }
 
 /// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, with scripting

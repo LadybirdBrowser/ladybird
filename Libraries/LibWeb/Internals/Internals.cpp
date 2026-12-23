@@ -335,6 +335,18 @@ void Internals::send_mismatched_visual_context_tree_update_to_compositor()
     navigable->commit_mismatched_visual_context_tree_for_testing();
 }
 
+static GC::RootVector<GC::Ref<DOM::Element>> elements_with_attribute_value(DOM::Document& document, Utf16FlyString const& local_name, Utf16FlyString const& attribute_name, Utf16View value)
+{
+    GC::RootVector<GC::Ref<DOM::Element>> elements;
+    document.for_each_in_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
+        auto attribute_value = element.get_attribute_value(attribute_name);
+        if (element.local_name() == local_name && attribute_value.utf16_view().equals_ignoring_ascii_case(value))
+            elements.append(element);
+        return TraversalDecision::Continue;
+    });
+    return elements;
+}
+
 // https://web-platform-tests.org/writing-tests/reftests.html#components-of-a-reftest
 WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
 {
@@ -348,12 +360,10 @@ WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
     JsonObject metadata;
 
     // Collect all <link rel="match"> and <link rel="mismatch"> references.
-    auto collect_references = [&document](StringView type) -> WebIDL::ExceptionOr<JsonArray> {
+    auto collect_references = [&document](Utf16View type) -> WebIDL::ExceptionOr<JsonArray> {
         JsonArray references;
-        auto reference_nodes = TRY(document->query_selector_all(Utf16String::formatted("link[rel={}]", type)));
-        for (size_t i = 0; i < reference_nodes->length(); ++i) {
-            auto const* reference_node = reference_nodes->item(i);
-            auto href = as<DOM::Element>(reference_node)->get_attribute_value(HTML::AttributeNames::href);
+        for (auto const& reference_element : elements_with_attribute_value(*document, HTML::TagNames::link, HTML::AttributeNames::rel, type)) {
+            auto href = reference_element->get_attribute_value(HTML::AttributeNames::href);
             auto url = document->encoding_parse_url(href);
             if (!url.has_value())
                 return WebIDL::OperationError::create(Utf16String::formatted("Failed to construct URL for '{}'", href));
@@ -361,15 +371,13 @@ WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
         }
         return references;
     };
-    metadata.set("match_references"sv, TRY(collect_references("match"sv)));
-    metadata.set("mismatch_references"sv, TRY(collect_references("mismatch"sv)));
+    metadata.set("match_references"sv, TRY(collect_references(u"match"sv)));
+    metadata.set("mismatch_references"sv, TRY(collect_references(u"mismatch"sv)));
 
     // Collect all <meta name="fuzzy" content=".."> values.
     JsonArray fuzzy_configurations;
-    auto fuzzy_nodes = TRY(document->query_selector_all("meta[name=fuzzy]"_utf16));
-    for (size_t i = 0; i < fuzzy_nodes->length(); ++i) {
-        auto const* fuzzy_node = fuzzy_nodes->item(i);
-        auto content = as<DOM::Element>(fuzzy_node)->get_attribute_value(HTML::AttributeNames::content);
+    for (auto const& fuzzy_element : elements_with_attribute_value(*document, HTML::TagNames::meta, HTML::AttributeNames::name, u"fuzzy"sv)) {
+        auto content = fuzzy_element->get_attribute_value(HTML::AttributeNames::content);
 
         JsonObject fuzzy_configuration;
         if (auto colon_offset = content.find_code_unit_offset(':'); colon_offset.has_value()) {

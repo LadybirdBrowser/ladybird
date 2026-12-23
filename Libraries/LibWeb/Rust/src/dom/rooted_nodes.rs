@@ -169,6 +169,24 @@ impl<'a> RootedNodes<'a> {
         unsafe { core::ptr::swap(self.core.nodes.get().add(a), self.core.nodes.get().add(b)) };
     }
 
+    /// Keeps the nodes that `keep` answers true for, in their order. `keep` must not push to the list.
+    pub(crate) fn retain(&mut self, keep: impl Fn(NodeRef) -> bool) {
+        let mut kept = 0;
+        for index in 0..self.len() {
+            if keep(self.get(index)) {
+                self.swap(kept, index);
+                kept += 1;
+            }
+        }
+        self.truncate(kept);
+    }
+
+    /// Sorts the nodes by `compare`, which must not push to the list.
+    pub(crate) fn sort_unstable_by(&mut self, compare: impl FnMut(&NodeRef, &NodeRef) -> core::cmp::Ordering) {
+        // SAFETY: The core keeps the buffer of the vector, whose nodes only change places.
+        unsafe { self.core.vector() }.sort_unstable_by(compare);
+    }
+
     /// How many nodes the list has room for.
     #[inline(always)]
     pub(crate) fn capacity(&self) -> usize {

@@ -29,7 +29,6 @@ use super::character_data::units_of_view;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
@@ -415,58 +414,15 @@ pub unsafe extern "C" fn rust_dom_get_element_by_id(
     get_an_element_by_id(node, element_id).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
-/// Appends the elements of the connected tree whose root is `root` whose ID has the code units C++ passes as a view of
-/// `length` Latin-1 code units at `latin1`, where it is not null, or UTF-16 code units at `utf16`, to `result`: in tree
-/// order if `in_tree_order` is true, and otherwise in no particular order.
-///
-/// # Safety
-///
-/// The root must be a live document or shadow root, the code units live for the call, `result` the core of a
-/// DOM::RootedNodeList that lives for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_elements_with_id(
-    root: &NodeCell,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    in_tree_order: bool,
-    result: &RootedNodeListCore,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
-    // SAFETY: The list lives for the call, and nothing else uses it.
-    let mut result = unsafe { RootedNodes::from_core(result) };
-    // SAFETY: The code units live for the call.
-    let units = unsafe { units_of_view(latin1, utf16, length) };
-    let Some(entry) = id_map_of(&root)
-        .map()
-        .and_then(|map| map.find(units_hash(&units), units))
-    else {
+/// Appends the elements of the connected tree whose root is `root` whose ID is `id` to `result`, in no particular order.
+pub(crate) fn elements_with_id(root: NodeRef, id: &ak::Utf16FlyString, result: &mut RootedNodes<'_>) {
+    // SAFETY: The string lives for the call.
+    let hash = unsafe { string_hash(id.raw_identity()) };
+    let Some(entry) = id_map_of(&root).map().and_then(|map| map.find(hash, id.as_units())) else {
         return;
     };
-    if in_tree_order {
-        let count = entry.elements.iter().filter(|weak| weak.get().is_some()).count();
-        if count > 1 {
-            // NB: Several elements with the ID are found in tree order by walking the tree, up to the last of them,
-            //     which sorting them by comparing their tree positions can take quadratic time for, as for siblings.
-            let mut remaining = count;
-            let mut current = Some(root);
-            while let Some(node) = current
-                && remaining > 0
-            {
-                if has_id(node, units) {
-                    result.push(node);
-                    remaining -= 1;
-                }
-                current = node.next_in_subtree(root);
-            }
-            return;
-        }
-    }
-    for weak in &entry.elements {
-        if let Some(element) = weak.get() {
-            result.push(element);
-        }
+    for element in entry.elements.iter().filter_map(WeakElement::get) {
+        result.push(element);
     }
 }
 
@@ -475,11 +431,7 @@ pub unsafe extern "C" fn rust_dom_elements_with_id(
 pub(crate) fn element_with_id(root: NodeRef, id: &ak::Utf16FlyString) -> (Option<NodeRef>, usize) {
     // SAFETY: The string lives for the call.
     let hash = unsafe { string_hash(id.raw_identity()) };
-    element_with_id_units(root, hash, id.as_units())
-}
-
-fn element_with_id_units(root: NodeRef, hash: u32, units: Utf16StringUnits<'_>) -> (Option<NodeRef>, usize) {
-    let Some(entry) = id_map_of(&root).map().and_then(|map| map.find(hash, units)) else {
+    let Some(entry) = id_map_of(&root).map().and_then(|map| map.find(hash, id.as_units())) else {
         return (None, 0);
     };
     let mut element = None;
@@ -491,26 +443,6 @@ fn element_with_id_units(root: NodeRef, hash: u32, units: Utf16StringUnits<'_>) 
         }
     }
     (element, count)
-}
-
-/// An element of the connected tree whose root is `root` whose ID is the string whose raw word is `id`, or null if there
-/// is none, and in `count`, how many such elements there are.
-///
-/// # Safety
-///
-/// The root must be a live document or shadow root, the string live for the call, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_with_id(root: &NodeCell, id: usize, count: &mut usize) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
-    // SAFETY: The string lives for the call.
-    let units = unsafe { ak::utf16_string_units(&id) };
-    // SAFETY: The string lives for the call.
-    let hash = unsafe { string_hash(id) };
-    let (element, element_count) = element_with_id_units(root, hash, units);
-    *count = element_count;
-    element.map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
 /// Calls `callback` with the raw word of each ID of an element of the connected tree whose root is `root`, in no

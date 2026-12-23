@@ -94,7 +94,6 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/Utils.h>
@@ -1125,7 +1124,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     }
 
     m_anchor_name_map.visit_edges(visitor);
-    visitor.visit(m_query_selector_result_cache);
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
 
@@ -2790,8 +2788,6 @@ void Document::set_quirks_mode(QuirksMode mode)
 
     // Quirks mode changes how id and class selectors match, so cached query results must not survive it.
     bump_dom_tree_version();
-    if (m_query_selector_result_cache)
-        m_query_selector_result_cache->clear();
 
     // The data that new elements can adopt holds declarations of style attributes parsed in the old mode.
     drop_shared_element_data_cache();
@@ -9591,78 +9587,6 @@ void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, Nonn
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
     }
-}
-
-static bool contains_named_namespace(CSS::SelectorList const& selectors)
-{
-    return selectors.contains([](auto const& selector) { return selector->contains_named_namespace(); });
-}
-
-RefPtr<SelectorQuery const> Document::selector_query_for(Utf16String const& selector_text) const
-{
-    static constexpr size_t MAX_SELECTOR_QUERY_CACHE_SIZE = 512;
-
-    auto mark_used = [](SelectorQuery const* query) {
-        if (query)
-            query->mark_used();
-    };
-
-    // NB: A script that builds the same selector text again for each call asks with a string that has no hash yet,
-    //     which this answers without hashing it.
-    if (m_last_selector_query_text && selector_text == *m_last_selector_query_text) {
-        mark_used(m_last_selector_query);
-        return m_last_selector_query;
-    }
-
-    // NB: A string remembers its hash, so a script asking with the same string again does not hash its text again.
-    if (auto it = m_selector_query_cache.find(selector_text); it != m_selector_query_cache.end()) {
-        m_last_selector_query_text = &it->key;
-        m_last_selector_query = it->value;
-        mark_used(it->value);
-        return it->value;
-    }
-
-    // NB: The cache changes below, which moves its entries.
-    m_last_selector_query_text = nullptr;
-    m_last_selector_query = nullptr;
-
-    auto maybe_selectors = parse_selector(CSS::Parser::ParsingParams { *this }, selector_text);
-
-    // "Note: Support for namespaces within selectors is not planned and will not be added."
-    if (maybe_selectors.has_value() && contains_named_namespace(maybe_selectors.value()))
-        maybe_selectors.clear();
-
-    RefPtr<SelectorQuery const> query;
-    if (maybe_selectors.has_value())
-        query = SelectorQuery::create(maybe_selectors.release_value());
-
-    // Evict the oldest query not used since the cache last came to it, sending the used ones it passes to the back. A
-    // page cycling through a working set of selectors that fits the cache then stops missing, instead of evicting
-    // members of that set over and over. A selector that did not parse has no query to recompile and gets no second
-    // turn. A query goes around once per use at most, so a miss costs a constant amount of work on average.
-    if (m_selector_query_cache.size() >= MAX_SELECTOR_QUERY_CACHE_SIZE) {
-        while (true) {
-            auto oldest = m_selector_query_cache.begin();
-            if (!oldest->value || !oldest->value->take_used_mark()) {
-                m_selector_query_cache.remove(oldest);
-                break;
-            }
-            auto text = oldest->key;
-            auto used_query = oldest->value;
-            m_selector_query_cache.remove(oldest);
-            m_selector_query_cache.set(move(text), move(used_query));
-        }
-    }
-
-    m_selector_query_cache.set(selector_text, query);
-    return query;
-}
-
-QuerySelectorResultCache& Document::query_selector_result_cache()
-{
-    if (!m_query_selector_result_cache)
-        m_query_selector_result_cache = heap().allocate<QuerySelectorResultCache>();
-    return *m_query_selector_result_cache;
 }
 
 bool Document::tree_references_element_from_aria(Node const& root, Element const& element) const

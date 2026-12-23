@@ -140,7 +140,6 @@ set(SOURCES
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
-    DOM/SelectorQuery.cpp
     DOM/ShadowRoot.cpp
     DOM/Slottable.cpp
     DOM/StaticRange.cpp

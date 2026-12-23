@@ -21,6 +21,7 @@ use super::element_tree_positions::ElementTreePositionsField;
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
+use super::selector_query::SelectorQueryCacheField;
 use super::slots::NodeListField;
 use super::strings::FlyStringField;
 use super::strings::OptionalStringField;
@@ -716,6 +717,9 @@ pub struct DocumentCore {
     number_of_things_delaying_the_load_event: Cell<u32>,
     /// The potentially named elements of the document, in tree order, see html/named_properties.rs.
     potentially_named_elements: NodeListField,
+    /// The selector queries made of the document, and their results, see selector_query.rs.
+    #[gc(untraced = "the cached results hold their nodes weakly")]
+    selector_queries: SelectorQueryCacheField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -729,7 +733,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 280);
+const _: () = assert!(size_of::<DocumentCore>() == 288);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -793,6 +797,7 @@ impl DocumentCore {
             picture_in_picture_element: ElementMember::new(None),
             number_of_things_delaying_the_load_event: Cell::new(0),
             potentially_named_elements: NodeListField::new(),
+            selector_queries: SelectorQueryCacheField::empty(),
         }
     }
 
@@ -832,6 +837,13 @@ impl DocumentCore {
         unsafe { self.editing.release() };
         self.parser_end_state.set(None);
         self.potentially_named_elements.free();
+        self.selector_queries.release();
+    }
+
+    /// The selector queries made of the document, see selector_query.rs.
+    #[inline(always)]
+    pub(super) fn selector_queries(&self) -> &SelectorQueryCacheField {
+        &self.selector_queries
     }
 
     /// The potentially named elements of the document, see html/named_properties.rs.

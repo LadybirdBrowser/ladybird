@@ -17,7 +17,7 @@ use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
 use super::document::CppDocument;
 pub(crate) use super::document_or_shadow_root::{
     assigned_slot, children, custom_element_registry, get_elements_by_class_name, get_elements_by_tag_name,
-    get_elements_by_tag_name_ns, move_before, query_selector, query_selector_all,
+    get_elements_by_tag_name_ns, invalid_selectors, move_before, query_selector, query_selector_all,
 };
 pub(crate) use super::node::{
     after, after_html, after_html_unsafe, append, before, before_html, before_html_unsafe, child_element_count,
@@ -754,18 +754,6 @@ enum PointerCapture {
 
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
-    fn web_dom_element_matches(
-        exception: *mut HookException,
-        element: *mut c_void,
-        selectors: usize,
-        result: *mut bool,
-    ) -> bool;
-    fn web_dom_element_closest(
-        exception: *mut HookException,
-        element: *mut c_void,
-        selectors: usize,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
     fn web_dom_element_attach_shadow(
         exception: *mut HookException,
@@ -901,41 +889,14 @@ pub(crate) fn closest(
     cx: &BrandedCallContext<'_>,
     selectors: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    let mut exception = HookException::new();
-    let mut element = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live element, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_element_closest(
-            &raw mut exception,
-            this.as_ptr(),
-            selectors.raw_identity(),
-            &raw mut element,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    // SAFETY: LibWeb wrote null or a live element where the call completed normally.
-    Ok(unsafe { DomNode::from_ptr(element) })
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let element = unsafe { dom_bindings::closest(cx, this.cell(), &selectors) };
+    Ok(element.map_err(invalid_selectors)?.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-matches
 pub(crate) fn matches(this: &DomNode, cx: &BrandedCallContext<'_>, selectors: Utf16String) -> WebIdlResult<bool> {
-    let mut exception = HookException::new();
-    let mut result = false;
-    // SAFETY: The slot holds no exception, the node is a live element, and the selectors are lent for the call.
-    let completed = unsafe {
-        web_dom_element_matches(
-            &raw mut exception,
-            this.as_ptr(),
-            selectors.raw_identity(),
-            &raw mut result,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(result)
+    dom_bindings::matches(cx, this.cell(), &selectors).map_err(invalid_selectors)
 }
 
 /// Throws the DOMException that libweb_rust's answer `validity` to running insert adjacent with `where` says to throw.

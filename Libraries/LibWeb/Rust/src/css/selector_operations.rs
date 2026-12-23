@@ -7,7 +7,7 @@
 //! Queries and transformations over Rust-owned CSS selectors.
 
 use super::css_tokenizer::{ParserTokenKind, tokenize_for_parser};
-use super::selector::{Combinator, PseudoClassType, PseudoElementType, RustSelector};
+use super::selector::{Combinator, PseudoClassType, PseudoElementType};
 use super::selector_arena::{
     PseudoElementValue as ArenaPseudoElementValue, Selector as ArenaSelector, SimpleSelector as ArenaSimpleSelector,
     SimpleView,
@@ -117,7 +117,7 @@ pub(crate) fn contains_unsupported_selector(selector: &CompiledSelector) -> bool
     visit(selector, true)
 }
 
-fn contains_named_namespace(selector: ArenaSelector<'_>) -> bool {
+pub(crate) fn contains_named_namespace(selector: ArenaSelector<'_>) -> bool {
     selector.compounds().any(|compound| {
         compound.simple_selectors.iter().any(|simple| match simple {
             ArenaSimpleSelector::Universal(name) | ArenaSimpleSelector::TagName(name) => {
@@ -206,19 +206,52 @@ pub(crate) fn relative_to(selector: &CompiledSelector, parent: SimpleSelector) -
     CompiledSelector::new(compounds.into_boxed_slice())
 }
 
-/// What a query reads of a selector, from one walk of the selector's arena.
+/// What a selector query reads of a selector, from one walk of the selector's arena.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct FfiSelectorQueryFacts {
-    /// The pseudo-classes the selector contains, with those of the selectors they take, one bit for the value of each.
-    pub pseudo_classes: [u64; 2],
-    pub contains_nesting: bool,
+pub(crate) struct SelectorQueryFacts {
+    /// Whether the selector contains a pseudo-class whose matching can change while neither the DOM tree version nor
+    /// the character data version of the tree does, or the nesting selector, which can stand for one.
+    pub(crate) depends_on_other_state: bool,
+    /// Whether the selector contains `:empty`, whose matching changes with character data.
+    pub(crate) depends_on_character_data: bool,
     /// Whether every element matches the selector, so that a query over a subtree can collect its elements without
     /// matching any of them.
-    pub matches_every_element: bool,
+    pub(crate) matches_every_element: bool,
 }
 
-fn collect_query_facts(selector: ArenaSelector<'_>, facts: &mut FfiSelectorQueryFacts) {
+/// Whether matching this pseudo-class can only change when the DOM tree version or the character data version of the
+/// tree changes, i.e. it depends only on tree structure, attributes and character data. Pseudo-classes that also depend
+/// on other state (user interaction, element states like checkedness or validity, navigation, history, custom element
+/// upgrades, ...) must not be on this list.
+fn pseudo_class_matching_is_covered_by_version_counters(pseudo_class: PseudoClassType) -> bool {
+    matches!(
+        pseudo_class,
+        PseudoClassType::AnyLink // Presence of an href attribute.
+            | PseudoClassType::Empty // Child nodes and their character data.
+            | PseudoClassType::FirstChild
+            | PseudoClassType::FirstOfType
+            | PseudoClassType::Has // Container; argument selectors are checked on their own.
+            | PseudoClassType::Heading
+            | PseudoClassType::Is
+            | PseudoClassType::LastChild
+            | PseudoClassType::LastOfType
+            | PseudoClassType::Link // Matches like :any-link; we treat all links as unvisited.
+            | PseudoClassType::Not
+            | PseudoClassType::NthChild
+            | PseudoClassType::NthLastChild
+            | PseudoClassType::NthLastOfType
+            | PseudoClassType::NthOfType
+            | PseudoClassType::OnlyChild
+            | PseudoClassType::OnlyOfType
+            | PseudoClassType::Optional
+            | PseudoClassType::Required
+            | PseudoClassType::Root
+            | PseudoClassType::Scope // The scoping root is part of the result cache key.
+            | PseudoClassType::Where
+    )
+}
+
+fn collect_query_facts(selector: ArenaSelector<'_>, facts: &mut SelectorQueryFacts) {
     for compound in selector.compounds() {
         for view in compound.simple_selectors.views() {
             if let SimpleView::Id(_) | SimpleView::Class(_) | SimpleView::TagName(_) | SimpleView::Universal(_) = view {
@@ -226,15 +259,16 @@ fn collect_query_facts(selector: ArenaSelector<'_>, facts: &mut FfiSelectorQuery
             }
             match view.decode() {
                 ArenaSimpleSelector::PseudoClass(pseudo_class) => {
-                    let value = pseudo_class.pseudo_class as usize;
-                    facts.pseudo_classes[value / u64::BITS as usize] |= 1 << (value % u64::BITS as usize);
+                    facts.depends_on_other_state |=
+                        !pseudo_class_matching_is_covered_by_version_counters(pseudo_class.pseudo_class);
+                    facts.depends_on_character_data |= pseudo_class.pseudo_class == PseudoClassType::Empty;
                     for argument in pseudo_class.argument_selector_list.iter() {
                         collect_query_facts(argument, facts);
                     }
                 }
-                ArenaSimpleSelector::Nesting(_) => facts.contains_nesting = true,
+                ArenaSimpleSelector::Nesting(_) => facts.depends_on_other_state = true,
                 ArenaSimpleSelector::Invalid(source) => {
-                    facts.contains_nesting |= invalid_selector_names_nesting(source);
+                    facts.depends_on_other_state |= invalid_selector_names_nesting(source);
                 }
                 _ => {}
             }
@@ -242,8 +276,8 @@ fn collect_query_facts(selector: ArenaSelector<'_>, facts: &mut FfiSelectorQuery
     }
 }
 
-fn query_facts(selector: ArenaSelector<'_>) -> FfiSelectorQueryFacts {
-    let mut facts = FfiSelectorQueryFacts::default();
+pub(crate) fn query_facts(selector: ArenaSelector<'_>) -> SelectorQueryFacts {
+    let mut facts = SelectorQueryFacts::default();
     collect_query_facts(selector, &mut facts);
     let mut compounds = selector.compounds();
     if let (Some(compound), None) = (compounds.next(), compounds.next())
@@ -256,16 +290,6 @@ fn query_facts(selector: ArenaSelector<'_>) -> FfiSelectorQueryFacts {
         );
     }
     facts
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_selector_query_facts(selector: &RustSelector) -> FfiSelectorQueryFacts {
-    query_facts(selector.compiled())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_selector_contains_named_namespace(selector: &RustSelector) -> bool {
-    contains_named_namespace(selector.compiled())
 }
 
 pub(crate) fn absolutize_selector_list(
@@ -348,7 +372,9 @@ mod tests {
 
     #[test]
     fn query_facts_agree_with_the_parse_tree() {
-        use super::{contains_nesting, contains_pseudo_class, query_facts};
+        use super::{
+            contains_nesting, contains_pseudo_class, pseudo_class_matching_is_covered_by_version_counters, query_facts,
+        };
         use crate::css::selector::{NamespaceType, PseudoClassType, SelectorListRef, pseudo_class_from_ffi};
         use crate::css::selector_tree::SimpleSelector;
 
@@ -384,12 +410,19 @@ mod tests {
             let list = SelectorListRef::pack(&parsed.selectors);
             for (tree, packed) in parsed.selectors.iter().zip(list.owned()) {
                 let facts = query_facts(packed.view());
-                for value in 0..=PseudoClassType::Where as u8 {
-                    let expected = contains_pseudo_class(tree, pseudo_class_from_ffi(value));
-                    let contained = facts.pseudo_classes[usize::from(value) / 64] & (1 << (value % 64)) != 0;
-                    assert_eq!(contained, expected, "{source} with pseudo-class {value}");
-                }
-                assert_eq!(facts.contains_nesting, contains_nesting(tree), "{source} nesting");
+                let depends_on_other_state = contains_nesting(tree)
+                    || (0..=PseudoClassType::Where as u8)
+                        .map(pseudo_class_from_ffi)
+                        .any(|pseudo_class| {
+                            !pseudo_class_matching_is_covered_by_version_counters(pseudo_class)
+                                && contains_pseudo_class(tree, pseudo_class)
+                        });
+                assert_eq!(facts.depends_on_other_state, depends_on_other_state, "{source} state");
+                assert_eq!(
+                    facts.depends_on_character_data,
+                    contains_pseudo_class(tree, PseudoClassType::Empty),
+                    "{source} character data"
+                );
                 let every_element = match tree.compound_selectors().as_slice() {
                     [compound] => matches!(
                         compound.simple_selectors,
@@ -429,7 +462,7 @@ mod tests {
                 .into_iter()
                 .map(|selector| {
                     let list = crate::css::selector::SelectorListRef::pack(&[selector]);
-                    let selector = super::RustSelector {
+                    let selector = crate::css::selector::RustSelector {
                         selector: list.owned().next().unwrap(),
                     };
                     serialize_selector_without_namespaces(&selector)
