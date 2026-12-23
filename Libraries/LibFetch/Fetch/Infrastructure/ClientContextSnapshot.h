@@ -109,6 +109,9 @@ struct ClientContext {
     // The URL the content blocker treats as the source of a request that is not for a document.
     URL::URL content_blocker_source_url;
 
+    // The URL that extensions are given for the document that makes the request.
+    URL::URL web_request_document_url;
+
     NonnullRefPtr<KeepaliveQuotaAccountant> keepalive_quota_accountant;
 };
 

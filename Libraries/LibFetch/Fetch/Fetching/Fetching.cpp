@@ -2734,7 +2734,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     }
     // NB: The document of a navigation is the one that started it, not the one that it navigates to.
     if (auto const& client = request->client_snapshot())
-        load_request.set_web_request_document_url(client->content_blocker_source_url);
+        load_request.set_web_request_document_url(client->web_request_document_url);
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
     if (auto const* entry = request->authentication().get_pointer<Infrastructure::Request::AuthenticationEntry>())
         load_request.set_authentication_entry_id(entry->id);

@@ -124,6 +124,7 @@ void expect_hub_records(Web::HTML::SerializedEnvironmentSettingsObject const& se
     VERIFY(window);
     EXPECT(window->associated_document.relevant_settings_object_policy_container.embedder_policy.value == document.embedder_policy().value);
     EXPECT(window->associated_document.url == document.creation_url());
+    EXPECT(window->associated_document.fallback_base_url == document.creation_url());
     EXPECT(window->associated_document.site_for_cookies == document.origin());
     EXPECT(window->associated_document.relevant_settings_object_is_secure_context);
     EXPECT(window->navigable_is_top_level);

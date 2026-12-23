@@ -69,7 +69,8 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         // A navigation request is not a subresource request, which alone reads this.
         .active_service_worker = {},
         .referrer_source = move(referrer_source),
-        .content_blocker_source_url = source_navigable.active_document_url(),
+        .content_blocker_source_url = source_navigable.fallback_base_url_of_active_document(source_navigable.active_document_url()),
+        .web_request_document_url = source_navigable.active_document_url(),
         .keepalive_quota_accountant = Web::Fetch::Infrastructure::KeepaliveQuotaAccountant::create(),
     });
 }

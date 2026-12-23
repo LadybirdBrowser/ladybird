@@ -876,7 +876,7 @@ Web::HTML::SerializedEnvironmentSettingsObject claimed_settings(Web::HTML::Envir
         .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
         .time_origin = 0,
         .global = Web::HTML::SerializedWindow {
-            .associated_document = { .url = claimed_url, .site_for_cookies = claimed_origin, .relevant_settings_object_is_secure_context = false, .relevant_settings_object_policy_container = {} },
+            .associated_document = { .url = claimed_url, .fallback_base_url = claimed_url, .site_for_cookies = claimed_origin, .relevant_settings_object_is_secure_context = false, .relevant_settings_object_policy_container = {} },
             .navigable_is_top_level = true,
         },
     };

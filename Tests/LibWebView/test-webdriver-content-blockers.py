@@ -80,12 +80,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b"<iframe src='/policy/frame'></iframe>")
             return
         if self.path.startswith("/source/"):
-            is_image = "/image/" in self.path
+            content_type, body = {
+                "image": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+                "frame": ("text/html", b"<!doctype html>"),
+                "worker": ("text/javascript", b"postMessage('running')"),
+                "nested-worker": ("text/javascript", b"postMessage('running')"),
+                "shared-worker": ("text/javascript", b"onconnect = event => event.ports[0].postMessage('running')"),
+            }[self.path.split("/")[3]]
             self.send_response(200)
-            self.send_header("Content-Type", "image/svg+xml" if is_image else "text/html")
+            self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(b"<svg xmlns='http://www.w3.org/2000/svg'/>" if is_image else b"<!doctype html>")
+            self.wfile.write(body)
             return
         if self.path == "/before-stall":
             release_downloads.wait()
@@ -417,19 +423,56 @@ with tempfile.TemporaryDirectory() as directory:
                             document.body.append(frame);
                         <\\/script>`),
                     },
+                    srcdoc: { srcdoc: requests("srcdoc") },
+                    sandboxed: { sandbox: "", srcdoc: requests("sandboxed") },
+                    nested: { srcdoc: `<!doctype html><iframe srcdoc='${requests("nested")}'></iframe>` },
+                    blank: {
+                        srcdoc: `<!doctype html><iframe></iframe><script>
+                            const { body } = frames[0].document;
+                            body.innerHTML = ${JSON.stringify(requests("blank"))};
+                            const loads = [...body.children].map(child => new Promise(resolve => {
+                                child.onload = child.onerror = resolve;
+                            }));
+                            parent.blankFrameLoaded = Promise.all(loads);
+                        <\\/script>`,
+                    },
                 };
                 const loads = [];
                 for (const [kind, attributes] of Object.entries(kinds)) {
                     const container = document.createElement("div");
-                    if (attributes)
-                        container.append(Object.assign(document.createElement("iframe"), attributes));
-                    else
+                    if (attributes) {
+                        const frame = Object.assign(document.createElement("iframe"), attributes);
+                        attributes.element = frame;
+                        container.append(frame);
+                    } else
                         container.innerHTML = requests(kind);
                     for (const child of container.children)
                         loads.push(new Promise(resolve => (child.onload = child.onerror = resolve)));
                     document.body.append(container);
                 }
-                Promise.all(loads).then(() => done(true));
+                Promise.all(loads).then(() => window.blankFrameLoaded).then(() => {
+                    const windows = {
+                        srcdoc: kinds.srcdoc.element.contentWindow,
+                        blank: kinds.blank.element.contentWindow[0],
+                    };
+                    const results = [];
+                    for (const [kind, { Worker, SharedWorker, Blob, URL }] of Object.entries(windows)) {
+                        for (const rule of ["any", "third-party", "domain"]) {
+                            const url = type => `${location.origin}/source/${rule}/${type}/${kind}`;
+                            const outerScript = `const worker = new Worker("${url("nested-worker")}");
+                                worker.onmessage = worker.onerror = () => postMessage("done");`;
+                            const shared = new SharedWorker(url("shared-worker"));
+                            const workers = [
+                                new Worker(url("worker")),
+                                new Worker(URL.createObjectURL(new Blob([outerScript]))),
+                            ];
+                            results.push(new Promise(resolve => (shared.onerror = shared.port.onmessage = resolve)));
+                            for (const worker of workers)
+                                results.push(new Promise(resolve => (worker.onmessage = worker.onerror = resolve)));
+                        }
+                    }
+                    return Promise.all(results);
+                }).then(() => done(true));
             """,
                     "args": [],
                 },
@@ -440,11 +483,15 @@ with tempfile.TemporaryDirectory() as directory:
         expected = {
             f"/source/{rule}/{type}/{kind}"
             for rule, kinds in [
-                ("third-party", ["page"]),
+                ("third-party", ["page", "srcdoc", "sandboxed", "nested", "blank"]),
                 ("domain", ["data", "blob"]),
             ]
             for kind in kinds
             for type in ["image", "frame"]
+        } | {
+            f"/source/third-party/{type}/{kind}"
+            for kind in ["srcdoc", "blank"]
+            for type in ["worker", "nested-worker", "shared-worker"]
         }
         requested = {path for path in hits if path.startswith("/source/")}
         assert requested == expected, sorted(requested ^ expected)
