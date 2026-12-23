@@ -150,10 +150,9 @@ impl Canvas2DState {
         }
     }
 
-    /// Plays a tape that passed `validate_canvas_2d_tape`. Answers whether it drew, rather than only changed the state
-    /// that later commands draw with. `held_video_frame` answers the frame that WebContent holds of a sink under a
-    /// generation, and `canvas_surface` the surface that holds the content of another canvas, or of this one, as of the
-    /// commands played so far.
+    /// Plays a tape that passed `validate_canvas_2d_tape`. `held_video_frame` answers the frame that WebContent holds of
+    /// a sink under a generation, and `canvas_surface` the surface that holds the content of another canvas, or of this
+    /// one, as of the commands played so far.
     pub fn play_tape<P: ReplayPainter + ?Sized>(
         &mut self,
         tape: &[u8],
@@ -161,17 +160,8 @@ impl Canvas2DState {
         held_video_frame: impl Fn(VideoSinkHandle, u64) -> Option<OpaqueVideoFrame>,
         canvas_surface: impl Fn(CanvasId) -> Option<OpaqueSurface>,
         mut write_pixels: impl FnMut(Canvas2DPixelWrite<'_>),
-    ) -> bool {
-        let mut drew = false;
+    ) {
         for_each_canvas_2d_command(tape, |command_type, payload| {
-            drew |= !matches!(
-                command_type,
-                DisplayListCommandType::Canvas2DSetTransform
-                    | DisplayListCommandType::Canvas2DSave
-                    | DisplayListCommandType::Canvas2DRestore
-                    | DisplayListCommandType::Canvas2DClipPath
-                    | DisplayListCommandType::Canvas2DReset
-            );
             if !self.is_on_painter {
                 self.give_to_painter(painter);
             }
@@ -270,7 +260,6 @@ impl Canvas2DState {
                 _ => {}
             }
         });
-        drew
     }
 
     fn fill_path<P: ReplayPainter + ?Sized>(&self, painter: &mut P, command: Canvas2DFillPath, payload: &[u8]) {
@@ -674,7 +663,7 @@ impl ValueOfAnyBits for Canvas2DGlyphRun {}
 impl ValueOfAnyBits for u32 {}
 
 /// The values of an array span, which a tape may hold unaligned.
-fn values_of_span<T: ValueOfAnyBits + Copy>(payload: &[u8], span: DisplayListDataSpan) -> Cow<'_, [T]> {
+pub(super) fn values_of_span<T: ValueOfAnyBits + Copy>(payload: &[u8], span: DisplayListDataSpan) -> Cow<'_, [T]> {
     let bytes = span_bytes(payload, span);
     // SAFETY: Any bits are a valid `T`, and `align_to` leaves out the bytes that are not aligned for one.
     let (unaligned_start, values, unaligned_end) = unsafe { bytes.align_to::<T>() };

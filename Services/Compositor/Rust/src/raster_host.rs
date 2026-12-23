@@ -21,6 +21,7 @@ use crate::webgl::host::{
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::MonotonicTime;
+use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
 use libcompositing_rust::display_list::commands::{
     CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle,
 };
@@ -327,8 +328,15 @@ pub struct FfiRasterHost {
         bool,
         Web_Bindings_PredefinedColorSpace,
     ) -> *const PaintingSurface,
+    /// Arguments: the client, the fonts it described last, the image frames it registered, and where what keeps them is
+    /// written. Those that the client replaces or takes back afterwards stay as they are now.
+    pub keep_canvas_2d_resources:
+        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>, ak::Span<'_, u64>, *mut FfiCppObject),
+    /// Arguments: the client, and what `keep_canvas_2d_resources` made for it, or null. The 2D canvases of the client
+    /// draw with it until this is called again.
+    pub set_canvas_2d_resources: unsafe extern "C" fn(*mut c_void, u64, *const c_void),
     /// Arguments: the client, the surface of one of its 2D canvases, and where the painter is written. The painting
-    /// draws with what the client registered, and lasts until `end_painting` is handed the `context` of the painter.
+    /// lasts until `end_painting` is handed the `context` of the painter.
     pub begin_canvas_2d_painting: unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, *mut FfiRasterPainter),
     /// Answers whether the 2D canvases of the client drew video frames on the GPU since this was asked last that they
     /// had not drawn before.
@@ -342,8 +350,8 @@ pub struct FfiRasterHost {
         IntSize,
         Web_Bindings_PredefinedColorSpace,
     ),
-    /// Arguments: the client, the surface, an image frame the client registered, whose pixels are written as
-    /// `write_pixels` writes them, and where they go.
+    /// Arguments: the client, the surface, an image frame of the resources that its 2D canvases draw with, whose pixels
+    /// are written as `write_pixels` writes them, and where they go.
     pub write_image_frame:
         unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, ImageFrameResourceId, IntPoint),
 
@@ -402,6 +410,9 @@ pub struct FfiImageSource {
     /// The held video frame, lent for the call, which is null where the client holds none.
     pub video_frame: *const VideoFrame,
 }
+
+/// The fonts and the image frames that commands of 2D canvases name.
+pub struct Canvas2DResources(CppObject);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -993,6 +1004,45 @@ impl RasterHost {
                 color_space,
             ))
         }
+    }
+
+    /// None where the commands draw nothing that has to be kept.
+    pub fn keep_canvas_2d_resources(
+        &self,
+        client: WebContentClientId,
+        summary: &Canvas2DTapeSummary,
+    ) -> Option<Canvas2DResources> {
+        if summary.font_ids.is_empty() && summary.image_frame_ids.is_empty() {
+            return None;
+        }
+        let mut resources = FfiCppObject::default();
+        // SAFETY: The host outlives this, and hands over the object it writes.
+        unsafe {
+            (self.0.keep_canvas_2d_resources)(
+                self.host(),
+                client.0,
+                ak::Span::new(&summary.font_ids),
+                ak::Span::new(&summary.image_frame_ids),
+                &raw mut resources,
+            );
+            CppObject::adopt(resources).map(Canvas2DResources)
+        }
+    }
+
+    pub fn with_canvas_2d_resources(
+        &self,
+        client: WebContentClientId,
+        resources: Option<&Canvas2DResources>,
+        draw: impl FnOnce(),
+    ) {
+        let Some(resources) = resources else {
+            return draw();
+        };
+        // SAFETY: The host outlives this, and the resources outlive the drawing with them.
+        unsafe { (self.0.set_canvas_2d_resources)(self.host(), client.0, resources.0.as_ptr()) };
+        draw();
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.set_canvas_2d_resources)(self.host(), client.0, std::ptr::null()) };
     }
 
     pub fn begin_canvas_2d_painting(
