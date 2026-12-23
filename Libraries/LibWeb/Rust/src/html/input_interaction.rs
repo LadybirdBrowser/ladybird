@@ -10,6 +10,15 @@
 //!
 //! Working out where on a slider the pointer is stays in C++, which the steps here reach through hooks::input_step().
 
+use crate::css::css_enums::direction;
+use crate::css::css_enums::writing_mode;
+use crate::css::css_pixels::CssPixelPoint;
+use crate::css::css_pixels::CssPixels;
+use crate::css::css_pixels::FfiCssPixelPoint;
+use crate::dom::cssom_view::MouseEventGeometry;
+use crate::dom::cssom_view::document_and_host;
+use crate::dom::cssom_view::forced_read;
+use crate::dom::cssom_view::layout_node;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event, fire_input_event};
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
@@ -24,6 +33,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::hooks;
+use crate::dom::hooks::GeometryRead;
 use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -50,6 +60,9 @@ use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
 use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_user_validity;
 use crate::html::text_control::text_control_core;
+use crate::painting::paint_read::GeometryRead as _;
+use crate::painting::paint_read::PaintRead;
+use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -251,6 +264,79 @@ pub(crate) fn step_for_range_key(main_thread: &mut MainThread<'_>, input: NodeRe
     true
 }
 
+/// How far `viewport_position` is along `track`, the track of a slider whose thumb is `thumb`, from the position of the
+/// thumb at the minimum to that at the maximum, or none if the thumb cannot travel.
+fn slider_fraction_at_position(
+    main_thread: &mut MainThread<'_>,
+    track: NodeRef,
+    thumb: NodeRef,
+    viewport_position: CssPixelPoint,
+) -> Option<f64> {
+    let facts = hooks::prepare_geometry_read(main_thread, track, GeometryRead::OffsetLeft);
+    let geometry = MouseEventGeometry::of_document(main_thread, track.document(), &facts);
+    let host = document_and_host(main_thread, track.document())?;
+    let track = layout_node(main_thread, host, track)?;
+    let thumb = layout_node(main_thread, host, thumb);
+    let offset = geometry.offset_in_box(track, viewport_position)?;
+    host.read_rows(forced_read(), false, |rows| {
+        let style = rows.node_style_if_live(track)?;
+        let writing_mode = style.writing_mode();
+        let is_horizontal = writing_mode == writing_mode::HORIZONTAL_TB;
+        let content_size = paintable_geometry::unbroken_content_size(rows, track);
+        let track_length = if is_horizontal {
+            content_size.width
+        } else {
+            content_size.height
+        };
+        let thumb_length =
+            thumb
+                .filter(|&thumb| rows.paintable_row_is_populated(thumb))
+                .map_or(CssPixels::default(), |thumb| {
+                    let thumb_rect = paintable_geometry::absolute_border_box_rect(rows, thumb);
+                    if is_horizontal {
+                        thumb_rect.width
+                    } else {
+                        thumb_rect.height
+                    }
+                });
+        let travel = track_length - thumb_length;
+        if travel <= CssPixels::default() {
+            return None;
+        }
+        let pointer = if is_horizontal { offset.x } else { offset.y }.to_double();
+        let fraction = ((pointer - thumb_length.to_double() / 2.0) / travel.to_double()).clamp(0.0, 1.0);
+        let is_reversed = (style.direction() == direction::RTL) != (writing_mode == writing_mode::SIDEWAYS_LR);
+        Some(if is_reversed { 1.0 - fraction } else { fraction })
+    })
+}
+
+/// Sets the value of `input`, an input element, to the one at `viewport_position` of its slider, as the user does by
+/// dragging its thumb there, without committing the change.
+fn set_slider_value_from_position(main_thread: &mut MainThread<'_>, input: NodeRef, viewport_position: CssPixelPoint) {
+    if type_state(input) != INPUT_TYPE_STATE_RANGE {
+        return;
+    }
+    let Some((track, thumb)) = input_shadow_tree::slider_track_and_thumb(input) else {
+        return;
+    };
+    let Some(fraction) = slider_fraction_at_position(main_thread, track, thumb, viewport_position) else {
+        return;
+    };
+    let (Some(minimum), Some(maximum)) = (minimum(main_thread, input), maximum(main_thread, input)) else {
+        return;
+    };
+    if minimum > maximum {
+        return;
+    }
+    // NB: Weight the bounds rather than scale maximum - minimum, which overflows for bounds near the double limits.
+    set_slider_value_from_user(
+        main_thread,
+        input,
+        minimum * (1.0 - fraction) + maximum * fraction,
+        false,
+    );
+}
+
 /// Commits the change of the value of `input`, an input element, that the user made by dragging its thumb, where
 /// the value differs from `value_before_edit`, the value before the drag.
 fn finish_slider_drag(main_thread: &mut MainThread<'_>, input: NodeRef, value_before_edit: &ak::Utf16String) {
@@ -366,29 +452,19 @@ pub unsafe extern "C" fn rust_html_input_set_slider_value_from_user(input: &Node
     set_slider_value_from_user(&mut main_thread, input, number, commit);
 }
 
-/// Sets the value of `input`, an input element in the Range state, to the one at `fraction` of the way from its minimum
-/// to its maximum, as the user does by dragging its thumb there, without committing the change, for C++.
+/// See [`set_slider_value_from_position`], for C++.
 ///
 /// # Safety
 ///
 /// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_slider_value_from_fraction(input: &NodeCell, fraction: f64) {
+pub unsafe extern "C" fn rust_html_input_set_slider_value_from_position(
+    input: &NodeCell,
+    viewport_position: FfiCssPixelPoint,
+) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
-    let (Some(minimum), Some(maximum)) = (minimum(&main_thread, input), maximum(&main_thread, input)) else {
-        return;
-    };
-    if minimum > maximum {
-        return;
-    }
-    // NB: Weight the bounds rather than scale maximum - minimum, which overflows for bounds near the double limits.
-    set_slider_value_from_user(
-        &mut main_thread,
-        input,
-        minimum * (1.0 - fraction) + maximum * fraction,
-        false,
-    );
+    set_slider_value_from_position(&mut main_thread, input, viewport_position.into());
 }
 
 /// See [`finish_slider_drag`], with the value before the drag the string whose raw word is `value_before_edit`, which

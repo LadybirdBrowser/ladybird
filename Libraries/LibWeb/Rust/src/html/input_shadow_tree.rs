@@ -202,6 +202,12 @@ fn part(member: &NodeMember) -> Option<NodeRef> {
     unsafe { NodeRef::from_member(member) }
 }
 
+/// The track and the thumb of the slider of `input`, if it is shown as one.
+pub(crate) fn slider_track_and_thumb(input: NodeRef) -> Option<(NodeRef, NodeRef)> {
+    let parts = shadow_parts(input)?;
+    Some((part(&parts.slider_runnable_track)?, part(&parts.slider_thumb)?))
+}
+
 /// Whether `node` is the button that clears `input`, a search field, which is its ::-webkit-search-cancel-button.
 pub(crate) fn is_search_clear_button(input: NodeRef, node: NodeRef) -> bool {
     shadow_parts(input).and_then(|parts| part(&parts.search_clear_button)) == Some(node)

@@ -2350,7 +2350,36 @@ pub struct MouseEventGeometry<'a> {
     pub scroll_offset: CssPixelPoint,
 }
 
-impl MouseEventGeometry<'_> {
+impl<'a> MouseEventGeometry<'a> {
+    /// The geometry of `document` with `facts`, which were just read.
+    pub(crate) fn of_document(main_thread: &'a MainThread<'a>, document: NodeRef, facts: &GeometryReadFacts) -> Self {
+        let host = document_and_host(main_thread, document);
+        // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and
+        //     move a box's visual context to other nodes, so the visual contexts of the boxes are read after it.
+        let viewport_mapping = match host {
+            Some(host) if facts.is_rendered => {
+                let read = host.begun_read_of_script_call(forced_read());
+                resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+            }
+            _ => ResolvedViewportMapping::unmapped(),
+        };
+        Self {
+            main_thread,
+            host,
+            viewport_mapping,
+            scroll_offset: CssPixelPoint::new(
+                CssPixels::from_raw(facts.viewport_x),
+                CssPixels::from_raw(facts.viewport_y),
+            ),
+        }
+    }
+
+    /// The offset of an event at `viewport_position` whose target has the box in `slot`, or none if that box is not
+    /// committed.
+    pub(crate) fn offset_in_box(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
+        mouse_event_offset_in_box(self.host?, slot, &self.viewport_mapping, viewport_position)
+    }
+
     /// The offsetX and offsetY of an event at `viewport_position` that is dispatched to `target`, a node of the
     /// document, or none if the target has no layout node.
     /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
@@ -2379,25 +2408,7 @@ pub fn with_mouse_event_geometry<R>(
 ) -> R {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
-    let host = document_and_host(&main_thread, document);
-    // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and move
-    //     a box's visual context to other nodes, so the visual contexts of the boxes are read after it.
-    let viewport_mapping = match host {
-        Some(host) if facts.is_rendered => {
-            let read = host.begun_read_of_script_call(forced_read());
-            resolved_viewport_mapping(&main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
-        }
-        _ => ResolvedViewportMapping::unmapped(),
-    };
-    body(&MouseEventGeometry {
-        main_thread: &main_thread,
-        host,
-        viewport_mapping,
-        scroll_offset: CssPixelPoint::new(
-            CssPixels::from_raw(facts.viewport_x),
-            CssPixels::from_raw(facts.viewport_y),
-        ),
-    })
+    body(&MouseEventGeometry::of_document(&main_thread, document, &facts))
 }
 
 /// The offsetX and offsetY of a mouse event at `viewport_position` whose target has the box in `slot`, or none if that

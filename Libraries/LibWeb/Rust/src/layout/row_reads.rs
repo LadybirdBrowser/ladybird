@@ -280,12 +280,17 @@ impl RowIdentities {
         self.0.bound_viewport_row()
     }
 
+    pub(crate) fn parent(&self, id: NodeSlotId) -> Option<NodeSlotId> {
+        self.0.live(self.0.link(id, FfiNodeLink::Parent))
+    }
+
+    pub(crate) fn is_anonymous(&self, id: NodeSlotId) -> bool {
+        self.identity_flags(id) & NodeFlag::Anonymous as u32 != 0
+    }
+
     /// Whether the row's parent is an anonymous box.
     pub(crate) fn parent_is_anonymous(&self, id: NodeSlotId) -> bool {
-        let parent = self.0.link(id, FfiNodeLink::Parent);
-        self.0
-            .node(parent)
-            .is_some_and(|node| node.flags & NodeFlag::Anonymous as u32 != 0)
+        self.parent(id).is_some_and(|parent| self.is_anonymous(parent))
     }
 }
 
