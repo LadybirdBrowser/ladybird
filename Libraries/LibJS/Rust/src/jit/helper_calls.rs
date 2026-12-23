@@ -9,7 +9,11 @@
 //! values as `i32`), runs no code, and returns what its `HelperResult` says, in 64 bits: the empty value where it
 //! declines, having done nothing observable.
 
+use crate::layout::cell::CellHeader;
+use crate::layout_forward::RawNativeFunctionPointer;
 use ak::Utf16String;
+use libjs_abi::Builtin;
+use libjs_jit::ir::DateGetter;
 use libjs_jit::snapshot::Intrinsic;
 use libjs_jit::snapshot::{RegExpFlag, TemporalField};
 use libjs_runtime_macros::{jit_abi, jit_function_address};
@@ -27,9 +31,12 @@ use crate::runtime::array_buffer::Order;
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Shared, construct_array_buffer_of_length};
 use crate::runtime::array_buffer_constructor::{ArrayBufferConstructor, is_view};
 use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
+use crate::runtime::array_constructor::ArrayConstructor;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::big_int::{BigInt, SignedBigInteger, number_to_bigint};
 use crate::runtime::big_int_algorithms;
+use crate::runtime::big_int_constructor::BigIntConstructor;
+use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::Must;
 use crate::runtime::data_view::DataView;
@@ -49,17 +56,20 @@ use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::number_constructor::NumberConstructor;
 use crate::runtime::number_prototype::{self, NumberPrototype};
 use crate::runtime::object::CopyPropertiesWith;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
+use crate::runtime::object_constructor::ObjectConstructor;
 use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
 use crate::runtime::promise_prototype::{try_catch, try_finally, try_then};
-use crate::runtime::proxy_constructor::proxy_create;
+use crate::runtime::proxy_constructor::{ProxyConstructor, proxy_create};
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::regexp_constructor::RegExpConstructor;
 use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_alloc};
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::regexp_string_iterator::RegExpStringIterator;
@@ -82,6 +92,9 @@ use crate::runtime::temporal::iso_records::Time;
 use crate::runtime::temporal::plain_date_time::PlainDateTime;
 use crate::runtime::temporal::plain_time::PlainTime;
 use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
+use crate::runtime::temporal::{
+    duration_prototype, instant_prototype, plain_date_time_prototype, plain_time_prototype, zoned_date_time_prototype,
+};
 use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::typed_array::{
     ContentType, construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length,
@@ -96,247 +109,346 @@ use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_set::WeakSet;
 use crate::runtime::weak_set_constructor::WeakSetConstructor;
+use crate::runtime::{
+    abstract_operations, array_buffer_constructor, array_buffer_prototype, array_constructor, array_prototype,
+    async_iterator_prototype, big_int_constructor, boolean_prototype, console_object, data_view_prototype,
+    date_constructor, date_prototype, error_constructor, function_prototype, intrinsics, iterator_prototype,
+    map_prototype, math_object, number_constructor, object_constructor, object_prototype, promise_constructor,
+    promise_prototype, reflect_object, regexp_prototype, regexp_string_iterator_prototype, set_prototype,
+    shared_array_buffer_prototype, string_prototype, symbol_prototype, typed_array_prototype, weak_map_prototype,
+    weak_set_prototype,
+};
 use crate::utf16::TrimMode;
 
-/// The address of the runtime helper of `intrinsic`, or 0 if JIT code calls it in another way. Every intrinsic with a
-/// `HelperCall` has a helper here.
-pub fn address(intrinsic: Intrinsic) -> u64 {
-    match intrinsic {
-        Intrinsic::StringPrototypeIndexOf => jit_function_address!(string_index_of),
-        Intrinsic::StringPrototypeLastIndexOf => jit_function_address!(string_last_index_of),
-        Intrinsic::StringPrototypeIncludes => jit_function_address!(string_includes),
-        Intrinsic::StringPrototypeStartsWith => jit_function_address!(string_starts_with),
-        Intrinsic::StringPrototypeEndsWith => jit_function_address!(string_ends_with),
-        Intrinsic::StringPrototypeSlice => jit_function_address!(string_slice),
-        Intrinsic::StringPrototypeSubstring => jit_function_address!(string_substring),
-        Intrinsic::StringPrototypeSubstr => jit_function_address!(string_substr),
-        Intrinsic::StringPrototypeToLowerCase => jit_function_address!(string_to_lowercase),
-        Intrinsic::StringPrototypeToUpperCase => jit_function_address!(string_to_uppercase),
-        Intrinsic::StringPrototypeTrim => jit_function_address!(string_trim),
-        Intrinsic::StringPrototypeTrimStart => jit_function_address!(string_trim_start),
-        Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
-        Intrinsic::StringPrototypePadStart => jit_function_address!(string_pad_start),
-        Intrinsic::StringPrototypeLocaleCompare => jit_function_address!(string_locale_compare),
-        Intrinsic::StringPrototypeReplace => jit_function_address!(string_replace),
-        Intrinsic::StringPrototypeReplaceAll => jit_function_address!(string_replace_all),
-        Intrinsic::StringPrototypeSplit => jit_function_address!(string_split),
-        Intrinsic::StringPrototypeMatch => jit_function_address!(string_match),
-        Intrinsic::StringPrototypeSearch => jit_function_address!(string_search),
-        Intrinsic::StringPrototypeMatchAll => jit_function_address!(string_match_all),
-        Intrinsic::StringPrototypeToLocaleLowerCase => jit_function_address!(string_to_locale_lowercase),
-        Intrinsic::StringPrototypeToLocaleUpperCase => jit_function_address!(string_to_locale_uppercase),
-        Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
-        Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
-        Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
-        Intrinsic::RegExpPrototypeSymbolMatch => jit_function_address!(regexp_symbol_match),
-        Intrinsic::RegExpPrototypeSymbolSearch => jit_function_address!(regexp_symbol_search),
-        Intrinsic::RegExpPrototypeSymbolReplace => jit_function_address!(regexp_symbol_replace),
-        Intrinsic::RegExpPrototypeSymbolSplit => jit_function_address!(regexp_symbol_split),
-        Intrinsic::RegExpPrototypeSymbolMatchAll => jit_function_address!(regexp_symbol_match_all),
-        Intrinsic::SymbolConstructor => jit_function_address!(symbol),
-        Intrinsic::SymbolPrototypeToString => jit_function_address!(symbol_to_string),
-        Intrinsic::RegExpPrototypeFlag(flag) => match flag {
-            RegExpFlag::HasIndices => jit_function_address!(regexp_has_indices),
-            RegExpFlag::Global => jit_function_address!(regexp_global),
-            RegExpFlag::IgnoreCase => jit_function_address!(regexp_ignore_case),
-            RegExpFlag::Multiline => jit_function_address!(regexp_multiline),
-            RegExpFlag::DotAll => jit_function_address!(regexp_dot_all),
-            RegExpFlag::Unicode => jit_function_address!(regexp_unicode),
-            RegExpFlag::UnicodeSets => jit_function_address!(regexp_unicode_sets),
-            RegExpFlag::Sticky => jit_function_address!(regexp_sticky),
-        },
-        Intrinsic::TemporalGetter(field) => match field {
-            TemporalField::DurationYears => jit_function_address!(temporal_duration_years),
-            TemporalField::DurationMonths => jit_function_address!(temporal_duration_months),
-            TemporalField::DurationWeeks => jit_function_address!(temporal_duration_weeks),
-            TemporalField::DurationDays => jit_function_address!(temporal_duration_days),
-            TemporalField::DurationHours => jit_function_address!(temporal_duration_hours),
-            TemporalField::DurationMinutes => jit_function_address!(temporal_duration_minutes),
-            TemporalField::DurationSeconds => jit_function_address!(temporal_duration_seconds),
-            TemporalField::DurationMilliseconds => jit_function_address!(temporal_duration_milliseconds),
-            TemporalField::DurationMicroseconds => jit_function_address!(temporal_duration_microseconds),
-            TemporalField::DurationNanoseconds => jit_function_address!(temporal_duration_nanoseconds),
-            TemporalField::InstantEpochMilliseconds => jit_function_address!(temporal_instant_epoch_milliseconds),
-            TemporalField::ZonedDateTimeEpochMilliseconds => {
-                jit_function_address!(temporal_zoned_date_time_epoch_milliseconds)
+/// Generates what the runtime knows about each intrinsic from one row per `Intrinsic`: the native functions the
+/// compiler knows it by (of any realm), the `Builtin` or constructor type it knows it by otherwise, and the runtime
+/// helper JIT code calls it through. Every variant has a row, so that a new one does not build without one.
+macro_rules! jit_intrinsics {
+    (
+        intrinsics {
+            $($variant:ident:
+                $(native($native:path))*
+                $(builtin($builtin:ident))?
+                $(downcast($constructor:ty))?
+                $(helper($helper:ident))?;)*
+        }
+        $($parametric:ident($parameter:ident) {
+            $($value:ident: $(native($value_native:path))* $(helper($value_helper:ident))?;)*
+        })*
+    ) => {
+        /// The address of the runtime helper of `intrinsic`, or 0 if JIT code calls it in another way.
+        pub fn address(intrinsic: Intrinsic) -> u64 {
+            match intrinsic {
+                $(Intrinsic::$variant => jit_intrinsics!(@address $($helper)?),)*
+                $($(Intrinsic::$parametric($parameter::$value) => jit_intrinsics!(@address $($value_helper)?),)*)*
             }
-            TemporalField::PlainTimeHour => jit_function_address!(temporal_plain_time_hour),
-            TemporalField::PlainTimeMinute => jit_function_address!(temporal_plain_time_minute),
-            TemporalField::PlainTimeSecond => jit_function_address!(temporal_plain_time_second),
-            TemporalField::PlainTimeMillisecond => jit_function_address!(temporal_plain_time_millisecond),
-            TemporalField::PlainTimeMicrosecond => jit_function_address!(temporal_plain_time_microsecond),
-            TemporalField::PlainTimeNanosecond => jit_function_address!(temporal_plain_time_nanosecond),
-            TemporalField::PlainDateTimeHour => jit_function_address!(temporal_plain_date_time_hour),
-            TemporalField::PlainDateTimeMinute => jit_function_address!(temporal_plain_date_time_minute),
-            TemporalField::PlainDateTimeSecond => jit_function_address!(temporal_plain_date_time_second),
-            TemporalField::PlainDateTimeMillisecond => jit_function_address!(temporal_plain_date_time_millisecond),
-            TemporalField::PlainDateTimeMicrosecond => jit_function_address!(temporal_plain_date_time_microsecond),
-            TemporalField::PlainDateTimeNanosecond => jit_function_address!(temporal_plain_date_time_nanosecond),
-        },
-        Intrinsic::ArrayPrototypeConcat => jit_function_address!(array_concat),
-        Intrinsic::ArrayPrototypeIncludes => jit_function_address!(array_includes),
-        Intrinsic::ArrayPrototypeIndexOf => jit_function_address!(array_index_of),
-        Intrinsic::ArrayPrototypeJoin => jit_function_address!(array_join),
-        Intrinsic::ArrayPrototypeUnshift => jit_function_address!(array_unshift),
-        Intrinsic::BigIntConstructor => jit_function_address!(bigint_of_value),
-        Intrinsic::BigIntAsIntN => jit_function_address!(bigint_as_int_n),
-        Intrinsic::BigIntAsUintN => jit_function_address!(bigint_as_uint_n),
-        Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
-        Intrinsic::ArrayPrototypeReverse => jit_function_address!(array_reverse),
-        Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
-        Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
-        Intrinsic::NumberPrototypeToString => jit_function_address!(number_to_string),
-        Intrinsic::NumberPrototypeToFixed => jit_function_address!(number_to_fixed),
-        Intrinsic::NumberPrototypeToPrecision => jit_function_address!(number_to_precision),
-        Intrinsic::NumberPrototypeToExponential => jit_function_address!(number_to_exponential),
-        Intrinsic::ObjectIs => jit_function_address!(object_is),
-        Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
-        Intrinsic::NewStringObject => jit_function_address!(new_string_object),
-        Intrinsic::NewMap => jit_function_address!(new_map),
-        Intrinsic::NewSet => jit_function_address!(new_set),
-        Intrinsic::NewWeakMap => jit_function_address!(new_weak_map),
-        Intrinsic::NewWeakSet => jit_function_address!(new_weak_set),
-        Intrinsic::NewProxy => jit_function_address!(new_proxy),
-        Intrinsic::NewDateObject => jit_function_address!(new_date_object),
-        Intrinsic::DatePrototypeSetTime => jit_function_address!(date_set_time),
-        Intrinsic::DateParse => jit_function_address!(date_parse),
-        Intrinsic::NewRegExpObject => jit_function_address!(new_regexp_object),
-        Intrinsic::RegExpConstructor => jit_function_address!(regexp_call),
-        Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
-        Intrinsic::GetMapIterator => jit_function_address!(get_map_iterator),
-        Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
-        Intrinsic::GetArrayIterator => jit_function_address!(get_array_iterator),
-        Intrinsic::ObjectKeys => jit_function_address!(object_keys),
-        Intrinsic::ArrayPrototypeSlice => jit_function_address!(array_slice),
-        Intrinsic::ObjectValues => jit_function_address!(object_values),
-        Intrinsic::ObjectEntries => jit_function_address!(object_entries),
-        Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
-        Intrinsic::ObjectPrototypeProtoGetter => jit_function_address!(proto_getter),
-        Intrinsic::ObjectPrototypeToString => jit_function_address!(object_prototype_to_string),
-        Intrinsic::FunctionPrototypeToString => jit_function_address!(function_prototype_to_string),
-        Intrinsic::ReflectGet => jit_function_address!(reflect_get),
-        Intrinsic::ErrorIsError => jit_function_address!(error_is_error),
-        Intrinsic::ObjectIsFrozen => jit_function_address!(object_is_frozen),
-        Intrinsic::ObjectIsSealed => jit_function_address!(object_is_sealed),
-        Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
-        Intrinsic::ObjectCreate => jit_function_address!(object_create),
-        Intrinsic::ObjectAssign => jit_function_address!(object_assign),
-        Intrinsic::ArraySpeciesCreate => jit_function_address!(array_species_create),
-        Intrinsic::ObjectDefineProperty => jit_function_address!(object_define_property),
-        Intrinsic::ReflectDefineProperty => jit_function_address!(reflect_define_property),
-        Intrinsic::ObjectGetOwnPropertyNames => jit_function_address!(object_get_own_property_names),
-        Intrinsic::ObjectGetOwnPropertySymbols => jit_function_address!(object_get_own_property_symbols),
-        Intrinsic::ReflectOwnKeys => jit_function_address!(reflect_own_keys),
-        Intrinsic::ObjectGetOwnPropertyDescriptor => jit_function_address!(object_get_own_property_descriptor),
-        Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
-        Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
-        Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
-        Intrinsic::MapPrototypeDelete => jit_function_address!(map_delete),
-        Intrinsic::SetPrototypeHas => jit_function_address!(set_has),
-        Intrinsic::SetPrototypeAdd => jit_function_address!(set_add),
-        Intrinsic::SetPrototypeDelete => jit_function_address!(set_delete),
-        Intrinsic::WeakMapPrototypeGet => jit_function_address!(weak_map_get),
-        Intrinsic::WeakMapPrototypeHas => jit_function_address!(weak_map_has),
-        Intrinsic::WeakMapPrototypeSet => jit_function_address!(weak_map_set),
-        Intrinsic::WeakSetPrototypeHas => jit_function_address!(weak_set_has),
-        Intrinsic::WeakSetPrototypeAdd => jit_function_address!(weak_set_add),
-        Intrinsic::MapPrototypeSize => jit_function_address!(map_size),
-        Intrinsic::SetPrototypeSize => jit_function_address!(set_size),
-        Intrinsic::TypedArrayPrototypeByteLength => jit_function_address!(typed_array_byte_length),
-        Intrinsic::TypedArrayPrototypeByteOffset => jit_function_address!(typed_array_byte_offset),
-        Intrinsic::DataViewPrototypeBuffer => jit_function_address!(data_view_buffer),
-        Intrinsic::DataViewPrototypeByteLength => jit_function_address!(data_view_byte_length),
-        Intrinsic::DataViewPrototypeByteOffset => jit_function_address!(data_view_byte_offset),
-        Intrinsic::ArrayBufferPrototypeByteLength => jit_function_address!(array_buffer_byte_length),
-        Intrinsic::NewTypedArray => jit_function_address!(new_typed_array),
-        Intrinsic::SharedArrayBufferPrototypeByteLength => jit_function_address!(shared_array_buffer_byte_length),
-        Intrinsic::TypedArrayPrototypeBuffer => jit_function_address!(typed_array_buffer),
-        Intrinsic::TypedArrayPrototypeToStringTag => jit_function_address!(typed_array_to_string_tag),
-        Intrinsic::TypedArrayPrototypeSet => jit_function_address!(typed_array_set),
-        Intrinsic::TypedArrayPrototypeFill => jit_function_address!(typed_array_fill),
-        Intrinsic::TypedArrayPrototypeSubarray => jit_function_address!(typed_array_subarray),
-        Intrinsic::ArrayBufferIsView => jit_function_address!(array_buffer_is_view),
-        Intrinsic::PromisePrototypeThen => jit_function_address!(promise_then),
-        Intrinsic::PromisePrototypeCatch => jit_function_address!(promise_catch),
-        Intrinsic::PromisePrototypeFinally => jit_function_address!(promise_finally),
-        Intrinsic::PromiseResolve => jit_function_address!(promise_resolve),
-        Intrinsic::NewArrayBuffer => jit_function_address!(new_array_buffer),
-        Intrinsic::NewSharedArrayBuffer => jit_function_address!(new_shared_array_buffer),
-        Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
-        Intrinsic::DataViewPrototypeGetBigInt64 => jit_function_address!(data_view_get_big_int64),
-        Intrinsic::DataViewPrototypeGetBigUint64 => jit_function_address!(data_view_get_big_uint64),
-        Intrinsic::DataViewPrototypeSetFloat16 => jit_function_address!(data_view_set_float16),
-        Intrinsic::DataViewPrototypeSetBigInt64 => jit_function_address!(data_view_set_big_int64),
-        Intrinsic::DataViewPrototypeSetBigUint64 => jit_function_address!(data_view_set_big_uint64),
-        Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
-        Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
-        Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
-        Intrinsic::RegExpStringIteratorPrototypeNext => jit_function_address!(regexp_string_iterator_next),
-        Intrinsic::MapIteratorStep => jit_function_address!(map_iterator_step),
-        Intrinsic::SetIteratorStep => jit_function_address!(set_iterator_step),
-        Intrinsic::StringIteratorStep => jit_function_address!(string_iterator_step),
-        Intrinsic::MapPrototypeEntries => jit_function_address!(map_entries),
-        Intrinsic::MapPrototypeKeys => jit_function_address!(map_keys),
-        Intrinsic::MapPrototypeValues => jit_function_address!(map_values),
-        Intrinsic::SetPrototypeValues => jit_function_address!(set_values),
-        Intrinsic::SetPrototypeEntries => jit_function_address!(set_entries),
-        Intrinsic::ArrayPrototypeEntries => jit_function_address!(array_entries),
-        Intrinsic::ArrayPrototypeKeys => jit_function_address!(array_keys),
-        Intrinsic::ArrayPrototypeValues => jit_function_address!(array_values),
-        Intrinsic::TypedArrayPrototypeEntries => jit_function_address!(typed_array_entries),
-        Intrinsic::TypedArrayPrototypeKeys => jit_function_address!(typed_array_keys),
-        Intrinsic::TypedArrayPrototypeValues => jit_function_address!(typed_array_values),
-        Intrinsic::FunctionPrototypeApply
-        | Intrinsic::FunctionPrototypeCall
-        | Intrinsic::ReflectApply
-        | Intrinsic::ReflectConstruct
-        | Intrinsic::ArrayIsArray
-        | Intrinsic::ArrayOf
-        | Intrinsic::ArrayPrototypePush
-        | Intrinsic::ArrayPrototypePop
-        | Intrinsic::ArrayPrototypeSplice
-        | Intrinsic::ObjectPrototypeHasOwnProperty
-        | Intrinsic::ObjectPrototypeIsPrototypeOf
-        | Intrinsic::ObjectHasOwn
-        | Intrinsic::ReflectHas
-        | Intrinsic::StringFromCharCode
-        | Intrinsic::StringFromCodePoint
-        | Intrinsic::StringConstructor
-        | Intrinsic::MapConstructor
-        | Intrinsic::SetConstructor
-        | Intrinsic::WeakMapConstructor
-        | Intrinsic::WeakSetConstructor
-        | Intrinsic::TypedArrayConstructor
-        | Intrinsic::ProxyConstructor
-        | Intrinsic::ArrayBufferConstructor
-        | Intrinsic::SharedArrayBufferConstructor
-        | Intrinsic::StringPrototypeValueOf
-        | Intrinsic::StringPrototypeConcat
-        | Intrinsic::ArrayConstructor
-        | Intrinsic::ObjectConstructor
-        | Intrinsic::BooleanConstructor
-        | Intrinsic::TypedArrayPrototypeLength
-        | Intrinsic::MathMax
-        | Intrinsic::MathMin
-        | Intrinsic::GlobalIsNaN
-        | Intrinsic::GlobalIsFinite
-        | Intrinsic::NumberIsFinite
-        | Intrinsic::NumberIsInteger
-        | Intrinsic::NumberIsSafeInteger
-        | Intrinsic::NumberIsNaN
-        | Intrinsic::GlobalParseInt
-        | Intrinsic::MathImul
-        | Intrinsic::ReturnsThisValue
-        | Intrinsic::ConsoleAssert
-        | Intrinsic::ObjectIsExtensible
-        | Intrinsic::ReflectIsExtensible
-        | Intrinsic::ObjectPrototypeValueOf
-        | Intrinsic::NumberPrototypeValueOf
-        | Intrinsic::BooleanPrototypeValueOf
-        | Intrinsic::DateNow
-        | Intrinsic::DatePrototypeGetTime
-        | Intrinsic::DatePrototypeGetter(_)
-        | Intrinsic::DateConstructor => 0,
+        }
+
+        /// The intrinsics the compiler knows by their native functions (of any realm).
+        pub(super) static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
+            $($((&$native, Intrinsic::$variant),)*)*
+            $($($((&$value_native, Intrinsic::$parametric($parameter::$value)),)*)*)*
+        ];
+
+        /// The intrinsic the compiler knows the native functions of a builtin as, if any.
+        pub(super) fn builtin_intrinsic(builtin: Builtin) -> Option<Intrinsic> {
+            match builtin {
+                $($(Builtin::$builtin => Some(Intrinsic::$variant),)?)*
+                _ => None,
+            }
+        }
+
+        /// The intrinsic the compiler knows a constructor as, if any.
+        pub(super) fn constructor_intrinsic(cell: Gc<CellHeader>) -> Option<Intrinsic> {
+            $($(if cell.downcast::<$constructor>().is_some() {
+                return Some(Intrinsic::$variant);
+            })?)*
+            None
+        }
+    };
+    (@address) => {
+        0
+    };
+    (@address $helper:ident) => {
+        jit_function_address!($helper)
+    };
+}
+
+jit_intrinsics! {
+    intrinsics {
+        FunctionPrototypeApply: native(function_prototype::APPLY_FUNCTION);
+        FunctionPrototypeCall: native(function_prototype::CALL_FUNCTION);
+        FunctionPrototypeBind: native(function_prototype::BIND_FUNCTION) helper(function_bind);
+        FunctionPrototypeToString: native(function_prototype::TO_STRING_FUNCTION) helper(function_prototype_to_string);
+        ReflectApply: native(reflect_object::APPLY_FUNCTION);
+        ReflectConstruct: native(reflect_object::CONSTRUCT_FUNCTION);
+        ArrayIsArray: native(array_constructor::IS_ARRAY_FUNCTION);
+        ArrayOf: native(array_constructor::OF_FUNCTION);
+        BigIntConstructor: downcast(BigIntConstructor) helper(bigint_of_value);
+        BigIntAsIntN: native(big_int_constructor::AS_INT_N_FUNCTION) helper(bigint_as_int_n);
+        BigIntAsUintN: native(big_int_constructor::AS_UINT_N_FUNCTION) helper(bigint_as_uint_n);
+        ArrayPrototypeConcat: native(array_prototype::CONCAT_FUNCTION) helper(array_concat);
+        ArrayPrototypePush: native(array_prototype::PUSH_FUNCTION);
+        ArrayPrototypeIncludes: native(array_prototype::INCLUDES_FUNCTION) helper(array_includes);
+        ArrayPrototypeIndexOf: native(array_prototype::INDEX_OF_FUNCTION) helper(array_index_of);
+        ArrayPrototypeJoin: native(array_prototype::JOIN_FUNCTION) helper(array_join);
+        ArrayPrototypePop: native(array_prototype::POP_FUNCTION);
+        ArrayPrototypeShift: native(array_prototype::SHIFT_FUNCTION) helper(array_shift);
+        ArrayPrototypeSlice: native(array_prototype::SLICE_FUNCTION) helper(array_slice);
+        ArrayPrototypeSplice: native(array_prototype::SPLICE_FUNCTION);
+        ArrayPrototypeUnshift: native(array_prototype::UNSHIFT_FUNCTION) helper(array_unshift);
+        ArrayPrototypeReverse: native(array_prototype::REVERSE_FUNCTION) helper(array_reverse);
+        ArraySpeciesCreate: native(intrinsics::ARRAY_SPECIES_CREATE_FUNCTION) helper(array_species_create);
+        ObjectIs: native(object_constructor::IS_FUNCTION) helper(object_is);
+        ObjectKeys: native(object_constructor::KEYS_FUNCTION) helper(object_keys);
+        ObjectKeysLength: helper(object_keys_length);
+        ObjectValues: native(object_constructor::VALUES_FUNCTION) helper(object_values);
+        ObjectEntries: native(object_constructor::ENTRIES_FUNCTION) helper(object_entries);
+        GetPrototypeOf: native(object_constructor::GET_PROTOTYPE_OF_FUNCTION)
+            native(reflect_object::GET_PROTOTYPE_OF_FUNCTION) helper(get_prototype_of);
+        ObjectCreate: native(object_constructor::CREATE_FUNCTION) helper(object_create);
+        ObjectAssign: native(object_constructor::ASSIGN_FUNCTION) helper(object_assign);
+        ObjectGetOwnPropertyNames: native(object_constructor::GET_OWN_PROPERTY_NAMES_FUNCTION)
+            helper(object_get_own_property_names);
+        ObjectGetOwnPropertySymbols: native(object_constructor::GET_OWN_PROPERTY_SYMBOLS_FUNCTION)
+            helper(object_get_own_property_symbols);
+        ObjectGetOwnPropertyDescriptor: native(object_constructor::GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION)
+            helper(object_get_own_property_descriptor);
+        ObjectDefineProperty: native(object_constructor::DEFINE_PROPERTY_FUNCTION) helper(object_define_property);
+        ReflectDefineProperty: native(reflect_object::DEFINE_PROPERTY_FUNCTION) helper(reflect_define_property);
+        ObjectPrototypeHasOwnProperty: native(object_prototype::HAS_OWN_PROPERTY_FUNCTION);
+        ObjectPrototypeIsPrototypeOf: native(object_prototype::IS_PROTOTYPE_OF_FUNCTION);
+        ObjectPrototypeProtoGetter: native(object_prototype::PROTO_GETTER) helper(proto_getter);
+        ObjectPrototypeToString: native(object_prototype::TO_STRING_FUNCTION) helper(object_prototype_to_string);
+        ObjectHasOwn: native(object_constructor::HAS_OWN_FUNCTION);
+        ReflectHas: native(reflect_object::HAS_FUNCTION);
+        ReflectOwnKeys: native(reflect_object::OWN_KEYS_FUNCTION) helper(reflect_own_keys);
+        ReflectGet: native(reflect_object::GET_FUNCTION) helper(reflect_get);
+        ErrorIsError: native(error_constructor::IS_ERROR_FUNCTION) helper(error_is_error);
+        ObjectIsExtensible: native(object_constructor::IS_EXTENSIBLE_FUNCTION);
+        ReflectIsExtensible: native(reflect_object::IS_EXTENSIBLE_FUNCTION);
+        ObjectIsFrozen: native(object_constructor::IS_FROZEN_FUNCTION) helper(object_is_frozen);
+        ObjectIsSealed: native(object_constructor::IS_SEALED_FUNCTION) helper(object_is_sealed);
+        StringFromCharCode: builtin(StringFromCharCode);
+        StringFromCodePoint: builtin(StringFromCodePoint);
+        StringConstructor: downcast(StringConstructor);
+        NewStringObject: helper(new_string_object);
+        MapConstructor: downcast(MapConstructor);
+        SetConstructor: downcast(SetConstructor);
+        WeakMapConstructor: downcast(WeakMapConstructor);
+        WeakSetConstructor: downcast(WeakSetConstructor);
+        NewMap: helper(new_map);
+        NewSet: helper(new_set);
+        NewWeakMap: helper(new_weak_map);
+        NewWeakSet: helper(new_weak_set);
+        ProxyConstructor: downcast(ProxyConstructor);
+        NewProxy: helper(new_proxy);
+        ArrayConstructor: downcast(ArrayConstructor);
+        ObjectConstructor: downcast(ObjectConstructor);
+        NumberConstructor: downcast(NumberConstructor) helper(number_constructor);
+        NumberPrototypeToString: builtin(NumberPrototypeToString) helper(number_to_string);
+        NumberPrototypeToFixed: native(number_prototype::TO_FIXED_FUNCTION) helper(number_to_fixed);
+        NumberPrototypeToPrecision: native(number_prototype::TO_PRECISION_FUNCTION) helper(number_to_precision);
+        NumberPrototypeToExponential: native(number_prototype::TO_EXPONENTIAL_FUNCTION) helper(number_to_exponential);
+        GlobalIsNaN: native(intrinsics::IS_NAN_FUNCTION);
+        NumberIsNaN: native(number_constructor::IS_NAN_FUNCTION);
+        GlobalIsFinite: native(intrinsics::IS_FINITE_FUNCTION);
+        NumberIsFinite: native(number_constructor::IS_FINITE_FUNCTION);
+        NumberIsInteger: native(number_constructor::IS_INTEGER_FUNCTION);
+        NumberIsSafeInteger: native(number_constructor::IS_SAFE_INTEGER_FUNCTION);
+        GlobalParseInt: native(intrinsics::PARSE_INT_FUNCTION);
+        ParseIntOfString: helper(parse_int_of_string);
+        BooleanConstructor: downcast(BooleanConstructor);
+        SymbolConstructor: downcast(SymbolConstructor) helper(symbol);
+        SymbolPrototypeToString: native(symbol_prototype::TO_STRING_FUNCTION) helper(symbol_to_string);
+        RegExpConstructor: downcast(RegExpConstructor) helper(regexp_call);
+        NewRegExpObject: helper(new_regexp_object);
+        TypedArrayPrototypeLength: native(typed_array_prototype::LENGTH_GETTER);
+        MathMax: native(math_object::MAX_FUNCTION);
+        MathMin: native(math_object::MIN_FUNCTION);
+        MathImul: native(math_object::IMUL_FUNCTION);
+        StringPrototypeIndexOf: native(string_prototype::INDEX_OF_FUNCTION) helper(string_index_of);
+        StringPrototypeToLowerCase: native(string_prototype::TO_LOWERCASE_FUNCTION) helper(string_to_lowercase);
+        StringPrototypeToUpperCase: native(string_prototype::TO_UPPERCASE_FUNCTION) helper(string_to_uppercase);
+        StringPrototypeLastIndexOf: native(string_prototype::LAST_INDEX_OF_FUNCTION) helper(string_last_index_of);
+        StringPrototypeIncludes: native(string_prototype::INCLUDES_FUNCTION) helper(string_includes);
+        StringPrototypeStartsWith: native(string_prototype::STARTS_WITH_FUNCTION) helper(string_starts_with);
+        StringPrototypeEndsWith: native(string_prototype::ENDS_WITH_FUNCTION) helper(string_ends_with);
+        StringPrototypeSlice: native(string_prototype::SLICE_FUNCTION) helper(string_slice);
+        StringPrototypeSubstring: native(string_prototype::SUBSTRING_FUNCTION) helper(string_substring);
+        StringPrototypeSubstr: native(string_prototype::SUBSTR_FUNCTION) helper(string_substr);
+        StringPrototypeTrim: native(string_prototype::TRIM_FUNCTION) helper(string_trim);
+        StringPrototypeTrimStart: native(string_prototype::TRIM_START_FUNCTION) helper(string_trim_start);
+        StringPrototypeTrimEnd: native(string_prototype::TRIM_END_FUNCTION) helper(string_trim_end);
+        StringPrototypeValueOf: native(string_prototype::VALUE_OF_FUNCTION)
+            native(string_prototype::TO_STRING_FUNCTION);
+        StringPrototypeConcat: native(string_prototype::CONCAT_FUNCTION);
+        StringPrototypePadStart: native(string_prototype::PAD_START_FUNCTION) helper(string_pad_start);
+        StringPrototypePadEnd: native(string_prototype::PAD_END_FUNCTION) helper(string_pad_end);
+        StringPrototypeLocaleCompare: native(string_prototype::LOCALE_COMPARE_FUNCTION) helper(string_locale_compare);
+        StringPrototypeToLocaleLowerCase: native(string_prototype::TO_LOCALE_LOWERCASE_FUNCTION)
+            helper(string_to_locale_lowercase);
+        StringPrototypeToLocaleUpperCase: native(string_prototype::TO_LOCALE_UPPERCASE_FUNCTION)
+            helper(string_to_locale_uppercase);
+        StringPrototypeMatch: native(string_prototype::MATCH_FUNCTION) helper(string_match);
+        StringPrototypeSearch: native(string_prototype::SEARCH_FUNCTION) helper(string_search);
+        StringPrototypeMatchAll: native(string_prototype::MATCH_ALL_FUNCTION) helper(string_match_all);
+        StringPrototypeReplace: native(string_prototype::REPLACE_FUNCTION) helper(string_replace);
+        StringPrototypeReplaceAll: native(string_prototype::REPLACE_ALL_FUNCTION) helper(string_replace_all);
+        StringPrototypeSplit: native(string_prototype::SPLIT_FUNCTION) helper(string_split);
+        RegExpPrototypeExec: builtin(RegExpPrototypeExec) helper(regexp_exec);
+        RegExpPrototypeTest: native(regexp_prototype::TEST_FUNCTION) helper(regexp_test);
+        RegExpPrototypeSymbolMatch: native(regexp_prototype::SYMBOL_MATCH_FUNCTION) helper(regexp_symbol_match);
+        RegExpPrototypeSymbolSearch: native(regexp_prototype::SYMBOL_SEARCH_FUNCTION) helper(regexp_symbol_search);
+        RegExpPrototypeSymbolReplace: native(regexp_prototype::SYMBOL_REPLACE_FUNCTION) helper(regexp_symbol_replace);
+        RegExpPrototypeSymbolSplit: native(regexp_prototype::SYMBOL_SPLIT_FUNCTION) helper(regexp_symbol_split);
+        RegExpPrototypeSymbolMatchAll: native(regexp_prototype::SYMBOL_MATCH_ALL_FUNCTION)
+            helper(regexp_symbol_match_all);
+        MapPrototypeGet: native(map_prototype::GET_FUNCTION) helper(map_get);
+        MapPrototypeHas: native(map_prototype::HAS_FUNCTION) helper(map_has);
+        MapPrototypeSet: native(map_prototype::SET_FUNCTION) helper(map_set);
+        MapPrototypeDelete: native(map_prototype::DELETE_FUNCTION) helper(map_delete);
+        SetPrototypeHas: native(set_prototype::HAS_FUNCTION) helper(set_has);
+        SetPrototypeAdd: native(set_prototype::ADD_FUNCTION) helper(set_add);
+        SetPrototypeDelete: native(set_prototype::DELETE_FUNCTION) helper(set_delete);
+        WeakMapPrototypeGet: native(weak_map_prototype::GET_FUNCTION) helper(weak_map_get);
+        WeakMapPrototypeHas: native(weak_map_prototype::HAS_FUNCTION) helper(weak_map_has);
+        WeakMapPrototypeSet: native(weak_map_prototype::SET_FUNCTION) helper(weak_map_set);
+        WeakSetPrototypeHas: native(weak_set_prototype::HAS_FUNCTION) helper(weak_set_has);
+        WeakSetPrototypeAdd: native(weak_set_prototype::ADD_FUNCTION) helper(weak_set_add);
+        MapPrototypeSize: native(map_prototype::SIZE_GETTER) helper(map_size);
+        SetPrototypeSize: native(set_prototype::SIZE_GETTER) helper(set_size);
+        TypedArrayPrototypeByteLength: native(typed_array_prototype::BYTE_LENGTH_GETTER)
+            helper(typed_array_byte_length);
+        TypedArrayPrototypeByteOffset: native(typed_array_prototype::BYTE_OFFSET_GETTER)
+            helper(typed_array_byte_offset);
+        DataViewPrototypeBuffer: native(data_view_prototype::BUFFER_GETTER) helper(data_view_buffer);
+        DataViewPrototypeByteLength: native(data_view_prototype::BYTE_LENGTH_GETTER) helper(data_view_byte_length);
+        DataViewPrototypeByteOffset: native(data_view_prototype::BYTE_OFFSET_GETTER) helper(data_view_byte_offset);
+        ArrayBufferPrototypeByteLength: native(array_buffer_prototype::BYTE_LENGTH_GETTER)
+            helper(array_buffer_byte_length);
+        SharedArrayBufferPrototypeByteLength: native(shared_array_buffer_prototype::BYTE_LENGTH_GETTER)
+            helper(shared_array_buffer_byte_length);
+        TypedArrayPrototypeBuffer: native(typed_array_prototype::BUFFER_GETTER) helper(typed_array_buffer);
+        TypedArrayPrototypeToStringTag: native(typed_array_prototype::TO_STRING_TAG_GETTER)
+            helper(typed_array_to_string_tag);
+        TypedArrayPrototypeSet: native(typed_array_prototype::SET_FUNCTION) helper(typed_array_set);
+        TypedArrayPrototypeFill: native(typed_array_prototype::FILL_FUNCTION) helper(typed_array_fill);
+        TypedArrayPrototypeSubarray: native(typed_array_prototype::SUBARRAY_FUNCTION) helper(typed_array_subarray);
+        ArrayBufferIsView: native(array_buffer_constructor::IS_VIEW_FUNCTION) helper(array_buffer_is_view);
+        PromisePrototypeThen: native(promise_prototype::THEN_FUNCTION) helper(promise_then);
+        PromisePrototypeCatch: native(promise_prototype::CATCH_FUNCTION) helper(promise_catch);
+        PromisePrototypeFinally: native(promise_prototype::FINALLY_FUNCTION) helper(promise_finally);
+        PromiseResolve: native(promise_constructor::RESOLVE_FUNCTION) helper(promise_resolve);
+        ArrayBufferConstructor: downcast(ArrayBufferConstructor);
+        SharedArrayBufferConstructor: downcast(SharedArrayBufferConstructor);
+        NewArrayBuffer: helper(new_array_buffer);
+        NewSharedArrayBuffer: helper(new_shared_array_buffer);
+        TypedArrayConstructor:;
+        NewTypedArray: helper(new_typed_array);
+        DataViewPrototypeGetFloat16: helper(data_view_get_float16);
+        DataViewPrototypeGetBigInt64: helper(data_view_get_big_int64);
+        DataViewPrototypeGetBigUint64: helper(data_view_get_big_uint64);
+        DataViewPrototypeSetFloat16: helper(data_view_set_float16);
+        DataViewPrototypeSetBigInt64: helper(data_view_set_big_int64);
+        DataViewPrototypeSetBigUint64: helper(data_view_set_big_uint64);
+        MapIteratorPrototypeNext: builtin(MapIteratorPrototypeNext) helper(map_iterator_next);
+        SetIteratorPrototypeNext: builtin(SetIteratorPrototypeNext) helper(set_iterator_next);
+        StringIteratorPrototypeNext: builtin(StringIteratorPrototypeNext) helper(string_iterator_next);
+        RegExpStringIteratorPrototypeNext: native(regexp_string_iterator_prototype::NEXT_FUNCTION)
+            helper(regexp_string_iterator_next);
+        MapIteratorStep: helper(map_iterator_step);
+        SetIteratorStep: helper(set_iterator_step);
+        StringIteratorStep: helper(string_iterator_step);
+        GetStringIterator: helper(get_string_iterator);
+        GetMapIterator: helper(get_map_iterator);
+        GetSetIterator: helper(get_set_iterator);
+        GetArrayIterator: helper(get_array_iterator);
+        MapPrototypeEntries: native(map_prototype::ENTRIES_FUNCTION) helper(map_entries);
+        MapPrototypeKeys: native(map_prototype::KEYS_FUNCTION) helper(map_keys);
+        MapPrototypeValues: native(map_prototype::VALUES_FUNCTION) helper(map_values);
+        SetPrototypeValues: native(set_prototype::VALUES_FUNCTION) helper(set_values);
+        SetPrototypeEntries: native(set_prototype::ENTRIES_FUNCTION) helper(set_entries);
+        ArrayPrototypeEntries: native(array_prototype::ENTRIES_FUNCTION) helper(array_entries);
+        ArrayPrototypeKeys: native(array_prototype::KEYS_FUNCTION) helper(array_keys);
+        ArrayPrototypeValues: native(array_prototype::VALUES_FUNCTION) helper(array_values);
+        TypedArrayPrototypeEntries: native(typed_array_prototype::ENTRIES_FUNCTION) helper(typed_array_entries);
+        TypedArrayPrototypeKeys: native(typed_array_prototype::KEYS_FUNCTION) helper(typed_array_keys);
+        TypedArrayPrototypeValues: native(typed_array_prototype::VALUES_FUNCTION) helper(typed_array_values);
+        ReturnsThisValue: native(iterator_prototype::SYMBOL_ITERATOR_FUNCTION)
+            native(async_iterator_prototype::SYMBOL_ASYNC_ITERATOR_FUNCTION)
+            native(abstract_operations::SYMBOL_SPECIES_GETTER);
+        ConsoleAssert: native(console_object::ASSERT_FUNCTION);
+        ObjectPrototypeValueOf: native(object_prototype::VALUE_OF_FUNCTION);
+        NumberPrototypeValueOf: native(number_prototype::VALUE_OF_FUNCTION);
+        BooleanPrototypeValueOf: native(boolean_prototype::VALUE_OF_FUNCTION);
+        DateNow: native(date_constructor::NOW_FUNCTION);
+        DatePrototypeGetTime: native(date_prototype::GET_TIME_FUNCTION);
+        DatePrototypeSetTime: native(date_prototype::SET_TIME_FUNCTION) helper(date_set_time);
+        DateParse: native(date_constructor::PARSE_FUNCTION) helper(date_parse);
+        DateConstructor: downcast(DateConstructor);
+        NewDateObject: helper(new_date_object);
+    }
+    RegExpPrototypeFlag(RegExpFlag) {
+        HasIndices: native(regexp_prototype::HAS_INDICES_GETTER) helper(regexp_has_indices);
+        Global: native(regexp_prototype::GLOBAL_GETTER) helper(regexp_global);
+        IgnoreCase: native(regexp_prototype::IGNORE_CASE_GETTER) helper(regexp_ignore_case);
+        Multiline: native(regexp_prototype::MULTILINE_GETTER) helper(regexp_multiline);
+        DotAll: native(regexp_prototype::DOT_ALL_GETTER) helper(regexp_dot_all);
+        Unicode: native(regexp_prototype::UNICODE_GETTER) helper(regexp_unicode);
+        UnicodeSets: native(regexp_prototype::UNICODE_SETS_GETTER) helper(regexp_unicode_sets);
+        Sticky: native(regexp_prototype::STICKY_GETTER) helper(regexp_sticky);
+    }
+    TemporalGetter(TemporalField) {
+        DurationYears: native(duration_prototype::YEARS_GETTER) helper(temporal_duration_years);
+        DurationMonths: native(duration_prototype::MONTHS_GETTER) helper(temporal_duration_months);
+        DurationWeeks: native(duration_prototype::WEEKS_GETTER) helper(temporal_duration_weeks);
+        DurationDays: native(duration_prototype::DAYS_GETTER) helper(temporal_duration_days);
+        DurationHours: native(duration_prototype::HOURS_GETTER) helper(temporal_duration_hours);
+        DurationMinutes: native(duration_prototype::MINUTES_GETTER) helper(temporal_duration_minutes);
+        DurationSeconds: native(duration_prototype::SECONDS_GETTER) helper(temporal_duration_seconds);
+        DurationMilliseconds: native(duration_prototype::MILLISECONDS_GETTER) helper(temporal_duration_milliseconds);
+        DurationMicroseconds: native(duration_prototype::MICROSECONDS_GETTER) helper(temporal_duration_microseconds);
+        DurationNanoseconds: native(duration_prototype::NANOSECONDS_GETTER) helper(temporal_duration_nanoseconds);
+        InstantEpochMilliseconds: native(instant_prototype::EPOCH_MILLISECONDS_GETTER)
+            helper(temporal_instant_epoch_milliseconds);
+        ZonedDateTimeEpochMilliseconds: native(zoned_date_time_prototype::EPOCH_MILLISECONDS_GETTER)
+            helper(temporal_zoned_date_time_epoch_milliseconds);
+        PlainTimeHour: native(plain_time_prototype::HOUR_GETTER) helper(temporal_plain_time_hour);
+        PlainTimeMinute: native(plain_time_prototype::MINUTE_GETTER) helper(temporal_plain_time_minute);
+        PlainTimeSecond: native(plain_time_prototype::SECOND_GETTER) helper(temporal_plain_time_second);
+        PlainTimeMillisecond: native(plain_time_prototype::MILLISECOND_GETTER) helper(temporal_plain_time_millisecond);
+        PlainTimeMicrosecond: native(plain_time_prototype::MICROSECOND_GETTER) helper(temporal_plain_time_microsecond);
+        PlainTimeNanosecond: native(plain_time_prototype::NANOSECOND_GETTER) helper(temporal_plain_time_nanosecond);
+        PlainDateTimeHour: native(plain_date_time_prototype::HOUR_GETTER) helper(temporal_plain_date_time_hour);
+        PlainDateTimeMinute: native(plain_date_time_prototype::MINUTE_GETTER) helper(temporal_plain_date_time_minute);
+        PlainDateTimeSecond: native(plain_date_time_prototype::SECOND_GETTER) helper(temporal_plain_date_time_second);
+        PlainDateTimeMillisecond: native(plain_date_time_prototype::MILLISECOND_GETTER)
+            helper(temporal_plain_date_time_millisecond);
+        PlainDateTimeMicrosecond: native(plain_date_time_prototype::MICROSECOND_GETTER)
+            helper(temporal_plain_date_time_microsecond);
+        PlainDateTimeNanosecond: native(plain_date_time_prototype::NANOSECOND_GETTER)
+            helper(temporal_plain_date_time_nanosecond);
+    }
+    DatePrototypeGetter(DateGetter) {
+        Date: native(date_prototype::GET_DATE_FUNCTION);
+        Day: native(date_prototype::GET_DAY_FUNCTION);
+        FullYear: native(date_prototype::GET_FULL_YEAR_FUNCTION);
+        Year: native(date_prototype::GET_YEAR_FUNCTION);
+        Hours: native(date_prototype::GET_HOURS_FUNCTION);
+        Milliseconds: native(date_prototype::GET_MILLISECONDS_FUNCTION);
+        Minutes: native(date_prototype::GET_MINUTES_FUNCTION);
+        Month: native(date_prototype::GET_MONTH_FUNCTION);
+        Seconds: native(date_prototype::GET_SECONDS_FUNCTION);
+        TimezoneOffset: native(date_prototype::GET_TIMEZONE_OFFSET_FUNCTION);
+        UtcDate: native(date_prototype::GET_UTC_DATE_FUNCTION);
+        UtcDay: native(date_prototype::GET_UTC_DAY_FUNCTION);
+        UtcFullYear: native(date_prototype::GET_UTC_FULL_YEAR_FUNCTION);
+        UtcHours: native(date_prototype::GET_UTC_HOURS_FUNCTION);
+        UtcMilliseconds: native(date_prototype::GET_UTC_MILLISECONDS_FUNCTION);
+        UtcMinutes: native(date_prototype::GET_UTC_MINUTES_FUNCTION);
+        UtcMonth: native(date_prototype::GET_UTC_MONTH_FUNCTION);
+        UtcSeconds: native(date_prototype::GET_UTC_SECONDS_FUNCTION);
     }
 }
 
