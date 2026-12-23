@@ -1018,11 +1018,11 @@ void Extension::retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documen
     FFI::web_extensions_extension_retain_documents(m_extension, document_ids.data(), documents.size());
 }
 
-void Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
+bool Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
 {
     // NB: An extension that is unloaded has no listeners.
     if (!m_extension)
-        return;
+        return false;
     Vector<u64> document_ids;
     document_ids.ensure_capacity(documents.size() * 2);
     for (auto const& document : documents) {
@@ -1086,7 +1086,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .request_body_error = bytes_of(request_body_error),
         .incognito = request.is_private,
     };
-    FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
+    return FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);
         callback({ .namespace_id = namespace_id, .local_id = local_id }, blocking, string_of(arguments_json));
     });

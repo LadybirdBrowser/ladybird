@@ -669,9 +669,11 @@ impl WebRequestListeners {
     }
 
     /// Forgets the listeners of each document that is not one of the documents, which are those of the extension that
-    /// are still active.
-    pub fn retain_documents(&mut self, documents: &[DocumentKey]) {
+    /// are still active. Returns whether it forgot any.
+    pub fn retain_documents(&mut self, documents: &[DocumentKey]) -> bool {
+        let count_before = self.listeners.len();
         self.listeners.retain(|document, _| documents.contains(document));
+        self.listeners.len() != count_before
     }
 
     /// Whether a page of the extension has a listener of any event.
@@ -1397,7 +1399,10 @@ mod tests {
 
         assert!(listeners.handle(DOCUMENT, "removeListener", &[json!(1)]).is_ok());
         assert!(recipient_ids(&listeners, &image).is_empty());
-        listeners.retain_documents(&[]);
+        assert!(!listeners.retain_documents(&[DOCUMENT]));
+        assert!(!recipient_ids(&listeners, &script).is_empty());
+        assert!(listeners.retain_documents(&[]));
+        assert!(!listeners.retain_documents(&[]));
         assert!(recipient_ids(&listeners, &script).is_empty());
     }
 
