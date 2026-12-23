@@ -657,40 +657,31 @@ void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWe
         }
     }
 
-    struct Preparation final : public RefCounted<Preparation>
-        , public Weakable<Preparation> {
-        void finish()
+    struct Preparation final : public RefCounted<Preparation> {
+        explicit Preparation(IPC::Reply<> reply)
+            : reply(move(reply))
         {
-            deadline->stop();
-            painters.cancel_all();
-            reply.release_value()();
+        }
+
+        void reply_if_painted()
+        {
+            if (painters.is_empty())
+                reply();
         }
 
         IPC::ReplyScope painters;
-        Optional<IPC::Reply<>> reply;
-        RefPtr<Core::Timer> deadline;
+        IPC::Reply<> reply;
     };
-    auto preparation = make_ref_counted<Preparation>();
-    preparation->reply = move(reply);
-    preparation->deadline = Core::Timer::create_single_shot(SCREENSHOT_PREPARATION_LIMIT, [weak = preparation->make_weak_ptr()] {
-        if (auto preparation = weak.strong_ref())
-            preparation->finish();
-    });
+    auto preparation = make_ref_counted<Preparation>(move(reply));
+    preparation->reply.on_cancelled([preparation] { preparation->painters.close(); });
     for (auto const& [painter, context_ids] : contexts_by_painter) {
         if (auto* connection = web_content_client_if_present(painter)) {
-            connection->async_paint_contexts_for_screenshot(context_ids, preparation->painters.track([preparation](IPC::ReplyOr<void> result) {
-                // A painter that disconnects has no more frames to hand over.
-                if (result.is_error() && result.error() == IPC::ReplyError::Cancelled)
-                    return;
-                if (preparation->painters.is_empty())
-                    preparation->finish();
-            }));
+            // A painter that disconnects has no more frames to hand over.
+            auto on_painted = [preparation](IPC::ReplyOr<void>) { preparation->reply_if_painted(); };
+            connection->async_paint_contexts_for_screenshot(context_ids, preparation->painters.track(move(on_painted), SCREENSHOT_PREPARATION_LIMIT));
         }
     }
-    if (preparation->painters.is_empty())
-        preparation->finish();
-    else
-        preparation->deadline->start();
+    preparation->reply_if_painted();
 }
 
 Optional<Gfx::ShareableBitmap> CompositorState::take_frame_snapshot(Web::CompositorContextId context_id)
