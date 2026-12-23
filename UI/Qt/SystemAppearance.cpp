@@ -26,6 +26,8 @@
 #    include <QDBusPendingCallWatcher>
 #    include <QDBusPendingReply>
 #    include <QDBusVariant>
+#    include <QDir>
+#    include <QIcon>
 #    include <QThreadPool>
 #endif
 
@@ -154,6 +156,7 @@ static constexpr auto ENABLE_ANIMATIONS_KEY = "enable-animations";
 static constexpr auto KDE_GLOBALS_NAMESPACE = "org.kde.kdeglobals.KDE";
 static constexpr auto ANIMATION_DURATION_FACTOR_KEY = "AnimationDurationFactor";
 static constexpr auto FONT_NAME_KEY = "font-name";
+static constexpr auto ICON_THEME_KEY = "icon-theme";
 
 // NB: Only Qt's GTK platform theme reads GNOME's interface font, and where Qt cannot load it, such as with the Qt
 //     we bundle, Qt falls back to a font of its own. The font then comes from the portal, which serves GNOME's settings
@@ -268,6 +271,28 @@ static bool apply_desktop_font(QVariant const& value)
     return true;
 }
 
+// Like the font, only Qt's GTK platform theme reads GNOME's icon theme. Without it, Qt assumes Adwaita on GNOME, and has
+// no icon theme but the fallback on most other desktops.
+static bool s_qt_has_desktop_icon_theme { true };
+
+static bool apply_desktop_icon_theme(QVariant const& value)
+{
+    if (s_qt_has_desktop_icon_theme || value.typeId() != QMetaType::QString)
+        return false;
+    auto name = value.toString();
+    if (name.isEmpty() || name == QIcon::themeName())
+        return false;
+
+    // The setting can name a theme that is not installed, or that a sandbox hides from us.
+    for (auto const& path : QIcon::themeSearchPaths()) {
+        if (QDir(path).exists(name + "/index.theme")) {
+            QIcon::setThemeName(name);
+            return true;
+        }
+    }
+    return false;
+}
+
 // The motion settings the portal reports: its own reduced-motion setting, and where a portal has none, GNOME's switch
 // for animations and KDE's animation speed, where 0 is "Instant". Either of those turned all the way down asks for less
 // motion.
@@ -338,6 +363,10 @@ void SystemAppearance::apply_portal_setting(QString const& namespace_, QString c
     } else if (namespace_ == GNOME_INTERFACE_NAMESPACE && key == FONT_NAME_KEY) {
         if (apply_desktop_font(value))
             emit interface_font_changed();
+    } else if (namespace_ == GNOME_INTERFACE_NAMESPACE && key == ICON_THEME_KEY) {
+        // The chrome recreates its icons when the palette changes.
+        if (apply_desktop_icon_theme(value))
+            notify_widgets_of_palette_change();
     } else if ((namespace_ == APPEARANCE_NAMESPACE && key == REDUCED_MOTION_KEY) || (namespace_ == GNOME_INTERFACE_NAMESPACE && key == ENABLE_ANIMATIONS_KEY) || (namespace_ == KDE_GLOBALS_NAMESPACE && key == ANIMATION_DURATION_FACTOR_KEY)) {
         auto prefers_reduced_motion = SystemAppearance::prefers_reduced_motion();
         if (key == REDUCED_MOTION_KEY) {
@@ -405,6 +434,12 @@ void SystemAppearance::observe_platform_changes()
     auto font = QApplication::font();
     s_qt_has_desktop_font = is_kde || font.family() != QLatin1StringView(QT_FALLBACK_FONT_FAMILY) || font.pointSizeF() != QT_FALLBACK_FONT_POINT_SIZE;
 
+    // Only Qt's own GNOME platform theme, which assumes Adwaita, has "gnome" as its fallback. An Adwaita with another
+    // fallback was chosen on the desktop, and a theme in the environment variable was chosen by the user.
+    auto icon_theme = QIcon::themeName();
+    auto qt_assumes_icon_theme = icon_theme.isEmpty() || icon_theme == "hicolor" || (icon_theme == "Adwaita" && QIcon::fallbackThemeName() == "gnome");
+    s_qt_has_desktop_icon_theme = is_kde || !qEnvironmentVariableIsEmpty("QT_QPA_SYSTEM_ICON_THEME") || !qt_assumes_icon_theme;
+
     // Both opening the session bus and looking up the signal sender's owner can wait for the bus daemon.
     QThreadPool::globalInstance()->start([this] {
         auto bus = QDBusConnection::sessionBus();
@@ -418,6 +453,8 @@ void SystemAppearance::observe_platform_changes()
             read_portal_setting(GNOME_INTERFACE_NAMESPACE, ENABLE_ANIMATIONS_KEY);
             if (!s_qt_has_desktop_font)
                 read_portal_setting(GNOME_INTERFACE_NAMESPACE, FONT_NAME_KEY);
+            if (!s_qt_has_desktop_icon_theme)
+                read_portal_setting(GNOME_INTERFACE_NAMESPACE, ICON_THEME_KEY);
             read_portal_setting(KDE_GLOBALS_NAMESPACE, ANIMATION_DURATION_FACTOR_KEY);
 
             // KDE's portal doesn't report changes to the animation speed, so read it again on activation.

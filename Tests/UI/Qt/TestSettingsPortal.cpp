@@ -16,7 +16,11 @@
 #include <QDBusMessage>
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
+#include <QDir>
+#include <QFile>
+#include <QIcon>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QtCore/qtestsupport_core.h>
 
 using Ladybird::SystemAppearance;
@@ -25,6 +29,7 @@ namespace Theme = Ladybird::Theme;
 static constexpr auto path = "/org/freedesktop/portal/desktop";
 static constexpr auto settings = "org.freedesktop.portal.Settings";
 static constexpr auto appearance = "org.freedesktop.appearance";
+static constexpr auto gnome_interface = "org.gnome.desktop.interface";
 
 class SettingsPortal final : public QDBusVirtualObject {
 public:
@@ -46,6 +51,8 @@ public:
             }
             return connection.send(message.createErrorReply(QDBusError::UnknownMethod, "Unknown method"));
         }
+        if (namespace_ == gnome_interface && key == "icon-theme" && message.member() == "ReadOne")
+            return connection.send(message.createReply(QVariant::fromValue(QDBusVariant("First"))));
         if (namespace_ != appearance)
             return false;
         auto value = QVariant::fromValue(QDBusVariant(1u));
@@ -76,10 +83,21 @@ TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
     qputenv("QT_NO_GLIB", "1");
     qunsetenv("QT_QPA_PLATFORMTHEME");
     qunsetenv("XDG_CURRENT_DESKTOP");
+    // Qt ignores an empty icon theme in the environment, so the portal still provides one.
+    qputenv("QT_QPA_SYSTEM_ICON_THEME", "");
     int argc = 1;
     char name[] = "TestSettingsPortal";
     char* argv[] = { name, nullptr };
     QApplication application(argc, argv);
+
+    QTemporaryDir icon_themes;
+    for (auto const* theme : { "First", "Second" }) {
+        EXPECT(QDir(icon_themes.path()).mkpath(theme));
+        QFile index(icon_themes.filePath(QString("%1/index.theme").arg(theme)));
+        EXPECT(index.open(QIODevice::WriteOnly));
+        index.write("[Icon Theme]\nName=Test\nDirectories=\n");
+    }
+    QIcon::setThemeSearchPaths({ icon_themes.path() });
 
     SettingsPortal portal;
     auto bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "portal");
@@ -89,15 +107,17 @@ TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
     auto& system = SystemAppearance::the();
     EXPECT(QTest::qWaitFor([&] { return system.prefers_dark() && Theme::is_dark() && system.prefers_reduced_motion(); }));
     EXPECT(Theme::system_is_dark(Qt::ColorScheme::Light));
+    EXPECT(QTest::qWaitFor([] { return QIcon::themeName() == "First"; }));
 
     unsigned appearance_changes = 0;
     auto connection = QObject::connect(&system, &SystemAppearance::interface_appearance_changed, [&] { ++appearance_changes; });
     ScopeGuard disconnect = [&] { QObject::disconnect(connection); };
-    auto change = [&](QString const& key, unsigned value) {
+    auto change_in = [&](QString const& namespace_, QString const& key, QVariant const& value) {
         auto signal = QDBusMessage::createSignal(path, settings, "SettingChanged");
-        signal << QString(appearance) << key << QVariant::fromValue(QDBusVariant(value));
+        signal << namespace_ << key << QVariant::fromValue(QDBusVariant(value));
         EXPECT(bus.send(signal));
     };
+    auto change = [&](QString const& key, unsigned value) { change_in(appearance, key, value); };
     change("color-scheme", 2);
     change("reduced-motion", 0);
     EXPECT(QTest::qWaitFor([&] { return !system.prefers_dark() && !Theme::is_dark() && !system.prefers_reduced_motion(); }));
@@ -113,6 +133,14 @@ TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
     EXPECT(QTest::qWaitFor([] { return !Theme::desktop_prefers_dark().has_value(); }));
     EXPECT(Theme::system_is_dark(Qt::ColorScheme::Dark));
     EXPECT(!Theme::system_is_dark(Qt::ColorScheme::Light));
+
+    // A theme that is not installed leaves the current one in place.
+    change_in(gnome_interface, "icon-theme", "Second");
+    EXPECT(QTest::qWaitFor([] { return QIcon::themeName() == "Second"; }));
+    change_in(gnome_interface, "icon-theme", "Missing");
+    change("color-scheme", 1);
+    EXPECT(QTest::qWaitFor([&] { return system.prefers_dark(); }));
+    EXPECT_EQ(QIcon::themeName(), "Second");
 
     QWidget window;
     auto buttons = Ladybird::create_window_control_buttons(window, "buttons", { 16, 16 }, { 24, 24 });
