@@ -18,7 +18,7 @@ use super::constants::{
     GL_UNSIGNED_SHORT_5_5_5_1, GL_UNSIGNED_SHORT_5_6_5,
 };
 use super::proxy::recorder::Proxy;
-use super::state::{RenderingContext, TextureTargets, UploadSource, Version, WebGL1};
+use super::state::{RenderingContext, TextureTargets, UploadSource, Version, WebGL1, WebGLVersion};
 use super::types::Float32List;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::WebIdlResult;
@@ -131,6 +131,10 @@ impl RenderingContext<WebGL1> {
             return Ok(());
         }
         if !self.validate_texture_upload_type(r#type, pixels) {
+            return Ok(());
+        }
+        if !self.accepts_internal_format(internalformat) {
+            self.set_error(GL_INVALID_VALUE);
             return Ok(());
         }
         if let Some(pixels) = pixels {
@@ -500,6 +504,14 @@ impl<V: Version> RenderingContext<V> {
         }
     }
 
+    fn accepts_internal_format(&self, internalformat: i32) -> bool {
+        self.version() != WebGLVersion::WebGL1
+            || matches!(
+                internalformat.cast_unsigned(),
+                GL_ALPHA | GL_LUMINANCE | GL_LUMINANCE_ALPHA | GL_RGB | GL_RGBA
+            )
+    }
+
     pub(crate) fn tex_image2d_with_source(
         &self,
         _: &BrandedCallContext<'_>,
@@ -511,6 +523,10 @@ impl<V: Version> RenderingContext<V> {
         source: TexImageSource,
     ) -> WebIdlResult<()> {
         if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::Image(&source))? {
+            return Ok(());
+        }
+        if !self.accepts_internal_format(internalformat) {
+            self.set_error(GL_INVALID_VALUE);
             return Ok(());
         }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {

@@ -1,0 +1,6 @@
+RGBA8: INVALID_VALUE
+RGBA8 with an ImageData: INVALID_VALUE
+RGBA8 with an empty canvas: INVALID_VALUE
+RGBA32F: INVALID_VALUE
+RGBA32F with an ImageData: INVALID_VALUE
+RGBA32F with an empty canvas: INVALID_VALUE
