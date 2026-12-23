@@ -1352,7 +1352,7 @@ impl DocumentCore {
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE);
     }
 
-    pub(super) fn has_form_or_fieldset_element(&self) -> bool {
+    pub(crate) fn has_form_or_fieldset_element(&self) -> bool {
         self.extra_flags.get() & DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT != 0
     }
 

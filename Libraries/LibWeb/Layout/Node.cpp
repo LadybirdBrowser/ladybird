@@ -43,7 +43,7 @@ u8 Node::dom_paint_facts_of(DOM::Node const* node)
     if (auto const* navigable_container = as_if<HTML::NavigableContainer>(*node); navigable_container && navigable_container->content_navigable())
         facts |= static_cast<u8>(RustFFI::DomPaintFact::NestedNavigableContainer);
     if (auto const* html_element = as_if<HTML::HTMLElement>(*node)) {
-        if (html_element->is_devolvable_widget())
+        if (HTML::is_devolvable_widget(*html_element))
             facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
         if (html_element->associated_shadow_host_pseudo_element() == CSS::PseudoElement::Placeholder)
             facts |= static_cast<u8>(RustFFI::DomPaintFact::Placeholder);
@@ -304,7 +304,7 @@ static bool uses_button_layout(Node const& node)
     if (node.is_generated_for_pseudo_element())
         return false;
     auto const* html_element = as_if<HTML::HTMLElement>(node.dom_node());
-    return html_element && html_element->uses_button_layout();
+    return html_element && HTML::uses_button_layout(*html_element);
 }
 
 void NodeWithStyle::set_style_record_identity(CSS::InstalledStyle const& style)

@@ -700,33 +700,27 @@ struct CellConstructionHook<T> {
         using namespace Web::DOM::RustFFI;
         using DOM::Node;
         using IsSubtreeRoot = Node::IsSubtreeRoot;
-        // NB: libweb_rust adds the steps of a form-associated element, which HTML::HTMLElement runs, to those of each
-        //     form-associated class.
+        // NB: libweb_rust adds the steps of a form-associated element to those of each form-associated class.
         u16 steps = 0;
-        if (!IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
+        if (!IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)()>)
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
-        if (!IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
+        if (!IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&)>)
             steps |= NODE_CLASS_HAS_REMOVING_STEPS;
-        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
+        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
             steps |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
         if constexpr (IsBaseOf<DOM::Element, T>) {
             using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            if (!IsOneOf<decltype(&T::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>)
+            if (!IsSame<decltype(&T::attribute_changed), AttributeChanged>)
                 steps |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
             if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_BOX_KIND;
-            if (!IsOneOf<decltype(&T::is_focusable), bool (DOM::Element::*)() const, bool (HTML::HTMLElement::*)() const>)
+            if (!IsSame<decltype(&T::is_focusable), bool (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_FOCUSABILITY;
-            if (!IsOneOf<decltype(&T::did_receive_focus), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>
-                || !IsOneOf<decltype(&T::did_lose_focus), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
+            if (!IsSame<decltype(&T::did_receive_focus), void (DOM::Element::*)()>
+                || !IsSame<decltype(&T::did_lose_focus), void (DOM::Element::*)()>)
                 steps |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
-        }
-        if constexpr (IsBaseOf<HTML::HTMLElement, T>) {
-            if (!IsSame<decltype(&T::is_mutable), bool (HTML::HTMLElement::*)() const>)
-                steps |= NODE_CLASS_HAS_MUTABILITY;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
@@ -738,7 +732,7 @@ struct CellConstructionHook<T> {
     }
 
     // The subtree name filter bits (see DOM::Element::name_filter_bit()) of the local names that the attribute change
-    // steps of T act on for an attribute without a namespace, beyond those of every element and every HTML element.
+    // steps of T act on for an attribute without a namespace, beyond those of every element.
     // libweb_rust runs the steps of T in C++ only for a name whose bit is set, see Rust/src/dom/attributes.rs. A class
     // whose override of attribute_changed() acts on a few names lists all of them in its public
     // own_attribute_change_step_names, next to the override. Every other class has all the bits, so its steps run for
@@ -748,13 +742,12 @@ struct CellConstructionHook<T> {
         using namespace Web;
         if constexpr (requires { T::own_attribute_change_step_names; }) {
             using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             using OwnAttributeChanged = void (T::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             // NB: The list holds the names of the override of T alone, so a class that inherits the list cannot use it,
             //     and the override's base class must have no attribute change steps whose names the list leaves out.
             static_assert(IsSame<decltype(&T::attribute_changed), OwnAttributeChanged>,
                 "Only a class that overrides attribute_changed() can list the names its attribute change steps act on");
-            static_assert(IsOneOf<decltype(&T::Base::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>,
+            static_assert(IsSame<decltype(&T::Base::attribute_changed), AttributeChanged>,
                 "Only a class whose base class has no attribute change steps of its own can list the names its own act on");
             constexpr auto names = T::own_attribute_change_step_names;
             u64 mask = 0;

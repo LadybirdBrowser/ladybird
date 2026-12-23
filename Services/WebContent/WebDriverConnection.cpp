@@ -45,6 +45,7 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BrowsingContext.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
@@ -1465,9 +1466,8 @@ Web::WebDriver::Response WebDriverConnection::is_element_enabled(String element_
         bool enabled = !connection->current_browsing_context().active_document()->is_xml_document();
 
         // 6. Set enabled to false if a form control is disabled.
-        if (auto* form_associated_element = as_if<Web::HTML::FormAssociatedElement>(*element); form_associated_element && enabled) {
-            enabled = form_associated_element->enabled();
-        }
+        if (auto const* html_element = as_if<Web::HTML::HTMLElement>(*element); html_element && enabled)
+            enabled = !Web::HTML::is_disabled_form_control(*html_element);
 
         // 7. Return success with data enabled.
         connection->driver_execution_complete({ enabled });
@@ -1749,7 +1749,7 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
 
     // https://w3c.github.io/webdriver/#dfn-clear-a-resettable-element
     auto clear_resettable_element = [&](Web::DOM::Element& element) {
-        auto& form_associated_element = as<Web::HTML::FormAssociatedElement>(element);
+        auto& html_element = as<Web::HTML::HTMLElement>(element);
 
         // 1. Let empty be the result of the first matching condition:
         auto empty = [&]() {
@@ -1765,7 +1765,7 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
 
             // -> otherwise
             //    True if its value IDL attribute is an empty string, and false otherwise.
-            return form_associated_element.form_value().is_empty();
+            return Web::HTML::form_value(html_element).is_empty();
         }();
 
         // 2. If element is a candidate for constraint validation it satisfies its constraints, and empty is true,
@@ -1778,7 +1778,7 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
         element.document().run_focusing_steps(element);
 
         // 4. Invoke the clear algorithm for element.
-        form_associated_element.clear_algorithm();
+        Web::HTML::run_clear_algorithm(html_element);
 
         // 5. Invoke the unfocusing steps for the element.
         element.document().run_unfocusing_steps(element);
@@ -1953,8 +1953,7 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
         auto& input_element = static_cast<Web::HTML::HTMLInputElement&>(*element);
 
         // 2. If element is not mutable return an error with error code element not interactable.
-        // NB: The override in HTMLInputElement calls into Rust, which LibWeb.dll does not export.
-        if (!static_cast<Web::HTML::FormAssociatedElement&>(input_element).is_mutable())
+        if (!Web::HTML::is_mutable(input_element))
             return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::ElementNotInteractable, "Element is immutable"sv);
 
         // 3. Set a property value to text on element.
@@ -1967,7 +1966,7 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
         return JsonValue {};
     }
     // -> element is content editable
-    else if (is<Web::HTML::HTMLElement>(*element) && static_cast<Web::HTML::HTMLElement&>(*element).is_content_editable()) {
+    else if (is<Web::HTML::HTMLElement>(*element) && element->is_editable_or_editing_host()) {
         // If element does not currently have focus, set the text insertion caret after any child content.
         auto* document = current_browsing_context().active_document();
         document->set_focused_area(element);

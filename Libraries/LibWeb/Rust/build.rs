@@ -216,7 +216,6 @@ enum ForwardedStep {
     ActivationBehavior,
     Focusability,
     FocusChange,
-    Mutability,
 }
 
 impl ForwardedStep {
@@ -231,7 +230,6 @@ impl ForwardedStep {
             "activation behavior" => Some(Self::ActivationBehavior),
             "focusability" => Some(Self::Focusability),
             "focus change steps" => Some(Self::FocusChange),
-            "mutability" => Some(Self::Mutability),
             _ => None,
         }
     }
@@ -248,7 +246,6 @@ impl ForwardedStep {
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
             Self::Focusability => "NODE_CLASS_HAS_FOCUSABILITY",
             Self::FocusChange => "NODE_CLASS_HAS_FOCUS_CHANGE_STEPS",
-            Self::Mutability => "NODE_CLASS_HAS_MUTABILITY",
         }
     }
 
@@ -319,12 +316,6 @@ impl ForwardedStep {
                  virtual void did_lose_focus() override\n    \
                  {\n        \
                  DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, false);\n    \
-                 }\n"
-            }
-            Self::Mutability => {
-                "    virtual bool is_mutable() const override\n    \
-                 {\n        \
-                 return DOM::RustFFI::rust_dom_is_class_mutable(this);\n    \
                  }\n"
             }
         }
@@ -670,6 +661,21 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
         } else {
             (" final", "private")
         };
+        // NB: A C++ class with members of its own is constructed over the prefix that libweb_rust makes.
+        let has_derived_class_with_payload = base_has_no_payload
+            && classes.iter().enumerate().any(|(derived_index, derived)| {
+                derived.parent == Some(index) && !is_memberless_element_class(classes, derived_index)
+            });
+        let payload_constructor = if has_derived_class_with_payload && is_element {
+            format!(
+                "    explicit {name}(DOM::RustMadePrefix prefix)\n        \
+                 : {base_class}(prefix)\n    \
+                 {{\n    \
+                 }}\n"
+            )
+        } else {
+            String::new()
+        };
         let friend = match (is_element, is_abstract) {
             (true, _) => "    friend struct DOM::RustElementObjectHooks;\n",
             (false, false) => "    friend struct DOM::RustNodeObjectHooks;\n",
@@ -687,7 +693,8 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
              explicit {name}({constructor_argument})\n        \
              : {base_class}({constructor_argument_name})\n    \
              {{\n    \
-             }}\n    \
+             }}\n\
+             {payload_constructor}    \
              virtual ~{name}() override = default;\n\
              {forwarders}\
              }};\n\n\

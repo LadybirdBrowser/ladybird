@@ -92,8 +92,7 @@ StyleNodeID StyleEngine::mint_style_node()
 
 void StyleEngine::note_element_awaiting_preparation_for_style_computation(DOM::Element& element)
 {
-    if (element.needs_preparation_for_style_computation())
-        StyleEngineFFI::style_engine_note_element_awaiting_preparation(host(), element.style_node_id().value());
+    StyleEngineFFI::style_engine_note_element_awaiting_preparation(host(), element.style_node_id().value());
 }
 
 Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()

@@ -7,6 +7,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/File.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
 #include <LibWeb/HTML/FormDataEvent.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
@@ -115,7 +116,7 @@ GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement 
     GC::RootVector<GC::Ref<DOM::Element>> submittable_elements;
     for (auto const& node : form_associated_elements_in_tree_order(form)) {
         auto& element = as<HTMLElement>(*node);
-        if (element.is_submittable())
+        if (is_submittable(element))
             submittable_elements.append(element);
     }
     return submittable_elements;

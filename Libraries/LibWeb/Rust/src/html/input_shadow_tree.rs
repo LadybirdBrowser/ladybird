@@ -12,7 +12,6 @@
 //! The element keeps the parts of the tree of a text input in its payload, see html/html_input_element.rs, and the other
 //! parts of these trees in its InputExtras.
 
-use crate::dom::entry_node::EntryNode;
 use libgc_api::Trace;
 
 use crate::css::property_metadata::property_id;
@@ -204,11 +203,10 @@ fn associate(main_thread: &mut MainThread<'_>, element: NodeRef, pseudo_element:
     hooks::set_associated_shadow_host_pseudo_element(main_thread, element, pseudo_element);
 }
 
-/// Gives `element` the style attribute `style`, where it has another.
-fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
-    if attribute(as_element(main_thread, element), ak::fly_string_raw!("style"))
-        .is_some_and(|current| units_equal_ascii(current.units(), style))
-    {
+/// Gives `element` the style attribute `style`, where it has another. An absent attribute is an empty one.
+pub(crate) fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
+    let current = attribute(as_element(main_thread, element), ak::fly_string_raw!("style"));
+    if current.map_or(style.is_empty(), |current| units_equal_ascii(current.units(), style)) {
         return;
     }
     set_attribute_value(
@@ -1299,11 +1297,9 @@ pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, in
 }
 
 /// Has the shadow tree of `input` follow its computed properties, which changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_computed_properties_changed(input: EntryNode<'_>) {
-    let (mut main_thread, input) = input.enter();
-    if hooks::input_step(&mut main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false) {
-        create_shadow_tree_if_needed(&mut main_thread, input);
+pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if hooks::input_step(main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false) {
+        create_shadow_tree_if_needed(main_thread, input);
     }
-    update_shadow_tree(&mut main_thread, input);
+    update_shadow_tree(main_thread, input);
 }

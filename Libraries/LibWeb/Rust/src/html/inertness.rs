@@ -7,7 +7,6 @@
 //! The inertness of HTML elements, which their inert flags keep and the inert attribute and modal dialogs decide.
 //! https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
 
-use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 
 use crate::css::element_states::element_matches_state;
@@ -28,10 +27,8 @@ use crate::html::dialog;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum InertnessUpdate {
+pub(crate) enum InertnessUpdate {
     InertAttributeChanged,
     InsertedOrMoved,
     Removed,
@@ -214,9 +211,7 @@ fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_mo
     hooks::inertness_step(main_thread, document, InertnessStep::KeyboardScrollEditabilityChanged);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_update_inertness(element: EntryNode<'_>, update: InertnessUpdate) {
-    let (mut main_thread, element) = element.enter();
+pub(crate) fn inertness_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef, update: InertnessUpdate) {
     let blocking_dialog = core::cell::LazyCell::new(|| blocking_modal_dialog(element.document()));
     let needs_update = match update {
         // https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute
@@ -228,19 +223,19 @@ pub extern "C" fn rust_html_update_inertness(element: EntryNode<'_>, update: Ine
         //               should, so they skip the walk over their own subtrees.
         // NB: The element's inertness follows the flat tree, where a slot can place it inside a modal dialog its DOM
         //     ancestors are outside of, so it is compared with what it should be rather than with its DOM parent's.
-        InertnessUpdate::InsertedOrMoved => inertness_changes_with_parent(&main_thread, element, || *blocking_dialog),
+        InertnessUpdate::InsertedOrMoved => inertness_changes_with_parent(main_thread, element, || *blocking_dialog),
         // NB: The topmost inert element of the removed subtree that has no inert attribute took its inertness from where
         //     it was, or from a modal dialog, which no longer blocks it. The removing steps of the document element find
         //     no HTML element above it either.
         InertnessUpdate::Removed => {
             is_inert(element)
-                && !has_inert_attribute(&main_thread, element)
+                && !has_inert_attribute(main_thread, element)
                 && !element
                     .parent_or_shadow_host()
                     .is_some_and(nearest_html_element_is_inert)
         }
     };
     if needs_update {
-        update_inertness(&mut main_thread, element, *blocking_dialog);
+        update_inertness(main_thread, element, *blocking_dialog);
     }
 }

@@ -188,7 +188,6 @@ set(SOURCES
     HTML/EventLoop/TaskQueue.cpp
     HTML/EventSource.cpp
     HTML/Favicon.cpp
-    HTML/FormAssociatedElement.cpp
     HTML/FormAssociatedTextControlElement.cpp
     HTML/FormControlInfrastructure.cpp
     HTML/FormDataEvent.cpp
@@ -589,6 +588,7 @@ generate_rust_ffi_headers(
         HTML/HTMLDirectoryElement.h
         HTML/HTMLDivElement.h
         HTML/HTMLEmbedElement.h
+        HTML/HTMLElement.h
         HTML/HTMLFieldSetElement.h
         HTML/HTMLFontElement.h
         HTML/HTMLFormElement.h

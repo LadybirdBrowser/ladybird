@@ -26,7 +26,6 @@ use super::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use super::hooks;
 use super::hooks::TopLayerStep;
-use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
 use super::rare_extras::rare_extras;
@@ -292,26 +291,4 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
 pub extern "C" fn rust_dom_process_top_layer_removals(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
     process_top_layer_removals(&mut main_thread, document);
-}
-
-/// The top layer of `document`, as `count` GC::Member<Node>s of elements, in order, for C++, which reads them while
-/// the top layer does not change.
-/// https://drafts.csswg.org/css-position-4/#document-top-layer
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_top_layer_elements(document: EntryNode<'_>, count: &mut usize) -> *const NodeMember {
-    let (_, document) = document.enter();
-    match top_layer_lists(document) {
-        Some(lists) => {
-            *count = lists.top_layer.len();
-            lists.top_layer.as_ptr()
-        }
-        None => {
-            *count = 0;
-            core::ptr::null()
-        }
-    }
 }

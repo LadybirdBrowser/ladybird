@@ -6,6 +6,7 @@
  */
 
 #include <LibWeb/DOM/StaticRange.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWeb/UIEvents/UIEvent.h>

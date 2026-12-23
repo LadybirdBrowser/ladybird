@@ -332,7 +332,7 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         if (now_read.local_link_state && element.matches_local_link_pseudo_class())
             StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, true);
         auto const* html_element = as_if<HTML::HTMLElement>(element);
-        if (now_read.validity_state && html_element && (html_element->is_form_associated_element() || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
+        if (now_read.validity_state && html_element && (HTML::is_form_associated_element(*html_element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
             Invalidation::record_validity_states(element);
         for (auto const& [name, atom] : names_now_read) {
             if (auto value = element.get_attribute_ns(name.namespace_uri, name.local_name); value.has_value()) {

@@ -2429,6 +2429,16 @@ pub fn select_options_remove(cx: impl OnMainThread, this: &NodeCell, index: i32)
     options_collection::remove_an_option(&mut main_thread, select, index);
 }
 
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+pub fn labels(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
+) -> Option<NonNull<c_void>> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    label::labels(&mut main_thread, element, |recipe| make(recipe).cast()).map(NonNull::cast)
+}
+
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
 #[inline(always)]
 pub fn label_element_control(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {

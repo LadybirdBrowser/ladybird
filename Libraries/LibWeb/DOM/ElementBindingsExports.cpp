@@ -74,12 +74,12 @@ double web_dom_element_metric(Element* element, ElementMetric metric)
 
 Element* web_html_element_scroll_parent(HTML::HTMLElement* element)
 {
-    return element->scroll_parent().ptr();
+    return HTML::scroll_parent(*element).ptr();
 }
 
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement* element)
 {
-    return element->inner_text().to_raw_leaked();
+    return HTML::get_the_text_steps(*element).to_raw_leaked();
 }
 
 void* web_dom_element_object(Element* element, ElementObject which)

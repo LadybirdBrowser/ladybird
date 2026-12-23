@@ -19,8 +19,10 @@ use crate::dom::entry_node::LentNode;
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
+use crate::css::css_enums;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
@@ -43,8 +45,10 @@ use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
+use crate::html::key_input::editing_host_focus_changed;
 use crate::html::option;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
@@ -287,8 +291,21 @@ pub(crate) fn clone_selected_option_into_select_button(main_thread: &mut MainThr
     });
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-select-element
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
+    !is_disabled_form_control(main_thread, select) && meets_focusable_area_rendering_requirements(main_thread, select)
+}
+
+pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, select: NodeRef, has_focus: bool) {
+    if has_focus {
+        hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None);
+    }
+    editing_host_focus_changed(main_thread, select, has_focus);
+}
+
 /// Has the button of `select` show its chevron icon, or hide it where the appearance of `select` is now none.
-fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appearance_is_none: bool) {
+pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
     let core = select_core(&select);
     let (Some(chevron_icon), Some(inner_text)) = (
         element_of(&core.chevron_icon_element),
@@ -296,6 +313,13 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     ) else {
         return;
     };
+
+    let appearance_is_none = as_element(main_thread, select)
+        .installed_style()
+        .expect("the element has computed properties")
+        .computed_values()
+        .appearance()
+        == css_enums::appearance::NONE;
 
     // NB: This runs while the style engine's records are applied, and rewriting the shadow tree's declarations then
     //     makes the records of its elements stale. So they are only written when appearance flips.
@@ -775,15 +799,6 @@ pub(crate) fn removing_steps(
 pub struct ShowPickerException {
     pub name: &'static str,
     pub message: &'static str,
-}
-
-fn meets_focusable_area_rendering_requirements(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
-    hooks::select_step(
-        main_thread,
-        select,
-        SelectStep::MeetsFocusableAreaRenderingRequirements,
-        None,
-    )
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
@@ -1302,13 +1317,6 @@ pub extern "C" fn rust_html_select_update_picker(select: EntryNode<'_>) {
 pub extern "C" fn rust_html_select_did_select_item(select: EntryNode<'_>, has_id: bool, id: u32) {
     let (mut main_thread, select) = select.enter();
     did_select_item(&mut main_thread, select, has_id.then_some(id));
-}
-
-/// Has the button of `select` show or hide its chevron icon, as its computed appearance is none or not.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_select_appearance_changed(select: EntryNode<'_>, appearance_is_none: bool) {
-    let (mut main_thread, select) = select.enter();
-    appearance_changed(&mut main_thread, select, appearance_is_none);
 }
 
 /// Has the rendering of the select elements of `option` show its label, as text below one of its descendants changed.

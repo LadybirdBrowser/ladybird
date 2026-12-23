@@ -271,7 +271,7 @@ bool is_element_mutable_form_control(Web::DOM::Element const& element)
     // in one of the following states:
     if (is<HTML::HTMLInputElement>(element)) {
         auto const& input_element = static_cast<HTML::HTMLInputElement const&>(element);
-        if (!static_cast<HTML::HTMLElement const&>(input_element).is_mutable() || !input_element.enabled())
+        if (!HTML::is_mutable(input_element) || HTML::is_disabled_form_control(input_element))
             return false;
 
         // Text and Search, URL, Telephone, Email, Password, Date, Month, Week, Time, Local Date and Time, Number,
@@ -301,7 +301,7 @@ bool is_element_mutable_form_control(Web::DOM::Element const& element)
     // And the textarea element.
     if (is<HTML::HTMLTextAreaElement>(element)) {
         auto const& text_area = static_cast<HTML::HTMLTextAreaElement const&>(element);
-        return text_area.enabled();
+        return !HTML::is_disabled_form_control(text_area);
     }
 
     return false;
@@ -454,7 +454,7 @@ String element_rendered_text(DOM::Node& node)
         return node.text_content().value_or({}).to_utf8_but_should_be_ported_to_utf16();
 
     auto& element = static_cast<HTML::HTMLElement&>(node);
-    return element.inner_text().to_utf8_but_should_be_ported_to_utf16();
+    return HTML::get_the_text_steps(element).to_utf8_but_should_be_ported_to_utf16();
 }
 
 // https://w3c.github.io/webdriver/#dfn-center-point

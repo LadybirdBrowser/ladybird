@@ -83,7 +83,6 @@ public:
     // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
     // NB: For an attribute without a namespace. libweb_rust runs the steps for the event handler content attributes of
     //     GlobalEventHandlers, see Rust/src/dom/event_handlers.rs.
-    void element_event_handler_attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& value);
 
     // Whether the target may have a listener of any of the types whose bits are set in types, see
     // event_type_summary_bit(). A type whose bit is clear has none.

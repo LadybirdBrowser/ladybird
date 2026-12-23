@@ -56,7 +56,7 @@ void invalidate_style_after_validity_change(DOM::Element& element)
     record_validity_states(element);
 
     if (auto* html_element = as_if<HTML::HTMLElement>(element)) {
-        if (auto form = html_element->form())
+        if (auto* form = HTML::form_owner(*html_element))
             defer_validity_states(*form);
     }
 

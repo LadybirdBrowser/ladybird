@@ -31,7 +31,6 @@ enum class NodeElement : u8 {
 // The objects of a node that web_dom_node_object() reads.
 enum class NodeObject : u8 {
     CustomElementRegistry,
-    Labels,
 };
 
 extern "C" {
@@ -69,8 +68,6 @@ void* web_dom_node_object(Node* node, NodeObject which)
     switch (which) {
     case NodeObject::CustomElementRegistry:
         return HTML::look_up_a_custom_element_registry(*node).ptr();
-    case NodeObject::Labels:
-        return as<HTML::HTMLElement>(*node).labels().ptr();
     }
     VERIFY_NOT_REACHED();
 }

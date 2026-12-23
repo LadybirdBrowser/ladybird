@@ -1056,7 +1056,7 @@ bool Node::recompute_editable_subtree_flag()
     if (is_document()) {
         new_value = as<Document>(*this).design_mode_enabled_state();
     } else if (auto const* html_element = as_if<HTML::HTMLElement>(*this)) {
-        auto state = html_element->content_editable_state();
+        auto state = HTML::content_editable_state(*html_element);
         if (state == HTML::ContentEditableState::True || state == HTML::ContentEditableState::PlaintextOnly)
             new_value = true;
         else if (state == HTML::ContentEditableState::False)
@@ -1086,6 +1086,11 @@ static bool produces_line_box_fragment_when_empty(Node const& node)
     if (auto const* shadow_root = as_if<ShadowRoot>(node.root()); shadow_root && as_if<HTML::FormAssociatedTextControlElement>(shadow_root->host()))
         return true;
     return node.parent() && node.parent()->is_editing_host();
+}
+
+void RustFFI::web_dom_node_recompute_editable_subtree_flags_and_repaint(Node* node)
+{
+    node->recompute_editable_subtree_flags_and_repaint();
 }
 
 void Node::recompute_editable_subtree_flags_and_repaint()
@@ -1144,7 +1149,7 @@ bool Node::is_editable() const
 
     // it does not have a contenteditable attribute set to the false state;
     auto const* html_element = as_if<HTML::HTMLElement>(*this);
-    if (html_element && html_element->content_editable_state() == HTML::ContentEditableState::False)
+    if (html_element && HTML::content_editable_state(*html_element) == HTML::ContentEditableState::False)
         return false;
 
     // its parent is an editing host or editable;
@@ -1181,7 +1186,7 @@ bool Node::is_editing_host() const
     // AD-HOC: Only return true here if this node is not the child of another editable node or an editing host,
     //         effectively merging this potential editing host with its editing host ancestor. This causes a call to
     //         `::editing_host()` to automatically traverse to the top-most editing host.
-    auto state = html_element->content_editable_state();
+    auto state = HTML::content_editable_state(*html_element);
     bool const hosts_by_attribute = (state == HTML::ContentEditableState::True || state == HTML::ContentEditableState::PlaintextOnly)
         && (!parent() || !parent()->in_editable_subtree());
 
@@ -1401,7 +1406,7 @@ void Node::inserted()
     //               unless it is an HTML element whose contenteditable state can make it editable on its own. So the
     //               flag only needs computing where one of these says it can change.
     if (in_editable_subtree() || (parent() && parent()->in_editable_subtree())
-        || (is_html_element() && static_cast<HTML::HTMLElement const&>(*this).content_editable_state() != HTML::ContentEditableState::Inherit))
+        || (is_html_element() && HTML::content_editable_state(static_cast<HTML::HTMLElement const&>(*this)) != HTML::ContentEditableState::Inherit))
         recompute_editable_subtree_flag();
     derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
 
@@ -1947,21 +1952,7 @@ bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
 
 bool Node::is_inert() const
 {
-    if (auto* html_element = as_if<HTML::HTMLElement>(*this))
-        return html_element->is_inert();
-
-    // NB: Inertness passes down the flat tree, so a node that a slot shows takes the inertness of the slot.
-    for (auto const* parent = flat_tree_parent(); parent; parent = parent->flat_tree_parent()) {
-        if (auto const* html_element = as_if<HTML::HTMLElement>(*parent))
-            return html_element->is_inert();
-        // NB: A node connected to a document blocked by a modal dialog is inert, whether or not an HTML element is above
-        //     it, as in a document whose document element is an svg element.
-        if (auto const* document = as_if<Document>(*parent))
-            return HTML::HTMLElement::blocking_modal_dialog(*document);
-    }
-
-    // NB: The flat tree of a slottable that no slot shows ends short of the document, which a modal dialog still blocks.
-    return parent() && is_connected() && HTML::HTMLElement::blocking_modal_dialog(document());
+    return RustFFI::rust_html_is_inert(this);
 }
 
 // https://dom.spec.whatwg.org/#in-a-document-tree
@@ -2731,7 +2722,7 @@ public:
         switch (step) {
         case RustFFI::DirectionalityStep::ValueDirectionality: {
             // https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
-            auto const& value = as<HTML::FormAssociatedElement>(*node).form_value();
+            auto const& value = HTML::form_value(as<HTML::HTMLElement>(*node));
 
             // 1. If element's value contains a character of bidirectional character type AL or R,
             //    and there is no character of bidirectional character type L anywhere before it in the element's value, then return 'rtl'.
@@ -2804,9 +2795,43 @@ public:
         as<Document>(*document).first_base_elements_changed(base_element(first_base_element_with_href), base_element(first_base_element_with_target), href_of_first_base_element_with_href_changed);
     }
 
+    static void set_associated_shadow_host_pseudo_element(Node* element, RustFFI::ShadowHostPseudoElement pseudo_element)
+    {
+        auto pseudo = [&] {
+            switch (pseudo_element) {
+            case RustFFI::ShadowHostPseudoElement::Placeholder:
+                return CSS::PseudoElement::Placeholder;
+            case RustFFI::ShadowHostPseudoElement::WebkitSearchCancelButton:
+                return CSS::PseudoElement::WebkitSearchCancelButton;
+            case RustFFI::ShadowHostPseudoElement::WebkitColorSwatchWrapper:
+                return CSS::PseudoElement::WebkitColorSwatchWrapper;
+            case RustFFI::ShadowHostPseudoElement::ColorSwatch:
+                return CSS::PseudoElement::ColorSwatch;
+            case RustFFI::ShadowHostPseudoElement::SliderTrack:
+                return CSS::PseudoElement::SliderTrack;
+            case RustFFI::ShadowHostPseudoElement::SliderFill:
+                return CSS::PseudoElement::SliderFill;
+            case RustFFI::ShadowHostPseudoElement::SliderThumb:
+                return CSS::PseudoElement::SliderThumb;
+            case RustFFI::ShadowHostPseudoElement::FileSelectorButton:
+                return CSS::PseudoElement::FileSelectorButton;
+            case RustFFI::ShadowHostPseudoElement::DetailsContent:
+                return CSS::PseudoElement::DetailsContent;
+            }
+            VERIFY_NOT_REACHED();
+        }();
+        as<Element>(*element).set_associated_shadow_host_pseudo_element(pseudo);
+    }
+
     static void disabled_state_may_have_changed(Node* element)
     {
-        as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
+        auto& html_element = as<HTML::HTMLElement>(*element);
+        if (auto* input = as_if<HTML::HTMLInputElement>(html_element))
+            Painting::push_form_control_paint_facts(*input);
+        html_element.set_needs_repaint();
+        // NB: A disabled control is barred from constraint validation.
+        if (HTML::is_form_associated_element(html_element))
+            CSS::Invalidation::invalidate_style_after_validity_change(html_element);
     }
 
     static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
@@ -2868,11 +2893,9 @@ public:
         as<Element>(*element).download_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
     }
 
-    static void area_shape_changed(Node* area)
+    static void repaint_images_associated_with_area(Node* area)
     {
-        auto& area_element = as<HTML::HTMLElement>(*area);
-        if (area_element.is_focused())
-            HTML::repaint_images_associated_with_area(area_element);
+        HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
     }
 
     static void invalidate_style_after_validity_change(Node* element)
@@ -2904,7 +2927,7 @@ public:
             return form.dispatch_event(*submit_event);
         }
         case RustFFI::FormStep::ShowValidationMessage:
-            return as<HTML::HTMLElement>(*target).show_validation_message();
+            return HTML::show_validation_message(as<HTML::HTMLElement>(*target));
         case RustFFI::FormStep::IsSandboxedForms:
             return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
         case RustFFI::FormStep::IsCompletelyLoaded:
@@ -3318,7 +3341,7 @@ public:
         switch (step) {
         case RustFFI::DetailsStep::DefaultSummaryMayBeNeeded:
             // NB: An element that has not arrived in the style engine yet is prepared for style computation as it
-            //     arrives, see HTMLElement::prepare_for_style_computation().
+            //     arrives, see StyleComputer::prepare_elements_for_style_computation().
             if (element.is_connected() && element.style_node_id() != 0)
                 document.style_computer().style_engine().note_element_awaiting_preparation_for_style_computation(element);
             return;
@@ -3402,7 +3425,8 @@ public:
             return false;
         }
         case RustFFI::SelectStep::ForgetTypeAhead:
-            HTML::forget_select_type_ahead(element);
+            if (type_ahead_search().select == element.unique_id())
+                type_ahead_search() = {};
             return false;
         case RustFFI::SelectStep::TypeAheadIsSearching:
             return type_ahead_search().select == element.unique_id() && type_ahead_search().search.is_searching();
@@ -3410,8 +3434,6 @@ public:
         case RustFFI::SelectStep::ConsumeUserActivation:
         case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin:
             VERIFY_NOT_REACHED();
-        case RustFFI::SelectStep::MeetsFocusableAreaRenderingRequirements:
-            return element.meets_focusable_area_rendering_requirements();
         }
         VERIFY_NOT_REACHED();
     }
@@ -3723,11 +3745,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
         .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
         .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
-        .area_shape_changed = RustDOMHooks::area_shape_changed,
+        .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .invalidate_style_after_form_control_left = [](Node* old_parent) { CSS::Invalidation::invalidate_style_after_form_control_left(*old_parent); },
         .is_fully_active = RustDOMHooks::is_fully_active,
-        .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
+        .set_associated_shadow_host_pseudo_element = RustDOMHooks::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
@@ -3750,7 +3772,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .run_remaining_exit_fullscreen_steps = web_page_run_remaining_exit_fullscreen_steps,
         .dialog_step = RustDOMHooks::dialog_step,
-        .inertness_step = HTML::HTMLElement::rust_inertness_step,
+        .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .details_step = RustDOMHooks::details_step,
         .marquee_step = RustDOMHooks::marquee_step,
@@ -3773,8 +3795,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_image_client_set = web_rust_css_image_resources_create_client_set,
         .drop_image_client_set = web_rust_css_image_resources_drop_client_set,
         .issue_speculative_fetch = web_html_issue_speculative_fetch,
-        .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
-        .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
+        .rendered_text_box = HTML::read_rendered_text_box,
+        .offset_parent_step = HTML::run_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .does_not_snap = Element::rust_does_not_snap,
@@ -3853,16 +3875,6 @@ static struct RustDOMHooksRegistration {
         HTML::web_html_register_file_list_ops();
     }
 } s_rust_dom_hooks_registration;
-
-}
-
-namespace Web::HTML {
-
-void forget_select_type_ahead(HTMLSelectElement const& select)
-{
-    if (DOM::type_ahead_search().select == select.unique_id())
-        DOM::type_ahead_search() = {};
-}
 
 }
 

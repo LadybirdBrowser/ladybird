@@ -238,7 +238,7 @@ Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead co
     // The caret paints only while the cursor node is editable (or a mutable text control has focus), and the recorder
     // paints it only while the window has focus.
     bool cursor_is_editable = false;
-    if (auto const* text_control = as_if<HTML::FormAssociatedTextControlElement>(document.focused_area().ptr()); text_control && text_control->is_mutable())
+    if (auto const* text_control = as_if<HTML::FormAssociatedTextControlElement>(document.focused_area().ptr()); text_control && HTML::is_mutable(*text_control))
         cursor_is_editable = true;
     else
         cursor_is_editable = cursor_position->node()->is_editable_or_editing_host();

@@ -48,6 +48,8 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
+use crate::html::focus::is_html_element_focusable;
+use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::hover_link::update_hover_link;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
@@ -837,7 +839,9 @@ pub(crate) fn attribute_change_steps(
     if element.class_id() == NodeClassId::HTMLAreaElement
         && (local_name == ak::fly_string_raw!("coords") || local_name == ak::fly_string_raw!("shape"))
     {
-        hooks::area_shape_changed(main_thread, element);
+        if element.document_core().focused_area() == Some(element) {
+            hooks::repaint_images_associated_with_area(main_thread, element);
+        }
         element
             .read(main_thread)
             .document_core()
@@ -854,6 +858,13 @@ pub(crate) fn creates_a_hyperlink(main_thread: &MainThread<'_>, element: NodeRef
         element.class_id(),
         NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement | NodeClassId::MathMLAnchorElement
     ) && has_href_attribute(main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
+pub(crate) fn is_anchor_focusable(main_thread: &mut MainThread<'_>, anchor: NodeRef) -> bool {
+    // a elements that have an href attribute
+    is_html_element_focusable(main_thread, anchor)
+        || (has_href_attribute(main_thread, anchor) && meets_focusable_area_rendering_requirements(main_thread, anchor))
 }
 
 /// Whether `element`, an element that creates hyperlinks, has activation behavior: an a, area or MathML a element has
