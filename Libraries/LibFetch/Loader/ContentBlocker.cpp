@@ -218,7 +218,7 @@ Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url) co
     return cosmetic_style_sheet_for_url(url, {}, {});
 }
 
-Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const
+Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids, Vector<String>* text_filters) const
 {
     if (!has_cosmetic_rules())
         return {};
@@ -239,11 +239,18 @@ Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url, Re
     auto* engine = m_engine.load();
     if (!engine)
         return {};
-    return take_rust_utf16_string(ContentBlocking::FFI::rust_content_blocker_cosmetic_css(
+    ContentBlocking::FFI::ContentBlockerString rules {};
+    auto css = ContentBlocking::FFI::rust_content_blocker_cosmetic_css(
         engine,
         url_string.bytes(),
         classes_bytes.bytes(),
-        ids_bytes.bytes()));
+        ids_bytes.bytes(), text_filters ? &rules : nullptr);
+    if (text_filters && rules.data) {
+        auto steps = take_rust_string(rules);
+        for (auto line : steps.split_view('\n'))
+            text_filters->append(MUST(String::from_utf8(line)));
+    }
+    return take_rust_utf16_string(css);
 }
 
 bool ContentBlocker::has_generic_cosmetic_selectors_for_url(URL::URL const& url, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const

@@ -26,6 +26,59 @@ static URL::URL url(StringView string)
     return result.release_value();
 }
 
+TEST_CASE(text_filters_are_site_specific_and_preserve_nested_arguments)
+{
+    auto& blocker = make_blocker({
+        "example.com#?#.card:has-text( Ad ) + ul"_string,
+        R"(example.com#?#div:has(a:has-text(/Ad[\u200B-\u200D\uFEFF]*$/)))"_string,
+        "example.com#?#.ignored:has-text(Ad):remove()"_string,
+        "example.com#?#.ignored:has-text(Ad):upward(1)"_string,
+        "example.com#?#.ignored:has-text(Ad), p:has-text(B)"_string,
+        "sub.example.com#@?#.card:has-text( Ad ) + ul"_string,
+        "other.test#?#:contains(0)"_string,
+    });
+    Vector<String> rules;
+    auto css = blocker.cosmetic_style_sheet_for_url(url("https://example.com/"sv), {}, {}, &rules);
+    EXPECT(css.is_empty());
+    EXPECT_EQ(rules.size(), 2u);
+    EXPECT(rules.contains_slow(R"([["css",".card"],["text"," Ad "],["css"," + ul"]])"_string));
+    EXPECT(rules.contains_slow(R"([["css","div"],["has",[["css","a"],["text","/Ad[\\u200B-\\u200D\\uFEFF]*$/"]]]])"_string));
+
+    rules.clear();
+    EXPECT(blocker.cosmetic_style_sheet_for_url(url("https://sub.example.com/"sv), {}, {}, &rules).is_empty());
+    EXPECT_EQ(rules.size(), 1u);
+    rules.clear();
+    EXPECT(blocker.cosmetic_style_sheet_for_url(url("https://other.test/"sv), {}, {}, &rules).is_empty());
+    EXPECT(rules.is_empty());
+}
+
+TEST_CASE(text_filter_arguments_and_selector_identity)
+{
+    auto& blocker = make_blocker({
+        "example.com##[data-label=\":has-text(Ad)\"]"_string,
+        "example.com#?#.card:has-text(Ad)"_string,
+        "example.com#@?# .card:has-text(Ad) "_string,
+        "example.com#?#.card:has-text( Ad )"_string,
+        "example.com#?#div:has(p:has-text(/don't[)]/i))"_string,
+        "example.com#?#p:not(:has-text(don't))"_string,
+        R"(example.com#?#.\31:has-text(Ad))"_string,
+        R"(example.com#?#.\31  :has-text(Ad))"_string,
+        R"(example.com#?#.\31  > :has-text(Ad))"_string,
+        R"(example.com#?#.\\31 :has-text(Ad))"_string,
+    });
+    Vector<String> rules;
+    auto css = blocker.cosmetic_style_sheet_for_url(url("https://example.com/"sv), {}, {}, &rules);
+    EXPECT(css.contains("[data-label=\":has-text(Ad)\"]"sv));
+    EXPECT_EQ(rules.size(), 7u);
+    EXPECT(rules.contains_slow(R"([["css",".card"],["text"," Ad "]])"_string));
+    EXPECT(rules.contains_slow(R"([["css","div"],["has",[["css","p"],["text","/don't[)]/i"]]]])"_string));
+    EXPECT(rules.contains_slow(R"([["css","p"],["not",[["text","don't"]]]])"_string));
+    EXPECT(rules.contains_slow(R"([["css",".\\31 "],["text","Ad"]])"_string));
+    EXPECT(rules.contains_slow(R"([["css",".\\31  *"],["text","Ad"]])"_string));
+    EXPECT(rules.contains_slow(R"([["css",".\\31  > *"],["text","Ad"]])"_string));
+    EXPECT(rules.contains_slow(R"([["css",".\\\\31 *"],["text","Ad"]])"_string));
+}
+
 TEST_CASE(empty_pattern_list)
 {
     auto& blocker = make_blocker({});

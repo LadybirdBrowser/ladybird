@@ -25,6 +25,7 @@ pub struct ContentBlockerString {
 pub struct ContentBlockerEngine {
     engine: adblock::engine::Engine,
     generic_selector_list_rules: GenericSelectorListRules,
+    text_filters: Vec<String>,
     has_cosmetic_rules: bool,
 }
 
@@ -33,7 +34,7 @@ pub struct ContentBlockerEngine {
 //   - 1 byte: whether there are cosmetic rules
 //   - 3 bytes: zero
 //   - 4 bytes: the length of the selector lists, little endian
-//   - the selector lists of the generic rules, one per line
+//   - the generic selector lists, a blank line, then the text filter step lists, one per line
 //   - zero bytes up to a multiple of 8 bytes
 //   - the serialized engine
 const COMPILED_RULES_HEADER_LENGTH: usize = 8;
@@ -146,38 +147,51 @@ fn line_looks_like_supported_cosmetic_rule(line: &str) -> bool {
     between_sharps.is_empty()
 }
 
+fn selector_syntax(selector: &str) -> impl Iterator<Item = (usize, char)> {
+    let mut characters = selector.char_indices();
+    let mut in_attribute = false;
+    std::iter::from_fn(move || {
+        while let Some((index, ch)) = characters.next() {
+            match ch {
+                '\\' => {
+                    characters.next();
+                }
+                '"' | '\'' => {
+                    while let Some((_, c)) = characters.next() {
+                        if c == '\\' {
+                            characters.next();
+                        } else if c == ch {
+                            break;
+                        }
+                    }
+                }
+                '/' if characters.as_str().starts_with('*') => {
+                    characters.next();
+                    while let Some((_, c)) = characters.next() {
+                        if c == '*' && characters.as_str().starts_with('/') {
+                            characters.next();
+                            break;
+                        }
+                    }
+                }
+                '[' => in_attribute = true,
+                ']' => in_attribute = false,
+                _ if !in_attribute => return Some((index, ch)),
+                _ => {}
+            }
+        }
+        None
+    })
+}
+
 fn for_each_selector_list_item(selector: &str, mut callback: impl FnMut(&str)) {
     let mut start = 0;
     let mut parenthesis_depth: u32 = 0;
-    let mut bracket_depth: u32 = 0;
-    let mut quote = None;
-    let mut escaped = false;
-
-    for (index, character) in selector.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-
-        if character == '\\' {
-            escaped = true;
-            continue;
-        }
-
-        if let Some(quote_character) = quote {
-            if character == quote_character {
-                quote = None;
-            }
-            continue;
-        }
-
+    for (index, character) in selector_syntax(selector) {
         match character {
-            '"' | '\'' => quote = Some(character),
             '(' => parenthesis_depth += 1,
             ')' => parenthesis_depth = parenthesis_depth.saturating_sub(1),
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            ',' if parenthesis_depth == 0 && bracket_depth == 0 => {
+            ',' if parenthesis_depth == 0 => {
                 callback(&selector[start..index]);
                 start = index + character.len_utf8();
             }
@@ -372,7 +386,206 @@ impl GenericSelectorListRules {
     }
 }
 
-fn cosmetic_css_for_url(engine: &ContentBlockerEngine, url: &str, classes: &[&str], ids: &[&str]) -> String {
+const HAS_TEXT: &str = ":has-text(";
+/// Tells an index into the serialized step lists from the text of a rule that isn't indexed.
+const TEXT_FILTER_INDEX: &str = "ladybird-text-filter-";
+
+fn has_text_operator(selector: &str) -> bool {
+    selector_syntax(selector).any(|(index, ch)| ch == ':' && selector[index..].starts_with(HAS_TEXT))
+}
+
+fn text_argument_end(input: &str) -> Option<usize> {
+    if let Some(pattern) = input.strip_prefix('/') {
+        let mut in_class = false;
+        let mut chars = pattern.char_indices();
+        while let Some((_, ch)) = chars.next() {
+            match ch {
+                '\\' => {
+                    chars.next();
+                }
+                '[' => in_class = true,
+                ']' => in_class = false,
+                '/' if !in_class => {
+                    let rest = chars.as_str().trim_start_matches(|ch: char| ch.is_ascii_alphabetic());
+                    if rest.starts_with(')') {
+                        return Some(input.len() - rest.len());
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut chars = input.char_indices();
+    let quote = input.chars().next().filter(|ch| matches!(ch, '"' | '\''));
+    let mut depth = 1;
+    while let Some((index, ch)) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+        } else if let Some(quote) = quote {
+            if index != 0 && ch == quote && chars.as_str().starts_with(')') {
+                return Some(index + 1);
+            }
+        } else if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
+fn matching_parenthesis(input: &str) -> Option<usize> {
+    let mut depth = 1;
+    let mut rest = input;
+    loop {
+        let (index, ch) = selector_syntax(rest).find(|(_, ch)| matches!(ch, ':' | '(' | ')'))?;
+        rest = &rest[index..];
+        if let Some(after) = rest.strip_prefix(HAS_TEXT) {
+            rest = &after[text_argument_end(after)? + 1..];
+            continue;
+        }
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(input.len() - rest.len());
+            }
+        }
+        rest = &rest[1..];
+    }
+}
+
+fn ends_with_combinator(css: &str) -> bool {
+    let Some(css) = css.strip_suffix(' ') else {
+        return false;
+    };
+    // The space can also end a hexadecimal escape, as in ".\31 ".
+    let before_digits = css.trim_end_matches(|ch: char| ch.is_ascii_hexdigit());
+    let digits = css.len() - before_digits.len();
+    let backslashes = before_digits.len() - before_digits.trim_end_matches('\\').len();
+    !(1..=6).contains(&digits) || backslashes.is_multiple_of(2)
+}
+
+// CSS serialization can lose escapes in a nested regular expression. Give the parser an indexed text operator
+// for each nested test and let it split the CSS, combinators and text operators into steps as usual.
+fn text_filter_steps(selector: &str, depth: usize) -> Option<serde_json::Value> {
+    use adblock::filters::cosmetic::{CosmeticFilter, CosmeticFilterOperator};
+    use serde_json::json;
+
+    if depth > 16 {
+        return None;
+    }
+    let mut rule = String::from("example.test#?#");
+    let mut tests = Vec::new();
+    let mut rest = selector;
+    while let Some((index, _)) = selector_syntax(rest).find(|&(_, ch)| ch == ':') {
+        rule.push_str(&rest[..index]);
+        rest = &rest[index..];
+        let Some(name) = [":has(", ":not(", HAS_TEXT]
+            .into_iter()
+            .find(|name| rest.starts_with(name))
+        else {
+            rule.push(':');
+            rest = &rest[1..];
+            continue;
+        };
+        let after = &rest[name.len()..];
+        let end = if name == HAS_TEXT {
+            text_argument_end(after)?
+        } else {
+            matching_parenthesis(after)?
+        };
+        let argument = &after[..end];
+        let step = match name {
+            HAS_TEXT => json!(["text", argument]),
+            _ if has_text_operator(argument) => {
+                let inner = argument.trim();
+                let inner = if inner.starts_with(['>', '+', '~']) {
+                    format!(":scope {inner}")
+                } else {
+                    inner.to_owned()
+                };
+                json!([&name[1..name.len() - 1], text_filter_steps(&inner, depth + 1)?])
+            }
+            _ => {
+                rule.push_str(&rest[..name.len() + end + 1]);
+                rest = &after[end + 1..];
+                continue;
+            }
+        };
+        rule.push_str(&format!(":has-text({})", tests.len()));
+        tests.push(step);
+        rest = &after[end + 1..];
+    }
+    rule.push_str(rest);
+    let filter = CosmeticFilter::parse(&rule, false, Default::default()).ok()?;
+    if filter.action.is_some() || tests.is_empty() {
+        return None;
+    }
+    let mut steps = Vec::new();
+    let mut seen = 0;
+    for operator in filter.selector {
+        match operator {
+            CosmeticFilterOperator::CssSelector(mut css) => {
+                // A combinator immediately before a text test has an implicit universal selector.
+                if ends_with_combinator(&css) {
+                    css.push('*');
+                }
+                steps.push(json!(["css", css]));
+            }
+            CosmeticFilterOperator::HasText(index) if index.parse::<usize>().ok() == Some(seen) => {
+                steps.push(tests.get_mut(seen)?.take());
+                seen += 1;
+            }
+            _ => return None,
+        }
+    }
+    (seen == tests.len()).then(|| serde_json::Value::Array(steps))
+}
+
+// The engine applies the domain constraints and exceptions to an index into the serialized step lists.
+fn index_text_filters(rules: &str, side_table: &mut String) -> String {
+    let mut indexed = String::with_capacity(rules.len());
+    let mut indices = HashMap::new();
+    for line in rules.lines() {
+        let text_rule =
+            line.contains(HAS_TEXT) && line_looks_like_supported_cosmetic_rule(line) && has_text_operator(line);
+        if text_rule {
+            let Some((index, _)) = line.match_indices('#').nth(1) else {
+                continue;
+            };
+            let (domains, selector) = line.split_at(index + 1);
+            let Some(steps) = text_filter_steps(selector.trim(), 0) else {
+                continue;
+            };
+            let next = indices.len();
+            let index = indices.entry(steps.to_string()).or_insert_with_key(|steps| {
+                side_table.push_str(steps);
+                side_table.push('\n');
+                next
+            });
+            indexed.push_str(domains);
+            indexed.push_str(&format!(":has-text({TEXT_FILTER_INDEX}{index})"));
+        } else {
+            indexed.push_str(line);
+        }
+        indexed.push('\n');
+    }
+    indexed
+}
+
+fn cosmetic_css_for_url(
+    engine: &ContentBlockerEngine,
+    url: &str,
+    classes: &[&str],
+    ids: &[&str],
+    text_filters: Option<&mut ContentBlockerString>,
+) -> String {
     let resources = engine.engine.url_cosmetic_resources(url);
     let mut selectors = resources.hide_selectors;
 
@@ -394,6 +607,7 @@ fn cosmetic_css_for_url(engine: &ContentBlockerEngine, url: &str, classes: &[&st
         .map(|selector| (selector, "display: none !important".to_string()))
         .collect();
 
+    let mut rules = String::new();
     for action in resources.procedural_actions {
         let Ok(filter) = serde_json::from_str::<adblock::cosmetic_filter_cache::ProceduralOrActionFilter>(&action)
         else {
@@ -401,7 +615,19 @@ fn cosmetic_css_for_url(engine: &ContentBlockerEngine, url: &str, classes: &[&st
         };
         if let Some((selector, style)) = filter.as_css() {
             selector_styles.push((selector, style));
+        } else if text_filters.is_some()
+            && filter.action.is_none()
+            && let [adblock::filters::cosmetic::CosmeticFilterOperator::HasText(index)] = &filter.selector[..]
+            && let Some(index) = index.strip_prefix(TEXT_FILTER_INDEX)
+            && let Ok(index) = index.parse::<usize>()
+            && let Some(steps) = engine.text_filters.get(index)
+        {
+            rules.push_str(steps);
+            rules.push('\n');
         }
+    }
+    if let Some(out) = text_filters {
+        *out = string_to_ffi(rules);
     }
 
     selector_styles.sort_unstable();
@@ -479,11 +705,17 @@ pub extern "C" fn rust_content_blocker_compile(rules: ak::Span<'_, u8>) -> Conte
             return ContentBlockerString::default();
         };
 
-        let generic_selector_list_rules = GenericSelectorListRules::from_rules(rules);
+        let mut text_filters = String::new();
+        let indexed = index_text_filters(rules, &mut text_filters);
+        let generic_selector_list_rules = GenericSelectorListRules::from_rules(&indexed);
         let mut selector_lists = String::new();
         for selector in generic_selector_list_rules.selector_lists() {
             selector_lists.push_str(selector);
             selector_lists.push('\n');
+        }
+        if !text_filters.is_empty() {
+            selector_lists.push('\n');
+            selector_lists.push_str(&text_filters);
         }
         let Ok(selector_lists_length) = u32::try_from(selector_lists.len()) else {
             return ContentBlockerString::default();
@@ -493,7 +725,7 @@ pub extern "C" fn rust_content_blocker_compile(rules: ak::Span<'_, u8>) -> Conte
         };
 
         let mut filter_set = adblock::lists::FilterSet::new(false);
-        filter_set.add_filter_list(rules.to_string(), adblock::lists::ParseOptions::default());
+        filter_set.add_filter_list(indexed, adblock::lists::ParseOptions::default());
         let serialized_engine = adblock::engine::Engine::new_with_filter_set(filter_set).serialize();
 
         let mut compiled_rules = Vec::with_capacity(serialized_engine_offset + serialized_engine.len());
@@ -544,7 +776,12 @@ pub unsafe extern "C" fn rust_content_blocker_create(
         else {
             return std::ptr::null_mut();
         };
+        let (selector_lists, text_filters) = selector_lists
+            .split_once("\n\n")
+            .or_else(|| selector_lists.strip_prefix('\n').map(|text| ("", text)))
+            .unwrap_or((selector_lists, ""));
         let generic_selector_list_rules = GenericSelectorListRules::from_selector_lists(selector_lists);
+        let text_filters = text_filters.lines().map(str::to_owned).collect();
         let Some(serialized_engine_offset) = serialized_engine_offset(selector_lists_length) else {
             return std::ptr::null_mut();
         };
@@ -562,6 +799,7 @@ pub unsafe extern "C" fn rust_content_blocker_create(
         Box::into_raw(Box::new(ContentBlockerEngine {
             engine,
             generic_selector_list_rules,
+            text_filters,
             has_cosmetic_rules,
         }))
     })
@@ -663,6 +901,7 @@ pub extern "C" fn rust_content_blocker_cosmetic_css(
     url: ak::Span<'_, u8>,
     classes: ak::Span<'_, u8>,
     ids: ak::Span<'_, u8>,
+    text_filters: Option<&mut ContentBlockerString>,
 ) -> ContentBlockerString {
     abort_on_panic(|| {
         let Some(engine) = engine else {
@@ -680,7 +919,7 @@ pub extern "C" fn rust_content_blocker_cosmetic_css(
 
         let classes: Vec<_> = classes.lines().collect();
         let ids: Vec<_> = ids.lines().collect();
-        string_to_ffi(cosmetic_css_for_url(engine, url, &classes, &ids))
+        string_to_ffi(cosmetic_css_for_url(engine, url, &classes, &ids, text_filters))
     })
 }
 
