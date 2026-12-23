@@ -58,7 +58,7 @@ mod world_value;
 pub(crate) mod wrapper;
 
 use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, Gc, Realm, Throw, ThrowCompletionOr, Value, Vm, log_exception_if_enabled};
+use libjs_rust::api::{ErrorKind, Gc, Realm, Throw, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use crate::bindings::world::BrandedCallContext;
@@ -137,28 +137,6 @@ impl Exception {
     pub(crate) fn throw_in_current_realm(self, vm: &Vm) -> Throw {
         let realm = vm.current_realm().expect("a native function runs in a realm");
         CallContext::new(vm, realm).with_brand(|cx| self.throw(cx))
-    }
-
-    /// The exception as a completion of `realm`, which is the realm of the native function of the member that it
-    /// is an exception of: what throw_in_current_realm() does while that function runs, without asking the running
-    /// execution context for the realm. The typed entries of members convert their exceptions with it, see
-    /// host_member.rs.
-    /// https://webidl.spec.whatwg.org/#es-exceptions
-    #[cfg_attr(
-        not(web_idl_bindings),
-        allow(dead_code, reason = "only the generated bindings use the function")
-    )]
-    pub(crate) fn throw_in_realm(self, vm: &Vm, realm: Gc<Realm>) -> Throw {
-        let error = |kind: ErrorKind, message| {
-            let completion = Value::from_object(kind.create(vm, realm, message));
-            log_exception_if_enabled(vm, completion);
-            Throw::new(completion)
-        };
-        match self {
-            Self::TypeError(message) => error(ErrorKind::TypeError, message),
-            Self::RangeError(message) => error(ErrorKind::RangeError, message),
-            exception => CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)),
-        }
     }
 
     /// The exception as a completion of the realm of the context. A value that script of another wrapper world threw is
