@@ -385,13 +385,6 @@ pub extern "C" fn rust_html_input_show_data_list_suggestions(input: EntryNode<'_
     show_data_list_suggestions(&mut main_thread, input);
 }
 
-/// See [`close_data_list_suggestions`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_close_data_list_suggestions(input: EntryNode<'_>) {
-    let (mut main_thread, input) = input.enter();
-    close_data_list_suggestions(&mut main_thread, input);
-}
-
 /// Runs the steps for the user closing the drop-down box of `input`, having chosen the suggestion `chosen_id` if
 /// `has_choice` is true.
 #[unsafe(no_mangle)]

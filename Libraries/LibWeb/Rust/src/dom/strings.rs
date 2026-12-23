@@ -23,7 +23,7 @@ pub struct FlyStringField(UnsafeCell<usize>);
 impl FlyStringField {
     /// A field that holds `value`, whose reference passes to it.
     #[inline(always)]
-    pub(super) fn from_owned(value: ak::Utf16FlyString) -> Self {
+    pub(crate) fn from_owned(value: ak::Utf16FlyString) -> Self {
         Self(UnsafeCell::new(value.into_raw()))
     }
 
@@ -61,7 +61,7 @@ impl FlyStringField {
     ///
     /// The field must hold a live AK::Utf16FlyString, which nothing reads after this.
     #[inline(always)]
-    pub(super) unsafe fn take(&self) -> ak::Utf16FlyString {
+    pub(crate) unsafe fn take(&self) -> ak::Utf16FlyString {
         // SAFETY: Guaranteed by the caller.
         unsafe { ak::Utf16FlyString::from_raw_owned(*self.0.get()) }
     }

@@ -256,30 +256,33 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     }
     if (auto const* input = as_if<HTML::HTMLInputElement>(element)) {
         // An image button's box is an image box, which no size attribute sizes.
-        if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::ImageButton) {
+        if (HTML::input_type_state(*input) == HTML::InputTypeState::ImageButton) {
             set_image_natural_size_input(style_engine, node, *input);
             return;
         }
-        if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Range) {
+        if (HTML::input_type_state(*input) == HTML::InputTypeState::Range) {
             set_replaced_content_input(style_engine, node, Kind::RangeInput, 0, 0);
             return;
         }
         auto kind = Kind::Input;
-        switch (input->type_state()) {
-        case HTML::HTMLInputElement::TypeAttributeState::Text:
-        case HTML::HTMLInputElement::TypeAttributeState::Search:
-        case HTML::HTMLInputElement::TypeAttributeState::URL:
-        case HTML::HTMLInputElement::TypeAttributeState::Telephone:
-        case HTML::HTMLInputElement::TypeAttributeState::Email:
-        case HTML::HTMLInputElement::TypeAttributeState::Password:
-        case HTML::HTMLInputElement::TypeAttributeState::Number:
+        switch (HTML::input_type_state(*input)) {
+        case HTML::InputTypeState::Text:
+        case HTML::InputTypeState::Search:
+        case HTML::InputTypeState::URL:
+        case HTML::InputTypeState::Telephone:
+        case HTML::InputTypeState::Email:
+        case HTML::InputTypeState::Password:
+        case HTML::InputTypeState::Number:
             kind = Kind::TextEntryInput;
             break;
         default:
             break;
         }
-        auto number_size = input->number_input_size_in_characters();
-        set_replaced_content_input(style_engine, node, kind, 0, number_size.value_or(input->size()), number_size.has_value(), DOM::RustFFI::rust_html_input_should_apply_middle_ellipsis(input), input->has_date_picker());
+        auto number_size = DOM::RustFFI::rust_html_input_number_size_in_characters(input);
+        auto has_number_size = number_size != 0;
+        auto size = has_number_size ? number_size : DOM::RustFFI::rust_html_input_size(input);
+        auto has_date_picker = HTML::input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER);
+        set_replaced_content_input(style_engine, node, kind, 0, size, has_number_size, DOM::RustFFI::rust_html_input_should_apply_middle_ellipsis(input), has_date_picker);
         return;
     }
     if (auto const* video = as_if<HTML::HTMLVideoElement>(element)) {

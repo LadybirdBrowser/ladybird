@@ -99,6 +99,12 @@ impl NodeMember {
     }
 }
 
+impl Default for NodeMember {
+    fn default() -> Self {
+        Self::null()
+    }
+}
+
 /// A field that holds a document, laid out as C++'s GC::Member<DOM::Document>, which is what C++ sees it as. A document is
 /// a node, whose compressed pointer is the document's, so it reads as a node.
 #[repr(transparent)]

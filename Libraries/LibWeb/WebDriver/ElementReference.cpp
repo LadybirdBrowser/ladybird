@@ -271,27 +271,27 @@ bool is_element_mutable_form_control(Web::DOM::Element const& element)
     // in one of the following states:
     if (is<HTML::HTMLInputElement>(element)) {
         auto const& input_element = static_cast<HTML::HTMLInputElement const&>(element);
-        if (!input_element.is_mutable() || !input_element.enabled())
+        if (!static_cast<HTML::HTMLElement const&>(input_element).is_mutable() || !input_element.enabled())
             return false;
 
         // Text and Search, URL, Telephone, Email, Password, Date, Month, Week, Time, Local Date and Time, Number,
         // Range, Color, File Upload
-        switch (input_element.type_state()) {
-        case HTML::HTMLInputElement::TypeAttributeState::Text:
-        case HTML::HTMLInputElement::TypeAttributeState::Search:
-        case HTML::HTMLInputElement::TypeAttributeState::URL:
-        case HTML::HTMLInputElement::TypeAttributeState::Telephone:
-        case HTML::HTMLInputElement::TypeAttributeState::Email:
-        case HTML::HTMLInputElement::TypeAttributeState::Password:
-        case HTML::HTMLInputElement::TypeAttributeState::Date:
-        case HTML::HTMLInputElement::TypeAttributeState::Month:
-        case HTML::HTMLInputElement::TypeAttributeState::Week:
-        case HTML::HTMLInputElement::TypeAttributeState::Time:
-        case HTML::HTMLInputElement::TypeAttributeState::LocalDateAndTime:
-        case HTML::HTMLInputElement::TypeAttributeState::Number:
-        case HTML::HTMLInputElement::TypeAttributeState::Range:
-        case HTML::HTMLInputElement::TypeAttributeState::Color:
-        case HTML::HTMLInputElement::TypeAttributeState::FileUpload:
+        switch (HTML::input_type_state(input_element)) {
+        case HTML::InputTypeState::Text:
+        case HTML::InputTypeState::Search:
+        case HTML::InputTypeState::URL:
+        case HTML::InputTypeState::Telephone:
+        case HTML::InputTypeState::Email:
+        case HTML::InputTypeState::Password:
+        case HTML::InputTypeState::Date:
+        case HTML::InputTypeState::Month:
+        case HTML::InputTypeState::Week:
+        case HTML::InputTypeState::Time:
+        case HTML::InputTypeState::LocalDateAndTime:
+        case HTML::InputTypeState::Number:
+        case HTML::InputTypeState::Range:
+        case HTML::InputTypeState::Color:
+        case HTML::InputTypeState::FileUpload:
             return true;
         default:
             return false;
@@ -317,17 +317,17 @@ bool is_element_non_typeable_form_control(Web::DOM::Element const& element)
 
     auto const& input_element = static_cast<HTML::HTMLInputElement const&>(element);
 
-    switch (input_element.type_state()) {
-    case HTML::HTMLInputElement::TypeAttributeState::Hidden:
-    case HTML::HTMLInputElement::TypeAttributeState::Range:
-    case HTML::HTMLInputElement::TypeAttributeState::Color:
-    case HTML::HTMLInputElement::TypeAttributeState::Checkbox:
-    case HTML::HTMLInputElement::TypeAttributeState::RadioButton:
-    case HTML::HTMLInputElement::TypeAttributeState::FileUpload:
-    case HTML::HTMLInputElement::TypeAttributeState::SubmitButton:
-    case HTML::HTMLInputElement::TypeAttributeState::ImageButton:
-    case HTML::HTMLInputElement::TypeAttributeState::ResetButton:
-    case HTML::HTMLInputElement::TypeAttributeState::Button:
+    switch (HTML::input_type_state(input_element)) {
+    case HTML::InputTypeState::Hidden:
+    case HTML::InputTypeState::Range:
+    case HTML::InputTypeState::Color:
+    case HTML::InputTypeState::Checkbox:
+    case HTML::InputTypeState::RadioButton:
+    case HTML::InputTypeState::FileUpload:
+    case HTML::InputTypeState::SubmitButton:
+    case HTML::InputTypeState::ImageButton:
+    case HTML::InputTypeState::ResetButton:
+    case HTML::InputTypeState::Button:
         return true;
     default:
         return false;

@@ -7,7 +7,6 @@
 //! The members of HTMLInputElement that are implemented in Rust.
 
 pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -124,10 +123,6 @@ pub(crate) fn step_down(this: &DomNode, cx: &BrandedCallContext<'_>, n: i32) -> 
     dom_bindings::input_step_up_or_down(cx, this.cell(), true, n).map_err(input_exception)
 }
 
-unsafe extern "C" {
-    fn web_html_input_element_type(element: *mut c_void) -> usize;
-}
-
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
 pub(crate) fn checked(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(dom_bindings::input_checked(cx, this.cell()))
@@ -181,9 +176,8 @@ pub(crate) fn list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
-pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
-    // SAFETY: The node is a live input element, and LibWeb returns an owned fly string.
-    Ok(unsafe { Utf16FlyString::from_raw_owned(web_html_input_element_type(this.as_ptr())) })
+pub(crate) fn r#type(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
+    Ok(dom_bindings::input_type(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type

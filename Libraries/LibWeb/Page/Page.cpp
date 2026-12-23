@@ -1571,7 +1571,7 @@ bool Page::did_request_color_picker(HTML::HTMLInputElement& target, Color curren
 {
     if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::ColorPicker;
-        m_value_before_color_picker = target.value();
+        m_value_before_color_picker = HTML::input_value(target);
         m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
 
         m_client->page_did_request_color_picker(current_color);
@@ -1626,7 +1626,7 @@ void Page::date_picker_closed(Optional<Utf16String> picked_value)
         auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
         m_pending_non_blocking_dialog_target = nullptr;
         // NB: A picker opened for another type of input gives a value that does not apply to this one.
-        if (input_element.type() != requested_input_type)
+        if (HTML::input_type_keyword(input_element) != requested_input_type)
             picked_value = {};
         DOM::RustFFI::rust_html_input_date_picker_closed(&input_element, picked_value.has_value(), picked_value.value_or({}).into_raw());
     }
@@ -1651,7 +1651,7 @@ void Page::file_picker_closed(Span<HTML::SelectedFile> selected_files)
 
         if (m_pending_non_blocking_dialog_target) {
             auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
-            input_element.did_select_files(selected_files);
+            HTML::input_did_select_files(input_element, selected_files);
 
             m_pending_non_blocking_dialog_target = nullptr;
         }

@@ -7309,7 +7309,7 @@ GC::Ptr<DOM::Position> Document::cursor_position() const
     Optional<HTML::FormAssociatedTextControlElement const&> target {};
     if (auto const* input_element = as_if<HTML::HTMLInputElement>(*focused_area)) {
         // Some types of <input> tags shouldn't have a cursor, like buttons
-        if (!input_element->can_have_text_editing_cursor())
+        if (!HTML::input_has_type_fact(*input_element, RustFFI::INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR))
             return nullptr;
         target = *input_element;
     } else if (auto const* text_area_element = as_if<HTML::HTMLTextAreaElement>(*focused_area)) {

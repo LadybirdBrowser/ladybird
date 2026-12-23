@@ -2891,7 +2891,7 @@ public:
 
     static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
     {
-        return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag, other);
+        return HTML::run_input_step(as<HTML::HTMLInputElement>(*input), step, flag, other);
     }
 
     static void text_control_step(Node* text_control, RustFFI::TextControlStep step, bool flag, RustFFI::SelectionSource source)
@@ -3191,8 +3191,10 @@ public:
         }
         case RustFFI::FocusStep::MeetsFocusableAreaRenderingRequirements:
             return as<Element>(*node).meets_focusable_area_rendering_requirements();
-        case RustFFI::FocusStep::FocusWasGivenByUser:
-            return first_is_one_of(as<Document>(*node).last_focus_trigger(), HTML::FocusTrigger::Click, HTML::FocusTrigger::Key);
+        case RustFFI::FocusStep::FocusWasGivenByPointer:
+            return as<Document>(*node).last_focus_trigger() == HTML::FocusTrigger::Click;
+        case RustFFI::FocusStep::FocusWasGivenByKeyboard:
+            return as<Document>(*node).last_focus_trigger() == HTML::FocusTrigger::Key;
         }
         VERIFY_NOT_REACHED();
     }
@@ -3756,7 +3758,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .is_fully_active = RustDOMHooks::is_fully_active,
         .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,
-        .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
+        .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,

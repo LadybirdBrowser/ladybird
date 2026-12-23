@@ -551,29 +551,34 @@ void HTMLElement::click()
     DOM::RustFFI::rust_html_element_click(this);
 }
 
+bool HTMLElement::uses_button_layout() const
+{
+    if (auto const* input = as_if<HTMLInputElement>(*this))
+        return input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT);
+    return is_html_button_element();
+}
+
 // https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
 // https://html.spec.whatwg.org/multipage/forms.html#category-label
 bool HTMLElement::input_element_is_labelable() const
 {
-    return static_cast<HTMLInputElement const&>(*this).type_state() != HTMLInputElement::TypeAttributeState::Hidden;
+    return input_type_state(static_cast<HTMLInputElement const&>(*this)) != InputTypeState::Hidden;
 }
 
 // https://drafts.csswg.org/css-ui/#devolvable
 bool HTMLElement::input_element_is_devolvable_widget() const
 {
-    auto const& input = static_cast<HTMLInputElement const&>(*this);
-    using TypeAttributeState = HTMLInputElement::TypeAttributeState;
-    switch (input.type_state()) {
+    switch (input_type_state(static_cast<HTMLInputElement const&>(*this))) {
     // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-text-entry-widget
     // An input element whose type attribute is in the Text, Telephone, URL, or Email state, is a devolvable widget.
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
+    case InputTypeState::Text:
+    case InputTypeState::Telephone:
+    case InputTypeState::URL:
+    case InputTypeState::Email:
     // An input element whose type attribute is in the Search state is a devolvable widget.
-    case TypeAttributeState::Search:
+    case InputTypeState::Search:
     // An input element whose type attribute is in the Password state is a devolvable widget.
-    case TypeAttributeState::Password:
+    case InputTypeState::Password:
     // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-domain-specific-widgets
     // An input element whose type attribute is in the Date state is a devolvable widget [...]
     // An input element whose type attribute is in the Month state is a devolvable widget [...]
@@ -581,22 +586,22 @@ bool HTMLElement::input_element_is_devolvable_widget() const
     // An input element whose type attribute is in the Time state is a devolvable widget [...]
     // An input element whose type attribute is in the Local Date and Time state is a devolvable widget [...]
     // An input element whose type attribute is in the Number state is a devolvable widget [...]
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Number:
+    case InputTypeState::Date:
+    case InputTypeState::Month:
+    case InputTypeState::Week:
+    case InputTypeState::Time:
+    case InputTypeState::LocalDateAndTime:
+    case InputTypeState::Number:
         return true;
     // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-file-upload-control
     // NB: Only the button of a file upload control uses button layout, so the control itself is not a devolvable
     //     widget.
-    case TypeAttributeState::FileUpload:
+    case InputTypeState::FileUpload:
         return false;
     default:
         // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
         // When an element uses button layout, it is a devolvable widget [...]
-        return input.uses_button_layout();
+        return uses_button_layout();
     }
 }
 
@@ -736,6 +741,12 @@ static CSS::RustDeclarationBlock const& slider_track_style_without_native_appear
 
 void HTMLElement::computed_properties_changed()
 {
+    // NB: libweb_rust keeps the shadow tree of an input element, see Rust/src/html/input_shadow_tree.rs.
+    if (is<HTMLInputElement>(*this)) {
+        DOM::RustFFI::rust_html_input_computed_properties_changed(this);
+        return;
+    }
+
     // NB: libweb_rust keeps the shadow tree of a select element, whose chevron icon is hidden where its appearance is
     //     none, see Rust/src/html/select_rendering.rs.
     if (auto* select = as_if<HTMLSelectElement>(*this)) {

@@ -16,6 +16,7 @@
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::entry_node::EntryNode;
+use crate::html::html_input_element::is_mutable;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::set_is_open;
 use core::cell::Cell;
@@ -100,6 +101,7 @@ struct Field {
 }
 
 /// The fields of a date and time input. No borrow of a RefCell here lasts across a DOM mutation, a hook or script.
+#[derive(Default)]
 pub(crate) struct DateTimeFields {
     /// The element of the shadow tree of the input that holds the fields.
     container: NodeMember,
@@ -111,20 +113,6 @@ pub(crate) struct DateTimeFields {
     active_field: Cell<usize>,
     typed_digits: Cell<u8>,
     show_seconds: Cell<bool>,
-}
-
-impl Default for DateTimeFields {
-    fn default() -> Self {
-        Self {
-            container: NodeMember::null(),
-            fields: RefCell::default(),
-            day_period_names: RefCell::default(),
-            shown_value: RefCell::default(),
-            active_field: Cell::default(),
-            typed_digits: Cell::default(),
-            show_seconds: Cell::default(),
-        }
-    }
 }
 
 /// The fields of a date and time input, which an input that never showed any keeps none of.
@@ -793,10 +781,6 @@ pub(crate) enum DateTimeFieldKey {
     Other,
 }
 
-fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
-    input_state::is_mutable(main_thread, input, input_state::facts(input_state::type_state(input)))
-}
-
 /// Edits the fields of `input`, which has the focus, for a press of `key`, which types `code_point`, and answers
 /// whether the fields handled the key.
 pub(crate) fn handle_key(
@@ -1013,13 +997,7 @@ pub(crate) fn update_for_step(main_thread: &mut MainThread<'_>, input: NodeRef) 
 /// Has the date and time fields of `input` show that it received the focus, or lost it where `focused` is false. A
 /// focus that lands on the input starts at its first field, unless `keep_active_field` says that a click picked the
 /// field it lands on.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_date_time_fields_focus_changed(
-    input: EntryNode<'_>,
-    focused: bool,
-    keep_active_field: bool,
-) {
-    let (mut main_thread, input) = input.enter();
+pub(crate) fn focus_changed(main_thread: &mut MainThread<'_>, input: NodeRef, focused: bool, keep_active_field: bool) {
     if !has_fields(input) {
         return;
     }
@@ -1029,7 +1007,7 @@ pub extern "C" fn rust_html_input_date_time_fields_focus_changed(
         state.active_field.set(0);
     }
     state.typed_digits.set(0);
-    update_elements(&mut main_thread, input);
+    update_elements(main_thread, input);
 }
 
 /// Activates the date and time field of `input` that a mousedown event at `target`, a node of the container of its

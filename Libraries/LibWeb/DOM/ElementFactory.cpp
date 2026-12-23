@@ -34,8 +34,8 @@ static void construct_element_payload(Node& node, u8 custom_element_state)
             // OPTIMIZATION: The constructor of DOM::Element gives the element the state that libweb_rust gave it again,
             //               so the state is not set once more after the payload is constructed.
             auto& element = GC::CellConstructionHook<T>::construct_payload_over(node, RustMadePrefix { .custom_element_state = custom_element_state });
-            // OPTIMIZATION: Most classes with a payload keep it too, such as HTMLInputElement, so the call through the
-            //               table of virtual functions, which would do nothing, is left out for them.
+            // OPTIMIZATION: Some classes with a payload keep it too, so the call through the table of virtual functions,
+            //               which would do nothing, is left out for them.
             if constexpr (!keeps_initialize_element_of_element<T>)
                 static_cast<Element&>(element).initialize_element();
             return;

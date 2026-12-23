@@ -1,0 +1,225 @@
+/*
+ * Copyright (c) 2018-2025, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022, Adam Hodgen <ant1441@gmail.com>
+ * Copyright (c) 2022, Andrew Kaster <akaster@serenityos.org>
+ * Copyright (c) 2023-2026, Shannon Booth <shannon@serenityos.org>
+ * Copyright (c) 2023, Bastiaan van der Plaat <bastiaan.v.d.plaat@gmail.com>
+ * Copyright (c) 2024-2026, Jelle Raaijmakers <jelle@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The state of an input element, and the steps that keep it as the element is made, moves through trees, and gets and
+//! loses the focus. The state that only inputs of some types keep is in html/input_extras.rs.
+
+use core::mem::offset_of;
+
+use libgc_api::Trace;
+
+use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
+use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::element_objects::PayloadClass;
+use crate::dom::element_objects::RustPayload;
+use crate::dom::element_objects::payload_class;
+use crate::dom::hooks;
+use crate::dom::hooks::FocusStep;
+use crate::dom::hooks::InputStep;
+use crate::dom::hooks::IsSubtreeRoot;
+use crate::dom::hooks::TextControlStep;
+use crate::dom::layout_invalidation::set_needs_repaint;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
+use crate::dom::node_ref::NodeRef;
+use crate::html::data_list_suggestions::close_data_list_suggestions;
+use crate::html::date_time_fields;
+use crate::html::input_interaction::commit_changes_that_lost_focus;
+use crate::html::input_shadow_tree::ensure_text_node;
+use crate::html::input_state;
+use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
+use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
+use crate::html::input_state::facts;
+use crate::html::input_state::type_state;
+use crate::html::radio_button_group::RadioButtonGroupMembership;
+use crate::html::radio_button_group::update_radio_button_group_registration_if_needed;
+use crate::html::text_control::SELECTION_DIRECTION_NONE;
+use crate::html::text_control::SelectionSource;
+use crate::html::text_control::TEXT_CONTROL_CORE_OFFSET;
+use crate::html::text_control::TextControlCore;
+use crate::html::text_control::set_the_selection_range;
+use crate::html::text_control::text_node;
+use crate::html::text_control_editing::web_authentication_field_received_focus;
+use crate::selection::core::remove_all_ranges_of;
+use crate::stage::MainThread;
+
+#[derive(Trace)]
+#[repr(C)]
+pub(crate) struct InputPayload {
+    control: TextControlCore,
+    pub(crate) radio_button_group_membership: RadioButtonGroupMembership,
+    pub(crate) text_input_parts: TextInputParts,
+}
+
+const _: () = assert!(HTML_ELEMENT_PAYLOAD_OFFSET + offset_of!(InputPayload, control) == TEXT_CONTROL_CORE_OFFSET);
+
+/// The parts of the shadow tree of a text input, which are null for the other types of inputs.
+#[derive(Default, Trace)]
+pub(crate) struct TextInputParts {
+    pub(crate) inner_text_element: NodeMember,
+    pub(crate) placeholder_element: NodeMember,
+    pub(crate) placeholder_text_node: NodeMember,
+}
+
+impl RustPayload for InputPayload {
+    const NAME: &'static str = "HTMLInputElement";
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            control: TextControlCore::new(),
+            radio_button_group_membership: RadioButtonGroupMembership::new(),
+            text_input_parts: TextInputParts::default(),
+        }
+    }
+
+    fn release(&self) {
+        // SAFETY: Nothing reads the strings of an element that is being destroyed.
+        unsafe {
+            drop(self.control.value.take());
+            self.radio_button_group_membership.release();
+        }
+    }
+}
+
+pub(crate) static PAYLOAD: PayloadClass = payload_class::<InputPayload>();
+
+#[inline(always)]
+pub(crate) fn input_payload(input: &NodeRef) -> &InputPayload {
+    assert_eq!(input.class_id(), NodeClassId::HTMLInputElement);
+    // SAFETY: The payload of an input element is an InputPayload.
+    unsafe { input.payload::<InputPayload>() }
+}
+
+/// The creation steps of input elements, which start out with their type attribute in the Text state.
+pub(crate) fn creation_steps(_main_thread: &mut MainThread<'_>, input: NodeRef) {
+    input
+        .element_core()
+        .expect("an input element is an element")
+        .set_class_state(INPUT_TYPE_STATE_TEXT);
+}
+
+/// The insertion steps of input elements.
+pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // NB: The user-agent shadow tree is rendering state. It is created when a style update installs a style that gives
+    //     the connected control a box, see html/input_shadow_tree.rs. Creating it in the insertion steps would also
+    //     materialize controls in detached and short-lived trees, and in display:none ones.
+
+    // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio)
+    // When any of the following phenomena occur, if the element's checkedness state is true after the occurrence,
+    // the checkedness state of all the other elements in the same radio button group must be set to false:
+    // ...
+    // - The element becomes connected.
+    // NB: Registering the element with its radio button group sets the checkedness of the other elements in the
+    //     group to false.
+    update_radio_button_group_registration_if_needed(main_thread, input);
+
+    // NB: Whether the placeholder shows can have changed while the element was inserted.
+    hooks::input_step(
+        main_thread,
+        input,
+        InputStep::InvalidateStyleAfterPlaceholderShownChange,
+        false,
+    );
+}
+
+/// The removing steps of input elements.
+pub(crate) fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    _is_subtree_root: IsSubtreeRoot,
+    _old_ancestor: NodeRef,
+    _old_root: NodeRef,
+) {
+    close_data_list_suggestions(main_thread, input);
+    update_radio_button_group_registration_if_needed(main_thread, input);
+}
+
+/// The moving steps of input elements.
+pub(crate) fn moving_steps(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    _is_subtree_root: IsSubtreeRoot,
+    _old_ancestor: NodeRef,
+) {
+    update_radio_button_group_registration_if_needed(main_thread, input);
+}
+
+pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, input: NodeRef, has_focus: bool) {
+    if has_focus {
+        did_receive_focus(main_thread, input);
+    } else {
+        did_lose_focus(main_thread, input);
+    }
+}
+
+fn did_receive_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let document = input.document();
+    let given_by_pointer = hooks::focus_step(main_thread, document, FocusStep::FocusWasGivenByPointer).0;
+    let given_by_keyboard = hooks::focus_step(main_thread, document, FocusStep::FocusWasGivenByKeyboard).0;
+    web_authentication_field_received_focus(main_thread, input, given_by_pointer || given_by_keyboard);
+
+    let facts = facts(type_state(input));
+    if facts & INPUT_FACT_HAS_DATE_PICKER != 0 {
+        date_time_fields::focus_changed(main_thread, input, true, given_by_pointer);
+    }
+
+    // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
+    if ensure_text_node(main_thread, input).is_none() {
+        return;
+    }
+    repaint_text(main_thread, input);
+
+    if facts & INPUT_FACT_HAS_SELECTABLE_TEXT != 0 {
+        if given_by_keyboard {
+            set_the_selection_range(
+                main_thread,
+                input,
+                Some(0),
+                Some(u32::MAX),
+                SELECTION_DIRECTION_NONE,
+                SelectionSource::Dom,
+            );
+        } else {
+            remove_all_ranges_of(main_thread, document);
+        }
+    }
+}
+
+fn did_lose_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    close_data_list_suggestions(main_thread, input);
+    hooks::text_control_step(
+        main_thread,
+        input,
+        TextControlStep::RevealCursorInControlIfPending,
+        false,
+        SelectionSource::Ui,
+    );
+    if facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0 {
+        date_time_fields::focus_changed(main_thread, input, false, false);
+    }
+    repaint_text(main_thread, input);
+    commit_changes_that_lost_focus(main_thread, input);
+}
+
+fn repaint_text(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // SAFETY: The input traces the parts of its shadow tree, which keeps them alive.
+    let placeholder_text_node =
+        unsafe { NodeRef::from_member(&input_payload(&input).text_input_parts.placeholder_text_node) };
+    for node in [text_node(&input), placeholder_text_node].into_iter().flatten() {
+        set_needs_repaint(main_thread, node);
+    }
+}
+
+pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    input_state::is_mutable(main_thread, input, facts(type_state(input)))
+}

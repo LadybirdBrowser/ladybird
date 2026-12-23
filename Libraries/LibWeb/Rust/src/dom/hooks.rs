@@ -1324,10 +1324,6 @@ pub enum InputStep {
     RecordReplacedContentInput,
     /// Whether the style that the target installed needs its shadow tree.
     InstalledStyleNeedsShadowTree,
-    /// Allocates the TextInputParts of the target, where it has none yet.
-    EnsureTextInputParts,
-    /// Allocates the type specific state of the target, and with it its InputShadowParts, where it has none yet.
-    EnsureTypeSpecificState,
     /// Restyles the target, whose placeholder may have started or stopped showing.
     InvalidateStyleAfterPlaceholderShownChange,
     /// Whether the computed appearance of the target is textfield.
@@ -1355,8 +1351,6 @@ pub enum InputStep {
     /// Publishes what the type attribute state of the target, which just changed, decides for its painting, and also its
     /// presentational hints where the flag says so.
     TypeStateChanged,
-    /// Drops the TextInputParts of the target.
-    DropTextInputParts,
     /// Has the page close the drop-down box with the suggestions of the target.
     CloseDataListSuggestions,
     /// Whether an input method is composing text in the node document of the target.
@@ -1902,8 +1896,10 @@ pub enum FocusStep {
     /// rendered, as its style has it once updated.
     /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
     MeetsFocusableAreaRenderingRequirements,
-    /// Answers whether the user last moved the focus of the node, a document, with the pointer or the keyboard.
-    FocusWasGivenByUser,
+    /// Answers whether the user last moved the focus of the node, a document, with the pointer.
+    FocusWasGivenByPointer,
+    /// Answers whether the user last moved the focus of the node, a document, with the keyboard.
+    FocusWasGivenByKeyboard,
 }
 
 /// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].

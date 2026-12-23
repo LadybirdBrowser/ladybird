@@ -111,13 +111,6 @@ pub(crate) fn web_authentication_field_received_focus(
     }
 }
 
-/// See [`web_authentication_field_received_focus`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_web_authentication_field_received_focus(control: EntryNode<'_>, given_by_user: bool) {
-    let (mut main_thread, control) = control.enter();
-    web_authentication_field_received_focus(&mut main_thread, control, given_by_user);
-}
-
 /// Notes that a request with conditional mediation started while `control`, an input or textarea element, has the
 /// focus, for C++.
 #[unsafe(no_mangle)]

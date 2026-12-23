@@ -259,7 +259,7 @@ public:
     void record_style_environment_change();
 
     // https://html.spec.whatwg.org/multipage/embedded-content-other.html#dimension-attributes
-    virtual bool supports_dimension_attributes() const { return is_html_iframe_element(); }
+    virtual bool supports_dimension_attributes() const;
 
     // https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
     // Whether the attribute whose qualified name is `name` is a presentational hint for this element.
@@ -482,7 +482,7 @@ public:
     bool is_the_active_element() const;
 
     bool is_being_activated() const { return has_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED); }
-    virtual void set_being_activated(bool);
+    void set_being_activated(bool);
 
     bool is_target() const;
     bool is_document_element() const;
@@ -497,6 +497,7 @@ public:
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
     void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot) { m_element_core.assigned_slot = slot; }
     void set_shadow_root(GC::Ptr<ShadowRoot>);
+    void clear_element_reference_pseudo_elements();
 
     void set_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>);
     void replace_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
@@ -760,7 +761,6 @@ protected:
     friend class HTML::HTMLOrSVGOrMathMLElement;
 
     void play_or_cancel_animations_after_display_property_change();
-    void clear_element_reference_pseudo_elements();
 
     struct RareData;
 

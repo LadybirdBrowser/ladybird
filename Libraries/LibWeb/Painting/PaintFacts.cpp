@@ -40,8 +40,8 @@ static void queue_form_control_paint_facts(HTML::HTMLInputElement const& input)
 
 void push_form_control_paint_facts(HTML::HTMLInputElement& input)
 {
-    using enum HTML::HTMLInputElement::TypeAttributeState;
-    if (input.has_layout_box() && first_is_one_of(input.type_state(), Checkbox, RadioButton))
+    using enum HTML::InputTypeState;
+    if (input.has_layout_box() && first_is_one_of(HTML::input_type_state(input), Checkbox, RadioButton))
         queue_form_control_paint_facts(input);
 }
 
