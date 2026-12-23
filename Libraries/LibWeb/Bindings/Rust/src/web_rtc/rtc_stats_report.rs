@@ -7,12 +7,10 @@
 //! RTCStatsReport, https://w3c.github.io/webrtc-pc/#rtcstatsreport-object
 
 use ak::Utf16String;
-use libjs_rust::api::{
-    Gc, JSONObject, Map, MarkedVec, Must, PropertyKey, PropertyKind, ThrowCompletionOr, Trace, Utf16View, Value, Vm,
-};
+use libjs_rust::api::{Gc, JSONObject, Map, MarkedVec, Must, PropertyKey, PropertyKind, Trace, Utf16View, Value, Vm};
 
-use crate::bindings::conversions::{ToJs, to_dom_string};
-use crate::bindings::interface::{Interface, SecurityCheckType, Wrappable, allocate, implementation_of, this_object};
+use crate::bindings::conversions::ToJs;
+use crate::bindings::interface::{Wrappable, allocate};
 use crate::bindings::maplike::Maplike;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{StoredPromise, StoredValue};
@@ -42,25 +40,6 @@ pub(crate) struct RTCStatsReport {
 impl Wrappable for RTCStatsReport {}
 
 impl Maplike for RTCStatsReport {
-    // https://webidl.spec.whatwg.org/#js-map-has
-    fn has(vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. Let O be the this value, implementation-checked against A with identifier "has" and type "method".
-        let (wrapper, _) = this_object(vm, Self::wrapper_class(), Self::NAME, "has", SecurityCheckType::Method)?;
-        let implementation = implementation_of::<Self>(wrapper);
-
-        // 2. Let map be the map entries of the IDL value that represents a reference to O.
-        let map = &implementation.entries;
-
-        // 3. Let keyType be the key type specified in the maplike declaration.
-        // 4. Let key be keyArg converted to an IDL value of type keyType.
-        let key = to_dom_string(vm, vm.argument(0))?;
-
-        // 5. If key is -0, set key to +0.
-        // NB: DOMString conversion cannot produce a numeric -0 key.
-        // 6. If map[key] exists, then return true; otherwise return false.
-        Ok(Value::from_bool(map.iter().any(|entry| entry.0 == key)))
-    }
-
     fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         let map_entries = Map::create(cx.vm(), cx.realm());
         for (key, value) in &self.entries {

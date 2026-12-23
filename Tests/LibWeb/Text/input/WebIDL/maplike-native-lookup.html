@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const counts = performance.eventCounts;
+        println(counts.has("click"));
+        println(counts.has("missing"));
+        println(counts.size === [...counts].length);
+        const key = {
+            toString() {
+                println("convert");
+                CSS.highlights.set("registered", new Highlight());
+                return "registered";
+            }
+        };
+        println(CSS.highlights.has(key));
+        println(CSS.highlights.size);
+        println(CSS.highlights.delete("registered"));
+        println(CSS.highlights.size);
+        try {
+            counts.has(Symbol());
+        } catch (error) {
+            println(error.name);
+        }
+    });
+</script>
