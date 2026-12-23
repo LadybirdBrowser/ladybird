@@ -2205,6 +2205,7 @@ fn media_value_parse_context<'a>(value_context: &'a FfiValueParsingContext<'a>) 
         is_substituted_value: false,
         contains_attr_tainted_values: false,
         is_ua_style_sheet: false,
+        is_content_blocker: false,
         value_contexts: ak::Span::new(std::slice::from_ref(value_context)),
         declared_namespaces: None,
         document_url: ak::Span::default(),

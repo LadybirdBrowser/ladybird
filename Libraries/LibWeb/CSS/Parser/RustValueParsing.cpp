@@ -53,6 +53,7 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
         .contains_attr_tainted_values = false,
         // NB: The user agent style sheets are parsed as LibWeb is built, and never here.
         .is_ua_style_sheet = false,
+        .is_content_blocker = parser.m_parsing_mode == ParsingMode::ContentBlocker,
         .value_contexts = context.value_contexts,
         .declared_namespaces = mode == ParseContextMode::Syntax ? parser.m_declared_namespaces.handle() : nullptr,
         .document_url = document_url.bytes(),

@@ -315,7 +315,7 @@ impl NameCache {
 }
 
 struct SelectorParser<'a> {
-    is_ua_style_sheet: bool,
+    allow_internal_pseudo_classes: bool,
     declared_namespaces: Option<&'a [TokenizerInput<'a>]>,
     name_cache: Option<&'a std::cell::RefCell<NameCache>>,
     pseudo_class_context: Vec<PseudoClassType>,
@@ -330,7 +330,7 @@ struct SelectorParser<'a> {
 impl<'a> SelectorParser<'a> {
     fn new(declared_namespaces: Option<&'a [TokenizerInput<'a>]>) -> Self {
         Self {
-            is_ua_style_sheet: false,
+            allow_internal_pseudo_classes: false,
             declared_namespaces,
             name_cache: None,
             pseudo_class_context: Vec::new(),
@@ -814,8 +814,10 @@ impl<'a> SelectorParser<'a> {
         let (pseudo_class, function_values) = Self::pseudo_class_named(stream.next().ok_or(())?)?;
         if matches!(
             pseudo_class,
-            PseudoClassType::LibwebHtmlDocument | PseudoClassType::LibwebListBox
-        ) && !self.is_ua_style_sheet
+            PseudoClassType::LibwebHtmlDocument
+                | PseudoClassType::LibwebListBox
+                | PseudoClassType::LibwebContentBlocked
+        ) && !self.allow_internal_pseudo_classes
         {
             return Err(());
         }
@@ -1357,10 +1359,10 @@ fn parse_selector_list_with_mode(
     declared_namespaces: &[TokenizerInput<'_>],
     selector_type: SelectorType,
     parsing_mode: SelectorParsingMode,
-    is_ua_style_sheet: bool,
+    allow_internal_pseudo_classes: bool,
 ) -> Result<ParsedSelectorTree, ()> {
     let mut parser = SelectorParser::new(Some(declared_namespaces));
-    parser.is_ua_style_sheet = is_ua_style_sheet;
+    parser.allow_internal_pseudo_classes = allow_internal_pseudo_classes;
     parser.name_cache = name_cache;
     let selectors = parser.parse_selectors(values, selector_type, parsing_mode)?;
     Ok(ParsedSelectorTree {
@@ -1395,7 +1397,7 @@ pub(crate) fn parse_selector_list_of_rows(
     source: TokenizerInput<'_>,
     declared_namespaces: &[TokenizerInput<'_>],
     selector_type: SelectorType,
-    is_ua_style_sheet: bool,
+    allow_internal_pseudo_classes: bool,
 ) -> Result<ParsedSelectorTree, ()> {
     // NB: The whitespace before a rule is not part of its prelude.
     parse_selector_list_with_mode(
@@ -1404,7 +1406,7 @@ pub(crate) fn parse_selector_list_of_rows(
         declared_namespaces,
         selector_type,
         SelectorParsingMode::Standard,
-        is_ua_style_sheet,
+        allow_internal_pseudo_classes,
     )
 }
 

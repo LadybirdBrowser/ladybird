@@ -207,7 +207,7 @@ static void invalidate_content_blocker_style_if_needed(Element& element)
     if (!element.document().content_blocker_style_sheet_may_need_refresh_for_class_or_id(id.has_value() ? &id.value() : nullptr, element.class_names()))
         return;
 
-    element.document().page().invalidate_user_style();
+    element.document().refresh_generic_content_blocker_style();
 }
 
 Element::Element(VtableProbe probe)

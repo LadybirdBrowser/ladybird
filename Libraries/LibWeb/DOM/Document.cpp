@@ -693,6 +693,7 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
 
 Document::~Document()
 {
+    RustFFI::rust_dom_free_text_filters(m_content_blocker_text_filters, false);
     Animations::RustFFI::animations_document_animations_destroy(m_animations);
 }
 
@@ -999,14 +1000,51 @@ Utf16String const& Document::content_blocker_style_sheet()
             return TraversalDecision::Continue;
         });
 
-        m_content_blocker_style_sheet = ContentBlocker::the().cosmetic_style_sheet_for_url(fallback_base_url(), classes, ids);
+        Vector<String> rules;
+        m_content_blocker_style_sheet = ContentBlocker::the().cosmetic_style_sheet_for_url(fallback_base_url(), classes, ids, m_checked_content_blocker_text_filters ? nullptr : &rules);
+        for (auto const& rule : rules)
+            m_content_blocker_text_filters = RustFFI::rust_dom_add_text_filter(m_content_blocker_text_filters, rule.bytes());
+        m_checked_content_blocker_text_filters = true;
     }
 
     return m_content_blocker_style_sheet.value();
 }
 
+void Document::apply_content_blocker_text_filters()
+{
+    u32 retry_in_ms = 0;
+    if (RustFFI::rust_dom_apply_text_filters(this, m_content_blocker_text_filters, &retry_in_ms)) {
+        if (m_content_blocker_text_filter_timer)
+            m_content_blocker_text_filter_timer->stop();
+        HTML::note_rendering_trace_event("content blocker text rules"sv);
+    }
+    if (!retry_in_ms)
+        return;
+
+    if (!m_content_blocker_text_filter_timer) {
+        m_content_blocker_text_filter_timer = Core::Timer::create_single_shot({}, GC::weak_callback(*this, [](auto& document) {
+            if (!document.is_fully_active())
+                return;
+            set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+            document.page().client().request_frame_for(document);
+        }));
+    }
+    m_content_blocker_text_filter_timer->start(AK::Duration::from_milliseconds(retry_in_ms));
+}
+
+void Document::refresh_generic_content_blocker_style()
+{
+    m_content_blocker_style_sheet.clear();
+    style_scope().invalidate_user_style_sheet();
+    if (m_style_computer)
+        CSS::record_non_author_stylesheets(*this);
+}
+
 void Document::invalidate_content_blocker_style_sheet()
 {
+    m_content_blocker_text_filter_timer = nullptr;
+    RustFFI::rust_dom_free_text_filters(exchange(m_content_blocker_text_filters, nullptr), true);
+    m_checked_content_blocker_text_filters = false;
     m_content_blocker_style_sheet.clear();
     m_content_blocker_style_sheet_checked_classes.clear();
     m_content_blocker_style_sheet_checked_ids.clear();
@@ -1529,6 +1567,12 @@ void Document::set_url(URL::URL const& url)
     m_url = url;
     m_serialized_url.clear();
     m_serialized_base_url.clear();
+    if (m_checked_content_blocker_text_filters && ContentBlocker::the().has_cosmetic_rules()) {
+        invalidate_content_blocker_style_sheet();
+        style_scope().invalidate_user_style_sheet();
+        if (m_style_computer)
+            CSS::record_non_author_stylesheets(*this);
+    }
 
     // 2. Respond to base URL changes given document.
     respond_to_base_url_changes(old_document_url, old_base_url);

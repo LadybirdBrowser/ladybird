@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="./include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        spoofCurrentURL("https://example.com/");
+        const rules = [];
+        const checks = [];
+        function rule(selector) {
+            rules.push("example.com#?#" + selector);
+        }
+        function check(selector, html, hidden, target = null) {
+            const element = document.createElement("div");
+            element.className = "case" + checks.length;
+            element.innerHTML = html;
+            document.body.append(element);
+            rule("." + element.className + selector);
+            checks.push([target ? element.querySelector(target) : element, hidden, selector, html]);
+        }
+        function text(argument, yes, no) {
+            for (const html of [...yes, ...no])
+                check(":has-text(" + argument + ")", html, yes.includes(html));
+        }
+        text("Ad", ["Ad", "xAdx", "Advert"], ["ad"]);
+        text("Foo Bar", ["Foo Bar", "Foo <b>Bar</b>"], ["Foo  Bar", "Foo\nBar", "Foo&nbsp;Bar", "Foo<br>Bar"]);
+        text(" Pad ", ["x Pad y"], ["Pad", "xPady"]);
+        text('"Quo"', ["Quo"], []);
+        text("/^Ad$/", ["Ad"], [" Ad ", "Ads", "x\nAd\ny"]);
+        text("/^sponsored$/i", ["SPONSORED"], ["x sponsored"]);
+        text("/ad/", ["ad"], ["AD"]);
+        text("/^Ad$/m", ["x\nAd\ny"], []);
+        text("/\\p{Lu}{3}/u", ["ABC"], ["abc"]);
+        text("/ad/g", [], ["ad", "ad ad"]);
+        text("/(?<=x)y/", ["xy"], ["zy"]);
+        text("/(a)\\1/", ["aa"], ["ab"]);
+        text("/path", ["/path"], ["path"]);
+        text("/a\\/b/", ["a/b"], ["ab"]);
+        text("/(/", [], ["(", "/(/", "x"]);
+        text("", [], ["x", ""]);
+        text("/(a+)+$/", ["aaa"], ["a".repeat(4096) + "!"]);
+        for (const [argument, match] of [["don't", "don't"], ["/don't/", "don't"], ['/"/', '"'], ["/[)]/", ")"],
+            [String.raw`/[)/]a\//i`, "/A/"], ['"a)b"', "a)b"]]) {
+            text(argument, [match], ["other"]);
+            check(":has(p:has-text(" + argument + "))", "<p>" + match + "</p>", true);
+            check(":not(:has-text(" + argument + "))", match, false);
+            check(":not(:has-text(" + argument + "))", "other", true);
+        }
+        text("/^a{2,}ab$/", ["aaab"], ["aab"]);
+        text("/(?<=ba+a)c/", ["baaac"], ["bac"]);
+        text("/^.{2,}a$/u", ["&#x1f600;ba"], ["&#x1f600;a"]);
+        check(":has(p:has-text(/^b$/)):not(:has(p:has-text(/^a$/)))", "<p>b</p>", true);
+        check(":has(div:has(p:has-text(/^b$/)))", "<div><div><p>b</p></div></div>", true);
+        const longText = "a".repeat(60000);
+        for (const pattern of ["a+", "[ab]+", "a{50001,}?"]) {
+            check(":has-text(/" + pattern + "/)", longText, false);
+            check(":not(:has-text(/" + pattern + "/))", longText, false);
+        }
+        check(":has-text(/^a+b|!$/)", "a".repeat(30000) + "!", false);
+        for (const flags of ["", "i", "u"])
+            check(String.raw`:not(:has-text(/^(a+)\1b/${flags}))`, "a".repeat(10000), false);
+        for (const pattern of [String.raw`(a{26000})\1`, String.raw`(?<name>a{26000})\k<name>`]) {
+            check(":not(:has-text(/^" + pattern + "/))", "a".repeat(26000), false);
+            check(":not(:has-text(/^" + pattern.replaceAll("26000", "100") + "/))", "a".repeat(100), true);
+        }
+        if (!/^a+$/.test(longText) || !/^a{50001,}?$/.test(longText))
+            println("FAIL script regular expressions");
+        const slow = "a".repeat(60) + "!";
+        const interrupted = ":has-text(/^(a+)+$|!$/)";
+        check(interrupted, slow, false);
+        check(":not(" + interrupted + ")", slow, false);
+        check(":not(:not(:not(" + interrupted + ")))", slow, false);
+        check(":not(:has(p" + interrupted + "))", "<p>" + slow + "</p>", false);
+        check(":has(p:not(" + interrupted + "))", "<p>" + slow + "</p>", false);
+        check(":has(p" + interrupted + ")", "<p>" + slow + "</p><p>!</p>", true);
+        check(":not(" + interrupted + ")", "other", true);
+        check(":not(" + interrupted + ")", "!", false);
+        check(' [data-label=":has-text(Ad)"]:has-text(Yes)', '<p data-label=":has-text(Ad)">Yes</p>', true, "p");
+        check(' [data-label=":has-text(Ad)"]', '<p data-label=":has-text(Ad)">No</p>', true, "p");
+        check(":has-text(Ad)", "Ad", false);
+        rules.push(rules.at(-1).replace("#?#", "#@?# ") + " ");
+        check(":has-text(Ad)", "Ad", true);
+        rules.push(rules.at(-1).replace("#?#", "#@?#").replace("(Ad)", "( Ad )"));
+        text("Sponsored", ["<b>Spon</b><i>sored</i>"], ["<b>Spon</b> <i>sored</i>"]);
+        text("Secret", ["<script>Secret<\/script>", "<style>/*Secret*/</style>", "<span hidden>Secret</span>",
+            "<noscript>Secret</noscript>", "<textarea>Secret</textarea>"],
+            ["<!--Secret-->", "<template>Secret</template>", "<input value=Secret>", "<img alt=Secret>"]);
+        check(" > section > :has-text(/^Ad$/)", "<section><b>Ad</b></section>", true, "b");
+        check(" :has-text(/^Ad$/)", "<section><b>Ad</b></section>", true, "b");
+        check(":has(p:has-text(Inner))", "<section><p>Inner</p></section>", true);
+        check(":has(p:has-text(Inner))", "<p>Other</p>Inner", false);
+        check(":has(> p:has-text(Inner))", "<p>Inner</p>", true);
+        check(":has(> p:has-text(Inner))", "<section><p>Inner</p></section>", false);
+        check(":has(p:has-text(/^inner$/i))", "<p>INNER</p>", true);
+        check(":has(p:has-text(Inner) + b)", "<p>Inner</p><b>b</b>", true);
+        check(":has(p:has-text(Inner) + b)", "<p>Inner</p>", false);
+        check(":not(:has-text(Keep))", "Keep", false);
+        check(":not(:has-text(Keep))", "Drop", true);
+        check(":has-text(A):has-text(B)", "AB", true);
+        check(":has-text(A):has-text(B)", "A", false);
+        check(":has-text(Head) i", "Head<i>i</i>", true, "i");
+        check(" p:has-text(Head) + i", "<p>Head</p><i>i</i>", true, "i");
+        check(":has(> a:has(span:has-text(Ad)))", "<a><span>Ad</span></a>", true);
+        check(String.raw`:has(a:has-text(/(Ad|Sponsored)[\u200B-\u200D\uFEFF]*$/))`, "<a>Ad&#x200b;&#xfeff;</a>", true);
+        check(":has-text(x), .other:has-text(y)", "x", false);
+        for (const suffix of [":upward(1)", ":remove()", ":matches-css(color: red)", ":xpath(..)", ":min-text-length(1)", " {remove:true;}"])
+            check(":has-text(x)" + suffix, "x", false);
+        check(":has-text(except)", "except", false);
+        rules.push(rules.at(-1).replace("#?#", "#@?#"));
+        check(":has(p:has-text(except))", "<p>except</p>", false);
+        rules.push(rules.at(-1).replace("#?#", "#@?#"));
+        check(":has-text(Deep)", '<div class="outer">Deep</div>', true);
+        rule(".outer:has-text(Deep)");
+        checks.push([document.querySelector(".outer"), true, "descendant"]);
+        check(":has-text(Shadow)", "", false);
+        const root = checks.at(-1)[0].attachShadow({ mode: "open" });
+        root.innerHTML = '<div class="inner">Shadow</div>';
+        rule(".inner:has-text(Shadow)");
+        checks.push([root.firstChild, false, "shadow tree"]);
+
+        const chain = document.createElement("section");
+        chain.innerHTML = "<div>".repeat(200) + "x" + "</div>".repeat(200);
+        document.body.append(chain);
+        rule("section div:has-text(x) div:has-text(x) div:has-text(x) div:has-text(x)");
+        Array.from(chain.querySelectorAll("div")).forEach((element, i) => {
+            checks.push([element, i >= 3, "descendant chain", i]);
+        });
+
+        const tree = document.createElement("article");
+        document.body.append(tree);
+        const nodes = [tree];
+        for (let i = 0, seed = 1; i < 400; i++) {
+            seed = (seed * 48271) % 0x7fffffff;
+            const node = document.createElement(seed % 3 ? "div" : "p");
+            nodes[Math.max(0, nodes.length - 1 - (seed % 7))].append(node);
+            node.append(seed % 11 ? "o" : "x", seed % 5 ? "" : "y");
+            nodes.push(node);
+        }
+        const has = (element, selector, test) => Array.from(element.querySelectorAll(selector)).some(test);
+        const contains = (text) => (element) => element.textContent.includes(text);
+        for (const [selector, test] of [
+            [":has(p:has-text(/^o?x/))", (e) => has(e, "p", (p) => /^o?x/.test(p.textContent))],
+            [":not(:has(p:has-text(xy)))", (e) => !has(e, "p", contains("xy"))],
+            [":has(div:has-text(x):has(p:has-text(/^o+$/)))",
+                (e) => has(e, "div", (d) => contains("x")(d) && has(d, "p", (p) => /^o+$/.test(p.textContent)))],
+        ]) {
+            const name = "tree" + checks.length;
+            const copy = tree.cloneNode(true);
+            copy.className = name;
+            document.body.append(copy);
+            rule("." + name + " div" + selector);
+            for (const element of copy.querySelectorAll("div"))
+                checks.push([element, test(element), "tree " + selector, element.outerHTML]);
+        }
+
+        try {
+            internals.setContentBlockers(rules.join("\n"));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+            for (const [element, hidden, selector, html] of checks) {
+                if ((getComputedStyle(element).display === "none") !== hidden)
+                    println("FAIL " + selector + " on " + String(html).slice(0, 80));
+            }
+            internals.setUserStyle('@namespace url("http://www.w3.org/2000/svg");');
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+            if (getComputedStyle(checks[0][0]).display !== "none")
+                println("FAIL with a default namespace in the user style sheet");
+            println("done");
+        } finally {
+            internals.setUserStyle("");
+            internals.setContentBlockers("");
+        }
+    });
+</script>

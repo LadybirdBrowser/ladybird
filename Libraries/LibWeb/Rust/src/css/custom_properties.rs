@@ -633,6 +633,7 @@ impl CustomPropertyRegistry {
             is_substituted_value: false,
             contains_attr_tainted_values: false,
             is_ua_style_sheet: false,
+            is_content_blocker: false,
             value_contexts: ak::Span::default(),
             declared_namespaces: None,
             document_url: ak::Span::new(&self.document_url),

@@ -1,0 +1,2 @@
+without slow searches: none, none
+before and after 500 slow searches: none, block

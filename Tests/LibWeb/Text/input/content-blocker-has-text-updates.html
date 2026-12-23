@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<script src="./include.js"></script>
+<body>
+<div class="card">Ad</div>
+<script>
+    promiseTest(async () => {
+        spoofCurrentURL("https://example.com/");
+        const frame = () => new Promise(requestAnimationFrame);
+        const card = document.querySelector(".card");
+        const display = element => getComputedStyle(element).display;
+        const rules = "example.com#?#.card:has-text(Ad)\nexample.com#?#[data-ad]:has-text(Ad)";
+        const records = [];
+        const observer = new MutationObserver(list => records.push(...list));
+        observer.observe(card, { attributes: true, childList: true, characterData: true, subtree: true });
+        try {
+            internals.setContentBlockers(rules);
+            await frame();
+            await frame();
+            println("initial " + display(card) + " records " + records.length + " attributes " + card.getAttributeNames());
+            observer.disconnect();
+            const pseudo = ":-libweb-content-blocked";
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(pseudo + " { color: red; }");
+            println("sheet " + sheet.cssRules.length + " supports " + CSS.supports("selector(" + pseudo + ")"));
+            for (const run of [() => document.querySelector(pseudo), () => card.matches(pseudo),
+                () => sheet.insertRule(pseudo + " {}")]) {
+                try {
+                    run();
+                    println("unexpectedly parsed");
+                } catch (e) {
+                    println(e.name);
+                }
+            }
+
+            async function change(label, update) {
+                update();
+                await frame();
+                println(label + " " + display(card));
+            }
+            await change("replace", () => card.textContent = "Other");
+            await change("restore", () => card.textContent = "Ad");
+            await change("data", () => card.firstChild.data = "Other");
+            await change("data", () => card.firstChild.data = "Ad");
+            await change("class", () => card.className = "");
+            await change("class", () => card.className = "card");
+            await change("class", () => card.className = "");
+            await change("attribute", () => card.toggleAttribute("data-ad"));
+            await change("attribute", () => card.toggleAttribute("data-ad"));
+            const added = card.cloneNode(true);
+            added.className = "card";
+            document.body.append(added);
+            let visible = 0;
+            internals.beginRenderingTrace();
+            for (let i = 0; i < 100; ++i) {
+                added.firstChild.data = "Ad" + i;
+                if (added.offsetWidth && display(added) === "block")
+                    ++visible;
+            }
+            await frame();
+            await frame();
+            const trace = internals.takeRenderingTrace();
+            if (trace.includes("content blocker text rules x"))
+                println("unexpected repeated filter runs");
+            println("forced " + visible + " runs " + (trace.match(/content blocker text rules/g) || []).length);
+            println("added " + display(added));
+            added.remove();
+            await frame();
+            added.className = "";
+            document.body.append(added);
+            await frame();
+            println("reinserted " + display(added));
+
+            const observed = document.createElement("div");
+            document.body.append(observed);
+            const late = document.createElement("div");
+            late.className = "card";
+            late.textContent = "Ad";
+            await new Promise(resolve => {
+                new ResizeObserver((entries, observer) => {
+                    observer.disconnect();
+                    observed.append(late);
+                    requestAnimationFrame(resolve);
+                }).observe(observed);
+            });
+            println("resize observer " + display(late));
+
+            const iframe = document.createElement("iframe");
+            const loaded = new Promise(resolve => iframe.onload = resolve);
+            iframe.srcdoc = '<div class="card">Ad</div>';
+            document.body.append(iframe);
+            await loaded;
+            await frame();
+            await frame();
+            const child = iframe.contentDocument.querySelector(".card");
+            println("iframe " + display(child));
+            internals.setContentBlockers("example.com#?#div:has-text(Other)");
+            await frame();
+            await frame();
+            println("replaced " + display(child));
+            internals.setContentBlockers(rules);
+            await frame();
+            await frame();
+            println("restored " + display(child));
+            iframe.remove();
+            card.className = "card";
+            await frame();
+            println("before URL change " + display(card));
+            spoofCurrentURL("https://other.test/");
+            await frame();
+            println("after URL change " + display(card));
+        } finally {
+            observer.disconnect();
+            internals.setContentBlockers("");
+        }
+    });
+</script>

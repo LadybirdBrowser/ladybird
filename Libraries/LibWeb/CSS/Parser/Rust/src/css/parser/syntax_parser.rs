@@ -3455,7 +3455,8 @@ impl<'a> SyntaxParseBuilder<'a> {
             prelude.input(),
             &declared_namespaces,
             selector_type,
-            self.parse_context.is_some_and(|context| context.is_ua_style_sheet),
+            self.parse_context
+                .is_some_and(|context| context.is_ua_style_sheet || context.is_content_blocker),
         )
         .ok()?;
         let (list, ordinal) = selector_list

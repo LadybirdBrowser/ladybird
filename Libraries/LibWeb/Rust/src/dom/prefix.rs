@@ -384,7 +384,8 @@ pub struct ElementPrefix {
     /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
     pub(super) custom_element_state: Cell<u8>,
     /// DOM::Element::m_html_element_state, the state of an HTML::HTMLElement that fits in bits, see the
-    /// HTML_ELEMENT_STATE_* masks. Only an HTML element reads or writes it.
+    /// HTML_ELEMENT_STATE_* masks, which only an HTML element reads or writes, and ELEMENT_IS_CONTENT_BLOCKED, which any
+    /// element can have.
     pub(super) html_element_state: Cell<u8>,
     inline_style: OpaqueCxx<u32, 1>,
     /// DOM::Element::m_lang_value, the cached language of the element, which C++ destroys, and only Rust reads and
@@ -405,6 +406,8 @@ pub const HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK: u8 = 0b11;
 pub const HTML_ELEMENT_STATE_CLICK_IN_PROGRESS: u8 = 1 << 2;
 pub const HTML_ELEMENT_STATE_POPOVER_SHOWING: u8 = 1 << 3;
 pub const HTML_ELEMENT_STATE_POPOVER_SHOWING_OR_HIDING: u8 = 1 << 4;
+/// Whether a text filter of the content blocker hides the element, see text_filters.rs.
+const ELEMENT_IS_CONTENT_BLOCKED: u8 = 1 << 5;
 /// The state of a new element: the inherit content editable state, and no flag.
 pub const HTML_ELEMENT_STATE_OF_NEW_ELEMENT: u8 = 3;
 const _: () = assert!(HTML_ELEMENT_STATE_OF_NEW_ELEMENT == CONTENT_EDITABLE_STATE_INHERIT);
@@ -540,6 +543,17 @@ impl ElementPrefix {
                 && self.inline_style.holds([0])
                 && self.lang_value.holds([0])
         }
+    }
+
+    #[inline(always)]
+    pub(super) fn is_content_blocked(&self) -> bool {
+        self.html_element_state.get() & ELEMENT_IS_CONTENT_BLOCKED != 0
+    }
+
+    pub(super) fn set_content_blocked(&self, value: bool) {
+        let state = self.html_element_state.get() & !ELEMENT_IS_CONTENT_BLOCKED;
+        self.html_element_state
+            .set(state | if value { ELEMENT_IS_CONTENT_BLOCKED } else { 0 });
     }
 
     /// The cached language of the element.

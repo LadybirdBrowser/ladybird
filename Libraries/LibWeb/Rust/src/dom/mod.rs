@@ -87,6 +87,7 @@ pub mod svg_geometry_element;
 pub mod svg_graphics_element;
 #[cfg(test)]
 pub(crate) mod test_tree;
+pub mod text_filters;
 pub mod top_layer;
 pub mod trace;
 pub mod traversal;

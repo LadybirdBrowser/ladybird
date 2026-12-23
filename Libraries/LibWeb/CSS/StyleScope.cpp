@@ -211,6 +211,10 @@ void StyleScope::build_user_style_sheet_if_needed() const
     }
 
     Parser::ParsingParams params(document());
+    if (document().has_content_blocker_text_filters()) {
+        params.mode = Parser::ParsingMode::ContentBlocker;
+        source.append_ascii("\n*|*:-libweb-content-blocked { display: none !important; }\n"sv);
+    }
     if (!document().is_decoded_svg()) {
         auto const& origin = document().origin();
         auto top_level_origin = document().relevant_settings_object().top_level_origin.value_or(origin);

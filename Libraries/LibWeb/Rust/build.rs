@@ -1019,6 +1019,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/id_map.rs"),
             manifest_dir.join("src/dom/selectionchange_event_dispatching.rs"),
             manifest_dir.join("src/dom/selector_query.rs"),
+            manifest_dir.join("src/dom/text_filters.rs"),
             manifest_dir.join("src/dom/language.rs"),
             manifest_dir.join("src/dom/element_tree_positions.rs"),
             manifest_dir.join("src/dom/adopt.rs"),

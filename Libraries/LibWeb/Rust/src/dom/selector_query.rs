@@ -83,7 +83,7 @@ impl SelectorQuery {
     }
 
     /// The query `text` is parsed into, or none if it does not parse.
-    fn parse(text: &Utf16String) -> Option<Self> {
+    pub(super) fn parse(text: &Utf16String) -> Option<Self> {
         let selectors = parse_selector_list(
             text.as_units(),
             &[],
@@ -104,8 +104,13 @@ impl SelectorQuery {
         Some(Self::new(selectors))
     }
 
+    pub(super) fn parse_single(text: &Utf16String) -> Option<Self> {
+        let query = Self::parse(text)?;
+        (query.selectors.len() == 1).then_some(query)
+    }
+
     /// The query with `scope` as its scoping root, to run on nodes whose node document is `document`.
-    fn scoped_to(&self, document: NodeRef, scope: NodeRef) -> DomSelectorQuery<'_> {
+    pub(super) fn scoped_to(&self, document: NodeRef, scope: NodeRef) -> DomSelectorQuery<'_> {
         // NB: A document is an HTML document or not for all its life.
         let program = self.program.get_or_init(|| {
             let is_html_document = document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
@@ -118,7 +123,7 @@ impl SelectorQuery {
         }
     }
 
-    fn matches(&self, main_thread: &mut MainThread<'_>, element: NodeRef, scope: NodeRef) -> bool {
+    pub(super) fn matches(&self, main_thread: &mut MainThread<'_>, element: NodeRef, scope: NodeRef) -> bool {
         self.matches_every_element || self.scoped_to(element.document(), scope).matches(main_thread, element)
     }
 
@@ -133,7 +138,7 @@ impl SelectorQuery {
     }
 
     /// Calls `found` with each element under `root` that matches the query, in tree order, until it breaks.
-    fn for_each_match(
+    pub(super) fn for_each_match(
         &self,
         main_thread: &mut MainThread<'_>,
         root: NodeRef,

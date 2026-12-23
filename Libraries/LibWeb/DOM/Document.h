@@ -1496,6 +1496,9 @@ public:
     bool content_blocking_enabled() const;
     Utf16String const& content_blocker_style_sheet();
     void invalidate_content_blocker_style_sheet();
+    void refresh_generic_content_blocker_style();
+    bool has_content_blocker_text_filters() const { return m_content_blocker_text_filters; }
+    void apply_content_blocker_text_filters();
     bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
@@ -1987,6 +1990,9 @@ private:
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_change_flew_past;
 
     Optional<Utf16String> m_content_blocker_style_sheet;
+    RustFFI::TextFilters* m_content_blocker_text_filters { nullptr };
+    RefPtr<Core::Timer> m_content_blocker_text_filter_timer;
+    bool m_checked_content_blocker_text_filters { false };
     // Class/id tokens already covered by the cached content blocker stylesheet.
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_classes;
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_ids;

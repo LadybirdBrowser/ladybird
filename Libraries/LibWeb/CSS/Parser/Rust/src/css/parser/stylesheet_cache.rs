@@ -25,7 +25,7 @@ struct ValueContextKey {
 
 #[derive(PartialEq, Eq, Hash)]
 struct ParsingInputs {
-    flags: [bool; 5],
+    flags: [bool; 6],
     value_contexts: Vec<ValueContextKey>,
     declared_namespaces: Vec<Box<[u16]>>,
     random_function_index: Option<usize>,
@@ -123,6 +123,7 @@ impl ContextKey {
             is_substituted_value,
             contains_attr_tainted_values,
             is_ua_style_sheet,
+            is_content_blocker,
             value_contexts: borrowed_value_contexts,
             declared_namespaces,
             // Parsed values do not use the document URL. Image values capture the base URL.
@@ -159,6 +160,7 @@ impl ContextKey {
                     is_substituted_value,
                     contains_attr_tainted_values,
                     is_ua_style_sheet,
+                    is_content_blocker,
                 ],
                 value_contexts,
                 declared_namespaces,

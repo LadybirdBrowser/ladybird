@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="./include.js"></script>
+<body>
+<div class="item">Ad</div>
+<div id="slow"></div>
+<div class="item">Ad</div>
+<script>
+    promiseTest(async () => {
+        spoofCurrentURL("https://example.com/");
+        const [first, last] = document.querySelectorAll(".item");
+        async function apply(label) {
+            internals.setContentBlockers("example.com#?#.item:has-text(/^((a+)+$|Ad)/)");
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+            println(label + ": " + [first, last].map(item => getComputedStyle(item).display).join(", "));
+            internals.setContentBlockers("");
+        }
+        try {
+            await apply("without slow searches");
+            // Each of these searches uses up its own limit, and together they use up the limit of the whole run.
+            slow.innerHTML = `<div class="item">${"a".repeat(60)}!</div>`.repeat(500);
+            await apply("before and after 500 slow searches");
+        } finally {
+            internals.setContentBlockers("");
+        }
+    });
+</script>

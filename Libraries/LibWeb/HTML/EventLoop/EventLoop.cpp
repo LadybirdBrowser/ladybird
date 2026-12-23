@@ -1649,11 +1649,14 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     // 22. For each doc of docs, update the rendering or user interface of doc and its node navigable to reflect the current state.
     for (auto& doc : docs.in_reverse()) {
         auto navigable = doc->navigable();
-        // AD-HOC: Script that ran earlier in this rendering update may have spun the event loop and run tasks that
-        //         detached doc from its navigable (e.g. after its iframe was removed).
+        // Resize observers and focus handlers can still change the tree after the first layout of this update.
+        if (doc->has_content_blocker_text_filters() && navigable && navigable->active_document().ptr() == doc.ptr())
+            doc->apply_content_blocker_text_filters();
         auto lay_out_first = taken_layout == TakenLayout::UpToDate ? LocalNavigable::LayOutFirst::Yes : LocalNavigable::LayOutFirst::No;
         if (Core::StatsLog::the() && navigable && !navigable->needs_repaint())
             did_update_rendering(*doc);
+        // AD-HOC: Script that ran earlier in this rendering update may have spun the event loop and run tasks that
+        //         detached doc from its navigable (e.g. after its iframe was removed).
         if (!navigable || !navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::HTMLEventLoopRenderingUpdate, lay_out_first))
             continue;
         ++m_rendering_scheduler_counters.paints;
