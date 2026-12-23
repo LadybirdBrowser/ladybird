@@ -385,6 +385,7 @@ fn create_compiled_script(vm: &Vm, script: Gc<EmbedderCell<CompiledScript>>) {
                 script.base_url.clone(),
                 script.options.clone(),
                 *muted_errors,
+                None,
             );
             OnFetchScriptComplete::Cpp(on_complete.clone()).run(vm, Some(&classic_script));
         }

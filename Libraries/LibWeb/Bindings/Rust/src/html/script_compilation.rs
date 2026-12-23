@@ -312,7 +312,7 @@ impl ScriptCompilation {
         self.program.is_none()
     }
 
-    fn compile(&mut self) {
+    pub(crate) fn compile(&mut self) {
         assert!(self.needs_compiling(), "a compilation compiles once");
         let program = EmbedderProgram::parse_and_compile(&self.source_text, self.program_type, self.line_number_offset);
         if self.cache_key.is_some() && program.compiled().is_some() {

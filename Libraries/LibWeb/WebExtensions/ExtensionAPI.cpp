@@ -634,7 +634,9 @@ bool create_content_script_context(DOM::Document& document, String const& extens
 
     auto& settings = document.relevant_settings_object();
     HTML::TemporaryExecutionContext execution_context { settings };
-    auto script = HTML::ClassicScript::create("ladybird-extension-api.js", Utf16String::from_utf8(extension_api_surface_script_source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+    // OPTIMIZATION: The surface script runs in every document with content scripts, so it is compiled once.
+    // NB: Its text is not kept here, as LibJS could not free it then once it parks the text.
+    auto script = HTML::ClassicScript::create_cached("ladybird-extension-api.js", Utf16String::from_utf8(extension_api_surface_script_source), settings, settings.api_base_url(), "extension surface script"_utf16, world_realm);
     web_extensions_run_surface_script(script, context, Utf16String::from_utf8(bootstrap_json).into_raw(), true);
     return true;
 }

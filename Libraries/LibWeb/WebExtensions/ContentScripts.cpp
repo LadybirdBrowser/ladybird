@@ -190,7 +190,11 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
     //     in the document do not run.
     if (!create_content_script_context(document, extension_uuid, extension_load_serial, api_bootstrap_json, *world_realm))
         return {};
-    return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+    // NB: All code that is not of a file has the URL of the extension, so the cache could only keep one such script.
+    if (base_url.serialize_path() == "/"sv)
+        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+    // OPTIMIZATION: The files of an extension run in every document that they match, so they are compiled once.
+    return HTML::ClassicScript::create_cached(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), Utf16String::formatted("extension {}", extension_uuid), *world_realm);
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/user_scripts
