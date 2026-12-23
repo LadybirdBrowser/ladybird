@@ -75,6 +75,7 @@
 #include <LibWebView/WebDriverSessionConfig.h>
 #include <RequestServer/SiteBinding.h>
 
+class CompositorWebContentServerEndpoint;
 class VideoPresentationClientEndpoint;
 
 #if defined(AK_OS_MACOS)
@@ -428,7 +429,7 @@ public:
     // Hands the Compositor its end of a video presentation channel for the renderer. False if the renderer has no
     // Compositor connection to pair it with.
     bool connect_video_presentation_to_compositor(WebContentClient&, IPC::ChannelEnd<VideoPresentationClientEndpoint> compositor_end);
-    void connect_worker_to_compositor(WebWorkerClient&, IPC::Reply<IPC::TransportHandle, u64> reply);
+    void connect_worker_to_compositor(WebWorkerClient&, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client, IPC::Reply<u64> reply);
     // Counts the Compositor processes that were launched, so that a client can tell which one it is connected to.
     u64 compositor_generation() const { return m_compositor_generation; }
     size_t compositor_restart_count() const { return m_compositor_restart_count; }
@@ -918,9 +919,11 @@ private:
     RefPtr<CompositorClient> m_compositor_client;
     struct PendingWorkerConnection {
         WeakPtr<WebWorkerClient> worker;
-        IPC::Reply<IPC::TransportHandle, u64> reply;
+        IPC::ChannelEnd<CompositorWebContentServerEndpoint> client;
+        IPC::Reply<u64> reply;
     };
     Vector<PendingWorkerConnection> m_workers_awaiting_compositor;
+    i32 m_next_web_content_connection_id { 0 };
 
     struct PendingScreenshot {
         WeakPtr<WebContentClient> client;

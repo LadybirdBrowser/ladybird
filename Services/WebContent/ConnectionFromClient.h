@@ -51,7 +51,9 @@
 #include <WebContent/WebContentClientEndpoint.h>
 #include <WebContent/WebContentServerEndpoint.h>
 
+class CompositorWebContentClientEndpoint;
 class FontClientEndpoint;
+class RenderClockClientEndpoint;
 class RequestClientEndpoint;
 class WebContentTestServerEndpoint;
 class WebUIServerEndpoint;
@@ -134,7 +136,7 @@ private:
     virtual void connect_to_request_server(IPC::ChannelEnd<RequestClientEndpoint> end, int client_id, Optional<Utf16String> top_level_site) override;
     virtual void connect_to_test_endpoint(IPC::ChannelEnd<WebContentTestServerEndpoint> end) override;
     virtual void disconnect_from_image_decoder() override;
-    virtual void connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) override;
+    virtual void connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id) override;
     virtual void set_site_compatibility_data(JsonValue data) override;
     virtual void set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot) override;
     virtual void compositor_process_reconnected() override;

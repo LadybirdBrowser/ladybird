@@ -166,7 +166,7 @@ Web::Compositor::CompositorConnection* ConnectionFromClient::wait_for_first_comp
         m_gave_up_waiting_for_first_compositor_connection = true;
         return nullptr;
     }
-    connect_to_compositor_process(message->take_handle(), message->take_render_clock_handle(), message->last_keyboard_dispatch_id());
+    connect_to_compositor_process(message->take_end(), message->take_render_clock_end(), message->last_keyboard_dispatch_id());
     return compositor_process_connection();
 }
 
@@ -611,9 +611,8 @@ void ConnectionFromClient::disconnect_from_image_decoder()
     WebWorker::post_to_worker_threads(disconnect);
 }
 
-void ConnectionFromClient::connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id)
+void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)
 {
-    auto transport = MUST(handle.create_transport());
     m_compositor_connection_replaced_another = !m_compositor_connection.is_null();
     if (m_compositor_connection) {
         m_compositor_connection->on_compositor_lost = nullptr;
@@ -625,7 +624,7 @@ void ConnectionFromClient::connect_to_compositor_process(IPC::TransportHandle ha
     // answer those keys, and its pointer events must still follow them.
     m_last_key_before_compositor_connection = max(m_last_key_before_compositor_connection, last_keyboard_dispatch_id);
     m_last_keyboard_scroll_result_id = m_last_key_before_compositor_connection;
-    m_compositor_connection = adopt_ref(*new Web::Compositor::CompositorConnection(move(transport)));
+    m_compositor_connection = MUST(end.connect<Web::Compositor::CompositorConnection>());
     m_compositor_connection->on_mouse_event = [this](Web::PageId page_id, Web::MouseEvent event) {
         mouse_event(page_id, {}, move(event), m_last_keyboard_scroll_result_id);
     };
@@ -643,7 +642,7 @@ void ConnectionFromClient::connect_to_compositor_process(IPC::TransportHandle ha
         async_request_video_presentation_channel();
     };
 
-    m_compositor_connection->attach_render_clock(move(render_clock_handle));
+    m_compositor_connection->attach_render_clock(render_clock_end);
     m_compositor_connection->hand_poster_to_paint_thread();
     dispatch_ready_input();
 }

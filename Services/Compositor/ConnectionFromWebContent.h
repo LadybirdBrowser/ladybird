@@ -25,6 +25,7 @@
 #include <LibImageDecoderClient/Client.h>
 
 class ImageDecoderClientEndpoint;
+class RenderClockServerEndpoint;
 
 namespace Compositor {
 
@@ -38,7 +39,7 @@ public:
     void set_on_death(Function<void(ConnectionFromWebContent&)> handler) { m_on_death = move(handler); }
 
     // The Browser makes this channel and hands each end to the process it belongs to.
-    void install_render_clock_channel(IPC::TransportHandle);
+    void install_render_clock_channel(IPC::ChannelEnd<RenderClockServerEndpoint> const&);
 
     WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
     void resume_after_preparing_message() { resume_handling_messages(); }
