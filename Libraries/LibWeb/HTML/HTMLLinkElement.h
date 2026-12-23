@@ -12,7 +12,6 @@
 #include <AK/Function.h>
 #include <AK/Utf16View.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibHTTP/Forward.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/DOM/RustFFI.h>
@@ -53,12 +52,6 @@ public:
     bool has_icon_keyword() const;
     // The loaded icon, where the element has the icon keyword.
     GC::Ptr<Favicon> favicon() const;
-
-    enum class LinkHeaderPhase : u8 {
-        PreMedia,
-        Media,
-    };
-    static void process_link_headers(DOM::Document&, NonnullRefPtr<HTTP::HeaderList> response_header_list, URL::URL const& response_url, LinkHeaderPhase);
 
     void set_parser_document(Badge<HTMLParser>, GC::Ref<DOM::Document> document) { m_parser_document = document; }
     void set_was_enabled_when_created_by_parser(Badge<HTMLParser>, bool was_enabled_when_created_by_parser) { m_was_enabled_when_created_by_parser = was_enabled_when_created_by_parser; }

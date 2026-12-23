@@ -1029,7 +1029,7 @@ fn extract_links_from_headers(headers: &(impl HeaderListView + ?Sized), response
     links
 }
 
-/// NB: Laid out as HTMLLinkElement::LinkHeaderPhase in HTML/HTMLLinkElement.h.
+/// NB: Laid out as LinkHeaderPhase in HTML/LinkHeaders.h.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code, reason = "C++ passes the phase")]

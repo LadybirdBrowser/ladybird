@@ -134,6 +134,7 @@
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/HashChangeEvent.h>
 #include <LibWeb/HTML/History.h>
+#include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
@@ -561,7 +562,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //        with document.
 
     // 25. Process link headers given document, navigationParams's response, and "pre-media".
-    HTML::HTMLLinkElement::process_link_headers(*document, navigation_params.response->header_list(), creation_url, HTML::HTMLLinkElement::LinkHeaderPhase::PreMedia);
+    HTML::process_link_headers(*document, navigation_params.response->header_list(), creation_url, HTML::LinkHeaderPhase::PreMedia);
 
     // FIXME: 26. If navigable is a top-level traversable, then process the `Speculation-Rules` header given document
     //        and navigationParams's response.
