@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A deleted shader stays usable until no program has it attached, and a deleted program until it is not current.
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl");
+        const names = {
+            [gl.NO_ERROR]: "NO_ERROR",
+            [gl.INVALID_VALUE]: "INVALID_VALUE",
+            [gl.INVALID_OPERATION]: "INVALID_OPERATION",
+        };
+        function compiledShader(type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            return shader;
+        }
+        function check(label, call) {
+            const result = call();
+            println(`${label}: ${names[gl.getError()]}, returns ${result}`);
+        }
+        function checkShader(label, shader) {
+            println(label);
+            check("  isShader()", () => gl.isShader(shader));
+            check("  DELETE_STATUS", () => gl.getShaderParameter(shader, gl.DELETE_STATUS));
+            check("  is a fragment shader", () => gl.getShaderParameter(shader, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER);
+            check("  getShaderSource()", () => gl.getShaderSource(shader));
+        }
+        function checkProgram(label, program) {
+            println(label);
+            check("  isProgram()", () => gl.isProgram(program));
+            check("  DELETE_STATUS", () => gl.getProgramParameter(program, gl.DELETE_STATUS));
+            check("  is current", () => gl.getParameter(gl.CURRENT_PROGRAM) === program);
+            check("  attached shaders", () => gl.getAttachedShaders(program)?.length);
+        }
+
+        const vertexShader = compiledShader(gl.VERTEX_SHADER, "void main() { gl_Position = vec4(0.0); }");
+        const fragmentShader = compiledShader(gl.FRAGMENT_SHADER, "uniform lowp vec4 u; void main() { gl_FragColor = u; }");
+        const programs = [gl.createProgram(), gl.createProgram()];
+        for (const program of programs) {
+            gl.attachShader(program, vertexShader);
+            gl.attachShader(program, fragmentShader);
+            gl.linkProgram(program);
+        }
+
+        gl.deleteShader(fragmentShader);
+        gl.deleteShader(fragmentShader);
+        checkShader("Deleted shader attached to two programs", fragmentShader);
+
+        const otherShader = compiledShader(gl.FRAGMENT_SHADER, "void main() {}");
+        check("Detaching a shader that is not attached", () => gl.detachShader(programs[0], otherShader));
+        check("Attached shaders after that", () => gl.getAttachedShaders(programs[0]).length);
+
+        gl.detachShader(programs[0], fragmentShader);
+        checkShader("Detached from the first program", fragmentShader);
+
+        gl.useProgram(programs[1]);
+        const location = gl.getUniformLocation(programs[1], "u");
+        gl.deleteProgram(programs[1]);
+        gl.deleteProgram(programs[1]);
+        checkProgram("Deleted current program", programs[1]);
+        check("  uniform4f()", () => gl.uniform4f(location, 1, 2, 3, 4));
+        check("  getUniform()", () => gl.getUniform(programs[1], location).join());
+        checkShader("Shader of the deleted current program", fragmentShader);
+
+        gl.useProgram(null);
+        checkProgram("Deleted program that is no longer current", programs[1]);
+        checkShader("Shader of the program that is gone", fragmentShader);
+        check("Other shader of that program", () => gl.isShader(vertexShader));
+    });
+</script>

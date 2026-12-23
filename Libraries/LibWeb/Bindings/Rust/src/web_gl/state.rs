@@ -41,6 +41,7 @@ use super::web_gl_renderbuffer::WebGLRenderbuffer;
 use super::web_gl_rendering_context_base::WebGLContextAttributes;
 use super::web_gl_rendering_context_overloads::TexImageSource;
 use super::web_gl_sampler::WebGLSampler;
+use super::web_gl_shader::WebGLShader;
 use super::web_gl_texture::WebGLTexture;
 use super::web_gl_transform_feedback::{TransformFeedbackActivity, WebGLTransformFeedback};
 use super::web_gl_uniform_location::WebGLUniformLocation;
@@ -558,6 +559,33 @@ impl ContextState {
                 self.set_error(GL_INVALID_OPERATION);
                 None
             }
+        }
+    }
+
+    pub(crate) fn set_current_program(&self, program: Option<Ref<WebGLProgram>>) {
+        if let Some(program) = program {
+            program.parent().did_attach();
+        }
+        if let Some(previous_program) = self.current_program.replace(program)
+            && let Some(handle) = previous_program.parent().did_detach()
+        {
+            self.delete_program_in_gl(previous_program, handle);
+        }
+    }
+
+    /// Deleting a program detaches its shaders, which may have been deleted before it.
+    pub(crate) fn delete_program_in_gl(&self, program: Ref<WebGLProgram>, handle: u32) {
+        self.proxy.delete_program(handle);
+        for attached_shader in [&program.attached_vertex_shader, &program.attached_fragment_shader] {
+            if let Some(shader) = attached_shader.take() {
+                self.did_detach_shader(shader);
+            }
+        }
+    }
+
+    pub(crate) fn did_detach_shader(&self, shader: Ref<WebGLShader>) {
+        if let Some(handle) = shader.parent().did_detach() {
+            self.proxy.delete_shader(handle);
         }
     }
 

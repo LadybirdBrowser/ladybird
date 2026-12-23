@@ -42,7 +42,7 @@ use super::web_gl_texture::WebGLTexture;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Inherits, Ref};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::html::offscreen_canvas::OffscreenCanvas;
 
@@ -229,6 +229,7 @@ impl<V: Version> RenderingContext<V> {
             GL_FRAGMENT_SHADER => program.attached_fragment_shader.set(Some(shader)),
             _ => unreachable!("a shader is a vertex shader or a fragment shader"),
         }
+        shader.parent().did_attach();
         Ok(())
     }
 
@@ -648,11 +649,7 @@ impl<V: Version> RenderingContext<V> {
         let Some(handle) = self.handle_for_deletion_of(program) else {
             return Ok(());
         };
-        self.proxy.delete_program(handle);
-
-        if holds_object(&self.current_program, program) {
-            self.current_program.set(None);
-        }
+        self.delete_program_in_gl(program, handle);
         Ok(())
     }
 
@@ -739,13 +736,18 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         };
 
-        self.proxy.detach_shader(program_handle, shader_handle);
-
-        match shader.r#type() {
-            GL_VERTEX_SHADER => program.attached_vertex_shader.set(None),
-            GL_FRAGMENT_SHADER => program.attached_fragment_shader.set(None),
-            _ => {}
+        let attached_shader = match shader.r#type() {
+            GL_VERTEX_SHADER => &program.attached_vertex_shader,
+            _ => &program.attached_fragment_shader,
+        };
+        if !holds_object(attached_shader, shader) {
+            self.set_error(GL_INVALID_OPERATION);
+            return Ok(());
         }
+
+        self.proxy.detach_shader(program_handle, shader_handle);
+        attached_shader.set(None);
+        self.did_detach_shader(shader);
         Ok(())
     }
 
@@ -1551,11 +1553,11 @@ impl<V: Version> RenderingContext<V> {
             program_handle = handle;
         }
 
+        self.proxy.use_program(program_handle);
         // NB: GL refuses to change the program while transform feedback is active and not paused.
         if !self.transform_feedback_activity(|activity| activity.is_active_and_unpaused()) {
-            self.current_program.set(program);
+            self.set_current_program(program);
         }
-        self.proxy.use_program(program_handle);
         Ok(())
     }
 
