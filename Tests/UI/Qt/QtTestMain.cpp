@@ -18,6 +18,8 @@ int main(int argc, char** argv)
     }
 
     qputenv("QT_QPA_PLATFORM", "offscreen");
+    // The platform theme of the desktop would bring in its own icons and settings.
+    qunsetenv("QT_QPA_PLATFORMTHEME");
     int result = 0;
     {
         QApplication application(argc, argv);

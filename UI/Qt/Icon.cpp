@@ -174,6 +174,15 @@ QIcon favicon_in_color(QIcon const& favicon, QColor const& color)
     return QIcon(new RecoloredIconEngine(favicon, color));
 }
 
+QIcon theme_icon_in_color(QString const& name, QColor const& color)
+{
+    // Qt falls back from a symbolic icon to one with a shorter name, which can be a full-color drawing that would be a
+    // blob in one color. Such an icon does not count as the theme's own.
+    if (!QIcon::hasThemeIcon(name))
+        return {};
+    return QIcon(new RecoloredIconEngine(QIcon::fromTheme(name), color));
+}
+
 // Parses the path data of an SVG <path> element. Only the commands used by the icons below are understood: moveto,
 // lineto, horizontal and vertical lineto, cubic and quadratic Bézier curves and their smooth forms, elliptical arcs and
 // closepath, absolute and relative.
