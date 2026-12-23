@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) 2018-2020, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The html element, https://html.spec.whatwg.org/multipage/semantics.html#the-html-element
+
+use super::title::body_element;
+use super::title::is_body_or_frameset;
+use crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION;
+use crate::css::style::element_facts::record_element_facts;
+use crate::dom::cssom_view;
+use crate::dom::element_steps::ChildrenChangeKind;
+use crate::dom::layout_invalidation::set_needs_layout_tree_update;
+use crate::dom::node_ref::NodeRef;
+use crate::layout::node_data::NodeFlag;
+use crate::stage::MainThread;
+
+pub(crate) fn children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    html: NodeRef,
+    _: ChildrenChangeKind,
+    _: Option<NodeRef>,
+) {
+    publish_body_construction_facts(main_thread, html);
+}
+
+pub(super) fn publish_body_construction_facts(main_thread: &mut MainThread<'_>, html: NodeRef) {
+    for child in html.children().filter(|&child| is_body_or_frameset(child)) {
+        record_element_facts(main_thread, child, ELEMENT_FACTS_CONSTRUCTION);
+
+        // The box of an element that starts or stops being the body element is built again.
+        if box_is_of_body_element(main_thread, child)
+            .is_some_and(|box_is_of_body| box_is_of_body != (body_element(child.document()) == Some(child)))
+        {
+            set_needs_layout_tree_update(main_thread, child);
+        }
+    }
+}
+
+fn box_is_of_body_element(main_thread: &MainThread<'_>, element: NodeRef) -> Option<bool> {
+    if !element.read(main_thread).core().has_layout_box() {
+        return None;
+    }
+    let host = cssom_view::host_of(main_thread, element)?;
+    let row = cssom_view::layout_node(main_thread, host, element)?;
+    let flags = host.row_identities(cssom_view::forced_read()).identity_flags(row);
+    Some(flags & NodeFlag::IsBody as u32 != 0)
+}

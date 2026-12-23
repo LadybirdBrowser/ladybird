@@ -282,7 +282,7 @@ pub(crate) fn body_element(document: NodeRef) -> Option<NodeRef> {
     first_child_where(html, is_body_or_frameset)
 }
 
-fn is_body_or_frameset(node: NodeRef) -> bool {
+pub(super) fn is_body_or_frameset(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLBodyElement) || node.class_id().is_a(NodeClassId::HTMLFrameSetElement)
 }
 

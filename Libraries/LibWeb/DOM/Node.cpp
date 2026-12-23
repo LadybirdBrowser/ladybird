@@ -990,13 +990,8 @@ void Node::end_move(MoveScope& scope, Node& old_parent, Node& new_parent, GC::Pt
     if (!scope.previous_read_write_states.is_empty())
         CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
 
-    // NB: A move runs no children changed steps, which is where an <html> element publishes which child is the body,
-    //     and where a media element keeps its resource selection pointer in place and resumes a selection that waits
-    //     for a new source.
-    for (auto* parent : { &old_parent, &new_parent }) {
-        if (auto* html_element = as_if<HTML::HTMLHtmlElement>(*parent))
-            html_element->publish_body_construction_facts();
-    }
+    // NB: A move runs no children changed steps, which is where a media element keeps its resource selection pointer in
+    //     place and resumes a selection that waits for a new source.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_parent))
         media_element->child_moved_out(*this, old_previous_sibling.ptr());
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(new_parent))
@@ -1551,9 +1546,6 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
 // https://dom.spec.whatwg.org/#concept-node-move-ext
 void Node::moved_from(IsSubtreeRoot, GC::Ptr<Node>)
 {
-    // Reordering body elements within the same parent can change the default keyboard event target.
-    if (is_html_body_element() || is_html_frameset_element())
-        document().page().keyboard_scroll_dom_tree_changed(*this);
     recompute_editable_subtree_flag();
     derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
     publish_dom_paint_facts();
@@ -2113,6 +2105,11 @@ void Node::publish_dom_paint_facts()
     marks.has_dom_paint_facts = true;
     marks.dom_paint_facts = facts;
     mark_box(marks);
+}
+
+void RustFFI::web_dom_set_needs_layout_tree_update(Node* node)
+{
+    node->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
 }
 
 void Node::set_needs_layout_update(SetNeedsLayoutReason reason)

@@ -271,8 +271,8 @@ pub(crate) fn move_node(
     // 27. Queue a tree mutation record for newParent with « node », « », newPreviousSibling, and child.
     queue_a_tree_mutation_record(main_thread, new_parent, &[node], &[], new_previous_sibling, child);
 
-    // NB: The callback does what the move does for the styles it changed, and for an <html> or media element parent,
-    //     see hooks::end_move().
+    // NB: The callback does what the move does for the styles it changed, and for a media element parent, see
+    //     hooks::end_move().
     hooks::end_move(main_thread, scope, node, old_parent, new_parent, old_previous_sibling);
 
     bump_dom_tree_version(main_thread, old_parent);

@@ -3759,7 +3759,7 @@ pub(crate) fn run_moving_steps(
 
 /// What moving `node` from `old_parent`, where its previous sibling was `old_previous_sibling`, into `new_parent` does
 /// after steps 26 and 27: invalidates the styles of the elements whose `:read-write` state the move changed, and does
-/// for an <html> or media element parent what the children changed steps, which a move does not run, would have done.
+/// for a media element parent what the children changed steps, which a move does not run, would have done.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
