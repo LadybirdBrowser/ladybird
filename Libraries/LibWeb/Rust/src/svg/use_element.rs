@@ -18,7 +18,6 @@ use crate::dom::cssom_view::host_of;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use crate::dom::hooks::{self, HookException, IsSubtreeRoot};
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_class::NodeClassId;
@@ -381,15 +380,7 @@ fn instance_root(use_element: NodeRef) -> Option<NodeRef> {
         .find(|child| child.class_id().is_a(NodeClassId::SVGElement))
 }
 
-/// The steps that run once a new use element is made.
-///
-/// # Safety
-///
-/// The use element must be new and live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_use_element_initialize(use_element: EntryNode<'_>) {
-    let (mut main_thread, use_element) = use_element.enter();
-    let main_thread = &mut main_thread;
+pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
     ensure_svg_use(main_thread, use_element, || {
         SvgUse::UseElement(UseElementState {
             element_instances: InstancesField::new(),
@@ -633,7 +624,7 @@ fn references(use_element: NodeRef, svg_element: NodeRef) -> bool {
     referenced_element(use_element).is_some_and(|to_clone| to_clone.is_inclusive_ancestor_of(svg_element))
 }
 
-fn svg_element_changed(main_thread: &mut MainThread<'_>, use_element: NodeRef, svg_element: NodeRef) {
+fn referenced_svg_element_changed(main_thread: &mut MainThread<'_>, use_element: NodeRef, svg_element: NodeRef) {
     if !use_state(use_element).reclone_pending.get() && references(use_element, svg_element) {
         request_reclone(main_thread, use_element);
     }
@@ -1079,7 +1070,7 @@ fn update_use_elements_that_reference(main_thread: &mut MainThread<'_>, element:
         if is_loading {
             svg_element_changed_before_parsing_complete(use_element, element);
         } else {
-            svg_element_changed(main_thread, use_element, element);
+            referenced_svg_element_changed(main_thread, use_element, element);
         }
     });
 }
@@ -1098,33 +1089,25 @@ fn remove_from_use_elements_that_reference(main_thread: &mut MainThread<'_>, ele
 
 /// Has the element instances of `element`, an SVG element that changed, and the use elements that reference it, follow
 /// the change.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    invalidate_element_instances(&mut main_thread, element, ElementInstancesToInvalidate::All);
-    update_use_elements_that_reference(&mut main_thread, element);
+pub(super) fn svg_element_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::All);
+    update_use_elements_that_reference(main_thread, element);
 }
 
 /// Has the use elements that reference `element`, an SVG element that was inserted, follow the insertion.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_inserted(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    update_use_elements_that_reference(&mut main_thread, element);
+pub(super) fn svg_element_inserted(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    update_use_elements_that_reference(main_thread, element);
 }
 
 /// Runs the removing steps of `element`, an SVG element that was removed from the tree whose root is `old_root`, for
 /// the markers it names, its element instances and the use elements that reference it. Answers whether the element was
 /// referenceable, rather than in or under the shadow tree of a use element.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_removed(element: EntryNode<'_>, old_root: &LentNode) -> bool {
-    let (mut main_thread, element) = element.enter();
-    let old_root = old_root.hold(&main_thread);
-    set_referenced_resource_ids(
-        &mut main_thread,
-        element,
-        ReferencingStyle::Element,
-        ResourceIds::default(),
-    );
+pub(super) fn svg_element_removed_from_tree(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_root: NodeRef,
+) -> bool {
+    set_referenced_resource_ids(main_thread, element, ReferencingStyle::Element, ResourceIds::default());
 
     let root = element.root();
     // NB: The entry of any other element instance that leaves its shadow tree does nothing until a prune drops it.
@@ -1147,8 +1130,8 @@ pub extern "C" fn rust_svg_element_removed(element: EntryNode<'_>, old_root: &Le
     }
 
     if !root.is_shadow_root() {
-        remove_from_use_elements_that_reference(&mut main_thread, element, old_root);
+        remove_from_use_elements_that_reference(main_thread, element, old_root);
     }
-    invalidate_element_instances(&mut main_thread, element, ElementInstancesToInvalidate::InDocument);
+    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::InDocument);
     true
 }

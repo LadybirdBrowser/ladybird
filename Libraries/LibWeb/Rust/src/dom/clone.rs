@@ -29,6 +29,7 @@ use super::element_factory::create_an_uncustomized_element;
 use super::element_steps;
 use super::hooks;
 use super::hooks::HookException;
+use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_objects;
 use super::node_ref::NodeRef;
@@ -49,6 +50,7 @@ use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::namespace;
 use crate::stage::MainThread;
+use crate::svg::svg_element;
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
 /// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
@@ -299,6 +301,9 @@ fn clone_and_append(
             && !hooks::run_element_cloning_steps(main_thread, cloning.exception, node, copy, subtree)
         {
             return Err(CloneError::Threw);
+        }
+        if runs_cxx_cloning_steps && node.class_id().is_a(NodeClassId::SVGElement) {
+            svg_element::html_or_svg_cloning_steps(main_thread, node, copy);
         }
         // NB: The steps of the class run after the common C++ steps, even when the latter had nothing to do.
         if let Some(cloning_steps) = element_steps::cloning_steps(node.class_id()) {

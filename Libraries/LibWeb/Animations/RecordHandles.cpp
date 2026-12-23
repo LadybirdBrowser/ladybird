@@ -95,7 +95,7 @@ static bool subtree_has_referenceable_svg_element(DOM::Element const& target)
 {
     bool has_referenceable_svg_element = false;
     target.for_each_in_inclusive_subtree_of_type<SVG::SVGElement>([&](SVG::SVGElement const& element) {
-        if (!element.is_referenceable_in_display_none_subtree())
+        if (!DOM::RustFFI::rust_svg_element_is_referenceable_in_display_none_subtree(&element))
             return TraversalDecision::Continue;
         has_referenceable_svg_element = true;
         return TraversalDecision::Break;

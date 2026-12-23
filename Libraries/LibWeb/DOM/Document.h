@@ -995,7 +995,7 @@ public:
     void settle_elements_whose_assigned_slot_changed(AssignedSlotChanges, Layout::BegunRead const&, Function<void(Element&)> const& compose_element);
     void set_has_completed_style_update() { m_has_completed_style_update = true; }
     void mark_style_attribute_dirty(Element&);
-    void mark_svg_presentation_attribute_style_dirty(SVG::SVGElement&);
+    void mark_svg_presentation_attribute_style_dirty(Element&);
     void flush_dirty_svg_presentation_attribute_styles();
     void synchronize_dirty_style_attributes();
     void flush_deferred_style_change_event();
@@ -1308,6 +1308,7 @@ public:
         Structure,
     };
     void note_svg_paint_resources_changed();
+    void svg_resource_element_removed();
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
@@ -1884,7 +1885,7 @@ private:
     // NB: Declared beside the flags above, so that they pack without padding.
     bool m_suppresses_attribute_style_invalidation { false };
     GC::WeakHashSet<Element> m_elements_with_dirty_style_attributes;
-    GC::WeakHashSet<SVG::SVGElement> m_elements_with_dirty_svg_presentation_attribute_style;
+    GC::WeakHashSet<Element> m_elements_with_dirty_svg_presentation_attribute_style;
     // Elements whose style attribute a style update left out of sync with their inline style, as nothing of the style
     // engine read it then.
     GC::WeakHashSet<Element> m_elements_with_unreported_style_attributes;

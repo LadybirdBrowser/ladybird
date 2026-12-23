@@ -44,8 +44,8 @@ use crate::css::style_compute::{
 };
 use crate::css::style_value::style_value_create_grid_track_size_list;
 use crate::css::style_value::{
-    CalculatedPayload, RetainedNumericRangeByType, RetainedNumericRangeList, StyleValueBox, StyleValueData,
-    rust_style_value_create_value_list, unresolved_style_value_from_source,
+    CalculatedPayload, RetainedNumericRangeByType, RetainedNumericRangeList, RetainedStyleValueDataList, StyleValueBox,
+    StyleValueData, TransformationPayload, rust_style_value_create_value_list, unresolved_style_value_from_source,
 };
 pub use crate::css::style_value::{ReifiedUnresolvedSegment, RetainedStyleValueData as RetainedStyleValue};
 use crate::css::style_value_arc::StyleValueArc;
@@ -696,19 +696,14 @@ pub fn transformation_style_value(
     transform_function: TransformFunction,
     values: Vec<RetainedStyleValue>,
 ) -> RetainedStyleValue {
-    let values: Vec<_> = values.into_iter().map(|value| value.into_raw().cast()).collect();
-    // SAFETY: This hands over one strong reference to each of the values.
-    unsafe {
-        RetainedStyleValue::from_raw(
-            crate::css::style_value::rust_style_value_create_transformation(
-                property_id,
-                transform_function as u8,
-                values.as_ptr(),
-                values.len(),
-            )
-            .cast(),
-        )
-    }
+    RetainedStyleValue::from_owned(StyleValueData::Transformation(StyleValueBox::new(
+        TransformationPayload {
+            property: property_id,
+            transform_function: transform_function as u8,
+            values: RetainedStyleValueDataList::from_retained_values(values),
+            matrix_values: RetainedStyleValueDataList::from_retained_values(Vec::new()),
+        },
+    )))
 }
 
 /// The function and the arguments of a <transform-function> value.

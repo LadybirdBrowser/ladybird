@@ -70,7 +70,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/SVG/SVGElement.h>
+#include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebDriver/JSON.h>
@@ -189,8 +189,8 @@ void StyleComputer::end_style_record_view_epoch() const
 void StyleEngineFFI::web_css_publish_attribute_facts_of_registered_element(DOM::Node const* node)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    if (auto* svg_element = as_if<SVG::SVGElement>(element))
-        Layout::RustFFI::rust_svg_publish_attribute_facts(svg_element->document().layout_node_arena().host(), svg_element);
+    if (element.is_svg_element())
+        Layout::RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element);
     else if (auto* mathml_element = as_if<MathML::MathMLElement>(element))
         DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
 }
@@ -214,7 +214,11 @@ void StyleComputer::prepare_elements_for_style_computation()
             break;
         for (auto style_node : elements) {
             auto element = element_for_style_node(style_node);
-            if (element && element->is_connected())
+            if (!element || !element->is_connected())
+                continue;
+            if (is<SVG::SVGUseElement>(*element))
+                DOM::RustFFI::rust_svg_use_element_prepare_for_style_computation(element.ptr());
+            else
                 element->prepare_for_style_computation({});
         }
     }
@@ -813,8 +817,8 @@ RequiredInvalidationAfterStyleChange StyleComputer::install_transition_sample(La
     element.refresh_computed_style(read, pseudo_element, InstalledStyle::adopt(publication.record));
     if (auto* layout_node = pseudo_element.has_value() ? element.pseudo_element_unsafe_layout_node(read, *pseudo_element) : element.unsafe_layout_node(read))
         layout_node->apply_animated_style(element.installed_style(pseudo_element), publication.invalidation);
-    if (auto* svg_element = as_if<SVG::SVGElement>(element); svg_element && !pseudo_element.has_value())
-        svg_element->note_svg_paint_resource_description_may_have_changed();
+    if (element.is_svg_element() && !pseudo_element.has_value())
+        DOM::RustFFI::rust_svg_element_style_changed(&element);
     return decode_style_invalidation(publication.invalidation.invalidation);
 }
 

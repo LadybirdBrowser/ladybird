@@ -186,7 +186,6 @@
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
@@ -741,7 +740,7 @@ void Document::mark_style_attribute_dirty(Element& element)
         m_elements_with_dirty_style_attributes.set(element);
 }
 
-void Document::mark_svg_presentation_attribute_style_dirty(SVG::SVGElement& element)
+void Document::mark_svg_presentation_attribute_style_dirty(Element& element)
 {
     if (element.is_connected())
         m_elements_with_dirty_svg_presentation_attribute_style.set(element);
@@ -753,8 +752,10 @@ void Document::flush_dirty_svg_presentation_attribute_styles()
         return;
     auto elements = move(m_elements_with_dirty_svg_presentation_attribute_style);
     for (auto& element : elements) {
-        if (element.is_connected() && &element.document() == this)
-            element.publish_presentation_attribute_style();
+        if (element.is_connected() && &element.document() == this) {
+            flush_deferred_style_change_event();
+            CSS::StyleComputer::collect_presentational_hint_properties({ element });
+        }
     }
 }
 
@@ -7531,6 +7532,33 @@ void Document::note_svg_paint_resources_changed()
         return;
     if (Layout::RustFFI::render_state_note_svg_paint_resources_changed(m_layout_node_arena->host()))
         set_needs_repaint(InvalidateDisplayList::No);
+}
+
+void Document::svg_resource_element_removed()
+{
+    set_needs_repaint(InvalidateDisplayList::PaintCommands);
+}
+
+void RustFFI::web_svg_note_paint_resources_changed(Node* document)
+{
+    as<Document>(*document).note_svg_paint_resources_changed();
+}
+
+void RustFFI::web_svg_resource_element_removed(Node* document)
+{
+    as<Document>(*document).svg_resource_element_removed();
+}
+
+void RustFFI::web_svg_presentation_attribute_style_changed(Node* element)
+{
+    auto& document = element->document();
+    document.flush_deferred_style_change_event();
+    document.mark_svg_presentation_attribute_style_dirty(as<Element>(*element));
+}
+
+void RustFFI::web_svg_schedule_clip_update(Layout::BegunRead const* read, Node* element)
+{
+    element->document().schedule_accumulated_visual_context_update(*read, as<Element>(*element), Document::AccumulatedVisualContextUpdateScope::Structure);
 }
 
 bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const

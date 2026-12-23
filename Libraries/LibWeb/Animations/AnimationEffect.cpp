@@ -21,7 +21,6 @@
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::Animations {
@@ -266,8 +265,8 @@ void AnimationUpdateContext::Samples::publish()
                 continue;
             auto invalidation = CSS::decode_style_invalidation(animated_property_invalidation.invalidation);
             target->refresh_computed_style(read, element.pseudo_element(), move(published_styles[i]));
-            if (auto* svg_element = as_if<SVG::SVGElement>(*target); svg_element && !element.pseudo_element().has_value())
-                svg_element->note_svg_paint_resource_description_may_have_changed();
+            if (target->is_svg_element() && !element.pseudo_element().has_value())
+                DOM::RustFFI::rust_svg_element_style_changed(target.ptr());
 
             // Box-type, overflow, and text-alignment adjustments consume the unadjusted base values,
             // which an animation-only overlay update deliberately does not reconstruct. Publish an

@@ -18,6 +18,8 @@ pub enum LayoutUpdateReason {
     CanvasWidthOrHeightChange,
     DefaultPreferredSizeAttributeChange,
     MathMLAttributeChange,
+    SVGResourceElementAttributeChange,
+    SVGViewBoxChange,
 }
 
 unsafe extern "C" {

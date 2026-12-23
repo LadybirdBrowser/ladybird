@@ -140,10 +140,6 @@ pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
-/// Whether the C++ class has presentational hints beyond those of every element, which C++ maps as it collects them,
-/// see element_steps.rs.
-/// https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
-pub const NODE_CLASS_HAS_PRESENTATIONAL_HINTS: u16 = 1 << 7;
 /// Whether the C++ class works out the box its elements ask for, which C++ does as layout asks for it, see
 /// element_steps.rs.
 pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
