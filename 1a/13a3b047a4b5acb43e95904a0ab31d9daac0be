@@ -1,0 +1,254 @@
+Ladybird follows Chrome where Chrome and Firefox differ because
+declarativeNetRequest is Chrome’s API and Ladybird runs extensions
+from the Chrome Web Store. We measured the results below by running
+Chrome for Testing 154.0.8037.57 and Firefox 162.0.1 headless, with two
+Manifest V3 extensions loaded in order, A then B.
+
+Chrome accepted an empty string for both header operations. The
+server got the empty request header A set, and the page read the
+empty response header A appended. In indexed_rule.cc, Chromium’s
+ValidateHeadersForModification() requires a string value, and in
+http_util.cc, HttpUtil::IsValidHeaderValue() accepts an empty string.
+Firefox rejected both updates. In ExtensionDNR.sys.mjs, RuleValidator
+treats an empty string as missing in #checkActionModifyHeaders(). WebKit
+checks for a string in “_validateHeaderInfoDictionary:isRequestHeader:”
+and accepts an empty string in isHeaderValueValid(). Both are in
+_WKWebExtensionDeclarativeNetRequestRule.mm.
+
+With only “other” in requestMethods, Chrome blocked PROPFIND and
+allowed GET. Firefox allowed both requests. Chrome rejected “propfind”
+in requestMethods. Firefox accepted the rule and blocked PROPFIND.
+Chromium declares requestMethods and excludedRequestMethods in
+declarative_net_request.webidl. Both take only RequestMethod values.
+In request_params.cc, Chromium’s RequestParams constructor calls
+GetRequestMethod() in utils.cc, which groups unlisted HTTP methods under
+“other”. In ExtensionDNR.sys.mjs, RuleValidator accepts lowercase method
+names in #checkCondRequestMethods(). RequestDetails.fromChannelWrapper()
+lowercases the method, and RequestEvaluator compares it literally
+in #matchesRuleCondition().
+
+Ladybird gives WebSockets no HTTP method for rule matching. In
+Chrome for Testing 154.0.8037.57, a ws:// connection opened with a
+block rule for GET, and failed with one for the WebSocket resource
+type. For excludedRequestMethods we followed the documentation for
+RuleCondition.requestMethods in declarative_net_request.webidl.
+We didn’t measure that case. In Chromium, RequestParams passes the
+URL scheme check to GetRequestMethod() in utils.cc, which returns
+RequestMethod_NON_HTTP even for a GET handshake.
+
+In Firefox, RequestDetails.fromChannelWrapper() lowercases the
+channel method and RequestEvaluator checks it in #matchesRuleCondition()
+in ExtensionDNR.sys.mjs. In WebKit, ruleInWebKitFormat expands the
+method conditions into separate content-blocking rules in the file
+_WKWebExtensionDeclarativeNetRequestRule.mm.
+
+When A and B both appended to X-App, Chrome returned “b, a” and
+Firefox returned “b”. When A set X-Set and B appended to it, both
+returned “b”. In ruleset_manager.cc, Chromium’s RulesetManager
+visits the newest extension first in GetModifyHeadersActions(). In
+web_request_api_helpers.cc, the first operation determines which
+ones can follow it. DNRHeaderAction::ConflictsWithSubsequentAction()
+allows another extension to append after an append. In Firefox’s
+ExtensionDNR.sys.mjs, ModifyHeadersBase checks in #isOperationAllowed()
+that both operations come from the same extension.
+
+The page on 127.0.0.1 requested images from localhost. Only Chrome
+loaded the redirect to page-host.png, exposed to the page alone.
+Both browsers failed to load target-host.png, exposed only to the
+image host, and private.png, absent from web_accessible_resources.
+In Chromium’s url_request_util.cc, AllowCrossRendererResourceLoad()
+passes the request initiator to IsResourceWebAccessibleRedirect().
+In web_accessible_resources_info.cc, IsResourceWebAccessibleImpl()
+checks the initiating origin against the entry’s matches. In Firefox’s
+ExtensionDNR.sys.mjs, NetworkIntegration.applyRedirect() calls
+redirectTo(). In nsContentSecurityManager.cpp, AsyncOnChannelRedirect()
+checks the new channel and the redirecting channel’s principal.
+
+Ladybird stores dynamic rules by extension UUID and keeps session rules
+in memory. Firefox’s ExtensionDNRStore.sys.mjs writes dynamic rules in
+updateDynamicRules(). RuleManager in ExtensionDNR.sys.mjs owns session
+rules. Chromium’s RulesMonitorService in rules_monitor_service.cc
+has UpdateDynamicRules() and UpdateSessionRules(). WebKit keeps its
+session store in memory in declarativeNetRequestSessionRulesStore() in
+WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
+Ladybird uses the limits in Firefox’s ExtensionDNRLimits.sys.mjs,
+including the separate 5000-rule limits. RuleValidator and the quota
+checks in ExtensionDNR.sys.mjs supply the rejection strings extensions
+can compare. Schema errors and unsupported features have local messages.
+
+Ladybird follows CompiledUrlFilter, compareRule(), and RequestEvaluator
+in ExtensionDNR.sys.mjs. Session rules win otherwise equal ties with
+dynamic rules. Across extensions, blocks win over redirects and scheme
+upgrades, then allows. Chromium’s CompositeMatcher::GetAction() in
+composite_matcher.cc and RulesetManager::GetAction() resolve conflicts
+in two stages too. The latter lives in ruleset_manager.cc.
+
+Ladybird checks host access to the request URL and, for subresources,
+the initiator in the requesting tab. RequestServer includes activeTab
+origins in its URL filter. Only the Hub knows which tab has the grant.
+
+In Chrome for Testing 154.0.8037.57, an extension with activeTab and
+declarativeNetRequest had no permanent host permissions. Clicking its
+toolbar button on site.test let it set a response header and redirect
+a fetch on that origin. Neither rule applied before the click, in a
+second tab on site.test, or after the first tab visited away.test and
+returned to the original site.
+
+In Chromium, ActiveTabPermissionGranter::GrantIfRequested() adds the
+origin to the tab’s permissions. In ruleset_manager.cc, RulesetManager::
+ShouldEvaluateRulesetForRequest() passes the request’s tab ID to
+WebRequestPermissions::CanExtensionAccessURL(). In the source for
+web_request_permissions.cc, GetHostAccessForURL() passes that ID to
+PermissionsData::GetPageAccess() for both the URL and the initiator.
+
+In the Firefox source, RequestDetails.canExtensionModify() checks
+both URLs without a tab ID in ExtensionDNR.sys.mjs. WebKit checks
+the tab’s temporaryPermissionMatchPattern() on navigation and clears
+the grant in WebExtensionContext::didCommitLoadForFrame() when the
+URL no longer matches the pattern.
+
+Navigations need no initiator grant. The declarativeNetRequest
+permission alone allows blocking, allowing and upgrading. The private-
+session check follows startDNREvaluation() in ExtensionDNR.sys.mjs.
+
+As in Firefox’s beforeWebRequestEvent() and NetworkIntegration in
+ExtensionDNR.sys.mjs, listeners see changed headers and can’t override
+a block or redirect. Ladybird checks the current rules at each stage.
+Firefox keeps the matches from the start of the request. Ladybird uses
+reverse load order for ties across extensions. Firefox gives priority to
+the last manager created in getRuleManager().
+
+A redirect to the request URL suppresses header changes in Ladybird. In
+Firefox, RequestEvaluator.evaluateRequest() selects the redirect alone
+before NetworkIntegration.applyRedirect() compares the URLs.
+
+Ladybird lets a blocking webRequest listener cancel a WebSocket
+handshake even if a redirect rule wins. In Chrome for Testing, both
+154.0.8037.57 and 137.0.7151.119 opened the original WS and WSS
+connections for redirects to HTTP, WS and an extension resource.
+With a Manifest V2 listener in 137, the page got an error for each
+one and the server got no handshake. In 154, the unpacked listener
+couldn’t cancel even the control connection.
+
+In Chromium, ParseRedirect() in indexed_rule.cc accepts WebSocket
+URLs. In ruleset_matcher_base.cc, RulesetMatcherBase declines to
+redirect WebSocket handshakes in CreateRedirectAction(). In Firefox,
+NetworkIntegration.applyRedirect() in ExtensionDNR.sys.mjs calls
+redirectTo(). WebSocketChannel::AsyncOnChannelRedirect() accepts
+only internal redirects and strict transport security upgrades in
+WebSocketChannel.cpp. In WebKit, ThreadableWebSocketChannel.cpp
+checks for blocking and scheme upgrades in validateURL(), but ignores
+ordinary redirects for WebSockets.
+
+Ladybird accepts WS and WSS redirect targets. Chrome 154 accepted
+both, and HTTP and HTTPS fetches redirected to either scheme failed.
+Ladybird rejects those destinations when applying a fetch redirect.
+
+In Ladybird, an upgradeScheme rule at priority 2 wins over a block
+at priority 1 in the same ruleset even when the URL can’t change.
+Both Chrome versions loaded HTTPS, opened WSS and upgraded HTTP to
+HTTPS. A block alone stopped all three. In Chromium, the function
+ExtensionUrlPatternIndexMatcher::GetActionHelper() selects one rule
+in extension_url_pattern_index_matcher.cc before CreateUpgradeAction()
+checks the scheme in ruleset_matcher_base.cc.
+
+Ladybird follows Chrome for upgradeScheme on WebSockets. A ws:// URL
+stays on ws:// and header rules still apply, just as they do on HTTPS
+and WSS. In the Chromium source, IsUpgradeableUrl() accepts only HTTP
+and FTP. For any other scheme, RulesetMatcherBase::CreateUpgradeAction()
+in ruleset_matcher_base.cc returns no action. In ruleset_manager.cc,
+RulesetManager still calls GetModifyHeadersActions().
+
+In the Firefox source, RequestEvaluator.evaluateRequest() selects
+the upgrade alone. NetworkIntegration.applyUpgradeScheme() calls
+upgradeToSecure() in ExtensionDNR.sys.mjs. For a WebSocket, that
+reaches the HTTP handshake through ChannelWrapper::UpgradeToSecure().
+In nsHttpChannel.cpp, StartRedirectChannelToHttps() marks the redirect
+as REDIRECT_STS_UPGRADE. In WebSocketChannel.cpp, WebSocketChannel::
+AsyncOnChannelRedirect() accepts that flag and maps HTTPS to WSS.
+
+In WebKit, ruleInWebKitFormat maps upgradeScheme to make-https in
+_WKWebExtensionDeclarativeNetRequestRule.mm. For ws:// URLs with
+no port or the default port, processContentRuleListsForLoad() in
+ContentExtensionsBackend.cpp sets madeHTTPS. In the source for
+ThreadableWebSocketChannel, validateURL() then changes ws to wss.
+
+Ladybird treats corrupt JSON as an empty ruleset, and replaces it
+only on a successful update. I/O errors fail both reads and updates.
+In Chromium, FileBackedRulesetSource::ReadJSONRules() distinguishes
+these cases in file_backed_ruleset_source.cc. GetNewDynamicRules()
+in file_sequence_helper.cc and the getter both treat malformed JSON
+as an empty set. Ladybird keeps the valid entries of a damaged list,
+as ParseRulesFromJSON() does in file_backed_ruleset_source.cc, too.
+In rules_monitor_service.cc, RulesMonitorService warns the user when
+OnInitialRulesetsLoadedFromDisk() finds a load failure. In Firefox,
+#readStoreData() in ExtensionDNRStore.sys.mjs backs up corrupt data.
+WebKit uses SQLite in declarativeNetRequestDynamicRulesStore() in
+WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
+Ladybird applies the rules that getDynamicRules() reads, even if
+the file was unreadable at startup. The Hub refreshes interception
+before it answers the extension. In the Chromium source, the getter
+in declarative_net_request_api.cc calls ReadJSONRules() and filters
+the result in OnDynamicRulesFetched(). RulesetManager::GetAction()
+uses a separate matcher in ruleset_manager.cc. In the Firefox source,
+RuleManager.getDynamicRules() in ExtensionDNR.sys.mjs returns active
+rules. In WebKit, declarativeNetRequestGetDynamicRules() reads the
+store in WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
+Ladybird rechecks pending header changes on extension unload and
+permission changes. In Chromium, WebRequestAPI::OnExtensionUnloaded()
+in web_request_api.cc tells the proxies to drop that extension’s
+actions. WebRequestInfo::EraseDNRActionsForExtension() removes them
+in web_request_info.cc. The permission check in Ladybird also covers
+host access lost while a blocking listener decides.
+
+Ladybird matches initiatorDomains and excludedInitiatorDomains on
+the host of the initiating origin. The Hub uses the document origin
+when it knows the document, and the URL otherwise. An opaque origin
+matches no domain and grants no host access.
+
+In Chrome for Testing 154.0.8037.57, a block rule for initiators on
+site.test stopped fetches from https://site.test/ and a blob document
+it created. The request from a sandboxed copy with an opaque origin
+succeeded. An exclusion reversed all three results. The same cases
+over HTTP gave the same results.
+
+In Chromium, RequestParams in request_params.cc takes the initiator
+origin from WebRequestInfo. DoesOriginMatchInitiatorDomainList() in
+url_pattern_index.cc checks its host and treats an opaque origin as
+matching no domain. In the Firefox source, RequestDetails takes the
+triggering principal URI from channel.originURI in fromChannelWrapper()
+and gets its domain in #domainFromURI() in ExtensionDNR.sys.mjs.
+In the WebKit source, ruleInWebKitFormat converts the two lists to
+frame URL conditions in _WKWebExtensionDeclarativeNetRequestRule.mm.
+
+Ladybird uses the source document’s origin for navigations. In Chrome
+for Testing 156.0.8078.4, a page on https://site.test created three
+frames (about:blank, srcdoc, and an HTTPS page on the same origin).
+A block rule with site.test in initiatorDomains stopped each frame’s
+attempts to navigate itself and the top-level page. The server got
+all six requests with site.test in excludedInitiatorDomains instead.
+
+Chrome reported the HTTPS origin as initiator throughout each request
+and omitted originUrl and documentUrl. In Chromium, WebRequestInfo
+takes request_initiator in web_request_info.cc. In the source for
+web_request_event_details.cc, WebRequestEventDetails::GetFilteredDict()
+checks access before exposing the origin.
+
+Ladybird also reports the URL fields we saw over HTTP in Firefox
+162.0.1. For about:blank and srcdoc, originUrl named the parent page.
+For the ordinary frame it named the frame’s own document. Firefox
+omitted initiator and reported documentUrl only for a navigation of
+the subframe, where it named the parent page. In ChannelWrapper.cpp,
+GetOriginURI() uses the triggering principal and GetDocumentURI()
+uses the loading principal. WebRequest.sys.mjs reports both URLs.
+
+Ladybird 0.1.0 and Chrome for Testing 154.0.8037.57 opened the
+original WS and WSS connections with a redirect to HTTP alone or
+with that redirect at priority 2 and a block at priority 1. Firefox
+162.0.2 fired an error in both cases. A block alone or tied with the
+redirect at priority 1 gave an error in all three browsers. The server
+got a handshake only when the socket opened. The session rules matched
+the WebSocket resource type, host, port and path.
