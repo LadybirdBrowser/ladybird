@@ -865,7 +865,6 @@ private:
     void register_element_reference_pseudo_element(CSS::PseudoElement type, GC::Ref<Element> element);
     SyntheticPseudoElement& ensure_synthetic_pseudo_element(CSS::PseudoElement) const;
 
-    friend class Attr;
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;
     friend class RustDOMHooks;

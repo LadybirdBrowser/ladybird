@@ -49,7 +49,6 @@ use super::node_core::NodeType;
 use super::node_core::ProcessingInstructionCore;
 use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
-use super::prefix::AttrPrefix;
 use super::prefix::CharacterDataPrefix;
 use super::prefix::CxxWords;
 use super::prefix::DocumentFragmentPrefix;
@@ -644,14 +643,15 @@ impl Drop for DocumentTypeObject {
 /// https://dom.spec.whatwg.org/#interface-attr
 #[repr(C)]
 pub struct AttrObject {
-    attr: AttrPrefix,
+    node: NodePrefix,
+    pub(super) core: AttrCore,
 }
 
-node_object!(AttrObject, "Attr", attr);
+node_object!(AttrObject, "Attr", node, core);
 
 static ATTR_TYPE_INFO: CellTypeInfo = type_info_of::<AttrObject>();
 
-// SAFETY: The object starts with its NodePrefix, and Attr.cpp asserts its size and alignment.
+// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
 unsafe impl NodeObject for AttrObject {
     const TYPE_INFO: &'static CellTypeInfo = &ATTR_TYPE_INFO;
 }
@@ -661,7 +661,7 @@ impl Drop for AttrObject {
         // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
         unsafe {
             destroy_slots(self);
-            self.attr.core.release(&mut main_thread());
+            self.core.release(&mut main_thread());
         }
     }
 }
@@ -893,16 +893,14 @@ pub(super) fn create_attr(
     let words = objects.words(objects.hooks.attr_vtable);
     let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.attr, |node| AttrObject {
-        attr: AttrPrefix {
-            node: NodePrefix::new(
-                words,
-                NodeClassId::Attr,
-                NodeType::ATTRIBUTE_NODE,
-                node,
-                document_pointer,
-            ),
-            core: AttrCore::new(name, value, owner_element),
-        },
+        node: NodePrefix::new(
+            words,
+            NodeClassId::Attr,
+            NodeType::ATTRIBUTE_NODE,
+            node,
+            document_pointer,
+        ),
+        core: AttrCore::new(name, value, owner_element),
     })
 }
 
@@ -1025,36 +1023,6 @@ pub unsafe extern "C" fn rust_dom_create_text(document: &NodeCell, data: usize) 
         )
     };
     let node = create_text(&mut main_thread, document, data);
-    NonNull::from(node.cell())
-}
-
-/// A new Attr node with the node document `document`, named `name`, with the value `value`, whose reference passes to
-/// it, and the element `owner_element`, or none, for DOM::Attr::create().
-///
-/// # Safety
-///
-/// `document` must be a live document, `name` live parts of a qualified name, `value` the raw word of an
-/// AK::Utf16String whose reference the caller hands over, `owner_element` a live element or null, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_create_attr(
-    document: &NodeCell,
-    name: &QualifiedNameImpl,
-    value: usize,
-    owner_element: Option<&NodeCell>,
-) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let (document, value) = unsafe {
-        (
-            NodeRef::from_cell(document, &main_thread),
-            ak::Utf16String::from_raw_owned(value),
-        )
-    };
-    let owner_element = owner_element.map(compress);
-    let name = attributes::hold_qualified_name(name);
-    let node = create_attr(&mut main_thread, document, name, value, owner_element);
     NonNull::from(node.cell())
 }
 

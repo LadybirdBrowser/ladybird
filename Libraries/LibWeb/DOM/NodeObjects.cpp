@@ -78,7 +78,7 @@ struct RustNodeObjectHooks {
     static_assert(has_no_cloning_steps<Text> && has_no_cloning_steps<CDATASection> && has_no_cloning_steps<Comment> && has_no_cloning_steps<ProcessingInstruction> && has_no_cloning_steps<DocumentType> && has_no_cloning_steps<Attr>);
 
     // NB: The generated classes leave out what Rust lays out after their base class.
-    static_assert(sizeof(CDATASection) == sizeof(Text) && sizeof(Comment) == sizeof(CharacterData) && sizeof(ProcessingInstruction) == sizeof(CharacterData) && sizeof(DocumentType) == sizeof(Node));
+    static_assert(sizeof(CDATASection) == sizeof(Text) && sizeof(Comment) == sizeof(CharacterData) && sizeof(ProcessingInstruction) == sizeof(CharacterData) && sizeof(DocumentType) == sizeof(Node) && sizeof(Attr) == sizeof(Node));
 
     static RustFFI::NodeObjectHooks make()
     {

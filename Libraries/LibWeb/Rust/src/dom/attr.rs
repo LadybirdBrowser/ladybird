@@ -14,7 +14,7 @@
 //! before the header of its attribute list, which only the lists of elements that have a map have. So an element whose
 //! attribute is removed or replaced finds the Attr node to detach from it in Rust, where it has one.
 //!
-//! An Attr node keeps its name, its value and its element in an [`AttrCore`], which DOM::Attr embeds. The value it keeps
+//! An Attr node keeps its name, its value and its element in an [`AttrCore`]. The value it keeps
 //! is the attribute's while it has no element: an Attr node with an element reads its value from the element's
 //! attribute list, which is where the value changes.
 
@@ -45,7 +45,7 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The state of an Attr node beyond that of every node, which C++ embeds in DOM::Attr as its only storage of it.
+/// The state of an Attr node beyond that of every node.
 /// https://dom.spec.whatwg.org/#concept-attribute
 #[derive(Trace)]
 #[repr(C)]
@@ -286,23 +286,6 @@ fn replace_attribute_node(
     );
     attributes::release_qualified_name(main_thread, new_name);
     attributes::release_qualified_name(main_thread, old_name);
-}
-
-/// The value of the Attr node `attr`, whose reference passes to the caller, for DOM::Attr.
-/// https://dom.spec.whatwg.org/#concept-attribute-value
-///
-/// # Safety
-///
-/// `attr` must be a live Attr node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_attr_value(attr: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, attr) = unsafe { main_thread_and_node(attr) };
-    attr_value(
-        &mut main_thread,
-        attr.attr_core().expect("an Attr node has an Attr core"),
-    )
-    .into_raw()
 }
 
 /// The core of the Attr node `attr`.

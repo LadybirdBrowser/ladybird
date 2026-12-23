@@ -51,7 +51,6 @@ use libgc_api::capi::GCHeap;
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
 use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
 
-use super::attr::AttrCore;
 use super::element_core::ElementCore;
 use super::event_target::EventTargetCore;
 use super::event_target::EventTargetDataField;
@@ -336,14 +335,6 @@ unsafe impl Trace for TextPrefix {
             core.trace(visitor);
         }
     }
-}
-
-/// The start of every DOM::Attr node.
-#[derive(Trace)]
-#[repr(C)]
-pub struct AttrPrefix {
-    pub(super) node: NodePrefix,
-    pub(super) core: AttrCore,
 }
 
 /// The start of every DOM::DocumentFragment.
@@ -856,7 +847,6 @@ const _: () = assert!(
 const _: () = assert!(size_of::<ParentNodePrefix>() == 96);
 const _: () = assert!(size_of::<CharacterDataPrefix>() == 104 && offset_of!(CharacterDataPrefix, core) == 96);
 const _: () = assert!(size_of::<TextPrefix>() == 104);
-const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
 const _: () = assert!(
     size_of::<DocumentFragmentPrefix>() == 120
         && offset_of!(DocumentFragmentPrefix, tree_versions) == 96
