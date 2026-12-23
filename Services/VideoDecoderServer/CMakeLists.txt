@@ -24,3 +24,5 @@ endif()
 
 set_target_properties(VideoDecoderServer PROPERTIES OUTPUT_NAME ladybird-video)
 ladybird_sign_helper_process(VideoDecoderServer)
+
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME videodecoderserver_service DEPENDS LibMediaCodecs)

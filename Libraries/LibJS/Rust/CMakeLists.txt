@@ -21,3 +21,5 @@ import_rust_crate(
 
 # The runtime allocates its cells from LibGC, and its regex engine reads Unicode properties from LibUnicode.
 target_link_libraries(libjs_rust INTERFACE LibGC LibUnicode)
+
+test_rust_crate(MANIFEST_PATH Cargo.toml CRATE_NAME libjs_rust)

@@ -61,3 +61,5 @@ add_dependencies(LibImageDecoders generate_tiff_files_handler)
 if (ENABLE_INSTALL_HEADERS)
     install(FILES ${generated_sources} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/LibGfx/ImageFormats")
 endif()
+
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libimagedecoders_rust)

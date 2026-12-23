@@ -9,7 +9,8 @@ Over-invalidation costs time and is not a correctness bug. Missed invalidation i
 
 **Rust unit tests** are in `Libraries/LibWeb/Rust/src/css/style/`. `tests.rs` drives the engine through the entry points the
 bridge uses, and `differential_tests.rs` compares restyles with cold passes over generated rules and mutations. They run in
-the `RustWorkspace` ctest, from the build directory. Do not run Cargo from the repository root.
+the `Rust/libweb_rust/lib-libweb_rust` ctest, from the build directory, or with `ninja libweb_rust-test`. Do not run Cargo from
+the repository root.
 
 **Web tests** under `Tests/LibWeb/Text/input/css/` assert behavior: computed styles after mutations.
 

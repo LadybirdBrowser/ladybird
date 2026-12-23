@@ -42,73 +42,16 @@ add_subdirectory(Meta)
 
 # FIXME: Provide standalone implementations of the C++ FFI callbacks required by Rust test binaries on Windows.
 if (NOT WIN32)
+    # The tests of each crate build with what the build builds it with, see test_rust_crate(), and depend on this. These
+    # two build apart: the Wasm engine's tests run it without LibGC, unlike the crates that turn on its libgc feature, and
+    # Flap is a workspace of its own.
     string(TOUPPER "${RUST_TARGET_TRIPLE}" rust_target_upper)
     string(REPLACE "-" "_" rust_target_upper "${rust_target_upper}")
-    set(rust_test_flags "${RUSTC_TEST_TARGET_FLAGS}")
-    set(rust_test_env)
-    if (RUST_SANITIZERS)
-        # Only the compiler of the build has the sanitizer runtimes that match the C++ libraries. rustc does not use the
-        # LLD that it comes with when it is given a compiler to link with, so name the linker as well.
-        list(APPEND rust_test_env "CARGO_TARGET_${rust_target_upper}_LINKER=${CMAKE_C_COMPILER}")
-        if (LAGOM_USE_LINKER)
-            string(APPEND rust_test_flags " -Clink-arg=-fuse-ld=${LAGOM_USE_LINKER}")
-        endif()
-    endif()
-    list(APPEND rust_test_env
-        "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${rust_test_flags}"
+    set(rust_test_env
+        "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${RUSTC_TEST_TARGET_FLAGS}"
         "LLVM_LIBC_INCLUDE_DIR=${LLVM_LIBC_INCLUDE_DIR}/llvm-libc"
         "LADYBIRD_PYTHON=${Python3_EXECUTABLE}"
-        "LADYBIRD_SANITIZERS=${RUST_SANITIZERS}"
     )
-    # Test binaries link OpenSSL themselves where libcrypto_rust is asked to; see its build script.
-    if (OPENSSL_CRYPTO_LIBRARY)
-        list(APPEND rust_test_env "LADYBIRD_OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}")
-    endif()
-    # And HarfBuzz where libgfx_rust is asked to; see its build script.
-    if (TARGET harfbuzz)
-        list(APPEND rust_test_env "LADYBIRD_HARFBUZZ_LIBRARY=$<TARGET_FILE:harfbuzz>")
-    endif()
-    # And SQLite where libhttp_rust has its disk cache; see its build script.
-    if (SQLite3_LIBRARY)
-        list(APPEND rust_test_env "LADYBIRD_SQLITE_LIBRARY=${SQLite3_LIBRARY}")
-    endif()
-    # And libyuv where cameraserver_service converts frames; see its build script.
-    list(APPEND rust_test_env "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
-
-    # The tests of the crates excluded here always call into C++.
-    set(rust_test_exclusions)
-    if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
-        list(APPEND rust_test_env "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:AK>")
-    else()
-        list(APPEND rust_test_exclusions
-            --exclude libdns_rust --exclude libfetch_rust --exclude libwebview_rust --exclude requestserver_service)
-    endif()
-
-    # An empty build directory leaves out only the tests that call into C++ in the media and audio crates.
-    # FIXME: Run these with the address and undefined behavior sanitizers too.
-    set(rust_test_cpp_library_directory "")
-    if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES AND TARGET LibMediaCodecs
-        AND NOT ENABLE_ADDRESS_SANITIZER AND NOT ENABLE_UNDEFINED_SANITIZER)
-        set(rust_test_cpp_library_directory "${CMAKE_BINARY_DIR}")
-    endif()
-    list(APPEND rust_test_env "LADYBIRD_BUILD_DIRECTORY=${rust_test_cpp_library_directory}")
-
-    # --all-targets leaves out doctests. The workspace has none that run, but scheduling them would still make Cargo
-    # compile the plain library of every crate, on top of its unit test binary.
-    set(rust_workspace_test_command
-        "${CMAKE_COMMAND}" -E env
-            ${rust_test_env}
-            "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/workspace-tests"
-            "RUST_ECHO_SERVER_ENDPOINT=${CMAKE_CURRENT_BINARY_DIR}/LibIPC/RustEchoServerEndpoint.rs"
-            "${RUST_CARGO}" test --workspace
-                --manifest-path "${LADYBIRD_SOURCE_DIR}/Cargo.toml"
-                --target "${RUST_TARGET_TRIPLE}"
-                --all-targets
-                ${rust_test_exclusions}
-                --exclude libwasm_engine
-                --exclude libwasm_jit
-    )
-    # The Wasm engine's tests run it without LibGC, so they build apart from the crates that turn on its libgc feature.
     set(wasm_engine_test_command
         "${CMAKE_COMMAND}" -E env
             ${rust_test_env}
@@ -134,7 +77,6 @@ if (NOT WIN32)
     set(rust_tests_merge_depfiles "${LADYBIRD_SOURCE_DIR}/Meta/Generators/merge-cargo-depfiles.py")
 
     add_custom_command(
-        COMMAND ${rust_workspace_test_command} --no-run --quiet
         COMMAND ${wasm_engine_test_command} --no-run --quiet
         COMMAND ${flap_test_command} --all-targets --no-run --quiet
         COMMAND
@@ -154,23 +96,15 @@ if (NOT WIN32)
         DEPFILE "${rust_tests_depfile}"
         OUTPUT "${rust_tests_stamp}"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-        COMMENT "Building Rust test binaries"
+        COMMENT "Building the Rust tests of the Wasm engine and of Flap"
         COMMAND_EXPAND_LISTS
     )
     add_custom_target(rust-tests ALL DEPENDS "${rust_tests_stamp}")
-    add_dependencies(rust-tests generate_RustEchoServerEndpoint.h)
-    if (RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
-        add_dependencies(rust-tests AK LibUnicode LibURL)
-    endif()
-    if (rust_test_cpp_library_directory)
-        add_dependencies(rust-tests LibAudio LibAudioTestSupport LibCore LibMediaCodecs)
-    endif()
 
-    add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})
     add_test(NAME RustWasmEngine COMMAND ${wasm_engine_test_command})
     add_test(NAME Flap COMMAND ${flap_test_command} --lib --bins --tests)
     # cargo test already uses every core.
-    set_tests_properties(RustWorkspace RustWasmEngine Flap PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(RustWasmEngine Flap PROPERTIES RUN_SERIAL TRUE)
 endif()
 
 if (ENABLE_GUI_TARGETS)

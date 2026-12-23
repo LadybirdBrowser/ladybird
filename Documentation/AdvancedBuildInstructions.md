@@ -12,10 +12,17 @@ directory to `Build/release` and then running `ninja <target>`:
 - `ninja lint-shell-scripts`: Checks style of shell scripts in the source tree with shellcheck
 - `ninja all_generated`: Builds all generated code. Useful for running analysis tools that can use compile_commands.json without a full system build
 
-When testing is enabled, the default build also compiles the main Rust
-workspace's test binaries and Flap's test targets on supported platforms.
-It does not run them. Use `ninja rust-tests` to compile just these Rust tests,
-or `ctest -R '^(RustWorkspace|Flap)$' --output-on-failure` to run the suites.
+When testing is enabled, the default build also compiles the test binaries of
+the Rust crates, with what it builds the crates with, and Flap's test targets on
+supported platforms. It does not run them. Use `ninja rust-tests` to compile
+just these Rust tests, `ninja <crate>-test` to run those of one crate, or
+`ctest -R '^(Rust/|RustWasmEngine|Flap)' --output-on-failure` to run them all.
+A crate's tests that call into the C++ of the build need its `test-support`
+feature when run with `cargo test` directly. Only a shared, non-sanitizer
+build has those: a static or sanitizer build leaves them out, and builds the
+rest of the tests apart from the libraries. On Windows there is no
+`rust-tests` target and no `Rust/` ctest; run the tests of a crate with
+`ninja <crate>-test`.
 
 ## CMake build options
 

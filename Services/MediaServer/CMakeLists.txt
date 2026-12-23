@@ -5,14 +5,15 @@ if (APPLE)
     # The AudioToolbox decoder calls the framework directly.
     target_link_libraries(mediaserver_service INTERFACE "-framework AudioToolbox")
 endif()
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service
-    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibMediaCodecs>"
-        "LADYBIRD_LINKS_AK=1")
-# The unit tests call into the C++ decoders, and so link what the executable does.
-add_dependencies(mediaserver_service-test LibCore LibIPC LibMediaCodecs)
-if (TARGET LibAudioTestSupport)
-    add_dependencies(mediaserver_service-test LibAudioTestSupport)
+# NB: On Windows, where cargo test builds the tests apart, as the libraries are built.
+set(mediaserver_test_environment "")
+if (WIN32)
+    set(mediaserver_test_environment ENVIRONMENT "LADYBIRD_LINKS_AK=1")
 endif()
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service FEATURES test-support DEPENDS LibAudio
+    ${mediaserver_test_environment})
+# The unit tests call into the C++ decoders, and so link what the executable does.
+add_rust_test_dependencies(mediaserver_service LibCore LibIPC LibMediaCodecs)
 
 add_executable(MediaServer main.cpp)
 

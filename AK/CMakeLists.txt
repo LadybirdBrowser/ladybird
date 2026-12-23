@@ -180,3 +180,7 @@ if (ENABLE_INSTALL_HEADERS)
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/AK"
     )
 endif()
+
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME ak IN libhttp_rust)
+test_rust_crate(MANIFEST_PATH ../Libraries/LibAllocator/FFI/Cargo.toml CRATE_NAME allocator_ffi)
+test_rust_crate(MANIFEST_PATH ../Libraries/LibAllocator/Cargo.toml CRATE_NAME liballocator IN allocation_replay)

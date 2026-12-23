@@ -21,12 +21,15 @@ add_subdirectory(Rust)
 
 # The core of the parser, a pure Rust crate that keeps all the work data of a parse in a zone. Its unit tests run
 # without the rest of LibJS.
-test_rust_crate(MANIFEST_PATH Parser/Rust/Cargo.toml CRATE_NAME libjs_parser)
+test_rust_crate(MANIFEST_PATH Parser/Rust/Cargo.toml CRATE_NAME libjs_parser IN libjs_rust)
+test_rust_crate(MANIFEST_PATH ABI/Cargo.toml CRATE_NAME libjs_abi IN libjs_rust)
+# NB: Here rather than in LibGfx, which only builds with the GUI.
+test_rust_crate(MANIFEST_PATH ../LibCompress/Rust/Cargo.toml CRATE_NAME libcompress_rust IN libjs_rust)
 
 # The optimizing JIT's compiler, a pure Rust crate that only works on plain data. Its unit tests run without the rest of
 # LibJS.
 if (ENABLE_JS_JIT)
-    test_rust_crate(MANIFEST_PATH JIT/Rust/Cargo.toml CRATE_NAME libjs_jit)
+    test_rust_crate(MANIFEST_PATH JIT/Rust/Cargo.toml CRATE_NAME libjs_jit IN libjs_rust)
 endif()
 
 set(SOURCES
