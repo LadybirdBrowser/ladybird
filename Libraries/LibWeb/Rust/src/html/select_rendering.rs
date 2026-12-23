@@ -156,6 +156,20 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, select: NodeRe
     populate_shadow_tree(main_thread, select);
 }
 
+fn inner_text_style(chevron_space: i32) -> String {
+    format!(
+        "flex: 1; min-inline-size: 0; overflow-inline: clip; text-overflow: inherit; \
+         margin-inline-end: {chevron_space}px;"
+    )
+}
+
+fn chevron_style(display: &str) -> ak::Utf16String {
+    ak::Utf16String::from_utf8(&format!(
+        "display: {display}; position: absolute; inset-inline-end: 0; inset-block-start: calc(50% - 8px); \
+         width: 16px; height: 16px;"
+    ))
+}
+
 fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     let shadow_root = select
         .shadow_root()
@@ -172,17 +186,14 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
         main_thread,
         select,
         shadow_root,
-        "display: flex; align-items: center; height: 100%; position: relative;",
+        "display: flex; align-items: center; block-size: 100%; position: relative; text-overflow: inherit;",
     );
 
     let inner_text = append_div(
         main_thread,
         select,
         border,
-        &format!(
-            "flex: 1; min-width: 0; overflow: clip; text-overflow: inherit; margin-inline-end: \
-             {CHEVRON_ICON_INLINE_SPACE}px;"
-        ),
+        &inner_text_style(CHEVRON_ICON_INLINE_SPACE),
     );
     set_member(&core.inner_text_element, Some(inner_text));
 
@@ -190,7 +201,7 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
         main_thread,
         select,
         inner_text,
-        "overflow: clip; text-overflow: inherit;",
+        "overflow-inline: clip; text-overflow: inherit;",
     );
     set_member(&core.selected_label_element, Some(selected_label));
 
@@ -222,13 +233,17 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
         main_thread,
         chevron_icon,
         const { BorrowedString::constant("style") },
-        ak::Utf16String::from_utf8(
-            "display: block; position: absolute; inset-inline-end: 0; top: calc(50% - 8px); width: 16px; height: 16px;",
-        ),
+        chevron_style("block"),
     );
     set_member(&core.chevron_icon_element, Some(chevron_icon));
 
     let chevron_svg = create_element(main_thread, select, CreatedElementName::Svg);
+    set_attribute_value(
+        main_thread,
+        chevron_svg,
+        const { BorrowedString::constant("style") },
+        ak::Utf16String::from_utf8("display: block;"),
+    );
     set_attribute_value(
         main_thread,
         chevron_svg,
@@ -329,27 +344,22 @@ pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, sele
         return;
     }
     select::set_flag(select, SELECT_CHEVRON_ICON_HIDDEN, appearance_is_none);
-    let (display, margin) = if appearance_is_none {
-        ("none", "0".to_owned())
+    let (display, space) = if appearance_is_none {
+        ("none", 0)
     } else {
-        ("block", format!("{CHEVRON_ICON_INLINE_SPACE}px"))
+        ("block", CHEVRON_ICON_INLINE_SPACE)
     };
     set_attribute_value(
         main_thread,
         chevron_icon,
         const { BorrowedString::constant("style") },
-        ak::Utf16String::from_utf8(&format!(
-            "display: {display}; position: absolute; inset-inline-end: 0; top: calc(50% - 8px); width: 16px; \
-             height: 16px;"
-        )),
+        chevron_style(display),
     );
     set_attribute_value(
         main_thread,
         inner_text,
         const { BorrowedString::constant("style") },
-        ak::Utf16String::from_utf8(&format!(
-            "flex: 1; min-width: 0; overflow: clip; text-overflow: inherit; margin-inline-end: {margin};"
-        )),
+        ak::Utf16String::from_utf8(&inner_text_style(space)),
     );
 }
 

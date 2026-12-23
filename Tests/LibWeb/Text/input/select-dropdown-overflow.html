@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #parent { overflow: auto; inline-size: 300px; }
+    #baseline { font: 20px/normal monospace; }
+    #baseline > * { display: inline-block; font: inherit; padding: 4px; border: 0; }
+</style>
+<div id="parent"><select><option>gjy select element</option></select></div>
+<div id="baseline"><span>gjy</span><select><option>gjy</option></select></div>
+<script>
+    test(() => {
+        const container = document.querySelector("#parent");
+        const select = container.firstChild;
+        for (const display of ["block", "flex", "grid"]) {
+            container.style.display = display;
+            for (const style of [
+                "background: red",
+                "border: 1px solid; font-size: 30px",
+                "padding: 0; direction: rtl",
+                "height: 10px; overflow: visible",
+                "height: 10px; overflow: hidden; appearance: none",
+                "height: 10px; appearance: menulist-button; border-radius: 5px",
+                "contain: size",
+                "writing-mode: vertical-rl; block-size: 10px",
+                "writing-mode: vertical-lr; block-size: 10px",
+            ]) {
+                select.style.cssText = style;
+                if (getComputedStyle(select).overflow !== "clip")
+                    println(`${display}, ${style}: unexpected overflow`);
+                if (container.scrollWidth > container.clientWidth || container.scrollHeight > container.clientHeight)
+                    println(`${display}, ${style}: parent overflowed`);
+            }
+        }
+
+        select.style.cssText = "width: 50px; text-overflow: ellipsis";
+        const label = internals.getShadowRoot(select).firstChild.firstChild.firstChild;
+        println(`Label overflow: ${getComputedStyle(label).textOverflow}`);
+        const rect = select.getBoundingClientRect();
+        internals.mouseDown(rect.x + 5, rect.y + 5);
+        internals.mouseUp(rect.x + 5, rect.y + 5);
+        println(`Picker open: ${select.matches(":open")}`);
+        if (select.matches(":open"))
+            internals.chooseSelectPickerItem("gjy select element");
+
+        select.style.cssText = "";
+        select.multiple = true;
+        println(`List box clipped: ${getComputedStyle(select).overflow === "clip"}`);
+        const reference = document.querySelector("#baseline span");
+        const dropdown = document.querySelector("#baseline select");
+        for (const appearance of ["auto", "none"]) {
+            dropdown.style.appearance = appearance;
+            println(`${appearance} baseline aligned: ${dropdown.getBoundingClientRect().top === reference.getBoundingClientRect().top}`);
+        }
+    });
+</script>
