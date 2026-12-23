@@ -806,8 +806,6 @@ fn baseline_set_derives_from_content(facts: &NodeFacts<'_>, style: StyleValues<'
     // baseline-source is auto (the initial value) a block-level or inline-level block container that is a scroll
     // container always has a last baseline set, whose baselines all correspond to its block-end margin edge". First
     // baseline sets always derive from content; so do flex and grid containers, which are not block containers.
-    // FIXME: Per CSS Align, a scroll container's content-derived baseline position should be clamped to its border
-    //        edge.
     // AD-HOC: A box with button layout derives its baselines from its content even when its overflow makes it a
     //         scroll container, rather than taking its block-end margin edge, so that a button with overflow: hidden
     //         sits on the line by the text it shows, as pages expect.
@@ -940,8 +938,7 @@ pub(crate) fn box_baseline_and_source(
         // https://drafts.csswg.org/css-align-3/#baseline-export
         // "if the position of a scroll container's first/last baseline is outside its border edge, that baseline's
         // position is clamped to the border edge."
-        // NB: Only a button takes a scroll container's baseline from its content here.
-        if facts.uses_button_layout() && facts.is_scroll_container() {
+        if facts.is_scroll_container() {
             let border_box_top = metrics.margin_top();
             let border_box_bottom = border_box_top + metrics.border_box_block_size(collapsed);
             return (
@@ -1404,8 +1401,8 @@ pub(crate) fn mirror_shift_of_child_baseline(
     if !baseline_set_derives_from_content(&facts, facts.style(), baseline_set) {
         return CssPixels::default();
     }
-    // NB: box_baseline_with_content_baselines clamps the baselines of a scroll container with button layout.
-    if facts.uses_button_layout() && facts.is_scroll_container() {
+    // NB: box_baseline_with_content_baselines clamps the baselines of a scroll container.
+    if facts.is_scroll_container() {
         return shift(content_baselines.clamped_to_border_edge(metrics));
     }
     mirror_shift
