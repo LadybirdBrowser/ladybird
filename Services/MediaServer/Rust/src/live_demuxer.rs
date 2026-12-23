@@ -169,6 +169,8 @@ struct State {
     keyframe_request_is_pending: bool,
     last_keyframe_request_time: Option<MonotonicTime>,
     reader_requested_keyframe: bool,
+    // Whether so much video has gone unread that it was let go of, and nothing has read any since.
+    video_is_going_unread: bool,
     enabled: bool,
     // The size of the pictures that the latest keyframe started, and of the black frame shown while disabled.
     video_size: Option<IntSize>,
@@ -224,7 +226,8 @@ impl LiveDemuxer {
     pub const PLAYBACK_DELAY: Duration = Duration::from_milliseconds(150);
     // Audio is placed right after the audio before it when its time is this close to following on from it.
     pub const AUDIO_CONTIGUITY_TOLERANCE: Duration = Duration::from_milliseconds(10);
-    // Video that isn't being read piles up to this many frames, after which a new keyframe is needed.
+    // Video that isn't being read piles up to this many frames, after which a new keyframe is needed. It is asked for
+    // once something reads the video, since a keyframe costs its sender, such as a remote peer, a lot of bandwidth.
     pub const MAXIMUM_QUEUED_VIDEO_FRAMES: usize = 120;
     // A playback holds a picture from when it arrives until it is shown, PLAYBACK_DELAY later, which is 9 pictures at
     // 60 a second, and a few more after they are shown. A playback that holds this many takes no more, so that one
@@ -318,6 +321,7 @@ impl LiveDemuxer {
                 keyframe_request_is_pending: false,
                 last_keyframe_request_time: None,
                 reader_requested_keyframe: false,
+                video_is_going_unread: false,
                 enabled: true,
                 video_size: None,
                 black_frame_size: None,
@@ -495,6 +499,9 @@ impl LiveDemuxer {
     }
 
     fn request_keyframe_again_while_locked(&self, state: &mut State) {
+        if state.video_is_going_unread {
+            return;
+        }
         // Each frame that arrives while a keyframe is awaited asks again, in case the request went nowhere, so these
         // are spaced out.
         if let Some(last_keyframe_request_time) = state.last_keyframe_request_time
@@ -707,7 +714,7 @@ impl LiveDemuxer {
             state.video_frames.clear();
             if !has_flag(frame.flags, FrameFlags::Keyframe) {
                 state.waiting_for_keyframe = true;
-                self.request_keyframe_while_locked(state);
+                state.video_is_going_unread = true;
                 return false;
             }
         }
@@ -932,6 +939,9 @@ impl LiveDemuxer {
     fn get_next_video_frame(&self) -> DecoderErrorOr<CodedFrame> {
         let mut state = self.lock();
         let result = loop {
+            if std::mem::take(&mut state.video_is_going_unread) && state.waiting_for_keyframe {
+                self.request_keyframe_while_locked(&mut state);
+            }
             if self.aborted.load(Ordering::SeqCst) {
                 break Err(DecoderError::with_description(
                     DecoderErrorCategory::Aborted,

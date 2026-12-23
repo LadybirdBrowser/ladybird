@@ -707,7 +707,7 @@ fn keyframe_requests_for_a_reader_are_coalesced_but_not_spaced_out() {
 }
 
 #[test]
-fn video_that_is_not_read_needs_a_new_keyframe() {
+fn video_that_is_not_read_needs_a_new_keyframe_once_it_is_read() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let clock = stopped_clock_at(Duration::zero());
     let demuxer = create_video_demuxer(&event_loop, &clock);
@@ -720,13 +720,82 @@ fn video_that_is_not_read_needs_a_new_keyframe() {
     for i in 1..=LiveDemuxer::MAXIMUM_QUEUED_VIDEO_FRAMES {
         push_video_frame(&demuxer, false, first_captured_at + milliseconds(i as i64 * 33));
     }
+    push_video_frame(&demuxer, false, MonotonicTime::now());
     event_loop.pump();
-    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 0);
 
-    push_video_frame(&demuxer, true, MonotonicTime::now());
-    let frame = reader.get_next_sample_for_track().unwrap();
+    let frame = std::thread::scope(|scope| {
+        let read = scope.spawn(|| reader.get_next_sample_for_track().unwrap());
+        while keyframe_requests.load(Ordering::SeqCst) == 0 {
+            event_loop.pump();
+            std::thread::yield_now();
+        }
+        push_video_frame(&demuxer, true, MonotonicTime::now());
+        read.join().unwrap()
+    });
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 1);
     assert!(frame.is_keyframe());
     assert!(frame.presentation_timestamp() > Duration::zero());
+}
+
+#[test]
+fn video_that_is_not_read_does_not_need_a_new_keyframe_if_one_comes_anyway() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = stopped_clock_at(Duration::zero());
+    let demuxer = create_video_demuxer(&event_loop, &clock);
+    let mut reader = create_reader(&demuxer);
+    let keyframe_requests = count_keyframe_requests(&demuxer);
+
+    let first_captured_at = clock.anchor - Duration::from_seconds(5);
+    push_video_frame(&demuxer, true, first_captured_at);
+    for i in 1..=LiveDemuxer::MAXIMUM_QUEUED_VIDEO_FRAMES {
+        push_video_frame(&demuxer, false, first_captured_at + milliseconds(i as i64 * 33));
+    }
+    push_video_frame(&demuxer, true, MonotonicTime::now());
+    assert!(reader.get_next_sample_for_track().unwrap().is_keyframe());
+    event_loop.pump();
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_reader_already_waiting_when_too_much_video_arrives_gets_a_new_keyframe() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = stopped_clock_at(Duration::zero());
+    let demuxer = create_video_demuxer(&event_loop, &clock);
+    let mut reader = create_reader(&demuxer);
+    let keyframe_requests = count_keyframe_requests(&demuxer);
+
+    let keyframe_was_requested = std::thread::scope(|scope| {
+        let read = scope.spawn(|| reader.get_next_sample_for_track().unwrap());
+        while !demuxer.lock().read_is_blocked {
+            std::thread::yield_now();
+        }
+        {
+            // The reader can't take any of the frames that wake it while this holds the lock.
+            let mut state = demuxer.lock();
+            state.waiting_for_keyframe = false;
+            for _ in 0..=LiveDemuxer::MAXIMUM_QUEUED_VIDEO_FRAMES {
+                demuxer.append_video_frame_while_locked(
+                    &mut state,
+                    PendingVideoFrame {
+                        codec_id: CodecID::VP8,
+                        flags: FrameFlags::None,
+                        captured_at: MonotonicTime::now(),
+                        duration: Duration::zero(),
+                        data: Box::new([0x11, 0x02, 0x00]),
+                        codec_configuration: None,
+                        picture_storage: None,
+                    },
+                );
+            }
+        }
+        let keyframe_was_requested =
+            event_loop.pump_until(|| keyframe_requests.load(Ordering::SeqCst) == 1, TEST_TIME_LIMIT);
+        push_video_frame(&demuxer, true, MonotonicTime::now());
+        assert!(read.join().unwrap().is_keyframe());
+        keyframe_was_requested
+    });
+    assert!(keyframe_was_requested);
 }
 
 fn push_video_interframe_of_byte_count(demuxer: &LiveDemuxer, byte_count: usize, captured_at: MonotonicTime) {
