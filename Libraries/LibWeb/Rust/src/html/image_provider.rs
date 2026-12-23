@@ -25,7 +25,7 @@ use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
     SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
 };
-use crate::html::{embed, object};
+use crate::html::{embed, image_button, object};
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
 use crate::svg::svg_image_element;
@@ -93,19 +93,6 @@ impl ElementImage {
     }
 }
 
-/// The image of an image button, which C++ embeds at the start of the type specific state of HTMLInputElement.
-#[repr(C)]
-pub struct ImageProviderCore {
-    /// The C++ HTML::SharedResourceRequest whose image the element shows, or null. The element traces it.
-    pub resource_request: Cell<*const c_void>,
-    /// The raw GC::WeakImpl of the decoded image data that the element registered with as a client, or 0.
-    pub registered_image_data: Cell<usize>,
-}
-
-/// Where HTMLInputElement holds the pointer to its type specific state, which starts with an ImageProviderCore, as
-/// HTML/HTMLInputElement.cpp asserts.
-pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 240;
-
 /// Whether `element` shows the image of a shared resource request in its image box, and the C++
 /// HTML::SharedResourceRequest if it has one.
 fn shown_resource_request(element: NodeRef) -> Option<Option<NonNull<c_void>>> {
@@ -113,25 +100,8 @@ fn shown_resource_request(element: NodeRef) -> Option<Option<NonNull<c_void>>> {
         NodeClassId::SVGImageElement => Some(svg_image_element::resource_request(element)),
         NodeClassId::HTMLEmbedElement => Some(embed::resource_request(element)),
         NodeClassId::HTMLObjectElement => Some(object::resource_request(element)),
-        NodeClassId::HTMLInputElement => Some(
-            input_image_provider_core(element).and_then(|core| NonNull::new(core.resource_request.get().cast_mut())),
-        ),
+        NodeClassId::HTMLInputElement => Some(image_button::resource_request(element)),
         _ => None,
-    }
-}
-
-/// The ImageProviderCore of the input element `input`, if it has allocated its type specific state.
-fn input_image_provider_core(input: NodeRef) -> Option<&'static ImageProviderCore> {
-    // SAFETY: HTMLInputElement holds the pointer to its type specific state at the offset, which is null until it
-    //         allocates the state, and then points at the state, which starts with the core, until the element dies. The
-    //         caller keeps the element alive while it uses the core.
-    unsafe {
-        NonNull::from(input.cell())
-            .cast::<u8>()
-            .add(HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET)
-            .cast::<*const ImageProviderCore>()
-            .read()
-            .as_ref()
     }
 }
 

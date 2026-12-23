@@ -123,23 +123,10 @@ pub(crate) fn step_down(this: &DomNode, cx: &BrandedCallContext<'_>, n: i32) -> 
     dom_bindings::input_step_up_or_down(cx, this.cell(), true, n).map_err(input_exception)
 }
 
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum InputElementDimension {
-    Height = 0,
-    Width = 1,
-}
-
 unsafe extern "C" {
-    fn web_html_input_element_dimension(element: *mut c_void, which: InputElementDimension) -> u32;
     fn web_html_input_element_type(element: *mut c_void) -> usize;
     fn web_html_input_element_files(element: *mut c_void) -> *mut c_void;
     fn web_html_input_element_set_files(element: *mut c_void, files: *mut c_void);
-}
-
-fn dimension(this: &DomNode, which: InputElementDimension) -> u32 {
-    // SAFETY: The node is a live input element.
-    unsafe { web_html_input_element_dimension(this.as_ptr(), which) }
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
@@ -170,8 +157,8 @@ pub(crate) fn set_files(this: &DomNode, _: &BrandedCallContext<'_>, value: Optio
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
-pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-    Ok(dimension(this, InputElementDimension::Height))
+pub(crate) fn height(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::input_height(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
@@ -209,8 +196,8 @@ pub(crate) fn set_type(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
-pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-    Ok(dimension(this, InputElementDimension::Width))
+pub(crate) fn width(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::input_width(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width

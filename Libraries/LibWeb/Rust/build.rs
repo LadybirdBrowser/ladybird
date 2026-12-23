@@ -801,7 +801,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     dom_config.export.include = vec![
         "NodeCore".to_string(),
         "SheetEngineState".to_string(),
-        "ImageProviderCore".to_string(),
         "TreeVersions".to_string(),
         "CharacterDataCore".to_string(),
         "TextCore".to_string(),
@@ -1117,6 +1116,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/popover.rs"),
             manifest_dir.join("src/html/html_canvas_element.rs"),
             manifest_dir.join("src/html/image.rs"),
+            manifest_dir.join("src/html/image_button.rs"),
             manifest_dir.join("src/html/image_provider.rs"),
             manifest_dir.join("src/html/link.rs"),
             manifest_dir.join("src/html/radio_button_group.rs"),

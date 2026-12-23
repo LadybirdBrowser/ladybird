@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    promiseTest(async () => {
+        const input = document.createElement("input");
+        document.body.append(input);
+
+        const loads = [];
+        input.addEventListener("load", () => loads.push(input.src.split("/").pop()));
+        const settle = async () => {
+            await animationFrame();
+            await new Promise(resolve => setTimeout(resolve, 0));
+        };
+        const nextLoad = () => new Promise(resolve => input.addEventListener("load", resolve, { once: true }));
+        const dump = name => {
+            println(`${name}: loads=${loads.splice(0).join(",") || "none"} size=${input.width}x${input.height}`);
+        };
+
+        input.src = "../../../Assets/120.png";
+        await settle();
+        dump("src on a text input");
+
+        let load = nextLoad();
+        input.type = "image";
+        await load;
+        dump("changed to an image button");
+
+        input.type = "text";
+        dump("changed to a text input");
+
+        input.type = "image";
+        await settle();
+        dump("changed back with the same src");
+
+        input.type = "text";
+        input.src = "../../../Assets/pq16-ramp-64x36.png";
+        load = nextLoad();
+        input.type = "image";
+        await load;
+        dump("changed back with another src");
+
+        input.width = 10;
+        input.height = 20;
+        dump("with width and height attributes");
+
+        input.style.display = "none";
+        input.removeAttribute("height");
+        dump("not rendered, without a height attribute");
+    });
+</script>

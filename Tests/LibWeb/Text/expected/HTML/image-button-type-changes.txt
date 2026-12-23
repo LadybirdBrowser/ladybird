@@ -1,0 +1,7 @@
+src on a text input: loads=none size=0x0
+changed to an image button: loads=120.png size=120x120
+changed to a text input: loads=none size=0x0
+changed back with the same src: loads=none size=120x120
+changed back with another src: loads=pq16-ramp-64x36.png size=64x36
+with width and height attributes: loads=none size=10x20
+not rendered, without a height attribute: loads=none size=10x36

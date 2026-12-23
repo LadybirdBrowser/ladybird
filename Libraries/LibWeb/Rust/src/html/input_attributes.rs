@@ -36,6 +36,7 @@ use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::color_well;
 use crate::html::date_time_fields;
+use crate::html::image_button;
 use crate::html::input_shadow_tree;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
@@ -218,13 +219,8 @@ pub(crate) fn attribute_change_steps(
             }
             type_attribute_changed(main_thread, input, type_state(input), new_type_state);
 
-            // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):the-input-element-4
-            // the input element's type attribute is changed back to the Image Button state, and the src attribute is
-            // present, and its value has changed since the last time the type attribute was in the Image Button state
-            if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON
-                && input_has_attribute(main_thread, input, ak::fly_string_raw!("src"))
-            {
-                hooks::input_step(main_thread, input, InputStep::HandleSrcAttribute, true);
+            if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
+                image_button::type_attribute_changed_to_image_button(main_thread, input);
             }
         }
         b"value" => {
@@ -260,7 +256,7 @@ pub(crate) fn attribute_change_steps(
             input_shadow_tree::placeholder_attribute_changed(main_thread, input);
         }
         b"src" => {
-            hooks::input_step(main_thread, input, InputStep::HandleSrcAttribute, false);
+            image_button::src_attribute_changed(main_thread, input);
         }
         b"alt" | b"title" => {
             if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
@@ -471,6 +467,7 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
 
     // NB: C++ sets the state, as it reads what the element matched in the old state first.
     let should_materialize_shadow_tree = hooks::input_type_changed(main_thread, input, new_state);
+    image_button::update_image_client(input);
     input_shadow_tree::type_changed(main_thread, input, old_state, should_materialize_shadow_tree);
 
     // 5. Signal a type change for the element. (The Radio Button state uses this, in particular.)

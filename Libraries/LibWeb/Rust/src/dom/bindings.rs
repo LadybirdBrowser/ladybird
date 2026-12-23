@@ -252,6 +252,7 @@ use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::hyperlink;
+use crate::html::image_button;
 use crate::html::inner_text;
 pub use crate::html::inner_text::OuterTextException;
 use crate::html::input;
@@ -1145,6 +1146,18 @@ pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16St
         None,
         None,
     );
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
+pub fn input_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    image_button::width(&mut main_thread, input)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
+pub fn input_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    image_button::height(&mut main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width

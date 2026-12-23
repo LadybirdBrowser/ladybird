@@ -1366,11 +1366,6 @@ pub enum InputStep {
     /// applicable, do.
     /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     ShowPicker,
-    /// Fetches the image of the target, an input element, for its src attribute, where it is in the Image Button state.
-    /// The flag says that its type attribute just changed back to that state, for which the image is fetched only where
-    /// the src attribute changed since the last time.
-    /// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
-    HandleSrcAttribute,
     /// Has layout take the default preferred size of the target again, which an attribute changed.
     DefaultPreferredSizeAttributeChanged,
     ShowDataListSuggestions,
@@ -4236,6 +4231,10 @@ pub enum GeometryRead {
     HTMLImageElementWidth,
     /// Brings layout up to date for the element, as height of an image element reads it.
     HTMLImageElementHeight,
+    /// Brings layout up to date for the element, as width of an input element reads it.
+    HTMLInputElementWidth,
+    /// Brings layout up to date for the element, as height of an input element reads it.
+    HTMLInputElementHeight,
     /// Brings layout up to date for the element, as the SVG DOM text methods of a text content element read it.
     SVGTextContentElementTextQuery,
     /// Brings the whole layout of the node, a document, up to date, as a press that selects text reads it.
