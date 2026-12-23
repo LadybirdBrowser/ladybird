@@ -7,8 +7,8 @@
 //! The window's chrome object, which pages expect of a browser whose User-Agent says Chrome.
 
 use libjs_rust::api::{
-    Attribute, DEFAULT_ATTRIBUTES, ErrorKind, Gc, Object, PrimitiveString, PropertyAttributes, PropertyKey,
-    RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm,
+    DEFAULT_ATTRIBUTES, ErrorKind, Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction,
+    RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm,
 };
 
 use crate::bindings::Exception;
@@ -285,6 +285,6 @@ pub(crate) fn define_chrome_property(realm: Gc<Realm>) {
         vm,
         const { &PropertyKey::from_constant_string("chrome") },
         Value::from_object(chrome),
-        PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE),
+        DEFAULT_ATTRIBUTES,
     );
 }
