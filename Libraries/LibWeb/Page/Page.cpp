@@ -65,6 +65,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
@@ -3403,6 +3404,7 @@ void web_page_client_set_virtual_gamepad_button(PageClient&, Gamepad::GamepadHan
 void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandle, i32 axis, i16 value);
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
+void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
 
 u64 web_page_allocate_translation_unit_id(DOM::Node const* document)
 {
@@ -3476,6 +3478,16 @@ void web_page_client_virtual_gamepad_received_rumble_effects(PageClient& page_cl
     receive(context, effects.dual_rumble_effects, effects.trigger_rumble_effects);
 }
 
+void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatPtr name, void* context, WebDriver::JSONCloneSteps steps)
+{
+    auto data = WebDriver::json_clone(context, steps);
+    if (data.is_error()) {
+        warnln("Unable to deserialize JS data from WebUI: {}", data.error());
+        return;
+    }
+
+    page_client.received_message_from_web_ui(Utf16String::from_raw(name), data.release_value());
+}
 }
 
 void Page::request_translation_for_testing(String const& target_language)

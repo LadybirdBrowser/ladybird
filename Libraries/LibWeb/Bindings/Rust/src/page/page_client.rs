@@ -6,10 +6,11 @@
 
 use core::ffi::c_void;
 
-use ak::Span;
-use libjs_rust::api::Trace;
+use ak::{Span, Utf16String};
+use libjs_rust::api::{Root, Trace, Value, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
 #[repr(C)]
@@ -46,6 +47,12 @@ unsafe extern "C" {
         handle: u32,
         context: *mut c_void,
         receive: ReceiveRumbleEffects,
+    );
+    fn web_page_client_received_message_from_web_ui(
+        page_client: *mut c_void,
+        name: usize,
+        context: *mut c_void,
+        steps: JsonCloneSteps,
     );
 }
 
@@ -108,5 +115,25 @@ impl CppPageClient {
             );
         }
         effects
+    }
+
+    pub(crate) fn received_message_from_web_ui(
+        &self,
+        vm: &Vm,
+        browsing_context: &CppCell,
+        name: &Utf16String,
+        data: Value,
+    ) {
+        let data = Root::new(vm, data);
+        let mut steps = |builder: &JsonBuilder, error: &ErrorSlot| {
+            // SAFETY: The browsing context is live, and outlives the session.
+            let mut session = unsafe { Session::new(vm, browsing_context.as_ptr(), error) };
+            session.json_clone(builder, data.value()).is_ok()
+        };
+        let (context, steps) = json_clone_steps(&mut steps);
+        // SAFETY: The page client and the name are live, and the context outlives the call.
+        unsafe {
+            web_page_client_received_message_from_web_ui(self.0.as_ptr(), name.raw_identity(), context, steps);
+        }
     }
 }
