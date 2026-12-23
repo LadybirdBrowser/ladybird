@@ -167,6 +167,30 @@ fn add_length(lengths: &mut ZoneVec<'_, usize>, length: usize) {
     }
 }
 
+/// How large the copies of the body of a quantifier can get, in instructions, roughly. Larger ones become a loop.
+const MAX_UNROLLED_SIZE: usize = 1000;
+
+/// What a class that can match strings counts for in `MAX_UNROLLED_SIZE`.
+const UNICODE_SET_CLASS_SIZE: usize = 100;
+
+/// How many copies of the body of `quantifier` its unrolled form has, at most.
+fn copies_of_body(quantifier: &Quantifier) -> usize {
+    match quantifier.max {
+        Some(max) => max as usize,
+        None => quantifier.min as usize + 1,
+    }
+}
+
+fn spend(budget: &mut usize, size: usize) -> bool {
+    match budget.checked_sub(size) {
+        Some(rest) => {
+            *budget = rest;
+            true
+        }
+        None => false,
+    }
+}
+
 struct Compiler<'z> {
     /// The zone that the program and the work data of the compile go in.
     zone: &'z Zone,
@@ -844,9 +868,13 @@ impl<'z> Compiler<'z> {
             }
         }
 
-        // For large repetition counts, use a loop instead of unrolling, to avoid generating millions of instructions.
-        if q.max.unwrap_or(q.min) > 100_000 {
-            self.compile_counted_loop(atom, q);
+        // NB: Copies multiply with each level of nested quantifiers, so a body is only copied while that stays small.
+        if copies_of_body(q) > 1 && !self.can_unroll(atom, q) {
+            if q.min == 1 && q.max.is_none() {
+                self.compile_one_or_more_loop(atom, q.greedy);
+            } else {
+                self.compile_counted_loop(atom, q);
+            }
             return;
         }
 
@@ -932,6 +960,47 @@ impl<'z> Compiler<'z> {
         }
     }
 
+    /// Whether the copies of `atom` that `quantifier` asks for, with those of the quantifiers in it, are few enough to
+    /// emit each of them.
+    fn can_unroll(&self, atom: &Atom<'z>, quantifier: &Quantifier) -> bool {
+        let mut budget = MAX_UNROLLED_SIZE;
+        self.spend_on_copies(atom, copies_of_body(quantifier), &mut budget)
+    }
+
+    /// Take the approximate size of `copies` copies of `atom` from `budget`. Returns false, without looking at the rest
+    /// of the atom, once the budget does not cover it.
+    fn spend_on_copies(&self, atom: &Atom<'z>, copies: usize, budget: &mut usize) -> bool {
+        let size = match atom {
+            // NB: A class with strings compiles to a branch for each length of them.
+            Atom::CharacterClass(CharacterClass {
+                body: CharacterClassBody::UnicodeSet(_),
+                ..
+            }) if self.try_simple_match(atom).is_none() => UNICODE_SET_CLASS_SIZE,
+            _ => 1,
+        };
+        if !spend(budget, copies.saturating_mul(size)) {
+            return false;
+        }
+        let body = match atom {
+            Atom::Group(group) => &group.body,
+            Atom::NonCapturingGroup(group) => &group.body,
+            Atom::ModifierGroup(group) => &group.body,
+            Atom::Lookaround(lookaround) => &lookaround.body,
+            _ => return true,
+        };
+        if self.is_out_of_stack() {
+            return false;
+        }
+        body.alternatives.iter().all(|alternative| {
+            spend(budget, copies)
+                && alternative.terms.iter().all(|term| {
+                    let copies_in_term = term.quantifier.as_ref().map_or(1, copies_of_body);
+                    // NB: Nothing is emitted for a body that is repeated zero times, but looking at it costs time.
+                    self.spend_on_copies(&term.atom, copies.saturating_mul(copies_in_term.max(1)), budget)
+                })
+        })
+    }
+
     /// Emit a branch for `atom?`.
     fn compile_optional(&mut self, atom: &Atom<'z>, greedy: bool) {
         let split = self.emit_open_split();
@@ -962,6 +1031,27 @@ impl<'z> Compiler<'z> {
         let (enter, skip) = (split + 1, self.current_offset());
         let (prefer, other) = if greedy { (enter, skip) } else { (skip, enter) };
         self.instructions[split as usize] = ZoneInstruction::Split { prefer, other };
+    }
+
+    /// Emit a loop for `atom+` with one copy of the atom.
+    fn compile_one_or_more_loop(&mut self, atom: &Atom<'z>, greedy: bool) {
+        // The progress register holds where the repetition starts, for all but the first one, which may be empty.
+        let progress_reg = self.atom_can_be_zero_width(atom).then(|| self.alloc_register());
+        if let Some(reg) = progress_reg {
+            self.emit(ZoneInstruction::ClearRegister(reg));
+        }
+        let body = self.current_offset();
+        self.emit_clear_captures(atom);
+        self.compile_atom(atom);
+        if let Some(reg) = progress_reg {
+            self.emit(ZoneInstruction::ProgressCheck {
+                reg,
+                clear_captures: &[],
+            });
+        }
+        let after = self.current_offset() + 1;
+        let (prefer, other) = if greedy { (body, after) } else { (after, body) };
+        self.emit(ZoneInstruction::Split { prefer, other });
     }
 
     /// Emit a loop that counts its repetitions, with one copy of `atom`.
