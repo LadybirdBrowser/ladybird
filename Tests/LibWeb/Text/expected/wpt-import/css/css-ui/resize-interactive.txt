@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	test resize-both wm-horizontal
+Pass	test resize-both wm-vertical
+Pass	test resize-horizontal wm-horizontal
+Pass	test resize-horizontal wm-vertical
+Pass	test resize-vertical wm-horizontal
+Pass	test resize-vertical wm-vertical
+Pass	test resize-block wm-horizontal
+Pass	test resize-block wm-vertical
+Pass	test resize-inline wm-horizontal
+Pass	test resize-inline wm-vertical
