@@ -23,6 +23,23 @@ namespace Web::Animations {
 
 // This object lives for the duration of an animation update, and is used to store per-element data about animated CSS properties.
 struct AnimationUpdateContext {
+    AnimationUpdateContext();
+    // Publishes what is left unpublished.
+    ~AnimationUpdateContext();
+
+    // Samples each element's effects over the style it holds and publishes what they compose, which the destructor
+    // otherwise does.
+    void publish();
+
+    // A style installation samples just this element, without collecting dirty effects first.
+    static void sample_installed_style(DOM::AbstractElement);
+
+    // Notes that the update samples `effect` over the style `abstract_element` holds.
+    void add_effect(DOM::AbstractElement, EffectRef const& effect);
+
+private:
+    class Samples;
+
     struct ElementData {
         ElementData();
         ElementData(CSS::InstalledStyle, CSS::AnimationWorkingSet);
@@ -41,19 +58,7 @@ struct AnimationUpdateContext {
         bool base_is_current { false };
     };
 
-    AnimationUpdateContext();
-    // Publishes what is left unpublished.
-    ~AnimationUpdateContext();
-
-    // Samples each element's effects over the style it holds and publishes what they compose, which the destructor
-    // otherwise does.
-    void publish();
-
-    // Notes that the update samples `effect` over the style `abstract_element` holds.
-    void add_effect(DOM::AbstractElement, EffectRef const& effect);
-
-    // NOTE: This is lazily populated by KeyframeEffects as their respective animations are applied to an element.
-    GC::RootHashMap<DOM::AbstractElement, ElementData> elements;
+    GC::RootHashMap<DOM::AbstractElement, ElementData> m_elements;
 };
 
 }

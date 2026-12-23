@@ -49,7 +49,7 @@ void AnimationUpdateContext::ElementData::visit_edges(GC::Cell::Visitor& visitor
 void AnimationUpdateContext::add_effect(DOM::AbstractElement abstract_element, EffectRef const& effect)
 {
     auto& style_computer = abstract_element.element().document().style_computer();
-    auto& element_data = elements.ensure(abstract_element, [&abstract_element, &style_computer] {
+    auto& element_data = m_elements.ensure(abstract_element, [&abstract_element, &style_computer] {
         auto const& style = abstract_element.installed_style();
         if (!style)
             return ElementData {};
@@ -92,11 +92,12 @@ AnimationUpdateContext::~AnimationUpdateContext()
     publish();
 }
 
-void AnimationUpdateContext::publish()
-{
-    if (elements.is_empty())
-        return;
+class AnimationUpdateContext::Samples {
+public:
+    void append(DOM::AbstractElement, ElementData&);
+    void publish();
 
+private:
     // Installing a style or detaching an effect publishes one element at a time.
     // Keep the first sample, effect and publication inline for these updates.
     struct Sample {
@@ -111,58 +112,87 @@ void AnimationUpdateContext::publish()
                 effect.visit_edges(visitor);
         }
     };
-    GC::RootVector<Sample, 1> samples;
-    for (auto& it : elements) {
-        if (!it.value.target_style)
-            continue;
-        auto& element = it.key;
-        GC::Ref<DOM::Element> target = element.element();
-        // Disconnected elements no longer have a style-engine row to publish refreshed
-        // animation style into.
-        if (target->style_node_id() == 0)
-            continue;
-        // NB: The engine assigns no record to a pseudo-element that is not rendered, so the style a read of it holds
-        //     has no record for its animations to compose over, and it reads as it computes to without them.
-        if (auto pseudo_element = element.pseudo_element(); pseudo_element.has_value() && !CSS::is_element_reference_pseudo_element(*pseudo_element)) {
-            auto& document = target->document();
-            Layout::ForcedReadScope read_scope { document };
-            Layout::BegunRead const& read = read_scope;
-            if (!CSS::StyleEngineFFI::style_engine_assigns_pseudo_element_record(document.style_computer().style_engine().host(), &read, target->style_node_id().value(), CSS::pseudo_element_to_ffi(pseudo_element)))
-                continue;
-        }
-        // Provisionally started transitions are not associated with the element yet, so they are
-        // never among the collected effects, but their values are already part of the published
-        // style. Collect them first, in composite order below every associated effect, or this
-        // update would rebuild the style without them.
-        Vector<EffectRef, 1> effects_to_collect;
-        RustFFI::FfiOwningElement owner {
-            .element = target.ptr(),
-            .pseudo_element = element.pseudo_element().has_value() ? to_underlying(*element.pseudo_element()) : u8 { 0 },
-            .has_pseudo_element = element.pseudo_element().has_value(),
-        };
-        for (size_t index = 0;; ++index) {
-            auto const* effect = RustFFI::animations_document_animations_proposed_transition_effect(&target->document().document_animations(), owner, index);
-            if (!effect)
-                break;
-            effects_to_collect.append(EffectRef { *effect });
-        }
-        for (auto const& animation : target->associated_animations_in_composite_order()) {
-            auto effect = animation.effect();
-            if (!effect.has_value() || animation.play_state() == RustFFI::AnimationPlayState::Idle)
-                continue;
-            if (effect->target() != target.ptr() || effect->pseudo_element_type() != element.pseudo_element())
-                continue;
-            effects_to_collect.append(*effect);
-        }
-        // A dirty effect may have just become irrelevant. Include it once so rebuilding the
-        // animated overlay removes its terminal contribution.
-        for (auto& dirty_effect : it.value.effects) {
-            if (!effects_to_collect.contains_slow(dirty_effect))
-                effects_to_collect.append(dirty_effect);
-        }
-        samples.append({ element, it.value, move(effects_to_collect) });
-    }
+    GC::RootVector<Sample, 1> m_samples;
+};
 
+void AnimationUpdateContext::publish()
+{
+    if (m_elements.is_empty())
+        return;
+
+    Samples samples;
+    for (auto& it : m_elements)
+        samples.append(it.key, it.value);
+    samples.publish();
+    m_elements.clear();
+}
+
+void AnimationUpdateContext::sample_installed_style(DOM::AbstractElement element)
+{
+    auto const& style = element.installed_style();
+    if (!style)
+        return;
+
+    ElementData data { style, element.document().style_computer().create_animation_working_set(style) };
+    data.base_is_current = true;
+    Samples samples;
+    samples.append(element, data);
+    samples.publish();
+}
+
+void AnimationUpdateContext::Samples::append(DOM::AbstractElement element, ElementData& data)
+{
+    if (!data.target_style)
+        return;
+    GC::Ref<DOM::Element> target = element.element();
+    // Disconnected elements no longer have a style-engine row to publish refreshed
+    // animation style into.
+    if (target->style_node_id() == 0)
+        return;
+    // NB: The engine assigns no record to a pseudo-element that is not rendered, so the style a read of it holds
+    //     has no record for its animations to compose over, and it reads as it computes to without them.
+    if (auto pseudo_element = element.pseudo_element(); pseudo_element.has_value() && !CSS::is_element_reference_pseudo_element(*pseudo_element)) {
+        auto& document = target->document();
+        Layout::ForcedReadScope read_scope { document };
+        Layout::BegunRead const& read = read_scope;
+        if (!CSS::StyleEngineFFI::style_engine_assigns_pseudo_element_record(document.style_computer().style_engine().host(), &read, target->style_node_id().value(), CSS::pseudo_element_to_ffi(pseudo_element)))
+            return;
+    }
+    // Provisionally started transitions are not associated with the element yet, so they are
+    // never among the collected effects, but their values are already part of the published
+    // style. Collect them first, in composite order below every associated effect, or this
+    // update would rebuild the style without them.
+    Vector<EffectRef, 1> effects_to_collect;
+    RustFFI::FfiOwningElement owner {
+        .element = target.ptr(),
+        .pseudo_element = element.pseudo_element().has_value() ? to_underlying(*element.pseudo_element()) : u8 { 0 },
+        .has_pseudo_element = element.pseudo_element().has_value(),
+    };
+    for (size_t index = 0;; ++index) {
+        auto const* effect = RustFFI::animations_document_animations_proposed_transition_effect(&target->document().document_animations(), owner, index);
+        if (!effect)
+            break;
+        effects_to_collect.append(EffectRef { *effect });
+    }
+    for (auto const& animation : target->associated_animations_in_composite_order()) {
+        auto effect = animation.effect();
+        if (!effect.has_value() || animation.play_state() == RustFFI::AnimationPlayState::Idle)
+            continue;
+        if (effect->target() != target.ptr() || effect->pseudo_element_type() != element.pseudo_element())
+            continue;
+        effects_to_collect.append(*effect);
+    }
+    // A dirty effect may have just become irrelevant. Include it once so rebuilding the
+    // animated overlay removes its terminal contribution.
+    for (auto& dirty_effect : data.effects) {
+        if (!effects_to_collect.contains_slow(dirty_effect))
+            effects_to_collect.append(dirty_effect);
+    }
+    m_samples.append({ element, data, move(effects_to_collect) });
+}
+
+void AnimationUpdateContext::Samples::publish()
+{
     // An element whose overlay the update publishes, and whether the record it installed may become its transition
     // baseline.
     struct Publication {
@@ -175,14 +205,14 @@ void AnimationUpdateContext::publish()
 
     // The render owner samples every element of a document in one call, and publishes what it sampled in another,
     // before any of their styles is installed.
-    for (size_t first = 0; first < samples.size();) {
-        auto& document = samples[first].element.document();
+    for (size_t first = 0; first < m_samples.size();) {
+        auto& document = m_samples[first].element.document();
         auto& style_computer = document.style_computer();
         Layout::ForcedReadScope read { document };
         GC::RootVector<CSS::StyleComputer::AnimationRefreshRequest, 1> requests;
         size_t end = first;
-        for (; end < samples.size() && &samples[end].element.document() == &document; ++end) {
-            auto& sample = samples[end];
+        for (; end < m_samples.size() && &m_samples[end].element.document() == &document; ++end) {
+            auto& sample = m_samples[end];
             if (sample.element.installed_style() != sample.data.style_before_update)
                 continue;
             // NB: An element left with no effects, as where its style just removed its last animation, has nothing to
@@ -201,7 +231,7 @@ void AnimationUpdateContext::publish()
 
         publications.clear_with_capacity();
         overlays.clear_with_capacity();
-        for (auto& sample : samples.span().slice(first, end - first)) {
+        for (auto& sample : m_samples.span().slice(first, end - first)) {
             auto* working_set = sample.data.target_style.ptr();
             if (sample.element.installed_style() != sample.data.style_before_update)
                 continue;
@@ -282,7 +312,6 @@ void AnimationUpdateContext::publish()
                 Painting::repaint_after_style_change(*repaint_layout_node, invalidation);
         }
     }
-    elements.clear();
 }
 
 }

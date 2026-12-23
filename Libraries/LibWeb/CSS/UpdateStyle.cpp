@@ -226,20 +226,6 @@ void StyleEngineFFI::web_css_begin_style_update_pass(StyleReactionApplication* a
     application->document->record_style_stabilization_pass(application->read);
 }
 
-// The host samples an element's animations over the record the engine computed once it is installed, as an animation
-// update samples them over the record an element holds, and publishes what they compose.
-static void sample_animations_for_installed_record(DOM::AbstractElement abstract_element)
-{
-    auto const& style = abstract_element.installed_style();
-    if (!style)
-        return;
-    Animations::AnimationUpdateContext::ElementData element_data { style, abstract_element.document().style_computer().create_animation_working_set(style) };
-    element_data.base_is_current = true;
-    Animations::AnimationUpdateContext context;
-    context.elements.set(abstract_element, move(element_data));
-    context.publish();
-}
-
 // No style update samples the animations of an element that is not displayed, nor those of its pseudo-elements. A read
 // below it samples them for itself, over the styles they hold.
 void StyleEngineFFI::web_css_sample_undisplayed_animations_for_read(StyleReactionApplication* application, DOM::Element* element)
@@ -250,7 +236,7 @@ void StyleEngineFFI::web_css_sample_undisplayed_animations_for_read(StyleReactio
         if (!style || (!style_computer.has_animations_to_compose(abstract_element) && !style.view().animated_overlay && !abstract_element.custom_property_data_is_animation_overlay()))
             return;
         if (StyleEngineFFI::rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(element))
-            sample_animations_for_installed_record(abstract_element);
+            Animations::AnimationUpdateContext::sample_installed_style(abstract_element);
     };
     sample(DOM::AbstractElement { *element });
     for (auto pseudo_element : DOM::Element::computed_pseudo_elements)
@@ -447,7 +433,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
                 StyleEngineFFI::style_engine_begin_composition_settling(style_computer.style_engine().host(), &read, element->style_node_id().value());
             }
             if (sample_animations)
-                sample_animations_for_installed_record(abstract_element);
+                Animations::AnimationUpdateContext::sample_installed_style(abstract_element);
             else
                 style_computer.stop_publishing_animated_custom_properties(abstract_element);
             if (owes_a_transition_step) {
@@ -468,7 +454,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             element->apply_display_none_change(*display_none_before);
             // The animations and transitions the change terminated compose no more over the record.
             if (element->installed_style().view().animated_overlay || element->custom_property_data_is_animation_overlay({}))
-                sample_animations_for_installed_record(DOM::AbstractElement { *element });
+                Animations::AnimationUpdateContext::sample_installed_style(DOM::AbstractElement { *element });
         }
         // The render side decided whether the element's descendants hold styles while it is hidden, and which of them
         // do: those it found below the element in the tree the transaction was computed from. That can be another
@@ -677,7 +663,7 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     document.settle_elements_whose_assigned_slot_changed(assigned_slot_changes, read, [](DOM::Element& element) {
         // The animations a slot change terminated compose no more over the record.
         if (element.installed_style().view().animated_overlay || element.custom_property_data_is_animation_overlay({}))
-            sample_animations_for_installed_record(DOM::AbstractElement { element });
+            Animations::AnimationUpdateContext::sample_installed_style(DOM::AbstractElement { element });
     });
     if (!applied.had_reactions) {
         self_check_a_flown_update();
