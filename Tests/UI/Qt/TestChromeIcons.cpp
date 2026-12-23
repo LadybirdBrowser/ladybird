@@ -5,6 +5,7 @@
  */
 
 #include <AK/StdLibExtras.h>
+#include <LibCore/ResourceImplementationFile.h>
 #include <LibTest/TestCase.h>
 #include <UI/Qt/Icon.h>
 
@@ -21,6 +22,12 @@ static bool has_visible_pixel(QPixmap const& pixmap)
         }
     }
     return false;
+}
+
+TEST_CASE(icon_from_missing_file_is_empty)
+{
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(TEST_RESOURCE_ROOT ""sv));
+    EXPECT(Ladybird::load_icon_from_uri("resource://icons/missing.png"sv).isNull());
 }
 
 // Every icon is drawn at each device pixel ratio, which takes the 1x screen's own drawings for the icons that have them.
