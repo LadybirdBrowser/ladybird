@@ -187,8 +187,6 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
         if (on_tab_indicator_change)
             on_tab_indicator_change(indicator, visible);
     };
-
-    ExtensionTabs::view_did_open(*this);
 }
 
 ViewImplementation::~ViewImplementation()
@@ -4471,6 +4469,7 @@ ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState syst
 
     if (m_window_handle.is_empty()) {
         m_window_handle = generate_random_uuid();
+        ExtensionTabs::view_did_open(*this);
         if (is_exposed_to_webdriver()) {
             Application::the().notify_webdriver_window_created(m_window_handle);
 
