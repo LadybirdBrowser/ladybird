@@ -75,6 +75,8 @@ impl OuterInlineContributions {
 #[derive(Clone, Copy)]
 pub(crate) struct TransferredInlineSizeLimits {
     pub(crate) minimum: CssPixels,
+    /// Whether the minimum was transferred from a positive definite minimum block size, rather than from a zero one.
+    pub(crate) minimum_is_transferred: bool,
     pub(crate) maximum: Option<CssPixels>,
 }
 
@@ -1908,7 +1910,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
         // First, any definite minimum size is converted and transferred from the origin to destination axis. This
         // transferred minimum is capped by any definite preferred or maximum size in the destination axis.
-        let mut minimum = to_inline_size(definite_block_size(style.min_height()).unwrap_or_default());
+        let definite_minimum_block_size = definite_block_size(style.min_height());
+        let minimum_is_transferred = definite_minimum_block_size.is_some_and(|size| size > CssPixels::default());
+        let mut minimum = to_inline_size(definite_minimum_block_size.unwrap_or_default());
         // NB: Under an intrinsic sizing constraint, an intrinsic maximum resolves through the very measurement these limits
         //     apply to. The measurement's caller applies that maximum after them.
         let maximum_resolves_through_this_measurement = style.max_width().is_intrinsic_sizing_constraint()
@@ -1932,7 +1936,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         } else {
             definite_block_size(style.max_height()).map(|maximum| to_inline_size(maximum).max(minimum))
         };
-        Some(TransferredInlineSizeLimits { minimum, maximum })
+        Some(TransferredInlineSizeLimits {
+            minimum,
+            minimum_is_transferred,
+            maximum,
+        })
     }
 
     pub(crate) fn should_treat_max_inline_size_as_none(
@@ -3508,9 +3516,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         let Some(limits) = self.transferred_inline_size_limits_of_any_box(sized, available_space, constraints) else {
             return inline_size;
         };
-        // Replaced element sizing already raises a replaced box to a transferred minimum, but never lowers its natural
-        // size to a transferred maximum.
-        if self.facts(node).is_replaced_box() {
+        // NB: A replaced box's intrinsic inline size is its natural size, before replaced element sizing raises it to a
+        //     transferred minimum or lowers it to a transferred maximum. Its borders and padding alone floor nothing.
+        if self.facts(node).is_replaced_box() && !limits.minimum_is_transferred {
             return limits.maximum.map_or(inline_size, |maximum| inline_size.min(maximum));
         }
         limits.clamp(inline_size)
