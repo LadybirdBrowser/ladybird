@@ -4,3 +4,6 @@ Event: true
 WorkletGlobalScope: true
 MessagePort: true
 AudioWorkletProcessor: true
+AudioWorkletGlobalScope.prototype mutable: false
+WorkletGlobalScope.prototype mutable: false
+AudioWorkletProcessor.prototype mutable: true
