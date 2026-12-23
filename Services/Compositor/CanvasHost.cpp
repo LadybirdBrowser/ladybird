@@ -114,16 +114,20 @@ bool CanvasHost::describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDes
     return true;
 }
 
-NonnullOwnPtr<Canvas2DResources> CanvasHost::keep_canvas_2d_resources(ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) const
+NonnullOwnPtr<Canvas2DResources> CanvasHost::keep_canvas_2d_resources(ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids, size_t* image_frame_sizes) const
 {
     auto resources = make<Canvas2DResources>();
     for (auto id : font_ids) {
         if (Compositing::FontResourceId font_id { id }; m_described_canvas_2d_fonts.contains(font_id))
             resources->fonts.set(id, m_described_canvas_2d_fonts.font(font_id));
     }
-    for (auto id : image_frame_ids) {
-        if (auto image_frame = m_registered_image_frames.image_frame(Compositing::ImageFrameResourceId { id }))
-            resources->image_frames.set(id, image_frame.release_nonnull());
+    for (size_t i = 0; i < image_frame_ids.size(); ++i) {
+        auto id = image_frame_ids[i];
+        auto registered_image_frame = m_registered_image_frames.image_frame(Compositing::ImageFrameResourceId { id });
+        if (!registered_image_frame)
+            continue;
+        image_frame_sizes[i] = registered_image_frame->frame().size_in_bytes();
+        resources->image_frames.set(id, registered_image_frame.release_nonnull());
     }
     return resources;
 }

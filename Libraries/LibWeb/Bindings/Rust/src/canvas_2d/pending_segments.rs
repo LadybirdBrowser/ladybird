@@ -5,7 +5,7 @@
  */
 
 //! The segments of a batch of the stream that WebContent shares between its 2D canvases. The commands of a canvas go
-//! into as few segments as can be, so that the Compositor does not move from canvas to canvas more often than it has to.
+//! into as few segments as can be, so that the Compositor has few of them to prepare and to keep in order.
 
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::ipc_types::Compositing_Canvas2DCommandStreamSegment;

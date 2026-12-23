@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/canvas-drawn-while-hidden-ref.html">
+<style>
+    body { margin: 0; }
+    canvas { display: block; }
+    #far-below { margin-top: 5000px; }
+</style>
+<canvas id="hidden" width="100" height="100" style="display: none"></canvas>
+<canvas id="far-below" width="100" height="100"></canvas>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+    onload = async () => {
+        const canvases = [...document.querySelectorAll("canvas")];
+        const contexts = canvases.map(canvas => canvas.getContext("2d"));
+        for (let frame = 0; frame < 12; ++frame) {
+            for (const context of contexts) {
+                context.fillStyle = frame === 11 ? "green" : "red";
+                context.fillRect(0, 0, 100, 50);
+                context.fillStyle = "blue";
+                context.fillRect(frame * 5, 50, 5, 50);
+            }
+            await nextFrame();
+        }
+        for (const canvas of canvases)
+            canvas.style = "display: block; margin: 0";
+        await nextFrame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
