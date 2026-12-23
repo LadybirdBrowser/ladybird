@@ -2473,6 +2473,73 @@ impl<'pass> InlineContentPreparer<'pass> {
         Some(item)
     }
 
+    // Between two spaces a single word has no joining context. Take a run of
+    // such words with their spaces in one pass, reusing the prepared font and
+    // direction. Stop before the last chunk so it can take the trailing edges.
+    fn prepare_words_after_space(&mut self, context: &mut TextNodeContext<'pass, '_>) {
+        use text_chunker::{GraphemeContinuation, SoftWraps};
+
+        let Some((font_index, level, space)) = &context.interior_space else {
+            return;
+        };
+        let chunks = context.chunks;
+        let cursor = &mut context.cursor;
+        if cursor.offset != 0 || context.writing_mode != writing_mode::HORIZONTAL_TB {
+            return;
+        }
+        let same_run = |chunk: &text_chunker::TextChunk| {
+            chunk.font_index == *font_index
+                && chunk.bidi_level == *level
+                && chunk.wraps == SoftWraps::None
+                && chunk.grapheme_continuation == GraphemeContinuation::None
+                && !chunk.has_breaking_newline
+                && !chunk.has_breaking_tab
+        };
+        let style = &context.chunk_style;
+        let text_type =
+            libgfx_rust::text_layout::TextType::try_from(space.text_type()).expect("invalid Gfx::GlyphRun::TextType");
+        while let Some([word, next, _, ..]) = chunks.get(cursor.index..) {
+            let start = word.start();
+            let end = start + word.length();
+            if !same_run(word)
+                || !same_run(next)
+                || word.is_all_whitespace
+                || !next.is_all_whitespace
+                || next.length != 1
+                || next.start() != end
+                || start == 0
+                || context.text[start - 1] != 0x20
+                || context.text[end] != 0x20
+                || is_ascii_space(context.text[end - 1])
+            {
+                break;
+            }
+            let text = &context.text[start..end];
+            let shape = libgfx_rust::text_layout::shape_text_shared(
+                chunks.font_of(word),
+                text,
+                text_type,
+                style.letter_spacing,
+                style.word_spacing,
+                Default::default(),
+                false,
+                style.shaping_language,
+            );
+            self.buffers.items.push(PreparedItem::text(
+                space.node(),
+                start..end,
+                shape,
+                space.text_type(),
+                space.font_index(),
+                0,
+            ));
+            // The word ends in a non-space, so the following space cannot collapse
+            // into a preceding space and leaves the collapse state unchanged.
+            self.buffers.items.push(space.at_offset(next.start));
+            cursor.index += 2;
+        }
+    }
+
     fn prepare_items(&mut self) {
         let mut chunks = text_chunker::ChunkedText::default();
         let mut follows_collapsible_space = false;
@@ -2483,7 +2550,14 @@ impl<'pass> InlineContentPreparer<'pass> {
                 let mut context = self.enter_text_node(node, facts, &mut chunks);
                 while let Some(mut item) = self.prepare_text_item(node, &mut context) {
                     Self::collapse_into_preceding_space(&mut item, &context, &mut follows_collapsible_space);
+                    let after_space = item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
+                        && item.length_in_node() == 1
+                        && context.text[item.offset_in_node()] == 0x20
+                        && !self.previous_chunk_can_break_after;
                     self.buffers.items.push(item);
+                    if after_space {
+                        self.prepare_words_after_space(&mut context);
+                    }
                 }
                 // A node with no combined runs has no shaping work to save on the next preparation.
                 if context.can_memoize_independent_chunks && (1..usize::MAX).contains(&context.independent_chunks_until)
