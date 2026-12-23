@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<style>
+.grid { display: grid; width: 200px; grid-template-rows: auto; font: 20px/1 serif; }
+.sub { display: grid; grid-template-rows: subgrid; grid-template-columns: 50px 50px; justify-content: space-between; width: 200px; }
+.item { grid-column: span 2; }
+</style>
+<div class="grid"><div class="sub"><div class="item">XXX XXX XXX</div></div></div>
