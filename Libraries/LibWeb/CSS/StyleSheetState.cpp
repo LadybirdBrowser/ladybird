@@ -365,6 +365,8 @@ void StyleSheetState::recalculate_rule_caches()
             seen_namespace = true;
             break;
         }
+        case RustRule::Type::LayerStatement:
+            break;
         default:
             // Any other types mean that further @namespace rules are invalid, so we can stop here.
             return false;
