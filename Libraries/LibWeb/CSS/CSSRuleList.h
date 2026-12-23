@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <AK/Badge.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/CSS/CSSRule.h>
@@ -24,13 +23,9 @@ class WEB_API CSSRuleList final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(CSSRuleList, css_rule_list)
 
 public:
-    [[nodiscard]] static GC::Ref<CSSRuleList> create(RustRuleList const&, GC::Ptr<DOM::Document>);
-
     CSSRule* item(size_t index) const;
     size_t length() const;
     RustRuleList native_rules() const;
-    CSSRule* existing_wrapper(u64 identity) const;
-    void set_parent_style_sheet(StyleSheetState*);
     CSSRule* rule_for_identity(u64) const;
 
     class Iterator {
@@ -56,14 +51,11 @@ public:
     Iterator begin() const { return { *this, 0 }; }
     Iterator end() const { return { *this, length() }; }
 
-    void remove_a_css_rule_without_validation(Badge<StyleSheetState>, u32 index);
     enum class Nested {
         No,
         Yes,
     };
     static WebIDL::ExceptionOr<unsigned> insert_a_css_rule(RustRuleList&, RustRule const&, u32 index, Nested);
-
-    void set_rules(Badge<StyleSheetState>, RustRuleList const&, GC::Ptr<DOM::Document>);
 };
 
 }

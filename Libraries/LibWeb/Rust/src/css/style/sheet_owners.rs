@@ -245,6 +245,14 @@ impl NativeStyleSheet {
         self.engine.constructor_document() == Some(crate::dom::bindings::node(cx, node).document())
     }
 
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-constructor-document
+    pub fn constructor_document_cell(&self, _: impl OnMainThread) -> Option<&NodeCell> {
+        // SAFETY: The sheet traces its constructor document.
+        self.engine
+            .constructor_document()
+            .map(|document| unsafe { &*std::ptr::from_ref(document.cell()) })
+    }
+
     /// Whether `node` is one of the documents and shadow roots that hold the sheet.
     pub fn is_owned_by(&self, cx: impl OnMainThread, node: &NodeCell) -> bool {
         self.position_of_owner(crate::dom::bindings::node(cx, node)).is_some()

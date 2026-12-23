@@ -6,11 +6,13 @@
 
 //! CSS selector serialization.
 
+use super::rule::NativeRuleList;
 use super::selector::{
     AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, FfiStringView, NamespaceType,
     PseudoClassParameterType, PseudoElementValue, QualifiedName, RustSelector, Selector, SelectorListView,
     SimpleSelector, TransitionNameSelector,
 };
+use super::selector_parser::RustParsedSelectorList;
 use super::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
 
 struct NamespaceContext<'a> {
@@ -336,6 +338,32 @@ pub unsafe extern "C" fn rust_selector_serialize(
         serialize_selector(&mut sink, selector.compiled(), &context);
         crate::css::serialize::sink_into_raw(sink)
     }
+}
+
+/// https://drafts.csswg.org/cssom/#serialize-a-group-of-selectors, of a sheet with the rules `sheet_rules`, whose
+/// namespaces the selectors name.
+pub(crate) fn serialize_a_group_of_selectors(
+    selectors: &RustParsedSelectorList,
+    sheet_rules: Option<&NativeRuleList>,
+) -> ak::Utf16String {
+    let namespaces = sheet_rules.and_then(NativeRuleList::namespace_context);
+    let namespaces = namespaces.as_deref();
+    let context = NamespaceContext {
+        has_default_namespace: namespaces.is_some_and(|namespaces| namespaces.default_namespace().is_some()),
+        prefixes_mapping_to_default: &namespaces.map_or_else(Vec::new, |namespaces| {
+            namespaces.prefixes_of_the_default_namespace().collect()
+        }),
+    };
+    // To serialize a group of selectors serialize each selector in the group of selectors and then serialize a
+    // comma-separated list of these serializations.
+    let mut sink = TextSink::new();
+    for (index, selector) in selectors.selectors.iter().enumerate() {
+        if index != 0 {
+            sink.push_ascii(", ");
+        }
+        serialize_selector(&mut sink, selector, &context);
+    }
+    sink.into_utf16_string()
 }
 
 /// The serialization of a selector that names no namespaces, as a style sheet that declares none serializes it.

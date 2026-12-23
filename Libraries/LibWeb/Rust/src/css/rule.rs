@@ -852,6 +852,22 @@ pub struct NativeNamespaceContext {
 
 impl NativeNamespaceContext {
     /// The declarations, as the selectors of a sheet carry them.
+    /// The default namespace, which an empty prefix declares.
+    pub(crate) fn default_namespace(&self) -> Option<&[u16]> {
+        let index = self.prefixes.iter().position(|prefix| prefix.units().is_empty())?;
+        Some(self.uris[index].units())
+    }
+
+    /// The prefixes of the default namespace, the empty one among them.
+    pub(crate) fn prefixes_of_the_default_namespace(&self) -> impl Iterator<Item = &[u16]> {
+        let default_namespace = self.default_namespace();
+        self.prefixes
+            .iter()
+            .zip(&self.uris)
+            .filter(move |(_, uri)| Some(uri.units()) == default_namespace)
+            .map(|(prefix, _)| prefix.units())
+    }
+
     pub(crate) fn declarations(&self) -> crate::css::selector_arena::NamespaceDeclarations {
         crate::css::selector_arena::NamespaceDeclarations::of_texts(
             self.prefixes
@@ -1320,33 +1336,4 @@ pub enum RuleRemovalResult {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_clear(list: &NativeRuleList) {
     list.clear();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_external_memory_size(list: &NativeRuleList) -> usize {
-    let rules = list
-        .rules
-        .borrow()
-        .as_ref()
-        .map_or(0, |rules| rules.capacity().saturating_mul(size_of::<Rc<NativeRule>>()));
-    let exposed = list
-        .exposed_rules
-        .borrow()
-        .capacity()
-        .saturating_mul(size_of::<(usize, Rc<NativeRule>)>());
-    let results = list.media_results.borrow();
-    let media = results.values().fold(
-        results.capacity().saturating_mul(size_of::<(u64, RuleMediaResults)>()),
-        |size, result| size.saturating_add(result.matches.capacity()),
-    );
-    let imports = list
-        .import_media
-        .borrow()
-        .capacity()
-        .saturating_mul(size_of::<(u64, MediaList)>());
-    size_of::<NativeRuleList>()
-        .saturating_add(rules)
-        .saturating_add(exposed)
-        .saturating_add(media)
-        .saturating_add(imports)
 }

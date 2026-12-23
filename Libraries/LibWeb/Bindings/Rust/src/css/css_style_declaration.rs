@@ -136,7 +136,7 @@ impl DeclaredDeclarations {
 
         // Non-standard: Invalidate style for the owners of our containing sheet, if any.
         if let Some(rule) = self.parent_rule()
-            && let Some(sheet) = rule.style_sheet()
+            && let Some(sheet) = rule.parent_sheet()
         {
             rule_declarations_changed(on_main_thread(), sheet.native(), rule.native_rule());
         }
@@ -276,7 +276,7 @@ pub(crate) use impl_declaration_wrappable;
 impl Wrappable for CSSStyleDeclaration {}
 
 fn flush_deferred_style_change_events_for_rule(rule: AnyCSSRule) {
-    if let Some(sheet) = rule.style_sheet() {
+    if let Some(sheet) = rule.parent_sheet() {
         flush_deferred_style_change_events(on_main_thread(), sheet.native());
     }
 }
@@ -321,7 +321,7 @@ impl CSSStyleDeclaration {
     }
 
     fn descriptors_changed(rule: AnyCSSRule, src_changed: bool, affects_font_matching: bool) {
-        let Some(sheet) = rule.style_sheet() else {
+        let Some(sheet) = rule.parent_sheet() else {
             return;
         };
         let (vm, sheet) = (Vm::of_this_thread(), sheet.native());

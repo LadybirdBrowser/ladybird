@@ -7,7 +7,7 @@
 //! What the C++ code of LibWeb asks of the interfaces of CSS, declared in Libraries/LibWeb/CSS/MediaList.cpp.
 
 use core::ffi::c_void;
-use core::ptr::null_mut;
+use core::ptr::{null, null_mut};
 use std::rc::Rc;
 
 use libcompositing_rust::css_pixels::{CssPixelRect, FfiCssPixelPoint, FfiCssPixelRect};
@@ -41,45 +41,13 @@ use super::css_style_rule::CSSStyleRule;
 use super::css_style_sheet::CSSStyleSheet;
 use super::css_supports_rule::CSSSupportsRule;
 use super::highlight_registry::HighlightRegistry;
-use super::media_list::MediaList;
 use super::media_query_list::MediaQueryList;
 use super::style_property_map::StylePropertyMap;
 use super::visual_viewport::VisualViewport;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, cell_from_abi, cell_into_abi};
 use crate::dom::abstract_range::AnyAbstractRange;
-
-/// A new MediaList that shares the media queries of `media`.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_list_create(media: &NativeMediaList) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(allocate(vm, |defer_gc| MediaList::new(defer_gc, media.clone())))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_list_set_associated_style_sheet(
-    list: &InterfaceCell,
-    sheet: &LentCppCell<cpp_class::CSSStyleSheet>,
-) {
-    let vm = list.vm();
-    let (list, sheet) = (list.implementation::<MediaList>(), CppCell::from_lent(sheet));
-    list.set_associated_style_sheet(vm, sheet);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_list_set_associated_rule(list: &InterfaceCell, rule: &LentCppCell<cpp_class::CSSRule>) {
-    let vm = list.vm();
-    let (list, rule) = (list.implementation::<MediaList>(), CppCell::from_lent(rule));
-    list.set_associated_rule(vm, rule);
-}
-
-/// A native list of its own with the media queries of the MediaList as they are now, which the caller frees.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_list_share_native_list(list: &InterfaceCell) -> *mut NativeMediaList {
-    let media = list.implementation::<MediaList>().share_media();
-    Box::into_raw(Box::new(media))
-}
 
 /// A new MediaQueryList of the document, whose media query list shares the queries of the one that C++ passes.
 #[unsafe(no_mangle)]
@@ -221,11 +189,11 @@ pub extern "C" fn web_css_rule_parent_rule(rule: &InterfaceCell) -> *mut c_void 
     rule.parent_rule_object().map_or(null_mut(), AnyCSSRule::cell)
 }
 
-/// The cell of the CSSStyleSheet that the rule is in.
+/// The CSS::StyleSheetState of the sheet that the rule is in.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_rule_parent_style_sheet(rule: &InterfaceCell) -> *mut c_void {
+pub extern "C" fn web_css_rule_parent_style_sheet(rule: &InterfaceCell) -> *const c_void {
     let rule = rule_from_abi(rule);
-    rule.parent_sheet().map_or(null_mut(), |sheet| sheet.as_ptr())
+    rule.parent_sheet().map_or(null(), |sheet| sheet.native().companion())
 }
 
 #[unsafe(no_mangle)]
@@ -241,27 +209,6 @@ pub extern "C" fn web_css_rule_child_rules(rule: &InterfaceCell) -> *mut c_void 
     let vm = rule.vm();
     let rule = rule_from_abi(rule);
     cell_into_abi(rule.child_rules(vm).expect("C++ asks a rule with child rules"))
-}
-
-/// A new CSSRuleList of the native rules, whose @import rules `document` loads, if it is not null.
-///
-/// # Safety
-///
-/// `rules` must be a live list, and `document` the live cell of a Document, or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_css_rule_list_create(
-    rules: *const NativeRuleList,
-    document: Option<&LentCppCell<cpp_class::Document>>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live list.
-    let (rules, document) = unsafe {
-        (
-            NativeRuleList::retained_from_raw(rules),
-            document.map(CppCell::from_lent),
-        )
-    };
-    cell_into_abi(allocate(vm, |defer_gc| CSSRuleList::new(defer_gc, rules, document)))
 }
 
 /// The native rules of the list, which the list keeps alive.
@@ -283,65 +230,26 @@ pub extern "C" fn web_css_rule_list_item(list: &InterfaceCell, index: usize) -> 
     list.rule_at(vm, index).cell()
 }
 
-/// The cell of the object of the rule with the identity, if the rule has one yet.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_rule_list_existing_rule(list: &InterfaceCell, identity: u64) -> *mut c_void {
-    let list = list.implementation::<CSSRuleList>();
-    list.existing_object(identity).map_or(null_mut(), AnyCSSRule::cell)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_rule_list_set_parent_style_sheet(
-    list: &InterfaceCell,
-    sheet: Option<&LentCppCell<cpp_class::CSSStyleSheet>>,
-) {
-    let vm = list.vm();
-    let (list, sheet) = (list.implementation::<CSSRuleList>(), sheet.map(CppCell::from_lent));
-    list.set_parent_style_sheet(vm, sheet);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_rule_list_set_rules(
-    list: &InterfaceCell,
-    rules: &NativeRuleList,
-    document: Option<&LentCppCell<cpp_class::Document>>,
-) {
-    let vm = list.vm();
-    let (list, document) = (list.implementation::<CSSRuleList>(), document.map(CppCell::from_lent));
-    list.set_rules(vm, rules, document);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_rule_list_remove_rule(list: &InterfaceCell, index: usize) {
-    let vm = list.vm();
-    let list = list.implementation::<CSSRuleList>();
-    list.remove_a_css_rule_without_validation(vm, index);
-}
-
 /// A new CSSImportRule for the import that `import` holds, in the sheet `sheet`, if it is not null.
 ///
 /// # Safety
 ///
-/// `rule` must be a live rule, `import` the live cell of a StyleSheetImportCell, and `sheet` that of
-/// a CSSStyleSheet, or null.
+/// `rule` must be a live rule, and `import` the live cell of a StyleSheetImportCell.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_css_import_rule_create(
     rule: *const NativeRule,
     import: &LentCppCell<cpp_class::StyleSheetImportCell>,
-    sheet: Option<&LentCppCell<cpp_class::CSSStyleSheet>>,
+    sheet: Option<&InterfaceCell>,
 ) -> *mut c_void {
     let vm = import.vm();
     // SAFETY: The caller passes a live rule.
-    let (rule, import, sheet) = unsafe {
-        (
-            NativeRule::retained_from_raw(rule),
-            CppCell::from_lent(import),
-            sheet.map(CppCell::from_lent),
-        )
-    };
-    let object = CSSImportRule::finish(CSSImportRule::create_for_import(vm, rule, import), vm);
-    object.store_parent_style_sheet(vm, sheet);
-    object.cell()
+    let (rule, import) = unsafe { (NativeRule::retained_from_raw(rule), CppCell::from_lent(import)) };
+    cell_into_abi(CSSImportRule::create(
+        vm,
+        rule,
+        import,
+        sheet.map(InterfaceCell::object),
+    ))
 }
 
 /// The cell of the StyleSheetImportCell of the rule.
@@ -351,35 +259,34 @@ pub extern "C" fn web_css_import_rule_import(rule: &InterfaceCell) -> *mut c_voi
     rule.import_cell()
 }
 
-/// A new CSSStyleSheet for the cell that holds the state of the sheet, and its native sheet.
-///
-/// # Safety
-///
-/// `native` must point to the live native sheet of the state.
+/// A new CSSStyleSheet for the native sheet and its CSS::StyleSheetState.
 #[unsafe(no_mangle)]
-#[cfg_attr(
-    ladybird_gc_lints,
-    expect(
-        gc_container_on_stack,
-        reason = "the CSS::StyleSheetState of the sheet traces the nodes it holds"
-    )
-)]
-pub unsafe extern "C" fn web_css_style_sheet_create(
-    state: &LentCppCell<cpp_class::StyleSheetStateCell>,
-    native: *const NativeStyleSheet,
-) -> *mut c_void {
-    let vm = state.vm();
-    let state = CppCell::from_lent(state);
-    // SAFETY: Guaranteed by the caller.
-    let native = unsafe { NativeStyleSheet::retained_from_raw(native) };
-    cell_into_abi(CSSStyleSheet::create(vm, state, native))
+pub extern "C" fn web_css_style_sheet_create(sheet: &NativeStyleSheet) -> *mut c_void {
+    cell_into_abi(CSSStyleSheet::create(Vm::of_this_thread(), sheet))
 }
 
-/// The cell that holds the state of the sheet.
+/// Sets the parent CSS style sheet and the owner CSS rule of the CSSStyleSheet, which it keeps alive.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_sheet_state(sheet: &InterfaceCell) -> *mut c_void {
+pub extern "C" fn web_css_style_sheet_set_owners(
+    sheet: &InterfaceCell,
+    parent_style_sheet: Option<&InterfaceCell>,
+    owner_rule: Option<&InterfaceCell>,
+) {
+    let vm = sheet.vm();
     let sheet: Ref<CSSStyleSheet> = sheet.object();
-    sheet.state_cell().as_ptr()
+    sheet.style_sheet().set_owners(
+        vm,
+        parent_style_sheet.map(InterfaceCell::object),
+        owner_rule.map(InterfaceCell::object),
+    );
+}
+
+/// The cell of the list of the rules of the CSSStyleSheet.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_sheet_rule_list(sheet: &InterfaceCell) -> *mut c_void {
+    let vm = sheet.vm();
+    let sheet: Ref<CSSStyleSheet> = sheet.object();
+    cell_into_abi(sheet.rule_list(vm))
 }
 
 /// A new VisualViewport of the document.

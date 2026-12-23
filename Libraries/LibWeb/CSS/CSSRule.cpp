@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSRule.h>
-#include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/Serialize.h>
@@ -28,19 +27,8 @@ using Parser::ValueParserFFI::NativeRuleList;
 extern "C" {
 NativeRule const* web_css_rule_native(void* rule);
 void* web_css_rule_parent_rule(void* rule);
-void* web_css_rule_parent_style_sheet(void* rule);
+void const* web_css_rule_parent_style_sheet(void* rule);
 FlatPtr web_css_rule_serialized(void* rule);
-}
-
-// NB: What the implementation of the rules in Rust asks of the C++ code of LibWeb.
-extern "C" {
-FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
-void* web_css_style_sheet_import_rule(void* sheet, u64 identity);
-}
-
-static StyleSheetState& state_of_sheet(void* sheet)
-{
-    return static_cast<CSSStyleSheet*>(sheet)->state();
 }
 
 CSSRule::Type CSSRule::type() const
@@ -60,8 +48,7 @@ CSSRule* CSSRule::parent_rule() const
 
 StyleSheetState* CSSRule::parent_style_sheet() const
 {
-    auto* sheet = web_css_rule_parent_style_sheet(const_cast<CSSRule*>(this));
-    return sheet ? &state_of_sheet(sheet) : nullptr;
+    return static_cast<StyleSheetState*>(const_cast<void*>(web_css_rule_parent_style_sheet(const_cast<CSSRule*>(this))));
 }
 
 // NB: Read from the native rule when asked, as only DevTools asks.
@@ -78,18 +65,6 @@ Optional<SourcePosition> CSSRule::source_location() const
 Utf16String CSSRule::serialized() const
 {
     return Utf16String::adopt_raw(web_css_rule_serialized(const_cast<CSSRule*>(this)));
-}
-
-FlatPtr web_css_selector_list_text(void const* selectors, void* sheet)
-{
-    auto list = selector_list_from_rust(static_cast<SelectorFFI::RustParsedSelectorList const*>(selectors));
-    return serialize_a_group_of_selectors(list, sheet ? &state_of_sheet(sheet) : nullptr).into_raw();
-}
-
-void* web_css_style_sheet_import_rule(void* sheet, u64 identity)
-{
-    auto* import = state_of_sheet(sheet).import_for_rule(identity);
-    return import ? &import->cssom_rule() : nullptr;
 }
 
 }

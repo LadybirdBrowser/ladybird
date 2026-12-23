@@ -57,7 +57,7 @@ impl CSSFontFeatureValuesRule {
     /// Drops what the fonts of the document cached from the values of the rule.
     pub(crate) fn clear_caches(&self) {
         let vm = Vm::of_this_thread();
-        if let Some(sheet) = self.rule.object().style_sheet()
+        if let Some(sheet) = self.rule.parent_sheet()
             && let Some(font_computer) = font_computer_of_sheet(vm, sheet.native())
         {
             font_computer.forget_font_feature_values_of(vm, &families_with_font_values(self.rule.native_rule()));

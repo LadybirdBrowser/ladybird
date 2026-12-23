@@ -104,8 +104,6 @@ pub enum FfiSheetFontsChange {
     OwnersChanged,
     OwnerAddedLoadingFonts,
     OwnerRemovedUnloadingFonts,
-    /// Every rule leaves the sheet.
-    RulesRemoved,
     /// The order of the sheets of the document changed, whichever the sheet is.
     ConnectedFontOrder,
 }
@@ -1105,12 +1103,8 @@ pub unsafe extern "C" fn rust_sheet_record_rule_inserted(
 }
 
 /// `rule` left the rules of `sheet`, which detached `detached_import` as it did.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_rule_inserted`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_rule_removed(
+pub fn rule_removed(
+    _: impl OnMainThread,
     sheet: &NativeStyleSheet,
     rule: &NativeRule,
     detached_import: Option<&NativeStyleSheet>,
@@ -1148,12 +1142,7 @@ pub fn rule_declarations_changed(_: impl OnMainThread, sheet: &NativeStyleSheet,
 }
 
 /// The rules of `sheet` were replaced, by `replace()` or `replaceSync()`.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_rule_inserted`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_rules_replaced(sheet: &NativeStyleSheet) {
+pub fn rules_replaced(_: impl OnMainThread, sheet: &NativeStyleSheet) {
     let sheet = &*sheet.retained();
     record_rules_replaced(sheet);
     invalidate_owners(sheet);

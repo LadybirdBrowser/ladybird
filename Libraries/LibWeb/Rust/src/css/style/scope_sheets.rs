@@ -12,6 +12,9 @@ use super::rule_cache::{PublishedPositionTryRules, StyleRuleCache};
 use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
 use crate::css::counter_representation::RegisteredCounterStyles;
 use crate::css::counter_style::CounterStyleRules;
+use crate::css::parser::syntax_parser::parse_shared_stylesheet;
+use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
+use crate::css::rule::NativeRuleList;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
@@ -57,7 +60,8 @@ unsafe extern "C" {
     );
 }
 
-/// A sheet a scope or a font face holds, which keeps the state of the sheet alive.
+/// A sheet a scope, a font face or an object of CSSOM holds, which keeps the state of the sheet alive, if it has one:
+/// the contents that the sheets of a document share have none.
 pub struct ScopeSheet(Rc<NativeStyleSheet>);
 
 /// A sheet whose references a raw pointer can carry.
@@ -96,8 +100,11 @@ impl RawSheet for ScopeSheet {
 
 impl ScopeSheet {
     pub fn new(sheet: &NativeStyleSheet) -> Self {
-        // SAFETY: The state of a sheet that joins a scope or connects a font face is live.
-        unsafe { web_css_sheet_state_ref(sheet.companion()) };
+        let companion = sheet.companion();
+        if !companion.is_null() {
+            // SAFETY: The state of a sheet that joins a scope or connects a font face is live.
+            unsafe { web_css_sheet_state_ref(companion) };
+        }
         Self(sheet.retained())
     }
 
@@ -144,8 +151,11 @@ impl std::ops::Deref for ScopeSheet {
 
 impl Drop for ScopeSheet {
     fn drop(&mut self) {
-        // SAFETY: The scope held a reference to the state.
-        unsafe { web_css_sheet_state_unref(self.0.companion()) };
+        let companion = self.0.companion();
+        if !companion.is_null() {
+            // SAFETY: The scope held a reference to the state.
+            unsafe { web_css_sheet_state_unref(companion) };
+        }
     }
 }
 
@@ -796,6 +806,26 @@ pub unsafe extern "C" fn rust_style_scope_fields(scope: &NodeCell) -> *const Sty
 pub unsafe extern "C" fn rust_style_scope_publish_cascade_layer_order(scope: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     publish_cascade_layer_order(unsafe { node(scope) }, None);
+}
+
+/// Replaces the rules of the view transition sheet of `document` with those `text` is the text of.
+/// https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
+pub fn replace_view_transition_sheet_rules(cx: impl OnMainThread, document: &NodeCell, text: &ak::Utf16String) {
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let sheet = data_of(document)
+        .view_transition_sheet
+        .borrow()
+        .as_ref()
+        .map(|sheet| sheet.0.clone())
+        .expect("the document has a view transition sheet");
+    let random_function_index = RandomFunctionIndex::default();
+    let parse_context = ParseContext {
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+    let rules = NativeRuleList::from_parsed(parse_shared_stylesheet(text.as_units().into(), Some(&parse_context)));
+    sheet.rules().cssom_replace(&rules);
+    sheet_input::rules_replaced(cx, &sheet);
 }
 
 /// The view transition sheet of `document`, which becomes `sheet` where it has none and `sheet` is not null. The sheet

@@ -158,7 +158,6 @@ public:
     void insert(size_t index, RustRule const& rule) { Parser::ValueParserFFI::rust_rule_list_insert(m_list, index, rule.handle()); }
     void remove(size_t index) { Parser::ValueParserFFI::rust_rule_list_remove(m_list, index); }
     void clear() { Parser::ValueParserFFI::rust_rule_list_clear(m_list); }
-    size_t external_memory_size() const { return Parser::ValueParserFFI::rust_rule_list_external_memory_size(m_list); }
     Parser::ValueParserFFI::NativeRuleList const* handle() const { return m_list; }
 
 private:
