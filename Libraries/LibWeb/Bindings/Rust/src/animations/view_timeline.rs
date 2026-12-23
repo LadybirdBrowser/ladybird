@@ -10,7 +10,7 @@ use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Visitor};
 use libweb_rust::web_animations::{
     PROPERTY_ID_VIEW_TIMELINE_INSET, TimelineDescription, TimelineRecordRef, ViewTimelineInsetEdgeValue,
-    ViewTimelineInsetValue, absolutize_style_value, parse_property_value, view_timeline_inset_has_relative_length,
+    ViewTimelineInsetValue, absolutize_style_value, parse_property_value, style_value_has_relative_length,
 };
 
 use super::animation_timeline::{
@@ -101,7 +101,7 @@ fn parse_inset(
     if value.is_css_wide_keyword()
         || value.is_unresolved()
         || value.is_pending_substitution()
-        || view_timeline_inset_has_relative_length(&value)
+        || style_value_has_relative_length(&value)
     {
         return Err(invalid_inset());
     }

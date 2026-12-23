@@ -22,7 +22,7 @@ use libweb_rust::web_animations::{
     AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CssAnimationFlag,
     EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END, PROPERTY_ID_ANIMATION_RANGE_START,
     PendingAnimationEvent, PlaybackEventType, absolutize_style_value, attachment_range_edge_from_computed_value,
-    numeric_type_matches_time, parse_property_value,
+    numeric_type_matches_time, parse_property_value, style_value_has_relative_length,
 };
 
 use super::animation_effect::{AnyAnimationEffect, effect_object};
@@ -1024,7 +1024,13 @@ pub(crate) fn parse_timeline_range_edge(
     let parse = |text: &Utf16String| -> WebIdlResult<AttachmentRangeEdgeValue> {
         let parsed = parse_property_value(property, text).ok_or_else(invalid_timeline_range)?;
         // NB: Arbitrary substitution functions and CSS-wide keywords have nothing to substitute or inherit from here.
-        if parsed.is_css_wide_keyword() || parsed.is_unresolved() || parsed.is_pending_substitution() {
+        // AD-HOC: Relative lengths are not allowed, as they have no element to resolve against. This matches other
+        //         engines. See https://github.com/w3c/csswg-drafts/issues/13852
+        if parsed.is_css_wide_keyword()
+            || parsed.is_unresolved()
+            || parsed.is_pending_substitution()
+            || style_value_has_relative_length(&parsed)
+        {
             return Err(invalid_timeline_range());
         }
         // SAFETY: The document is live, and a node.

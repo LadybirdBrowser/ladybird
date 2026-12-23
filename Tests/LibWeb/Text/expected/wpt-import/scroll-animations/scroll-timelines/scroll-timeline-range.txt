@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Scroll timeline with percentage range [JavaScript API]
+Pass	Scroll timeline with px range [JavaScript API]
+Pass	Scroll timeline with calculated range [JavaScript API]
+Pass	Scroll timeline with relative units range [JavaScript API]
+Pass	Scroll timeline with percentage range [CSS]
+Pass	Scroll timeline with px range [CSS]
+Pass	Scroll timeline with calculated range [CSS]
+Pass	Scroll timeline with EM range [CSS]
