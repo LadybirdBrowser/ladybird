@@ -7,7 +7,7 @@
 //! The tape of a 2D canvas: the records that a recorder writes for the commands of the canvas, and how the compositor
 //! reads a tape that it received.
 
-use super::builder::{append_record, append_record_with_inline_data, for_each_command, read_command};
+use super::builder::{HEADER_SIZE, append_record, append_record_with_inline_data, for_each_command, read_command};
 use super::canvas_2d_replay::values_of_span;
 use super::commands::*;
 use super::ffi_bytes::FfiBytes;
@@ -438,11 +438,70 @@ fn only_changes_state(command_type: DisplayListCommandType) -> bool {
     )
 }
 
+fn replaces_every_pixel_of_canvas(command_type: DisplayListCommandType, payload: &[u8]) -> bool {
+    match command_type {
+        DisplayListCommandType::Canvas2DClearCanvas => true,
+        DisplayListCommandType::Canvas2DPutImageFrame => {
+            read_command::<Canvas2DPutImageFrame>(payload).replaces_every_pixel_of_canvas
+        }
+        DisplayListCommandType::Canvas2DPutPixels => {
+            read_command::<Canvas2DPutPixels>(payload).replaces_every_pixel_of_canvas
+        }
+        _ => false,
+    }
+}
+
+/// The commands of a valid tape that leave the state that later commands draw with as the whole tape does: without those
+/// that draw, and without what a restore of the tape undoes.
+pub fn state_commands_of_canvas_2d_tape(tape: &[u8]) -> Vec<u8> {
+    let mut state_commands = Vec::new();
+    let mut lengths_at_open_saves = Vec::new();
+    for_each_command(tape, |header, offset, payload| {
+        if !only_changes_state(header.command_type) {
+            return;
+        }
+        match header.command_type {
+            DisplayListCommandType::Canvas2DSave => lengths_at_open_saves.push(state_commands.len()),
+            DisplayListCommandType::Canvas2DRestore => {
+                if let Some(length_at_save) = lengths_at_open_saves.pop() {
+                    state_commands.truncate(length_at_save);
+                    return;
+                }
+            }
+            DisplayListCommandType::Canvas2DReset => {
+                state_commands.clear();
+                lengths_at_open_saves.clear();
+            }
+            _ => {}
+        }
+        state_commands.extend_from_slice(&tape[offset..offset + HEADER_SIZE + payload.len()]);
+    });
+    state_commands
+}
+
+/// Drops the draws of a valid tape that a later command of it replaces every pixel of. The tape then starts over with
+/// that command, whatever the canvas held before.
+pub fn drop_overwritten_draws_of_canvas_2d_tape(tape: &mut Vec<u8>) {
+    let mut start_of_what_is_kept = 0;
+    for_each_command(tape, |header, offset, payload| {
+        if replaces_every_pixel_of_canvas(header.command_type, payload) {
+            start_of_what_is_kept = offset;
+        }
+    });
+    if start_of_what_is_kept > 0 {
+        let state_commands = state_commands_of_canvas_2d_tape(&tape[..start_of_what_is_kept]);
+        tape.splice(..start_of_what_is_kept, state_commands);
+        tape.shrink_to_fit();
+    }
+}
+
 /// What the commands of a tape do, and the IDs of what they draw that travels beside the tape, each of them once.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Canvas2DTapeSummary {
     /// Whether the commands draw, rather than only change the state that later commands draw with.
     pub draws: bool,
+    /// Whether some command replaces every pixel of the canvas.
+    pub replaces_every_pixel: bool,
     pub draws_video_frames: bool,
     pub font_ids: Vec<u64>,
     pub image_frame_ids: Vec<u64>,
@@ -469,6 +528,7 @@ impl Canvas2DTapeSummary {
 
     fn note_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]) {
         self.draws |= !only_changes_state(command_type);
+        self.replaces_every_pixel |= replaces_every_pixel_of_canvas(command_type, payload);
         match command_type {
             DisplayListCommandType::Canvas2DFillPath => {
                 let command: Canvas2DFillPath = read_command(payload);
@@ -528,7 +588,7 @@ impl Canvas2DTapeSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display_list::builder::{HEADER_SIZE, read_header};
+    use crate::display_list::builder::read_header;
     use crate::display_list::storage::write_run_with_zeroed_padding;
     use crate::display_list::validate::validate_canvas_2d_tape;
     use crate::display_list::validate::validate_tape;
@@ -731,6 +791,7 @@ mod tests {
             Canvas2DTapeSummary::of(writer.bytes()),
             Canvas2DTapeSummary {
                 draws: true,
+                replaces_every_pixel: false,
                 draws_video_frames: false,
                 font_ids: vec![7, 8],
                 image_frame_ids: vec![4, 5, 6, 9],
@@ -988,5 +1049,82 @@ mod tests {
             };
             assert_eq!(validate_canvas_2d_tape(writer.bytes()), expected);
         }
+    }
+
+    #[test]
+    fn draws_that_a_later_command_overwrites_are_dropped_and_the_state_is_kept() {
+        let mut writer = TapeWriter::default();
+        let rect = FloatRect::new(0.0, 0.0, 1.0, 1.0);
+        writer.save();
+        writer.clear_canvas(Color::from_rgb(1, 2, 3));
+        writer.clip_path(&triangle(), WindingRule::Nonzero);
+        writer.put_image_frame(ImageFrameResourceId(1), IntPoint { x: 0, y: 0 }, false);
+        writer.put_image_frame(ImageFrameResourceId(2), IntPoint { x: 0, y: 0 }, true);
+        writer.restore();
+        writer.clear_rect(rect, Color::from_rgb(4, 5, 6));
+        let mut tape = writer.bytes().to_vec();
+        drop_overwritten_draws_of_canvas_2d_tape(&mut tape);
+        validate_canvas_2d_tape(&tape).unwrap();
+        let types = |tape: &[u8]| -> Vec<_> { records(tape).iter().map(|record| record.0).collect() };
+        assert_eq!(
+            types(&tape),
+            [
+                DisplayListCommandType::Canvas2DSave,
+                DisplayListCommandType::Canvas2DClipPath,
+                DisplayListCommandType::Canvas2DPutImageFrame,
+                DisplayListCommandType::Canvas2DRestore,
+                DisplayListCommandType::Canvas2DClearRect,
+            ]
+        );
+        let summary = Canvas2DTapeSummary::of(&tape);
+        assert!(summary.replaces_every_pixel);
+        assert_eq!(summary.image_frame_ids, [2]);
+        let unchanged = tape.clone();
+        drop_overwritten_draws_of_canvas_2d_tape(&mut tape);
+        assert_eq!(tape, unchanged);
+    }
+
+    #[test]
+    fn the_state_commands_of_a_tape_leave_out_what_the_tape_restores_or_resets() {
+        let types_of_state_commands = |write: &dyn Fn(&mut TapeWriter)| -> Vec<_> {
+            let mut writer = TapeWriter::default();
+            write(&mut writer);
+            let state_commands = state_commands_of_canvas_2d_tape(writer.bytes());
+            validate_canvas_2d_tape(&state_commands).unwrap();
+            records(&state_commands).iter().map(|record| record.0).collect()
+        };
+        let save_clip_and_draw = |writer: &mut TapeWriter| {
+            writer.save();
+            writer.clip_path(&triangle(), WindingRule::Nonzero);
+            writer.clear_rect(FloatRect::new(0.0, 0.0, 1.0, 1.0), Color(0));
+        };
+        assert_eq!(
+            types_of_state_commands(&|writer| {
+                writer.restore();
+                writer.set_transform(AffineTransform::identity());
+                save_clip_and_draw(writer);
+                save_clip_and_draw(writer);
+                writer.restore();
+                writer.restore();
+                save_clip_and_draw(writer);
+            }),
+            [
+                DisplayListCommandType::Canvas2DRestore,
+                DisplayListCommandType::Canvas2DSetTransform,
+                DisplayListCommandType::Canvas2DSave,
+                DisplayListCommandType::Canvas2DClipPath,
+            ]
+        );
+        assert_eq!(
+            types_of_state_commands(&|writer| {
+                save_clip_and_draw(writer);
+                writer.reset();
+                writer.restore();
+            }),
+            [
+                DisplayListCommandType::Canvas2DReset,
+                DisplayListCommandType::Canvas2DRestore,
+            ]
+        );
     }
 }

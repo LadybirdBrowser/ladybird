@@ -11,7 +11,7 @@ use crate::context_state::PreparedDisplayListInstallation;
 use crate::display_list_chunk_stores::{DisplayListChunkStores, chunks_of_list_sent_whole};
 use crate::host::WebContentClientId;
 use crate::raster_host::FfiSharedMemoryMapper;
-use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
+use libcompositing_rust::display_list::canvas_2d::{Canvas2DTapeSummary, drop_overwritten_draws_of_canvas_2d_tape};
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
@@ -138,8 +138,9 @@ pub struct PreparedCanvas2DSegment {
 }
 
 impl PreparedCanvas2DSegment {
-    fn new(segment: Compositing_Canvas2DCommandStreamSegment) -> Result<Self, ValidationError> {
+    fn new(mut segment: Compositing_Canvas2DCommandStreamSegment) -> Result<Self, ValidationError> {
         validate_canvas_2d_tape(&segment.tape)?;
+        drop_overwritten_draws_of_canvas_2d_tape(&mut segment.tape);
         Ok(Self {
             canvas_id: segment.canvas_id,
             summary: Canvas2DTapeSummary::of(&segment.tape),

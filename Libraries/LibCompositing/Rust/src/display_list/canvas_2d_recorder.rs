@@ -384,6 +384,7 @@ impl<T: Transport> Recorder<T> {
 mod tests {
     use super::*;
     use crate::display_list::builder::{for_each_command, read_command};
+    use crate::display_list::canvas_2d::Canvas2DTapeSummary;
     use crate::display_list::validate::validate_canvas_2d_tape;
     use std::cell::{Cell, RefCell};
 
@@ -673,6 +674,26 @@ mod tests {
             types_recorded_by(|recorder| recorder.clear_rect(half_of_canvas, RED)),
             [DisplayListCommandType::Canvas2DClearRect]
         );
+    }
+
+    #[test]
+    fn a_put_says_whether_it_replaces_every_pixel_of_the_canvas() {
+        let canvas_size = IntSize { width: 100, height: 50 };
+        // The pixels of the first canvas travel in a frame, and those of the second one in the record.
+        for canvas_size in [canvas_size, IntSize { width: 64, height: 64 }] {
+            let replaces_every_pixel = |position: IntPoint| {
+                let mut recorder = Recorder::new(FakeTransport::default());
+                assert!(recorder.create_context(canvas_size, true, false, ColorSpace::Srgb));
+                let pixels_size = usize::try_from(canvas_size.width * canvas_size.height * 4).unwrap();
+                let copy_rows = |pixels: &mut Vec<u8>| pixels.resize(pixels_size, 0);
+                assert!(recorder.put_pixels(position, canvas_size, ColorSpace::Srgb, copy_rows, || Some(1)));
+                let records = recorder.transport.records.borrow();
+                Canvas2DTapeSummary::of(records.last().unwrap()).replaces_every_pixel
+            };
+            assert!(replaces_every_pixel(IntPoint { x: 0, y: 0 }));
+            assert!(!replaces_every_pixel(IntPoint { x: 1, y: 0 }));
+            assert!(!replaces_every_pixel(IntPoint { x: 0, y: -1 }));
+        }
     }
 
     #[test]
