@@ -17,6 +17,10 @@ channel.onmessage = async event => {
         case "report":
             post({
                 type: "report",
+                currentTab: JSON.stringify(await browser.tabs.getCurrent()),
+                callbackTab: await new Promise(resolve =>
+                    chrome.tabs.getCurrent(tab => resolve(chrome.runtime.lastError?.message ?? JSON.stringify(tab)))
+                ),
                 processId: internals.webContentProcessId(),
                 ping: await browser.runtime.sendMessage({ kind: "ping" }),
                 fromBackground: await browser.runtime.sendMessage({ kind: "ask the popup" }),
