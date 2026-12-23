@@ -252,17 +252,17 @@ void HTMLImageElement::update_image_document_zoom()
     // Fit against the viewport at 100% page zoom. Viewport units keep the fit responsive to window resizing.
     auto style = this->style();
     auto cursor = m_show_image_at_natural_size ? u"zoom-out"sv : u"zoom-in"sv;
-    MUST(style->set_property(CSS::PropertyID::Cursor, image_document_zoom_factor() > 1 ? cursor : u"auto"sv));
+    style->set_property(CSS::PropertyID::Cursor, image_document_zoom_factor() > 1 ? cursor : u"auto"sv);
     if (m_show_image_at_natural_size) {
-        MUST(style->set_property(CSS::PropertyID::MaxWidth, u"none"sv));
-        MUST(style->set_property(CSS::PropertyID::MaxHeight, u"none"sv));
+        style->set_property(CSS::PropertyID::MaxWidth, u"none"sv);
+        style->set_property(CSS::PropertyID::MaxHeight, u"none"sv);
         return;
     }
 
     auto max_width = Utf16String::formatted("{}vw", 100 * zoom_level);
     auto max_height = Utf16String::formatted("{}vh", 100 * zoom_level);
-    MUST(style->set_property(CSS::PropertyID::MaxWidth, max_width.utf16_view()));
-    MUST(style->set_property(CSS::PropertyID::MaxHeight, max_height.utf16_view()));
+    style->set_property(CSS::PropertyID::MaxWidth, max_width.utf16_view());
+    style->set_property(CSS::PropertyID::MaxHeight, max_height.utf16_view());
 }
 
 void HTMLImageElement::visit_edges(Cell::Visitor& visitor)

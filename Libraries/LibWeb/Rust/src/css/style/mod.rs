@@ -49,6 +49,7 @@ mod column;
 pub mod compiler;
 pub(crate) mod component_matching;
 mod computed;
+pub mod computed_style_read;
 mod container_queries;
 pub(in crate::css) mod kept_past_release;
 pub(crate) mod selector_analysis;

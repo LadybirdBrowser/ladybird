@@ -1122,21 +1122,6 @@ pub unsafe extern "C" fn rust_sheet_rule_removed(
 }
 
 /// What `rule`, a rule of `sheet`, declares changed.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_rule_inserted`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
-    // SAFETY: The caller runs on the main thread.
-    rule_declarations_changed(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        sheet,
-        rule,
-    );
-}
-
-/// What `rule`, a rule of `sheet`, declares changed.
 pub fn rule_declarations_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
     let sheet = &*sheet.retained();
     record_rule_declarations_changed(sheet, rule);

@@ -12,9 +12,6 @@
 
 namespace Web::CSS {
 
-// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
-extern "C" void web_css_style_rule_set_selector_text(void* rule, FlatPtr text);
-
 SelectorList CSSStyleRule::selectors() const
 {
     return selector_list_from_rust(static_cast<SelectorFFI::RustParsedSelectorList const*>(Parser::ValueParserFFI::rust_rule_selectors(native_rule().handle())));
@@ -35,16 +32,6 @@ Utf16String CSSStyleRule::selector_text() const
 {
     // The selectorText attribute, on getting, must return the result of serializing the associated group of selectors.
     return serialize_a_group_of_selectors(selectors(), parent_style_sheet());
-}
-
-void CSSStyleRule::set_selector_text(Utf16View selector_text)
-{
-    web_css_style_rule_set_selector_text(this, Utf16String::from_utf16(selector_text).into_raw());
-}
-
-GC::Ref<CSSStyleProperties> CSSStyleRule::style() const
-{
-    return static_cast<CSSStyleProperties&>(*declarations());
 }
 
 }

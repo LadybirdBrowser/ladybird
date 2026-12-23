@@ -84,6 +84,12 @@ pub(crate) fn property_has_coordinating_list_multiplicity(property_id: u16) -> b
     PROPERTY_HAS_COORDINATING_LIST_MULTIPLICITY[property_index(property_id)]
 }
 
+/// Whether the property is a list-valued property, which no custom property is.
+/// https://drafts.css-houdini.org/css-typed-om-1/#list-valued-properties
+pub fn property_is_list_valued(property_id: u16) -> bool {
+    property_id != property_id::CUSTOM && PROPERTY_IS_LIST_VALUED[property_index(property_id)]
+}
+
 pub(crate) fn property_maximum_value_count(property_id: u16) -> usize {
     PROPERTY_MAXIMUM_VALUE_COUNTS[property_index(property_id)] as usize
 }
@@ -485,6 +491,13 @@ mod tests {
         ));
         assert_eq!(property_maximum_value_count(property_id::BORDER_SPACING), 2);
         assert_eq!(property_maximum_value_count(property_id::WIDTH), 1);
+    }
+
+    #[test]
+    fn no_custom_property_is_list_valued() {
+        assert!(property_is_list_valued(property_id::BACKGROUND_IMAGE));
+        assert!(!property_is_list_valued(property_id::WIDTH));
+        assert!(!property_is_list_valued(property_id::CUSTOM));
     }
 
     #[test]

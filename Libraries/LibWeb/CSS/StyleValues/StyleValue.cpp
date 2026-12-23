@@ -317,19 +317,6 @@ void StyleValue::serialize(Utf16StringBuilder& builder, SerializationMode mode) 
 ENUMERATE_CSS_STYLE_VALUE_TYPES
 #undef __ENUMERATE_CSS_STYLE_VALUE_TYPE
 
-// https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations
-StyleValueVector StyleValue::subdivide_into_iterations(PropertyNameAndID const& property) const
-{
-    // To subdivide into iterations a CSS value whole value for a property property, execute the following steps:
-    // 1. If property is a single-valued property, return a list containing whole value.
-    // 2. Otherwise, divide whole value into individual iterations, as appropriate for property, and return a list
-    //    containing the iterations in order.
-    // NB: We do this by type. By default, we assume step 1 applies. Step 2 applies to value lists.
-    if (type() == Type::ValueList)
-        return as_value_list().subdivide_into_iterations(property);
-    return StyleValueVector { *this };
-}
-
 Utf16FlyString string_from_style_value(NonnullRefPtr<StyleValue const> const& style_value)
 {
     if (style_value->is_string())

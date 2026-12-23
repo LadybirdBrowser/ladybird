@@ -687,7 +687,7 @@ void MediaControls::update_timeline()
     while (m_buffered_ranges.size() < range_count) {
         auto element = MUST(DOM::create_element(m_host->document(), HTML::TagNames::div, Namespace::HTML));
         element->class_list()->toggle("timeline-buffered"_utf16, true);
-        MUST(element->style()->set_property(CSS::PropertyID::Display, "block"_utf16));
+        element->style()->set_property(CSS::PropertyID::Display, "block"_utf16);
         m_dom->timeline_track->insert_before(element, nullptr);
         m_buffered_ranges.empend(*element);
     }
@@ -706,8 +706,8 @@ void MediaControls::update_timeline()
         auto style = buffered_range.element->style();
         auto left_text = format_percent(left);
         auto width_text = format_percent(width);
-        MUST(style->set_property(CSS::PropertyID::Left, left_text.utf16_view()));
-        MUST(style->set_property(CSS::PropertyID::Width, width_text.utf16_view()));
+        style->set_property(CSS::PropertyID::Left, left_text.utf16_view());
+        style->set_property(CSS::PropertyID::Width, width_text.utf16_view());
     }
 }
 
@@ -719,7 +719,7 @@ void MediaControls::set_timeline_progress(double progress)
         return;
 
     auto progress_text = format_percent(progress);
-    MUST(m_dom->timeline_fill->style()->set_property(CSS::PropertyID::Width, progress_text.utf16_view()));
+    m_dom->timeline_fill->style()->set_property(CSS::PropertyID::Width, progress_text.utf16_view());
     m_last_timeline_progress = progress;
 }
 
@@ -816,10 +816,10 @@ void MediaControls::update_volume_and_mute_indicator()
     auto muted = !has_audio || m_media_element->muted();
 
     if (muted) {
-        MUST(m_dom->volume_fill->style()->set_property(CSS::PropertyID::Width, "0"_utf16));
+        m_dom->volume_fill->style()->set_property(CSS::PropertyID::Width, "0"_utf16);
     } else {
         auto percentage = format_percent(volume);
-        MUST(m_dom->volume_fill->style()->set_property(CSS::PropertyID::Width, percentage.utf16_view()));
+        m_dom->volume_fill->style()->set_property(CSS::PropertyID::Width, percentage.utf16_view());
     }
 
     auto new_volume_icon_state = [&] {
@@ -880,7 +880,7 @@ void MediaControls::update_placeholder_visibility()
         return;
 
     auto display = should_show_placeholder() ? u"flex"sv : u"none"sv;
-    MUST(m_dom->placeholder_circle->style()->set_property(CSS::PropertyID::Display, display));
+    m_dom->placeholder_circle->style()->set_property(CSS::PropertyID::Display, display);
 }
 
 bool MediaControls::should_show_placeholder() const

@@ -454,8 +454,7 @@ pub extern "C" fn rust_syntax_is_universal(syntax: &SyntaxNode) -> bool {
     matches!(syntax, SyntaxNode::Universal)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_syntax_value_is_list(syntax: &SyntaxNode, value: &StyleValueData) -> bool {
+pub(crate) fn syntax_value_is_list(syntax: &SyntaxNode, value: &StyleValueData) -> bool {
     match syntax {
         SyntaxNode::Multiplier { .. } => true,
         SyntaxNode::Alternatives(alternatives) => {

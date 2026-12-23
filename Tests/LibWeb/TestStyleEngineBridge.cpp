@@ -77,8 +77,9 @@ TEST_CASE(inline_custom_declaration_names_survive_without_computed_environments)
     auto name = Utf16FlyString::from_utf8_without_validation("--retained-inline-property"sv);
     auto atom = engine.intern_atom(name);
     {
-        Web::CSS::RustDeclarationBlock declarations { {}, {} };
-        declarations.set_custom(name, { Web::CSS::Important::No, Web::CSS::PropertyID::Custom, Web::CSS::property_initial_value(Web::CSS::PropertyID::Width) });
+        OrderedHashMap<Utf16FlyString, Web::CSS::StyleProperty> custom_properties;
+        custom_properties.set(name, { Web::CSS::Important::No, Web::CSS::PropertyID::Custom, Web::CSS::property_initial_value(Web::CSS::PropertyID::Width) });
+        Web::CSS::RustDeclarationBlock declarations { {}, move(custom_properties) };
         engine.set_element_inline_style_properties(root, declarations.handle());
     }
 

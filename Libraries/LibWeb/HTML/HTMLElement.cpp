@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
 #include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
@@ -13,6 +14,7 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
+#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/ContentVisibility.h>
@@ -925,29 +927,27 @@ WebIDL::UnsignedLong HTMLElement::computed_heading_level() const
 // holds its own copy: a declaration block is an element's own input, and one shared between elements
 // would change every one of them at once while telling none. The element's copy is replaced only
 // when the defaults it should hold differ from the ones it holds.
-void HTMLElement::set_own_inline_style(DOM::Element& element, CSS::CSSStyleProperties const& defaults)
+void HTMLElement::set_own_inline_style(DOM::Element& element, CSS::RustDeclarationBlock const& defaults)
 {
     // Every value change asks again, and nearly always the element holds the defaults already. The element's copy
     // shares the declarations it was given until either side changes, so sharing answers that without serializing.
-    if (auto current = element.inline_style(); current && current->owner_node().has_value() && current->declaration_block().shares_declarations_with(defaults.declaration_block()))
+    if (auto const* current = element.inline_style_declarations(); current && defaults.shares_declarations_with(CSS::RustDeclarationBlock { CSS::Parser::ValueParserFFI::rust_declaration_block_retain(current) }))
         return;
-    auto style = CSS::CSSStyleProperties::create_element_inline_style({ element });
-    style->set_declarations_from(defaults);
-    element.set_inline_style(style);
+    element.set_inline_style(CSS::CSSStyleProperties::create(element, defaults.share()));
 }
 
-static GC::Ref<CSS::CSSStyleProperties> slider_track_style_without_native_appearance()
+static CSS::RustDeclarationBlock const& slider_track_style_without_native_appearance()
 {
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text(R"~~~(
+    static NeverDestroyed<CSS::RustDeclarationBlock> style { [] {
+        CSS::Parser::ParsingParams parsing_params;
+        parsing_params.rule_context.append(CSS::Parser::RuleContext::Style);
+        return parse_css_property_declaration_block(parsing_params, uR"~~~(
                 block-size: 100%;
                 margin-block-start: 0;
                 border-radius: 0;
                 background-color: gray;
             )~~~"sv);
-    }
+    }() };
     return *style;
 }
 

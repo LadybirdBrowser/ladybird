@@ -170,7 +170,7 @@ pub(crate) struct FoundBoxes {
 }
 
 /// The row of the box of `element`, or of its pseudo-element `pseudo_element`, in the layout of `host`.
-fn row_of(
+pub(crate) fn row_of(
     main_thread: &MainThread<'_>,
     host: &DocumentHost,
     element: NodeRef,
@@ -188,10 +188,15 @@ fn row_of(
             .bound_pseudo_element_row(style_node, pseudo_element + 1)
             .filter(|&row| identities.shell_facts(row).is_some());
     }
+    layout_node(main_thread, host, referenced_element(element, pseudo_element)?)
+}
+
+/// The element that the element-reference pseudo-element `pseudo_element` of `element` stands for.
+pub(crate) fn referenced_element(element: NodeRef, pseudo_element: u8) -> Option<NodeRef> {
     // SAFETY: The element is live.
     let referenced = NonNull::new(unsafe { web_animation_referenced_element(host_element(element), pseudo_element) })?;
     // SAFETY: The element keeps the element it references alive.
-    layout_node(main_thread, host, unsafe { node(referenced) })
+    Some(unsafe { node(referenced) })
 }
 
 /// Finds the boxes the scroll timeline of `source`, a view timeline's where `is_view`, follows, or none where its source

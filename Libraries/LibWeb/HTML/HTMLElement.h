@@ -169,7 +169,7 @@ protected:
 
     [[nodiscard]] Utf16String get_the_text_steps();
 
-    static void set_own_inline_style(DOM::Element&, CSS::CSSStyleProperties const& defaults);
+    static void set_own_inline_style(DOM::Element&, CSS::RustDeclarationBlock const& defaults);
 
     virtual void computed_properties_changed() override;
     virtual bool needs_preparation_for_style_computation() const override;

@@ -457,7 +457,6 @@ public:
 
     // The CSSOM object of the element's own declarations, made on first use; null if it has none.
     GC::Ptr<CSS::CSSStyleProperties> inline_style();
-    GC::Ptr<CSS::CSSStyleProperties const> inline_style() const;
     // The element's own declarations, without making their CSSOM object; null if it has none.
     CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
     bool has_inline_style_declarations() const;

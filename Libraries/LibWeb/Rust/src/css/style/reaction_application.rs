@@ -82,10 +82,6 @@ pub enum FfiStyleUpdateMode {
     /// Every element the element inherits through computes the style it owes, under display:none ancestors too.
     Normal,
     /// Only an element without style, or one that owes a style input, computes its style.
-    #[expect(
-        dead_code,
-        reason = "only the host asks for this mode, which the engine reads by elimination"
-    )]
     OnlyIfNeeded,
     /// As `OnlyIfNeeded`, but a display:none ancestor stops the update: the element has no style to read.
     StopAtDisplayNone,

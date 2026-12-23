@@ -354,6 +354,8 @@ struct RegisteredCustomProperty {
     /// computes it, memoizes it on the registration for every reader, and publishes it with the
     /// registration. The guaranteed-invalid value for a registration without one.
     computed_initial: RetainedStyleValueData,
+    /// The initial value as the registration specified it.
+    specified_initial: Option<RetainedStyleValueData>,
 }
 
 type CustomFunctionIdentity = u64;
@@ -413,6 +415,8 @@ pub struct FfiCustomPropertyRegistration<'a> {
     pub initial_value: FfiUtf16View<'a>,
     /// The initial value as the host computed it against the document, borrowed for the call.
     pub computed_initial_value: *const c_void,
+    /// The initial value as the registration specified it, borrowed for the call, or null.
+    pub specified_initial_value: *const c_void,
 }
 
 #[repr(C)]
@@ -498,6 +502,41 @@ impl CustomPropertyRegistry {
     /// Whether the custom property `name` names is registered.
     pub(crate) fn is_registered(&self, name: &Utf16FlyString) -> bool {
         self.registrations.contains_key(name)
+    }
+
+    pub(crate) fn names(&self) -> impl Iterator<Item = &Utf16FlyString> {
+        self.registrations.keys()
+    }
+
+    /// The names whose registered initial value is not the guaranteed-invalid value.
+    pub(crate) fn names_with_initial_values(&self) -> impl Iterator<Item = &Utf16FlyString> {
+        self.registrations
+            .iter()
+            .filter(|(_, registration)| {
+                registration
+                    .specified_initial
+                    .as_ref()
+                    .is_some_and(|value| !matches!(value.data(), StyleValueData::GuaranteedInvalid))
+            })
+            .map(|(name, _)| name)
+    }
+
+    /// The computed initial value of the custom property `name` names, if it is registered with an initial value.
+    pub(crate) fn computed_initial_value(&self, name: &Utf16FlyString) -> Option<RetainedStyleValueData> {
+        let registration = self.registrations.get(name)?;
+        registration.specified_initial.as_ref()?;
+        Some(registration.computed_initial.clone())
+    }
+
+    pub(crate) fn specified_initial_value(&self, name: &Utf16FlyString) -> Option<RetainedStyleValueData> {
+        self.registrations.get(name)?.specified_initial.clone()
+    }
+
+    /// Whether `value` is a list of values by the syntax the custom property `name` names is registered with.
+    pub(crate) fn value_is_list(&self, name: &Utf16FlyString, value: &StyleValueData) -> bool {
+        self.registrations
+            .get(name)
+            .is_some_and(|registration| crate::css::parser::syntax::syntax_value_is_list(&registration.syntax, value))
     }
 
     /// Whether a name has the same effective registration in two document registries.
@@ -5030,6 +5069,12 @@ pub unsafe extern "C" fn rust_custom_property_registry_update(
                 registration.computed_initial_value.cast(),
             ))
         };
+        // SAFETY: As above.
+        let specified_initial = (!registration.specified_initial_value.is_null()).then(|| unsafe {
+            RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(
+                registration.specified_initial_value.cast(),
+            ))
+        });
         registry.registrations.insert(
             Utf16FlyString::from_utf16(&name),
             RegisteredCustomProperty {
@@ -5037,6 +5082,7 @@ pub unsafe extern "C" fn rust_custom_property_registry_update(
                 inherits: registration.inherits,
                 initial_source,
                 computed_initial,
+                specified_initial,
             },
         );
     }

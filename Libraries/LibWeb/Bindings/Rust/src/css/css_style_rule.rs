@@ -95,7 +95,9 @@ impl CSSStyleRule {
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSStyleProperties>> {
-        Ok(self.rule().declarations_object(cx))
+        Ok(self
+            .rule()
+            .declarations_object(cx.vm(), CSSStyleProperties::create_for_rule))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylerule-stylemap
@@ -104,7 +106,11 @@ impl CSSStyleRule {
             return Ok(style_map);
         }
         let vm = cx.vm();
-        let style_map = StylePropertyMap::create(vm, self.rule().declarations_object(cx));
+        let style_map = StylePropertyMap::create(
+            vm,
+            self.rule()
+                .declarations_object(cx.vm(), CSSStyleProperties::create_for_rule),
+        );
         *self.style_map.borrow_mut(vm) = Some(style_map);
         Ok(style_map)
     }

@@ -16,6 +16,7 @@
 #include <LibWeb/CSS/RustRule.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/SelectorRustFFI.h>
 #include <LibWeb/StyleValueRustFFI.h>
@@ -329,7 +330,7 @@ TEST_CASE(style_engine_expands_presentation_hint_shorthands_in_rust)
     engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, {});
 }
 
-TEST_CASE(native_declaration_block_specified_order_and_mutation)
+TEST_CASE(native_declaration_block_specified_order)
 {
     auto block = parse_native_declaration_block(u"margin: 2px !important; margin-left: 5px; width: 1px; width: 3px; --色: first; --other: second; --色: last"sv);
     EXPECT_EQ(block.properties().size(), 5u);
@@ -341,19 +342,6 @@ TEST_CASE(native_declaration_block_specified_order_and_mutation)
     EXPECT_EQ(block.custom_properties().size(), 2u);
     EXPECT_EQ(block.custom_properties().begin()->key, u"--色"sv);
     EXPECT_EQ(block.custom_properties().begin()->value.value->to_utf16_string(SerializationMode::Normal), u"last"sv);
-
-    auto shared = block.share();
-    auto value = block.properties()[4].value;
-    EXPECT(block.set_expanding_shorthands(PropertyID::MarginLeft, *value, Important::No));
-    EXPECT(!block.set_expanding_shorthands(PropertyID::MarginLeft, *value, Important::No));
-    EXPECT_EQ(shared.properties()[3].important, Important::Yes);
-    EXPECT_EQ(shared.properties()[3].value->to_utf16_string(SerializationMode::Normal), u"2px"sv);
-
-    auto logical = parse_native_declaration_block(u"margin-left: 1px; margin-inline-start: 2px"sv);
-    auto original_value = logical.properties()[0].value;
-    EXPECT(logical.set_expanding_shorthands(PropertyID::MarginLeft, *original_value, Important::No));
-    EXPECT_EQ(logical.properties()[0].property_id, PropertyID::MarginInlineStart);
-    EXPECT_EQ(logical.properties()[1].property_id, PropertyID::MarginLeft);
 }
 
 TEST_CASE(native_declaration_block_merges_lists_without_expanding_again)
@@ -369,57 +357,8 @@ TEST_CASE(native_declaration_block_merges_lists_without_expanding_again)
     EXPECT_EQ(block.custom_properties().size(), 1u);
     EXPECT_EQ(block.custom_properties().begin()->value.value->to_utf16_string(SerializationMode::Normal), u"last"sv);
 
-    auto shared = block.share();
-    EXPECT(block.remove_expanding_shorthands(PropertyID::MarginLeft));
-    EXPECT_EQ(block.properties().size(), 4u);
-    EXPECT_EQ(shared.properties()[4].value->to_utf16_string(SerializationMode::Normal), u"7px"sv);
     EXPECT(parse_native_declaration_block(u"@media all { width: 999px; }"sv).is_empty());
     EXPECT(parse_native_declaration_block(u""sv).is_empty());
-}
-
-TEST_CASE(native_declaration_block_preserves_unchanged_value_wrappers)
-{
-    auto block = parse_native_declaration_block(u"background-image: url(https://example.com/image.png); width: 3px"sv);
-    auto image_value = block.properties()[0].value;
-    auto width_value = block.properties()[1].value;
-    block.set_expanding_shorthands(PropertyID::Height, *width_value, Important::No);
-    EXPECT_EQ(block.properties()[0].value.ptr(), image_value.ptr());
-    block.remove_expanding_shorthands(PropertyID::Width);
-    EXPECT_EQ(block.properties()[0].value.ptr(), image_value.ptr());
-}
-
-TEST_CASE(retained_declaration_blocks_observe_mutations_and_replacement)
-{
-    auto block = parse_native_declaration_block(u"width: 13px; --色: green"sv);
-    auto retained = block.retain();
-    auto shared = block.share();
-    auto identity = block.identity();
-    EXPECT_EQ(retained.identity(), identity);
-    EXPECT_NE(shared.identity(), identity);
-    EXPECT_EQ(retained.properties().size(), 1u);
-    EXPECT_EQ(retained.custom_properties().size(), 1u);
-    auto revision = retained.revision();
-    EXPECT(!block.set_expanding_shorthands(PropertyID::Width, *retained.properties()[0].value, Important::No));
-    EXPECT_EQ(retained.revision(), revision);
-
-    EXPECT(block.remove_expanding_shorthands(PropertyID::Width));
-    EXPECT(retained.revision() > revision);
-    EXPECT(retained.properties().is_empty());
-    EXPECT_EQ(shared.properties().size(), 1u);
-    revision = retained.revision();
-    EXPECT(!block.remove_expanding_shorthands(PropertyID::Width));
-    EXPECT_EQ(retained.revision(), revision);
-
-    retained.replace(parse_native_declaration_block(u"height: 7px; --色: blue"sv));
-    EXPECT_EQ(block.identity(), identity);
-    EXPECT_EQ(block.properties()[0].property_id, PropertyID::Height);
-    EXPECT_EQ(block.custom_properties().begin()->value.value->to_utf16_string(SerializationMode::Normal), u"blue"sv);
-    EXPECT_EQ(shared.custom_properties().begin()->value.value->to_utf16_string(SerializationMode::Normal), u"green"sv);
-
-    // Releasing the original handle must not detach or destroy the retained owner.
-    block = parse_native_declaration_block(u""sv);
-    EXPECT_EQ(retained.identity(), identity);
-    EXPECT_EQ(retained.properties()[0].property_id, PropertyID::Height);
 }
 
 static void compare_parsed_syntax_serialization(Utf16View source, Utf16View expected)

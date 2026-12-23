@@ -125,7 +125,7 @@ void web_dom_document_support_light_and_dark_color_schemes(DOM::Document& docume
 
 static void set_inline_style_declarations(DOM::Element& element, Utf16View declarations)
 {
-    auto style = CSS::CSSStyleProperties::create_element_inline_style({ element });
+    auto style = CSS::CSSStyleProperties::create(element);
     style->set_declarations_from_text(declarations);
     element.set_inline_style(style);
 }

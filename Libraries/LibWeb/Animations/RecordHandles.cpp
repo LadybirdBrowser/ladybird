@@ -107,7 +107,7 @@ static bool subtree_has_referenceable_svg_element(DOM::Element const& target)
 // NB: SVG resources keep their style under display: none, where boxes elsewhere in the document can reference them.
 static bool target_is_unseen_in_display_none_subtree(DOM::Element const& target)
 {
-    if (target.has_layout_box() || !target.has_inclusive_ancestor_with_display_none_ignoring_animations())
+    if (target.has_layout_box() || !CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(&target))
         return false;
     return !subtree_has_referenceable_svg_element(target);
 }
@@ -257,7 +257,7 @@ static bool is_in_display_none_subtree_ignoring_animations(DOM::AbstractElement 
 {
     if (abstract_element.pseudo_element().has_value() && abstract_element.element().installed_style(abstract_element.pseudo_element()).display_is_none_ignoring_animations())
         return true;
-    return abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+    return CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(&abstract_element.element());
 }
 
 void EffectRef::update_computed_properties(AnimationUpdateContext& context) const
@@ -540,7 +540,8 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
     if (effect->pseudo_element_type().has_value() || (namespace_uri != Namespace::HTML && namespace_uri != Namespace::SVG && namespace_uri != Namespace::MathML))
         return CommitStylesResult::TargetCannotHaveInlineStyle;
 
-    OrderedHashMap<CSS::PropertyNameAndID, NonnullRefPtr<CSS::StyleValue const>> declarations;
+    Vector<CSS::StyleProperty> declared_properties;
+    OrderedHashMap<Utf16FlyString, CSS::StyleProperty> declared_custom_properties;
     {
         // 2. If, after applying any pending style changes, target is not being rendered, throw an "InvalidStateError"
         //    DOMException and abort these steps.
@@ -619,10 +620,10 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
                         value = CSS::compute_registered_custom_property_initial_value(document, *registration);
                 }
                 if (value)
-                    declarations.set(property, value.release_nonnull());
+                    declared_custom_properties.set(property.name(), { .property_id = CSS::PropertyID::Custom, .value = value.release_nonnull() });
             } else {
                 auto value = CSS::wrap_computed_longhand_slot(CSS::ComputedValuesFFI::rust_animation_working_set_effective_value(committed_style.ptr(), to_underlying(property.id())));
-                declarations.set(property, CSS::unscaled_by_zoom(property.id(), move(value), computed_style->effective_zoom()));
+                declared_properties.append({ .property_id = property.id(), .value = CSS::unscaled_by_zoom(property.id(), move(value), computed_style->effective_zoom()) });
             }
         }
     }
@@ -633,7 +634,7 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
     auto inline_style = target->style();
     // 5.5. Set a CSS declaration of property for effect value in inline style.
     // 6. Update style attribute for inline style.
-    inline_style->set_computed_properties(declarations);
+    inline_style->set_properties({ move(declared_properties), move(declared_custom_properties) });
     return CommitStylesResult::Committed;
 }
 

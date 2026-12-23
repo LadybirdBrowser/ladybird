@@ -1486,7 +1486,7 @@ impl ParsedSelectorTree {
     }
 }
 
-fn parse_pseudo_element_selector(
+pub(crate) fn parse_pseudo_element_selector(
     input: TokenizerInput<'_>,
     for_computed_style: bool,
 ) -> Result<(SelectorRef, PseudoElementType), ()> {

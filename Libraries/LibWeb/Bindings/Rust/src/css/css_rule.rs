@@ -50,8 +50,6 @@ use crate::bindings::interface::{Interface, Ref, Wrappable, cell_from_abi, cell_
 use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
-    fn web_css_rule_create_declarations(rule: *mut c_void) -> *mut c_void;
-    fn web_css_declaration_owner(declaration: *mut c_void) -> *mut c_void;
     fn web_css_selector_list_text(selectors: *const c_void, sheet: *mut c_void) -> usize;
 }
 
@@ -163,42 +161,21 @@ impl CSSRule {
         *self.parent_style_sheet.borrow_mut(vm) = parent_style_sheet;
     }
 
-    /// The CSSStyleDeclaration of the declarations of the rule, which the first call creates.
-    pub(crate) fn declarations(&self, vm: &Vm) -> CppCell {
+    /// The CSSStyleDeclaration of the declarations or the descriptors of the rule, which the first call creates.
+    pub(crate) fn declarations_object<T: Interface>(&self, vm: &Vm, create: fn(&Vm, AnyCSSRule) -> Ref<T>) -> Ref<T> {
         if let Some(declarations) = self.declarations.borrow().as_ref() {
-            return declarations.clone();
-        }
-        // SAFETY: The cell is that of this object, which is live.
-        let declarations = unsafe { web_css_rule_create_declarations(self.object().cell()) };
-        // SAFETY: LibWeb returns a live cell.
-        let declarations = unsafe { CppCell::from_raw(declarations) };
-        *self.declarations.borrow_mut(vm) = Some(declarations.clone());
-        declarations
-    }
-
-    /// The object of the descriptors of the rule, which the first call creates.
-    pub(crate) fn descriptors_object<T: Interface>(&self, vm: &Vm, create: fn(&Vm, AnyCSSRule) -> Ref<T>) -> Ref<T> {
-        if let Some(descriptors) = self.declarations.borrow().as_ref() {
             // SAFETY: The cell is that of the object that an earlier call created.
-            return unsafe { cell_from_abi(descriptors.as_ptr()) };
+            return unsafe { cell_from_abi(declarations.as_ptr()) };
         }
-        let descriptors = create(vm, self.object());
+        let declarations = create(vm, self.object());
         // SAFETY: The cell is live.
-        *self.declarations.borrow_mut(vm) = Some(unsafe { CppCell::from_raw(cell_into_abi(descriptors)) });
-        descriptors
+        *self.declarations.borrow_mut(vm) = Some(unsafe { CppCell::from_raw(cell_into_abi(declarations)) });
+        declarations
     }
 
     /// The text of the declarations of the rule, which is what the CSSStyleDeclaration of the rule serializes to.
     pub(crate) fn serialized_declarations(&self) -> Utf16String {
         self.native_rule().serialized_declarations()
-    }
-
-    /// The object of an interface implemented in Rust that owns the CSSStyleDeclaration of the rule, which the `style`
-    /// attribute of the rule returns.
-    pub(crate) fn declarations_object<T: Interface>(&self, cx: &BrandedCallContext<'_>) -> Ref<T> {
-        let declarations = self.declarations(cx.vm());
-        // SAFETY: The cell is that of a live CSSStyleDeclaration, whose owner is an object of the interface of the rule.
-        unsafe { cell_from_abi(web_css_declaration_owner(declarations.as_ptr())) }
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-csstext

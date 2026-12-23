@@ -835,16 +835,6 @@ macro_rules! retained_list {
 }
 pub(crate) use retained_list;
 
-/// Moves `length` elements out of `elements`, taking over the retained references they hold.
-///
-/// # Safety
-/// `elements` must point to `length` valid elements whose references the caller may take over.
-unsafe fn read_elements<T>(elements: *const T, length: usize) -> Vec<T> {
-    (0..length)
-        .map(|i| unsafe { std::ptr::read(elements.add(i)) })
-        .collect()
-}
-
 /// A Rust-owned array of C++ PropertyID values (`enum class PropertyID : u16`, opaque to Rust).
 #[repr(C)]
 pub struct RetainedPropertyIdList {
@@ -4162,26 +4152,6 @@ pub unsafe extern "C" fn rust_style_value_create_transformation(
     ))))
 }
 
-/// Takes ownership of one strong reference to each value; the property ids are copied.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_create_shorthand(
-    shorthand_property: u16,
-    sub_properties: *const u16,
-    sub_property_count: usize,
-    values: *const *const StyleValueData,
-    value_count: usize,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Shorthand(StyleValueBox::new(
-        ShorthandPayload {
-            shorthand_property,
-            sub_properties: RetainedPropertyIdList::from_vec(unsafe {
-                read_elements(sub_properties, sub_property_count)
-            }),
-            values: unsafe { RetainedStyleValueDataList::from_retained_pointers(values, value_count) },
-        },
-    ))))
-}
-
 /// An unresolved value of the borrowed token source, which keeps its text as it is written.
 pub(crate) fn unresolved_style_value_from_source(
     token_source: TokenizerInput<'_>,
@@ -4437,17 +4407,17 @@ mod substitution_clone_tests {
     #[test]
     fn shorthand_clone_preserves_repeated_child_aliases() {
         let child = StyleValueArc::new(StyleValueData::Keyword { keyword: 1 });
-        let properties = [1, 2];
-        let children = [StyleValueArc::into_raw(child.clone()), StyleValueArc::into_raw(child)];
-        let shorthand = unsafe {
-            rust_style_value_create_shorthand(
-                3,
-                properties.as_ptr(),
-                properties.len(),
-                children.as_ptr(),
-                children.len(),
-            )
-        };
+        let children = vec![
+            RetainedStyleValueData::from_arc(child.clone()),
+            RetainedStyleValueData::from_arc(child),
+        ];
+        let shorthand = StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Shorthand(StyleValueBox::new(
+            ShorthandPayload {
+                shorthand_property: 3,
+                sub_properties: RetainedPropertyIdList::from_vec(vec![1, 2]),
+                values: RetainedStyleValueDataList::from_retained_values(children),
+            },
+        ))));
         let cloned_shorthand = StyleValueArc::into_raw(StyleValueArc::new(unsafe { (*shorthand).clone() }));
 
         let StyleValueData::Shorthand(shorthand_payload) = (unsafe { &*shorthand }) else {

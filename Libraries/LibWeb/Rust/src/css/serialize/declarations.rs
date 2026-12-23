@@ -71,7 +71,7 @@ fn serialize_a_css_declaration(list: &mut Vec<TextSink>, property: &StringUnits,
     list.push(s);
 }
 
-fn shorthand_value(shorthand: u16, longhand_values: Vec<RetainedStyleValueData>) -> StyleValueArc {
+pub(crate) fn shorthand_value(shorthand: u16, longhand_values: Vec<RetainedStyleValueData>) -> StyleValueArc {
     StyleValueArc::new(StyleValueData::Shorthand(StyleValueBox::new(ShorthandPayload {
         shorthand_property: shorthand,
         sub_properties: RetainedPropertyIdList::from_vec(longhands_for_shorthand(shorthand).to_vec()),

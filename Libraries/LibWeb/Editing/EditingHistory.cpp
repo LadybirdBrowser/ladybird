@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Color.h>
 #include <LibWeb/CSS/CSSGroupingRule.h>
@@ -57,10 +58,10 @@ void RustEditingHooks::set_inline_style_property(DOM::Node* element, u16 propert
     auto property_id = static_cast<CSS::PropertyID>(property);
     if (!value) {
         if (auto inline_style = target.inline_style())
-            (void)MUST(inline_style->remove_property(property_id));
+            inline_style->set_property(property_id, {});
         return;
     }
-    MUST(target.style()->set_property(property_id, Utf16String::from_raw(value)));
+    target.style()->set_property(property_id, Utf16String::from_raw(value));
 }
 
 // https://drafts.csswg.org/css-color/#parse-a-css-color-value
@@ -99,7 +100,7 @@ bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
         for (size_t index = 0; index < rules.length(); ++index) {
             auto* rule = rules.item(index);
             if (auto* style_rule = as_if<CSS::CSSStyleRule>(rule); style_rule
-                && style_rule->style()->has_property(CSS::PropertyID::WhiteSpaceCollapse)) {
+                && any_of(style_rule->declaration().properties(), [](auto const& property) { return property.property_id == CSS::PropertyID::WhiteSpaceCollapse; })) {
                 auto matches = element.matches(style_rule->selector_text());
                 if (!matches.is_error() && matches.value())
                     return true;

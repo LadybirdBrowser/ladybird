@@ -19,11 +19,6 @@ RustDeclarationBlock CSSNestedDeclarations::declaration() const
     return RustDeclarationBlock { Parser::ValueParserFFI::rust_declaration_block_retain(native_rule().payload().declarations) };
 }
 
-GC::Ref<CSSStyleProperties> CSSNestedDeclarations::style() const
-{
-    return static_cast<CSSStyleProperties&>(*declarations());
-}
-
 CSSStyleRule const& CSSNestedDeclarations::parent_style_rule() const
 {
     for (auto* parent = parent_rule(); parent; parent = parent->parent_rule()) {

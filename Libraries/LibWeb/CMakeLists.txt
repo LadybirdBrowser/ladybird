@@ -42,7 +42,6 @@ set(SOURCES
     CSS/CSSNestedDeclarations.cpp
     CSS/CSSRule.cpp
     CSS/CSSRuleList.cpp
-    CSS/CSSStyleDeclaration.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CSSStyleRule.cpp
     CSS/CSSStyleSheet.cpp
@@ -78,7 +77,6 @@ set(SOURCES
     CSS/StyleEngineInput.cpp
     CSS/StyleInvalidation.cpp
     CSS/StyleProperty.cpp
-    CSS/StylePropertyMapReadOnly.cpp
     CSS/Zoom.cpp
     CSS/StyleScope.cpp
     CSS/StyleSheetIdentifier.cpp
@@ -88,7 +86,6 @@ set(SOURCES
     CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/LengthStyleValue.cpp
     CSS/StyleValues/StyleValue.cpp
-    CSS/StyleValues/StyleValueList.cpp
     CSS/Supports.cpp
     CSS/SyntaxHighlighter/SyntaxHighlighter.cpp
     CSS/URL.cpp
@@ -156,7 +153,6 @@ set(SOURCES
     Dump.cpp
     Editing/EditingHistory.cpp
     Editing/LegacyFontStyle.cpp
-    Editing/Internal/Algorithms.cpp
     Editing/ReplacementStyleCleanup.cpp
     Editing/TextReplacement.cpp
     EventTiming/EventTiming.cpp

@@ -8,7 +8,6 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -16,12 +15,16 @@ use libjs_rust::api::{
     AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctions, NativeFunction, Object, PropertyAttributes,
     PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
 };
+use libweb_rust::computed_style_read::ComputedStyleDeclarations;
 use libweb_rust::{NativeDeclarationBlock, css_property_names};
 
-use super::css_style_declaration::{CSSPropertyID, CSSStyleDeclaration};
+use super::css_rule::AnyCSSRule;
+use super::css_style_declaration::{
+    CSSPropertyID, CSSStyleDeclaration, DeclarationsOwner, DeclaredDeclarations, impl_declaration_wrappable,
+};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::interface::{Inherits, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::environments::agent_data;
 
@@ -119,11 +122,7 @@ pub(crate) struct CSSStyleProperties {
     pub(crate) declaration: CSSStyleDeclaration,
 }
 
-impl Wrappable for CSSStyleProperties {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.declaration.as_cpp_parent()
-    }
-}
+impl_declaration_wrappable!(CSSStyleProperties);
 
 impl Inherits<CSSStyleDeclaration> for CSSStyleProperties {
     fn parent(&self) -> &CSSStyleDeclaration {
@@ -165,6 +164,36 @@ fn css_property_to_idl_attribute(property: &str, lowercase_first: bool) -> Strin
 }
 
 impl CSSStyleProperties {
+    /// The object that getComputedStyle() returns.
+    pub(crate) fn create_computed(
+        vm: &Vm,
+        element: CppCell,
+        declarations: Option<ComputedStyleDeclarations>,
+    ) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            declaration: CSSStyleDeclaration::computed(element, declarations),
+        })
+    }
+
+    /// The object of the declarations of the rule.
+    pub(crate) fn create_for_rule(vm: &Vm, rule: AnyCSSRule) -> Ref<Self> {
+        // https://drafts.csswg.org/cssom/#dom-cssstylerule-style
+        // The style attribute must return a CSSStyleProperties object for the style rule, with the following properties:
+        //     computed flag: Unset.
+        //     readonly flag: Unset.
+        //     declarations: The declared declarations in the rule, in specified order.
+        //     parent CSS rule: The context object.
+        //     owner node: Null.
+        let block = rule.native_rule().cssom_declarations();
+        allocate(vm, |_| Self {
+            declaration: CSSStyleDeclaration::Declared(DeclaredDeclarations::new(DeclarationsOwner::Rule(rule), block)),
+        })
+    }
+
+    fn declared(&self) -> &DeclaredDeclarations {
+        self.declaration.declared().expect("C++ holds no computed style")
+    }
+
     // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-cssfloat
     pub(crate) fn css_float(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The cssFloat attribute, on getting, must return the result of invoking getPropertyValue() with float as
@@ -217,16 +246,71 @@ impl CSSStyleProperties {
     }
 }
 
-/// A new object that owns the declaration block, which LibWeb created.
+/// The CSSStyleProperties of the inline style of the element, which takes over the block.
+///
+/// # Safety
+///
+/// `block` must be a block that the caller owns.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_create(
-    declaration: &LentCppCell<cpp_class::CSSStyleProperties>,
-    block: *const NativeDeclarationBlock,
+pub unsafe extern "C" fn web_css_style_properties_create(
+    element: &LentCppCell<cpp_class::Element>,
+    block: *mut NativeDeclarationBlock,
+) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let block = unsafe { *Box::from_raw(block) };
+    // https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
+    // The style attribute must return a CSS declaration block object whose readonly flag is unset, whose parent CSS
+    // rule is null, and whose owner node is the context object.
+    let owner = DeclarationsOwner::Element(CppCell::from_lent(element));
+    cell_into_abi(allocate(element.vm(), |_| CSSStyleProperties {
+        declaration: CSSStyleDeclaration::Declared(DeclaredDeclarations::new(owner, block)),
+    }))
+}
+
+/// The declarations, which live as long as the object.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_properties_declarations(properties: &InterfaceCell) -> *const NativeDeclarationBlock {
+    properties.object::<CSSStyleProperties>().declared().block()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_properties_is_updating(properties: &InterfaceCell) -> bool {
+    properties.object::<CSSStyleProperties>().declared().is_updating()
+}
+
+/// Sets the property to the text, or removes it if the text is empty.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_properties_set_property(properties: &InterfaceCell, property_id: u16, value: usize) {
+    // SAFETY: LibWeb hands over the string.
+    let value = unsafe { Utf16String::from_raw_owned(value) };
+    let properties = properties.object::<CSSStyleProperties>();
+    let declared = properties.declared();
+    declared.set_supported_property(property_id, &Utf16String::default(), &value, &Utf16String::default());
+}
+
+/// Sets the properties that the block declares.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_properties_set_properties(properties: &InterfaceCell, block: &NativeDeclarationBlock) {
+    let properties = properties.object::<CSSStyleProperties>();
+    let declared = properties.declared();
+    declared.change_declarations(|declarations| declarations.cssom_set_all(block));
+}
+
+/// Takes the declarations of the block as they are, without updating the style attribute.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_properties_set_declarations(
+    properties: &InterfaceCell,
+    block: &NativeDeclarationBlock,
 ) {
-    let vm = declaration.vm();
-    let declaration = CppCell::from_lent(declaration);
-    let object = allocate(vm, |_| CSSStyleProperties {
-        declaration: CSSStyleDeclaration::new(declaration, block),
-    });
-    object.declaration.set_owner(object);
+    let properties = properties.object::<CSSStyleProperties>();
+    properties.declared().block().cssom_replace(block);
+}
+
+/// Takes the declarations that the text parses as, without updating the style attribute.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_style_properties_set_declarations_from_text(properties: &InterfaceCell, text: usize) {
+    // SAFETY: LibWeb hands over the string.
+    let text = unsafe { Utf16String::from_raw_owned(text) };
+    let properties = properties.object::<CSSStyleProperties>();
+    properties.declared().set_declarations_from_text(&text);
 }

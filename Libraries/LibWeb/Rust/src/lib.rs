@@ -59,7 +59,7 @@ pub mod web_audio;
 // What libweb_bindings_rust, whose interfaces are implemented in Rust, uses of this crate.
 pub use animations::animation::AnimationRecordRef;
 pub use animations::bindings_api as web_animations;
-pub use css::declaration_block::DeclarationBlock as NativeDeclarationBlock;
+pub use css::declaration_block::{CssomDeclarationContext, DeclarationBlock as NativeDeclarationBlock};
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
 pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult, MediaQueries as NativeMediaQueries};
 pub use css::parser::syntax_parser::is_accepted_position_try_property;
@@ -83,6 +83,7 @@ pub mod fonts {
     pub use crate::css::style::{PublishedFontFaces, scope_sheets::ScopeSheet};
     pub use crate::css::style_compute::FfiLengthResolutionContext;
 }
+pub use css::style::computed_style_read;
 pub use css::style::scope_sheets;
 pub use css::style::sheet_input;
 pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};

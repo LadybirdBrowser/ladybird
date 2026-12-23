@@ -6,6 +6,8 @@
 
 use crate::css::css_string::CssString;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
+use crate::css::parser::syntax_parser::{RuleContext, parse_declaration_block_contents};
+use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::property_metadata::{
     longhands_for_shorthand, property_id, property_is_logical_alias_including_shorthands, property_is_shorthand,
     property_logical_group, property_name, shorthand_has_leaf_longhand,
@@ -1462,25 +1464,6 @@ pub extern "C" fn rust_declaration_block_visit(
     rust_declaration_data_visit(&block.data(), context, visit);
 }
 
-/// The value of the shorthand whose longhands, in canonical order, have the values, or null if it serializes to the
-/// empty string.
-///
-/// # Safety
-/// `values` must point to `count` live style values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_shorthand_value_of_longhands(
-    shorthand: u16,
-    values: *const *const c_void,
-    count: usize,
-) -> *const c_void {
-    let values = unsafe { ak::slice_from_raw_parts(values, count) }
-        .iter()
-        .map(|&value| RetainedStyleValueData::from_arc(unsafe { retain_value(value) }))
-        .collect();
-    crate::css::serialize::shorthand_value_of_longhands(shorthand, values)
-        .map_or(std::ptr::null(), |value| StyleValueArc::into_raw(value).cast())
-}
-
 /// Visit the declaration itself for a longhand, or the longhands a shorthand expands to in order.
 fn for_each_declaration(declaration: DeclaredProperty, mut visit: impl FnMut(DeclaredProperty)) {
     if !property_is_shorthand(declaration.property_id) {
@@ -1498,32 +1481,9 @@ fn for_each_declaration(declaration: DeclaredProperty, mut visit: impl FnMut(Dec
     });
 }
 
-/// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_declaration_block_set_expanding_shorthands(
-    block: &mut DeclarationBlock,
-    property: &FfiDeclaredProperty,
-) -> bool {
-    block.set_expanding_shorthands(unsafe { declaration_from_view(property) })
-}
-
-/// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-removeproperty
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_remove_expanding_shorthands(
-    block: &mut DeclarationBlock,
-    property_id: u16,
-) -> bool {
-    block.remove_expanding_shorthands(property_id)
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_declaration_block_set_custom(
-    block: &mut DeclarationBlock,
-    property: &FfiDeclaredProperty,
-) {
-    block.set_custom(&property.name.to_utf16().unwrap(), unsafe {
-        declaration_from_view(property)
-    });
+pub extern "C" fn rust_declaration_block_external_memory_size(block: &DeclarationBlock) -> usize {
+    size_of::<DeclarationBlock>().saturating_add(block.cssom_external_memory_size())
 }
 
 /// What the CSSOM reads and changes of a block, for libweb_bindings_rust.
@@ -1560,7 +1520,7 @@ impl DeclarationBlock {
         });
     }
 
-    fn remove_expanding_shorthands(&self, property_id: u16) -> bool {
+    pub(crate) fn remove_expanding_shorthands(&self, property_id: u16) -> bool {
         // 4. Let removed be false.
         let mut removed = false;
 
@@ -1759,17 +1719,75 @@ impl DeclarationBlock {
     pub fn cssom_clear(&self) {
         self.replace_data(SharedDeclarationBlock::default());
     }
+
+    /// How much memory the declarations take beside the block itself.
+    pub fn cssom_external_memory_size(&self) -> usize {
+        match &*self.state.borrow() {
+            DeclarationBlockState::Immutable(data) => data.heap_bytes(),
+            DeclarationBlockState::Mutable(owner) => {
+                size_of::<DeclarationBlockOwner>().saturating_add(owner.borrow().data.heap_bytes())
+            }
+        }
+    }
+
+    /// Takes the declarations of `source` as they are, sharing them until either side changes.
+    pub fn cssom_replace(&self, source: &Self) {
+        self.replace(source);
+    }
+
+    /// Sets each of the declarations of `source`, and returns whether the declarations were updated.
+    pub fn cssom_set_all(&self, source: &Self) -> bool {
+        let source = source.data();
+        let mut updated = false;
+        for property in source.properties() {
+            updated |= self.cssom_set(
+                property.property_id,
+                &Utf16String::default(),
+                RetainedStyleValueData::from_arc(property.value.clone()),
+                property.important,
+            );
+        }
+        for property in source.custom_properties().iter() {
+            updated |= self.cssom_set(
+                property_id::CUSTOM,
+                &Utf16String::from_utf16(property.name.units()),
+                RetainedStyleValueData::from_arc(property.declaration.value.clone()),
+                property.declaration.important,
+            );
+        }
+        updated
+    }
+
+    /// Empties the declarations, and inserts those that `text` parses as.
+    pub fn cssom_set_text(&self, text: &Utf16String, context: CssomDeclarationContext, in_quirks_mode: bool) {
+        self.cssom_clear();
+        if text.is_empty() {
+            return;
+        }
+        let random_function_index = RandomFunctionIndex::default();
+        let parse_context = ParseContext {
+            in_quirks_mode,
+            random_function_index: Some(&random_function_index),
+            ..ParseContext::default()
+        };
+        // NB: The declarations of an @position-try rule only accept some properties, which its rule context filters for.
+        let rule_context = match context {
+            CssomDeclarationContext::Style => RuleContext::Style,
+            CssomDeclarationContext::PositionTry => RuleContext::AtPositionTry,
+        };
+        self.replace_data(parse_declaration_block_contents(
+            text.as_units().into(),
+            vec![rule_context],
+            &parse_context,
+        ));
+    }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_external_memory_size(block: &DeclarationBlock) -> usize {
-    let state = block.state.borrow();
-    match &*state {
-        DeclarationBlockState::Immutable(data) => size_of::<DeclarationBlock>().saturating_add(data.heap_bytes()),
-        DeclarationBlockState::Mutable(owner) => size_of::<DeclarationBlock>()
-            .saturating_add(size_of::<DeclarationBlockOwner>())
-            .saturating_add(owner.borrow().data.heap_bytes()),
-    }
+/// What the declarations of a CSSStyleDeclaration are parsed for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CssomDeclarationContext {
+    Style,
+    PositionTry,
 }
 
 #[cfg(test)]
@@ -1791,16 +1809,25 @@ mod tests {
         rule.cascade_declarations().unwrap()
     }
 
+    fn declaration_at(block: &DeclarationBlock, index: usize) -> DeclaredProperty {
+        let data = block.data();
+        let declaration = data.properties().get(index).unwrap();
+        DeclaredProperty {
+            property_id: declaration.property_id,
+            important: declaration.important,
+            value: declaration.value.clone(),
+        }
+    }
+
     #[test]
     fn declaration_snapshots_can_be_forked_and_mutated_on_a_worker() {
         let data = parsed_declarations("width: 13px; --色: green");
         let snapshot = data.clone();
         std::thread::spawn(move || {
-            let mut block = DeclarationBlock::new(data);
-            let current = block.data();
-            let mut view = current.properties().get(0).unwrap().view(FfiUtf16View::default());
-            view.important = true;
-            assert!(unsafe { rust_declaration_block_set_expanding_shorthands(&mut block, &view) });
+            let block = DeclarationBlock::new(data);
+            let mut declaration = declaration_at(&block, 0);
+            declaration.important = true;
+            assert!(block.set_expanding_shorthands(declaration));
             let name = block.data().custom_properties().get(0).unwrap().name.clone();
             assert!(block.remove_custom(name.units()));
             assert!(block.data().properties().get(0).unwrap().important);
@@ -1811,6 +1838,104 @@ mod tests {
         .unwrap();
         assert!(!snapshot.properties().get(0).unwrap().important);
         assert_eq!(snapshot.custom_properties().len(), 1);
+    }
+
+    fn value_text(block: &DeclarationBlock, index: usize) -> String {
+        let value = RetainedStyleValueData::from_arc(block.data().properties().get(index).unwrap().value.clone());
+        String::from_utf16(&value.serialize(0).to_utf16()).unwrap()
+    }
+
+    fn property_ids(block: &DeclarationBlock) -> Vec<u16> {
+        let data = block.data();
+        data.properties()
+            .into_iter()
+            .map(|property| property.property_id)
+            .collect()
+    }
+
+    fn set(block: &DeclarationBlock, property_id: u16, value: &DeclaredProperty) -> bool {
+        block.set_expanding_shorthands(DeclaredProperty {
+            property_id,
+            important: false,
+            value: value.value.clone(),
+        })
+    }
+
+    #[test]
+    fn setting_a_declaration_keeps_its_place_and_leaves_shared_blocks_alone() {
+        let block = DeclarationBlock::new(parsed_declarations("margin: 2px !important; width: 3px"));
+        let shared = DeclarationBlock::new(block.data());
+        let width = declaration_at(&block, 4);
+        assert!(set(&block, property_id::MARGIN_LEFT, &width));
+        assert!(!set(&block, property_id::MARGIN_LEFT, &width));
+        assert_eq!(value_text(&block, 3), "3px");
+        assert!(shared.data().properties().get(3).unwrap().important);
+        assert_eq!(value_text(&shared, 3), "2px");
+
+        // A declaration of the same logical property group after it makes a set declaration move behind it.
+        let logical = DeclarationBlock::new(parsed_declarations("margin-left: 1px; margin-inline-start: 2px"));
+        let margin_left = declaration_at(&logical, 0);
+        assert!(set(&logical, property_id::MARGIN_LEFT, &margin_left));
+        assert_eq!(
+            property_ids(&logical),
+            [property_id::MARGIN_INLINE_START, property_id::MARGIN_LEFT]
+        );
+    }
+
+    #[test]
+    fn removing_a_declaration_leaves_shared_blocks_alone() {
+        let block = DeclarationBlock::new(parsed_declarations("margin: 2px; margin-left: 7px"));
+        let shared = DeclarationBlock::new(block.data());
+        assert!(block.remove_expanding_shorthands(property_id::MARGIN_LEFT));
+        assert_eq!(block.data().properties().len(), 3);
+        assert_eq!(shared.data().properties().len(), 4);
+        assert!(
+            shared
+                .data()
+                .properties()
+                .into_iter()
+                .any(|property| property.property_id == property_id::MARGIN_LEFT)
+        );
+    }
+
+    #[test]
+    fn retained_blocks_observe_mutations_and_replacement() {
+        let block = DeclarationBlock::new(parsed_declarations("width: 13px; --色: green"));
+        let retained = block.clone();
+        let shared = DeclarationBlock::new(block.data());
+        let identity = block.identity();
+        assert_eq!(retained.identity(), identity);
+        assert_ne!(shared.identity(), identity);
+        assert_eq!(retained.data().properties().len(), 1);
+        assert_eq!(retained.data().custom_properties().len(), 1);
+        let revision = rust_declaration_block_revision(&retained);
+        let width = declaration_at(&retained, 0);
+        assert!(!set(&block, property_id::WIDTH, &width));
+        assert_eq!(rust_declaration_block_revision(&retained), revision);
+
+        assert!(block.remove_expanding_shorthands(property_id::WIDTH));
+        assert!(rust_declaration_block_revision(&retained) > revision);
+        assert!(retained.data().properties().is_empty());
+        assert_eq!(shared.data().properties().len(), 1);
+        let revision = rust_declaration_block_revision(&retained);
+        assert!(!block.remove_expanding_shorthands(property_id::WIDTH));
+        assert_eq!(rust_declaration_block_revision(&retained), revision);
+
+        retained.replace(&DeclarationBlock::new(parsed_declarations("height: 7px; --色: blue")));
+        assert_eq!(block.identity(), identity);
+        assert_eq!(property_ids(&block), [property_id::HEIGHT]);
+        let custom_value = |block: &DeclarationBlock| {
+            let name = Utf16String::from_utf16(&"--色".encode_utf16().collect::<Vec<_>>());
+            let (value, _) = block.cssom_declaration(property_id::CUSTOM, &name).unwrap();
+            String::from_utf16(&value.serialize(0).to_utf16()).unwrap()
+        };
+        assert_eq!(custom_value(&block), "blue");
+        assert_eq!(custom_value(&shared), "green");
+
+        // Releasing the original handle must not detach or destroy the retained owner.
+        drop(block);
+        assert_eq!(retained.identity(), identity);
+        assert_eq!(property_ids(&retained), [property_id::HEIGHT]);
     }
 
     #[test]
@@ -1830,22 +1955,16 @@ mod tests {
         assert_eq!(borrowed.custom_properties().len(), 1);
         assert!(!rust_declaration_block_is_empty(block));
         assert_eq!(rust_declaration_block_revision(block), 0);
-        assert!(rust_declaration_block_external_memory_size(block) > 0);
-        let mut fork = unsafe { Box::from_raw(rust_declaration_block_share(block)) };
-        assert!(!rust_declaration_block_remove_expanding_shorthands(
-            &mut fork,
-            property_id::HEIGHT
-        ));
+        assert!(block.cssom_external_memory_size() > 0);
+        let fork = unsafe { Box::from_raw(rust_declaration_block_share(block)) };
+        assert!(!fork.remove_expanding_shorthands(property_id::HEIGHT));
         assert!(matches!(*block.state.borrow(), DeclarationBlockState::Immutable(_)));
         assert!(matches!(*fork.state.borrow(), DeclarationBlockState::Immutable(_)));
         assert!(SharedDeclarationBlock::ptr_eq(&snapshot, &fork.data()));
 
-        let mut retained = unsafe { Box::from_raw(rust_declaration_block_retain(block)) };
+        let retained = unsafe { Box::from_raw(rust_declaration_block_retain(block)) };
         assert!(Rc::ptr_eq(&block.owner(), &retained.owner()));
-        assert!(rust_declaration_block_remove_expanding_shorthands(
-            &mut retained,
-            property_id::WIDTH
-        ));
+        assert!(retained.remove_expanding_shorthands(property_id::WIDTH));
         assert!(block.data().properties().is_empty());
         assert_eq!(rust_declaration_block_revision(block), 1);
         // A different handle's mutation cannot invalidate a pinned snapshot.
@@ -1855,15 +1974,12 @@ mod tests {
             "--幅".encode_utf16().collect::<Vec<_>>()
         );
         assert_eq!(fork.data().properties().len(), 1);
-        rust_declaration_block_replace(&mut retained, &fork);
+        retained.replace(&fork);
         assert_eq!(block.data().properties().len(), 1);
         assert_eq!(rust_declaration_block_revision(block), 2);
         assert!(matches!(*fork.state.borrow(), DeclarationBlockState::Immutable(_)));
         drop((nested, rule, rules));
-        assert!(rust_declaration_block_remove_expanding_shorthands(
-            &mut fork,
-            property_id::WIDTH
-        ));
+        assert!(fork.remove_expanding_shorthands(property_id::WIDTH));
         assert!(matches!(*fork.state.borrow(), DeclarationBlockState::Mutable(_)));
         assert!(fork.data().properties().is_empty());
         assert_eq!(retained.data().properties().len(), 1);

@@ -67,7 +67,6 @@
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/CommandEvent.h>
@@ -2141,28 +2140,6 @@ ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldCompu
     return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this, &context, should_compute_role == ShouldComputeRole::Yes));
 }
 
-bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const
-{
-    // NB: Only each ancestor's display matters here, so read it out of the record's box group
-    //     payload instead of materializing a full style record view.
-    // NB: A slottable is below the slot it is assigned to, which is not among its ancestors in the DOM.
-    for (auto const* ancestor = this; ancestor;) {
-        auto const* ancestor_element = as_if<Element>(ancestor);
-        if (!ancestor_element) {
-            ancestor = ancestor->parent_or_shadow_host();
-            continue;
-        }
-        if (ancestor_element->installed_style().display_is_none_ignoring_animations())
-            return true;
-        // NB: A child of a shadow host that no slot takes is not in the flat tree, so it generates no box, as if it
-        //     were below a display:none element.
-        if (auto parent = ancestor_element->parent_element(); parent && parent->shadow_root() && !ancestor_element->has_assigned_slot())
-            return true;
-        ancestor = ancestor_element->element_to_inherit_style_from({}).ptr();
-    }
-    return false;
-}
-
 GC::Ptr<ShadowRoot> Node::containing_shadow_root()
 {
     // NB: libweb_rust finds it, see Rust/src/dom/queries.rs.
@@ -3278,12 +3255,6 @@ public:
         node->document().update_layout_if_needed_for_node(*node, UpdateLayoutReason::CursorLineNavigation);
     }
 
-    static void const* resolved_value(Node* element, u16 property)
-    {
-        auto value = Editing::resolved_value(*element, static_cast<CSS::PropertyID>(property));
-        return value ? CSS::StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()) : nullptr;
-    }
-
     static void const* inline_style_declarations(Node* element)
     {
         return as<Element>(*element).inline_style_declarations();
@@ -4027,7 +3998,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
-        .resolved_value = RustDOMHooks::resolved_value,
         .inline_style_declarations = RustDOMHooks::inline_style_declarations,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,

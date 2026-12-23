@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<style>
+    @position-try --below { top: 1px; }
+    #target { color: red; & .child { color: blue; } color: green; }
+</style>
+<div id="target" style="width: 1px"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const [positionTry, styleRule] = document.styleSheets[0].cssRules;
+        const objects = {
+            "inline style": () => target.style,
+            "style rule": () => styleRule.style,
+            "nested declarations": () => styleRule.cssRules[1].style,
+            "position-try rule": () => positionTry.style,
+        };
+        for (const get of Object.values(objects))
+            get().expando = "kept";
+        internals.gc();
+        for (const [name, get] of Object.entries(objects))
+            println(`${name}: ${get().expando}, ${get() === get()}, ${get().cssText}`);
+        println(`parent rules: ${target.style.parentRule}, ${styleRule.style.parentRule === styleRule}, ${positionTry.style.parentRule === positionTry}`);
+
+        // A computed style keeps its element alive, and reads whatever the element computes to by then.
+        let computed = getComputedStyle(document.body.appendChild(document.createElement("p")));
+        internals.gc();
+        document.body.lastElementChild.style.width = "7px";
+        println(`computed style: ${computed.width}, ${computed.parentRule}`);
+        document.body.lastElementChild.remove();
+        internals.gc();
+        println(`computed style of a removed element: "${computed.width}", ${computed.length}`);
+        println(`computed style of no pseudo-element: "${getComputedStyle(target, "::part(foo)").width}", ${getComputedStyle(target, "::part(foo)").length}`);
+    });
+</script>

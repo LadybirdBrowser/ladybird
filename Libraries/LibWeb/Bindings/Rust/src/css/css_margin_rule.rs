@@ -49,7 +49,9 @@ impl CSSMarginRule {
 
     // https://drafts.csswg.org/cssom/#dom-cssmarginrule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSStyleProperties>> {
-        Ok(self.rule.declarations_object(cx))
+        Ok(self
+            .rule
+            .declarations_object(cx.vm(), CSSStyleProperties::create_for_rule))
     }
 
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {

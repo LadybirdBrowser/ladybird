@@ -43,8 +43,8 @@ use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
-use crate::css::style_value_arc::StyleValueArc;
+use crate::css::style::computed_style_read;
+use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::custom_element_registry::{
@@ -779,8 +779,6 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`update_layout_for_caret_navigation`].
     pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
-    /// See [`resolved_value`].
-    pub resolved_value: unsafe extern "C" fn(element: RawNodeRef, property: u16) -> *const c_void,
     /// See [`inline_style_declarations`].
     pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
     /// See [`fire_an_untrusted_synthetic_click_event`].
@@ -1876,22 +1874,6 @@ pub(crate) fn update_layout_for_caret_navigation(main_thread: &mut MainThread<'_
     unsafe { (hooks(main_thread).element_steps.update_layout_for_caret_navigation)(node) }
 }
 
-/// The resolved value of the property numbered `property` of `element`, which C++ resolves as getComputedStyle() would,
-/// or none where it has none.
-///
-/// Allocates, and can update the style and layout of the document. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn resolved_value(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    property: u16,
-) -> Option<RetainedStyleValueData> {
-    // SAFETY: The callback is called on the main thread with a live element.
-    let value = unsafe { (hooks(main_thread).element_steps.resolved_value)(element, property) };
-    // SAFETY: A value that is not null is a style value whose reference passes to this call.
-    (!value.is_null()).then(|| RetainedStyleValueData::from_arc(unsafe { StyleValueArc::from_raw(value.cast()) }))
-}
-
 /// The declarations of the style attribute of `element`, or none where it has none.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -1925,7 +1907,7 @@ pub struct ResolvedDisplay {
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRef) -> ResolvedDisplay {
-    let Some(value) = resolved_value(main_thread, element, property_id::DISPLAY) else {
+    let Some(value) = computed_style_read::resolved_value(main_thread, element, property_id::DISPLAY) else {
         return ResolvedDisplay::default();
     };
     let StyleValueData::Display { raw } = *value.data() else {
@@ -1951,7 +1933,7 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRe
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRef, property: u16) -> Option<u16> {
-    match *resolved_value(main_thread, element, property)?.data() {
+    match *computed_style_read::resolved_value(main_thread, element, property)?.data() {
         StyleValueData::Keyword { keyword } => Some(keyword),
         _ => None,
     }
@@ -4557,6 +4539,8 @@ pub enum GeometryRead {
     WindowScroll,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
+    /// Brings layout up to date for the element, as a property of its computed style reads it.
+    ComputedStyleProperty,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.

@@ -152,7 +152,6 @@ u32 web_html_window_cross_origin_number(DOM::EventTarget*, RemoteWindow*, Window
 void web_html_window_cross_origin_steps(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginSteps);
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
 void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget*);
-void* web_html_window_get_computed_style(DOM::EventTarget*, DOM::Element*, bool has_pseudo_element, FlatPtr pseudo_element);
 CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr query);
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
@@ -396,14 +395,6 @@ void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget* targe
     browsing_context->set_opener_browsing_context(nullptr);
     if (auto navigable = window.navigable(); navigable && navigable->active_browsing_context() == browsing_context)
         navigable->report_opener_browsing_context();
-}
-
-void* web_html_window_get_computed_style(DOM::EventTarget* target, DOM::Element* element, bool has_pseudo_element, FlatPtr pseudo_element)
-{
-    Optional<Utf16String> pseudo_element_string;
-    if (has_pseudo_element)
-        pseudo_element_string = Utf16String::from_raw(pseudo_element);
-    return &as_window(target).get_computed_style(*element, pseudo_element_string)->ensure_owner();
 }
 
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget* target)
