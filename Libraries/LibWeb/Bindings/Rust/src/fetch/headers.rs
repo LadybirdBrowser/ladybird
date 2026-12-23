@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use ak::{Utf16String, Utf16StringUnits};
 use libhttp_rust::header::{Header, is_forbidden_request_header, is_forbidden_response_header_name};
-use libhttp_rust::header_list::{HeaderList, HeaderListView};
+use libhttp_rust::header_list::{HeaderList, HeaderListRevision, HeaderListView};
 use libhttp_rust::http::{is_header_name, is_header_value, normalize_header_value};
 use libjs_rust::api::{Gc, Object, Trace, Vm};
 use libwebcommon_rust::fetch::cors::{
@@ -69,6 +69,11 @@ impl Guard {
     }
 }
 
+struct SortedHeaders {
+    revision: HeaderListRevision,
+    pairs: Rc<[(ByteString, ByteString)]>,
+}
+
 // https://fetch.spec.whatwg.org/#headers-class
 #[derive(Trace)]
 pub(crate) struct Headers {
@@ -77,6 +82,9 @@ pub(crate) struct Headers {
     // NB: The request or the response whose header list it is shares it.
     #[gc(untraced)]
     header_list: Rc<RefCell<HeaderList>>,
+
+    #[gc(untraced)]
+    sorted_headers: RefCell<Option<SortedHeaders>>,
 
     // https://fetch.spec.whatwg.org/#concept-headers-guard
     // A Headers object also has an associated guard, which is a headers guard. A headers guard is "immutable",
@@ -92,6 +100,7 @@ impl Headers {
     pub(crate) fn create(vm: &Vm, header_list: Rc<RefCell<HeaderList>>, guard: Guard) -> Ref<Self> {
         allocate(vm, |_| Self {
             header_list,
+            sorted_headers: RefCell::default(),
             guard: Cell::new(guard),
         })
     }
@@ -111,6 +120,7 @@ impl Headers {
         // 1. Set this’s guard to "none".
         let headers = Self {
             header_list: Rc::default(),
+            sorted_headers: RefCell::default(),
             guard: Cell::new(Guard::None),
         };
 
@@ -359,9 +369,15 @@ impl PairIterable for Headers {
     // https://fetch.spec.whatwg.org/#ref-for-dfn-value-pairs-to-iterate-over
     fn value_pairs_to_iterate_over(target: &Self::Target) -> impl Deref<Target = [(ByteString, ByteString)]> + '_ {
         // The value pairs to iterate over are the return value of running sort and combine with this’s header list.
-        target
-            .header_list
-            .borrow()
+        let list = target.header_list.borrow();
+        let mut sorted = target.sorted_headers.borrow_mut();
+        if let Some(headers) = &*sorted
+            && list.is_current(&headers.revision)
+        {
+            return headers.pairs.clone();
+        }
+
+        let pairs = list
             .sort_and_combine()
             .into_iter()
             .map(|header| {
@@ -370,6 +386,11 @@ impl PairIterable for Headers {
                     ByteString::from_bytes(header.value),
                 )
             })
-            .collect::<Vec<_>>()
+            .collect::<Rc<[_]>>();
+        *sorted = Some(SortedHeaders {
+            revision: list.revision(),
+            pairs: pairs.clone(),
+        });
+        pairs
     }
 }

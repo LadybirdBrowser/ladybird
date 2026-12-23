@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const headers of [new Headers(), new Request(location.href).headers, new Response().headers]) {
+            headers.set("X-First", "a");
+            headers.set("X-Last", "c");
+            const iterator = headers.entries();
+            println(iterator.next().value.join("="));
+            headers.append("X-First", "b");
+            headers.set("X-In-Between", "x");
+            println(iterator.next().value.join("="));
+            headers.delete("X-Last");
+            println(iterator.next().done);
+            headers.forEach((value, name) => {
+                println(`${name}=${value}`);
+                if (name === "x-first")
+                    headers.set("X-In-Between", "updated");
+            });
+        }
+        const cookies = new Headers();
+        cookies.append("Set-Cookie", "a=1");
+        println([...cookies.values()].join("|"));
+        cookies.append("set-cookie", "b=2");
+        println([...cookies.values()].join("|"));
+    });
+</script>
