@@ -14,10 +14,8 @@ use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Ca
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
 use libcompositing_rust::display_list::validate::validate_canvas_2d_tape;
-use libcompositing_rust::ipc_types::{
-    Compositing_Canvas2DCommandStreamSegment, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace,
-};
-use libgfx_rust::{Color, IntPoint, IntSize};
+use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
+use libgfx_rust::{Color, IntSize};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -63,7 +61,6 @@ struct ClientContexts {
 
 struct Context {
     draw_surface: Rc<PaintingSurface>,
-    color_space: Web_Bindings_PredefinedColorSpace,
     painter: Canvas2DPainter,
     presented_surfaces: PresentableSurfacePool,
     state: Canvas2DState,
@@ -97,7 +94,6 @@ impl Context {
         Some(Self {
             painter: raster.begin_canvas_2d_painting(client, &draw_surface),
             draw_surface,
-            color_space: creation.color_space,
             presented_surfaces: PresentableSurfacePool::default(),
             state: Canvas2DState::default(),
             drew_since_presenting: false,
@@ -112,7 +108,6 @@ impl Context {
     fn play_tape(&mut self, client: WebContentClientId, raster: &RasterHost, tape: &[u8]) -> bool {
         let Self {
             draw_surface,
-            color_space,
             painter,
             state,
             ..
@@ -136,7 +131,6 @@ impl Context {
             Some(surface)
         };
         let write_pixels = |write: Canvas2DPixelWrite<'_>| match write {
-            Canvas2DPixelWrite::Clear(color) => clear(raster, draw_surface, color, *color_space),
             Canvas2DPixelWrite::PutImageFrame(id, position) => {
                 raster.write_image_frame(client, draw_surface, id, position);
             }
@@ -145,14 +139,7 @@ impl Context {
                 position,
                 size,
                 color_space,
-            } => raster.write_pixels(
-                draw_surface,
-                pixels,
-                position,
-                size,
-                Gfx_AlphaType::Unpremultiplied,
-                color_space.into(),
-            ),
+            } => raster.write_pixels(draw_surface, pixels, position, size, color_space.into()),
         };
         let drew = state.play_tape(
             tape,
@@ -187,46 +174,6 @@ impl Context {
             raster.canvas_surfaces().move_content(client, canvas_id, &surface);
             self.is_double_buffered = true;
         }
-    }
-}
-
-fn clear(
-    raster: &RasterHost,
-    surface: &Rc<PaintingSurface>,
-    color: Color,
-    color_space: Web_Bindings_PredefinedColorSpace,
-) {
-    const MAX_STRIP_HEIGHT: i32 = 64;
-
-    let IntSize { width, height } = surface.size();
-    let strip = IntSize {
-        width,
-        height: height.min(MAX_STRIP_HEIGHT),
-    };
-    let alpha = color.alpha();
-    let premultiply = |channel: u8| ((u32::from(channel) * u32::from(alpha) + 127) / 255) as u8;
-    let pixel = Color::from_rgba(
-        premultiply(color.red()),
-        premultiply(color.green()),
-        premultiply(color.blue()),
-        alpha,
-    );
-    let pixel_count = strip.width as usize * strip.height as usize;
-    let mut pixels = Vec::new();
-    if pixels.try_reserve_exact(pixel_count).is_err() {
-        return;
-    }
-    pixels.resize(pixel_count, pixel.0);
-    for y in (0..height).step_by(strip.height as usize) {
-        let position = IntPoint { x: 0, y };
-        raster.write_pixels(
-            surface,
-            &pixels,
-            position,
-            strip,
-            Gfx_AlphaType::Premultiplied,
-            color_space,
-        );
     }
 }
 
