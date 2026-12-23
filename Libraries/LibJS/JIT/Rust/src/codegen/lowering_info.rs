@@ -437,7 +437,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::LoadDateValue => plain,
         Op::TypedArrayDataAddress => LoweringInfo {
             reuses_first_input: true,
-            ..plain
+            ..plain.with_immediate(0)
         },
         Op::CheckTypedArrayStorage => plain,
         Op::CheckBounds => plain.with_immediate(0).with_immediate(1),

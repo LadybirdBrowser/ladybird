@@ -696,6 +696,7 @@ impl<'a> ArtifactWriter<'a> {
                 Dependency::GlobalPropertyUnassigned { object, offset } => (3, object, u64::from(offset)),
                 Dependency::NoHtmlDdaObjects => (4, CellId::NULL, 0),
                 Dependency::StableShape(cell) => (5, cell, 0),
+                Dependency::TypedArrayStorage { array, offset } => (6, array, offset),
             };
             let mut record = [kind; DEPENDENCY_WORDS];
             // SAFETY: The runtime reads the section once, as it installs the code, before a collection can move a cell.
@@ -878,6 +879,10 @@ impl<'a, W: Word> Artifact<'a, W> {
                 },
                 4 => Dependency::NoHtmlDdaObjects,
                 5 => Dependency::StableShape(cell),
+                6 => Dependency::TypedArrayStorage {
+                    array: cell,
+                    offset: value,
+                },
                 kind => unreachable!("{kind} is no kind of dependency"),
             }
         })

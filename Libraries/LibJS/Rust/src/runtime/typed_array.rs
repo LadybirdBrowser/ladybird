@@ -275,13 +275,9 @@ impl TypedArrayBase {
         let previous_array_buffer = self.storage.viewed_array_buffer.replace(Some(array_buffer));
         // A cached offset means the view is registered with the buffer it was cached for, which is not this one.
         if previous_array_buffer != Some(array_buffer) {
-            self.invalidate_cached_data_offset();
+            self.window.invalidate_cached_data_offset(vm, self.as_gc());
         }
         self.update_cached_data_offset(vm);
-    }
-
-    pub fn invalidate_cached_data_offset(&self) {
-        self.window.invalidate_cached_data_offset();
     }
 
     #[inline]

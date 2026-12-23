@@ -338,6 +338,9 @@ pub enum Dependency {
     /// no other object while it is a dictionary, so that nothing but the
     /// runtime writes to the property until it is assigned.
     GlobalPropertyUnassigned { object: CellId, offset: u32 },
+    /// The typed array `array` keeps its data at `offset` in the primitive
+    /// storage cage: its buffer is not detached, and its data does not move.
+    TypedArrayStorage { array: CellId, offset: u64 },
     /// No object has the `[[IsHTMLDDA]]` internal slot (`document.all`), so
     /// no object is falsy, loosely equal to null, or of type "undefined".
     NoHtmlDdaObjects,

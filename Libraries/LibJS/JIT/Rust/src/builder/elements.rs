@@ -15,6 +15,7 @@ use super::GraphBuilder;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
+use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::ElementsKind;
@@ -100,6 +101,10 @@ impl GraphBuilder<'_, '_> {
     /// where the elements kind may be speculated on. Accesses take the
     /// checked offset: with a constant index, the bounds check folds away,
     /// and the check of the offset is all that keeps them behind it.
+    ///
+    /// Where the snapshot knows the storage offset too, the code depends on
+    /// it staying as it is, and loads and checks nothing. All views of the
+    /// start of a buffer then share one data address.
     pub(super) fn element_storage_and_bound(&mut self, kind: ElementsKind, address: NodeId) -> (NodeId, NodeId) {
         let count = |builder: &mut Self, op| builder.emit(op, &[address], Some(Repr::Int32));
         match kind {
@@ -118,7 +123,19 @@ impl GraphBuilder<'_, '_> {
                 let data = |builder: &mut Self, offset| {
                     builder.emit(Op::TypedArrayDataAddress, &[offset], Some(Repr::Pointer))
                 };
+                let storage = self.typed_array_constant_at(address).and_then(|array| array.storage);
                 match fixed_length {
+                    Some(length)
+                        if i32::try_from(length).is_ok()
+                            && self.may_speculate(ExitKind::OutOfBounds)
+                            && let Some((array, offset)) = storage =>
+                    {
+                        self.assume(Dependency::TypedArrayStorage { array, offset });
+                        let offset = self.graph.typed_constant(offset, Repr::Pointer);
+                        let data = data(self, offset);
+                        self.constant_storage_owners.insert(data, address);
+                        (data, self.int32_constant(length as i32))
+                    }
                     Some(length) if i32::try_from(length).is_ok() && self.may_speculate(ExitKind::OutOfBounds) => {
                         let offset = offset(self);
                         let offset = self.emit_checked(Op::CheckTypedArrayStorage, &[offset], Some(Repr::Pointer));
@@ -175,16 +192,20 @@ impl GraphBuilder<'_, '_> {
                 Op::TypedArrayDataAddress,
                 "typed arrays are accessed at their data address"
             );
-            let mut offset = self.graph.node(data.inputs[0]);
-            if offset.op == Op::CheckTypedArrayStorage {
-                offset = self.graph.node(offset.inputs[0]);
-            }
-            assert_eq!(
-                offset.op,
-                Op::LoadTypedArrayDataOffset,
-                "a data address is that of a storage offset"
-            );
-            inputs[count] = offset.inputs[0];
+            inputs[count] = if let Some(address) = self.constant_storage_owners.get(&storage) {
+                *address
+            } else {
+                let mut offset = self.graph.node(data.inputs[0]);
+                if offset.op == Op::CheckTypedArrayStorage {
+                    offset = self.graph.node(offset.inputs[0]);
+                }
+                assert_eq!(
+                    offset.op,
+                    Op::LoadTypedArrayDataOffset,
+                    "a data address is that of a storage offset"
+                );
+                offset.inputs[0]
+            };
             count += 1;
         }
         (inputs, count)

@@ -210,7 +210,7 @@ impl Memory {
             let buffer = ArrayBuffer::create_from_data_block(vm, realm, block);
 
             // 5. Set buffer.[[ArrayBufferMaxByteLength]] to maxsize.
-            buffer.set_max_byte_length(max_size as usize);
+            buffer.set_max_byte_length(vm, max_size as usize);
 
             // 6. Perform ! SetIntegrityLevel(buffer, "frozen").
             buffer.set_integrity_level(vm, IntegrityLevel::Frozen).must();
@@ -234,7 +234,7 @@ impl Memory {
         let buffer = ArrayBuffer::create_from_data_block(vm, realm, block);
 
         // 7. Set buffer.[[ArrayBufferMaxByteLength]] to maxsize.
-        buffer.set_max_byte_length(max_size as usize);
+        buffer.set_max_byte_length(vm, max_size as usize);
 
         // 8. Set buffer.[[ArrayBufferDetachKey]] to "WebAssembly.Memory".
         buffer.set_detach_key(detach_key(vm));
@@ -633,7 +633,7 @@ pub(crate) fn buffer_of_shared_memory(
         //     SharedArrayBuffer.
         let block = DataBlock::external(Memory::external_storage(memory, vm, false), ArrayBufferShared::Yes);
         let buffer = ArrayBuffer::create_from_data_block(vm, realm, block);
-        buffer.set_max_byte_length(max_size as usize);
+        buffer.set_max_byte_length(vm, max_size as usize);
         buffer.set_detach_key(detach_key(vm));
         memory.set_buffer_object(vm, buffer);
         return Some(buffer);

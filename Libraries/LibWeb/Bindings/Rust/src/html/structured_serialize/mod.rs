@@ -1349,13 +1349,13 @@ impl Deserializer<'_, '_, '_> {
                     self.serialized
                         .array_buffer_sharing_side_table_entry(vm, side_table_index, bytes.len(), true)
                 {
-                    array_buffer.set_max_byte_length(max_byte_length);
+                    array_buffer.set_max_byte_length(vm, max_byte_length);
                     value = Value::from_object(array_buffer);
                     break 'growable_shared_array_buffer;
                 }
 
                 let data = array_buffer_from_bytes(vm, realm, bytes, ArrayBufferShared::Yes)?;
-                data.set_max_byte_length(max_byte_length);
+                data.set_max_byte_length(vm, max_byte_length);
 
                 value = Value::from_object(data);
             }
@@ -1382,7 +1382,7 @@ impl Deserializer<'_, '_, '_> {
                 }
 
                 let data = array_buffer_from_bytes(vm, realm, bytes, ArrayBufferShared::No)?;
-                data.set_max_byte_length(max_byte_length);
+                data.set_max_byte_length(vm, max_byte_length);
 
                 value = Value::from_object(data);
             }
@@ -1981,7 +1981,7 @@ pub(crate) fn structured_deserialize_with_transfer_internal(
         }
 
         let data = array_buffer_from_bytes(vm, target_realm, bytes, ArrayBufferShared::No)?;
-        data.set_max_byte_length(max_byte_length);
+        data.set_max_byte_length(vm, max_byte_length);
 
         value = Value::from_object(data);
     }
