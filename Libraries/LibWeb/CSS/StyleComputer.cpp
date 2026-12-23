@@ -544,10 +544,17 @@ bool StyleComputer::animated_custom_properties_may_move(DOM::AbstractElement abs
     return changes <= ordinary_change_limit + animated_above;
 }
 
+static RefPtr<CustomPropertyData const> animated_custom_property_overlay(DOM::AbstractElement const& abstract_element)
+{
+    if (!abstract_element.custom_property_data_is_animation_overlay())
+        return nullptr;
+    return abstract_element.custom_property_data();
+}
+
 void StyleComputer::stop_publishing_animated_custom_properties(DOM::AbstractElement abstract_element) const
 {
-    auto data = abstract_element.custom_property_data();
-    if (!data || !abstract_element.custom_property_data_is_animation_overlay())
+    auto data = animated_custom_property_overlay(abstract_element);
+    if (!data)
         return;
     if (!animated_custom_properties_may_move(abstract_element, data->declared_count()))
         return;
@@ -557,16 +564,16 @@ void StyleComputer::stop_publishing_animated_custom_properties(DOM::AbstractElem
 
 void StyleComputer::publish_animated_custom_properties(ComputedValuesFFI::AnimationWorkingSet const& working_set, ComputedValuesFFI::FfiHostAnimationSampleResult const& result, DOM::AbstractElement abstract_element) const
 {
+    if (result.animated_custom_property_count == 0) {
+        stop_publishing_animated_custom_properties(abstract_element);
+        return;
+    }
+
     auto data = abstract_element.custom_property_data();
     bool const holds_animation_overlay = data && abstract_element.custom_property_data_is_animation_overlay();
     RefPtr<CustomPropertyData const> base = data;
     if (holds_animation_overlay)
         base = data->parent();
-
-    if (result.animated_custom_property_count == 0) {
-        stop_publishing_animated_custom_properties(abstract_element);
-        return;
-    }
 
     auto const* overlay = ComputedValuesFFI::rust_animation_working_set_custom_property_overlay(&working_set, holds_animation_overlay ? data->rust_store() : nullptr, base ? base->rust_store() : nullptr);
     if (!overlay)
@@ -888,9 +895,7 @@ AnimationWorkingSet StyleComputer::start_needed_transitions(Layout::BegunRead co
     if (pseudo_element.has_value())
         pseudo_element_serialization = Utf16FlyString { serialize_pseudo_element(*pseudo_element) };
     auto slot = Animations::Animatable::owner_slot(pseudo_element);
-    auto overlay = abstract_element.custom_property_data();
-    if (!abstract_element.custom_property_data_is_animation_overlay())
-        overlay = nullptr;
+    auto overlay = animated_custom_property_overlay(abstract_element);
     Animations::RustFFI::FfiTransitionStep step {
         .animations = &element.ensure_animations(),
         .owner = transition_owner(abstract_element),
