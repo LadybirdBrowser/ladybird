@@ -1708,11 +1708,9 @@ impl<'text> TextChunker<'text> {
                 self.current_index + ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
             // ASCII letters and digits are AL and NU. With break-all or anywhere they break at every
             // interior boundary, otherwise at none. Leave the break after the word to the usual checks.
-            if self.should_wrap_lines
-                && self.current_index + 1 < word_end
-                && (self.line_breaker.line_break == line_break::ANYWHERE
-                    || self.line_breaker.word_break == word_break::BREAK_ALL)
-            {
+            let breaks_between_letters = self.line_breaker.line_break == line_break::ANYWHERE
+                || self.line_breaker.word_break == word_break::BREAK_ALL;
+            if self.should_wrap_lines && self.current_index + 1 < word_end && breaks_between_letters {
                 // Keep the interior breaks together. The iterator only needs individual letters
                 // for upright text or if it decides to measure the chunks separately.
                 debug_assert!(self.grapheme_end <= self.current_index + 1);
@@ -1727,7 +1725,7 @@ impl<'text> TextChunker<'text> {
             self.current_index = word_end;
             // The skipped word uses the first font with a single orientation and no bidi
             // levels. A space in that font ends the word without a change of run.
-            if self.current_index != pending.start
+            while self.current_index != pending.start
                 && self.should_wrap_lines
                 && self.text.get(self.current_index) == Some(&0x20)
                 && self
@@ -1739,17 +1737,32 @@ impl<'text> TextChunker<'text> {
                         .expect("the word is not empty"),
                 );
 
-                // The following space is a chunk of its own. It uses the same first font
-                // and level as the word. Still take the full grapheme, as a combining
-                // character may follow the space.
+                // If another word starts in the same font, the space is a single grapheme.
+                // Keep the font and level for that word instead of looking them up again.
                 pending.start = self.current_index;
                 pending.grapheme_end_at_start = self.grapheme_end;
-                self.advance_to_next_chunk_boundary(pending.font_index);
+                let next_prefix_length = if breaks_between_letters {
+                    0
+                } else {
+                    ascii_word_prefix_to_skip(&self.text[self.current_index + 1..], self.word_characters)
+                };
+                if next_prefix_length == 0 {
+                    // A combining character may follow the space.
+                    self.advance_to_next_chunk_boundary(pending.font_index);
+                } else {
+                    self.current_index += 1;
+                    self.grapheme_end = self.current_index;
+                }
                 chunks.push(
                     self.try_commit_chunk_at_cursor(&pending, false)
                         .expect("a space is not empty"),
                 );
-                continue;
+                if next_prefix_length == 0 {
+                    continue 'restart;
+                }
+                pending.start = self.current_index;
+                pending.grapheme_end_at_start = self.grapheme_end;
+                self.current_index += next_prefix_length;
             }
             while self.current_index < self.text.len() {
                 let code_point = self.current_code_point();
