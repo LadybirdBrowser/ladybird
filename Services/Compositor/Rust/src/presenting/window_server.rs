@@ -231,11 +231,19 @@ impl ContextPresenting {
             Some(Err(why)) => return Some(WhyMediaIsReplayed::Placement(*why)),
             None => return Some(WhyMediaIsReplayed::NoPlacement(*content)),
         };
-        // A canvas without a surface and a video without a frame draw nothing, whoever composites them.
+        // A canvas without a surface, a video without a frame and media outside of the viewport draw nothing, whoever
+        // composites them.
+        if placement.visible_content().is_empty() {
+            return None;
+        }
+        let surface_of_canvas;
         let media = match content {
             LiveMedia::Canvas(id) => {
-                let canvas_with_surface = live_content.canvases.get(&id.0)?;
-                let Some(surface) = canvas_with_surface.presentable_surface.as_ref() else {
+                live_content.canvas_generations.get(&id.0)?;
+                surface_of_canvas = env
+                    .raster
+                    .presentable_surface_shown_by_canvas(env.web_content_client_id, *id);
+                let Some(surface) = &surface_of_canvas else {
                     return Some(WhyMediaIsReplayed::CanvasHasNoPresentableSurface);
                 };
                 MediaToShow::Surface(surface)

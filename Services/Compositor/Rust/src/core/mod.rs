@@ -66,7 +66,6 @@ pub struct CompositorCore {
     client_work_queue_host: Arc<ClientWorkQueueHost>,
     pub(crate) client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
     remote_layers: RefCell<RemoteLayers>,
-    canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
     placeholder_canvases: RefCell<PlaceholderCanvases>,
     canvas_activity: RefCell<crate::canvas_activity::CanvasActivity>,
@@ -205,7 +204,6 @@ impl CompositorCore {
             client_work_queue_host,
             client_work_queues,
             remote_layers: RefCell::default(),
-            canvas_2d_contexts: RefCell::default(),
             webgl_contexts: RefCell::default(),
             placeholder_canvases: RefCell::default(),
             canvas_activity: RefCell::default(),
@@ -220,7 +218,7 @@ impl CompositorCore {
     }
 
     pub fn canvas_2d_contexts(&self) -> std::cell::RefMut<'_, crate::canvas_2d_contexts::Canvas2DContexts> {
-        self.canvas_2d_contexts.borrow_mut()
+        self.raster.canvas_2d_contexts()
     }
 
     pub fn webgl_contexts(&self) -> std::cell::RefMut<'_, crate::webgl::WebGLContexts> {
