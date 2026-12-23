@@ -235,29 +235,6 @@ RustDeclarationBlock Parser::parse_as_property_declaration_block(Utf16View sourc
     return RustDeclarationBlock { rust_css_syntax_parse_declaration_block(handle) };
 }
 
-Vector<DevToolsStyleDeclaration> Parser::parse_as_devtools_property_declaration_block(Utf16View source)
-{
-    auto context = make_parse_context(ParseContextMode::Syntax);
-    RustStyleSheetParse parse { rust_parse_css_block_syntax(ffi_utf16_view(source), rule_context_bytes(), &context.context, true) };
-    report_diagnostics(parse);
-    Vector<DevToolsStyleDeclaration> result;
-    rust_css_syntax_visit_root_declarations(parse.handle(), &result, [](void* context, u16 const* values, size_t value_count, FfiSyntaxDeclaration const* declaration_pointer) {
-        auto& result = *static_cast<Vector<DevToolsStyleDeclaration>*>(context);
-        auto const& declaration = *declaration_pointer;
-        report_declaration_error(values, value_count, &declaration);
-        VERIFY(declaration.preserve_source_text);
-        result.append(DevToolsStyleDeclaration {
-            .name = Utf16FlyString::from_utf16(utf16_value(values, value_count, declaration.name_offset, declaration.name_length)),
-            .value = Utf16String::from_utf16(utf16_value(values, value_count, declaration.value_source_offset, declaration.value_source_length)),
-            .important = declaration.important ? Important::Yes : Important::No,
-            .is_custom_property = declaration.is_property && declaration.property_id == to_underlying(PropertyID::Custom),
-            .is_name_valid = declaration.rejection == FfiDeclarationRejection::None || declaration.rejection == FfiDeclarationRejection::InvalidValue,
-            .is_valid = declaration.is_property && declaration.parsed_value,
-        });
-    });
-    return result;
-}
-
 RefPtr<StyleValue const> Parser::parse_as_descriptor_value(Utf16View source, AtRuleID at_rule_id, DescriptorID descriptor_id)
 {
     auto context = make_parse_context(ParseContextMode::Syntax);

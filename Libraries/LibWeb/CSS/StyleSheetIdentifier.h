@@ -12,6 +12,7 @@
 
 namespace Web::CSS {
 
-WEB_API Optional<StyleSheetIdentifier> style_sheet_identifier_for(StyleSheetState const&);
+// What names each of the CSS style sheets of the document, and the sheets they import.
+WEB_API Vector<StyleSheetIdentifier> style_sheet_identifiers_of(DOM::Document const&);
 
 }

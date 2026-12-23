@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <LibWeb/CSS/CSSRule.h>
+#include <AK/Types.h>
 
 namespace Web::CSS::Parser {
 

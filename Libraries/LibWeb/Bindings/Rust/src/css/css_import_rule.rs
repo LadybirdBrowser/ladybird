@@ -63,10 +63,6 @@ impl CSSImportRule {
         &self.rule
     }
 
-    pub(crate) fn import_cell(&self) -> *mut c_void {
-        self.import.as_ptr()
-    }
-
     /// The sheet that the rule imports, once it has loaded.
     pub(crate) fn loaded_style_sheet(&self) -> Option<Ref<CSSStyleSheet>> {
         // SAFETY: The cell is live.

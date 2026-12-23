@@ -811,30 +811,6 @@ bool StyleEngine::begin_deferred_geometry_transaction_flush(Layout::BegunRead co
     return StyleEngineFFI::style_engine_begin_deferred_geometry_transaction_flush(m_render_document->host(), &read);
 }
 
-bool StyleEngine::matched_rules(Layout::BegunRead const& read, StyleNodeID node, Vector<MatchedRule>& matches)
-{
-    // A synchronous match is an observation boundary. Most matching follows a published style
-    // transaction, but detached-document style reads can arrive directly while mutation facts are
-    // still staged. Settle those facts before asking the committed arrangement.
-    if (has_pending_transaction(read))
-        flush();
-    auto raw_node = node.value();
-    matches.resize(64);
-    auto match = [&] {
-        return StyleEngineFFI::style_engine_matched_rules(host(), &read, { &raw_node, 1 }, matches.span(), true);
-    };
-    auto count = match();
-    if (count > matches.size()) {
-        // Nothing was written, so grow and ask again rather than reporting a truncated answer.
-        matches.resize(count);
-        count = match();
-        VERIFY(count <= matches.size());
-    }
-    matches.shrink(count);
-    // An element that could not be matched is reported with a rule of zero.
-    return !(count == 1 && matches[0].rule == 0);
-}
-
 bool StyleEngine::counter(Layout::BegunRead const& read, size_t index, StringView& out_name, u64& out_value) const
 {
     size_t name_length = 0;

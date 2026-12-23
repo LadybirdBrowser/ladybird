@@ -5,11 +5,9 @@
  */
 
 #include <LibWeb/Animations/AnimationEffect.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
-#include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -681,12 +679,6 @@ void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void
 bool StyleEngineFFI::web_css_has_flown_style_update(DOM::Node const* document)
 {
     return document_of(document).has_flown_style_update();
-}
-
-void flush_deferred_style_change_events_for_rule(CSSRule& rule)
-{
-    if (auto* sheet = rule.parent_style_sheet())
-        StyleEngineFFI::rust_sheet_flush_deferred_style_change_events(native_of(sheet));
 }
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by

@@ -590,7 +590,6 @@ unsafe extern "C" {
     fn web_internals_needs_repaint(internals: *mut c_void) -> bool;
     fn web_internals_needs_display_list_record(internals: *mut c_void) -> bool;
     fn web_internals_style_memory_of_frames(internals: *mut c_void) -> u64;
-    fn web_internals_style_engine_matched_rules(internals: *mut c_void) -> usize;
     fn web_internals_update_style(internals: *mut c_void);
     fn web_internals_set_user_style(internals: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(internals: *mut c_void, color_scheme: usize);
@@ -4214,9 +4213,15 @@ pub(crate) fn style_memory_of_frames(this: &CppInterface, _: &BrandedCallContext
     Ok(unsafe { web_internals_style_memory_of_frames(this.cell().as_ptr()) })
 }
 
-pub(crate) fn style_engine_matched_rules(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The Internals object is live, and the callee gives up the string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_internals_style_engine_matched_rules(this.cell().as_ptr())) })
+pub(crate) fn style_engine_matched_rules(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    update_style(this, cx)?;
+    Ok(render_state_testing::style_engine_matched_rules(
+        cx,
+        associated_document(cx),
+    ))
 }
 
 pub(crate) fn update_style(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {

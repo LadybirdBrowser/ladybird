@@ -337,32 +337,6 @@ pub(crate) fn absolutize_selector_list(
     )
 }
 
-pub(crate) fn adapt_scope_end_selector_list(selectors: &SelectorList) -> SelectorList {
-    selectors
-        .iter()
-        .map(|selector| {
-            let first = selector
-                .compound_selectors()
-                .first()
-                .map_or(Combinator::None, |compound| compound.combinator);
-            if !matches!(first, Combinator::None | Combinator::Descendant)
-                || (!contains_nesting(selector) && !contains_pseudo_class(selector, PseudoClassType::Scope))
-            {
-                relative_to(
-                    selector,
-                    pseudo_class(PseudoClassType::Where, Box::new([scope_selector()])),
-                )
-            } else if first == Combinator::Descendant {
-                let mut compounds = selector.to_compounds();
-                compounds[0].combinator = Combinator::None;
-                CompiledSelector::new(compounds)
-            } else {
-                selector.clone()
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::css_tokenizer::{TokenizerInput, tokenize_for_parser};
@@ -438,7 +412,7 @@ mod tests {
 
     #[test]
     fn transformed_lists_own_their_results_after_inputs_are_dropped() {
-        use super::{absolutize_selector_list, adapt_scope_end_selector_list};
+        use super::absolutize_selector_list;
         use crate::css::selector_parser::StyleNestingParent;
         use crate::css::selector_serialization::serialize_selector_without_namespaces;
 
@@ -462,10 +436,7 @@ mod tests {
                 .into_iter()
                 .map(|selector| {
                     let list = crate::css::selector::SelectorListRef::pack(&[selector]);
-                    let selector = crate::css::selector::RustSelector {
-                        selector: list.owned().next().unwrap(),
-                    };
-                    serialize_selector_without_namespaces(&selector)
+                    serialize_selector_without_namespaces(&list.owned().next().unwrap())
                 })
                 .collect()
         }
@@ -477,13 +448,6 @@ mod tests {
         drop((parents, selectors));
         assert_eq!(text(result), [".plain", ":is(.親, #id) > .子"].map(utf16));
 
-        let selectors = parse("> .子, :scope .lim, .plain", SelectorType::Relative);
-        let result = adapt_scope_end_selector_list(&selectors);
-        drop(selectors);
-        assert_eq!(
-            text(result),
-            [":where(:scope) > .子", ":scope .lim", ":where(:scope) .plain"].map(utf16)
-        );
         assert!(
             absolutize_selector_list(
                 &parse(".plain", SelectorType::Standalone),

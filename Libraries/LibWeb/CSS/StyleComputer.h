@@ -8,7 +8,6 @@
 #pragma once
 
 #include <AK/HashMap.h>
-#include <AK/JsonArray.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Utf16String.h>
@@ -16,7 +15,6 @@
 #include <AK/WeakPtr.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Animations/AnimationEffect.h>
-#include <LibWeb/CSS/CSSKeyframesRule.h>
 #include <LibWeb/CSS/CascadeOrigin.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -56,14 +54,13 @@ public:
 
     // The style of a pseudo-element the element holds no style for, as the style engine derives it for one read alone;
     // null where the engine leaves the read to C++.
-    [[nodiscard]] JsonArray collect_devtools_applied_style_rules(Layout::BegunRead const& read, DOM::AbstractElement, bool include_inherited, bool include_user_agent_styles);
+    [[nodiscard]] JsonValue collect_devtools_applied_style_rules(Layout::BegunRead const& read, DOM::AbstractElement, bool include_inherited, bool include_user_agent_styles);
 
     // The way back from a StyleEngine rule identity to what that rule contributes to the cascade.
     // Matching in the engine answers with identities; the cascade needs a declaration and the place
     // it sits in. Rust owns the rule data and per-document identities; this side resolves only
     // the source's document/loading state.
     // DevTools resolves native identities to CSSOM wrappers only when requested.
-    [[nodiscard]] Optional<StyleEngineRuleTarget> style_engine_rule_target(Layout::BegunRead const& read, StyleEngineRuleID rule_id) const;
 
     // Computes, for script reading the keyframes of a CSS animation, what the declarations `properties` of
     // `keyframe_count` keyframes from a style sheet with `resource_context` compute to over the style of the element,
@@ -207,8 +204,6 @@ public:
     // The document's StyleEngine.
     [[nodiscard]] StyleEngine& style_engine() { return m_style_engine; }
     [[nodiscard]] StyleEngine const& style_engine() const { return m_style_engine; }
-
-    [[nodiscard]] StyleEngineRuleID style_engine_rule_id_for(Layout::BegunRead const& read, RustRule const&) const;
 
     // The node a style node identity names, which the document's style engine host keeps.
     [[nodiscard]] GC::Ptr<DOM::Node> node_for_style_node(StyleNodeID style_node_id) const { return StyleEngineFFI::style_engine_node_for_style_node(m_style_engine.host(), style_node_id.value()); }

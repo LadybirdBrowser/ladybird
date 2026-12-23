@@ -5,27 +5,31 @@
  */
 
 //! The rules the engine matches to an element, in the order its cascade applies them, which tests
-//! read to see what an element's matching decided without reading its computed style.
+//! and DevTools read to see what an element's matching decided without reading its computed style.
 
-use super::super::engine_calls::with_engine;
 use super::super::*;
 use super::bloom::AncestorFilter;
 use super::matching::{ElementMatch, Matcher};
 use super::rules::RuleIndex;
+use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::selector::Specificity;
-use crate::render_state::{BegunRead, DocumentHost};
 
-/// One rule matching an element, for the element at `node` among the elements asked about.
-#[repr(C)]
+/// A rule that matches an element.
 #[derive(Clone, Copy)]
-pub struct FfiMatchedRule {
-    /// The position of the element among those asked about.
-    pub node: u32,
-    /// The rule identity as the boundary numbers it, one more than the engine's, or zero where
-    /// the element could not be matched.
-    pub rule: u32,
-    /// The pseudo-element the rule targets, or `u32::MAX` for the element itself.
-    pub pseudo_element: u32,
+pub(crate) struct MatchedRule {
+    pub(crate) rule: RuleID,
+    /// The kind of the pseudo-element the rule targets, or none for the element itself.
+    pub(crate) pseudo_element: Option<u8>,
+}
+
+/// Where a rule of the engine comes from, and what it declares.
+pub(crate) struct RuleSource {
+    /// The identity of the native rule.
+    pub(crate) identity: u64,
+    /// The identity of the native sheet the rule is in.
+    pub(crate) sheet_identity: u64,
+    pub(crate) origin: CascadeOrigin,
+    pub(crate) declarations: SharedDeclarationBlock,
 }
 
 /// The rules that match one element, one per rule and target with the greatest specificity among
@@ -112,9 +116,24 @@ fn matched_rules(
 }
 
 impl StyleEngine {
-    /// The rules matching each of `nodes`, with the index of the engine where it is live, or one
-    /// built from the document's rules as a cold pass builds it where it is not.
-    fn matched_rules(&self, nodes: &[u32], include_user_agent: bool) -> Vec<FfiMatchedRule> {
+    pub(crate) fn rule_source(&self, rule: RuleID) -> Option<RuleSource> {
+        let target = self.rules.native_target(rule)?;
+        Some(RuleSource {
+            identity: target.identity.get(),
+            sheet_identity: target.source_identity,
+            origin: self.rules.sheet_origin(self.rules.rule_sheet(rule)),
+            declarations: self.current_rule_block(rule)?,
+        })
+    }
+
+    /// The rules matching each of `nodes` in cascade order, or none for one that could not be matched, with the index
+    /// of the engine where it is live, or one built from the document's rules as a cold pass builds it where it is not.
+    /// User agent rules are among them where `include_user_agent` is set.
+    pub(crate) fn matched_rules(
+        &self,
+        nodes: &[StyleNodeID],
+        include_user_agent: bool,
+    ) -> Vec<Option<Vec<MatchedRule>>> {
         let state = &self.retained;
         let cold;
         let index: &RuleIndex = match state.live_style.as_deref() {
@@ -125,54 +144,20 @@ impl StyleEngine {
             }
         };
         let mut matcher = Matcher::new(index, state);
-        let mut out = Vec::new();
-        for (position, &raw) in nodes.iter().enumerate() {
-            let position = u32::try_from(position).expect("element count fits the boundary");
-            let answer = StyleNodeID::from_raw(raw)
-                .map(|node| matched_rules(state, index, &mut matcher, node, include_user_agent));
-            let Some(Ok(rules)) = answer else {
-                out.push(FfiMatchedRule {
-                    node: position,
-                    rule: 0,
-                    pseudo_element: u32::MAX,
-                });
-                continue;
-            };
-            out.extend(rules.into_iter().map(|(rule, pseudo_kind)| FfiMatchedRule {
-                node: position,
-                rule: rule.0 + 1,
-                pseudo_element: match pseudo_kind {
-                    u8::MAX => u32::MAX,
-                    kind => u32::from(kind),
-                },
-            }));
-        }
-        out
+        nodes
+            .iter()
+            .map(|&node| {
+                let rules = matched_rules(state, index, &mut matcher, node, include_user_agent).ok()?;
+                Some(
+                    rules
+                        .into_iter()
+                        .map(|(rule, pseudo_kind)| MatchedRule {
+                            rule,
+                            pseudo_element: (pseudo_kind != u8::MAX).then_some(pseudo_kind),
+                        })
+                        .collect(),
+                )
+            })
+            .collect()
     }
-}
-
-/// Writes the rules the engine matches to each of the `node_count` elements at `nodes` into `out`,
-/// element by element in the order asked and each element's in cascade order, with a rule of zero
-/// for an element that could not be matched. User agent rules are written where
-/// `include_user_agent` is set.
-///
-/// Returns the number written, or a count larger than `capacity` when nothing was written because
-/// the buffer was too small.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_matched_rules(
-    host: &DocumentHost,
-    read: &BegunRead,
-    nodes: ak::Span<'_, u32>,
-    out: ak::SpanMut<'_, FfiMatchedRule>,
-    include_user_agent: bool,
-) -> usize {
-    let rules = with_engine(read, host, |engine| {
-        engine.matched_rules(nodes.as_slice(), include_user_agent)
-    });
-    let out = out.into_slice();
-    if rules.len() > out.len() {
-        return rules.len();
-    }
-    out[..rules.len()].copy_from_slice(&rules);
-    rules.len()
 }

@@ -9,13 +9,20 @@
 
 use crate::css::color_resolution::Rgba;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
+use crate::css::rule::{NativeRuleList, NativeRuleType};
 use crate::css::serialize::TextSink;
+use crate::css::style::engine_calls::with_engine;
+use crate::css::style::fast_hash::FastMap;
+use crate::css::style::scope_sheets::{FfiNonAuthorSheets, FfiScopeSheets, for_each_sheet, non_author_sheets};
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
+use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::cssom_view::{forced_read, host_of};
+use crate::dom::element::Element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER};
 use crate::painting::paintable_data::{SELECTION_STATE_END, SELECTION_STATE_START, SELECTION_STATE_START_AND_END};
 use crate::render_state::{self, DocumentHost, FfiClockLaneState, FfiScrollOffset};
@@ -251,26 +258,27 @@ fn element_for_style_node(main_thread: &MainThread<'_>, document: NodeRef, style
 }
 
 /// The lowercased node name of `element`, then `#` and its ID if it has one, then `.` and each of its classes.
-fn debug_description(cx: impl OnMainThread, element: NodeRef) -> Vec<u16> {
-    let main_thread = MainThread::of(cx);
-    let element = element.read(&main_thread);
+pub(crate) fn debug_description(main_thread: &MainThread<'_>, element: NodeRef) -> Vec<u16> {
     let mut text = Vec::new();
-    push_units(
+    let name: ak::Utf16String = crate::dom::bindings::html_uppercased_qualified_name(element).into();
+    push_units(&mut text, name.to_ascii_lowercase().as_units());
+    push_id_and_classes(
         &mut text,
-        crate::dom::bindings::node_name(cx, element.cell())
-            .to_ascii_lowercase()
-            .as_units(),
+        element.read(main_thread).as_element().expect("the node is an element"),
     );
-    let element = element.as_element().expect("the node is an element");
+    text
+}
+
+/// Appends `#` and the ID of `element` if it has one, then `.` and each of its classes.
+fn push_id_and_classes(text: &mut Vec<u16>, element: Element<'_>) {
     if let Some(id) = element.id() {
         text.push(u16::from(b'#'));
-        push_units(&mut text, id.units());
+        push_units(text, id.units());
     }
     for class_name in element.classes() {
         text.push(u16::from(b'.'));
-        push_units(&mut text, class_name.units());
+        push_units(text, class_name.units());
     }
-    text
 }
 
 /// The style node of the document element of `document`, if any.
@@ -294,7 +302,7 @@ pub fn take_visual_context_trace(cx: impl OnMainThread, document: &NodeCell) -> 
             .element
             .and_then(|element| element_for_style_node(&main_thread, document, element.raw()))
         {
-            Some(element) => text.extend(debug_description(cx, element)),
+            Some(element) => text.extend(debug_description(&main_thread, element)),
             None => text.extend(line.name_without_element.encode_utf16()),
         }
         text.extend(line.text.encode_utf16());
@@ -365,7 +373,7 @@ pub fn take_style_trace(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16
         let Some(element) = element_for_style_node(&main_thread, document, entry as u32) else {
             continue;
         };
-        let description = debug_description(cx, element);
+        let description = debug_description(&main_thread, element);
         text.extend("  ".encode_utf16());
         text.extend_from_slice(&description);
         let occurrence = occurrences_in_pass.entry(description).or_insert(0);
@@ -420,4 +428,121 @@ pub fn layout_memory(cx: impl OnMainThread, document: &NodeCell) -> LayoutMemory
         live_rows: report.live_rows,
         layout_nodes: report.layout_nodes,
     }
+}
+
+/// Names the rules of `sheet` that decide for elements, each by its identity: a style rule by its selectors, and nested
+/// declarations by those of the style rule they are in.
+fn name_style_rules(sheet: &NativeStyleSheet, names: &mut Vec<(u64, Vec<u16>)>) {
+    fn name_rules(
+        sheet: &NativeStyleSheet,
+        rules: &NativeRuleList,
+        parent_name: Option<&ak::Utf16String>,
+        names: &mut Vec<(u64, Vec<u16>)>,
+    ) {
+        for index in 0..rules.len() {
+            let rule = rules.rule_at(index);
+            let mut name = None;
+            match rule.cssom_type() {
+                NativeRuleType::Style => {
+                    let selector_text = name.insert(rule.style_selector_text(Some(sheet.rules())));
+                    names.push((rule.cssom_identity(), selector_text.to_utf16().into_owned()));
+                }
+                NativeRuleType::NestedDeclarations => {
+                    if let Some(parent_name) = parent_name {
+                        let mut text = parent_name.to_utf16().into_owned();
+                        text.extend(" (nested declarations)".encode_utf16());
+                        names.push((rule.cssom_identity(), text));
+                    }
+                }
+                // An imported sheet's rules are the importing sheet's rules as far as the cascade is concerned, and
+                // they are not in any style sheet list of their own, so nothing else would reach them.
+                NativeRuleType::Import => {
+                    if let Some(imported) = sheet.imported_sheet(rule.cssom_identity()) {
+                        name_style_rules(&imported, names);
+                    }
+                }
+                NativeRuleType::Keyframes => continue,
+                _ => {}
+            }
+            if let Some(children) = rule.child_rules() {
+                name_rules(sheet, children, name.as_ref().or(parent_name), names);
+            }
+        }
+    }
+    name_rules(sheet, sheet.rules(), None, names);
+}
+
+/// What the style engine of `document` matches, element by element, in the order the cascade applies it, one line for
+/// each element that any rule matches. Rules of the user agent are left out: the page's own are what a test is about.
+///
+/// This is a snapshot of the engine's own answer rather than a comparison against a second matcher: a shape whose
+/// matching changes shows up as a diff, and the expectation is readable enough to say whether the change was meant.
+pub fn style_engine_matched_rules(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16String {
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let Some(host) = host_of(&main_thread, document) else {
+        return ak::Utf16String::default();
+    };
+
+    let mut rule_names = Vec::new();
+    non_author_sheets(document, FfiNonAuthorSheets::User, &mut |sheet| {
+        name_style_rules(&sheet.rule_sheet(), &mut rule_names);
+    });
+    let mut name_sheets = |scope: NodeRef, which: FfiScopeSheets| {
+        for_each_sheet(scope, which, &mut |sheet| {
+            name_style_rules(&sheet.rule_sheet(), &mut rule_names);
+        });
+    };
+    let mut elements = Vec::new();
+    let mut nodes = Vec::new();
+    name_sheets(document, FfiScopeSheets::Active);
+    name_sheets(document, FfiScopeSheets::List);
+    for_each_shadow_including_descendant(document, &mut |node| {
+        if node.is_shadow_root() {
+            name_sheets(node, FfiScopeSheets::Active);
+            name_sheets(node, FfiScopeSheets::List);
+        } else if node.read(&main_thread).as_element().is_some()
+            && let Some(style_node) = node.style_node_id()
+        {
+            elements.push(node);
+            nodes.push(style_node);
+        }
+    });
+
+    let read = host.begun_read_of_script_call(forced_read());
+    let (rule_names, matches) = with_engine(read, host, |engine| {
+        // Names every rule identity the engine was given, so a disagreement can be reported as the selector that
+        // caused it rather than as a number.
+        let rule_names: FastMap<u32, Vec<u16>> = rule_names
+            .into_iter()
+            .filter_map(|(identity, name)| Some((engine.native_rule_id(identity)?.0, name)))
+            .collect();
+        (rule_names, engine.matched_rules(&nodes, false))
+    });
+
+    let mut text = Vec::new();
+    for (element, rules) in elements.into_iter().zip(matches) {
+        if rules.as_ref().is_some_and(Vec::is_empty) {
+            continue;
+        }
+        let element = element.read(&main_thread).as_element().expect("the node is an element");
+        push_units(&mut text, element.local_name().units());
+        push_id_and_classes(&mut text, element);
+        let Some(rules) = rules else {
+            text.extend(": the engine could not answer\n".encode_utf16());
+            continue;
+        };
+        text.push(u16::from(b':'));
+        for matched in rules {
+            text.push(u16::from(b' '));
+            match rule_names.get(&matched.rule.0) {
+                Some(name) => text.extend(name),
+                None => text.extend(format!("<rule {}>", matched.rule.0 + 1).encode_utf16()),
+            }
+            if let Some(pseudo_element) = matched.pseudo_element {
+                text.extend(format!("[pseudo {pseudo_element}]").encode_utf16());
+            }
+        }
+        text.push(u16::from(b'\n'));
+    }
+    ak::Utf16String::from_utf16(&text)
 }

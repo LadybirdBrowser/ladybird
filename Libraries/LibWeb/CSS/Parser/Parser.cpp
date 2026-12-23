@@ -66,21 +66,6 @@ NonnullRefPtr<StyleSheetState> Parser::create_css_stylesheet(RustStyleSheetParse
     return StyleSheetState::create(move(rules), const_cast<DOM::Document*>(m_document.ptr()), move(media_list), move(location));
 }
 
-Vector<DevToolsStyleDeclaration> parse_css_declaration_block_for_devtools(ParsingParams const& parsing_params, StringView declaration_block)
-{
-    return parse_css_declaration_block_for_devtools(parsing_params, Utf16String::from_utf8(declaration_block));
-}
-
-Vector<DevToolsStyleDeclaration> parse_css_declaration_block_for_devtools(ParsingParams const& parsing_params, Utf16View declaration_block)
-{
-    auto devtools_parsing_params = parsing_params;
-    if (devtools_parsing_params.rule_context.is_empty())
-        devtools_parsing_params.rule_context.append(RuleContext::Style);
-
-    Parser parser { move(devtools_parsing_params) };
-    return parser.parse_as_devtools_property_declaration_block(declaration_block);
-}
-
 RefPtr<StyleValue const> Parser::parse_as_css_value(Utf16View source, PropertyID property_id)
 {
     auto parsed_value = parse_css_value_from_source(property_id, source);

@@ -2418,19 +2418,34 @@ pub extern "C" fn rust_css_syntax_visit_declaration_errors(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_visit_root_declarations(
-    parse: &ParsedStyleSheet,
-    context: *mut c_void,
-    callback: extern "C" fn(*mut c_void, *const u16, usize, &FfiSyntaxDeclaration),
-) {
-    for &index in &parse.root_declarations {
-        callback(
-            context,
-            parse.values.as_ptr(),
-            parse.values.len(),
-            &parse.declarations[index as usize].ffi_view(),
-        );
+/// A declaration that DevTools shows as its author wrote it, whether it is valid or not.
+pub(crate) struct AuthoredDeclaration<'a> {
+    pub(crate) name: &'a [u16],
+    pub(crate) value: &'a [u16],
+    pub(crate) important: bool,
+    pub(crate) is_custom_property: bool,
+    pub(crate) is_name_valid: bool,
+    pub(crate) is_valid: bool,
+}
+
+impl ParsedStyleSheet {
+    /// The declarations that are not in any rule, of a parse that preserved the source text of their values.
+    pub(crate) fn authored_root_declarations(&self) -> impl Iterator<Item = AuthoredDeclaration<'_>> {
+        self.root_declarations.iter().map(|&index| {
+            let declaration = &self.declarations[index as usize];
+            assert!(declaration.preserve_source_text);
+            AuthoredDeclaration {
+                name: &self.values[declaration.name_offset..][..declaration.name_length],
+                value: &self.values[declaration.value_source_offset..][..declaration.value_source_length],
+                important: declaration.important,
+                is_custom_property: declaration.is_property && declaration.property_id == property_id::CUSTOM,
+                is_name_valid: matches!(
+                    declaration.rejection,
+                    FfiDeclarationRejection::None | FfiDeclarationRejection::InvalidValue
+                ),
+                is_valid: declaration.is_property && declaration.parsed_value.is_some(),
+            }
+        })
     }
 }
 
@@ -4512,34 +4527,55 @@ mod tests {
     }
 
     #[test]
-    fn native_root_declaration_metadata_skips_nested_rules() {
-        use super::FfiSyntaxDeclaration;
-        use crate::css::ffi_support::FfiUtf16View;
-        use std::ffi::c_void;
-        let source = utf16("color: red; .child { height: 13px; } width: 雪;");
-        let contexts = [RuleContext::Style as u8];
-        let parse = unsafe {
-            std::sync::Arc::from_raw(super::rust_parse_css_block_syntax(
-                FfiUtf16View::from_utf16(&source),
-                ak::Span::new(&contexts),
-                Some(&parse_context()),
-                true,
-            ))
-        };
-        extern "C" fn visit(
-            context: *mut c_void,
-            values: *const u16,
-            count: usize,
-            declaration: &FfiSyntaxDeclaration,
-        ) {
-            let names = unsafe { &mut *context.cast::<Vec<Vec<u16>>>() };
-            let values = unsafe { ak::slice_from_raw_parts(values, count) };
-            assert!(declaration.preserve_source_text);
-            names.push(values[declaration.name_offset..declaration.name_offset + declaration.name_length].to_vec());
-        }
-        let mut names = Vec::<Vec<u16>>::new();
-        super::rust_css_syntax_visit_root_declarations(&parse, (&raw mut names).cast(), visit);
-        assert_eq!(names, [utf16("color"), utf16("width")]);
+    fn authored_root_declarations_keep_their_text_and_skip_nested_rules() {
+        let source = utf16(
+            "COLOR: red !important; --custom: token stream; unknown-property: 1px; -webkit-unknown: 2px; \
+             -webkit-box-orient: horizontal; -webkit-box-orient: vertical; -webkit-box-orient: invalid; color: nonsense; \
+             @media all { width: 99px; } .内側 { height: 99px; } --名前: '😀'; color: blue; width: calc(1px + 2px);",
+        );
+        let parse = super::parse_shared_block(
+            crate::css::css_tokenizer::TokenizerInput::Utf16(&source),
+            vec![RuleContext::Style],
+            Some(&parse_context()),
+            true,
+        );
+        let declarations: Vec<_> = parse
+            .authored_root_declarations()
+            .map(|declaration| {
+                (
+                    String::from_utf16(declaration.name).unwrap(),
+                    String::from_utf16(declaration.value).unwrap(),
+                    declaration.important,
+                    declaration.is_custom_property,
+                    declaration.is_name_valid,
+                    declaration.is_valid,
+                )
+            })
+            .collect();
+        let expected = [
+            ("COLOR", "red", true, false, true, true),
+            ("--custom", "token stream", false, true, true, true),
+            ("unknown-property", "1px", false, false, false, false),
+            ("-webkit-unknown", "2px", false, false, false, false),
+            ("-webkit-box-orient", "horizontal", false, false, true, true),
+            ("-webkit-box-orient", "vertical", false, false, true, true),
+            ("-webkit-box-orient", "invalid", false, false, true, false),
+            ("color", "nonsense", false, false, true, false),
+            ("--名前", "'😀'", false, true, true, true),
+            ("color", "blue", false, false, true, true),
+            ("width", "calc(1px + 2px)", false, false, true, true),
+        ]
+        .map(|(name, value, important, custom, name_valid, valid)| {
+            (
+                name.to_string(),
+                value.to_string(),
+                important,
+                custom,
+                name_valid,
+                valid,
+            )
+        });
+        assert_eq!(declarations, expected);
     }
 
     #[test]

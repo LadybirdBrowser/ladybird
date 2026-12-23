@@ -38,7 +38,6 @@ class StyleEngine;
 
 // Settle a style-change boundary deferred by a geometry read before mutating a rule's declaration
 // block. Constructed sheets can have copies in multiple document engines.
-WEB_API void flush_deferred_style_change_events_for_rule(CSSRule&);
 
 // Translates DOM and CSSOM mutations into StyleEngine's typed semantic inputs.
 //

@@ -3110,34 +3110,13 @@ void PageClient::did_output_js_console_message(WebView::ConsoleOutput const& con
     client().async_did_output_js_console_message(m_id, console_output);
 }
 
-static void gather_style_sheets(Vector<Web::CSS::StyleSheetIdentifier>& results, Web::CSS::StyleSheetState& sheet)
-{
-    if (auto identifier = Web::CSS::style_sheet_identifier_for(sheet); identifier.has_value())
-        results.append(identifier.release_value());
-
-    for (auto& import_rule : sheet.import_rules()) {
-        if (import_rule->loaded_style_sheet()) {
-            gather_style_sheets(results, *import_rule->loaded_style_sheet());
-        } else {
-            // We can gather this anyway, and hope it loads later
-            results.append({
-                .type = Web::CSS::StyleSheetIdentifier::Type::ImportRule,
-                .url = import_rule->href(),
-            });
-        }
-    }
-}
-
 Vector<Web::CSS::StyleSheetIdentifier> PageClient::list_style_sheets() const
 {
     Vector<Web::CSS::StyleSheetIdentifier> results;
 
     auto document = page().local_traversable()->active_document();
-    if (document) {
-        document->style_scope().for_each_css_style_sheet([&](auto& sheet) {
-            gather_style_sheets(results, sheet);
-        });
-    }
+    if (document)
+        results = Web::CSS::style_sheet_identifiers_of(*document);
 
     // User style
     if (page().user_style().has_value()) {

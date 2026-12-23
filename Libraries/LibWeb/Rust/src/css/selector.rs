@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-pub use crate::css::ffi_support::FfiStringView;
-use crate::css::ffi_support::OwnedBox;
 use crate::css::ffi_support::ascii_lowercase;
 use crate::css::style::index::StyleAtomID;
 
@@ -199,19 +197,6 @@ pub use crate::css::selector_arena::{
     search_text_match_filter_of_pseudo_class,
 };
 
-/// A parsed selector, as C++ holds one.
-pub struct RustSelector {
-    pub(crate) selector: SelectorRef,
-}
-
-impl RustSelector {
-    /// The selector, for consumers that translate it rather than match with it.
-    #[must_use]
-    pub fn compiled(&self) -> Selector<'_> {
-        self.selector.view()
-    }
-}
-
 struct SelectorSubtags<'a, T> {
     value: &'a [T],
     position: usize,
@@ -390,15 +375,4 @@ pub fn is_ascii_case_insensitive_html_attribute(name: &[u16]) -> bool {
     NAMES.iter().any(|candidate| {
         name.len() == candidate.len() && candidate.iter().zip(name).all(|(&byte, &unit)| unit == u16::from(byte))
     })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_selector_destroy(selector: OwnedBox<RustSelector>) {
-    drop(selector);
-}
-
-/// Returns the selector's specificity in the packed representation used by the DevTools protocol.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_selector_specificity(selector: &RustSelector) -> u32 {
-    selector.selector.view().specificity().packed()
 }

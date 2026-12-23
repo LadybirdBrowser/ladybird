@@ -16,14 +16,13 @@
 #include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
 #include <AK/Utf16View.h>
+#include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Member.h>
 #include <LibGC/Weak.h>
+#include <LibURL/URL.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/CSS/CSSRule.h>
-#include <LibWeb/CSS/CSSRuleList.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/RustStyleSheet.h>
 #include <LibWeb/Export.h>
@@ -73,14 +72,9 @@ public:
 
     RustRuleList const& native_rules() const { return m_native_sheet.rules(); }
     RustStyleSheet const& native_sheet() const { return m_native_sheet; }
-    CSSRuleList const& rules() const;
-    CSSRuleList& rules() { return const_cast<CSSRuleList&>(std::as_const(*this).rules()); }
 
-    CSSRuleList* css_rules() { return &rules(); }
-    CSSRuleList const* css_rules() const { return &rules(); }
-
-    // NB: For the rules that LibWeb writes itself, which skips what the CSSOM method checks about its caller.
-    WebIDL::ExceptionOr<unsigned> insert_rule(Utf16View rule, unsigned index);
+    // NB: For a test of what an edit of the rules does to a sheet that shares them. Returns whether the rule was inserted.
+    bool insert_rule(Utf16View rule, unsigned index);
     Optional<RustRule> parse_rule(Utf16View rule) const;
     RustRuleList parse_rules(Utf16View text) const;
 
@@ -96,11 +90,7 @@ public:
     void set_disabled(bool);
     void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
 
-    Optional<Utf16FlyString> default_namespace() const;
     RustNamespaceContext declared_namespaces() const;
-
-    Optional<Utf16FlyString> namespace_uri(Utf16View namespace_prefix) const;
-    void for_each_namespace(Function<void(Utf16View prefix, Utf16View uri)> const&) const;
 
     Vector<NonnullRefPtr<StyleSheetImport>> const& import_rules() const { return m_import_rules; }
     bool has_counter_style_rules() const;

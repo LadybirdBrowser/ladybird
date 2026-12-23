@@ -83,6 +83,7 @@ pub mod fonts {
     pub use crate::css::style::{PublishedFontFaces, scope_sheets::ScopeSheet};
     pub use crate::css::style_compute::FfiLengthResolutionContext;
 }
+pub use css::style::applied_rules;
 pub use css::style::computed_style_read;
 pub use css::style::scope_sheets;
 pub use css::style::sheet_input;

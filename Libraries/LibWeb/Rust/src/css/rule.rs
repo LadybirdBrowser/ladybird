@@ -25,9 +25,7 @@ use crate::css::property_rule::PropertyRuleData;
 use crate::css::scope_selectors::ScopeSelectors;
 use crate::css::selector::{SelectorListRef, SelectorListView};
 use crate::css::selector_arena::{Nesting, NestingContext};
-use crate::css::selector_operations::{
-    absolutize_selector_list, adapt_scope_end_selector_list, scope_root_selector_list,
-};
+use crate::css::selector_operations::{absolutize_selector_list, scope_root_selector_list};
 use crate::css::selector_parser::{RustParsedSelectorList, StyleNestingParent};
 use crate::css::static_data::StaticArc;
 use crate::css::style_rule::StyleRule;
@@ -396,7 +394,7 @@ impl NativeRule {
         }
     }
 
-    fn nesting_parent_kind(&self) -> StyleNestingParent {
+    pub(crate) fn nesting_parent_kind(&self) -> StyleNestingParent {
         self.nesting_parent().map_or(StyleNestingParent::None, |parent| {
             if parent.rule_type == NativeRuleType::Style {
                 StyleNestingParent::Style
@@ -415,6 +413,11 @@ impl NativeRule {
             parent = rule.parent();
         }
         None
+    }
+
+    /// The line and column the rule starts at, when it was parsed from text.
+    pub(crate) fn source_position(&self) -> Option<(u32, u32)> {
+        self.source_position
     }
 
     /// The rule that holds this one, while it is held.
@@ -464,28 +467,13 @@ impl NativeRule {
         absolutized(&self.style_rule().selectors().selectors)
     }
 
+    #[cfg(test)]
     fn scope(&self) -> Arc<ScopeSelectors> {
         match &self.payload {
             RulePayload::Scope(scope) => scope.borrow().clone(),
             RulePayload::Import { scope: Some(scope), .. } => scope.clone(),
             _ => unreachable!(),
         }
-    }
-
-    /// The `<scope-start>` of a scope rule or scoped import, absolutized as
-    /// [`Self::absolutized_selectors`] are.
-    pub(crate) fn absolutized_scope_start(&self) -> Option<SelectorListRef> {
-        Some(absolutized(&self.scope().start.as_ref()?.selectors))
-    }
-
-    /// The `<scope-end>` of a scope rule or scoped import, relative to its scoping root.
-    pub(crate) fn absolutized_scope_end(&self) -> Option<SelectorListRef> {
-        let scope = self.scope();
-        let end = scope.end.as_ref()?;
-        // NB: The tree names the atoms of the end's arena, which is live while it is packed again.
-        Some(SelectorListRef::pack(&adapt_scope_end_selector_list(
-            &end.selectors.view().to_tree(),
-        )))
     }
 
     fn internal_layer_name(&self) -> Option<Cow<'_, [u16]>> {
@@ -545,6 +533,13 @@ impl NativeRuleList {
             return None;
         }
         self.parsed_source.borrow().as_ref()?.root_sheet().cloned()
+    }
+
+    /// The text the list's sheet was parsed from, when the list holds a parsed sheet, which the parse
+    /// shares between the documents it was parsed for.
+    pub(crate) fn source_text(&self) -> Option<ak::Utf16String> {
+        let parsed = self.parsed_source.borrow();
+        Some(parsed.as_ref()?.root_sheet()?.source_text().to_utf16_string())
     }
 
     pub(crate) fn replace(&self, source: &Self) {
@@ -841,6 +836,18 @@ impl NativeRuleList {
         })
         .is_break()
     }
+
+    /// The rule that `path`, as [`Self::find_path`] finds it, leads to.
+    pub(crate) fn rule_at_path(&self, path: &[usize]) -> Rc<NativeRule> {
+        let (&index, path) = path.split_first().expect("a path leads to a rule");
+        let rule = self.rule_at(index);
+        if path.is_empty() {
+            return rule;
+        }
+        rule.child_rules()
+            .expect("a path goes through rules with child rules")
+            .rule_at_path(path)
+    }
 }
 
 /// Immutable parsing input that can outlive edits to the document-local rule graph.
@@ -925,16 +932,6 @@ fn reserve_rule_identities(count: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_nested_declarations_create(declarations: &DeclarationBlock) -> *const NativeRule {
-    Rc::into_raw(NativeRule::new(
-        NativeRuleType::NestedDeclarations,
-        RulePayload::NestedDeclarations(Box::new(declarations.clone())),
-        None,
-        None,
-    ))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_retain(rule: RcRef<'_, NativeRule>) -> *const NativeRule {
     Rc::into_raw(rule.to_rc())
 }
@@ -947,11 +944,6 @@ pub extern "C" fn rust_rule_release(rule: OwnedRc<NativeRule>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_identity(rule: &NativeRule) -> u64 {
     rule.identity
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_nesting_parent_kind(rule: &NativeRule) -> StyleNestingParent {
-    rule.nesting_parent_kind()
 }
 
 /// The function rule `rule` is, or is inside, or null.
@@ -967,50 +959,6 @@ pub(crate) fn containing_function(rule: &NativeRule) -> *const NativeRule {
         parent = rule.parent();
     }
     std::ptr::null()
-}
-
-/// Parse a CSSOM selector edit using native namespace and nesting context.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_set_selector_text(
-    rule: &NativeRule,
-    input: FfiUtf16View,
-    sheet_rules: Option<&NativeRuleList>,
-) -> bool {
-    input
-        .units()
-        .is_some_and(|input| rule.set_selector_text(input, sheet_rules))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_selectors(rule: &NativeRule) -> *const c_void {
-    rule.style_rule().selectors_pointer().cast()
-}
-
-/// Call only for style or nested-declaration rules. The returned list must be released with
-/// `rust_parsed_selector_list_destroy` on the same thread.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_matching_selectors(rule: &NativeRule) -> *mut c_void {
-    Box::into_raw(Box::new(RustParsedSelectorList {
-        selectors: rule.absolutized_selectors(),
-    }))
-    .cast()
-}
-
-/// Call for a scope rule or scoped import. A non-null result must be destroyed with
-/// `rust_parsed_selector_list_destroy`; null means the start is omitted.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_scope_start_selectors(rule: &NativeRule) -> *mut c_void {
-    rule.absolutized_scope_start()
-        .map_or(std::ptr::null_mut(), |selectors| {
-            Box::into_raw(Box::new(RustParsedSelectorList { selectors })).cast()
-        })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_scope_end_selectors(rule: &NativeRule) -> *mut c_void {
-    rule.absolutized_scope_end().map_or(std::ptr::null_mut(), |selectors| {
-        Box::into_raw(Box::new(RustParsedSelectorList { selectors })).cast()
-    })
 }
 
 /// # Safety
@@ -1175,17 +1123,11 @@ pub extern "C" fn rust_rule_set_page_selectors(rule: &NativeRule, selectors: Arc
     *current.borrow_mut() = selectors.to_arc();
 }
 
-/// The text the list's sheet was parsed from, when the list holds a parsed sheet, which the parse
-/// shares between the documents it was parsed for.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_source_text(list: &NativeRuleList, has_text: &mut bool) -> usize {
-    let parsed = list.parsed_source.borrow();
-    let Some(sheet) = parsed.as_ref().and_then(|parsed| parsed.root_sheet()) else {
-        *has_text = false;
-        return ak::Utf16String::from_utf16(&[]).into_raw();
-    };
-    *has_text = true;
-    sheet.source_text().to_utf16_string().into_raw()
+    let text = list.source_text();
+    *has_text = text.is_some();
+    text.unwrap_or_default().into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -1221,42 +1163,6 @@ pub extern "C" fn rust_rule_list_release(list: OwnedRc<NativeRuleList>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_count(list: &NativeRuleList) -> usize {
     list.len()
-}
-
-/// Visit the effective namespace declarations without exposing rule wrappers.
-///
-/// # Safety
-/// The callback must not mutate the list or retain the borrowed string views.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_list_visit_namespaces(
-    list: &NativeRuleList,
-    context: *const c_void,
-    callback: unsafe extern "C" fn(*const c_void, FfiUtf16View, FfiUtf16View),
-) {
-    list.for_each_namespace(|namespace| unsafe {
-        callback(
-            context,
-            FfiUtf16View::from_utf16(namespace.prefix.units()),
-            FfiUtf16View::from_utf16(namespace.uri.units()),
-        );
-    });
-}
-
-/// Resolve a live rule's current CSSOM path without creating wrappers for unrelated rules.
-///
-/// # Safety
-/// `visit_path` must accept `context` and a borrowed index slice for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_list_find_path(
-    list: &NativeRuleList,
-    identity: u64,
-    context: *mut c_void,
-    visit_path: unsafe extern "C" fn(*mut c_void, *const usize, usize),
-) {
-    let mut path = Vec::new();
-    if list.find_path(identity, &mut path) {
-        unsafe { visit_path(context, path.as_ptr(), path.len()) };
-    }
 }
 
 #[unsafe(no_mangle)]

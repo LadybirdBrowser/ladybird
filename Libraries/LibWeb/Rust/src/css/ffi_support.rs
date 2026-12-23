@@ -18,13 +18,6 @@ pub enum StyleNestingParent {
     Scope,
 }
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiStringView {
-    pub data: *const u16,
-    pub length: usize,
-}
-
 /// An object C++ holds a strong reference to, through a pointer `Rc::into_raw()` gave it, lent for `'a`.
 ///
 /// Only C++ makes one, and a test from a borrowed `Rc`, so it is never null.

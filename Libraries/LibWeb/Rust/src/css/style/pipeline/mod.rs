@@ -32,7 +32,7 @@ mod invalidation;
 mod live;
 pub(crate) mod main_effects;
 mod matched_declarations;
-mod matched_rules;
+pub(crate) mod matched_rules;
 mod matching;
 mod pending_inputs;
 pub(super) use pending_inputs::HoverSealMemo;

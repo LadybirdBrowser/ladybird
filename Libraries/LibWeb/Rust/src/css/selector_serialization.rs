@@ -8,9 +8,8 @@
 
 use super::rule::NativeRuleList;
 use super::selector::{
-    AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, FfiStringView, NamespaceType,
-    PseudoClassParameterType, PseudoElementValue, QualifiedName, RustSelector, Selector, SelectorListView,
-    SimpleSelector, TransitionNameSelector,
+    AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, NamespaceType, PseudoClassParameterType,
+    PseudoElementValue, QualifiedName, Selector, SelectorListView, SimpleSelector, TransitionNameSelector,
 };
 use super::selector_parser::RustParsedSelectorList;
 use super::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
@@ -303,43 +302,6 @@ fn serialize_selector(sink: &mut TextSink, selector: Selector<'_>, context: &Nam
     }
 }
 
-/// # Safety
-/// All prefix views must remain valid for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selector_serialize(
-    selector: &RustSelector,
-    has_default_namespace: bool,
-    prefixes_mapping_to_default: *const FfiStringView,
-    prefix_count: usize,
-) -> usize {
-    unsafe {
-        let prefix_views = if prefix_count == 0 {
-            &[]
-        } else {
-            assert!(!prefixes_mapping_to_default.is_null());
-            ak::slice_from_raw_parts(prefixes_mapping_to_default, prefix_count)
-        };
-        let prefixes = prefix_views
-            .iter()
-            .map(|prefix| {
-                if prefix.length == 0 {
-                    &[][..]
-                } else {
-                    assert!(!prefix.data.is_null());
-                    ak::slice_from_raw_parts(prefix.data, prefix.length)
-                }
-            })
-            .collect::<Vec<_>>();
-        let context = NamespaceContext {
-            has_default_namespace,
-            prefixes_mapping_to_default: &prefixes,
-        };
-        let mut sink = TextSink::new();
-        serialize_selector(&mut sink, selector.compiled(), &context);
-        crate::css::serialize::sink_into_raw(sink)
-    }
-}
-
 /// https://drafts.csswg.org/cssom/#serialize-a-group-of-selectors, of a sheet with the rules `sheet_rules`, whose
 /// namespaces the selectors name.
 pub(crate) fn serialize_a_group_of_selectors(
@@ -381,15 +343,6 @@ pub(crate) fn serialize_selector_ref(selector: &super::selector::SelectorRef) ->
 }
 
 #[cfg(test)]
-pub(super) fn serialize_selector_without_namespaces(selector: &RustSelector) -> Vec<u16> {
-    let mut sink = TextSink::new();
-    serialize_selector(
-        &mut sink,
-        selector.compiled(),
-        &NamespaceContext {
-            has_default_namespace: false,
-            prefixes_mapping_to_default: &[],
-        },
-    );
-    sink.into_utf16()
+pub(super) fn serialize_selector_without_namespaces(selector: &super::selector::SelectorRef) -> Vec<u16> {
+    serialize_selector_ref(selector).to_utf16().into_owned()
 }

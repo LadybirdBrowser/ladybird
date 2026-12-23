@@ -19,22 +19,11 @@ void dump_tree(StringBuilder&, DOM::Node const&);
 WEB_API void dump_tree(DOM::Node const&);
 WEB_API void dump_tree(StringBuilder&, Layout::Node const&, bool interactive = false);
 WEB_API void dump_tree(Layout::Node const&);
-void dump_sheet(StringBuilder&, CSS::StyleSheetState const&, int indent_levels = 0);
 WEB_API void dump_sheet(CSS::StyleSheetState const&);
-void dump_rule(StringBuilder&, CSS::CSSRule const&, int indent_levels = 0);
-void dump_rule(CSS::CSSRule const&);
-void dump_selector(StringBuilder&, CSS::Selector const&, int indent_levels = 0);
-void dump_selector(CSS::Selector const&);
 
 inline void dump_indent(StringBuilder& builder, int indent_levels)
 {
     builder.append_repeated("  "sv, indent_levels);
-}
-
-inline void dump_serialized_selector(StringBuilder& builder, StringView selector, int indent_levels)
-{
-    dump_indent(builder, indent_levels);
-    builder.appendff("CSS::Selector: {}\n", selector);
 }
 
 }

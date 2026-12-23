@@ -28,11 +28,6 @@ impl StyleRule {
         self.selectors.borrow().clone()
     }
 
-    /// The selectors, which live until they are next replaced.
-    pub(crate) fn selectors_pointer(&self) -> *const RustParsedSelectorList {
-        self.selectors.as_ptr()
-    }
-
     pub(crate) fn replace_selectors(&self, selectors: RustParsedSelectorList) {
         *self.selectors.borrow_mut() = selectors;
     }
@@ -62,9 +57,13 @@ impl StyleRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css::css_tokenizer::TokenizerInput;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::{NativeRuleList, rust_rule_list_visit_images};
+    use crate::css::rule::{NativeRule, NativeRuleList, rust_rule_list_visit_images};
+    use crate::css::selector::SelectorListRef;
+    use crate::css::selector_parser::StyleNestingParent;
+    use crate::css::selector_serialization::serialize_selector_without_namespaces;
     use std::ffi::c_void;
     use std::rc::Rc;
 
@@ -115,13 +114,57 @@ mod tests {
         assert!(style.declarations.is_immutable());
     }
 
+    /// The text of the only selector of the list.
+    fn text(selectors: &SelectorListRef) -> String {
+        assert_eq!(selectors.len(), 1);
+        let selector = selectors.owned().next().unwrap();
+        String::from_utf16_lossy(&serialize_selector_without_namespaces(&selector))
+    }
+
+    #[test]
+    fn matching_selectors_follow_edits_and_reparenting() {
+        let matching_text = |rule: &NativeRule| text(&rule.absolutized_selectors());
+        let source = ".親 { @media all { & > .子 {} } color: red; } @scope (.root) { @media all {} }";
+        let rules = rules(source);
+        let other = NativeRuleList::from_parsed(rules.shared_contents().unwrap());
+        let parent = rules.rule_at(0);
+        let groups = parent.child_rules().unwrap();
+        let group = groups.rule_at(0);
+        let children = group.child_rules().unwrap();
+        let child = children.rule_at(0);
+        assert_eq!(matching_text(&child), ":is(.親) > .子");
+        assert_eq!(matching_text(&child), ":is(.親) > .子");
+        let edited: Vec<u16> = ".新".encode_utf16().collect();
+        assert!(parent.set_selector_text(TokenizerInput::Utf16(&edited), None));
+        assert_eq!(matching_text(&child), ":is(.新) > .子");
+        assert_eq!(matching_text(&groups.rule_at(1)), ".新");
+        let other_child = other.rule_at_path(&[0, 0, 0]);
+        assert_eq!(matching_text(&other_child), ":is(.親) > .子");
+
+        children.remove(0);
+        assert!(child.nesting_parent_kind() == StyleNestingParent::None);
+        assert_eq!(matching_text(&child), ":where(:scope) > .子");
+        let scope = rules.rule_at(1);
+        let scope_children = scope.child_rules().unwrap();
+        scope_children.insert(1, child.clone());
+        assert!(child.nesting_parent_kind() == StyleNestingParent::Scope);
+        assert_eq!(matching_text(&child), ":where(:scope) > .子");
+        let declarations = other.rule_at_path(&[0, 1]);
+        other.rule_at(0).child_rules().unwrap().remove(1);
+        let conditional = scope_children.rule_at(0);
+        conditional.child_rules().unwrap().insert(0, declarations.clone());
+        assert_eq!(matching_text(&declarations), ":where(:scope)");
+        rules.clear();
+        drop((scope, parent));
+        assert!(child.nesting_parent_kind() == StyleNestingParent::None);
+    }
+
     #[test]
     fn cascade_targets_retain_immutable_snapshots_without_promoting_style_owners() {
         use crate::css::media_list::MediaList;
         use crate::css::property_metadata::property_id;
         use crate::css::rule::rust_rule_list_clear;
         use crate::css::style::StyleEngine;
-        use crate::css::style::bridge::{FfiNativeRuleTarget, native_rule_target};
         use crate::css::style::pipeline::rule_store::{CascadeOrigin, RuleKind};
         use crate::css::style::rule_writes::publish_native_rule_declarations;
         use crate::css::style_sheet::NativeStyleSheet;
@@ -149,15 +192,13 @@ mod tests {
         );
         // NB: The engine reads the declarations through the rule, which holds the block published to it.
         publish_native_rule_declarations(&mut engine, rule.cascade_declarations(), id);
-        // All fields are integers, nullable pointers, booleans, or enums whose zero variant is valid.
-        let mut target: FfiNativeRuleTarget = unsafe { std::mem::zeroed() };
-        assert!(native_rule_target(&mut engine, id.0 + 1, &mut target,));
-        let snapshot = unsafe { SharedDeclarationBlock::from_raw(target.declarations.cast()) };
-        assert_eq!(target.source_identity, source_identity);
+        let source_of = |engine: &StyleEngine| engine.rule_source(id);
+        let target = source_of(&engine).unwrap();
+        let snapshot = target.declarations;
+        assert_eq!(target.sheet_identity, source_identity);
         assert!(style.declarations.is_immutable());
         assert!(SharedDeclarationBlock::ptr_eq(&snapshot, &style.declarations.data()));
         let identity = target.identity;
-        let version = target.declaration_version;
 
         let declarations = style.declarations.clone();
         assert!(declarations.remove(property_id::WIDTH));
@@ -166,10 +207,9 @@ mod tests {
             .and_then(|identity| engine.native_rule_id(identity))
             .expect("the rule owns its declarations");
         publish_native_rule_declarations(&mut engine, rule.cascade_declarations(), owner);
-        assert!(native_rule_target(&mut engine, id.0 + 1, &mut target,));
-        let edited_snapshot = unsafe { SharedDeclarationBlock::from_raw(target.declarations.cast()) };
+        let target = source_of(&engine).unwrap();
+        let edited_snapshot = target.declarations;
         assert_eq!(target.identity, identity);
-        assert_ne!(target.declaration_version, version);
         assert!(!SharedDeclarationBlock::ptr_eq(&snapshot, &edited_snapshot));
         drop(declarations);
         drop(rule);
@@ -179,13 +219,12 @@ mod tests {
         assert!(source_lifetime.upgrade().is_none());
         assert!(rule_lifetime.upgrade().is_none());
         // The program reads its published snapshot, not a live document-local rule record.
-        assert!(native_rule_target(&mut engine, id.0 + 1, &mut target,));
-        let surviving_snapshot = unsafe { SharedDeclarationBlock::from_raw(target.declarations.cast()) };
-        assert!(SharedDeclarationBlock::ptr_eq(&edited_snapshot, &surviving_snapshot));
+        let target = source_of(&engine).unwrap();
+        assert!(SharedDeclarationBlock::ptr_eq(&edited_snapshot, &target.declarations));
         assert_eq!(target.identity, identity);
-        assert_eq!(target.source_identity, source_identity);
+        assert_eq!(target.sheet_identity, source_identity);
         engine.remove_style_rule(id);
-        assert!(!native_rule_target(&mut engine, id.0 + 1, &mut target,));
+        assert!(source_of(&engine).is_none());
         drop(engine);
         assert!(
             snapshot

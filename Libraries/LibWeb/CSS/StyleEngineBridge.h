@@ -319,12 +319,6 @@ public:
     }
     void discard_style_update_outputs();
 
-    using MatchedRule = StyleEngineFFI::FfiMatchedRule;
-
-    // Every rule that matches one element, user agent rules included, in the order the cascade
-    // applies them. Returns false when matching could not complete.
-    bool matched_rules(Layout::BegunRead const& read, StyleNodeID node, Vector<MatchedRule>&);
-
     // Give the engine the document's @font-face table and cascade memo, when they moved since it was last given them.
     void publish_font_faces(DOM::Document const&);
 

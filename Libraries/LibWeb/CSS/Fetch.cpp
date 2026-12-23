@@ -36,17 +36,10 @@ static StyleResourceContext style_resource_context(RuleOrDeclaration css_rule_or
     RefPtr<StyleSheetState> sheet;
 
     // 2. If cssRuleOrDeclaration is a CSS declaration block whose parent CSS rule is not null, set cssRuleOrDeclaration to cssRuleOrDeclaration’s parent CSS rule.
-    if (auto* block = css_rule_or_declaration.value.get_pointer<RuleOrDeclaration::StyleDeclaration>()) {
-        if (block->parent_rule)
-            css_rule_or_declaration.value = RuleOrDeclaration::Rule { block->parent_rule->parent_style_sheet() };
-    }
+    // NB: Callers name the parent style sheet of the rule that a declaration block is in.
 
     // 3. If cssRuleOrDeclaration is a CSS rule, set sheet to cssRuleOrDeclaration’s parent style sheet.
-    if (auto* rule = css_rule_or_declaration.value.get_pointer<RuleOrDeclaration::Rule>()) {
-        if (rule->parent_style_sheet) {
-            sheet = rule->parent_style_sheet;
-        }
-    }
+    sheet = css_rule_or_declaration.value.parent_style_sheet;
 
     // 4. If sheet is not null:
     if (sheet) {

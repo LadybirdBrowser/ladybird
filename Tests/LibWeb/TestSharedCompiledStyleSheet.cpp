@@ -113,7 +113,7 @@ TEST_CASE(shared_sheet_contents_are_released_after_copy_on_write)
     auto second = append_style(document, "div { color: blue; }"_utf16);
     auto& sheet = last_sheet(document->style_scope());
     auto sheet_id = sheet.style_engine_sheet_id();
-    MUST(sheet.insert_rule("span { color: red; }"_utf16, 0));
+    EXPECT(sheet.insert_rule("span { color: red; }"_utf16, 0));
     // The edited sheet no longer shares, and the shared sheet of the original text is kept like any detached one.
     EXPECT(!sheet.shares_compiled_style_sheet());
     EXPECT_NE(sheet.style_engine_sheet_id(), sheet_id);
@@ -167,7 +167,7 @@ TEST_CASE(occurrences_share_across_media_and_disabled_changes)
     second_sheet.set_media("screen"_utf16);
     EXPECT_EQ(first_sheet.style_engine_sheet_id(), sheet_id);
     EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
-    MUST(first_sheet.insert_rule("span { color: red; }"_utf16, 0));
+    EXPECT(first_sheet.insert_rule("span { color: red; }"_utf16, 0));
     EXPECT(!first_sheet.shares_compiled_style_sheet());
     EXPECT(second_sheet.shares_compiled_style_sheet());
     EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);

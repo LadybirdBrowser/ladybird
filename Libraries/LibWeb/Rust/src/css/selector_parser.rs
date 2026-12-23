@@ -6,22 +6,18 @@
 
 //! CSS selector parsing.
 
-use crate::css::ffi_support::OwnedBox;
 use smallvec::SmallVec;
 use std::sync::Arc;
 
 use super::css_tokenizer::{TokenizerInput, filter_code_points};
-use super::ffi_support::FfiUtf16View;
 use super::ffi_support::ascii_lowercase;
 use super::parser::component_value::ComponentValue;
 use super::parser::rows::{Cv, Name, Rows, Values};
-#[cfg(test)]
-use super::selector::FfiStringView;
 use super::selector::{
     AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, Direction, NamespaceType,
     PseudoClassParameterType, PseudoClassType, PseudoElementParameterType, PseudoElementType, SelectorString,
 };
-use super::selector::{NameSelector, QualifiedName, RustSelector, SelectorListRef, SelectorRef};
+use super::selector::{NameSelector, QualifiedName, SelectorListRef, SelectorRef};
 use super::selector_tree::{
     AttributeSelector, CompiledSelector, CompoundSelector, LanguageRange, PseudoClassSelector, PseudoElementSelector,
     PseudoElementValue, SelectorList, SimpleSelector, SimpleSelectorVec, TransitionNameAndClassSelector,
@@ -1555,162 +1551,24 @@ impl RustParsedSelectorList {
     }
 }
 
-/// # Safety
-/// `input` and each namespace view must point to readable storage for the duration of this call.
-#[cfg(test)]
-pub(crate) unsafe fn selector_parse(
-    input: FfiUtf16View,
-    namespaces: *const FfiStringView,
-    namespace_count: usize,
-    is_relative: bool,
-    is_forgiving: bool,
-    nesting_parent: StyleNestingParent,
-) -> *mut RustParsedSelectorList {
-    unsafe {
-        parse_selector_list_from_ffi(
-            input,
-            namespaces,
-            namespace_count,
-            is_relative,
-            is_forgiving,
-            nesting_parent,
-        )
-    }
-    .map_or(std::ptr::null_mut(), |selectors| Box::into_raw(Box::new(selectors)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_selector_parse_with_namespace_context(
-    input: FfiUtf16View,
-    namespaces: Option<&crate::css::rule::NativeNamespaceContext>,
-    is_relative: bool,
-    is_forgiving: bool,
-) -> *mut RustParsedSelectorList {
-    let Some(input) = input.units() else {
-        return std::ptr::null_mut();
-    };
-    let declarations = namespaces.map(crate::css::rule::NativeNamespaceContext::declarations);
-    let namespaces: Vec<_> = namespaces
-        .into_iter()
-        .flat_map(|namespaces| namespaces.prefixes.iter())
-        .map(|namespace| TokenizerInput::Utf16(namespace.units()))
-        .collect();
-    parse_selector_list(
-        input,
-        &namespaces,
-        if is_relative {
-            SelectorType::Relative
-        } else {
-            SelectorType::Standalone
-        },
-        if is_forgiving {
-            SelectorParsingMode::Forgiving
-        } else {
-            SelectorParsingMode::Standard
-        },
-    )
-    .map_or(std::ptr::null_mut(), |selectors| {
-        Box::into_raw(Box::new(
-            selectors.into_list_declaring(StyleNestingParent::None, declarations.unwrap_or_default()),
-        ))
-    })
-}
-
-#[cfg(test)]
-pub(crate) unsafe fn parse_selector_list_from_ffi(
-    input: FfiUtf16View,
-    namespaces: *const FfiStringView,
-    namespace_count: usize,
-    is_relative: bool,
-    is_forgiving: bool,
-    nesting_parent: StyleNestingParent,
-) -> Option<RustParsedSelectorList> {
-    unsafe {
-        let input = input.units()?;
-        let namespace_views = if namespace_count == 0 {
-            &[]
-        } else {
-            assert!(!namespaces.is_null());
-            ak::slice_from_raw_parts(namespaces, namespace_count)
-        };
-        let namespace_storage = namespace_views
-            .iter()
-            .map(|namespace| {
-                if namespace.length == 0 {
-                    TokenizerInput::Utf16(&[])
-                } else {
-                    assert!(!namespace.data.is_null());
-                    TokenizerInput::Utf16(ak::slice_from_raw_parts(namespace.data, namespace.length))
-                }
-            })
-            .collect::<Vec<_>>();
-        let Ok(selectors) = parse_selector_list(
-            input,
-            &namespace_storage,
-            if is_relative {
-                SelectorType::Relative
-            } else {
-                SelectorType::Standalone
-            },
-            if is_forgiving {
-                SelectorParsingMode::Forgiving
-            } else {
-                SelectorParsingMode::Standard
-            },
-        ) else {
-            return None;
-        };
-        Some(selectors.adapt_for_nesting(nesting_parent).into_list(nesting_parent))
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parsed_selector_list_destroy(list: OwnedBox<RustParsedSelectorList>) {
-    drop(list);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parsed_selector_list_length(list: &RustParsedSelectorList) -> usize {
-    list.selectors.len()
-}
-
-/// The selector at `index`, which must be in bounds, as a new selector that C++ owns.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parsed_selector_list_selector(list: &RustParsedSelectorList, index: usize) -> *mut RustSelector {
-    Box::into_raw(Box::new(RustSelector {
-        selector: list.selectors.owned().nth(index).expect("the index is in bounds"),
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn parse(source: &str) -> Box<RustParsedSelectorList> {
+    fn parse(source: &str) -> RustParsedSelectorList {
         let units: Vec<_> = source.encode_utf16().collect();
         let prefix: Vec<_> = "é".encode_utf16().collect();
-        let prefix = FfiStringView {
-            data: prefix.as_ptr(),
-            length: prefix.len(),
-        };
-        unsafe {
-            let parsed = selector_parse(
-                FfiUtf16View::from_utf16(&units),
-                &prefix,
-                1,
-                false,
-                false,
-                StyleNestingParent::None,
-            );
-            assert!(!parsed.is_null());
-            Box::from_raw(parsed)
-        }
+        let parsed = parse_selector_list(
+            units.as_slice(),
+            &[TokenizerInput::Utf16(&prefix)],
+            SelectorType::Standalone,
+            SelectorParsingMode::Standard,
+        );
+        parsed.unwrap().into_list(StyleNestingParent::None)
     }
 
     fn serialize(selector: &SelectorRef) -> Vec<u16> {
-        crate::css::selector_serialization::serialize_selector_without_namespaces(&RustSelector {
-            selector: selector.clone(),
-        })
+        crate::css::selector_serialization::serialize_selector_without_namespaces(selector)
     }
 
     #[test]

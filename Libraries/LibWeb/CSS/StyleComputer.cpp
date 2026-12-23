@@ -28,10 +28,7 @@
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/CSS/CSSImportRule.h>
-#include <LibWeb/CSS/CSSNestedDeclarations.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
@@ -77,9 +74,13 @@
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
+#include <LibWeb/WebDriver/JSON.h>
 #include <math.h>
 
 namespace Web::CSS {
+
+// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/devtools_applied_rules.rs.
+extern "C" void web_css_collect_devtools_applied_style_rules(DOM::Node const* element, bool is_pseudo_element, Parser::ValueParserFFI::DeclarationBlock const* inline_declarations, bool include_inherited, bool include_user_agent_styles, WebDriver::JSONBuilder& builder);
 
 void StyleComputer::AnimationRefreshRequest::visit_edges(GC::Cell::Visitor& visitor) const
 {
@@ -623,7 +624,7 @@ static void apply_css_animation_definitions(DOM::AbstractElement owner, Readonly
     };
     Optional<Utf16FlyString> pseudo_element_serialization;
     if (pseudo_element.has_value())
-        pseudo_element_serialization = Utf16FlyString { Selector::PseudoElementSelector { *pseudo_element }.serialize() };
+        pseudo_element_serialization = Utf16FlyString { serialize_pseudo_element(*pseudo_element) };
     Animations::RustFFI::animations_element_animations_apply_css_animation_definitions(
         &element.ensure_animations(), *slot,
         {
@@ -886,7 +887,7 @@ AnimationWorkingSet StyleComputer::start_needed_transitions(Layout::BegunRead co
 
     Optional<Utf16FlyString> pseudo_element_serialization;
     if (pseudo_element.has_value())
-        pseudo_element_serialization = Utf16FlyString { Selector::PseudoElementSelector { *pseudo_element }.serialize() };
+        pseudo_element_serialization = Utf16FlyString { serialize_pseudo_element(*pseudo_element) };
     auto slot = Animations::Animatable::owner_slot(pseudo_element);
     auto overlay = abstract_element.custom_property_data();
     if (!abstract_element.custom_property_data_is_animation_overlay())
@@ -979,35 +980,16 @@ bool StyleComputer::has_animations_to_compose(DOM::AbstractElement abstract_elem
     return element.has_associated_animations() || has_provisional_transition_states(abstract_element);
 }
 
-Optional<StyleEngineRuleTarget> StyleComputer::style_engine_rule_target(Layout::BegunRead const& read, StyleEngineRuleID rule_id) const
+JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, bool include_inherited, bool include_user_agent_styles)
 {
-    StyleEngineFFI::FfiNativeRuleTarget target {};
-    if (!StyleEngineFFI::style_engine_native_rule_target(m_style_engine.host(), &read, rule_id.value(), &target))
-        return {};
-    RustDeclarationBlockSnapshot declaration { static_cast<Parser::ValueParserFFI::DeclarationBlockHeader const*>(target.declarations) };
-    RefPtr<StyleSheetState const> source_sheet;
-    // NB: The contents of a shared compiled sheet are no sheet of the document, so only one of these names the source.
-    if (target.shared_rules)
-        source_sheet = StyleSheetState::create(RustRuleList { static_cast<Parser::ValueParserFFI::NativeRuleList const*>(target.shared_rules) }, m_document, RustMediaList {}, {});
-    else
-        source_sheet = static_cast<StyleSheetState const*>(StyleEngineFFI::style_engine_sheet_source(m_style_engine.host(), target.source_identity));
-    if (!source_sheet)
-        return {};
-    auto layer_name = Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(target.layer_name), target.layer_name_length });
-    return StyleEngineRuleTarget {
-        .rule_identity = target.identity,
-        .declaration_version = target.declaration_version,
-        .declaration = move(declaration),
-        .source_style_sheet = move(source_sheet),
-        .has_container_conditions = target.has_container_conditions,
-        .qualified_layer_name = move(layer_name),
-        .cascade_origin = static_cast<CascadeOrigin>(target.origin),
-    };
-}
-
-StyleEngineRuleID StyleComputer::style_engine_rule_id_for(Layout::BegunRead const& read, RustRule const& rule) const
-{
-    return StyleEngineRuleID { StyleEngineFFI::style_engine_native_rule_id(m_style_engine.render_document().host(), &read, rule.identity()) };
+    // Asking for the rules that match is an observation boundary. A read of the style of a detached document can arrive
+    // while mutation facts are still staged, which the committed arrangement does not know.
+    if (style_engine().has_pending_transaction(read))
+        style_engine().flush();
+    return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
+        web_css_collect_devtools_applied_style_rules(&abstract_element.element(), abstract_element.pseudo_element().has_value(),
+            abstract_element.inline_style_declarations(), include_inherited, include_user_agent_styles, builder);
+    });
 }
 
 Vector<PresentationalHint> StyleComputer::collect_presentational_hint_properties(DOM::AbstractElement abstract_element)

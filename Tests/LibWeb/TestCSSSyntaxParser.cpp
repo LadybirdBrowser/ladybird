@@ -18,7 +18,6 @@
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/SelectorRustFFI.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
@@ -93,99 +92,6 @@ TEST_CASE(native_rule_lists_own_live_payloads_and_child_order)
     EXPECT_EQ(ValueParserFFI::rust_rule_list_count(children), 1u);
     ValueParserFFI::rust_rule_list_release(retained);
     EXPECT_EQ(style.declarations()->identity(), declarations.identity());
-}
-
-TEST_CASE(native_matching_selectors_follow_edits_and_reparenting)
-{
-    auto matching_text = [&](RustRule const& rule) {
-        auto* bound = static_cast<SelectorFFI::RustParsedSelectorList*>(ValueParserFFI::rust_rule_matching_selectors(rule.handle()));
-        EXPECT_EQ(SelectorFFI::rust_parsed_selector_list_length(bound), 1u);
-        auto* selector = SelectorFFI::rust_parsed_selector_list_selector(bound, 0);
-        SelectorFFI::rust_parsed_selector_list_destroy(bound);
-        auto text = Utf16String::adopt_raw(SelectorFFI::rust_selector_serialize(selector, false, nullptr, 0));
-        SelectorFFI::rust_selector_destroy(selector);
-        return text;
-    };
-    ValueParserFFI::ParseContext context {};
-    auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(u".親 { @media all { & > .子 {} } color: red; } @scope (.root) { @media all {} }"sv), &context);
-    RustRuleList rules { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    RustRuleList other { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-    auto parent = rules.at(0);
-    auto* groups = ValueParserFFI::rust_rule_children(parent.handle());
-    RustRuleList children { ValueParserFFI::rust_rule_list_retain(ValueParserFFI::rust_rule_children(ValueParserFFI::rust_rule_list_at(groups, 0))) };
-    auto child = children.at(0);
-    EXPECT_EQ(matching_text(child), u":is(.親) > .子"sv);
-    EXPECT_EQ(matching_text(child), u":is(.親) > .子"sv);
-    EXPECT(ValueParserFFI::rust_rule_set_selector_text(parent.handle(), ffi_utf16_view(u".新"sv), nullptr));
-    EXPECT_EQ(matching_text(child), u":is(.新) > .子"sv);
-    RustRule nested_declarations { ValueParserFFI::rust_rule_list_at(groups, 1) };
-    EXPECT_EQ(matching_text(nested_declarations), u".新"sv);
-    auto* other_groups = ValueParserFFI::rust_rule_children(other.at(0).handle());
-    RustRule other_child { ValueParserFFI::rust_rule_list_at(ValueParserFFI::rust_rule_children(ValueParserFFI::rust_rule_list_at(other_groups, 0)), 0) };
-    EXPECT_EQ(matching_text(other_child), u":is(.親) > .子"sv);
-
-    children.remove(0);
-    EXPECT_EQ(ValueParserFFI::rust_rule_nesting_parent_kind(child.handle()), ValueParserFFI::StyleNestingParent::None);
-    EXPECT_EQ(matching_text(child), u":where(:scope) > .子"sv);
-    RustRuleList scope_children { ValueParserFFI::rust_rule_list_retain(ValueParserFFI::rust_rule_children(rules.at(1).handle())) };
-    scope_children.insert(1, child);
-    EXPECT_EQ(ValueParserFFI::rust_rule_nesting_parent_kind(child.handle()), ValueParserFFI::StyleNestingParent::Scope);
-    EXPECT_EQ(matching_text(child), u":where(:scope) > .子"sv);
-    auto block = parse_native_declaration_block(u"width: 1px"sv);
-    RustRule declarations { block };
-    RustRuleList conditional_children { ValueParserFFI::rust_rule_list_retain(ValueParserFFI::rust_rule_children(scope_children.at(0).handle())) };
-    conditional_children.insert(0, declarations);
-    EXPECT_EQ(matching_text(declarations), u":where(:scope)"sv);
-    rules.clear();
-    EXPECT_EQ(ValueParserFFI::rust_rule_nesting_parent_kind(child.handle()), ValueParserFFI::StyleNestingParent::None);
-}
-
-TEST_CASE(native_scope_matching_preserves_presence_context_and_cache_lifetimes)
-{
-    auto take_text = [](void* result) {
-        auto* bound = static_cast<SelectorFFI::RustParsedSelectorList*>(result);
-        EXPECT_EQ(SelectorFFI::rust_parsed_selector_list_length(bound), 1u);
-        auto* selector = SelectorFFI::rust_parsed_selector_list_selector(bound, 0);
-        SelectorFFI::rust_parsed_selector_list_destroy(bound);
-        auto text = Utf16String::adopt_raw(SelectorFFI::rust_selector_serialize(selector, false, nullptr, 0));
-        SelectorFFI::rust_selector_destroy(selector);
-        return text;
-    };
-    ValueParserFFI::ParseContext context {};
-    auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(u"@import 'one.css' scope((.入口) to (.出口)); .親 { @scope (& .根) to (.限) {} @media all { @scope (& .内) {} } } @scope {} @scope to (.終) {} :has(.親) { @scope (:has(&)) {} }"sv), &context);
-    RustRuleList rules { ValueParserFFI::rust_css_syntax_native_rules(parse) };
-    ValueParserFFI::rust_css_syntax_parse_free(parse);
-    EXPECT_EQ(rules.size(), 5u);
-    auto parent = rules.at(1);
-    RustRuleList children { ValueParserFFI::rust_rule_list_retain(ValueParserFFI::rust_rule_children(parent.handle())) };
-    Optional<RustRule> scope { children.at(0) };
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_start_selectors(scope->handle())), u":is(.親) .根"sv);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_end_selectors(scope->handle())), u":where(:scope) .限"sv);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_start_selectors(scope->handle())), u":is(.親) .根"sv);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_end_selectors(scope->handle())), u":where(:scope) .限"sv);
-    EXPECT(ValueParserFFI::rust_rule_set_selector_text(parent.handle(), ffi_utf16_view(u".新"sv), nullptr));
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_start_selectors(scope->handle())), u":is(.新) .根"sv);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_end_selectors(scope->handle())), u":where(:scope) .限"sv);
-    RustRule conditional_scope { ValueParserFFI::rust_rule_list_at(ValueParserFFI::rust_rule_children(children.at(1).handle()), 0) };
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_start_selectors(conditional_scope.handle())), u":where(:scope) .内"sv);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_start_selectors(rules.at(0).handle())), u".入口"sv);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_end_selectors(rules.at(0).handle())), u":where(:scope) .出口"sv);
-    EXPECT(!ValueParserFFI::rust_rule_scope_start_selectors(rules.at(2).handle()));
-    EXPECT(!ValueParserFFI::rust_rule_scope_end_selectors(rules.at(2).handle()));
-    EXPECT(!ValueParserFFI::rust_rule_scope_start_selectors(rules.at(3).handle()));
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_end_selectors(rules.at(3).handle())), u":where(:scope) .終"sv);
-    RustRule empty_scope { ValueParserFFI::rust_rule_list_at(ValueParserFFI::rust_rule_children(rules.at(4).handle()), 0) };
-    auto* empty = static_cast<SelectorFFI::RustParsedSelectorList*>(ValueParserFFI::rust_rule_scope_start_selectors(empty_scope.handle()));
-    VERIFY(empty);
-    EXPECT_EQ(SelectorFFI::rust_parsed_selector_list_length(empty), 0u);
-    SelectorFFI::rust_parsed_selector_list_destroy(empty);
-    auto* retained_end = ValueParserFFI::rust_rule_scope_end_selectors(scope->handle());
-    children.remove(0);
-    EXPECT_EQ(take_text(ValueParserFFI::rust_rule_scope_start_selectors(scope->handle())), u":where(:scope) .根"sv);
-    scope.clear();
-    rules.clear();
-    EXPECT_EQ(take_text(retained_end), u":where(:scope) .限"sv);
 }
 
 TEST_CASE(native_rule_factory_preserves_declaration_context_and_cached_data)
@@ -436,35 +342,6 @@ TEST_CASE(invalid)
              "<number> +"sv, "<number> #"sv }) {
         EXPECT(!parse_as_syntax(Utf16String::from_utf8_without_validation(source)).has_value());
     }
-}
-
-TEST_CASE(devtools_declaration_metadata)
-{
-    auto source = u"COLOR: red !important; --custom: token stream; unknown-property: 1px; -webkit-unknown: 2px; -webkit-box-orient: horizontal; -webkit-box-orient: vertical; -webkit-box-orient: invalid; color: nonsense; @media all { width: 99px; } .内側 { height: 99px; } --名前: '😀'; color: blue; width: calc(1px + 2px);"sv;
-
-    auto declarations = parse_css_declaration_block_for_devtools(ParsingParams {}, source);
-    EXPECT_EQ(declarations.size(), 11u);
-
-    auto expect_declaration = [&](size_t index, Utf16View name, Utf16View value, Important important,
-                                  bool is_custom_property, bool is_name_valid, bool is_valid) {
-        EXPECT_EQ(declarations[index].name, name);
-        EXPECT_EQ(declarations[index].value, value);
-        EXPECT_EQ(declarations[index].important, important);
-        EXPECT_EQ(declarations[index].is_custom_property, is_custom_property);
-        EXPECT_EQ(declarations[index].is_name_valid, is_name_valid);
-        EXPECT_EQ(declarations[index].is_valid, is_valid);
-    };
-    expect_declaration(0, u"COLOR"sv, u"red"sv, Important::Yes, false, true, true);
-    expect_declaration(1, u"--custom"sv, u"token stream"sv, Important::No, true, true, true);
-    expect_declaration(2, u"unknown-property"sv, u"1px"sv, Important::No, false, false, false);
-    expect_declaration(3, u"-webkit-unknown"sv, u"2px"sv, Important::No, false, false, false);
-    expect_declaration(4, u"-webkit-box-orient"sv, u"horizontal"sv, Important::No, false, true, true);
-    expect_declaration(5, u"-webkit-box-orient"sv, u"vertical"sv, Important::No, false, true, true);
-    expect_declaration(6, u"-webkit-box-orient"sv, u"invalid"sv, Important::No, false, true, false);
-    expect_declaration(7, u"color"sv, u"nonsense"sv, Important::No, false, true, false);
-    expect_declaration(8, u"--名前"sv, u"'😀'"sv, Important::No, true, true, true);
-    expect_declaration(9, u"color"sv, u"blue"sv, Important::No, false, true, true);
-    expect_declaration(10, u"width"sv, u"calc(1px + 2px)"sv, Important::No, false, true, true);
 }
 
 }

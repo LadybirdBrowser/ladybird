@@ -334,7 +334,6 @@ public:
     u64 style_memory_of_frames();
     void begin_rendering_trace();
     String take_rendering_trace();
-    Utf16String style_engine_matched_rules();
     Utf16String dump_style_records(GC::Ptr<DOM::Node> root, bool custom_property_environments, bool layout, bool groups);
     void update_style();
     void set_user_style(Utf16String const& source);

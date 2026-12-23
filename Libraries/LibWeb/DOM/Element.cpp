@@ -3214,7 +3214,7 @@ Optional<PseudoElement&> Element::get_pseudo_element(CSS::PseudoElement type) co
     if (!pseudo_element_data)
         return {};
 
-    if (!CSS::Selector::PseudoElementSelector::is_known_pseudo_element_type(type)) {
+    if (!CSS::is_known_pseudo_element_type(type)) {
         return {};
     }
 
@@ -3298,7 +3298,7 @@ void Element::replace_custom_property_data(Optional<CSS::PseudoElement> pseudo_e
 void Element::install_custom_property_data(Layout::BegunRead const& read, Optional<CSS::PseudoElement> pseudo_element, RefPtr<CSS::CustomPropertyData const> data, CSS::IsAnimationOverlay is_animation_overlay)
 {
     VERIFY(data || is_animation_overlay == CSS::IsAnimationOverlay::No);
-    if (pseudo_element.has_value() && !CSS::Selector::PseudoElementSelector::is_known_pseudo_element_type(pseudo_element.value()))
+    if (pseudo_element.has_value() && !CSS::is_known_pseudo_element_type(pseudo_element.value()))
         return;
 
     if (!pseudo_element.has_value() || is_synthetic_pseudo_element(pseudo_element.value())) {
@@ -3349,7 +3349,7 @@ void Element::install_custom_property_data(Layout::BegunRead const& read, Option
 
 RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS::PseudoElement> pseudo_element) const
 {
-    if (pseudo_element.has_value() && !CSS::Selector::PseudoElementSelector::is_known_pseudo_element_type(pseudo_element.value()))
+    if (pseudo_element.has_value() && !CSS::is_known_pseudo_element_type(pseudo_element.value()))
         return nullptr;
 
     if (!pseudo_element.has_value() || is_synthetic_pseudo_element(pseudo_element.value())) {
@@ -3374,7 +3374,7 @@ RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS
 
 bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElement> pseudo_element) const
 {
-    if (pseudo_element.has_value() && !CSS::Selector::PseudoElementSelector::is_known_pseudo_element_type(pseudo_element.value()))
+    if (pseudo_element.has_value() && !CSS::is_known_pseudo_element_type(pseudo_element.value()))
         return false;
 
     if (!pseudo_element.has_value() || is_synthetic_pseudo_element(pseudo_element.value())) {
