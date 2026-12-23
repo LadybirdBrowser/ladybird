@@ -13,6 +13,7 @@ use crate::host::WebContentClientId;
 use crate::raster_host::FfiSharedMemoryMapper;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
+use libcompositing_rust::display_list::validate::{ValidationError, validate_canvas_2d_tape};
 use libcompositing_rust::display_list::window::RecordedWindow;
 use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messages::*};
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, SharedDisplayList};
@@ -29,7 +30,7 @@ pub enum PreparedWebContentMessage {
     RasterizeDisplayList(Box<PreparedRasterization>),
     RasterizeDisplayListWithoutReply(Box<PreparedRasterization>),
     CreateSnapshot(Box<PreparedSnapshot>),
-    Canvas2dStream(UpdateCanvas2dStream),
+    Canvas2dStream(Result<UpdateCanvas2dStream, ValidationError>),
 }
 
 type PrepareMessage = fn(
@@ -93,7 +94,14 @@ impl PreparedWebContentMessage {
                     ),
                 })))
             },
-            UpdateCanvas2dStream::MESSAGE_ID => |decoder, _, _, _| Ok(Self::Canvas2dStream(decoder.decode()?)),
+            UpdateCanvas2dStream::MESSAGE_ID => |decoder, _, _, _| {
+                let message: UpdateCanvas2dStream = decoder.decode()?;
+                let validation = message
+                    .segments
+                    .iter()
+                    .try_for_each(|segment| validate_canvas_2d_tape(&segment.tape));
+                Ok(Self::Canvas2dStream(validation.map(|()| message)))
+            },
             _ => return None,
         })
     }
