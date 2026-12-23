@@ -968,452 +968,827 @@ pub struct AccessorFunctionSnapshot {
     pub native: Option<NativeCallTarget>,
 }
 
-/// Built-in functions the compiler recognizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Intrinsic {
+// NB: Positions and ends past the end of the string clamp to its length, like the ones absent arguments stand for.
+const START: HelperOperand = HelperOperand::Int32 { absent: Some(0) };
+const END: HelperOperand = HelperOperand::Int32 { absent: Some(i32::MAX) };
+
+/// The `&'static HelperCall` of a `helper(...)` row of `intrinsics!`: `receiver; [arguments] => result`, as kinds of
+/// `HelperOperand` and `HelperResult`, then the locations the helper reads and writes, if it reads or writes any, and
+/// the facts about the builtin that hold (the `bool` fields of `HelperCall`).
+macro_rules! helper {
+    ($receiver:expr; [$($argument:expr),*] => $result:ident
+        $(, reads($($read:ident)|+))? $(, writes($($write:ident)|+))? $(, facts($($fact:ident),+))? $(,)?) => {
+        const {
+            use HelperOperand::*;
+            &{
+                let call = HelperCall {
+                    receiver: $receiver,
+                    arguments: &[$($argument),*],
+                    result: HelperResult::$result,
+                    reads: Locations::NONE$($(.union(Locations::$read))+)?,
+                    writes: Locations::NONE$($(.union(Locations::$write))+)?,
+                    extra_arguments_are_observable: false,
+                    declines_for_whole_kinds: false,
+                    reads_stack_frames: false,
+                };
+                $($(let call = HelperCall { $fact: true, ..call };)+)?
+                call
+            }
+        }
+    };
+}
+
+/// Defines `Intrinsic` with a row per builtin: its doc, its variant, and what JIT code knows about it. A row is
+/// `Variant;` for a builtin that the builder builds by itself, `Variant: helper(...);` for one that JIT code calls
+/// through its runtime helper (see `helper!`), `Variant: like(Other);` for one whose helper call is that of the row
+/// `Other`, and `Variant: returns_this;` for one that returns its `this` value.
+macro_rules! intrinsics {
+    (@helper_call) => { None };
+    (@helper_call returns_this) => { None };
+    (@helper_call helper($($row:tt)*)) => { Some(helper!($($row)*)) };
+    (@helper_call like($other:ident)) => { Intrinsic::$other.helper_call() };
+    (@returns_this returns_this) => { true };
+    (@returns_this $($kind:tt)*) => { false };
+    ($($(#[$attribute:meta])* $variant:ident $(($payload:ty))? $(: $kind:ident $(($($row:tt)*))?)?;)*) => {
+        /// Built-in functions the compiler recognizes.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Intrinsic {
+            $($(#[$attribute])* $variant $(($payload))?,)*
+        }
+
+        impl Intrinsic {
+            /// How JIT code calls the builtin through its runtime helper, if it does.
+            pub const fn helper_call(self) -> Option<&'static HelperCall> {
+                match self {
+                    $(Intrinsic::$variant { .. } => intrinsics!(@helper_call $($kind $(($($row)*))?)?),)*
+                }
+            }
+
+            /// Whether the builtin returns its `this` value, for `this` values of a kind at least: any value for
+            /// `ReturnsThisValue`, objects for `Object.prototype.valueOf`, and the primitives of their kind for the
+            /// `valueOf` of `Number.prototype`, `Boolean.prototype` and `String.prototype`, which take other steps
+            /// for wrapper objects and throw for other values.
+            pub fn returns_this_value(self) -> bool {
+                match self {
+                    $(Intrinsic::$variant { .. } => intrinsics!(@returns_this $($kind)?),)*
+                }
+            }
+        }
+    };
+}
+
+intrinsics! {
     /// `Function.prototype.apply`.
-    FunctionPrototypeApply,
+    FunctionPrototypeApply;
     /// `Function.prototype.call`.
-    FunctionPrototypeCall,
+    FunctionPrototypeCall;
     /// `Function.prototype.bind`.
-    FunctionPrototypeBind,
+    // NB: The helper declines where binding may run other code. The
+    //     first bound function of a realm makes the shape of bound
+    //     functions, and one of a target with another prototype than
+    //     %Function.prototype% the shape of functions with it (see
+    //     `ObjectCreate`).
+    FunctionPrototypeBind: helper(Value; [OptionalValue, Values] => Value, reads(NAMED), writes(SHAPES));
     /// `Function.prototype.toString`.
-    FunctionPrototypeToString,
+    // NB: The helper declines for values that are no functions, for
+    //     which the builtin throws. The source text of a function
+    //     never changes.
+    FunctionPrototypeToString: helper(Value; [] => Value);
     /// `Reflect.apply`.
-    ReflectApply,
+    ReflectApply;
     /// `Reflect.construct`.
-    ReflectConstruct,
+    ReflectConstruct;
     /// `Array.isArray`.
-    ArrayIsArray,
+    ArrayIsArray;
     /// `Array.of`.
-    ArrayOf,
+    ArrayOf;
     /// `BigInt`, the function, called.
-    BigIntConstructor,
+    // NB: The helper declines for values whose ToPrimitive may run code, and for those that NumberToBigInt
+    //     or ToBigInt throw for or parse. Only calls use it: constructs of BigInt throw.
+    BigIntConstructor: helper(Value; [Value] => Value);
     /// `BigInt.asIntN`.
-    BigIntAsIntN,
+    // NB: The helpers decline for negative numbers of bits, which ToIndex throws for, for values that are no
+    //     BigInts, whose ToBigInt may run code, throw or parse, and for results larger than a BigInt can be.
+    BigIntAsIntN: helper(Value; [Int32 { absent: None }, Value] => Value);
     /// `BigInt.asUintN`.
-    BigIntAsUintN,
+    BigIntAsUintN: like(BigIntAsIntN);
     /// `Array.prototype.concat` with one argument.
-    ArrayPrototypeConcat,
+    ArrayPrototypeConcat: helper(
+        Value; [Value] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS),
+        writes(SHAPES),
+        facts(extra_arguments_are_observable),
+    );
     /// `Array.prototype.push`.
-    ArrayPrototypePush,
+    ArrayPrototypePush;
     /// `Array.prototype.includes`.
-    ArrayPrototypeIncludes,
+    // NB: The helpers decline for receivers that are neither empty arrays nor simple packed arrays, whose
+    //     elements a search may read through getters and proxies.
+    ArrayPrototypeIncludes: helper(Value; [Value, Int32 { absent: Some(0) }] => Value, reads(ELEMENTS_AND_COUNTS));
     /// `Array.prototype.indexOf`.
-    ArrayPrototypeIndexOf,
+    ArrayPrototypeIndexOf: like(ArrayPrototypeIncludes);
     /// `Array.prototype.join`.
-    ArrayPrototypeJoin,
+    // NB: The helper declines for receivers that are neither empty nor simple packed arrays, for elements
+    //     whose ToString may run code or throw, for separators that are neither undefined nor strings, and
+    //     for results longer than a string can be.
+    ArrayPrototypeJoin: helper(Value; [OptionalValue] => Value, reads(ELEMENTS_AND_COUNTS));
     /// `Array.prototype.pop`.
-    ArrayPrototypePop,
+    ArrayPrototypePop;
     /// `Array.prototype.shift`.
-    ArrayPrototypeShift,
+    ArrayPrototypeShift: helper(Value; [] => Value, reads(ELEMENTS_AND_COUNTS | SHAPES), writes(ELEMENTS_AND_COUNTS));
     /// `Array.prototype.slice`.
-    ArrayPrototypeSlice,
+    // NB: The helper declines for receivers that are no simple
+    //     packed arrays, whose elements a slice may read through
+    //     getters and proxies, and where the realm does not know
+    //     yet that ArraySpeciesCreate makes a plain array, which the
+    //     builtin finds out. Holey arrays, arrays with named
+    //     properties like an own constructor and other objects take
+    //     the slow path before the call. An end of i32::MAX is the
+    //     length of every array it takes, as an absent end is.
+    ArrayPrototypeSlice: helper(
+        PackedArrayWithoutNamedProperties; [START, Int32 { absent: Some(i32::MAX) }] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS),
+    );
     /// `Array.prototype.splice`.
-    ArrayPrototypeSplice,
+    ArrayPrototypeSplice;
     /// `Array.prototype.unshift` with one argument.
-    ArrayPrototypeUnshift,
+    // NB: The helper declines for receivers whose Sets of elements and length may be observable or throw.
+    ArrayPrototypeUnshift: helper(
+        Value; [Value] => Value,
+        reads(SHAPES | ELEMENTS_AND_COUNTS),
+        writes(ELEMENTS_AND_COUNTS),
+        facts(extra_arguments_are_observable),
+    );
     /// `Array.prototype.reverse`.
-    ArrayPrototypeReverse,
+    // NB: The helper declines for receivers that are no simple packed or empty arrays, whose Gets, Sets and
+    //     Deletes of elements may be observable or throw. It reverses the elements in place.
+    ArrayPrototypeReverse: helper(PackedElements; [] => Value, reads(ELEMENTS_AND_COUNTS), writes(ELEMENTS));
     /// `ArraySpeciesCreate(originalArray, length)` of the builtins written
     /// in JavaScript, like `Array.prototype.map`.
-    ArraySpeciesCreate,
+    // NB: The helper asks whether @@species is unchanged. The first
+    //     time a realm finds out, it makes the shape of %Array% a
+    //     prototype shape to watch it.
+    // NB: The helper asks whether @@species is unchanged, whose first
+    //     watch writes shapes, like `ArrayPrototypeConcat`. It looks
+    //     for an own `constructor` of the array.
+    ArraySpeciesCreate: helper(
+        Value; [Value, Int32 { absent: None }] => Value, reads(NAMED), writes(SHAPES), facts(declines_for_whole_kinds)
+    );
     /// `Object.is`.
-    ObjectIs,
+    ObjectIs: helper(Value; [Value, Value] => Bool);
     /// `Object.keys`.
-    ObjectKeys,
+    ObjectKeys: helper(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS));
     /// `Object.keys` when only the length of the result is needed.
-    ObjectKeysLength,
+    ObjectKeysLength: helper(Value; [Value] => Int32, reads(SHAPES | ELEMENTS_AND_COUNTS));
     /// `Object.values`.
-    ObjectValues,
+    // NB: The helpers decline for values that are no objects, which
+    //     the builtins convert, and for objects whose shapes and
+    //     storage do not hold all their own properties as data
+    //     properties, whose values the builtins may read through
+    //     getters and proxy traps.
+    ObjectValues: helper(Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS));
     /// `Object.entries`.
-    ObjectEntries,
+    ObjectEntries: like(ObjectValues);
     /// `Object.getPrototypeOf` and `Reflect.getPrototypeOf`, which agree
     /// for objects.
-    GetPrototypeOf,
+    // NB: The helper declines for values that are no objects, for
+    //     which one builtin throws and the other converts them, and
+    //     for objects without the ordinary [[GetPrototypeOf]], whose
+    //     builtins run other code.
+    GetPrototypeOf: helper(Value; [Value] => Lookup, reads(SHAPES));
     /// `Object.create`.
-    ObjectCreate,
+    // NB: The first object that inherits from an object makes the
+    //     shape of that object a prototype shape, and the transition
+    //     to the shape of objects with that prototype leaves the
+    //     realm's empty object shape unstable.
+    ObjectCreate: helper(
+        Value; [Value, OptionalValue] => Value, reads(SHAPES), writes(SHAPES), facts(extra_arguments_are_observable)
+    );
     /// `Object.assign` with at most one source.
-    ObjectAssign,
+    // NB: The helper declines, before it copies anything, where the
+    //     target does not take all properties of the source in one
+    //     go (see `ObjectCreate`). Copying changes the shape of the
+    //     target without a transition, and keeps a copy plan, with
+    //     the shapes it makes, on the shape of the source.
+    ObjectAssign: helper(
+        Value; [Value, OptionalValue] => Value,
+        reads(NAMED | ELEMENT_COUNTS),
+        writes(NAMED),
+        facts(extra_arguments_are_observable, declines_for_whole_kinds),
+    );
     /// `Object.getOwnPropertyNames`.
-    ObjectGetOwnPropertyNames,
+    // NB: Like `ObjectKeys`, whose shape the helper reads the keys
+    //     from too. The index keys come from the elements.
+    ObjectGetOwnPropertyNames: helper(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS));
     /// `Object.getOwnPropertySymbols`.
-    ObjectGetOwnPropertySymbols,
+    ObjectGetOwnPropertySymbols: like(ObjectGetOwnPropertyNames);
     /// `Object.getOwnPropertyDescriptor`.
-    ObjectGetOwnPropertyDescriptor,
+    // NB: The helper declines for an object key, where the object
+    //     lacks the ordinary internal methods, and where the realm
+    //     has not made the shape of the descriptor object yet. It reads a property and makes an
+    //     object, which changes nothing that compiled code caches.
+    ObjectGetOwnPropertyDescriptor: helper(
+        Value; [Value, Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
+    );
     /// `Object.defineProperty`.
-    ObjectDefineProperty,
+    // NB: The helpers decline, before they define anything, where the
+    //     fields of the attributes are not data properties of
+    //     objects with the ordinary lookups, or the target lacks the
+    //     ordinary internal methods. Defining changes shapes and
+    //     slots.
+    ObjectDefineProperty: helper(Value; [Value, Value, Value] => Value, reads(NAMED), writes(NAMED));
     /// `Reflect.defineProperty`.
-    ReflectDefineProperty,
+    ReflectDefineProperty: like(ObjectDefineProperty);
     /// `Object.prototype.hasOwnProperty`.
-    ObjectPrototypeHasOwnProperty,
+    ObjectPrototypeHasOwnProperty;
     /// `Object.prototype.isPrototypeOf`.
-    ObjectPrototypeIsPrototypeOf,
+    ObjectPrototypeIsPrototypeOf;
     /// The getter of `Object.prototype.__proto__`.
-    ObjectPrototypeProtoGetter,
+    // NB: Like `GetPrototypeOf`, of the `this` value, for which the
+    //     getter converts primitives to objects.
+    ObjectPrototypeProtoGetter: helper(Value; [] => Lookup, reads(SHAPES));
     /// `Object.prototype.toString`.
-    ObjectPrototypeToString,
+    // NB: The helper gives what the special property cache of the
+    //     shape of an object knows the builtin gives, which depends on
+    //     the shapes and the @@toStringTag properties along its
+    //     prototype chain, the strings for undefined and null, and for
+    //     strings, numbers and booleans whose prototypes have no
+    //     @@toStringTag along their chains, and declines for the rest.
+    ObjectPrototypeToString: helper(Value; [] => Lookup, reads(NAMED));
     /// `Object.hasOwn`.
-    ObjectHasOwn,
+    ObjectHasOwn;
     /// `Reflect.has`.
-    ReflectHas,
+    ReflectHas;
     /// `Reflect.ownKeys`.
-    ReflectOwnKeys,
+    ReflectOwnKeys: like(ObjectGetOwnPropertyNames);
     /// `Reflect.get`.
-    ReflectGet,
+    // NB: The helper looks up string keys in the VM's keyed property
+    //     lookup cache, and declines where it misses and for values
+    //     that are no data properties, whose getters are code. It
+    //     reads the elements of indices, also of strings that are
+    //     array indices, where indexed storage alone decides what a
+    //     keyed get gives, and the length of arrays. A data property
+    //     has its value whatever the receiver is.
+    ReflectGet: helper(Value; [Value, Value] => Lookup, reads(NAMED | ELEMENTS_AND_COUNTS));
     /// `Error.isError`.
-    ErrorIsError,
+    // NB: Whether an object is an error never changes, so the helper
+    //     reads nothing and never declines.
+    ErrorIsError: helper(Value; [Value] => Lookup);
     /// `Object.isExtensible`.
-    ObjectIsExtensible,
+    ObjectIsExtensible;
     /// `Reflect.isExtensible`.
-    ReflectIsExtensible,
+    ReflectIsExtensible;
     /// `Object.isFrozen`.
-    ObjectIsFrozen,
+    // NB: The helpers also decline for non-extensible objects whose own properties are not only those of
+    //     their shape, like arrays with elements. They read the attributes of the properties of the shape,
+    //     and whether the values of the properties are accessors.
+    ObjectIsFrozen: helper(Value; [Value] => Lookup, reads(NAMED));
     /// `Object.isSealed`.
-    ObjectIsSealed,
+    ObjectIsSealed: like(ObjectIsFrozen);
     /// `String.fromCharCode`.
-    StringFromCharCode,
+    StringFromCharCode;
     /// `String.fromCodePoint`.
-    StringFromCodePoint,
+    StringFromCodePoint;
     /// `String`, the constructor, called as a function.
-    StringConstructor,
+    StringConstructor;
     /// `new String(string)` of a string: the String object of the string,
     /// as the String constructor (the `this` value) makes it in its realm,
     /// being its own NewTarget. No call site names it.
-    NewStringObject,
+    // NB: The helper never declines.
+    NewStringObject: helper(Value; [String] => Value);
     /// `Map`, the constructor, which JIT code only constructs.
-    MapConstructor,
+    MapConstructor;
     /// `Set`, the constructor, which JIT code only constructs.
-    SetConstructor,
+    SetConstructor;
     /// `WeakMap`, the constructor, which JIT code only constructs.
-    WeakMapConstructor,
+    WeakMapConstructor;
     /// `WeakSet`, the constructor, which JIT code only constructs.
-    WeakSetConstructor,
+    WeakSetConstructor;
     /// `new Map()`: a new empty Map, as the Map constructor (the `this`
     /// value) makes it in its realm, being its own NewTarget. No call site
     /// names it, nor the three like it.
-    NewMap,
+    // NB: The helpers never decline. The first object of a kind with
+    //     a prototype makes the shape of the prototype a prototype shape.
+    NewMap: helper(Value; [] => Value, writes(SHAPES));
     /// `new Set()`, like `NewMap`.
-    NewSet,
+    NewSet: like(NewMap);
     /// `new WeakMap()`, like `NewMap`.
-    NewWeakMap,
+    NewWeakMap: like(NewMap);
     /// `new WeakSet()`, like `NewMap`.
-    NewWeakSet,
+    NewWeakSet: like(NewMap);
     /// `Proxy`, the constructor, which only constructs.
-    ProxyConstructor,
+    ProxyConstructor;
     /// `new Proxy(target, handler)`: the proxy that ProxyCreate makes of an
     /// object target and handler. No call site names it.
-    NewProxy,
+    // NB: The helper declines where the target or the handler is no
+    //     object, for which ProxyCreate throws.
+    NewProxy: helper(Value; [Value, Value] => Value);
     /// `Array`, the constructor, called as a function.
-    ArrayConstructor,
+    ArrayConstructor;
     /// `Object`, the constructor, called as a function.
-    ObjectConstructor,
+    ObjectConstructor;
     /// `Number`, the constructor, called as a function.
-    NumberConstructor,
+    NumberConstructor: helper(Value; [Value] => Value);
     /// `Number.prototype.toString`.
-    NumberPrototypeToString,
+    NumberPrototypeToString: helper(Value; [Int32 { absent: Some(10) }] => Value);
     /// `Number.prototype.toFixed`.
-    NumberPrototypeToFixed,
+    // NB: The helpers decline for `this` values that are neither
+    //     numbers nor Number objects, for digit counts that are
+    //     neither numbers nor undefined, whose conversion may run
+    //     code, and where the builtins throw.
+    NumberPrototypeToFixed: helper(Value; [OptionalValue] => Value);
     /// `Number.prototype.toPrecision`.
-    NumberPrototypeToPrecision,
+    NumberPrototypeToPrecision: like(NumberPrototypeToFixed);
     /// `Number.prototype.toExponential`.
-    NumberPrototypeToExponential,
+    NumberPrototypeToExponential: like(NumberPrototypeToFixed);
     /// `isNaN`.
-    GlobalIsNaN,
+    GlobalIsNaN;
     /// `Number.isNaN`.
-    NumberIsNaN,
+    NumberIsNaN;
     /// `isFinite`.
-    GlobalIsFinite,
+    GlobalIsFinite;
     /// `Number.isFinite`.
-    NumberIsFinite,
+    NumberIsFinite;
     /// `Number.isInteger`.
-    NumberIsInteger,
+    NumberIsInteger;
     /// `Number.isSafeInteger`.
-    NumberIsSafeInteger,
+    NumberIsSafeInteger;
     /// `parseInt`, which is also `Number.parseInt`.
-    GlobalParseInt,
+    GlobalParseInt;
     /// Steps 2 to 16 of `parseInt(string, radix)`, of a string (the `this`
     /// value) and an int32 radix, which parse the string. No call site
     /// names it.
-    ParseIntOfString,
+    // NB: Parsing makes a number, without a cell, and never declines.
+    ParseIntOfString: helper(String; [Int32 { absent: Some(0) }] => Lookup);
     /// `Boolean`, the constructor, called as a function.
-    BooleanConstructor,
+    BooleanConstructor;
     /// `Symbol`, called as a function (constructing it throws).
-    SymbolConstructor,
+    // NB: The helper declines for descriptions that are no string or
+    //     undefined, whose conversion may run code. Every call makes
+    //     a new symbol.
+    SymbolConstructor: helper(Value; [OptionalValue] => Value);
     /// `Symbol.prototype.toString`.
-    SymbolPrototypeToString,
+    // NB: The helper declines for `this` values that are no symbol,
+    //     like Symbol objects, which the slow path unwraps.
+    SymbolPrototypeToString: helper(Value; [] => Value);
     /// `RegExp`, the constructor, called as a function. Constructs of it
     /// use `NewRegExpObject`.
-    RegExpConstructor,
+    // NB: Called with a string pattern, RegExp makes the RegExp
+    //     object `new RegExp` makes. The helpers decline for flags
+    //     that are no string or undefined, for patterns and flags the
+    //     constructor throws for, and for a constructor of another
+    //     realm than the code: they run in the realm of the code,
+    //     where RegExpAlloc would compare NewTarget with the wrong
+    //     %RegExp% for the legacy features. The first RegExp object
+    //     of a realm makes the shape of RegExp objects (see
+    //     `ObjectCreate`).
+    RegExpConstructor: helper(Value; [String, OptionalValue] => Value, writes(SHAPES));
     /// `new RegExp(pattern, flags)` of a string pattern and string or
     /// absent flags: the RegExp object the RegExp constructor (the `this`
     /// value) makes, being its own NewTarget. No call site names it.
-    NewRegExpObject,
+    NewRegExpObject: like(RegExpConstructor);
     /// The getter of `%TypedArray%.prototype.length`.
-    TypedArrayPrototypeLength,
+    TypedArrayPrototypeLength;
     /// `Math.max`.
-    MathMax,
+    MathMax;
     /// `Math.min`.
-    MathMin,
+    MathMin;
     /// `Math.imul`.
-    MathImul,
+    MathImul;
     /// `String.prototype.indexOf`.
-    StringPrototypeIndexOf,
+    StringPrototypeIndexOf: helper(String; [String, START] => Int32);
     /// `String.prototype.toLowerCase`.
-    StringPrototypeToLowerCase,
+    StringPrototypeToLowerCase: helper(String; [] => String);
     /// `String.prototype.toUpperCase`.
-    StringPrototypeToUpperCase,
+    StringPrototypeToUpperCase: like(StringPrototypeToLowerCase);
     /// `String.prototype.lastIndexOf`.
-    StringPrototypeLastIndexOf,
+    StringPrototypeLastIndexOf: helper(String; [String, END] => Int32);
     /// `String.prototype.includes`.
-    StringPrototypeIncludes,
+    StringPrototypeIncludes: helper(String; [String, START] => Bool);
     /// `String.prototype.startsWith`.
-    StringPrototypeStartsWith,
+    StringPrototypeStartsWith: like(StringPrototypeIncludes);
     /// `String.prototype.endsWith`.
-    StringPrototypeEndsWith,
+    StringPrototypeEndsWith: helper(String; [String, END] => Bool);
     /// `String.prototype.slice`.
-    StringPrototypeSlice,
+    // NB: A length past the end of the string clamps to the rest of
+    //     it, like the undefined length that an absent one is.
+    StringPrototypeSlice: helper(String; [START, END] => String);
     /// `String.prototype.substring`.
-    StringPrototypeSubstring,
+    StringPrototypeSubstring: like(StringPrototypeSlice);
     /// `String.prototype.substr`.
-    StringPrototypeSubstr,
+    StringPrototypeSubstr: like(StringPrototypeSlice);
     /// `String.prototype.trim`.
-    StringPrototypeTrim,
+    StringPrototypeTrim: like(StringPrototypeToLowerCase);
     /// `String.prototype.trimStart`.
-    StringPrototypeTrimStart,
+    StringPrototypeTrimStart: like(StringPrototypeToLowerCase);
     /// `String.prototype.trimEnd`.
-    StringPrototypeTrimEnd,
+    StringPrototypeTrimEnd: like(StringPrototypeToLowerCase);
     /// `String.prototype.valueOf`, and `String.prototype.toString`, which
     /// takes the same steps: returns its `this` value where it is a string.
-    StringPrototypeValueOf,
+    StringPrototypeValueOf: returns_this;
     /// `String.prototype.concat`.
-    StringPrototypeConcat,
+    StringPrototypeConcat;
     /// `String.prototype.padStart`.
-    StringPrototypePadStart,
+    // NB: The helpers decline for fill strings that are objects,
+    //     whose conversion may run code, and for symbols and results
+    //     too long for a string, which the builtins throw for.
+    StringPrototypePadStart: helper(String; [Int32 { absent: None }, OptionalValue] => Value);
     /// `String.prototype.padEnd`.
-    StringPrototypePadEnd,
+    StringPrototypePadEnd: like(StringPrototypePadStart);
     /// `String.prototype.localeCompare`.
-    StringPrototypeLocaleCompare,
+    // NB: Without locales and options, the builtin compares with the
+    //     default collator of the realm. The helper declines where
+    //     the realm has not made it yet: making it runs the
+    //     Intl.Collator constructor, which changes shapes.
+    StringPrototypeLocaleCompare: helper(String; [String] => Value, facts(extra_arguments_are_observable));
     /// `String.prototype.toLocaleLowerCase`.
-    StringPrototypeToLocaleLowerCase,
+    // NB: Without locales, the builtins map the case for the default
+    //     locale.
+    StringPrototypeToLocaleLowerCase: helper(String; [] => String, facts(extra_arguments_are_observable));
     /// `String.prototype.toLocaleUpperCase`.
-    StringPrototypeToLocaleUpperCase,
+    StringPrototypeToLocaleUpperCase: like(StringPrototypeToLocaleLowerCase);
     /// `String.prototype.match`.
-    StringPrototypeMatch,
+    // NB: The helpers take the steps of the builtins where they run
+    //     no code (see the running_no_code() functions of
+    //     StringPrototype): for string patterns, and RegExp objects
+    //     whose symbol methods the builtins find and run without
+    //     running code, which read and write their lastIndex. They
+    //     decline otherwise, and where the builtins throw. Match and
+    //     search make a RegExp object of a string pattern, and the
+    //     first one of a realm makes the shape of RegExp objects (see
+    //     `ObjectCreate`).
+    StringPrototypeMatch: helper(String; [Value] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES));
     /// `String.prototype.search`.
-    StringPrototypeSearch,
+    StringPrototypeSearch: like(StringPrototypeMatch);
     /// `String.prototype.matchAll`.
-    StringPrototypeMatchAll,
+    StringPrototypeMatchAll: helper(String; [Value] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES));
     /// `String.prototype.replace`.
-    StringPrototypeReplace,
+    StringPrototypeReplace: helper(String; [Value, Primitive] => Value, reads(NAMED), writes(NAMED_SLOTS));
     /// `String.prototype.replaceAll`.
-    StringPrototypeReplaceAll,
+    StringPrototypeReplaceAll: like(StringPrototypeReplace);
     /// `String.prototype.split`.
-    StringPrototypeSplit,
+    StringPrototypeSplit: helper(String; [Value, OptionalValue] => Value, reads(NAMED), writes(NAMED_SLOTS));
     /// `RegExp.prototype.exec`.
-    RegExpPrototypeExec,
+    // NB: RegExpBuiltinExec reads and writes lastIndex.
+    RegExpPrototypeExec: helper(Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS));
     /// `RegExp.prototype.test`.
-    RegExpPrototypeTest,
+    // NB: The helper asks whether the realm's RegExp intrinsics are
+    //     unchanged. The first time a realm finds out, it makes
+    //     the shape of %RegExp% a prototype shape to watch them.
+    RegExpPrototypeTest: helper(Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES));
     /// The getter of a flag of `RegExp.prototype`, like `global`.
-    RegExpPrototypeFlag(RegExpFlag),
+    // NB: The helper declines for receivers that are no RegExp object,
+    //     which the getter throws for, or returns undefined for if
+    //     they are %RegExp.prototype%. Only RegExp.prototype.compile,
+    //     a native function, changes the flags of a RegExp object,
+    //     and the lastIndex property, a named slot, with them.
+    RegExpPrototypeFlag(RegExpFlag): helper(Value; [] => Lookup, reads(NAMED_SLOTS));
     /// The getter of a field of a Temporal object (see `TemporalField`), like `Temporal.PlainTime.prototype.hour`.
-    TemporalGetter(TemporalField),
+    // NB: The helpers decline for receivers that are no Temporal
+    //     object of their kind, which the getters throw for. The
+    //     fields of Temporal objects never change, so the helpers
+    //     read nothing that can change.
+    TemporalGetter(TemporalField): helper(Value; [] => Lookup);
     /// `RegExp.prototype[@@match]`.
-    RegExpPrototypeSymbolMatch,
+    // NB: The helpers take the steps of the builtins where they run
+    //     no code, on RegExp objects that have the shape they were
+    //     made with and lastIndex values that are numbers, while the
+    //     properties of RegExp.prototype the steps read are the
+    //     builtins of the realm, and decline otherwise, also for
+    //     replacements with substitutions, limits that are no number
+    //     or undefined, and where the builtins throw. They read and
+    //     write lastIndex.
+    RegExpPrototypeSymbolMatch: helper(Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS));
     /// `RegExp.prototype[@@search]`.
-    RegExpPrototypeSymbolSearch,
+    RegExpPrototypeSymbolSearch: like(RegExpPrototypeSymbolMatch);
     /// `RegExp.prototype[@@replace]`.
-    RegExpPrototypeSymbolReplace,
+    RegExpPrototypeSymbolReplace: helper(Value; [String, String] => Value, reads(NAMED), writes(NAMED_SLOTS));
     /// `RegExp.prototype[@@split]`.
-    RegExpPrototypeSymbolSplit,
+    RegExpPrototypeSymbolSplit: helper(Value; [String, OptionalValue] => Value, reads(NAMED), writes(NAMED_SLOTS));
     /// `RegExp.prototype[@@matchAll]`.
-    RegExpPrototypeSymbolMatchAll,
+    // NB: The helpers take the steps of the builtins where they run
+    //     no code (see `symbol_match_all_running_no_code()` and
+    //     `match_all_running_no_code()` of the runtime), and decline
+    //     otherwise, and where the builtins throw. They make a RegExp
+    //     object and a RegExp String iterator, and the first of
+    //     either in a realm makes the shape of objects with its
+    //     prototype (see `ObjectCreate`).
+    RegExpPrototypeSymbolMatchAll: helper(Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES));
     /// `Map.prototype.get`.
-    MapPrototypeGet,
+    // NB: The helpers decline for receivers that are no collection of
+    //     their kind, which the builtins throw for. They hash and
+    //     compare keys without making cells. A collection of garbage
+    //     drops only the entries of weak collections whose keys died,
+    //     which no code can look up anymore, so a lookup stays right
+    //     across allocations.
+    MapPrototypeGet: helper(Value; [Value] => Lookup, reads(COLLECTIONS));
     /// `Map.prototype.has`.
-    MapPrototypeHas,
+    MapPrototypeHas: like(MapPrototypeGet);
     /// `Map.prototype.set`.
-    MapPrototypeSet,
+    MapPrototypeSet: helper(Value; [Value, Value] => Value, reads(COLLECTIONS), writes(COLLECTIONS));
     /// `Map.prototype.delete`.
-    MapPrototypeDelete,
+    // NB: Like the lookups, these decline for receivers of other
+    //     kinds, and the setters of weak collections also for keys
+    //     that cannot be held weakly, which the builtins throw for.
+    MapPrototypeDelete: helper(Value; [Value] => Value, reads(COLLECTIONS), writes(COLLECTIONS));
     /// `Set.prototype.has`.
-    SetPrototypeHas,
+    SetPrototypeHas: like(MapPrototypeGet);
     /// `Set.prototype.add`.
-    SetPrototypeAdd,
+    SetPrototypeAdd: like(MapPrototypeDelete);
     /// `Set.prototype.delete`.
-    SetPrototypeDelete,
+    SetPrototypeDelete: like(MapPrototypeDelete);
     /// `WeakMap.prototype.get`.
-    WeakMapPrototypeGet,
+    WeakMapPrototypeGet: like(MapPrototypeGet);
     /// `WeakMap.prototype.has`.
-    WeakMapPrototypeHas,
+    WeakMapPrototypeHas: like(MapPrototypeGet);
     /// `WeakMap.prototype.set`.
-    WeakMapPrototypeSet,
+    WeakMapPrototypeSet: like(MapPrototypeSet);
     /// `WeakSet.prototype.has`.
-    WeakSetPrototypeHas,
+    WeakSetPrototypeHas: like(MapPrototypeGet);
     /// `WeakSet.prototype.add`.
-    WeakSetPrototypeAdd,
+    WeakSetPrototypeAdd: like(MapPrototypeDelete);
     /// The getter of `Map.prototype.size`.
-    MapPrototypeSize,
+    // NB: The helpers decline for receivers that are no collection of
+    //     their kind, which the getters throw for, and count the
+    //     entries without making cells.
+    MapPrototypeSize: helper(Value; [] => Lookup, reads(COLLECTIONS));
     /// The getter of `Set.prototype.size`.
-    SetPrototypeSize,
+    SetPrototypeSize: like(MapPrototypeSize);
     /// The getter of `%TypedArray%.prototype.byteLength`.
-    TypedArrayPrototypeByteLength,
+    // NB: The helpers decline for receivers that are no view or
+    //     buffer of their kind, which the getters throw for, and
+    //     ArrayBuffer.prototype.byteLength also for shared buffers.
+    //     The views of growable shared buffers, whose length
+    //     another thread may change, take the slow path. Lengths
+    //     and offsets of views and buffers change only in calls,
+    //     which write everything, and the buffer of a DataView
+    //     never changes.
+    TypedArrayPrototypeByteLength: helper(Value; [] => Lookup, reads(TYPED_ARRAY_STORAGE));
     /// The getter of `%TypedArray%.prototype.byteOffset`.
-    TypedArrayPrototypeByteOffset,
+    TypedArrayPrototypeByteOffset: like(TypedArrayPrototypeByteLength);
     /// The getter of `DataView.prototype.buffer`.
-    DataViewPrototypeBuffer,
+    // NB: The buffer of a view never changes. The helpers decline for
+    //     receivers that are no view of their kind, which the getters
+    //     throw for.
+    DataViewPrototypeBuffer: helper(Value; [] => Lookup);
     /// The getter of `DataView.prototype.byteLength`.
-    DataViewPrototypeByteLength,
+    DataViewPrototypeByteLength: like(TypedArrayPrototypeByteLength);
     /// The getter of `DataView.prototype.byteOffset`.
-    DataViewPrototypeByteOffset,
+    DataViewPrototypeByteOffset: like(TypedArrayPrototypeByteLength);
     /// The getter of `ArrayBuffer.prototype.byteLength`.
-    ArrayBufferPrototypeByteLength,
+    ArrayBufferPrototypeByteLength: like(TypedArrayPrototypeByteLength);
     /// The getter of `SharedArrayBuffer.prototype.byteLength`.
-    SharedArrayBufferPrototypeByteLength,
+    // NB: The helper declines for receivers that are no
+    //     SharedArrayBuffer, which the getter throws for, and for
+    //     growable ones, whose length another thread may change.
+    //     The length of a fixed-length one never changes.
+    SharedArrayBufferPrototypeByteLength: helper(Value; [] => Lookup);
     /// The getter of `%TypedArray%.prototype.buffer`.
-    TypedArrayPrototypeBuffer,
+    TypedArrayPrototypeBuffer: like(DataViewPrototypeBuffer);
     /// The getter of `%TypedArray%.prototype[@@toStringTag]`.
-    TypedArrayPrototypeToStringTag,
+    // NB: The helper never declines: the getter answers undefined
+    //     for receivers that are no typed array. The name of the kind
+    //     of a typed array never changes, but its string may be made
+    //     on the first get.
+    TypedArrayPrototypeToStringTag: helper(Value; [] => Value);
     /// `%TypedArray%.prototype.set`.
-    TypedArrayPrototypeSet,
+    // NB: The helper declines for receivers that are no typed array,
+    //     negative offsets, and sources whose steps would run code,
+    //     clone a buffer or throw (see
+    //     `set_typed_array_without_running_code()`). It reads the
+    //     elements of an array source.
+    TypedArrayPrototypeSet: helper(
+        Value; [Value, Int32 { absent: Some(0) }] => Value,
+        reads(ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE),
+        writes(ELEMENTS),
+    );
     /// `%TypedArray%.prototype.fill`.
-    TypedArrayPrototypeFill,
+    // NB: The end is undefined or an int32. The helper declines for
+    //     receivers that are no typed array or are out of bounds,
+    //     values of another type than the elements, which the builtin
+    //     converts, and ends of other types.
+    TypedArrayPrototypeFill: helper(
+        Value; [Value, Int32 { absent: Some(0) }, OptionalValue] => Value, reads(TYPED_ARRAY_STORAGE), writes(ELEMENTS)
+    );
     /// `%TypedArray%.prototype.subarray`.
-    TypedArrayPrototypeSubarray,
+    // NB: The end is undefined or an int32. The helper declines for
+    //     receivers that are no typed array or are out of bounds, and
+    //     where SpeciesConstructor would not find the default
+    //     constructor without running code (see
+    //     `subarray_without_running_code()`): it reads named
+    //     properties of the receiver, its prototype and constructors.
+    //     Creating the view may create a shape.
+    TypedArrayPrototypeSubarray: helper(
+        Value; [Int32 { absent: Some(0) }, OptionalValue] => Value, reads(NAMED | TYPED_ARRAY_STORAGE), writes(SHAPES)
+    );
     /// `ArrayBuffer.isView`.
-    ArrayBufferIsView,
+    // NB: The receiver is the ArrayBuffer constructor, which the
+    //     builtin ignores. An absent argument is no view.
+    ArrayBufferIsView: helper(Value; [OptionalValue] => Bool);
     /// `Promise.prototype.then`.
-    PromisePrototypeThen,
+    // NB: The helpers decline for receivers that are no promise with
+    //     the shape of new promises of the realm, where the realm does
+    //     not know that SpeciesConstructor gives %Promise% (and for
+    //     catch and finally, that %Promise.prototype%.then is the
+    //     builtin), and for rejected promises nothing has handled, for
+    //     which the builtin tells the host. The promises and the jobs
+    //     they queue are in no location: only calls change them, and
+    //     calls that allocate stay where they are and in their order.
+    //     Absent arguments are undefined.
+    PromisePrototypeThen: helper(
+        Value; [OptionalValue, OptionalValue] => Value, facts(declines_for_whole_kinds, reads_stack_frames)
+    );
     /// `Promise.prototype.catch`.
-    PromisePrototypeCatch,
+    PromisePrototypeCatch: helper(Value; [OptionalValue] => Value, facts(declines_for_whole_kinds, reads_stack_frames));
     /// `Promise.prototype.finally`.
-    PromisePrototypeFinally,
+    PromisePrototypeFinally: like(PromisePrototypeCatch);
     /// `Promise.resolve`.
-    PromiseResolve,
+    // NB: The receiver is the constructor, for which the helper
+    //     declines unless it is %Promise% of the realm. It declines
+    //     for objects whose resolution may run code (see
+    //     `try_promise_resolve()`).
+    PromiseResolve: helper(Value; [OptionalValue] => Value, facts(declines_for_whole_kinds));
     /// `ArrayBuffer`, the constructor, which JIT code only constructs.
-    ArrayBufferConstructor,
+    ArrayBufferConstructor;
     /// `SharedArrayBuffer`, the constructor, which JIT code only constructs.
-    SharedArrayBufferConstructor,
+    SharedArrayBufferConstructor;
     /// `new ArrayBuffer(length)` of the ArrayBuffer constructor (the `this`
     /// value) and an int32 length: the buffer that it constructs in its
     /// realm, being its own NewTarget. No call site names it.
-    NewArrayBuffer,
+    // NB: The constructor is the receiver. Its helper constructs in
+    //     the constructor's realm, and declines for negative lengths,
+    //     lengths too long for a buffer and buffers it cannot
+    //     allocate, which the construct throws for. Creating the
+    //     buffer may create a shape.
+    NewArrayBuffer: helper(Value; [Int32 { absent: Some(0) }] => Value, writes(SHAPES));
     /// `new SharedArrayBuffer(length)`, like `NewArrayBuffer`.
-    NewSharedArrayBuffer,
+    NewSharedArrayBuffer: like(NewArrayBuffer);
     /// The constructor of a typed array class, like `Uint8Array`.
-    TypedArrayConstructor,
+    TypedArrayConstructor;
     /// `new T(length)` of a typed array constructor `T` (the `this` value)
     /// and an int32 length: the typed array that `T` constructs in its
     /// realm, being its own NewTarget. No call site names it.
-    NewTypedArray,
+    // NB: The constructor is the receiver. Its helper constructs
+    //     in the constructor's realm, and declines for negative
+    //     lengths and lengths too long for a buffer, which the
+    //     construct throws for. The first array of a kind makes
+    //     the shape of the prototype of the kind a prototype shape.
+    NewTypedArray: helper(Value; [Int32 { absent: Some(0) }] => Value, writes(SHAPES));
     /// `DataView.prototype.getFloat16`, of a byte index and a byte order
     /// (see `GraphBuilder::build_data_view_access()`).
-    DataViewPrototypeGetFloat16,
+    // NB: The calls pass the byte index and the byte order (not
+    //     zero for little-endian) as int32 values. The helpers
+    //     decline for receivers that are no DataView, negative
+    //     indices and accesses out of bounds, which the builtins
+    //     throw for.
+    DataViewPrototypeGetFloat16: helper(
+        Value; [Int32 { absent: Some(0) }, Int32 { absent: Some(0) }] => Value, reads(ELEMENTS | TYPED_ARRAY_STORAGE)
+    );
     /// `DataView.prototype.getBigInt64`, like `DataViewPrototypeGetFloat16`.
-    DataViewPrototypeGetBigInt64,
+    DataViewPrototypeGetBigInt64: like(DataViewPrototypeGetFloat16);
     /// `DataView.prototype.getBigUint64`, like `DataViewPrototypeGetFloat16`.
-    DataViewPrototypeGetBigUint64,
+    DataViewPrototypeGetBigUint64: like(DataViewPrototypeGetFloat16);
     /// `DataView.prototype.setFloat16`, of a byte index, a value and a
     /// byte order (see `GraphBuilder::build_data_view_access()`).
-    DataViewPrototypeSetFloat16,
+    // NB: Like the getters, and the setters also decline for
+    //     values of other types than their elements, which the
+    //     builtins convert.
+    DataViewPrototypeSetFloat16: helper(
+        Value; [Int32 { absent: Some(0) }, Value, Int32 { absent: Some(0) }] => Value,
+        reads(TYPED_ARRAY_STORAGE),
+        writes(ELEMENTS),
+    );
     /// `DataView.prototype.setBigInt64`, like `DataViewPrototypeSetFloat16`.
-    DataViewPrototypeSetBigInt64,
+    DataViewPrototypeSetBigInt64: like(DataViewPrototypeSetFloat16);
     /// `DataView.prototype.setBigUint64`, like `DataViewPrototypeSetFloat16`.
-    DataViewPrototypeSetBigUint64,
+    DataViewPrototypeSetBigUint64: like(DataViewPrototypeSetFloat16);
     /// `%MapIteratorPrototype%.next`.
-    MapIteratorPrototypeNext,
+    // NB: The helpers decline for receivers that are no iterator of
+    //     their kind. Map and Set iterators read the entries of
+    //     their collection.
+    MapIteratorPrototypeNext: helper(Value; [] => Value, reads(ITERATORS | COLLECTIONS), writes(ITERATORS));
     /// `%SetIteratorPrototype%.next`.
-    SetIteratorPrototypeNext,
+    SetIteratorPrototypeNext: like(MapIteratorPrototypeNext);
     /// `%StringIteratorPrototype%.next`.
-    StringIteratorPrototypeNext,
+    StringIteratorPrototypeNext: like(MapIteratorPrototypeNext);
     /// `%RegExpStringIteratorPrototype%.next`.
-    RegExpStringIteratorPrototypeNext,
+    // NB: The helper declines for receivers that are no RegExp String
+    //     iterator, and where RegExpExec would run code (see
+    //     `RegExpStringIteratorPrototype::step()`). It reads and
+    //     writes the lastIndex of the RegExp object of the iterator.
+    RegExpStringIteratorPrototypeNext: helper(
+        Value; [] => Value, reads(ITERATORS | NAMED), writes(ITERATORS | NAMED_SLOTS)
+    );
     /// The step of `IteratorStep` and `IteratorNextUnpack` of a Map iterator
     /// (the `this` value) whose next method is the builtin one, which the
     /// runtime takes without calling the method: the value of the step,
     /// without an iterator result object. No call site names it, nor those
     /// of Set and String iterators below.
-    MapIteratorStep,
+    // NB: The helpers decline for receivers that are no iterator of
+    //     their kind, and at the end of the iteration, which the
+    //     step makes done, for the slow path to finish it.
+    MapIteratorStep: helper(Value; [] => Value, reads(ITERATORS | COLLECTIONS), writes(ITERATORS));
     /// The step of a Set iterator, like `MapIteratorStep`.
-    SetIteratorStep,
+    SetIteratorStep: like(MapIteratorStep);
     /// The step of a String iterator, like `MapIteratorStep`.
-    StringIteratorStep,
+    StringIteratorStep: like(MapIteratorStep);
     /// `GetIterator` of a string (the `this` value) whose iterator is the
     /// String iterator that the builtin `%String.prototype%[@@iterator]`
     /// of the realm makes, with the builtin next method of the realm, which
     /// the runtime makes without calling any method. No call site names it.
-    GetStringIterator,
+    // NB: The helper declines where %String.prototype%[@@iterator]
+    //     or the next method of String iterators is another
+    //     function, which the runtime watches.
+    GetStringIterator: helper(String; [] => Value, reads(NAMED));
     /// `GetIterator` of a value (the `this` value) whose iterator is a Map
     /// iterator of the realm with the builtin next method of the realm, which
     /// the runtime gets without calling any method: a new one of a Map, or a
     /// Map iterator itself. No call site names it, nor those of Set and array
     /// iterators below.
-    GetMapIterator,
+    // NB: The helpers decline for other values, and where the
+    //     iteration methods of their kind are other functions, which
+    //     the runtime watches. Iterating a Map or Set makes a new
+    //     iterator (see `MapPrototypeEntries`).
+    GetMapIterator: helper(Value; [] => Value, reads(NAMED), writes(SHAPES));
     /// `GetIterator` of a value whose iterator is a Set iterator, like
     /// `GetMapIterator`.
-    GetSetIterator,
+    GetSetIterator: like(GetMapIterator);
     /// `GetIterator` of an array iterator, which gets itself, like
     /// `GetMapIterator`.
-    GetArrayIterator,
+    GetArrayIterator: helper(Value; [] => Value, reads(NAMED));
     /// `Map.prototype.entries`, which is also `Map.prototype[@@iterator]`.
-    MapPrototypeEntries,
+    // NB: The helpers decline for receivers the builtins throw for,
+    //     and the array iterators also for primitives, which they
+    //     convert to objects. The first iterator of a kind makes the
+    //     shape of such iterators (see `ObjectCreate`).
+    MapPrototypeEntries: helper(Value; [] => Value, reads(SHAPES), writes(SHAPES));
     /// `Map.prototype.keys`.
-    MapPrototypeKeys,
+    MapPrototypeKeys: like(MapPrototypeEntries);
     /// `Map.prototype.values`.
-    MapPrototypeValues,
+    MapPrototypeValues: like(MapPrototypeEntries);
     /// `Set.prototype.values`, which is also `Set.prototype.keys` and
     /// `Set.prototype[@@iterator]`.
-    SetPrototypeValues,
+    SetPrototypeValues: like(MapPrototypeEntries);
     /// `Set.prototype.entries`.
-    SetPrototypeEntries,
+    SetPrototypeEntries: like(MapPrototypeEntries);
     /// `Array.prototype.entries`.
-    ArrayPrototypeEntries,
+    ArrayPrototypeEntries: like(MapPrototypeEntries);
     /// `Array.prototype.keys`.
-    ArrayPrototypeKeys,
+    ArrayPrototypeKeys: like(MapPrototypeEntries);
     /// `Array.prototype.values`, which is also `Array.prototype[@@iterator]`.
-    ArrayPrototypeValues,
+    ArrayPrototypeValues: like(MapPrototypeEntries);
     /// `%TypedArray%.prototype.entries`.
-    TypedArrayPrototypeEntries,
+    // NB: Typed arrays that are out of bounds, like those of detached
+    //     buffers, are left to the builtins, which throw for them.
+    TypedArrayPrototypeEntries: helper(Value; [] => Value, reads(SHAPES | TYPED_ARRAY_STORAGE), writes(SHAPES));
     /// `%TypedArray%.prototype.keys`.
-    TypedArrayPrototypeKeys,
+    TypedArrayPrototypeKeys: like(TypedArrayPrototypeEntries);
     /// `%TypedArray%.prototype.values`, which is also
     /// `%TypedArray%.prototype[@@iterator]`.
-    TypedArrayPrototypeValues,
+    TypedArrayPrototypeValues: like(TypedArrayPrototypeEntries);
     /// A builtin that returns its `this` value and does nothing else:
     /// `%IteratorPrototype%[@@iterator]`,
     /// `%AsyncIteratorPrototype%[@@asyncIterator]`, and the `@@species`
     /// getter of `Array`, `ArrayBuffer`, `SharedArrayBuffer`,
     /// `%TypedArray%`, `Map`, `Set`, `Promise` and `RegExp`, which is one
     /// function.
-    ReturnsThisValue,
+    ReturnsThisValue: returns_this;
     /// `console.assert`, which does nothing where its condition is truthy.
-    ConsoleAssert,
+    ConsoleAssert;
     /// `Object.prototype.valueOf`, which returns its `this` value where it is
     /// an object.
-    ObjectPrototypeValueOf,
+    ObjectPrototypeValueOf: returns_this;
     /// `Number.prototype.valueOf`, which returns its `this` value where it is
     /// a number.
-    NumberPrototypeValueOf,
+    NumberPrototypeValueOf: returns_this;
     /// `Boolean.prototype.valueOf`, which returns its `this` value where it
     /// is a boolean.
-    BooleanPrototypeValueOf,
+    BooleanPrototypeValueOf: returns_this;
     /// `Date.now`.
-    DateNow,
+    DateNow;
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
-    DatePrototypeGetTime,
+    DatePrototypeGetTime;
     /// A getter of `Date.prototype` (but `getTime`).
-    DatePrototypeGetter(DateGetter),
+    DatePrototypeGetter(DateGetter);
     /// `Date.prototype.setTime`.
-    DatePrototypeSetTime,
+    // NB: The helper declines for this values that are no Date
+    //     objects, which the builtin throws for, and for times that
+    //     are no numbers, whose ToNumber may run code.
+    DatePrototypeSetTime: helper(Value; [Value] => Value, writes(DATES));
     /// `Date.parse`.
-    DateParse,
+    // NB: Parsing makes a number, without a cell, in the system time
+    //     zone for strings without an offset. The helper declines for
+    //     strings that do not parse, of which the builtin tells the
+    //     host, which may run code.
+    DateParse: helper(Value; [String] => Lookup, reads(DATES));
     /// `Date`, the constructor, constructing.
-    DateConstructor,
+    DateConstructor;
     /// The Date object of a time value (the argument) that the Date
     /// constructor (the `this` value) makes in its realm, being its own
     /// NewTarget: the last steps of `new Date()` and `new Date(number)`.
     /// No call site names it.
-    NewDateObject,
+    // NB: The helper never declines.
+    NewDateObject: helper(Value; [Value] => Value);
 }
 
 /// The flags of RegExp objects that `RegExp.prototype` has a getter for.
@@ -1514,580 +1889,6 @@ pub struct Float64FunctionAddresses(pub fn(Float64Function) -> u64);
 impl Default for Float64FunctionAddresses {
     fn default() -> Self {
         Self(|_| 0)
-    }
-}
-
-/// The `&'static HelperCall` of a row of `Intrinsic::helper_call()`: `receiver; [arguments] => result`, as kinds of
-/// `HelperOperand` and `HelperResult`, then the locations the helper reads and writes, if it reads or writes any, and
-/// the facts about the builtin that hold (the `bool` fields of `HelperCall`).
-macro_rules! helper {
-    ($receiver:expr; [$($argument:expr),*] => $result:ident
-        $(, reads($($read:ident)|+))? $(, writes($($write:ident)|+))? $(, facts($($fact:ident),+))? $(,)?) => {
-        const {
-            use HelperOperand::*;
-            &{
-                let call = HelperCall {
-                    receiver: $receiver,
-                    arguments: &[$($argument),*],
-                    result: HelperResult::$result,
-                    reads: Locations::NONE$($(.union(Locations::$read))+)?,
-                    writes: Locations::NONE$($(.union(Locations::$write))+)?,
-                    extra_arguments_are_observable: false,
-                    declines_for_whole_kinds: false,
-                    reads_stack_frames: false,
-                };
-                $($(let call = HelperCall { $fact: true, ..call };)+)?
-                call
-            }
-        }
-    };
-}
-
-impl Intrinsic {
-    /// Whether the builtin returns its `this` value, for `this` values of a
-    /// kind at least: any value for `ReturnsThisValue`, objects for
-    /// `Object.prototype.valueOf`, and the primitives of their kind for the
-    /// `valueOf` of `Number.prototype`, `Boolean.prototype` and
-    /// `String.prototype`, which take other steps for wrapper objects and
-    /// throw for other values.
-    pub fn returns_this_value(self) -> bool {
-        matches!(
-            self,
-            Intrinsic::ReturnsThisValue
-                | Intrinsic::ObjectPrototypeValueOf
-                | Intrinsic::NumberPrototypeValueOf
-                | Intrinsic::BooleanPrototypeValueOf
-                | Intrinsic::StringPrototypeValueOf
-        )
-    }
-
-    /// How JIT code calls the builtin through its runtime helper, if it
-    /// does.
-    pub const fn helper_call(self) -> Option<&'static HelperCall> {
-        use HelperOperand::Int32;
-        // NB: Positions and ends past the end of the string clamp to its
-        //     length, like the ones absent arguments stand for.
-        const START: HelperOperand = Int32 { absent: Some(0) };
-        const END: HelperOperand = Int32 { absent: Some(i32::MAX) };
-        match self {
-            // NB: Like `ObjectKeys`, whose shape the helper reads the keys
-            //     from too. The index keys come from the elements.
-            Intrinsic::ObjectGetOwnPropertyNames
-            | Intrinsic::ObjectGetOwnPropertySymbols
-            | Intrinsic::ReflectOwnKeys => Some(helper!(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS))),
-            Intrinsic::ObjectKeys => Some(helper!(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS))),
-            Intrinsic::ObjectKeysLength => Some(helper!(Value; [Value] => Int32, reads(SHAPES | ELEMENTS_AND_COUNTS))),
-            // NB: The helpers decline for values that are no objects, which
-            //     the builtins convert, and for objects whose shapes and
-            //     storage do not hold all their own properties as data
-            //     properties, whose values the builtins may read through
-            //     getters and proxy traps.
-            Intrinsic::ObjectValues | Intrinsic::ObjectEntries => Some(helper!(
-                Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS)
-            )),
-            // NB: The helper declines for values that are no objects, for
-            //     which one builtin throws and the other converts them, and
-            //     for objects without the ordinary [[GetPrototypeOf]], whose
-            //     builtins run other code.
-            Intrinsic::GetPrototypeOf => Some(helper!(Value; [Value] => Lookup, reads(SHAPES))),
-            // NB: The first object that inherits from an object makes the
-            //     shape of that object a prototype shape, and the transition
-            //     to the shape of objects with that prototype leaves the
-            //     realm's empty object shape unstable.
-            Intrinsic::ObjectCreate => Some(helper!(
-                Value; [Value, OptionalValue] => Value,
-                reads(SHAPES),
-                writes(SHAPES),
-                facts(extra_arguments_are_observable),
-            )),
-            // NB: The helper declines for an object key, where the object
-            //     lacks the ordinary internal methods, and where the realm
-            //     has not made the shape of the descriptor object yet. It reads a property and makes an
-            //     object, which changes nothing that compiled code caches.
-            Intrinsic::ObjectGetOwnPropertyDescriptor => Some(helper!(
-                Value; [Value, Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
-            )),
-            // NB: The helpers decline, before they define anything, where the
-            //     fields of the attributes are not data properties of
-            //     objects with the ordinary lookups, or the target lacks the
-            //     ordinary internal methods. Defining changes shapes and
-            //     slots.
-            Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty => Some(helper!(
-                Value; [Value, Value, Value] => Value, reads(NAMED), writes(NAMED)
-            )),
-            // NB: The helper declines, before it copies anything, where the
-            //     target does not take all properties of the source in one
-            //     go (see `ObjectCreate`). Copying changes the shape of the
-            //     target without a transition, and keeps a copy plan, with
-            //     the shapes it makes, on the shape of the source.
-            Intrinsic::ObjectAssign => Some(helper!(
-                Value; [Value, OptionalValue] => Value,
-                reads(NAMED | ELEMENT_COUNTS),
-                writes(NAMED),
-                facts(extra_arguments_are_observable, declines_for_whole_kinds),
-            )),
-            // NB: The helper declines where binding may run other code. The
-            //     first bound function of a realm makes the shape of bound
-            //     functions, and one of a target with another prototype than
-            //     %Function.prototype% the shape of functions with it (see
-            //     `ObjectCreate`).
-            Intrinsic::FunctionPrototypeBind => Some(helper!(
-                Value; [OptionalValue, Values] => Value, reads(NAMED), writes(SHAPES)
-            )),
-            // NB: Like `GetPrototypeOf`, of the `this` value, for which the
-            //     getter converts primitives to objects.
-            Intrinsic::ObjectPrototypeProtoGetter => Some(helper!(Value; [] => Lookup, reads(SHAPES))),
-            // NB: The helper declines for values that are no functions, for
-            //     which the builtin throws. The source text of a function
-            //     never changes.
-            Intrinsic::FunctionPrototypeToString => Some(helper!(Value; [] => Value)),
-            // NB: The helper gives what the special property cache of the
-            //     shape of an object knows the builtin gives, which depends on
-            //     the shapes and the @@toStringTag properties along its
-            //     prototype chain, the strings for undefined and null, and for
-            //     strings, numbers and booleans whose prototypes have no
-            //     @@toStringTag along their chains, and declines for the rest.
-            Intrinsic::ObjectPrototypeToString => Some(helper!(Value; [] => Lookup, reads(NAMED))),
-            // NB: The helper looks up string keys in the VM's keyed property
-            //     lookup cache, and declines where it misses and for values
-            //     that are no data properties, whose getters are code. It
-            //     reads the elements of indices, also of strings that are
-            //     array indices, where indexed storage alone decides what a
-            //     keyed get gives, and the length of arrays. A data property
-            //     has its value whatever the receiver is.
-            Intrinsic::ReflectGet => Some(helper!(Value; [Value, Value] => Lookup, reads(NAMED | ELEMENTS_AND_COUNTS))),
-            // NB: Whether an object is an error never changes, so the helper
-            //     reads nothing and never declines.
-            Intrinsic::ErrorIsError => Some(helper!(Value; [Value] => Lookup)),
-            // NB: The helpers also decline for non-extensible objects whose own properties are not only those of
-            //     their shape, like arrays with elements. They read the attributes of the properties of the shape,
-            //     and whether the values of the properties are accessors.
-            Intrinsic::ObjectIsFrozen | Intrinsic::ObjectIsSealed => Some(helper!(
-                Value; [Value] => Lookup, reads(NAMED)
-            )),
-            Intrinsic::NumberConstructor => Some(helper!(Value; [Value] => Value)),
-            Intrinsic::NumberPrototypeToString => Some(helper!(Value; [Int32 { absent: Some(10) }] => Value)),
-            // NB: The helpers decline for `this` values that are neither
-            //     numbers nor Number objects, for digit counts that are
-            //     neither numbers nor undefined, whose conversion may run
-            //     code, and where the builtins throw.
-            Intrinsic::NumberPrototypeToFixed
-            | Intrinsic::NumberPrototypeToPrecision
-            | Intrinsic::NumberPrototypeToExponential => Some(helper!(Value; [OptionalValue] => Value)),
-            // NB: The helper declines where the target or the handler is no
-            //     object, for which ProxyCreate throws.
-            Intrinsic::NewProxy => Some(helper!(Value; [Value, Value] => Value)),
-            // NB: Called with a string pattern, RegExp makes the RegExp
-            //     object `new RegExp` makes. The helpers decline for flags
-            //     that are no string or undefined, for patterns and flags the
-            //     constructor throws for, and for a constructor of another
-            //     realm than the code: they run in the realm of the code,
-            //     where RegExpAlloc would compare NewTarget with the wrong
-            //     %RegExp% for the legacy features. The first RegExp object
-            //     of a realm makes the shape of RegExp objects (see
-            //     `ObjectCreate`).
-            Intrinsic::RegExpConstructor | Intrinsic::NewRegExpObject => Some(helper!(
-                Value; [String, OptionalValue] => Value, writes(SHAPES)
-            )),
-            // NB: The helper never declines.
-            Intrinsic::NewStringObject => Some(helper!(Value; [String] => Value)),
-            // NB: The helpers never decline. The first object of a kind with
-            //     a prototype makes the shape of the prototype a prototype shape.
-            Intrinsic::NewMap | Intrinsic::NewSet | Intrinsic::NewWeakMap | Intrinsic::NewWeakSet => Some(helper!(
-                Value; [] => Value, writes(SHAPES)
-            )),
-            // NB: The helper declines for this values that are no Date
-            //     objects, which the builtin throws for, and for times that
-            //     are no numbers, whose ToNumber may run code.
-            Intrinsic::DatePrototypeSetTime => Some(helper!(Value; [Value] => Value, writes(DATES))),
-            // NB: Parsing makes a number, without a cell, in the system time
-            //     zone for strings without an offset. The helper declines for
-            //     strings that do not parse, of which the builtin tells the
-            //     host, which may run code.
-            Intrinsic::DateParse => Some(helper!(Value; [String] => Lookup, reads(DATES))),
-            // NB: The helper never declines.
-            Intrinsic::NewDateObject => Some(helper!(Value; [Value] => Value)),
-            // NB: Parsing makes a number, without a cell, and never declines.
-            Intrinsic::ParseIntOfString => Some(helper!(String; [Int32 { absent: Some(0) }] => Lookup)),
-            Intrinsic::ObjectIs => Some(helper!(Value; [Value, Value] => Bool)),
-            Intrinsic::StringPrototypeIndexOf => Some(helper!(String; [String, START] => Int32)),
-            Intrinsic::StringPrototypeLastIndexOf => Some(helper!(String; [String, END] => Int32)),
-            Intrinsic::StringPrototypeIncludes | Intrinsic::StringPrototypeStartsWith => {
-                Some(helper!(String; [String, START] => Bool))
-            }
-            Intrinsic::StringPrototypeEndsWith => Some(helper!(String; [String, END] => Bool)),
-            // NB: A length past the end of the string clamps to the rest of
-            //     it, like the undefined length that an absent one is.
-            Intrinsic::StringPrototypeSlice
-            | Intrinsic::StringPrototypeSubstring
-            | Intrinsic::StringPrototypeSubstr => Some(helper!(String; [START, END] => String)),
-            Intrinsic::StringPrototypeToLowerCase
-            | Intrinsic::StringPrototypeToUpperCase
-            | Intrinsic::StringPrototypeTrim
-            | Intrinsic::StringPrototypeTrimStart
-            | Intrinsic::StringPrototypeTrimEnd => Some(helper!(String; [] => String)),
-            // NB: The helpers decline for fill strings that are objects,
-            //     whose conversion may run code, and for symbols and results
-            //     too long for a string, which the builtins throw for.
-            Intrinsic::StringPrototypePadStart | Intrinsic::StringPrototypePadEnd => Some(helper!(
-                String; [Int32 { absent: None }, OptionalValue] => Value
-            )),
-            // NB: The helper declines for descriptions that are no string or
-            //     undefined, whose conversion may run code. Every call makes
-            //     a new symbol.
-            Intrinsic::SymbolConstructor => Some(helper!(Value; [OptionalValue] => Value)),
-            // NB: The helper declines for `this` values that are no symbol,
-            //     like Symbol objects, which the slow path unwraps.
-            Intrinsic::SymbolPrototypeToString => Some(helper!(Value; [] => Value)),
-            // NB: Without locales and options, the builtin compares with the
-            //     default collator of the realm. The helper declines where
-            //     the realm has not made it yet: making it runs the
-            //     Intl.Collator constructor, which changes shapes.
-            Intrinsic::StringPrototypeLocaleCompare => Some(helper!(
-                String; [String] => Value, facts(extra_arguments_are_observable)
-            )),
-            // NB: Without locales, the builtins map the case for the default
-            //     locale.
-            Intrinsic::StringPrototypeToLocaleLowerCase | Intrinsic::StringPrototypeToLocaleUpperCase => {
-                Some(helper!(String; [] => String, facts(extra_arguments_are_observable)))
-            }
-            // NB: The helpers take the steps of the builtins where they run
-            //     no code (see the running_no_code() functions of
-            //     StringPrototype): for string patterns, and RegExp objects
-            //     whose symbol methods the builtins find and run without
-            //     running code, which read and write their lastIndex. They
-            //     decline otherwise, and where the builtins throw. Match and
-            //     search make a RegExp object of a string pattern, and the
-            //     first one of a realm makes the shape of RegExp objects (see
-            //     `ObjectCreate`).
-            Intrinsic::StringPrototypeMatch | Intrinsic::StringPrototypeSearch => Some(helper!(
-                String; [Value] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES)
-            )),
-            Intrinsic::StringPrototypeReplace | Intrinsic::StringPrototypeReplaceAll => Some(helper!(
-                String; [Value, Primitive] => Value, reads(NAMED), writes(NAMED_SLOTS)
-            )),
-            Intrinsic::StringPrototypeSplit => Some(helper!(
-                String; [Value, OptionalValue] => Value, reads(NAMED), writes(NAMED_SLOTS)
-            )),
-            // NB: RegExpBuiltinExec reads and writes lastIndex.
-            Intrinsic::RegExpPrototypeExec => Some(helper!(
-                Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS)
-            )),
-            // NB: The helper asks whether the realm's RegExp intrinsics are
-            //     unchanged. The first time a realm finds out, it makes
-            //     the shape of %RegExp% a prototype shape to watch them.
-            Intrinsic::RegExpPrototypeTest => Some(helper!(
-                Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES)
-            )),
-            // NB: The helper declines for receivers that are no simple
-            //     packed arrays, whose elements a slice may read through
-            //     getters and proxies, and where the realm does not know
-            //     yet that ArraySpeciesCreate makes a plain array, which the
-            //     builtin finds out. Holey arrays, arrays with named
-            //     properties like an own constructor and other objects take
-            //     the slow path before the call. An end of i32::MAX is the
-            //     length of every array it takes, as an absent end is.
-            Intrinsic::ArrayPrototypeSlice => Some(helper!(
-                PackedArrayWithoutNamedProperties; [START, Int32 { absent: Some(i32::MAX) }] => Value,
-                reads(NAMED | ELEMENTS_AND_COUNTS),
-            )),
-            // NB: The helper asks whether @@species is unchanged. The first
-            //     time a realm finds out, it makes the shape of %Array% a
-            //     prototype shape to watch it.
-            // NB: The helper asks whether @@species is unchanged, whose first
-            //     watch writes shapes, like `ArrayPrototypeConcat`. It looks
-            //     for an own `constructor` of the array.
-            Intrinsic::ArraySpeciesCreate => Some(helper!(
-                Value; [Value, Int32 { absent: None }] => Value,
-                reads(NAMED),
-                writes(SHAPES),
-                facts(declines_for_whole_kinds),
-            )),
-            Intrinsic::ArrayPrototypeConcat => Some(helper!(
-                Value; [Value] => Value,
-                reads(NAMED | ELEMENTS_AND_COUNTS),
-                writes(SHAPES),
-                facts(extra_arguments_are_observable),
-            )),
-            // NB: The helpers decline for receivers that are neither empty arrays nor simple packed arrays, whose
-            //     elements a search may read through getters and proxies.
-            Intrinsic::ArrayPrototypeIncludes | Intrinsic::ArrayPrototypeIndexOf => Some(helper!(
-                Value; [Value, Int32 { absent: Some(0) }] => Value, reads(ELEMENTS_AND_COUNTS)
-            )),
-            // NB: The helper declines for receivers that are neither empty nor simple packed arrays, for elements
-            //     whose ToString may run code or throw, for separators that are neither undefined nor strings, and
-            //     for results longer than a string can be.
-            Intrinsic::ArrayPrototypeJoin => Some(helper!(Value; [OptionalValue] => Value, reads(ELEMENTS_AND_COUNTS))),
-            // NB: The helper declines for receivers whose Sets of elements and length may be observable or throw.
-            Intrinsic::ArrayPrototypeUnshift => Some(helper!(
-                Value; [Value] => Value,
-                reads(SHAPES | ELEMENTS_AND_COUNTS),
-                writes(ELEMENTS_AND_COUNTS),
-                facts(extra_arguments_are_observable),
-            )),
-            // NB: The helper declines for values whose ToPrimitive may run code, and for those that NumberToBigInt
-            //     or ToBigInt throw for or parse. Only calls use it: constructs of BigInt throw.
-            Intrinsic::BigIntConstructor => Some(helper!(Value; [Value] => Value)),
-            // NB: The helpers decline for negative numbers of bits, which ToIndex throws for, for values that are no
-            //     BigInts, whose ToBigInt may run code, throw or parse, and for results larger than a BigInt can be.
-            Intrinsic::BigIntAsIntN | Intrinsic::BigIntAsUintN => Some(helper!(
-                Value; [Int32 { absent: None }, Value] => Value
-            )),
-            // NB: The helper declines for receivers that are no simple packed or empty arrays, whose Gets, Sets and
-            //     Deletes of elements may be observable or throw. It reverses the elements in place.
-            Intrinsic::ArrayPrototypeReverse => Some(helper!(
-                PackedElements; [] => Value, reads(ELEMENTS_AND_COUNTS), writes(ELEMENTS)
-            )),
-            Intrinsic::ArrayPrototypeShift => Some(helper!(
-                Value; [] => Value, reads(ELEMENTS_AND_COUNTS | SHAPES), writes(ELEMENTS_AND_COUNTS)
-            )),
-            // NB: The helpers decline for receivers that are no collection of
-            //     their kind, which the builtins throw for. They hash and
-            //     compare keys without making cells. A collection of garbage
-            //     drops only the entries of weak collections whose keys died,
-            //     which no code can look up anymore, so a lookup stays right
-            //     across allocations.
-            Intrinsic::MapPrototypeGet
-            | Intrinsic::MapPrototypeHas
-            | Intrinsic::SetPrototypeHas
-            | Intrinsic::WeakMapPrototypeGet
-            | Intrinsic::WeakMapPrototypeHas
-            | Intrinsic::WeakSetPrototypeHas => Some(helper!(Value; [Value] => Lookup, reads(COLLECTIONS))),
-            // NB: The helpers decline for receivers that are no collection of
-            //     their kind, which the getters throw for, and count the
-            //     entries without making cells.
-            Intrinsic::MapPrototypeSize | Intrinsic::SetPrototypeSize => Some(helper!(
-                Value; [] => Lookup, reads(COLLECTIONS)
-            )),
-            // NB: The helpers decline for receivers that are no view or
-            //     buffer of their kind, which the getters throw for, and
-            //     ArrayBuffer.prototype.byteLength also for shared buffers.
-            //     The views of growable shared buffers, whose length
-            //     another thread may change, take the slow path. Lengths
-            //     and offsets of views and buffers change only in calls,
-            //     which write everything, and the buffer of a DataView
-            //     never changes.
-            Intrinsic::TypedArrayPrototypeByteLength
-            | Intrinsic::TypedArrayPrototypeByteOffset
-            | Intrinsic::DataViewPrototypeByteLength
-            | Intrinsic::DataViewPrototypeByteOffset
-            | Intrinsic::ArrayBufferPrototypeByteLength => Some(helper!(
-                Value; [] => Lookup, reads(TYPED_ARRAY_STORAGE)
-            )),
-            // NB: The constructor is the receiver. Its helper constructs
-            //     in the constructor's realm, and declines for negative
-            //     lengths and lengths too long for a buffer, which the
-            //     construct throws for. The first array of a kind makes
-            //     the shape of the prototype of the kind a prototype shape.
-            Intrinsic::NewTypedArray => Some(helper!(Value; [Int32 { absent: Some(0) }] => Value, writes(SHAPES))),
-            // NB: The calls pass the byte index and the byte order (not
-            //     zero for little-endian) as int32 values. The helpers
-            //     decline for receivers that are no DataView, negative
-            //     indices and accesses out of bounds, which the builtins
-            //     throw for.
-            Intrinsic::DataViewPrototypeGetFloat16
-            | Intrinsic::DataViewPrototypeGetBigInt64
-            | Intrinsic::DataViewPrototypeGetBigUint64 => Some(helper!(
-                Value; [Int32 { absent: Some(0) }, Int32 { absent: Some(0) }] => Value,
-                reads(ELEMENTS | TYPED_ARRAY_STORAGE),
-            )),
-            // NB: Like the getters, and the setters also decline for
-            //     values of other types than their elements, which the
-            //     builtins convert.
-            Intrinsic::DataViewPrototypeSetFloat16
-            | Intrinsic::DataViewPrototypeSetBigInt64
-            | Intrinsic::DataViewPrototypeSetBigUint64 => Some(helper!(
-                Value; [Int32 { absent: Some(0) }, Value, Int32 { absent: Some(0) }] => Value,
-                reads(TYPED_ARRAY_STORAGE),
-                writes(ELEMENTS),
-            )),
-            // NB: The buffer of a view never changes. The helpers decline for
-            //     receivers that are no view of their kind, which the getters
-            //     throw for.
-            Intrinsic::DataViewPrototypeBuffer | Intrinsic::TypedArrayPrototypeBuffer => Some(helper!(
-                Value; [] => Lookup
-            )),
-            // NB: The helper never declines: the getter answers undefined
-            //     for receivers that are no typed array. The name of the kind
-            //     of a typed array never changes, but its string may be made
-            //     on the first get.
-            Intrinsic::TypedArrayPrototypeToStringTag => Some(helper!(Value; [] => Value)),
-            // NB: The helper declines for receivers that are no
-            //     SharedArrayBuffer, which the getter throws for, and for
-            //     growable ones, whose length another thread may change.
-            //     The length of a fixed-length one never changes.
-            Intrinsic::SharedArrayBufferPrototypeByteLength => Some(helper!(Value; [] => Lookup)),
-            // NB: The receiver is the ArrayBuffer constructor, which the
-            //     builtin ignores. An absent argument is no view.
-            Intrinsic::ArrayBufferIsView => Some(helper!(Value; [OptionalValue] => Bool)),
-            // NB: The helpers decline for receivers that are no promise with
-            //     the shape of new promises of the realm, where the realm does
-            //     not know that SpeciesConstructor gives %Promise% (and for
-            //     catch and finally, that %Promise.prototype%.then is the
-            //     builtin), and for rejected promises nothing has handled, for
-            //     which the builtin tells the host. The promises and the jobs
-            //     they queue are in no location: only calls change them, and
-            //     calls that allocate stay where they are and in their order.
-            //     Absent arguments are undefined.
-            Intrinsic::PromisePrototypeThen => Some(helper!(
-                Value; [OptionalValue, OptionalValue] => Value, facts(declines_for_whole_kinds, reads_stack_frames)
-            )),
-            Intrinsic::PromisePrototypeCatch | Intrinsic::PromisePrototypeFinally => Some(helper!(
-                Value; [OptionalValue] => Value, facts(declines_for_whole_kinds, reads_stack_frames)
-            )),
-            // NB: The receiver is the constructor, for which the helper
-            //     declines unless it is %Promise% of the realm. It declines
-            //     for objects whose resolution may run code (see
-            //     `try_promise_resolve()`).
-            Intrinsic::PromiseResolve => Some(helper!(
-                Value; [OptionalValue] => Value, facts(declines_for_whole_kinds)
-            )),
-            // NB: The helper declines for receivers that are no typed array,
-            //     negative offsets, and sources whose steps would run code,
-            //     clone a buffer or throw (see
-            //     `set_typed_array_without_running_code()`). It reads the
-            //     elements of an array source.
-            Intrinsic::TypedArrayPrototypeSet => Some(helper!(
-                Value; [Value, Int32 { absent: Some(0) }] => Value,
-                reads(ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE),
-                writes(ELEMENTS),
-            )),
-            // NB: The end is undefined or an int32. The helper declines for
-            //     receivers that are no typed array or are out of bounds,
-            //     values of another type than the elements, which the builtin
-            //     converts, and ends of other types.
-            Intrinsic::TypedArrayPrototypeFill => Some(helper!(
-                Value; [Value, Int32 { absent: Some(0) }, OptionalValue] => Value,
-                reads(TYPED_ARRAY_STORAGE),
-                writes(ELEMENTS),
-            )),
-            // NB: The end is undefined or an int32. The helper declines for
-            //     receivers that are no typed array or are out of bounds, and
-            //     where SpeciesConstructor would not find the default
-            //     constructor without running code (see
-            //     `subarray_without_running_code()`): it reads named
-            //     properties of the receiver, its prototype and constructors.
-            //     Creating the view may create a shape.
-            Intrinsic::TypedArrayPrototypeSubarray => Some(helper!(
-                Value; [Int32 { absent: Some(0) }, OptionalValue] => Value,
-                reads(NAMED | TYPED_ARRAY_STORAGE),
-                writes(SHAPES),
-            )),
-            // NB: The constructor is the receiver. Its helper constructs in
-            //     the constructor's realm, and declines for negative lengths,
-            //     lengths too long for a buffer and buffers it cannot
-            //     allocate, which the construct throws for. Creating the
-            //     buffer may create a shape.
-            Intrinsic::NewArrayBuffer | Intrinsic::NewSharedArrayBuffer => Some(helper!(
-                Value; [Int32 { absent: Some(0) }] => Value, writes(SHAPES)
-            )),
-            // NB: Like the lookups, these decline for receivers of other
-            //     kinds, and the setters of weak collections also for keys
-            //     that cannot be held weakly, which the builtins throw for.
-            Intrinsic::MapPrototypeDelete
-            | Intrinsic::SetPrototypeAdd
-            | Intrinsic::SetPrototypeDelete
-            | Intrinsic::WeakSetPrototypeAdd => Some(helper!(
-                Value; [Value] => Value, reads(COLLECTIONS), writes(COLLECTIONS)
-            )),
-            // NB: The helpers decline for receivers that are no iterator of
-            //     their kind. Map and Set iterators read the entries of
-            //     their collection.
-            Intrinsic::MapIteratorPrototypeNext
-            | Intrinsic::SetIteratorPrototypeNext
-            | Intrinsic::StringIteratorPrototypeNext => Some(helper!(
-                Value; [] => Value, reads(ITERATORS | COLLECTIONS), writes(ITERATORS)
-            )),
-            // NB: The helper declines for receivers that are no RegExp String
-            //     iterator, and where RegExpExec would run code (see
-            //     `RegExpStringIteratorPrototype::step()`). It reads and
-            //     writes the lastIndex of the RegExp object of the iterator.
-            Intrinsic::RegExpStringIteratorPrototypeNext => Some(helper!(
-                Value; [] => Value, reads(ITERATORS | NAMED), writes(ITERATORS | NAMED_SLOTS)
-            )),
-            // NB: The helpers decline for receivers that are no iterator of
-            //     their kind, and at the end of the iteration, which the
-            //     step makes done, for the slow path to finish it.
-            Intrinsic::MapIteratorStep | Intrinsic::SetIteratorStep | Intrinsic::StringIteratorStep => {
-                Some(helper!(Value; [] => Value, reads(ITERATORS | COLLECTIONS), writes(ITERATORS)))
-            }
-            // NB: The helper declines where %String.prototype%[@@iterator]
-            //     or the next method of String iterators is another
-            //     function, which the runtime watches.
-            Intrinsic::GetStringIterator => Some(helper!(String; [] => Value, reads(NAMED))),
-            // NB: The helpers decline for receivers the builtins throw for,
-            //     and the array iterators also for primitives, which they
-            //     convert to objects. The first iterator of a kind makes the
-            //     shape of such iterators (see `ObjectCreate`).
-            Intrinsic::MapPrototypeEntries
-            | Intrinsic::MapPrototypeKeys
-            | Intrinsic::MapPrototypeValues
-            | Intrinsic::SetPrototypeValues
-            | Intrinsic::SetPrototypeEntries
-            | Intrinsic::ArrayPrototypeEntries
-            | Intrinsic::ArrayPrototypeKeys
-            | Intrinsic::ArrayPrototypeValues => Some(helper!(Value; [] => Value, reads(SHAPES), writes(SHAPES))),
-            // NB: Typed arrays that are out of bounds, like those of detached
-            //     buffers, are left to the builtins, which throw for them.
-            Intrinsic::TypedArrayPrototypeEntries
-            | Intrinsic::TypedArrayPrototypeKeys
-            | Intrinsic::TypedArrayPrototypeValues => Some(helper!(
-                Value; [] => Value, reads(SHAPES | TYPED_ARRAY_STORAGE), writes(SHAPES)
-            )),
-            // NB: The helpers decline for other values, and where the
-            //     iteration methods of their kind are other functions, which
-            //     the runtime watches. Iterating a Map or Set makes a new
-            //     iterator (see `MapPrototypeEntries`).
-            Intrinsic::GetMapIterator | Intrinsic::GetSetIterator => Some(helper!(
-                Value; [] => Value, reads(NAMED), writes(SHAPES)
-            )),
-            Intrinsic::GetArrayIterator => Some(helper!(Value; [] => Value, reads(NAMED))),
-            // NB: The helpers take the steps of the builtins where they run
-            //     no code, on RegExp objects that have the shape they were
-            //     made with and lastIndex values that are numbers, while the
-            //     properties of RegExp.prototype the steps read are the
-            //     builtins of the realm, and decline otherwise, also for
-            //     replacements with substitutions, limits that are no number
-            //     or undefined, and where the builtins throw. They read and
-            //     write lastIndex.
-            Intrinsic::RegExpPrototypeSymbolMatch | Intrinsic::RegExpPrototypeSymbolSearch => Some(helper!(
-                Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS)
-            )),
-            Intrinsic::RegExpPrototypeSymbolReplace => Some(helper!(
-                Value; [String, String] => Value, reads(NAMED), writes(NAMED_SLOTS)
-            )),
-            Intrinsic::RegExpPrototypeSymbolSplit => Some(helper!(
-                Value; [String, OptionalValue] => Value, reads(NAMED), writes(NAMED_SLOTS)
-            )),
-            // NB: The helpers take the steps of the builtins where they run
-            //     no code (see `symbol_match_all_running_no_code()` and
-            //     `match_all_running_no_code()` of the runtime), and decline
-            //     otherwise, and where the builtins throw. They make a RegExp
-            //     object and a RegExp String iterator, and the first of
-            //     either in a realm makes the shape of objects with its
-            //     prototype (see `ObjectCreate`).
-            Intrinsic::RegExpPrototypeSymbolMatchAll => Some(helper!(
-                Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES)
-            )),
-            Intrinsic::StringPrototypeMatchAll => Some(helper!(
-                String; [Value] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES)
-            )),
-            // NB: The helpers decline for receivers that are no Temporal
-            //     object of their kind, which the getters throw for. The
-            //     fields of Temporal objects never change, so the helpers
-            //     read nothing that can change.
-            Intrinsic::TemporalGetter(_) => Some(helper!(Value; [] => Lookup)),
-            // NB: The helper declines for receivers that are no RegExp object,
-            //     which the getter throws for, or returns undefined for if
-            //     they are %RegExp.prototype%. Only RegExp.prototype.compile,
-            //     a native function, changes the flags of a RegExp object,
-            //     and the lastIndex property, a named slot, with them.
-            Intrinsic::RegExpPrototypeFlag(_) => Some(helper!(Value; [] => Lookup, reads(NAMED_SLOTS))),
-            Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(helper!(
-                Value; [Value, Value] => Value, reads(COLLECTIONS), writes(COLLECTIONS)
-            )),
-            _ => None,
-        }
     }
 }
 
