@@ -77,8 +77,9 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void adopted_from(DOM::Document&) override;
 
+    bool contributes_a_script_blocking_style_sheet() const;
+
     // ^HTMLElement
-    virtual bool contributes_a_script_blocking_style_sheet() const final;
     virtual bool is_implicitly_potentially_render_blocking() const override;
     bool holds_first_rendering() const;
 

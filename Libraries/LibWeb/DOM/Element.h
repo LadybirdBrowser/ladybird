@@ -692,8 +692,6 @@ public:
     // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
     Optional<Utf16FlyString> document_scoped_view_transition_name();
 
-    virtual bool contributes_a_script_blocking_style_sheet() const { return false; }
-
     void set_had_duplicate_attribute_during_tokenization(Badge<HTML::HTMLParser>);
     bool had_duplicate_attribute_during_tokenization() const;
 

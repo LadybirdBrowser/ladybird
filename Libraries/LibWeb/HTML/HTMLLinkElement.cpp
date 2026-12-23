@@ -161,10 +161,7 @@ bool HTMLLinkElement::contributes_a_script_blocking_style_sheet() const
 
     // The user agent hasn't given up on loading that particular style sheet yet.
     // A user agent may give up on loading a style sheet at any time.
-    if (m_fetch_controller && m_fetch_controller->state() == Fetch::Infrastructure::FetchController::State::Terminated)
-        return false;
-    if (m_fetch_controller && m_fetch_controller->state() == Fetch::Infrastructure::FetchController::State::Aborted)
-        return false;
+    // NB: This holds, as the element is only starting to fetch the style sheet.
 
     return true;
 }
