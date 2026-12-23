@@ -192,6 +192,7 @@ set(SOURCES
     HTML/EventLoop/Task.cpp
     HTML/EventLoop/TaskQueue.cpp
     HTML/EventSource.cpp
+    HTML/Favicon.cpp
     HTML/FormAssociatedElement.cpp
     HTML/FormAssociatedTextControlElement.cpp
     HTML/FormControlInfrastructure.cpp

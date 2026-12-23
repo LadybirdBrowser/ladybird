@@ -1040,8 +1040,7 @@ public:
     GC::Ptr<Node> active_favicon() const { return m_active_favicon; }
     bool has_active_favicon() const { return !!m_active_favicon; }
     void update_favicon(HTML::FaviconChangeCause);
-    void set_fallback_svg_favicon(HTML::DecodedImageData&, NonnullRefPtr<Gfx::Bitmap const>, URL::URL icon_url, CSS::PreferredColorScheme);
-    void clear_fallback_svg_favicon() { m_fallback_svg_favicon.clear(); }
+    void set_fallback_svg_favicon(GC::Ptr<HTML::Favicon>);
 
     // https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
     bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
@@ -1748,13 +1747,7 @@ private:
     GC::Ref<Page> m_page;
     GC::Ptr<CSS::StyleComputer> m_style_computer;
     GC::Ptr<Node> m_active_favicon;
-    struct FallbackSVGFavicon {
-        GC::Ref<HTML::DecodedImageData> image;
-        NonnullRefPtr<Gfx::Bitmap const> bitmap;
-        URL::URL url;
-        CSS::PreferredColorScheme color_scheme;
-    };
-    Optional<FallbackSVGFavicon> m_fallback_svg_favicon;
+    GC::Ptr<HTML::Favicon> m_fallback_svg_favicon;
     GC::Ptr<HTML::BrowsingContext> m_browsing_context;
     URL::URL m_url;
     mutable Optional<String> m_serialized_url;
