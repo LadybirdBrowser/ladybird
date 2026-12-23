@@ -16,6 +16,7 @@
 //! A node keeps its slot in its NodePrefix. A slot holds its node as a plain pointer, which the node's finalizer clears
 //! as it frees the slot, so it never names a dead node.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
 
@@ -131,14 +132,9 @@ fn free_slot(main_thread: &mut MainThread<'_>, node: NodeRef) {
 }
 
 /// The unique ID of `node`, for DOM::Node.
-///
-/// # Safety
-///
-/// `node` must be a live node, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_node_unique_id(node: &NodeCell) -> i64 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_node_unique_id(node: EntryNode<'_>) -> i64 {
+    let (mut main_thread, node) = node.enter();
     unique_id(&mut main_thread, node)
 }
 
@@ -186,10 +182,7 @@ pub(crate) fn node_from_unique_id(main_thread: &mut MainThread<'_>, unique_id: i
 ///
 /// `node` must be a node that is being finalized, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_free_node_directory_slot(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is being finalized, and its prefix is still there to read.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+pub unsafe extern "C" fn rust_dom_free_node_directory_slot(node: EntryNode<'_>) {
+    let (mut main_thread, node) = node.enter();
     free_slot(&mut main_thread, node);
 }

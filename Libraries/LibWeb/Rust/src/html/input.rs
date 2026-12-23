@@ -14,6 +14,7 @@
 //! and stepDown() methods, the value sanitization algorithm, and the constraints on its range and step.
 //! https://html.spec.whatwg.org/multipage/input.html
 
+use crate::dom::entry_node::EntryNode;
 use std::fmt::Write;
 
 use crate::dom::element::as_element;
@@ -32,7 +33,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
 use crate::dom::hooks;
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::algorithms::string;
 use crate::html::color_well;
@@ -67,8 +67,6 @@ use libregex_rust::regex::Regex;
 use libregex_rust::vm::VmResult;
 use liburl_rust::{BasicParseOptions, basic_parse};
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The value of the attribute of `input` whose name is `name`, as code units, if it has one.
 fn attribute_units(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> Option<CodeUnits> {
@@ -1503,26 +1501,16 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
 
 /// The number of characters `input`, an input element, is wide, as number_input_size_in_characters() works it out,
 /// or 0 if it has none, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_number_size_in_characters(input: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_number_size_in_characters(input: EntryNode<'_>) -> u32 {
+    let (main_thread, input) = input.enter();
     number_input_size_in_characters(&main_thread, input).unwrap_or(0)
 }
 
 /// The minimum of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_minimum(input: &NodeCell) -> InputNumber {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_minimum(input: EntryNode<'_>) -> InputNumber {
+    let (main_thread, input) = input.enter();
     minimum(&main_thread, input).into()
 }
 
@@ -1556,25 +1544,15 @@ pub(crate) fn range_state(main_thread: &mut MainThread<'_>, input: NodeRef) -> I
 }
 
 /// The maximum of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_maximum(input: &NodeCell) -> InputNumber {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_maximum(input: EntryNode<'_>) -> InputNumber {
+    let (main_thread, input) = input.enter();
     maximum(&main_thread, input).into()
 }
 
 /// The allowed value step of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_allowed_value_step(input: &NodeCell) -> InputNumber {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_allowed_value_step(input: EntryNode<'_>) -> InputNumber {
+    let (main_thread, input) = input.enter();
     allowed_value_step(&main_thread, input).into()
 }

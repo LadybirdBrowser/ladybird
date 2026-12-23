@@ -14,6 +14,8 @@
 //! each option a shadow tree of its own that shows its label.
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
@@ -28,7 +30,6 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::SelectPickerItem;
 use crate::dom::hooks::SelectPickerItemKind;
 use crate::dom::hooks::SelectStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::replace_all_data;
@@ -1258,34 +1259,22 @@ pub(crate) fn handle_key(
 
 /// Runs the default action of a mousedown event at `target`, a node of the list box of `select`, see
 /// SelectStep::ListenForListBoxMousedown.
-///
-/// # Safety
-///
-/// The element must be a live select element, `target` a live node or null, and the call must be made on the main
-/// thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_list_box_mousedown(
-    select: &NodeCell,
-    target: Option<&NodeCell>,
+pub extern "C" fn rust_html_select_list_box_mousedown(
+    select: EntryNode<'_>,
+    target: Option<&LentNode>,
     button: i16,
     modifiers: ListBoxModifiers,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
-    // SAFETY: The node is live.
-    let target = target.map(|target| unsafe { NodeRef::from_cell(target, &main_thread) });
+    let (mut main_thread, select) = select.enter();
+    let target = target.map(|target| target.hold(&main_thread));
     handle_list_box_mousedown(&mut main_thread, select, target, button, modifiers);
 }
 
 /// Builds the rows of the list box of `select` again, as the task that SelectStep::QueueListBoxUpdate queues.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_update_list_box(select: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
+pub extern "C" fn rust_html_select_update_list_box(select: EntryNode<'_>) {
+    let (mut main_thread, select) = select.enter();
     select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, false);
     if element_of(&select_core(&select).list_box_element).is_some() {
         update_list_box(&mut main_thread, select);
@@ -1293,14 +1282,9 @@ pub unsafe extern "C" fn rust_html_select_update_list_box(select: &NodeCell) {
 }
 
 /// Sends the items of the open drop-down box of `select` again, as the task that SelectStep::QueuePickerUpdate queues.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
+pub extern "C" fn rust_html_select_update_picker(select: EntryNode<'_>) {
+    let (mut main_thread, select) = select.enter();
     select::set_flag(select, SELECT_PICKER_UPDATE_QUEUED, false);
     if !select::has_flag(select, SELECT_IS_OPEN) || select::renders_as_list_box(&main_thread, select) {
         return;
@@ -1315,38 +1299,23 @@ pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
 
 /// Chooses the option of the item whose id is `id` of the drop-down box of `select`, which the page closed, where
 /// `has_id` says the user chose one.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_did_select_item(select: &NodeCell, has_id: bool, id: u32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
+pub extern "C" fn rust_html_select_did_select_item(select: EntryNode<'_>, has_id: bool, id: u32) {
+    let (mut main_thread, select) = select.enter();
     did_select_item(&mut main_thread, select, has_id.then_some(id));
 }
 
 /// Has the button of `select` show or hide its chevron icon, as its computed appearance is none or not.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_appearance_changed(select: &NodeCell, appearance_is_none: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
+pub extern "C" fn rust_html_select_appearance_changed(select: EntryNode<'_>, appearance_is_none: bool) {
+    let (mut main_thread, select) = select.enter();
     appearance_changed(&mut main_thread, select, appearance_is_none);
 }
 
 /// Has the rendering of the select elements of `option` show its label, as text below one of its descendants changed.
-///
-/// # Safety
-///
-/// The element must be a live option element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_label_may_have_changed(option: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
+pub extern "C" fn rust_html_option_label_may_have_changed(option: EntryNode<'_>) {
+    let (mut main_thread, option) = option.enter();
     option::update_selection_label(&mut main_thread, option);
 }
 

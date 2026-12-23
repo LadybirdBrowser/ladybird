@@ -11,6 +11,7 @@
 //! that the translation carries over to the words that translate it, so each translated word goes back into the
 //! element its source text came from, even when the translation puts the words in another order.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::collections::{HashMap, HashSet};
@@ -56,14 +57,6 @@ use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::html::title::title_element;
 use crate::layout::code_point_category_facts;
 use crate::stage::MainThread;
-
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-unsafe fn main_thread_and_node(node: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    crate::dom::bindings::main_thread_and_node(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, node)
-}
 
 unsafe extern "C" {
     /// A new identity for a translation unit, unique among the units of the page of `document`.
@@ -1776,12 +1769,11 @@ pub(crate) fn did_mutate(main_thread: &mut MainThread<'_>, target: NodeRef, fact
 /// The document must be live, the strings valid UTF-8, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_translation_start(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     source: ak::Span<'_, u8>,
     target: ak::Span<'_, u8>,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     let (source, target) = unsafe {
         (
@@ -1799,45 +1791,30 @@ pub unsafe extern "C" fn rust_translation_start(
 }
 
 /// Forgets the translator of `document`.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_forget(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_translation_forget(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
     if let Some(rarer) = rare_extras(document).and_then(|extras| extras.rarer()) {
         drop(rarer.document_translator.0.take());
     }
 }
 
 /// Whether `document` has a translator.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_has_translator(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_translation_has_translator(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     translator(document).is_some()
 }
 
 /// The unit of the started translator of `document` that should be translated next, if any is waiting, and how urgent
 /// it is; lower is more urgent.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_next_candidate(
-    document: &NodeCell,
+pub extern "C" fn rust_translation_next_candidate(
+    document: EntryNode<'_>,
     unit_id: &mut u64,
     priority: &mut u64,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let Some((id, unit_priority)) = translator(document)
         .filter(|translator| translator.is_started())
         .and_then(|translator| translator.next_candidate(&mut main_thread, document))
@@ -1856,13 +1833,12 @@ pub unsafe extern "C" fn rust_translation_next_candidate(
 /// The document must be live and have a translator with the unit, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_translation_take_unit(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     unit_id: u64,
     runs: *mut c_void,
     append_run: unsafe extern "C" fn(runs: *mut c_void, text: usize, token: u32, keep_as_is: bool),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+    let (_, document) = document.enter();
     let translator = translator(document).expect("the document has a translator");
     for run in translator.take_unit_for_translation(unit_id) {
         // SAFETY: The callback copies the string, which lives for the call.
@@ -1877,13 +1853,12 @@ pub unsafe extern "C" fn rust_translation_take_unit(
 /// The document must be live, the runs' texts live strings, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_translation_did_translate(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     unit_id: u64,
     has_runs: bool,
     runs: ak::Span<'_, FfiTranslationRun>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let Some(translator) = translator(document) else {
         return;
     };
@@ -1902,27 +1877,17 @@ pub unsafe extern "C" fn rust_translation_did_translate(
 }
 
 /// Whether `document` has no translator, or one with nothing waiting to be translated or in flight.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_is_settled(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_translation_is_settled(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     translator(document).is_none_or(|translator| translator.is_settled())
 }
 
 /// Scans the containers of the nodes the page changed in `document` again, if it still has a translator, which it
 /// returns whether it has.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_rescan(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_translation_rescan(document: EntryNode<'_>) -> bool {
+    let (mut main_thread, document) = document.enter();
     let Some(translator) = translator(document) else {
         return false;
     };
@@ -1932,17 +1897,12 @@ pub unsafe extern "C" fn rust_translation_rescan(document: &NodeCell) -> bool {
 
 /// The text of `body` for working out which language its page is in, as the raw word of a string that passes to the
 /// caller.
-///
-/// # Safety
-///
-/// The body must be a live element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_translation_language_sample_text(body: &NodeCell) -> usize {
+pub extern "C" fn rust_translation_language_sample_text(body: EntryNode<'_>) -> usize {
     // Enough text to tell its language by, but no more.
     const MAXIMUM_SAMPLE_LENGTH: usize = 4096;
 
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, body) = unsafe { main_thread_and_node(body) };
+    let (main_thread, body) = body.enter();
     let mut text: Vec<u16> = Vec::new();
     for_each_in_subtree(body, |node| {
         if text.len() >= MAXIMUM_SAMPLE_LENGTH {

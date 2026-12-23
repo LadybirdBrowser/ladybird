@@ -15,6 +15,8 @@
 //! controls and the tasks that are queued for the element, which the steps here reach through hooks::media_step() and
 //! hooks::queue_media_element_task(). The playback manager is the element's MediaCore's.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -41,6 +43,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -299,6 +302,16 @@ impl MediaCore {
         self.has(MEDIA_PAUSED)
     }
 
+    /// The rate that the element plays at, which its playbackRate IDL attribute returns.
+    pub(crate) fn effective_playback_rate(&self) -> f64 {
+        // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
+        //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+        if self.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+            return 1.0;
+        }
+        self.playback_rate.get()
+    }
+
     /// https://html.spec.whatwg.org/multipage/media.html#effective-media-volume
     pub(crate) fn effective_media_volume(&self) -> f64 {
         // 1. If the user has indicated that the user agent is to override the volume of the element, then return the
@@ -399,13 +412,8 @@ pub(crate) fn playback_manager(
 }
 
 /// The playback manager of `element`, a media element, which has one while a media source is attached to it.
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-pub unsafe fn media_element_playback_manager(element: &NodeCell) -> Option<Rc<RemotePlaybackManager>> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub fn media_element_playback_manager(cx: impl OnMainThread, element: &NodeCell) -> Option<Rc<RemotePlaybackManager>> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     playback_manager(&mut main_thread, element)
 }
 
@@ -1090,7 +1098,7 @@ fn finish_seeking_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
-fn set_current_time(main_thread: &mut MainThread<'_>, element: NodeRef, current_time: f64) {
+pub(crate) fn set_current_time(main_thread: &mut MainThread<'_>, element: NodeRef, current_time: f64) {
     // On setting, if the media element's readyState is HAVE_NOTHING, then it must set the media element's default
     // playback start position to the new value; otherwise, it must set the official playback position to the new
     // value and then seek to the new value. The new value must be interpreted as being in seconds.
@@ -1128,7 +1136,7 @@ fn volume_or_muted_attribute_changed(main_thread: &mut MainThread<'_>, element: 
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
-fn set_volume(main_thread: &mut MainThread<'_>, element: NodeRef, volume: f64) -> MediaException {
+pub(crate) fn set_volume(main_thread: &mut MainThread<'_>, element: NodeRef, volume: f64) -> MediaException {
     let core = media_core(&element);
     if core.volume.get() == volume {
         return MediaException::None;
@@ -1174,14 +1182,9 @@ pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, mute
 }
 
 /// Follows a change to the muted content attribute of `element`.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_muted_attribute_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_muted_attribute_changed(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     let main_thread = &mut main_thread;
 
     // https://html.spec.whatwg.org/multipage/media.html#concept-media-muted
@@ -1894,18 +1897,16 @@ fn source_element_child_left(element: NodeRef, child: NodeRef) {
 /// As for [`media_element`], and the other nodes must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     child: Option<&NodeCell>,
-    old_previous_sibling: Option<&NodeCell>,
+    old_previous_sibling: Option<&LentNode>,
     all_children_removed: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+    let (mut main_thread, element) = element.enter();
     if let Some(child) = child {
         // SAFETY: The nodes are live.
         let child = unsafe { NodeRef::from_cell(child, &main_thread) };
-        // SAFETY: The nodes are live.
-        let old_previous_sibling = old_previous_sibling.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+        let old_previous_sibling = old_previous_sibling.map(|node| node.hold(&main_thread));
         source_element_child_removed(element, child, old_previous_sibling);
         source_element_child_left(element, child);
     } else if all_children_removed {
@@ -1918,22 +1919,15 @@ pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
 
 /// Reports to the resource selection algorithm of `element`, which runs in its children mode, that `child`, whose
 /// previous sibling was `old_previous_sibling`, moved out of it, or within it.
-///
-/// # Safety
-///
-/// As for [`media_element`], and the other nodes must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_source_selection_child_moved_out(
-    element: &NodeCell,
-    child: &NodeCell,
-    old_previous_sibling: Option<&NodeCell>,
+pub extern "C" fn rust_html_media_source_selection_child_moved_out(
+    element: EntryNode<'_>,
+    child: &LentNode,
+    old_previous_sibling: Option<&LentNode>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    // SAFETY: The nodes are live.
-    let child = unsafe { NodeRef::from_cell(child, &main_thread) };
-    // SAFETY: The nodes are live.
-    let old_previous_sibling = old_previous_sibling.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let (mut main_thread, element) = element.enter();
+    let child = child.hold(&main_thread);
+    let old_previous_sibling = old_previous_sibling.map(|node| node.hold(&main_thread));
     source_element_child_removed(element, child, old_previous_sibling);
     // NB: A child moved within this element is still in it, so it stays the candidate.
     if child.parent() != Some(element) {
@@ -1944,28 +1938,18 @@ pub unsafe extern "C" fn rust_html_media_source_selection_child_moved_out(
 
 /// Reports the failure of the resource fetch algorithm that the resource selection algorithm of `element` ran for a
 /// candidate, in the run of the algorithm that `selection` names.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_source_candidate_failed(element: &NodeCell, selection: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_source_candidate_failed(element: EntryNode<'_>, selection: u64) {
+    let (mut main_thread, element) = element.enter();
     // NB: The failure of a run that a later one replaced queues a task that finds it so.
     hooks::queue_media_element_task(&mut main_thread, element, MediaTask::FailedWithElements, selection);
 }
 
 /// Resumes the resource selection algorithm of `element` where it waits for a child, now that its node document is
 /// fully active.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_resume_source_selection(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_resume_source_selection(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     process_next_candidate(&mut main_thread, element);
 }
 
@@ -2114,18 +2098,16 @@ pub unsafe extern "C" fn rust_html_media_adopt_playback_manager(core: &MediaCore
 // live, and the call made on the main thread.
 #[allow(clippy::missing_safety_doc)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_listen_to_playback_manager(element: &NodeCell, source: PlaybackManagerSource) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_listen_to_playback_manager(element: EntryNode<'_>, source: PlaybackManagerSource) {
+    let (mut main_thread, element) = element.enter();
     listen_to_playback_manager(&mut main_thread, element, source);
 }
 
 // As rust_html_media_listen_to_playback_manager(), for the errors of the playback manager.
 #[allow(clippy::missing_safety_doc)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_listen_for_playback_manager_errors(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_listen_for_playback_manager_errors(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     listen_for_playback_manager_errors(&mut main_thread, element);
 }
 
@@ -2133,9 +2115,8 @@ pub unsafe extern "C" fn rust_html_media_listen_for_playback_manager_errors(elem
 // The element must be live, and the call made on the main thread.
 #[allow(clippy::missing_safety_doc)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_report_playback_debug_info(element: &NodeCell, reports: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_report_playback_debug_info(element: EntryNode<'_>, reports: bool) {
+    let (mut main_thread, element) = element.enter();
     report_playback_debug_info(&mut main_thread, element, reports);
 }
 
@@ -2170,110 +2151,71 @@ pub extern "C" fn rust_html_media_stop_listening_to_playback_manager(core: &Medi
     }
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_ready_state(element: &NodeCell, ready_state: u8) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_set_ready_state(element: EntryNode<'_>, ready_state: u8) {
+    let (mut main_thread, element) = element.enter();
     set_ready_state(&mut main_thread, element, ready_state);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_play_element(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_play_element(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     play_element(&mut main_thread, element);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_pause_element(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_pause_element(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     pause_element(&mut main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
-///
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_pause(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-
+pub(crate) fn pause(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
     //    resource selection algorithm.
     if media_core(&element).network_state.get() == NETWORK_EMPTY {
-        select_resource(&mut main_thread, element);
+        select_resource(main_thread, element);
     }
 
     // 2. Run the internal pause steps for the media element.
-    pause_element(&mut main_thread, element);
+    pause_element(main_thread, element);
+}
+
+/// See [`pause`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_pause(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    pause(&mut main_thread, element);
 }
 
 /// Sets the playback rate of `element` as the user asked for it, leaving it unchanged if the rate is unsupported.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_playback_rate_from_user(element: &NodeCell, playback_rate: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_set_playback_rate_from_user(element: EntryNode<'_>, playback_rate: f64) {
+    let (mut main_thread, element) = element.enter();
     let _ = set_playback_rate(&mut main_thread, element, playback_rate);
 }
 
 /// Seeks `element` to `playback_position`.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_seek_element(element: &NodeCell, playback_position: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_seek_element(element: EntryNode<'_>, playback_position: f64) {
+    let (mut main_thread, element) = element.enter();
     seek_element(&mut main_thread, element, playback_position, SeekMode::Accurate);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_finish_seeking_element(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_finish_seeking_element(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     finish_seeking_element(&mut main_thread, element);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_current_time(element: &NodeCell, current_time: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_set_current_time(element: EntryNode<'_>, current_time: f64) {
+    let (mut main_thread, element) = element.enter();
     set_current_time(&mut main_thread, element, current_time);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
-///
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_fast_seek(element: &NodeCell, time: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-
+pub(crate) fn fast_seek(main_thread: &mut MainThread<'_>, element: NodeRef, time: f64) {
     // NB: Any calls to the fastSeek() method on a HTMLMediaElement whose provider is a MediaStream must be ignored.
     //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     if media_core(&element).has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
@@ -2281,117 +2223,82 @@ pub unsafe extern "C" fn rust_html_media_fast_seek(element: &NodeCell, time: f64
     }
 
     // The fastSeek(time) method must seek to the time given by time, with the approximate-for-speed flag set.
-    seek_element(&mut main_thread, element, time, SeekMode::ApproximateForSpeed);
+    seek_element(main_thread, element, time, SeekMode::ApproximateForSpeed);
+}
+
+/// See [`fast_seek`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_fast_seek(element: EntryNode<'_>, time: f64) {
+    let (mut main_thread, element) = element.enter();
+    fast_seek(&mut main_thread, element, time);
 }
 
 /// Sets the current time of `element` to `time` as the media controls do, which keeps the loop attribute from seeking
 /// back to the start while it stays paused.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_seek_from_media_controls(element: &NodeCell, time: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_seek_from_media_controls(element: EntryNode<'_>, time: f64) {
+    let (mut main_thread, element) = element.enter();
     set_current_time(&mut main_thread, element, time);
     media_core(&element).set(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED, true);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_volume(element: &NodeCell, volume: f64) -> MediaException {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_set_volume(element: EntryNode<'_>, volume: f64) -> MediaException {
+    let (mut main_thread, element) = element.enter();
     set_volume(&mut main_thread, element, volume)
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_muted(element: &NodeCell, muted: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_set_muted(element: EntryNode<'_>, muted: bool) {
+    let (mut main_thread, element) = element.enter();
     set_muted(&mut main_thread, element, muted);
 }
 
 /// Sets the duration of `element` to `duration`, where the current playback position before the change was
 /// `playback_position_before_the_change`, or is to be read now where that is NaN.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_duration(
-    element: &NodeCell,
+pub extern "C" fn rust_html_media_set_duration(
+    element: EntryNode<'_>,
     duration: f64,
     has_playback_position_before_the_change: bool,
     playback_position_before_the_change: f64,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+    let (mut main_thread, element) = element.enter();
     let playback_position_before_the_change =
         has_playback_position_before_the_change.then_some(playback_position_before_the_change);
     set_duration(&mut main_thread, element, duration, playback_position_before_the_change);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_show_poster(element: &NodeCell, show_poster: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_set_show_poster(element: EntryNode<'_>, show_poster: bool) {
+    let (mut main_thread, element) = element.enter();
     set_show_poster(&mut main_thread, element, show_poster);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_update_ended_attribute(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_update_ended_attribute(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     update_ended_attribute(&mut main_thread, element);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_reached_end_of_media_playback(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_reached_end_of_media_playback(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     reached_end_of_media_playback(&mut main_thread, element);
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_is_eligible_for_autoplay(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_is_eligible_for_autoplay(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     is_eligible_for_autoplay(&mut main_thread, element)
 }
 
 /// Runs the media element load algorithm of `element`, as load() does where `explicit_load` says, and answers the
 /// exception it throws.
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
-///
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_load_element(element: &NodeCell, explicit_load: bool) -> MediaException {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-
+pub(crate) fn load(main_thread: &mut MainThread<'_>, element: NodeRef, explicit_load: bool) -> MediaException {
     // When the load() method on a media element is invoked, the user agent must run the media element load algorithm.
-    let exception = load_element(&mut main_thread, element);
+    let exception = load_element(main_thread, element);
     if exception != MediaException::None || !explicit_load {
         return exception;
     }
@@ -2402,25 +2309,23 @@ pub unsafe extern "C" fn rust_html_media_load_element(element: &NodeCell, explic
     MediaException::None
 }
 
-/// # Safety
-///
-/// As for [`media_element`].
+/// See [`load`], for C++.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_text_track_mode_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_load_element(element: EntryNode<'_>, explicit_load: bool) -> MediaException {
+    let (mut main_thread, element) = element.enter();
+    load(&mut main_thread, element, explicit_load)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_text_track_mode_changed(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     text_track_mode_changed(&mut main_thread, element);
 }
 
 /// Runs the steps of `task`, a media element task that was queued for `element` whose steps libweb_rust runs.
-///
-/// # Safety
-///
-/// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_element_task_ran(element: &NodeCell, task: MediaTask, argument: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_element_task_ran(element: EntryNode<'_>, task: MediaTask, argument: u64) {
+    let (mut main_thread, element) = element.enter();
     match task {
         MediaTask::SelectResourceInStableState => select_resource_in_stable_state(&mut main_thread, element),
         MediaTask::FailedWithElements => failed_with_elements_task(&mut main_thread, element, argument),

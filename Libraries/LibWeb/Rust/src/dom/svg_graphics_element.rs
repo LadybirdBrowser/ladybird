@@ -8,6 +8,7 @@
 //! map their coordinate systems.
 //! https://svgwg.org/svg2-draft/types.html#InterfaceSVGGraphicsElement
 
+use crate::dom::entry_node::EntryNode;
 use crate::stage::OnMainThread;
 use libgfx_rust::{AffineTransform, FloatRect, multiply_affine, scale_matrix};
 
@@ -25,8 +26,6 @@ use crate::painting::paintable_geometry::{
 };
 use crate::painting::viewport_mapping::{ViewportSpace, resolved_viewport_mapping};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The element of the parent of `node`, or the host of the shadow root that is its parent.
 fn parent_or_shadow_host_element(node: NodeRef) -> Option<NodeRef> {
@@ -75,9 +74,8 @@ pub(crate) fn owner_svg_element(element: NodeRef) -> Option<NodeRef> {
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_owner_svg_element(element: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_svg_owner_svg_element(element: EntryNode<'_>) -> Option<&NodeCell> {
+    let (_, element) = element.enter();
     // SAFETY: The ancestor is live as long as the element is.
     owner_svg_element(element).map(|owner| unsafe { &*core::ptr::from_ref(owner.cell()) })
 }

@@ -35,8 +35,12 @@ static ORIENT_KEYWORDS: [Keyword; 2] = [Keyword::new("auto", 1), Keyword::new("a
 
 /// Sets the orient attribute of the marker element to the value.
 fn set_orient(element: &DomNode, value: Utf16String) {
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    unsafe { element_set_attribute_value(element.cell(), &ak::fly_string!("orient"), value) };
+    element_set_attribute_value(
+        element.on_main_thread(),
+        element.cell(),
+        &ak::fly_string!("orient"),
+        value,
+    );
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__setOrientToAuto

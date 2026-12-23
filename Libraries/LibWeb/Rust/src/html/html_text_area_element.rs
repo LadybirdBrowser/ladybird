@@ -16,6 +16,7 @@
 //! event has committed yet, and the parts of the shadow tree that shows the value.
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
+use crate::dom::entry_node::EntryNode;
 use crate::editing::history::forget_steps_for;
 use ak::Utf16StringUnits;
 use core::mem::offset_of;
@@ -40,7 +41,6 @@ use crate::dom::hooks::TextControlStep;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
 use crate::dom::layout_invalidation::set_needs_repaint;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::string_replace_all;
@@ -86,8 +86,6 @@ use crate::layout::query::inline_cursor::InlineCursor;
 use crate::render_state::ScriptForcedRead;
 use crate::selection::core::remove_all_ranges_of;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 #[derive(Trace)]
 #[repr(C)]
@@ -908,28 +906,18 @@ fn positive_attribute_with_fallback(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-cols
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_area_cols(text_area: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
+pub extern "C" fn rust_html_text_area_cols(text_area: EntryNode<'_>) -> u32 {
+    let (main_thread, text_area) = text_area.enter();
     // The cols and rows attributes are limited to only positive numbers with fallback. The cols IDL attribute's default
     // value is 20.
     positive_attribute_with_fallback(&main_thread, text_area, ak::fly_string_raw!("cols"), 20)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-rows
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_area_rows(text_area: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
+pub extern "C" fn rust_html_text_area_rows(text_area: EntryNode<'_>) -> u32 {
+    let (main_thread, text_area) = text_area.enter();
     // The cols and rows attributes are limited to only positive numbers with fallback. The rows IDL attribute's default
     // value is 2.
     positive_attribute_with_fallback(&main_thread, text_area, ak::fly_string_raw!("rows"), 2)

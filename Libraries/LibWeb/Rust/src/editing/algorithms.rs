@@ -41,8 +41,6 @@ use crate::html::directionality::directionality;
 use crate::html::presentational_hints::parse_legacy_font_size;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 pub(crate) fn is_text(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::Text)
 }

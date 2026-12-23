@@ -238,7 +238,7 @@ fn create_image_bitmap_steps(
             //         the main thread.
             let network_state = unsafe {
                 let node = DomNode::from_ptr(video.cell_ptr().as_ptr()).expect("a video is a node");
-                dom_bindings::media_network_state(node.cell())
+                dom_bindings::media_network_state(node.on_main_thread(), node.cell())
             };
             if network_state == NETWORK_EMPTY {
                 reject(invalid_state_error("Video has no media resource"));

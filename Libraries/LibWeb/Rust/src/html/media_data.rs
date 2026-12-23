@@ -15,6 +15,7 @@
 //! C++ keeps the fetch, which the steps here reach through hooks::media_step() and hooks::set_media_error(), and the
 //! playback manager that decodes the media data, which it lends through hooks::media_playback_manager().
 
+use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
@@ -27,7 +28,6 @@ use libmedia_rust::playback_states::playback_state::PlaybackState;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
 use crate::dom::hooks::MediaTask;
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::html::media::HAVE_CURRENT_DATA;
@@ -49,7 +49,6 @@ use crate::html::media::NETWORK_NO_SOURCE;
 use crate::html::media::is_eligible_for_autoplay;
 use crate::html::media::media_core;
 use crate::html::media::media_duration_in_seconds;
-use crate::html::media::media_element;
 use crate::html::media::playback_manager;
 use crate::html::media::queue_task;
 use crate::html::media::seek_element_accurately;
@@ -696,27 +695,18 @@ pub(crate) fn media_data_task_ran(
     true
 }
 
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_should_suspend_the_download(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_should_suspend_the_download(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     should_suspend_the_download(&mut main_thread, element)
 }
 
 /// Runs the first steps of the resource fetch algorithm of `element` in its remote mode, for the fetch that
 /// `fetch_generation` names, and answers whether the caller goes on to fetch the resource.
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-///
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_fetch_remote_resource(element: &NodeCell, fetch_generation: u32) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_fetch_remote_resource(element: EntryNode<'_>, fetch_generation: u32) -> bool {
+    let (mut main_thread, element) = element.enter();
 
     // 1. Let mode be remote.
     // 2. If the algorithm was invoked with media provider object, then set mode to local.
@@ -745,14 +735,9 @@ pub unsafe extern "C" fn rust_html_media_fetch_remote_resource(element: &NodeCel
 }
 
 /// Reacts to a change of the preload or autoplay attribute of `element`.
-///
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_preload_or_autoplay_attribute_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_preload_or_autoplay_attribute_changed(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     if media_core(&element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)
         && !should_wait_for_an_implementation_defined_event_before_fetching_the_resource(&mut main_thread, element)
     {
@@ -765,14 +750,9 @@ pub unsafe extern "C" fn rust_html_media_preload_or_autoplay_attribute_changed(e
 }
 
 /// Runs the media data processing steps list for `element` where its fetch reached `fetching_status`.
-///
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_process_media_data(element: &NodeCell, fetching_status: MediaFetchingStatus) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_process_media_data(element: EntryNode<'_>, fetching_status: MediaFetchingStatus) {
+    let (mut main_thread, element) = element.enter();
     process_media_data(&mut main_thread, element, fetching_status);
 }
 
@@ -784,9 +764,8 @@ pub unsafe extern "C" fn rust_html_media_process_media_data(element: &NodeCell, 
 ///
 /// As for [`rust_html_media_should_suspend_the_download`], and `message` must be a live string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_decoder_error(element: &NodeCell, message: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub unsafe extern "C" fn rust_html_media_set_decoder_error(element: EntryNode<'_>, message: usize) {
+    let (mut main_thread, element) = element.enter();
     if media_core(&element).error_code.get() != MEDIA_ERROR_NONE {
         return;
     }
@@ -810,56 +789,37 @@ pub unsafe extern "C" fn rust_html_media_set_decoder_error(element: &NodeCell, m
 /// As for [`rust_html_media_set_decoder_error`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_media_dedicated_media_source_failure_steps(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     message: usize,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+    let (mut main_thread, element) = element.enter();
     dedicated_media_source_failure_steps(&mut main_thread, element, message)
 }
 
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_update_ready_state(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_update_ready_state(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     update_ready_state(&mut main_thread, element);
 }
 
 /// Runs the media data processing steps of `element` for when its metadata is known, where `source_is_remote` says
 /// whether its resource fetch algorithm runs in its remote mode.
-///
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_metadata_parsed(element: &NodeCell, source_is_remote: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_metadata_parsed(element: EntryNode<'_>, source_is_remote: bool) {
+    let (mut main_thread, element) = element.enter();
     metadata_parsed(&mut main_thread, element, source_is_remote);
 }
 
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_should_be_kept_alive(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_should_be_kept_alive(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     should_be_kept_alive(&mut main_thread, element)
 }
 
 /// The effective media volume of `element`.
 /// https://html.spec.whatwg.org/multipage/media.html#effective-media-volume
-///
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_effective_media_volume(element: &NodeCell) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, element) = unsafe { media_element(element) };
+pub extern "C" fn rust_html_media_effective_media_volume(element: EntryNode<'_>) -> f64 {
+    let (_main_thread, element) = element.enter();
     media_core(&element).effective_media_volume()
 }

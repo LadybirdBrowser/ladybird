@@ -35,8 +35,6 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 unsafe extern "C" {
     fn web_css_sheet_state_ref(companion: *const c_void);
     fn web_css_sheet_state_unref(companion: *const c_void);

@@ -18,12 +18,12 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
 use crate::dom::hooks::DIRECTIONALITY_NULL;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::hooks::DirectionalityStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
@@ -32,8 +32,6 @@ use crate::html::input_state::type_state;
 use crate::html::option::next_in_subtree_skipping_children;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A directionality, as DIRECTIONALITY_LTR or DIRECTIONALITY_RTL.
 type Directionality = u8;
@@ -319,26 +317,16 @@ fn parent_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 
 /// The directionality of the element, as DIRECTIONALITY_LTR or DIRECTIONALITY_RTL.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_directionality(element: &NodeCell) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_directionality(element: EntryNode<'_>) -> u8 {
+    let (mut main_thread, element) = element.enter();
     directionality(&mut main_thread, element)
 }
 
 /// The directionality of the element unless it is its parent's, as DIRECTIONALITY_LTR or DIRECTIONALITY_RTL, or
 /// DIRECTIONALITY_NULL where it is.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_directionality_unless_from_parent(element: &NodeCell) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_directionality_unless_from_parent(element: EntryNode<'_>) -> u8 {
+    let (mut main_thread, element) = element.enter();
     directionality_unless_from_parent(&mut main_thread, element).unwrap_or(DIRECTIONALITY_NULL)
 }

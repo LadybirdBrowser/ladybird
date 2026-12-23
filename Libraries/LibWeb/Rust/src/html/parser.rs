@@ -14,6 +14,7 @@
 //! field of the state is a `Cell`, the tokenizer and the tree construction stage are only borrowed for as long as no
 //! call into C++ is made, and the functions here take `&self`.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
@@ -2258,9 +2259,8 @@ pub(crate) fn active_parser(document: NodeRef) -> Option<NonNull<HtmlParser>> {
 
 /// https://html.spec.whatwg.org/multipage/dom.html#active-parser
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_active_parser(document: &NodeCell) -> Option<NonNull<HtmlParser>> {
-    // SAFETY: The document is live, and this is called on the main thread.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_active_parser(document: EntryNode<'_>) -> Option<NonNull<HtmlParser>> {
+    let (_, document) = document.enter();
     active_parser(document)
 }
 
@@ -2348,11 +2348,10 @@ pub(crate) fn create_parser_with_uncertain_encoding(
 #[cfg(not(test))]
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_create_with_uncertain_encoding(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     input: ak::Span<'_, u8>,
 ) -> NonNull<HtmlParser> {
-    // SAFETY: The document is live, and this is called on the main thread.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     create_parser_with_uncertain_encoding(&mut main_thread, document, input.as_slice(), None)
 }
 
@@ -2681,14 +2680,13 @@ pub(crate) fn parse_html_fragment(
 /// the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_parse_html_fragment(
-    target: &NodeCell,
+    target: EntryNode<'_>,
     input: RustFfiHtmlUtf16View,
     allow_declarative_shadow_roots: bool,
     scripting_mode: ParserScriptingMode,
     allow_fast_path: bool,
 ) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
+    let (mut main_thread, target) = target.enter();
     let fragment = parse_html_fragment(
         &mut main_thread,
         target,

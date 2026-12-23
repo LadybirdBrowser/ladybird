@@ -18,8 +18,6 @@ use crate::css::style::bridge::element_adjustment_fact as adjustment;
 use crate::css::style::bridge::element_construction_fact as construction;
 use crate::layout::math_formatting_context::MathLayoutKind;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The facts of an element: its element style adjustment facts (see `element_adjustment_fact`) and its construction
 /// facts (see `element_construction_fact`).
 #[derive(Clone, Copy, Default)]

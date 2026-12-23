@@ -13,6 +13,7 @@
 //!     checking a radio button and answering whether a group is suffering from being missing does not walk the tree.
 //!     Radio buttons that have no scope fall back to walking their tree.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::OnceCell;
 use core::cell::RefCell;
 use std::collections::HashMap;
@@ -23,7 +24,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodePointer;
@@ -48,8 +48,6 @@ use crate::html::text_control::TEXT_CONTROL_CORE_OFFSET;
 use crate::html::text_control::TextControlCore;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Where the RadioButtonGroupMembership of an input element starts: right after its TextControlCore.
 const INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET: usize = TEXT_CONTROL_CORE_OFFSET + size_of::<TextControlCore>();
@@ -613,21 +611,10 @@ pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'
     }
 }
 
-unsafe fn input_entry(input: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
-    (main_thread, input)
-}
-
 /// Registers `input`, an input element, with the radio button group it is in now, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_update_radio_button_group_registration(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { input_entry(input) };
+pub extern "C" fn rust_html_input_update_radio_button_group_registration(input: EntryNode<'_>) {
+    let (mut main_thread, input) = input.enter();
     update_radio_button_group_registration(&mut main_thread, input);
 }
 

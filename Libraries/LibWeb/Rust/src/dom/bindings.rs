@@ -5776,50 +5776,30 @@ pub fn set_document_body_color(
 }
 
 /// The MediaCore of `this`, a media element.
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[inline(always)]
-unsafe fn media_core_of(this: &NodeCell) -> &crate::html::media::MediaCore {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { crate::html::media::media_element(this) };
+fn media_core_of(cx: impl OnMainThread, this: &NodeCell) -> &crate::html::media::MediaCore {
+    let element = node(cx, this);
     let core: *const crate::html::media::MediaCore = crate::html::media::media_core(&element);
     // SAFETY: The MediaCore lives in the element, which outlives the borrow of its cell.
     unsafe { &*core }
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn media_current_src(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { media_core_of(this) }.current_src.to_utf16_string()
+pub fn media_current_src(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    media_core_of(cx, this).current_src.to_utf16_string()
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn media_network_state(this: &NodeCell) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    u16::from(unsafe { media_core_of(this) }.network_state.get())
+pub fn media_network_state(cx: impl OnMainThread, this: &NodeCell) -> u16 {
+    u16::from(media_core_of(cx, this).network_state.get())
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn media_ready_state(this: &NodeCell) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    u16::from(unsafe { media_core_of(this) }.ready_state.get())
+pub fn media_ready_state(cx: impl OnMainThread, this: &NodeCell) -> u16 {
+    u16::from(media_core_of(cx, this).ready_state.get())
 }
 
 /// The flags of a media element that its seeking, paused, ended and muted attributes return.
@@ -5837,12 +5817,8 @@ pub enum MediaFlag {
 }
 
 /// Whether the flag `flag` of `this`, a media element, is set.
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn media_flag(this: &NodeCell, flag: MediaFlag) -> bool {
+pub fn media_flag(cx: impl OnMainThread, this: &NodeCell, flag: MediaFlag) -> bool {
     let flag = match flag {
         MediaFlag::Seeking => crate::html::media::MEDIA_SEEKING,
         MediaFlag::Paused => crate::html::media::MEDIA_PAUSED,
@@ -5850,8 +5826,7 @@ pub unsafe fn media_flag(this: &NodeCell, flag: MediaFlag) -> bool {
         MediaFlag::Muted => crate::html::media::MEDIA_MUTED,
         MediaFlag::IsPlayingAudio => crate::html::media::MEDIA_IS_PLAYING_AUDIO,
     };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { media_core_of(this) }.has(flag)
+    media_core_of(cx, this).has(flag)
 }
 
 pub fn set_media_ready_state(cx: impl OnMainThread, this: &NodeCell, ready_state: u8) {
@@ -5883,44 +5858,28 @@ pub enum MediaNumber {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-pub unsafe fn media_buffered_ranges(this: &NodeCell) -> Vec<(f64, f64)> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+pub fn media_buffered_ranges(cx: impl OnMainThread, this: &NodeCell) -> Vec<(f64, f64)> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     crate::html::media::buffered_ranges(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-pub unsafe fn media_seekable_range(this: &NodeCell) -> Option<(f64, f64)> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+pub fn media_seekable_range(cx: impl OnMainThread, this: &NodeCell) -> Option<(f64, f64)> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     crate::html::media::seekable_range(&mut main_thread, element)
 }
 
 /// The number `number` of `this`, a media element.
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn media_number(this: &NodeCell, number: MediaNumber) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let core = unsafe { media_core_of(this) };
+pub fn media_number(cx: impl OnMainThread, this: &NodeCell, number: MediaNumber) -> f64 {
+    let core = media_core_of(cx, this);
     match number {
         MediaNumber::Duration => core.duration.get(),
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
         MediaNumber::DefaultPlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
-        MediaNumber::PlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
         MediaNumber::DefaultPlaybackRate => core.default_playback_rate.get(),
-        MediaNumber::PlaybackRate => core.playback_rate.get(),
+        MediaNumber::PlaybackRate => core.effective_playback_rate(),
         MediaNumber::Volume => core.volume.get(),
     }
 }
@@ -5947,42 +5906,18 @@ pub enum MediaSteps {
 }
 
 /// Runs the steps `steps` of `this`, a media element, with the number `value`, where they take one.
-///
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-pub unsafe fn media_steps(this: &NodeCell, steps: MediaSteps, value: f64) -> MediaException {
+pub fn media_steps(cx: impl OnMainThread, this: &NodeCell, steps: MediaSteps, value: f64) -> MediaException {
     use crate::html::media;
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        match steps {
-            MediaSteps::Load => media::rust_html_media_load_element(this, true),
-            MediaSteps::SetCurrentTime => {
-                media::rust_html_media_set_current_time(this, value);
-                MediaException::None
-            }
-            MediaSteps::FastSeek => {
-                media::rust_html_media_fast_seek(this, value);
-                MediaException::None
-            }
-            MediaSteps::SetDefaultPlaybackRate => {
-                let (mut main_thread, element) = media::media_element(this);
-                media::set_default_playback_rate(&mut main_thread, element, value);
-                MediaException::None
-            }
-            MediaSteps::SetPlaybackRate => {
-                let (mut main_thread, element) = media::media_element(this);
-                media::set_playback_rate(&mut main_thread, element, value)
-            }
-            MediaSteps::SetVolume => media::rust_html_media_set_volume(this, value),
-            MediaSteps::SetMuted => {
-                media::rust_html_media_set_muted(this, value != 0.0);
-                MediaException::None
-            }
-            MediaSteps::Pause => {
-                media::rust_html_media_pause(this);
-                MediaException::None
-            }
-        }
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    match steps {
+        MediaSteps::Load => return media::load(&mut main_thread, element, true),
+        MediaSteps::SetCurrentTime => media::set_current_time(&mut main_thread, element, value),
+        MediaSteps::FastSeek => media::fast_seek(&mut main_thread, element, value),
+        MediaSteps::SetDefaultPlaybackRate => media::set_default_playback_rate(&mut main_thread, element, value),
+        MediaSteps::SetPlaybackRate => return media::set_playback_rate(&mut main_thread, element, value),
+        MediaSteps::SetVolume => return media::set_volume(&mut main_thread, element, value),
+        MediaSteps::SetMuted => media::set_muted(&mut main_thread, element, value != 0.0),
+        MediaSteps::Pause => media::pause(&mut main_thread, element),
     }
+    MediaException::None
 }

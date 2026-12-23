@@ -12,6 +12,7 @@
 //! The a and area elements keep their url and their relList DOMTokenList in a payload. The SVG and MathML a elements,
 //! which are rare, keep their url in the rare extras of the node, as their classes have no payload that Rust defines.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
@@ -35,7 +36,6 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::TokenListAttribute;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_interface::string_replace_all;
 use crate::dom::node_ref::NodeRef;
@@ -60,8 +60,6 @@ use crate::painting::paint_changes::publish_image_map_areas;
 use crate::render_state::BegunRead;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The raw word of the interned string of the href attribute.
 const HREF: usize = ak::fly_string_raw!("href");
@@ -1043,20 +1041,13 @@ fn publish_image_map_areas_of_map(
 
 /// Publishes the areas of the image map the img element `img` is associated with onto `node`, the row of its box,
 /// where it is associated with one. A row starts out with no areas.
-///
-/// # Safety
-///
-/// The img element must be live and have a box, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_publish_associated_image_map_areas(
+pub extern "C" fn rust_html_publish_associated_image_map_areas(
     host: &DocumentHost,
     node: NodeSlotId,
-    img: &NodeCell,
+    img: EntryNode<'_>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    let (main_thread, img) = img.enter();
     if let Some(map) = crate::html::image::associated_map_element(&main_thread, img) {
         publish_image_map_areas_of_map(&main_thread, host, node, Some(map));
     }
@@ -1088,14 +1079,11 @@ pub(crate) fn row_of_box(
 /// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_publish_image_map_areas_if_needed(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     host: &DocumentHost,
     read: &BegunRead,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (main_thread, document) = document.enter();
     publish_image_map_areas_if_needed(&main_thread, document, host, read);
 }
 
@@ -1129,16 +1117,9 @@ pub(crate) fn publish_image_map_areas_if_needed(
 /// The href of `element`, an element that creates hyperlinks, as the href IDL attribute returns it, as a reference to
 /// the string that passes to the caller.
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_hyperlink_href(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+pub extern "C" fn rust_html_hyperlink_href(element: EntryNode<'_>) -> usize {
+    let (mut main_thread, element) = element.enter();
     href(&mut main_thread, element).into_raw()
 }
 
@@ -1151,14 +1132,11 @@ pub unsafe extern "C" fn rust_html_hyperlink_href(element: &NodeCell) -> usize {
 /// The element must be live, `on_url` must not change the element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_hyperlink_lend_url(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     context: *mut c_void,
     on_url: unsafe extern "C" fn(context: *mut c_void, url: *const c_void),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = element.enter();
     if let Some(url) = reinitialized_url(&mut main_thread, element) {
         let url = liburl_rust::RustUrl::from_url(url);
         // SAFETY: The URL lives for the call, and the callback leaves the element as it is.

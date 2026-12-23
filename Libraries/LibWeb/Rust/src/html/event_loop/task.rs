@@ -9,13 +9,11 @@
 //!
 //! C++ keeps the event loop and its task queues, see HTML/EventLoop/Task.cpp.
 
+use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Takes ownership of `steps` and `discard_steps`, a `Box<ElementTaskSteps>` each, where the latter may be null.
@@ -81,9 +79,8 @@ pub(crate) fn queue_an_element_task_with_discard_steps(
 /// `element` must be a live element, `steps` must be steps that web_html_queue_an_element_task() was given, which this
 /// takes ownership of, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_element_task_steps(element: &NodeCell, steps: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_html_run_element_task_steps(element: EntryNode<'_>, steps: *mut c_void) {
+    let (mut main_thread, element) = element.enter();
     // SAFETY: Guaranteed by the caller.
     let steps = unsafe { Box::from_raw(steps.cast::<ElementTaskSteps>()) };
     steps(&mut main_thread, element);

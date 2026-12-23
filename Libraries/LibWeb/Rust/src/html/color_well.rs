@@ -18,14 +18,12 @@ use crate::css::style_value::{
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::value_codes::{COLOR_SYNTAX_MODERN, VALUE_TYPE_COLOR};
 use crate::dom::element::as_element;
-use crate::dom::node::NodeCell;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{StringField, equals_ignoring_ascii_case};
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::text_control::{TEXT_CONTROL_DIRTY_VALUE, text_control_core};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#parse-a-css-color-value
 /// The input parsed as a <color>, unless it is not one. NB: The used color is resolved against the initial values of
@@ -246,14 +244,9 @@ fn serialize_a_color_well_control_color(
 /// The value of `input`, an input element, as a color, resolved against the initial values of the properties, or
 /// opaque black where it does not parse as one, as the word of a Gfx::Color, which Color::from_bgra() takes, for C++,
 /// which shows it in the color picker.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_value_as_color(input: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_value_as_color(input: EntryNode<'_>) -> u32 {
+    let (_main_thread, input) = input.enter();
     let [red, green, blue, alpha] = value_as_color(input);
     u32::from_be_bytes([alpha, red, green, blue])
 }

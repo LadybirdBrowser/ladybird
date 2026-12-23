@@ -57,8 +57,6 @@ use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 use libcompositing_rust::scrolling::AsyncScrollNodeKind;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// Mints the forced read of a script call that reaches the host through this module.
 pub(crate) struct ScriptEntry {
     _private: (),

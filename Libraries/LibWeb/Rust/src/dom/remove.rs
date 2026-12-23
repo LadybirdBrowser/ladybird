@@ -31,6 +31,7 @@ use super::tree::for_each_shadow_including_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
+use crate::dom::entry_node::EntryNode;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::named_properties;
@@ -383,26 +384,16 @@ fn enqueue_disconnected_callback_reaction(main_thread: &mut MainThread<'_>, node
 }
 
 /// Removes `node` from its parent, for DOM::Node.
-///
-/// # Safety
-///
-/// `node` must be a live node that has a parent, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove(node: &NodeCell, suppress_observers: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_remove(node: EntryNode<'_>, suppress_observers: bool) {
+    let (mut main_thread, node) = node.enter();
     remove(&mut main_thread, node, suppress_observers);
 }
 
 /// Removes all of `parent`'s children, for DOM::Node.
-///
-/// # Safety
-///
-/// `parent` must be a live node, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_all_children(parent: &NodeCell, suppress_observers: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
+pub extern "C" fn rust_dom_remove_all_children(parent: EntryNode<'_>, suppress_observers: bool) {
+    let (mut main_thread, parent) = parent.enter();
     remove_all_children(&mut main_thread, parent, suppress_observers);
 }
 

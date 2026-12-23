@@ -18,6 +18,7 @@ use crate::dom::element_core::{
     ELEMENT_EXTRA_FULLSCREEN, ELEMENT_STATE_BEING_ACTIVATED, ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
     INPUT_TYPE_STATE_CHECKBOX, INPUT_TYPE_STATE_HIDDEN, INPUT_TYPE_STATE_RADIO_BUTTON,
 };
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -645,13 +646,8 @@ pub(crate) fn element_matches_state(main_thread: &MainThread<'_>, element: NodeR
 }
 
 /// Whether `element` is in the state `fact`, by its `FfiStateFact` value, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_element_matches_state(element: &NodeCell, fact: FfiStateFact) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn style_engine_element_matches_state(element: EntryNode<'_>, fact: FfiStateFact) -> bool {
+    let (main_thread, element) = element.enter();
     element_matches_state(&main_thread, element, StateFact::ALL[fact as usize])
 }

@@ -49,8 +49,6 @@ use super::strings::BorrowedString;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The range method range_change_contents() runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RangeContentsMethod {

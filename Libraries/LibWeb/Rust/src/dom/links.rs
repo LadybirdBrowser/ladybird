@@ -15,14 +15,12 @@
 
 use super::attributes::add_to_subtree_name_filter;
 use super::child_index;
-use super::node::NodeCell;
 use super::node_core::NodePointer;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 use super::tree_version;
+use crate::dom::entry_node::EntryNode;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Inserts `node`, the root of a tree of its own, into `parent`'s children before `child`, or appends it if `child` is
 /// null, and makes `parent`'s root the root of every node of `node`'s subtree. Begins a new generation of `parent`'s
@@ -206,14 +204,9 @@ pub(super) fn set_descendant_roots(node: NodeRef, mut visit: impl FnMut(NodeRef)
 /// Makes the root of `node`, which has just joined a parent's children, the root of every node of its subtree, for the
 /// C++ steps of inserting it that read the root of a node below it before the walk that would give it its root, see
 /// SubtreeRoots::RootOnly. Where the nodes have their root already, they keep it.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_settle_subtree_roots(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_settle_subtree_roots(node: EntryNode<'_>) {
+    let (_, node) = node.enter();
     set_descendant_roots(node, |_| {});
 }
 
@@ -270,14 +263,9 @@ pub(crate) fn append_new_text_for_parser(main_thread: &mut MainThread<'_>, paren
 
 /// Adds `delta` to the count of animations associated with the shadow-including inclusive subtree of `node` and of each
 /// of its shadow-including ancestors, for the animations of an element and for a shadow root that is attached.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_change_associated_animation_count(node: &NodeCell, delta: i32) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_change_associated_animation_count(node: EntryNode<'_>, delta: i32) {
+    let (_, node) = node.enter();
     change_associated_animation_count(node, delta);
 }
 

@@ -13,6 +13,7 @@
 //! the tree of a text input, and in an InputShadowParts at the start of its type specific state, right after its
 //! ImageProviderCore. C++ traces both.
 
+use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -39,7 +40,6 @@ use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::hooks::InputString;
 use crate::dom::hooks::ShadowHostPseudoElement;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::string_replace_all;
@@ -89,8 +89,6 @@ use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The parts of the shadow tree of a text input, which C++ allocates in HTMLInputElement::TextInputParts.
 #[repr(C)]
@@ -1351,18 +1349,13 @@ pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, in
 /// Runs `step` for the shadow tree of `input`, for C++. `needs_shadow_tree` says, for ComputedPropertiesChanged, whether
 /// the style the element installed needs its shadow tree. Answers, for EnsureTextNode, whether the element has a text
 /// node.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
-    input: &NodeCell,
+pub extern "C" fn rust_html_input_shadow_tree_step(
+    input: EntryNode<'_>,
     step: InputShadowTreeStep,
     needs_shadow_tree: bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+    let (mut main_thread, input) = input.enter();
     match step {
         InputShadowTreeStep::ComputedPropertiesChanged => {
             if needs_shadow_tree {
@@ -1380,19 +1373,19 @@ pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_sanitized_prefix_length(input: &NodeCell, prefix: usize) -> usize {
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub unsafe extern "C" fn rust_html_input_sanitized_prefix_length(input: EntryNode<'_>, prefix: usize) -> usize {
+    let (mut main_thread, input) = input.enter();
     let prefix = unsafe { ak::Utf16String::from_raw_owned(prefix) };
     sanitize_value(&mut main_thread, input, prefix).length_in_code_units()
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_data_list_suggestions(
-    input: &NodeCell,
+    input: EntryNode<'_>,
     context: *mut c_void,
     visit: unsafe extern "C" fn(*mut c_void, usize, usize) -> bool,
 ) -> bool {
-    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+    let (main_thread, input) = input.enter();
     let Some(list) = suggestions_source_element(&main_thread, input) else {
         return false;
     };

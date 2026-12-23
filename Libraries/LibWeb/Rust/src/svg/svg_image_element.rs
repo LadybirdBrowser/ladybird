@@ -7,6 +7,7 @@
 
 //! https://svgwg.org/svg2-draft/embedded.html#ImageElement
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -20,7 +21,6 @@ use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::hooks::{self, ImageRequestStep};
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -28,8 +28,6 @@ use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
 use crate::html::image_provider::{ElementImage, shared_resource_request_for_url};
 use crate::stage::MainThread;
 use crate::svg::use_element::{ensure_svg_image_state, svg_image_state};
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Fetches `resource_request` if nothing has yet, and calls rust_svg_image_element_fetch_ended() once the fetch ends.
@@ -186,12 +184,11 @@ fn fetch_the_document(image: NodeRef, state: &ImageElementState, url: &Url) {
 /// `image` must be a live image element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_svg_image_element_fetch_ended(
-    image: &NodeCell,
+    image: EntryNode<'_>,
     fetch_id: u64,
     fetch_end: ImageElementFetchEnd,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, image) = unsafe { main_thread_and_node(image) };
+    let (mut main_thread, image) = image.enter();
     let state = svg_image_state(image).expect("an image element that fetched has its state");
 
     // AD-HOC: A request that finishes after href has changed is no longer the element's image request. Its completion
@@ -245,14 +242,9 @@ fn fire_event_for_fetch(image: NodeRef, state: &ImageElementState, fetch_id: u64
 }
 
 /// Runs the task `task_id` that fire_event_for_fetch() queued for `image`.
-///
-/// # Safety
-///
-/// `image` must be a live image element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_image_element_event_task(image: &NodeCell, task_id: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, image) = unsafe { main_thread_and_node(image) };
+pub extern "C" fn rust_svg_image_element_event_task(image: EntryNode<'_>, task_id: u64) {
+    let (mut main_thread, image) = image.enter();
     let state = svg_image_state(image).expect("an image element that fetched has its state");
     if task_id != state.current_event_task_id.get() {
         return;

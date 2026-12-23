@@ -16,6 +16,7 @@
 //! The style engine's record of the top layer, its invalidation for the rendered in the top layer flag, and the
 //! layout tree updates that a membership change needs are C++'s, which the algorithms here reach through a hook.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::OnceCell;
 
 use libgc_api::Trace;
@@ -25,7 +26,6 @@ use super::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use super::hooks;
 use super::hooks::TopLayerStep;
-use super::node::NodeCell;
 use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
@@ -33,8 +33,6 @@ use super::rare_extras::rare_extras;
 use super::slots::NodeListField;
 use crate::css::style::element_facts;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The top layer and the pending top layer removals of a document.
 struct TopLayerLists {
@@ -290,14 +288,9 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
 
 /// Processes the top layer removals of `document`, for the rendering update.
 /// https://drafts.csswg.org/css-position-4/#process-top-layer-removals
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_process_top_layer_removals(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_process_top_layer_removals(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     process_top_layer_removals(&mut main_thread, document);
 }
 
@@ -309,9 +302,8 @@ pub unsafe extern "C" fn rust_dom_process_top_layer_removals(document: &NodeCell
 ///
 /// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_top_layer_elements(document: &NodeCell, count: &mut usize) -> *const NodeMember {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_dom_top_layer_elements(document: EntryNode<'_>, count: &mut usize) -> *const NodeMember {
+    let (_, document) = document.enter();
     match top_layer_lists(document) {
         Some(lists) => {
             *count = lists.top_layer.len();

@@ -8,6 +8,7 @@
 //! What delays the load event of a document,
 //! https://html.spec.whatwg.org/multipage/parsing.html#delay-the-load-event
 
+use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
 use super::node::NodeCell;
@@ -16,8 +17,6 @@ use super::node_ref::{NodeRef, RawNodeRef};
 use crate::editing::document_editing::WeakNode;
 use crate::html::navigable_container;
 use crate::html::script::web_dom_document_schedule_html_parser_end_check;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     fn web_dom_document_did_change_number_of_things_delaying_the_load_event(document: RawNodeRef, number: usize);
@@ -135,34 +134,21 @@ pub(crate) fn anything_is_delaying_the_load_event(document: NodeRef) -> bool {
     false
 }
 
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_start_delaying_the_load_event(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_document_start_delaying_the_load_event(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
     start_delaying_the_load_event(document);
 }
 
-/// # Safety
-///
-/// As for [`rust_dom_document_start_delaying_the_load_event`], which must have been called for the document more often
-/// than this.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_stop_delaying_the_load_event(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_document_stop_delaying_the_load_event(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
     stop_delaying_the_load_event(document);
 }
 
-/// # Safety
-///
-/// As for [`rust_dom_document_start_delaying_the_load_event`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_anything_is_delaying_the_load_event(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_document_anything_is_delaying_the_load_event(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     anything_is_delaying_the_load_event(document)
 }
 

@@ -19,8 +19,6 @@ use crate::painting::{paintable_geometry, style_queries};
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The box of a target that ResizeObserver observes.
 /// https://drafts.csswg.org/resize-observer-1/#enumdef-resizeobserverboxoptions
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

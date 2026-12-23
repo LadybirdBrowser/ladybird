@@ -6,6 +6,7 @@
 
 //! The title element, https://html.spec.whatwg.org/multipage/semantics.html#the-title-element
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::UnsafeCell;
 
 use ak::Utf16StringUnits;
@@ -31,8 +32,6 @@ use crate::dom::strings::BorrowedString;
 use crate::html::html_element::the_html_element;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The title element whose text the text attribute's setter replaces, while it does.
 #[repr(transparent)]
@@ -275,26 +274,16 @@ pub(crate) fn set_document_title(
 
 /// The title of `document`, as the raw word of a string that the caller takes, for C++.
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_document_title(document: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_document_title(document: EntryNode<'_>) -> usize {
+    let (main_thread, document) = document.enter();
     document_title(&main_thread, document).into_raw()
 }
 
 /// The title element of `document`, or null, for C++.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-title-element-2
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_document_title_element(document: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_html_document_title_element(document: EntryNode<'_>) -> *const NodeCell {
+    let (_, document) = document.enter();
     title_element(document).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }

@@ -15,6 +15,7 @@ use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::ChildrenChangeKind;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -35,8 +36,6 @@ use crate::svg::use_element::{decode_fragment_identifier, ensure_svg_svg_state, 
 use crate::svg::view_box::view_box_attribute;
 use ak::Utf16StringUnits;
 use core::cell::Cell;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The active SVG view of an svg element, its fallback view box for when it is used as an image, and its current
 /// translate, which the SVG extras of the element hold once it has had any of them.
@@ -321,14 +320,9 @@ pub(crate) fn children_changed_steps(
 
 /// Writes the view box of the svg element `svg` that its active SVG view, or else its ‘viewBox’, gives into
 /// `view_box`, and answers whether it has one.
-///
-/// # Safety
-///
-/// The element must be a live svg element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_active_view_box(svg: &NodeCell, view_box: &mut FfiSvgViewBox) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, svg) = unsafe { main_thread_and_node(svg) };
+pub extern "C" fn rust_svg_active_view_box(svg: EntryNode<'_>, view_box: &mut FfiSvgViewBox) -> bool {
+    let (main_thread, svg) = svg.enter();
     let Some(active_view_box) = active_view_box(&main_thread, svg) else {
         return false;
     };

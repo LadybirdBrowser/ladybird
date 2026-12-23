@@ -17,6 +17,8 @@
 //! tasks the spellchecker and the writing suggestions want queued go back out as EDITING_TASK_* flags, which C++ queues
 //! as global tasks on the user interaction task source, and which run through rust_editing_run_task().
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -33,8 +35,6 @@ use crate::html::focus::focused_area;
 use crate::html::text_control;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 // What C++ knows of the services the editing state uses, a bit each in a services byte.
 
@@ -220,14 +220,9 @@ pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: No
 
 /// Runs the global task `task`, one of EDITING_TASK_*, that the editing state of `document` wanted queued, given what
 /// `services` says of the services it uses, and answers the tasks it wants queued next.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_run_task(document: &NodeCell, task: u8, services: u8) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_run_task(document: EntryNode<'_>, task: u8, services: u8) -> u8 {
+    let (mut main_thread, document) = document.enter();
     let main_thread = &mut main_thread;
     let tasks = match task {
         EDITING_TASK_SPELL_TYPING_CHECK => spelling::run_typing_check(main_thread, document),
@@ -257,29 +252,18 @@ pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef,
 
 /// Tells the editing state of the document of `node`, an input or textarea element, that a user edit changed the text of
 /// `node`, given what `services` says of the services it uses, and answers the tasks it wants queued.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_user_edit(node: &NodeCell, services: u8) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_editing_did_user_edit(node: EntryNode<'_>, services: u8) -> u8 {
+    let (mut main_thread, node) = node.enter();
     did_user_edit(&mut main_thread, node.document(), node, services)
 }
 
 /// Tells the editing state of `document` that focus moved to `node`, or away, given what `services` says of the
 /// services it uses, and answers the tasks it wants queued.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_focus(document: &NodeCell, node: Option<&NodeCell>, services: u8) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: The nodes are live.
-    let node = node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+pub extern "C" fn rust_editing_did_focus(document: EntryNode<'_>, node: Option<&LentNode>, services: u8) -> u8 {
+    let (mut main_thread, document) = document.enter();
+    let node = node.map(|node| node.hold(&main_thread));
     let main_thread = &mut main_thread;
     if services & EDITING_SERVICE_SPELL_CHECKING != 0 {
         spelling::did_focus(main_thread, document, node, services);
@@ -291,27 +275,17 @@ pub unsafe extern "C" fn rust_editing_did_focus(document: &NodeCell, node: Optio
 
 /// Tells the editing state of `document` that its selection changed, which C++ does where it follows the caret, and
 /// answers the tasks it wants queued.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_change_selection(document: &NodeCell) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_did_change_selection(document: EntryNode<'_>) -> u8 {
+    let (_, document) = document.enter();
     spelling::did_change_selection(document) | writing_suggestions::did_change_selection(document)
 }
 
 /// Tells the editing state of `document` that an input method composition ended, given what `services` says of the
 /// services it uses, and answers the tasks it wants queued.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_end_input_method_composition(document: &NodeCell, services: u8) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_did_end_input_method_composition(document: EntryNode<'_>, services: u8) -> u8 {
+    let (_, document) = document.enter();
     let tasks = spelling::did_end_input_method_composition(document, services)
         | writing_suggestions::did_end_input_method_composition(document, services);
     update_follows_caret(document);

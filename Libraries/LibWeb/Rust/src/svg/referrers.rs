@@ -8,8 +8,8 @@
 //! pattern their href names, and the elements whose style names markers, masks or clip paths.
 
 use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -25,8 +25,6 @@ use ak::{Utf16FlyString, Utf16StringUnits};
 use core::cell::{Cell, RefCell};
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The reason C++ gives the layout tree update that web_svg_request_layout_tree_rebuild() requests.
 #[repr(u8)]
@@ -301,9 +299,8 @@ pub(crate) fn set_referenced_resource_ids(
 ///
 /// The document must be live, `id` the raw word of a live Utf16FlyString, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_resource_id_changed(document: &NodeCell, id: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_svg_resource_id_changed(document: EntryNode<'_>, id: usize) {
+    let (mut main_thread, document) = document.enter();
     let Some(references) = document_references(document) else {
         return;
     };

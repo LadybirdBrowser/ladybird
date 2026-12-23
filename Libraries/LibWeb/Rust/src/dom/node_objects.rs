@@ -21,6 +21,7 @@
 //! The objects are allocated with the size and alignment of their structs, in blocks of their own for each
 //! class, and traced on the main thread only, as C++ cells are, since what C++ visits of them is not all their own.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -1027,14 +1028,9 @@ pub unsafe extern "C" fn rust_dom_create_text(document: &NodeCell, data: usize) 
 }
 
 /// A new DocumentFragment node with the node document `document`, which has no host, for DOM::DocumentFragment::create().
-///
-/// # Safety
-///
-/// `document` must be a live document, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_create_document_fragment(document: &NodeCell) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_create_document_fragment(document: EntryNode<'_>) -> NonNull<NodeCell> {
+    let (mut main_thread, document) = document.enter();
     let node = create_document_fragment(&mut main_thread, document);
     NonNull::from(node.cell())
 }

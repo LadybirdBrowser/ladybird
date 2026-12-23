@@ -15,6 +15,7 @@
 //! The steps that run in parallel, which the Page keeps with the promises of the requests, and the state of
 //! navigables, iframes, the style engine and the event loop are C++'s, which the algorithms here reach through hooks.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -510,27 +511,17 @@ fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef) {
 
 /// The fullscreen element of `document`, or null.
 /// https://fullscreen.spec.whatwg.org/#fullscreen-element
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_fullscreen_element(document: &NodeCell) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_fullscreen_element(document: EntryNode<'_>) -> RawNullableNodeRef {
+    let (_, document) = document.enter();
     fullscreen_element(document).into()
 }
 
 /// Whether `document` is a simple fullscreen document.
 /// https://fullscreen.spec.whatwg.org/#simple-fullscreen-document
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_simple_fullscreen_document(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_is_simple_fullscreen_document(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     is_simple_fullscreen_document(document)
 }
 
@@ -543,12 +534,11 @@ pub unsafe extern "C" fn rust_dom_is_simple_fullscreen_document(document: &NodeC
 /// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_collect_documents_to_unfullscreen(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     context: *mut c_void,
     on_document: unsafe extern "C" fn(context: *mut c_void, document: &NodeCell),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     collect_documents_to_unfullscreen(&mut main_thread, document, |_, collected| {
         // SAFETY: The caller passes a callback that takes the context and a live document.
         unsafe { on_document(context, collected.cell()) };
@@ -557,40 +547,25 @@ pub unsafe extern "C" fn rust_dom_collect_documents_to_unfullscreen(
 
 /// Unfullscreens `element`.
 /// https://fullscreen.spec.whatwg.org/#unfullscreen-an-element
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_unfullscreen_an_element(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_unfullscreen_an_element(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     unfullscreen_an_element(&mut main_thread, element);
 }
 
 /// Unfullscreens `document`.
 /// https://fullscreen.spec.whatwg.org/#unfullscreen-a-document
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_unfullscreen_a_document(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_unfullscreen_a_document(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     unfullscreen_a_document(&mut main_thread, document);
 }
 
 /// Fullscreens `element` within its node document, as requested with `request_type`.
 /// https://fullscreen.spec.whatwg.org/#fullscreen-an-element
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_fullscreen_an_element(element: &NodeCell, request_type: FullscreenRequestType) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_fullscreen_an_element(element: EntryNode<'_>, request_type: FullscreenRequestType) {
+    let (mut main_thread, element) = element.enter();
     fullscreen_an_element(&mut main_thread, element, request_type);
 }
 
@@ -621,28 +596,18 @@ pub unsafe extern "C" fn rust_dom_append_pending_fullscreen_event(
 
 /// Runs the fullscreen steps for `document`.
 /// https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_the_fullscreen_steps(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_run_the_fullscreen_steps(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     run_the_fullscreen_steps(&mut main_thread, document);
 }
 
 /// Steps 2 to 7 of exiting fullscreen `document`, which answer the document whose exit the steps that run in parallel
 /// finish, with whether they resize in `resize`, or null where the promise is to be rejected with a TypeError.
 /// https://fullscreen.spec.whatwg.org/#exit-fullscreen
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_exit_fullscreen(document: &NodeCell, resize: &mut bool) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_exit_fullscreen(document: EntryNode<'_>, resize: &mut bool) -> RawNullableNodeRef {
+    let (mut main_thread, document) = document.enter();
     let result = exit_fullscreen(&mut main_thread, document);
     *resize = result.is_some_and(|(_, resize)| resize);
     result.map(|(doc, _)| doc).into()
@@ -650,26 +615,16 @@ pub unsafe extern "C" fn rust_dom_exit_fullscreen(document: &NodeCell, resize: &
 
 /// Fully exits fullscreen `document`.
 /// https://fullscreen.spec.whatwg.org/#fully-exit-fullscreen
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_fully_exit_fullscreen(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_fully_exit_fullscreen(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
     fully_exit_fullscreen(&mut main_thread, document);
 }
 
 /// Runs the fullscreen part of the removing steps of `element`.
 /// https://fullscreen.spec.whatwg.org/#removing-steps
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_fullscreen_removing_steps(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_fullscreen_removing_steps(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     removing_steps(&mut main_thread, element);
 }

@@ -44,8 +44,6 @@ use crate::html::dialog;
 use crate::html::popover;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The id of a close watcher, unique among those its manager ever established.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseWatcherId(u64);

@@ -17,10 +17,10 @@ use crate::css::css_pixels::CssPixels;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
 use crate::dom::dispatch;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
 use crate::dom::hooks::TextSegmenterGranularity;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
 use crate::dom::node_ref::NodeRef;
@@ -58,8 +58,6 @@ use crate::selection::caret_navigation::move_caret_for_editing;
 use crate::selection::caret_navigation::should_continue_beyond_word;
 use crate::selection::caret_navigation::{SelectionDirection, text_location_after_character_step};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The text node that shows the value of `control`, which an input element that makes it only when it is needed makes
 /// here.
@@ -114,27 +112,17 @@ pub(crate) fn web_authentication_field_received_focus(
 }
 
 /// See [`web_authentication_field_received_focus`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_web_authentication_field_received_focus(control: &NodeCell, given_by_user: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
+pub extern "C" fn rust_html_web_authentication_field_received_focus(control: EntryNode<'_>, given_by_user: bool) {
+    let (mut main_thread, control) = control.enter();
     web_authentication_field_received_focus(&mut main_thread, control, given_by_user);
 }
 
 /// Notes that a request with conditional mediation started while `control`, an input or textarea element, has the
 /// focus, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_conditional_web_authentication_request_started(control: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
+pub extern "C" fn rust_html_conditional_web_authentication_request_started(control: EntryNode<'_>) {
+    let (mut main_thread, control) = control.enter();
     // NB: A page can start its request when the user is already in the control, such as from the focus event. The
     //     browser process heard of the focus before it had a request to offer credentials for, so it hears again.
     if text_control_core(&control).has(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS) {

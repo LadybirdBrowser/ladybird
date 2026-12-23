@@ -12,7 +12,7 @@ use crate::css::style::host_atoms;
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedString, StyleValueData};
-use crate::dom::node::NodeCell;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::speculative_html_parser::document_url;
@@ -26,8 +26,6 @@ use crate::stage::MainThread;
 use crate::svg::referrers::{ReferencingStyle, ResourceIds, set_referenced_resource_ids};
 use liburl_rust::url::ExcludeFragment;
 use smallvec::SmallVec;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The URL `value` holds, where it is a `url()`.
 fn url_of(value: &StyleValueData) -> Option<&RetainedString> {
@@ -415,13 +413,10 @@ fn css_box_references_differ(old: ComputedValuesView<'_>, new: Option<ComputedVa
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_svg_publish_style_references(
     host: &DocumentHost,
-    element: &NodeCell,
+    element: EntryNode<'_>,
     old: Option<&StyleRecordGroups>,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = element.enter();
     let class_id = element.class_id();
     let is_svg_element = class_id.is_a(NodeClassId::SVGElement);
     if is_svg_element && !class_id.is_a(NodeClassId::SVGGraphicsElement) && class_id != NodeClassId::SVGClipPathElement
@@ -472,7 +467,7 @@ pub unsafe extern "C" fn rust_svg_publish_style_references(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_svg_publish_pseudo_element_clip_paths(
     host: &DocumentHost,
-    element: &NodeCell,
+    element: EntryNode<'_>,
     old: Option<&StyleRecordGroups>,
     before: Option<&StyleRecordGroups>,
     after: Option<&StyleRecordGroups>,
@@ -482,10 +477,7 @@ pub unsafe extern "C" fn rust_svg_publish_pseudo_element_clip_paths(
     if old.is_none() && before.is_none() && after.is_none() {
         return;
     }
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = element.enter();
     if element.class_id().is_a(NodeClassId::SVGElement) {
         return;
     }

@@ -3304,11 +3304,14 @@ impl Internals {
 
     pub(crate) fn media_element_is_playing_audio(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The node is a live media element, and the bindings run on the main thread.
-        Ok(unsafe { dom_bindings::media_flag(node_of(&element), MediaFlag::IsPlayingAudio) })
+        Ok(dom_bindings::media_flag(
+            cx,
+            node_of(&element),
+            MediaFlag::IsPlayingAudio,
+        ))
     }
 
     pub(crate) fn wait_for_media_session_artwork<'w>(

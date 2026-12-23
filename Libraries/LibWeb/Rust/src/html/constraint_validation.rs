@@ -12,6 +12,7 @@
 
 use crate::dom::bindings;
 use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -53,8 +54,6 @@ use crate::html::select;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
 pub const VALIDITY_VALUE_MISSING: u16 = 1 << 0;
@@ -520,26 +519,17 @@ pub(crate) fn set_custom_validity(main_thread: &mut MainThread<'_>, element: Nod
 }
 
 /// The validation message that C++ shows the user for `element`, which passes to the caller as a raw reference.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_validation_message_to_show(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_validation_message_to_show(element: EntryNode<'_>) -> usize {
+    let (mut main_thread, element) = element.enter();
     if is_form_associated_custom_element(element) {
         return face_validation_message(element).into_raw();
     }
     validation_message(&mut main_thread, element).into_raw()
 }
 
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_face_validation_anchor(element: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_face_validation_anchor(element: EntryNode<'_>) -> *const NodeCell {
+    let (_, element) = element.enter();
     face_validation_anchor(element).map_or(core::ptr::null(), |anchor| anchor.cell() as *const NodeCell)
 }

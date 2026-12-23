@@ -9,6 +9,7 @@
 
 //! Creating an element, https://dom.spec.whatwg.org/#concept-create-element.
 
+use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
 use super::attributes::release_qualified_name;
@@ -39,8 +40,6 @@ use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_is_value;
 use crate::namespace;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The custom element registry to create an element with.
 #[derive(Clone, Copy)]
@@ -455,15 +454,14 @@ pub(crate) fn create_element_in_html_namespace(
 /// word of a live interned string, `registry` null or live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_an_element(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     name: &QualifiedNameImpl,
     is: usize,
     synchronous_custom_elements: bool,
     registry_is_default: bool,
     registry: RawCustomElementRegistry,
 ) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     let is = (is != 0).then(|| unsafe { ak::Utf16FlyString::from_raw_borrowed(is) });
     let registry = match registry_is_default {

@@ -8,6 +8,7 @@
 //! ancestors in the flat tree, from which the highlight pseudo-elements inherit. The style engine keeps the styles of
 //! the highlight pseudo-elements of those elements only.
 
+use crate::dom::entry_node::EntryNode;
 use std::collections::{HashMap, HashSet};
 
 use super::document_highlights::{
@@ -15,7 +16,6 @@ use super::document_highlights::{
     highlights_of, range_is_paintable, set_flag,
 };
 use super::highlight_states::child_at_index;
-use super::node::NodeCell;
 use super::node_core::{
     DOCUMENT_EDITING_RUNNING_COMMAND_ACTION, DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE,
     DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES, DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_IS_OBSERVED,
@@ -42,8 +42,6 @@ use crate::layout::node_data::{
 use crate::render_state::DocumentHost;
 use crate::selection::core::selection_range_of;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What a highlight covers: the subtree of `root`, or what `range`, whose common ancestor is `root`, intersects of it.
 struct Covered<'a> {
@@ -356,14 +354,9 @@ fn highlight_styles_that_need_update(document: NodeRef) -> u16 {
 }
 
 /// Whether a style update of `document` has highlight styles to bring up to date.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_needs_highlight_style_update(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_needs_highlight_style_update(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     let core = document.document_core();
     // NB: An editing command's action leaves the selection's highlight style for after it, so no read in the action
     //     waits for it.
@@ -376,14 +369,9 @@ pub unsafe extern "C" fn rust_dom_needs_highlight_style_update(document: &NodeCe
 
 /// Finds the elements whose style each highlight of `document` that moved since the last call affects, and hands them to
 /// the style engine.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_update_highlight_styles(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_dom_update_highlight_styles(document: EntryNode<'_>) {
+    let (main_thread, document) = document.enter();
     let main_thread = &main_thread;
     let core = document.document_core();
     let host = core.style_engine_host();

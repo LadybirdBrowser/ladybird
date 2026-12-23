@@ -19,7 +19,7 @@ use libjs_rust::api::{
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, KeptObject, NodeOrString, NodeOrStringKind,
-    NodesOrStringsMethod, PreInsertValidity,
+    NodesOrStringsMethod, OnMainThreadByContract, PreInsertValidity,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClass, NodeClassId, NodeSubclass, node_classes};
@@ -91,6 +91,14 @@ impl DomNode {
     pub(crate) fn cell(&self) -> &NodeCell {
         // SAFETY: A DomNode holds a live node, see above.
         unsafe { self.0.as_ref() }
+    }
+
+    /// The proof that code that holds the node runs on the main thread: a handle to a node is neither Send nor Sync, and
+    /// only the main thread has nodes.
+    #[inline(always)]
+    pub(crate) fn on_main_thread(&self) -> OnMainThreadByContract {
+        // SAFETY: See above.
+        unsafe { OnMainThreadByContract::new() }
     }
 
     /// The start of the node's cell, the DOM::Node, which the engine functions of LibWeb take.

@@ -29,6 +29,7 @@ use libmedia_rust::time_ranges::Range;
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
@@ -294,7 +295,7 @@ pub(crate) fn type_is_supported(r#type: &Utf16String) -> bool {
 /// The playback manager of the media element, which has one while a media source is attached to it.
 pub(crate) fn playback_manager_of(media_element: *mut c_void) -> Rc<RemotePlaybackManager> {
     // SAFETY: The media element is live, and the bindings run on the main thread.
-    unsafe { media_element_playback_manager(&*media_element.cast::<NodeCell>()) }
+    unsafe { media_element_playback_manager(OnMainThreadByContract::new(), &*media_element.cast::<NodeCell>()) }
         .expect("the media element has a playback manager while a media source is attached to it")
 }
 
@@ -416,7 +417,7 @@ impl MediaSource {
             return true;
         }
         // SAFETY: The media element is live, and the bindings run on the main thread.
-        unsafe { media_element_playback_manager(&*media_element.cast::<NodeCell>()) }
+        unsafe { media_element_playback_manager(OnMainThreadByContract::new(), &*media_element.cast::<NodeCell>()) }
             .is_none_or(|playback_manager| playback_manager.can_create_source_buffer())
     }
 

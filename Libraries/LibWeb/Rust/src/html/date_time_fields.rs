@@ -15,6 +15,7 @@
 //! container, in order, each holding one text node, and the text nodes between them are the separators.
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
@@ -62,8 +63,6 @@ use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::time::is_leap_year;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 const MAXIMUM_YEAR: i32 = 275760;
 
@@ -1012,18 +1011,13 @@ pub(crate) fn update_for_step(main_thread: &mut MainThread<'_>, input: NodeRef) 
 /// Has the date and time fields of `input` show that it received the focus, or lost it where `focused` is false. A
 /// focus that lands on the input starts at its first field, unless `keep_active_field` says that a click picked the
 /// field it lands on.
-///
-/// # Safety
-///
-/// The input must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_date_time_fields_focus_changed(
-    input: &NodeCell,
+pub extern "C" fn rust_html_input_date_time_fields_focus_changed(
+    input: EntryNode<'_>,
     focused: bool,
     keep_active_field: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+    let (mut main_thread, input) = input.enter();
     if !has_fields(input) {
         return;
     }
@@ -1043,9 +1037,8 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_focus_changed(
 ///
 /// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: &NodeCell, target: Option<&NodeCell>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: EntryNode<'_>, target: Option<&NodeCell>) {
+    let (mut main_thread, input) = input.enter();
     let Some(target) = target else {
         return;
     };
@@ -1091,9 +1084,8 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: &Node
 /// The input must be live, the word must be that of a live string, and the call must be made on the main thread. Runs
 /// script.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_commit_date_time_value(input: &NodeCell, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub unsafe extern "C" fn rust_html_input_commit_date_time_value(input: EntryNode<'_>, value: usize) {
+    let (mut main_thread, input) = input.enter();
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     let value = input_state::sanitize_value(&mut main_thread, input, value);

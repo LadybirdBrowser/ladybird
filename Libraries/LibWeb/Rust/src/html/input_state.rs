@@ -25,10 +25,10 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::hooks::InputString;
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::StringField;
@@ -65,8 +65,6 @@ use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The number of type attribute states of an input element, see INPUT_TYPE_STATE_*.
 pub const INPUT_TYPE_STATE_COUNT: usize = 22;
@@ -830,14 +828,9 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
 
 /// The value of `input`, an input element, as the value IDL attribute returns it, which passes to the caller as a raw
 /// reference, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_value(input: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub extern "C" fn rust_html_input_value(input: EntryNode<'_>) -> usize {
+    let (mut main_thread, input) = input.enter();
     value(&mut main_thread, input).into_raw()
 }
 
@@ -849,9 +842,8 @@ pub unsafe extern "C" fn rust_html_input_value(input: &NodeCell) -> usize {
 ///
 /// The element must be live, `value` must be a raw reference to a string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_value(input: &NodeCell, value: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+pub unsafe extern "C" fn rust_html_input_set_value(input: EntryNode<'_>, value: usize) -> bool {
+    let (mut main_thread, input) = input.enter();
     // SAFETY: The caller passes one reference to the string.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     set_value(&mut main_thread, input, value).is_ok()

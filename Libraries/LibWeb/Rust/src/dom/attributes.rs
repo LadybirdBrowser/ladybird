@@ -18,6 +18,7 @@
 //! change steps for the attribute's name, has nothing to do in C++. What is left of the attribute change steps is done here: the collection and tree versions, and, for an element the style
 //! engine does not see, the steps for its id and its classes, which are core state.
 
+use crate::dom::entry_node::EntryNode;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::ptr::NonNull;
@@ -1129,9 +1130,8 @@ fn has_base_attribute_change_steps(name_facts: u16, is_html_element: bool, value
 /// The element must be live, `qualified_name` the raw word of a live string, and the call must be made on the main
 /// thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_get_an_attribute_by_name(element: &NodeCell, qualified_name: usize) -> isize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_get_an_attribute_by_name(element: EntryNode<'_>, qualified_name: usize) -> isize {
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The string is live for the call.
     let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
     get_an_attribute_by_name(&mut main_thread, element, qualified_name).map_or(-1, |index| index as isize)
@@ -1146,12 +1146,11 @@ pub unsafe extern "C" fn rust_dom_get_an_attribute_by_name(element: &NodeCell, q
 /// interned string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_get_an_attribute_by_namespace_and_local_name(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     namespace_uri: usize,
     local_name: usize,
 ) -> isize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The strings are live for the call.
     let (namespace_uri, local_name) = unsafe {
         (
@@ -1262,14 +1261,13 @@ pub(crate) fn set_an_attribute_value(
 /// live interned strings or 0, `value` a reference to a string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     local_name: usize,
     value: usize,
     prefix: usize,
     namespace_uri: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The caller passes its reference to the value.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     set_an_attribute_value(&mut main_thread, element, local_name, value, prefix, namespace_uri);
@@ -1302,9 +1300,8 @@ pub(crate) fn remove_an_attribute_by_name(
 /// The element must be live, `qualified_name` the raw word of a live string, and the call must be made on the main
 /// thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: &NodeCell, qualified_name: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: EntryNode<'_>, qualified_name: usize) -> bool {
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The string is live for the call.
     let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
     remove_an_attribute_by_name(&mut main_thread, element, qualified_name)
@@ -1340,12 +1337,11 @@ pub(crate) fn remove_an_attribute_by_namespace_and_local_name(
 /// interned string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_namespace_and_local_name(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     namespace_uri: usize,
     local_name: usize,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The strings are live for the call.
     let (namespace_uri, local_name) = unsafe {
         (
@@ -1412,12 +1408,11 @@ pub(super) fn toggle_attribute(
 /// must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_append_an_attribute(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     name: NonNull<QualifiedNameImpl>,
     value: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The caller passes its reference to the value.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     // NB: The name is held for the steps, which can run script that drops the caller's.
@@ -2020,12 +2015,11 @@ fn units_key_hash(units: Utf16StringUnits<'_>) -> u64 {
 /// the element had, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_set_inline_declarations(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     declarations: *mut DeclarationBlock,
     are_shareable: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+    let (_, element) = element.enter();
     let data = element
         .element_core()
         .expect("only an element has a style attribute")
@@ -2036,14 +2030,9 @@ pub unsafe extern "C" fn rust_dom_element_set_inline_declarations(
 
 /// Takes the declarations of `element`'s style attribute out of its data, and gives them back, whose ownership passes
 /// to the caller, or null where it has none. Elements that share the data keep theirs.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_take_inline_declarations(element: &NodeCell) -> *mut DeclarationBlock {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_element_take_inline_declarations(element: EntryNode<'_>) -> *mut DeclarationBlock {
+    let (_, element) = element.enter();
     element
         .element_core()
         .expect("only an element has a style attribute")
@@ -2059,9 +2048,11 @@ pub unsafe extern "C" fn rust_dom_element_take_inline_declarations(element: &Nod
 /// The element must be live, nothing may borrow its declarations, `source` must be a live block that is not the
 /// element's, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_replace_inline_declarations(element: &NodeCell, source: &DeclarationBlock) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_element_replace_inline_declarations(
+    element: EntryNode<'_>,
+    source: &DeclarationBlock,
+) {
+    let (_, element) = element.enter();
     let data = element
         .element_core()
         .expect("only an element has a style attribute")
@@ -2081,12 +2072,11 @@ pub unsafe extern "C" fn rust_dom_element_replace_inline_declarations(element: &
 /// the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_write_attribute_value_without_change_steps(
-    element: &NodeCell,
+    element: EntryNode<'_>,
     local_name: usize,
     value: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     // SAFETY: The caller passes its reference to the value.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     let core = element.element_core().expect("only an element has attributes");
@@ -2192,49 +2182,42 @@ pub(crate) fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16Str
 
 /// "Set an attribute value" with the element, `local_name` and `value`, and a null prefix and namespace.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_set_attribute_value(element: &NodeCell, local_name: &ak::Utf16FlyString, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller, who lends the local name for the call and passes the value.
-    unsafe { rust_dom_set_an_attribute_value(element, local_name.raw_identity(), value.into_raw(), 0, 0) }
+pub fn element_set_attribute_value(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+    local_name: &ak::Utf16FlyString,
+    value: ak::Utf16String,
+) {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    set_an_attribute_value(&mut main_thread, element, local_name.raw_identity(), value, 0, 0);
 }
 
 /// "Set an attribute value" with the element, `local_name`, `value`, `prefix` and `namespace_uri`.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_set_attribute_value_ns(
+pub fn element_set_attribute_value_ns(
+    cx: impl OnMainThread,
     element: &NodeCell,
     local_name: &ak::Utf16FlyString,
     value: ak::Utf16String,
     prefix: &ak::Utf16FlyString,
     namespace_uri: &ak::Utf16FlyString,
 ) {
-    // SAFETY: Guaranteed by the caller, who lends the names for the call and passes the value.
-    unsafe {
-        rust_dom_set_an_attribute_value(
-            element,
-            local_name.raw_identity(),
-            value.into_raw(),
-            prefix.raw_identity(),
-            namespace_uri.raw_identity(),
-        );
-    }
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    set_an_attribute_value(
+        &mut main_thread,
+        element,
+        local_name.raw_identity(),
+        value,
+        prefix.raw_identity(),
+        namespace_uri.raw_identity(),
+    );
 }
 
 /// "Remove an attribute by name" with `qualified_name` and the element.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_remove_attribute(element: &NodeCell, qualified_name: &ak::Utf16FlyString) {
-    // SAFETY: Guaranteed by the caller, who lends the name for the call.
-    unsafe { rust_dom_remove_an_attribute_by_name(element, qualified_name.raw_identity()) };
+pub fn element_remove_attribute(cx: impl OnMainThread, element: &NodeCell, qualified_name: &ak::Utf16FlyString) {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    remove_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
 }
 
 /// The qualified name and the value of each attribute in the element's attribute list, in order.

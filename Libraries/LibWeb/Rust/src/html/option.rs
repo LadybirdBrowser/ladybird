@@ -17,6 +17,7 @@
 //!     rather than the last selected one in tree order, and the steps of an option element update the selectedcontent
 //!     elements of its select element at once rather than in a microtask.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
@@ -38,7 +39,6 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
@@ -57,8 +57,6 @@ use crate::html::select;
 use crate::html::select_rendering;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The state of an option element, which C++ reads in place, see HTML/HTMLOptionElementInlines.h.
 #[derive(Trace)]
@@ -759,13 +757,8 @@ fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
 
 /// The setter steps of the selected IDL attribute of `option`, for C++, which runs them as the user picks an option.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-///
-/// # Safety
-///
-/// The element must be a live option element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_set_selected(option: &NodeCell, selected: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
+pub extern "C" fn rust_html_option_set_selected(option: EntryNode<'_>, selected: bool) {
+    let (mut main_thread, option) = option.enter();
     set_selected(&mut main_thread, option, selected);
 }

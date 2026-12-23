@@ -12,6 +12,8 @@
 //! has the step, which Rust then calls into C++ for, or has none, for which Rust does nothing. A class takes the steps
 //! of the class it derives from, but for those that it lists here itself.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use core::ffi::c_void;
 
 use smallvec::SmallVec;
@@ -1276,14 +1278,9 @@ pub(crate) fn activation_behavior_of(main_thread: &MainThread<'_>, element: Node
 
 /// Whether `element`, of a class with activation behavior in Rust, has it, for the override of
 /// DOM::EventTarget::has_activation_behavior() in its C++ class.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_has_activation_behavior(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_has_activation_behavior(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
     activation_behavior_of(&main_thread, element).is_some()
 }
 
@@ -1334,14 +1331,9 @@ pub(super) fn run_attribute_change_steps(
 }
 
 /// The override of DOM::EventTarget::is_focusable() in the C++ class of `element`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_class_focusable(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_is_class_focusable(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     let is_focusable = element_steps(element.class_id())
         .is_focusable
         .expect("only the C++ class of a class whose focusability Rust decides forwards to it");
@@ -1349,14 +1341,9 @@ pub unsafe extern "C" fn rust_dom_is_class_focusable(element: &NodeCell) -> bool
 }
 
 /// The overrides of DOM::Element::did_receive_focus() and did_lose_focus() in the C++ class of `element`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_focus_change_steps(element: &NodeCell, has_focus: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_run_class_focus_change_steps(element: EntryNode<'_>, has_focus: bool) {
+    let (mut main_thread, element) = element.enter();
     let focus_change_steps = element_steps(element.class_id())
         .focus_change_steps
         .expect("only the C++ class of a class with focus change steps in Rust forwards to them");
@@ -1364,14 +1351,9 @@ pub unsafe extern "C" fn rust_dom_run_class_focus_change_steps(element: &NodeCel
 }
 
 /// The override of HTML::HTMLElement::is_mutable() in the C++ class of `element`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_class_mutable(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_is_class_mutable(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
     let is_mutable = element_steps(element.class_id())
         .is_mutable
         .expect("only the C++ class of a class whose mutability Rust decides forwards to it");
@@ -1380,14 +1362,9 @@ pub unsafe extern "C" fn rust_dom_is_class_mutable(element: &NodeCell) -> bool {
 
 /// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its
 /// C++ class, after those of its base class.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_insertion_steps(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_run_class_insertion_steps(node: EntryNode<'_>) {
+    let (mut main_thread, node) = node.enter();
     let insertion_steps = element_steps(node.class_id())
         .insertion_steps
         .expect("only the C++ class of a class with insertion steps in Rust forwards to them");
@@ -1452,14 +1429,9 @@ pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
 
 /// Runs the post-connection steps that Rust has for the class of `node`, for the override of
 /// DOM::Node::post_connection() in its C++ class, after those of its base class.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_post_connection_steps(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub extern "C" fn rust_dom_run_class_post_connection_steps(node: EntryNode<'_>) {
+    let (mut main_thread, node) = node.enter();
     let post_connection_steps = element_steps(node.class_id())
         .post_connection_steps
         .expect("only the C++ class of a class with post-connection steps in Rust forwards to them");
@@ -1469,20 +1441,14 @@ pub unsafe extern "C" fn rust_dom_run_class_post_connection_steps(node: &NodeCel
 /// Runs the children changed steps that Rust has for the class of `node`, for the override of
 /// DOM::Node::children_changed() in its C++ class, after those of its base class, with `kind`, the kind of the change,
 /// and `removed_child`, the child that was removed where the change removed one child.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(
-    node: &NodeCell,
+pub extern "C" fn rust_dom_run_class_children_changed_steps(
+    node: EntryNode<'_>,
     kind: ChildrenChangeKind,
-    removed_child: Option<&NodeCell>,
+    removed_child: Option<&LentNode>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    // SAFETY: The child is live.
-    let removed_child = removed_child.map(|child| unsafe { NodeRef::from_cell(child, &main_thread) });
+    let (mut main_thread, node) = node.enter();
+    let removed_child = removed_child.map(|child| child.hold(&main_thread));
     let children_changed_steps = element_steps(node.class_id())
         .children_changed_steps
         .expect("only the C++ class of a class with children changed steps in Rust forwards to them");
@@ -1613,9 +1579,8 @@ fn presentational_hints_for_cxx(
 ///
 /// The element must be live, `name` the raw word of a live string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: &NodeCell, name: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: EntryNode<'_>, name: usize) -> bool {
+    let (mut main_thread, element) = element.enter();
     let class = element.class_id();
     if let Some(is_presentational_hint) = element_steps(class).is_presentational_hint {
         let element = element
@@ -1629,14 +1594,9 @@ pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: &NodeC
 }
 
 /// Whether any attribute of `element` is a presentational hint for it.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_has_presentational_hint_attribute(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_dom_element_has_presentational_hint_attribute(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     has_presentational_hint_attribute(&mut main_thread, element)
 }
 
@@ -1677,9 +1637,8 @@ pub(crate) fn has_presentational_hint_attribute(main_thread: &mut MainThread<'_>
 ///
 /// The element must be live, `hints` a list the hooks can append to, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &NodeCell, hints: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: EntryNode<'_>, hints: *mut c_void) {
+    let (mut main_thread, element) = element.enter();
     let class = element.class_id();
     if let Some(presentational_hints) = element_steps(class).presentational_hints {
         let mut collected = PresentationalHints::default();

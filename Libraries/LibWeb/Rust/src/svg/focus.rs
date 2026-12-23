@@ -7,16 +7,14 @@
 use super::box_kinds::is_in_never_rendered_subtree;
 use crate::dom::cssom_view::document_element;
 use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, FocusStep};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::focus::is_focusable_by_tabindex;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 fn meets_focusable_area_rendering_requirements(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     hooks::focus_step(main_thread, element, FocusStep::MeetsFocusableAreaRenderingRequirements).0
@@ -66,13 +64,8 @@ fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
 }
 
 /// Whether `element`, an SVG element, is focusable.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_is_focusable(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_svg_is_focusable(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     is_focusable(&mut main_thread, element)
 }

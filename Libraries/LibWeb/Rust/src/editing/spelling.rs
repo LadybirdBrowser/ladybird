@@ -18,6 +18,7 @@
 //! is typing and of the paragraphs it still has to check as traced members. Nothing borrows the state across a call
 //! into C++.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::RefCell;
 use std::collections::VecDeque;
 
@@ -55,8 +56,6 @@ use crate::html::input_state;
 use crate::html::text_control;
 use crate::selection::caret_navigation::CachedSegmenter;
 use crate::stage::{MainThread, OnMainThread};
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 const TYPING_WINDOW_SIZE: usize = 1024;
 const EXISTING_TEXT_CHUNK_SIZE: usize = 16384;
@@ -1142,44 +1141,29 @@ pub(crate) fn did_adopt_text(main_thread: &mut MainThread<'_>, old_document: Nod
 
 /// Hands the misspellings of the spell check request `request_id` of `document`, `errors`, to its spellchecker, and
 /// answers the tasks it wants queued.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_check_spelling(
-    document: &NodeCell,
+pub extern "C" fn rust_editing_did_check_spelling(
+    document: EntryNode<'_>,
     request_id: u64,
     errors: ak::Span<'_, SpellingError>,
 ) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     let tasks = did_check_spelling(&mut main_thread, document, request_id, errors.as_slice());
     crate::editing::document_editing::update_follows_caret(document);
     tasks
 }
 
 /// Tells the spellchecker of the document of `element` that whether its text is checked may have changed.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_did_change_checking_state(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_editing_did_change_checking_state(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     did_change_checking_state(&mut main_thread, element);
 }
 
 /// Whether the spellchecker of `document` has nothing queued or in flight.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_spell_checking_is_settled(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_editing_spell_checking_is_settled(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
     is_settled(document)
 }
 
@@ -1239,9 +1223,8 @@ pub(crate) fn spelling_marker_containing(text: NodeRef, offset: usize) -> Option
 ///
 /// The document must be live, `word` the raw word of a live string, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document: &NodeCell, word: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document: EntryNode<'_>, word: usize) {
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     let word = unsafe { Utf16String::from_raw_borrowed(word) };
     let Some(spelling) = spelling_of(&document) else {

@@ -8,6 +8,7 @@
 //! are disabled.
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::element::Element;
@@ -20,7 +21,6 @@ use crate::dom::element_kind_facts::HTML_ELEMENT_IS_RESETTABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
 use crate::dom::hooks;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
@@ -44,8 +44,6 @@ use crate::painting::host::FfiFormControlPaintFacts;
 use crate::painting::paint_changes::set_form_control_paint_facts;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The value of the attribute `name` of `element`, limited to only non-negative numbers, or -1.
 pub(crate) fn non_negative_attribute(element: Element<'_>, name: usize) -> i64 {
@@ -113,14 +111,9 @@ pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: 
 /// The raw word of a reference to the optional value of `element`, a form-associated element whose class has its value
 /// in Rust, which passes to the caller, or 0 where the optional value is null or the class has none in Rust, for C++.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_optional_value(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_optional_value(element: EntryNode<'_>) -> usize {
+    let (mut main_thread, element) = element.enter();
     element_steps::form_value(element.class_id())
         .and_then(|form_value| form_value(&mut main_thread, element))
         .map_or(0, ak::Utf16String::into_raw)
@@ -150,14 +143,9 @@ pub(crate) fn run_clear_algorithm(main_thread: &mut MainThread<'_>, element: Nod
 }
 
 /// See [`run_clear_algorithm`].
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_clear_algorithm(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_run_clear_algorithm(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
     run_clear_algorithm(&mut main_thread, element);
 }
 
@@ -317,14 +305,9 @@ pub(crate) fn is_actually_disabled(main_thread: &MainThread<'_>, element: NodeRe
 }
 
 /// Whether `element` is actually disabled, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_actually_disabled(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_is_actually_disabled(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
     is_actually_disabled(&main_thread, element)
 }
 
@@ -370,14 +353,9 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
 
 /// Whether `element`, a form-associated element, is disabled, for C++.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_disabled_form_control(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_is_disabled_form_control(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
     is_disabled_form_control(&main_thread, element)
 }
 
@@ -392,13 +370,10 @@ pub unsafe extern "C" fn rust_html_is_disabled_form_control(element: &NodeCell) 
 pub unsafe extern "C" fn rust_html_push_form_control_paint_facts(
     host: &DocumentHost,
     input_style_node: u32,
-    input: &NodeCell,
+    input: EntryNode<'_>,
     being_activated: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (main_thread, input) = input.enter();
     let facts = FfiFormControlPaintFacts {
         enabled: !is_disabled_form_control(&main_thread, input),
         checked: radio_button_group::is_checked(input),

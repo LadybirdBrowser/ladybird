@@ -13,6 +13,7 @@
 //! find the elements and boxes again. The core allocates a DocumentHighlights for the rest once a document has
 //! find-in-page matches or a highlight registry, which most never do.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -48,8 +49,6 @@ use crate::painting::paint_changes::{
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::selection::core::selection_range_of;
 use crate::stage::{MainThread, OnMainThread};
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A custom highlight that a document registered, lent by its registry.
 pub struct CustomHighlight<'a> {
@@ -574,9 +573,8 @@ fn update_custom_highlight_states(
 ///
 /// The document must be live, `read` a read of its render state, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: &NodeCell, read: &BegunRead) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: EntryNode<'_>, read: &BegunRead) {
+    let (mut main_thread, document) = document.enter();
     let main_thread = &mut main_thread;
     if !document.core().cpp_flags().is_rendered() {
         // NB: A document without its viewport's box paints nothing, and gets its highlights as it commits a layout.
@@ -634,9 +632,11 @@ pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: &N
 ///
 /// The document must be live, `read` a read of its render state, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_update_highlights_after_layout_commit(document: &NodeCell, read: &BegunRead) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub unsafe extern "C" fn rust_dom_update_highlights_after_layout_commit(
+    document: EntryNode<'_>,
+    read: &BegunRead,
+) -> bool {
+    let (mut main_thread, document) = document.enter();
     let main_thread = &mut main_thread;
     let Some(host) = document.document_core().style_engine_host() else {
         return false;

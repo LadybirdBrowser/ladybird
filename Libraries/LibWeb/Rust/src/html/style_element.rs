@@ -10,6 +10,7 @@
 //! An HTML style element keeps its state in its payload, and an SVG style element with the state it keeps of its element
 //! instances, see svg/use_element.rs.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -51,8 +52,6 @@ use crate::html::script;
 use crate::stage::MainThread;
 use crate::svg::use_element::ensure_svg_style_state;
 use crate::svg::use_element::svg_style_state;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked"
@@ -666,31 +665,21 @@ pub unsafe extern "C" fn rust_html_style_element_associated_css_style_sheet(elem
 
 /// Runs the steps for the critical subresources of the associated CSS style sheet of `element`, a style element,
 /// having finished loading, where `any_failed` says whether any failed.
-///
-/// # Safety
-///
-/// As for [`rust_html_style_element_associated_css_style_sheet`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_style_element_finished_loading_critical_subresources(
-    element: &NodeCell,
+pub extern "C" fn rust_html_style_element_finished_loading_critical_subresources(
+    element: EntryNode<'_>,
     any_failed: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     let core = style_core(&mut main_thread, element);
     finished_loading_critical_subresources(&mut main_thread, element, core, any_failed);
 }
 
 /// Whether `element`, an HTML style element, is implicitly potentially render-blocking.
 /// https://html.spec.whatwg.org/multipage/semantics.html#the-style-element
-///
-/// # Safety
-///
-/// The element must be a live HTML style element, and the call made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_style_is_implicitly_potentially_render_blocking(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_style_is_implicitly_potentially_render_blocking(element: EntryNode<'_>) -> bool {
+    let (mut main_thread, element) = element.enter();
     // A style element is implicitly potentially render-blocking if the element was created by its node document's
     // parser.
     style_core(&mut main_thread, element).parser_document() == Some(element.document())

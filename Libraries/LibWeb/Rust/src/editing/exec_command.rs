@@ -52,8 +52,6 @@ use crate::selection::caret_navigation::{AdjacentContent, adjacent_content_for_e
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The exceptions that execCommand() and the queryCommand*() methods throw, beyond those of getting the value.
 pub enum ExecCommandError<E> {
     /// An "InvalidStateError" DOMException: the document is not an HTML document.

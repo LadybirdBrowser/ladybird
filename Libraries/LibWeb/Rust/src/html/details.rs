@@ -10,6 +10,7 @@
 //! C++ builds that shadow tree, styles it, and queues and fires the toggle events, which the steps here reach through
 //! hooks.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 
 use libgc_api::Trace;
@@ -28,7 +29,6 @@ use crate::dom::hooks;
 use crate::dom::hooks::DetailsStep;
 use crate::dom::hooks::ShadowHostPseudoElement;
 use crate::dom::hooks::ToggleTaskTracker;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
@@ -43,8 +43,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select_rendering::append;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The raw word of the interned string of the open attribute of details elements.
 const OPEN: usize = ak::fly_string_raw!("open");
@@ -406,9 +404,8 @@ fn needs_default_summary(details: NodeRef) -> bool {
 ///
 /// The element must be a live details element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_details_create_default_summary_if_needed(details: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, details) = unsafe { main_thread_and_node(details) };
+pub unsafe extern "C" fn rust_html_details_create_default_summary_if_needed(details: EntryNode<'_>) {
+    let (mut main_thread, details) = details.enter();
     if !needs_default_summary(details) {
         return;
     }

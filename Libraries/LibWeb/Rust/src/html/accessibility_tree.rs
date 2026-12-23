@@ -21,8 +21,8 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TELEPHONE,
     INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
 };
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
@@ -65,8 +65,6 @@ use core::ffi::c_void;
 use core::ops::ControlFlow;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 // NB: Build::tristate() reads both kinds of state.
 const _: () = assert!(
@@ -2243,14 +2241,9 @@ pub(crate) fn build_tree_change(
 }
 
 /// The accessibility tree of `document` as JSON, as the raw word of a reference to a string that passes to the caller.
-///
-/// # Safety
-///
-/// The document must be live, with its layout up to date, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_accessibility_tree_as_json(document: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+pub extern "C" fn rust_accessibility_tree_as_json(document: EntryNode<'_>) -> usize {
+    let (mut main_thread, document) = document.enter();
     tree_as_json(&mut main_thread, document).into_raw()
 }
 
@@ -2262,12 +2255,11 @@ pub unsafe extern "C" fn rust_accessibility_tree_as_json(document: &NodeCell) ->
 /// the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_accessibility_tree_build_node_data(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     list: *mut c_void,
     append: unsafe extern "C" fn(list: *mut c_void, node: &AccessibilityNodeFields<'_>),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     let mut list = unsafe { NodeDataList::new(list, append) };
     build_node_data(
@@ -2288,14 +2280,13 @@ pub unsafe extern "C" fn rust_accessibility_tree_build_node_data(
 /// the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_accessibility_tree_build_change(
-    document: &NodeCell,
+    document: EntryNode<'_>,
     whole_tree: bool,
     list: *mut c_void,
     append: unsafe extern "C" fn(list: *mut c_void, node: &AccessibilityNodeFields<'_>),
     append_removed_ids: unsafe extern "C" fn(list: *mut c_void, ids: ak::Span<'_, i64>),
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     let mut nodes = unsafe { NodeDataList::new(list, append) };
     let tracker = &document.document_core().accessibility().ensure().change_tracker;

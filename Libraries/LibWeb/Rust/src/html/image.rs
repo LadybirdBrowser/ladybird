@@ -17,6 +17,7 @@
 //! ImageContinuation, and the Rust bindings keep what it continues with until they call continue_image().
 
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
+use crate::dom::entry_node::EntryNode;
 use crate::stage::OnMainThread;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -2118,47 +2119,26 @@ pub unsafe extern "C" fn rust_html_image_current_src(core: &ImageCore) -> usize 
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
-///
-/// # Safety
-///
-/// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_natural_width(img: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+pub extern "C" fn rust_html_image_natural_width(img: EntryNode<'_>) -> u32 {
+    let (main_thread, img) = img.enter();
     natural_width(&main_thread, img)
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
-///
-/// # Safety
-///
-/// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_natural_height(img: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+pub extern "C" fn rust_html_image_natural_height(img: EntryNode<'_>) -> u32 {
+    let (main_thread, img) = img.enter();
     natural_height(&main_thread, img)
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-///
-/// # Safety
-///
-/// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_density_corrected_natural_width_and_height(
-    img: &NodeCell,
+pub extern "C" fn rust_html_image_density_corrected_natural_width_and_height(
+    img: EntryNode<'_>,
     size: &mut FfiCssPixelSize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    let (main_thread, img) = img.enter();
     let natural = density_corrected_natural_width_and_height(&main_thread, img);
     *size = FfiCssPixelSize {
         width: natural.width,
@@ -2167,31 +2147,17 @@ pub unsafe extern "C" fn rust_html_image_density_corrected_natural_width_and_hei
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#use-srcset-or-picture
-///
-/// # Safety
-///
-/// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_uses_srcset_or_picture(img: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+pub extern "C" fn rust_html_image_uses_srcset_or_picture(img: EntryNode<'_>) -> bool {
+    let (main_thread, img) = img.enter();
     uses_srcset_or_picture(&main_thread, img)
 }
 
 /// Whether `img` allows auto-sizes. Runs no script.
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
-///
-/// # Safety
-///
-/// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_allows_auto_sizes(img: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+pub extern "C" fn rust_html_image_allows_auto_sizes(img: EntryNode<'_>) -> bool {
+    let (main_thread, img) = img.enter();
     allows_auto_sizes(&main_thread, img)
 }
 
@@ -2322,16 +2288,9 @@ pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_
 
 /// Whether an img element associated with the map element that is an ancestor of the area element `area` is being
 /// rendered and is not inert. Updates the style of the img elements it asks about, and runs no script.
-///
-/// # Safety
-///
-/// The area element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_area_has_rendered_associated_image(area: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let area = unsafe { NodeRef::from_cell(area, &main_thread) };
+pub extern "C" fn rust_html_area_has_rendered_associated_image(area: EntryNode<'_>) -> bool {
+    let (mut main_thread, area) = area.enter();
     area_has_rendered_associated_image(&mut main_thread, area)
 }
 
@@ -2352,13 +2311,10 @@ pub const AREA_IMAGES_RECORD_DISPLAY_LIST: u8 = 2;
 /// be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_mark_boxes_of_images_associated_with_area(
-    area: &NodeCell,
+    area: EntryNode<'_>,
     host: &crate::render_state::DocumentHost,
 ) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let area = unsafe { NodeRef::from_cell(area, &main_thread) };
+    let (main_thread, area) = area.enter();
     let marks = crate::layout::tree_update_marks::FfiBoxMarks {
         repaint: true,
         repaint_hit_testing: true,

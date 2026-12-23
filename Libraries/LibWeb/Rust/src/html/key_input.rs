@@ -14,6 +14,8 @@
 //! the event handler sees after it, the `KeyInputState`, which the steps check where the event's listeners may have
 //! changed it.
 
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -1151,19 +1153,14 @@ pub enum InputEventsTargetCommand {
 /// The node of the InputEventsTarget of `document` for `for_node`, if not null: the document itself where it edits
 /// its active editing host, or the text control that edits its own value.
 ///
-/// # Safety
-///
-/// The document and the node must be live, and the call must be made on the main thread. The caller roots or wraps the
-/// node it gets before it next calls into C++.
+/// The caller roots or wraps the node it gets before it next calls into C++.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_active_input_events_target(
-    document: &NodeCell,
-    for_node: Option<&NodeCell>,
+pub extern "C" fn rust_html_active_input_events_target(
+    document: EntryNode<'_>,
+    for_node: Option<&LentNode>,
 ) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: As above.
-    let for_node = for_node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let (main_thread, document) = document.enter();
+    let for_node = for_node.map(|node| node.hold(&main_thread));
     active_input_events_target(&main_thread, document, for_node)
         .map(|target| target.node)
         .into()
@@ -1179,18 +1176,16 @@ pub unsafe extern "C" fn rust_html_active_input_events_target(
 /// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_events_target_edit(
-    target: &NodeCell,
+    target: EntryNode<'_>,
     command: InputEventsTargetCommand,
-    node: Option<&NodeCell>,
+    node: Option<&LentNode>,
     offset: u32,
     latin1: *const u8,
     utf16: *const u16,
     length: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
-    // SAFETY: As above.
-    let node = node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let (mut main_thread, target) = target.enter();
+    let node = node.map(|node| node.hold(&main_thread));
     let target = InputEventsTarget::of_node(target);
     match command {
         InputEventsTargetCommand::SetSelectionAnchor => {
@@ -1232,14 +1227,9 @@ pub unsafe extern "C" fn rust_html_input_events_target_edit(
 
 /// Notes that `element` received the focus, where `focused`, or lost it, which makes it the active editing host of its
 /// document, or no longer, where it is a contenteditable element.
-///
-/// # Safety
-///
-/// The element must be a live HTML element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_editing_host_focus_changed(element: &NodeCell, focused: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub extern "C" fn rust_html_editing_host_focus_changed(element: EntryNode<'_>, focused: bool) {
+    let (mut main_thread, element) = element.enter();
     let Some(prefix) = element.html_element_prefix() else {
         return;
     };

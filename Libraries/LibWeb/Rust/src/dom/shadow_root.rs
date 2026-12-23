@@ -12,12 +12,12 @@
 //! custom element registry, and what attaching it means for the style engine and layout, stay with C++, which runs the
 //! last steps of attaching it.
 
+use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use super::attributes::HTML_NAMESPACE;
 use super::hooks;
 use super::links::change_associated_animation_count;
-use super::node::NodeCell;
 use super::node_objects;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
@@ -42,8 +42,6 @@ use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 pub(crate) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
     is_valid_custom_element_name_units(name.units())
@@ -291,18 +289,13 @@ fn attach_a_shadow_root(
 /// Runs steps 1 to 11 of attaching a shadow root with `element` and `options`, for DOM::Element, setting `shadow` to
 /// the new shadow root where it makes one.
 /// https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
-///
-/// # Safety
-///
-/// `element` must be a live element, which the caller holds, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_attach_a_shadow_root(
-    element: &NodeCell,
+pub extern "C" fn rust_dom_attach_a_shadow_root(
+    element: EntryNode<'_>,
     options: &AttachShadowRootOptions,
     shadow: &mut NullableNodeRef,
 ) -> AttachShadowRootResult {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = element.enter();
     match attach_a_shadow_root(&mut main_thread, element, options) {
         Ok(Some(new_shadow)) => {
             *shadow = NullableNodeRef::from(Some(new_shadow));
@@ -354,8 +347,7 @@ fn set_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
 /// The nodes must be live, `element` an element, `shadow_root` null or a shadow root with no children and no host but
 /// `element`, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_shadow_root(element: &NodeCell, shadow_root: RawNullableNodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub unsafe extern "C" fn rust_dom_set_shadow_root(element: EntryNode<'_>, shadow_root: RawNullableNodeRef) {
+    let (_, element) = element.enter();
     set_shadow_root(element, shadow_root.into());
 }
