@@ -947,12 +947,25 @@ const ASCII_ALPHANUMERIC: u128 = {
     (LETTERS << b'a') | (LETTERS << b'A') | (DIGITS << b'0')
 };
 
-/// Two ASCII letters or digits in the first font have no font change or grapheme continuation between
-/// them. An ASCII character after the word can't change its last character's font or join its grapheme.
-/// Otherwise leave that character to the chunker.
-fn ascii_word_prefix_to_skip(text: &[u16], word_characters: u128) -> usize {
+// Keep the font and boundary checks off the path for ASCII words.
+#[inline(never)]
+fn can_skip_latin_letter(text: &[u16], index: usize, uses_first_font: &impl Fn(usize, u16) -> bool) -> bool {
+    // Latin letters and a medial apostrophe have no line break or grapheme continuation within the word.
+    (index == 0 || inside_latin_word(text, index))
+        && (inside_latin_word(text, index + 1) || (index > 0 && matches!(text.get(index + 1), None | Some(0x20))))
+        && uses_first_font(index, text[index])
+}
+
+/// Skip letters and digits that use the first font and cannot join a grapheme
+/// with the next character. Leave the last character to the chunker whenever
+/// the following non-ASCII character may affect it.
+#[inline]
+fn word_prefix_to_skip(text: &[u16], word_characters: u128, uses_first_font: impl Fn(usize, u16) -> bool) -> usize {
     for (index, &unit) in text.iter().enumerate() {
         if unit >= 128 {
+            if word_characters != 0 && can_skip_latin_letter(text, index, &uses_first_font) {
+                continue;
+            }
             return index.saturating_sub(1);
         }
         // Select the word before testing the bit, so a letter needs only a single-word shift.
@@ -1452,6 +1465,20 @@ impl<'text> TextChunker<'text> {
         code_point_at(self.text, self.current_index)
     }
 
+    #[inline]
+    fn word_prefix_length(&self, start: usize, breaks_between_letters: bool) -> usize {
+        word_prefix_to_skip(&self.text[start..], self.word_characters, |offset, unit| {
+            // With break-all or anywhere only skip the ASCII characters whose
+            // breaks we know how to represent together.
+            !breaks_between_letters
+                && self
+                    .first_font_and_ascii_code_points_it_resolves
+                    .is_some_and(|(first_font, _)| {
+                        *self.font_for_code_point_at(start + offset, u32::from(unit)) == *first_font
+                    })
+        })
+    }
+
     fn current_bidi_level(&self) -> u8 {
         self.bidi_levels.map_or(0, |levels| levels[self.current_index])
     }
@@ -1704,12 +1731,11 @@ impl<'text> TextChunker<'text> {
                 continue;
             }
 
-            let word_end =
-                self.current_index + ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
             // ASCII letters and digits are AL and NU. With break-all or anywhere they break at every
             // interior boundary, otherwise at none. Leave the break after the word to the usual checks.
             let breaks_between_letters = self.line_breaker.line_break == line_break::ANYWHERE
                 || self.line_breaker.word_break == word_break::BREAK_ALL;
+            let word_end = self.current_index + self.word_prefix_length(self.current_index, breaks_between_letters);
             if self.should_wrap_lines && self.current_index + 1 < word_end && breaks_between_letters {
                 // Keep the interior breaks together. The iterator only needs individual letters
                 // for upright text or if it decides to measure the chunks separately.
@@ -1744,7 +1770,7 @@ impl<'text> TextChunker<'text> {
                 let next_prefix_length = if breaks_between_letters {
                     0
                 } else {
-                    ascii_word_prefix_to_skip(&self.text[self.current_index + 1..], self.word_characters)
+                    self.word_prefix_length(self.current_index + 1, false)
                 };
                 if next_prefix_length == 0 {
                     // A combining character may follow the space.
@@ -2030,7 +2056,7 @@ fn tab_chunk_end(text: &[u16], start: usize, break_after_each_tab: bool) -> usiz
 #[cfg(test)]
 mod tests {
     use super::cjk_script_class::{CJK, NEUTRAL, OTHER};
-    use super::{ASCII_ALPHANUMERIC, ascii_word_prefix_to_skip, resolve_cjk_script_runs, tab_chunk_end};
+    use super::{ASCII_ALPHANUMERIC, resolve_cjk_script_runs, tab_chunk_end, word_prefix_to_skip};
 
     fn classes(classes: &[u8]) -> Vec<(u8, i32)> {
         classes.iter().map(|class| (*class, 0)).collect()
@@ -2088,8 +2114,8 @@ mod tests {
     }
 
     #[test]
-    fn skip_whole_ascii_words_unless_a_non_ascii_character_follows() {
-        let skip = |text: &str, mask| ascii_word_prefix_to_skip(&text.encode_utf16().collect::<Vec<_>>(), mask);
+    fn skip_ascii_words_without_skipping_possible_grapheme_boundaries() {
+        let skip = |text: &str, mask| word_prefix_to_skip(&text.encode_utf16().collect::<Vec<_>>(), mask, |_, _| false);
         assert_eq!(skip("Ab12 def", ASCII_ALPHANUMERIC), 4);
         assert_eq!(skip("abc-def", ASCII_ALPHANUMERIC), 3);
         assert_eq!(skip("abc\u{0301}d", ASCII_ALPHANUMERIC), 2);
@@ -2098,6 +2124,35 @@ mod tests {
         assert_eq!(skip("abcde", ASCII_ALPHANUMERIC), 5);
         assert_eq!(skip("abcde", 0), 0);
         assert_eq!(skip("école", ASCII_ALPHANUMERIC), 0);
+    }
+
+    #[test]
+    fn skip_latin_words_only_with_known_boundaries_and_matching_fonts() {
+        let skip = |text: &str| {
+            word_prefix_to_skip(
+                &text.encode_utf16().collect::<Vec<_>>(),
+                ASCII_ALPHANUMERIC,
+                |_, unit| unit != 0xf6,
+            )
+        };
+        assert_eq!(skip("était là"), 5);
+        assert_eq!(skip("l’œil"), 5);
+        assert_eq!(skip("été "), 3);
+        assert_eq!(skip("l’ "), 0);
+        assert_eq!(skip("a×b"), 0);
+        assert_eq!(skip("numéro\u{301}"), 5);
+        assert_eq!(skip("é\u{301}"), 0);
+        assert_eq!(skip("öfter"), 0);
+        assert_eq!(skip("aböc"), 1);
+        assert_eq!(skip("café\u{301}"), 2);
+
+        let word = "l’œil".encode_utf16().collect::<Vec<_>>();
+        assert_eq!(
+            word_prefix_to_skip(&word, ASCII_ALPHANUMERIC, |_, unit| unit != 0x2019),
+            0
+        );
+        let accented = "été".encode_utf16().collect::<Vec<_>>();
+        assert_eq!(word_prefix_to_skip(&accented, 0, |_, _| true), 0);
     }
 
     #[test]
