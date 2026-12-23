@@ -19,7 +19,7 @@ use libweb_rust::dom::node::NodeCell;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_node;
-use crate::bindings::interface::{Wrappable, Wrapped, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
@@ -73,14 +73,19 @@ impl NodeList {
 }
 
 /// A new static NodeList of the nodes.
+pub(crate) fn create_static_node_list(vm: &Vm, nodes: &[&NodeCell]) -> Ref<NodeList> {
+    // SAFETY: The nodes are live, and only the main thread has any.
+    allocate(vm, |_| {
+        NodeList::new(unsafe { Collection::new_static(nodes.iter().copied()) })
+    })
+}
+
+/// create_static_node_list(), for C++.
 ///
 /// # Safety
 ///
 /// The nodes must be live, and this must run on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_dom_create_static_node_list(nodes: Span<'_, &NodeCell>) -> *mut c_void {
-    // SAFETY: The caller passes live nodes, and this runs on the main thread.
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
-        NodeList::new(unsafe { Collection::new_static(nodes.as_slice().iter().copied()) })
-    }))
+    cell_into_abi(create_static_node_list(Vm::of_this_thread(), nodes.as_slice()))
 }

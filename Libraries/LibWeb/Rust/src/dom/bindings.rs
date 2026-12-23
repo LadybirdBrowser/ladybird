@@ -56,6 +56,7 @@ pub use super::collection::CollectionScope;
 use super::collection::cached_collection;
 pub use super::collection::{ChildCollection, CollectionRecipe};
 pub use super::collection::{elements_by_name_recipe, elements_by_tag_name_ns_recipe};
+pub use super::dispatch::EVENT_INIT_BUBBLES;
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
 pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
@@ -340,6 +341,14 @@ pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target
     // SAFETY: The reference to the cell is valid for the call, so the event is live.
     let event = unsafe { EventRef::from_cell(event, &main_thread) };
     super::dispatch::dispatch_untrusted_event(&mut main_thread, event, event_target(cx, target))
+}
+
+/// Fires an event of the type `event_type` at the node `target`, using Event, with its bubbles, cancelable and composed
+/// attributes initialized as the EVENT_INIT_* bits `init` say, and answers false if its canceled flag is set.
+/// https://dom.spec.whatwg.org/#concept-event-fire
+pub fn fire_an_event(cx: impl OnMainThread, target: &NodeCell, event_type: &Utf16FlyString, init: u8) -> bool {
+    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    super::dispatch::fire_an_event(&mut main_thread, target, event_type.raw_identity(), init)
 }
 
 /// https://dom.spec.whatwg.org/#event-target

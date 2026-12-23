@@ -40,8 +40,6 @@ use super::element_objects::PayloadClass;
 use super::element_objects::RustPayload;
 use super::element_objects::payload_class;
 use super::hooks;
-use super::hooks::SLOT_CHANGE_INVALIDATE;
-use super::hooks::SLOT_CHANGE_SIGNAL;
 use super::id_map::IdMapField;
 use super::links;
 use super::links::SubtreeRoots;
@@ -767,13 +765,13 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
     //         slot projects its slottables, and which Text nodes are among them. A changed assignment also invalidates
     //         the slot's layout and style.
     if assignment_changed {
-        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_SIGNAL);
+        signal_a_slot_change(main_thread, slot);
     }
     if slot.core().style_node_id().is_some() {
         slot_assignment::record_slot_assignment_changed(main_thread, slot);
     }
     if assignment_changed {
-        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_INVALIDATE);
+        hooks::slot_assignment_changed(main_thread, slot);
     }
 }
 
@@ -865,7 +863,8 @@ fn change_assigned_slot(
     }
     assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
     set_needs_assignment(main_thread, changed_slot, shadow_root);
-    hooks::slot_changed(main_thread, changed_slot, SLOT_CHANGE_SIGNAL | SLOT_CHANGE_INVALIDATE);
+    signal_a_slot_change(main_thread, changed_slot);
+    hooks::slot_assignment_changed(main_thread, changed_slot);
 }
 
 /// https://dom.spec.whatwg.org/#signal-a-slot-change
@@ -873,7 +872,8 @@ fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     // To signal a slot change, for a slot slot:
     // 1. Append slot to slot's relevant agent's signal slots.
     // 2. Queue a mutation observer microtask.
-    hooks::slot_changed(main_thread, slot, SLOT_CHANGE_SIGNAL);
+    // NB: The bindings, which keep the agent's signal slots, do both.
+    hooks::signal_a_slot_change(main_thread, slot);
 }
 
 /// Whether `slot`, a slot of the shadow tree of `shadow_root`, has no assigned nodes, which are brought up to date

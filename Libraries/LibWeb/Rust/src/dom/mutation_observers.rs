@@ -100,11 +100,11 @@ pub struct MutationRecordFacts {
 }
 
 /// An observer that is interested in a mutation record, and whether its record's oldValue is the old value rather
-/// than null, as C++ reads it.
+/// than null, as the bindings read it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct InterestedObserver {
-    /// The DOM::MutationObserver, which the registered observer lists keep alive.
+    /// The MutationObserver, which the registered observer lists keep alive.
     pub observer: *const c_void,
     pub mapped_old_value: bool,
 }
@@ -116,7 +116,7 @@ pub struct MutationObserverCell {
     _owned_by_cpp: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
 
-/// A field that holds a MutationObserver, laid out as C++'s GC::Member<DOM::MutationObserver>.
+/// A field that holds a MutationObserver, laid out as a compressed pointer to a cell of the bindings crate.
 #[repr(transparent)]
 pub struct MutationObserverMember(Cell<u32>);
 
@@ -649,7 +649,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
     //    2. Enqueue record to observer's record queue.
     //    3. Append observer to the surrounding agent's pending mutation observers.
     // 6. Queue a mutation observer microtask.
-    // NB: The callback does these steps, which make objects C++ keeps.
+    // NB: The bindings, which keep the records and the agent's pending mutation observers, do these steps.
     let interested_observers: Vec<InterestedObserver> = interested_observers
         .into_iter()
         .map(|(observer, mapped_old_value)| InterestedObserver {
@@ -778,7 +778,7 @@ pub(crate) fn add_transient_registered_observers(main_thread: &mut MainThread<'_
             // 6. Append a weak reference to node to observer's transient node set.
             // 7. Append observer to the surrounding agent's pending mutation observers.
             // 8. Queue a mutation observer microtask.
-            // NB: The callback does these steps, on the state of the observer and the agent that C++ keeps.
+            // NB: The bindings, which keep the state of the observer and of the agent, do these steps.
             hooks::transient_registered_observer_added(main_thread, observer_address(observer), node);
         }
         current = inclusive_ancestor.parent();

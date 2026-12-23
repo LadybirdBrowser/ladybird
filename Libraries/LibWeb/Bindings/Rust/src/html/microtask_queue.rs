@@ -24,6 +24,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception;
 use crate::bindings::realm_data::{host_realm_may_see_frames_of_realm, realm_data};
+use crate::dom::mutation_observer::notify_mutation_observers;
 use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
@@ -94,6 +95,8 @@ pub(crate) enum Microtask {
     Callback(CallbackMicrotask),
     Steps(StepsMicrotask),
     CppSteps(CppStepsMicrotask),
+    /// https://dom.spec.whatwg.org/#notify-mutation-observers
+    NotifyMutationObservers,
 }
 
 /// The steps that HostEnqueuePromiseJob queues a microtask to perform.
@@ -218,6 +221,12 @@ pub(crate) fn queue_a_microtask_to_call(vm: &Vm, realm: Gc<Realm>, steps: Gc<Obj
     queue_a_microtask(vm, Microtask::Steps(StepsMicrotask { realm, steps }));
 }
 
+/// Queues a microtask to notify mutation observers,
+/// https://dom.spec.whatwg.org/#queue-a-mutation-observer-compound-microtask
+pub(crate) fn queue_a_microtask_to_notify_mutation_observers(vm: &Vm) {
+    queue_a_microtask(vm, Microtask::NotifyMutationObservers);
+}
+
 /// The queueMicrotask(callback) method steps, given the realm of the global object that it is called on,
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask
 pub(crate) fn queue_microtask(vm: &Vm, global_realm: Gc<Realm>, callback: CallbackFunction) {
@@ -263,6 +272,7 @@ fn run_microtask(vm: &Vm, microtask: Microtask) {
             // SAFETY: The steps and the document are live.
             unsafe { web_html_run_microtask_steps(microtask.steps.as_ptr(), document) };
         }
+        Microtask::NotifyMutationObservers => notify_mutation_observers(vm),
     }
 }
 
