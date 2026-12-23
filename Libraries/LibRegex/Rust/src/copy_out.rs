@@ -60,7 +60,6 @@ pub(crate) fn program(zone_program: &ZoneProgram<'_>) -> Program {
     program.backref_names.shrink_to_fit();
     program.repeat_checks.shrink_to_fit();
     program.string_properties.shrink_to_fit();
-    program.register_lists.shrink_to_fit();
     program.loops.shrink_to_fit();
     program
 }
@@ -108,7 +107,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
         ZoneInstruction::Jump(target) => Instruction::Jump(target),
         ZoneInstruction::Split { prefer, other } => Instruction::Split { prefer, other },
         ZoneInstruction::Save(reg) => Instruction::Save(reg),
-        ZoneInstruction::ClearRegister(reg) => Instruction::ClearRegister(reg),
+        ZoneInstruction::ClearRegisters { first, count } => Instruction::ClearRegisters { first, count },
         ZoneInstruction::AssertStart { multiline } => Instruction::AssertStart { multiline },
         ZoneInstruction::AssertEnd { multiline } => Instruction::AssertEnd { multiline },
         ZoneInstruction::AssertWordBoundary => Instruction::AssertWordBoundary,
@@ -159,15 +158,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
                 property: unicode_property(property, program.unicode_sets),
             },
         )),
-        ZoneInstruction::ProgressCheck { reg, clear_captures } => {
-            let list = program.register_lists.len() as u32;
-            program.register_lists.push(clear_captures.len() as u32);
-            program.register_lists.extend_from_slice(clear_captures);
-            Instruction::ProgressCheck {
-                reg,
-                clear_captures: list,
-            }
-        }
+        ZoneInstruction::ProgressCheck(reg) => Instruction::ProgressCheck(reg),
         ZoneInstruction::GreedyLoop { matcher, min, max } => Instruction::GreedyLoop {
             index: push(
                 &mut program.loops,

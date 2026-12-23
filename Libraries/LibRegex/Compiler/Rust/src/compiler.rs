@@ -212,8 +212,6 @@ struct Compiler<'z> {
     backward: bool,
     /// Set when a pass stopped short of a nested group or class because the stack ran low, which fails the compile.
     ran_out_of_stack: Cell<bool>,
-    /// Room for the capture registers of an atom, which each use clears.
-    capture_registers: ZoneVec<'z, u32>,
     /// The packed strings of each string property that the compile has fetched, with its name.
     string_properties: ZoneVec<'z, (&'z str, &'z [u32])>,
 }
@@ -273,7 +271,6 @@ impl<'z> Compiler<'z> {
             next_internal_reg: register_count,
             backward: false,
             ran_out_of_stack: Cell::new(false),
-            capture_registers: ZoneVec::new_in(zone),
             string_properties: ZoneVec::new_in(zone),
         }
     }
@@ -560,64 +557,46 @@ impl<'z> Compiler<'z> {
         self.instructions.len() as u32
     }
 
-    /// Collect the capture register indices (start and end) of all capture groups inside an atom (recursively).
-    fn collect_capture_registers(&self, atom: &Atom<'z>, out: &mut ZoneVec<'z, u32>) {
-        match atom {
-            Atom::Group(g) => {
-                out.push(g.index * 2);
-                out.push(g.index * 2 + 1);
-                self.collect_capture_registers_in_disjunction(&g.body, out);
+    /// Extend `groups`, the first and last index of the capture groups found so far, by those inside an atom. The groups
+    /// have their indices in source order, so those of an atom are consecutive.
+    fn collect_capture_groups(&self, atom: &Atom<'z>, groups: &mut Option<(u32, u32)>) {
+        let body = match atom {
+            Atom::Group(group) => {
+                let first = groups.map_or(group.index, |(first, _)| first);
+                *groups = Some((first, group.index));
+                &group.body
             }
-            Atom::NonCapturingGroup(g) => {
-                self.collect_capture_registers_in_disjunction(&g.body, out);
-            }
-            Atom::ModifierGroup(mg) => {
-                self.collect_capture_registers_in_disjunction(&mg.body, out);
-            }
-            Atom::Lookaround(la) => {
-                self.collect_capture_registers_in_disjunction(&la.body, out);
-            }
-            _ => {}
-        }
-    }
-
-    fn collect_capture_registers_in_disjunction(&self, disj: &Disjunction<'z>, out: &mut ZoneVec<'z, u32>) {
+            Atom::NonCapturingGroup(group) => &group.body,
+            Atom::ModifierGroup(group) => &group.body,
+            Atom::Lookaround(lookaround) => &lookaround.body,
+            _ => return,
+        };
         if self.is_out_of_stack() {
             return;
         }
-        for alt in disj.alternatives {
-            for term in alt.terms {
-                self.collect_capture_registers(&term.atom, out);
+        for alternative in body.alternatives {
+            for term in alternative.terms {
+                self.collect_capture_groups(&term.atom, groups);
             }
         }
     }
 
-    /// Emit `ClearRegister` instructions for all captures inside an atom.
+    /// Emit a `ClearRegisters` instruction for all captures inside an atom.
     /// Per ECMA-262 RepeatMatcher step 2.d, captures must be reset to
     /// undefined at the start of each quantifier iteration.
     /// <https://tc39.es/ecma262/#sec-runtime-semantics-repeatmatcher-abstract-operation>
     fn emit_clear_captures(&mut self, atom: &Atom<'z>) {
-        let mut registers = self.capture_registers.take();
-        registers.clear();
-        if !matches!(atom, Atom::Lookaround(_) | Atom::Assertion(_)) {
-            self.collect_capture_registers(atom, &mut registers);
-        }
-        for reg in &registers {
-            self.emit(ZoneInstruction::ClearRegister(*reg));
-        }
-        self.capture_registers = registers;
-    }
-
-    /// Collect all capture register indices (start and end) for captures inside an atom.
-    /// Returns empty for intrinsically zero-width atoms (lookarounds, assertions)
-    /// since their captures should NOT be cleared on zero-width ProgressCheck.
-    fn capture_registers(&self, atom: &Atom<'z>) -> &'z [u32] {
         if matches!(atom, Atom::Lookaround(_) | Atom::Assertion(_)) {
-            return &[];
+            return;
         }
-        let mut regs = ZoneVec::new_in(self.zone);
-        self.collect_capture_registers(atom, &mut regs);
-        regs.into_slice()
+        let mut groups = None;
+        self.collect_capture_groups(atom, &mut groups);
+        if let Some((first, last)) = groups {
+            self.emit(ZoneInstruction::ClearRegisters {
+                first: first * 2,
+                count: (last - first + 1) * 2,
+            });
+        }
     }
 
     fn disjunction_can_be_zero_width(&self, disjunction: &Disjunction<'z>) -> bool {
@@ -922,10 +901,7 @@ impl<'z> Compiler<'z> {
                     self.emit_clear_captures(atom);
                     self.compile_atom(atom);
                     if can_be_zero_width {
-                        self.emit(ZoneInstruction::ProgressCheck {
-                            reg: progress_reg,
-                            clear_captures: self.capture_registers(atom),
-                        });
+                        self.emit(ZoneInstruction::ProgressCheck(progress_reg));
                     }
                     self.emit(ZoneInstruction::Jump(loop_start));
                     let after = self.current_offset();
@@ -944,10 +920,7 @@ impl<'z> Compiler<'z> {
                     self.emit_clear_captures(atom);
                     self.compile_atom(atom);
                     if can_be_zero_width {
-                        self.emit(ZoneInstruction::ProgressCheck {
-                            reg: progress_reg,
-                            clear_captures: self.capture_registers(atom),
-                        });
+                        self.emit(ZoneInstruction::ProgressCheck(progress_reg));
                     }
                     self.emit(ZoneInstruction::Jump(loop_start));
                     let after = self.current_offset();
@@ -1011,10 +984,7 @@ impl<'z> Compiler<'z> {
         self.emit_clear_captures(atom);
         self.compile_atom(atom);
         if let Some(reg) = progress_reg {
-            self.emit(ZoneInstruction::ProgressCheck {
-                reg,
-                clear_captures: &[],
-            });
+            self.emit(ZoneInstruction::ProgressCheck(reg));
         }
         self.close_split(split, greedy);
     }
@@ -1038,16 +1008,13 @@ impl<'z> Compiler<'z> {
         // The progress register holds where the repetition starts, for all but the first one, which may be empty.
         let progress_reg = self.atom_can_be_zero_width(atom).then(|| self.alloc_register());
         if let Some(reg) = progress_reg {
-            self.emit(ZoneInstruction::ClearRegister(reg));
+            self.emit(ZoneInstruction::ClearRegisters { first: reg, count: 1 });
         }
         let body = self.current_offset();
         self.emit_clear_captures(atom);
         self.compile_atom(atom);
         if let Some(reg) = progress_reg {
-            self.emit(ZoneInstruction::ProgressCheck {
-                reg,
-                clear_captures: &[],
-            });
+            self.emit(ZoneInstruction::ProgressCheck(reg));
         }
         let after = self.current_offset() + 1;
         let (prefer, other) = if greedy { (body, after) } else { (after, body) };

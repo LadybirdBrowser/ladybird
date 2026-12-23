@@ -74,8 +74,6 @@ pub struct Program {
     pub repeat_checks: Vec<RepeatCheck>,
     /// The data of `StringPropertyMatch` instructions.
     pub string_properties: Vec<StringProperty>,
-    /// The registers that `ProgressCheck` instructions clear, as lists packed as [len, reg0, reg1, ..., len, ...].
-    pub register_lists: Vec<u32>,
     /// The data of `GreedyLoop` and `LazyLoop` instructions.
     pub loops: Vec<SimpleLoop>,
     /// The data of `LiteralAlternatives` instructions.
@@ -131,8 +129,8 @@ pub enum Instruction {
     /// Save current input position to register `reg`.
     Save(u32),
 
-    /// Clear register `reg` to -1 (no match).
-    ClearRegister(u32),
+    /// Clear `count` registers from register `first` on to -1 (no match).
+    ClearRegisters { first: u32, count: u32 },
 
     /// Assert start of input (or line if multiline).
     AssertStart { multiline: bool },
@@ -198,9 +196,8 @@ pub enum Instruction {
 
     /// Progress check: save position at `reg`, fail if no progress since last visit.
     /// Used to prevent infinite loops in zero-width quantifier bodies.
-    /// The registers of the list at `Program::register_lists[clear_captures]` are cleared to -1 before
-    /// backtracking on zero-width, per ECMA-262 RepeatMatcher step 2.b.
-    ProgressCheck { reg: u32, clear_captures: u32 },
+    /// Backtracking takes back the captures of an empty repetition, per ECMA-262 RepeatMatcher step 2.b.
+    ProgressCheck(u32),
 
     /// Greedy loop for simple character matchers.
     /// Greedily consumes as many matching characters as possible, then pushes a
@@ -517,7 +514,6 @@ impl Program {
             backref_names: Vec::new(),
             repeat_checks: Vec::new(),
             string_properties: Vec::new(),
-            register_lists: Vec::new(),
             loops: Vec::new(),
             literal_alternatives: Vec::new(),
         }
@@ -571,14 +567,6 @@ impl Program {
     #[inline(always)]
     pub fn string_property(&self, index: u32) -> &StringProperty {
         &self.string_properties[index as usize]
-    }
-
-    /// The registers of the list that starts at `index` in `register_lists`.
-    #[inline(always)]
-    pub fn register_list(&self, index: u32) -> &[u32] {
-        let start = index as usize;
-        let len = self.register_lists[start] as usize;
-        &self.register_lists[start + 1..start + 1 + len]
     }
 
     #[inline(always)]
