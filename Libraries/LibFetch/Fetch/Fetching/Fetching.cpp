@@ -3274,7 +3274,11 @@ void set_sec_fetch_mode_header(Infrastructure::Request& request)
     // FIXME: This is handled below, as Serenity doesn't have APIs for RFC 8941.
 
     // 3. Set header’s value to r’s mode.
-    auto value = Infrastructure::request_mode_to_string(request.mode());
+    // INTEROP: Chrome and Firefox send "navigate" for a hyperlink's download, and servers reject "no-cors" ones as
+    //          hotlinking. See https://github.com/whatwg/html/issues/5548.
+    auto value = request.initiator() == Infrastructure::Request::Initiator::Download
+        ? Infrastructure::request_mode_to_string(Infrastructure::Request::Mode::Navigate)
+        : Infrastructure::request_mode_to_string(request.mode());
 
     // 4. Set a structured field value `Sec-Fetch-Mode`/header in r’s header list.
     request.header_list()->append({ "Sec-Fetch-Mode"sv, value });
