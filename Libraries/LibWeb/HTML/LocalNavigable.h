@@ -593,8 +593,8 @@ private:
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
-GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, GC::ForeignCell* visual_viewport, ScrollingWork const** work);
-void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*, GC::ForeignCell* visual_viewport);
+GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, ScrollingWork const** work);
+void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*);
 bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, Painting::CompositorScrollRequest, bool moved);
 bool web_navigable_scrolling_re_snap(GC::ForeignCell&, DOM::Document&, u32 slot, DOM::Node const* focused_node, DOM::Element const* targeted_element);

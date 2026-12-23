@@ -1680,6 +1680,8 @@ pub(crate) const RESET: usize = ak::fly_string_raw!("reset");
 pub(crate) const INVALID: usize = ak::fly_string_raw!("invalid");
 /// The raw word of the interned string "scroll".
 pub(crate) const SCROLL: usize = ak::fly_string_raw!("scroll");
+/// The raw word of the interned string "resize".
+pub(crate) const RESIZE: usize = ak::fly_string_raw!("resize");
 /// The raw word of the interned string "cancel".
 pub(crate) const CANCEL: usize = ak::fly_string_raw!("cancel");
 

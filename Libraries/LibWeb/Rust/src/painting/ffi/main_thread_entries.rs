@@ -474,8 +474,8 @@ pub unsafe extern "C" fn render_state_take_visual_context_tree_compositor_update
         .replace(false)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_update_visual_viewport_transform(
+/// Moves and scales what `host`'s document paints to its visual viewport as `inputs` have it.
+pub(crate) fn update_visual_viewport_transform(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     inputs: FfiVisualContextTreeInputs,

@@ -10,7 +10,6 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/MediaQueryList.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -62,7 +61,6 @@ enum class GlobalScopeObject : u8 {
     History,
     Navigation,
     FrameElement,
-    VisualViewport,
     Event,
     LocalStorage,
     SessionStorage,
@@ -200,8 +198,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(as_window(target).navigation());
         case GlobalScopeObject::FrameElement:
             return object_to_wrap(GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
-        case GlobalScopeObject::VisualViewport:
-            return object_to_wrap(as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {
             auto event = as_window(target).event(*wrapper_world);
             if (!event.has<GC::Ref<DOM::Event>>())

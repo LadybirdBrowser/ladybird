@@ -294,10 +294,10 @@ impl NavigableScrolling {
     }
 
     fn adopt_compositor_visual_viewport_scale(&self, document: &Document, scale: f32) -> bool {
-        let visual_viewport = document.visual_viewport();
-        let scale_before_adoption = visual_viewport.scale_value();
+        let mut visual_viewport = document.visual_viewport();
+        let scale_before_adoption = visual_viewport.scale();
         visual_viewport.set_scale_zoomed_by_compositor(f64::from(scale));
-        if visual_viewport.scale_value() == scale_before_adoption {
+        if visual_viewport.scale() == scale_before_adoption {
             return false;
         }
         self.did_store_scroll_offset(document.visual_viewport_id(), CompositorScrollRequest::None);

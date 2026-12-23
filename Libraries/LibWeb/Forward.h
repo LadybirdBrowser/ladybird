@@ -235,7 +235,6 @@ class StyleSheetImport;
 class StyleValue;
 class StyleValueList;
 class URL;
-class VisualViewport;
 
 enum class FontFeatureValueType : u8;
 enum class Keyword : u16;

@@ -28,6 +28,7 @@ use super::strings::FlyStringField;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::trace::WrappableMember;
+use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
@@ -766,6 +767,8 @@ pub struct DocumentCore {
     highlight_styles_dom_tree_version: Cell<u64>,
     /// The DOCUMENT_HIGHLIGHT_* flags.
     highlight_flags: Cell<u16>,
+    /// The visual viewport of the document, see visual_viewport.rs.
+    visual_viewport: VisualViewportState,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -779,7 +782,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 312);
+const _: () = assert!(size_of::<DocumentCore>() == 376);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -847,6 +850,7 @@ impl DocumentCore {
             highlights: DocumentHighlightsField::null(),
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
+            visual_viewport: VisualViewportState::new(),
         }
     }
 
@@ -895,6 +899,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn highlights(&self) -> &DocumentHighlightsField {
         &self.highlights
+    }
+
+    /// The visual viewport of the document.
+    #[inline(always)]
+    pub(super) fn visual_viewport(&self) -> &VisualViewportState {
+        &self.visual_viewport
     }
 
     /// The DOM tree version of the document when the highlight styles last took a change to the tree into account.

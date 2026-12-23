@@ -9,7 +9,6 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libcompositing_rust::css_pixels::{CssPixelRect, FfiCssPixelPoint, FfiCssPixelRect};
 use libjs_rust::api::Vm;
 use libweb_rust::{NativeMediaList, NativeRule, NativeRuleType, NativeStyleSheet};
 
@@ -18,7 +17,6 @@ use super::css_rule::RuleText;
 use super::css_style_sheet::CSSStyleSheet;
 use super::media_query_list::MediaQueryList;
 use super::style_property_map::StylePropertyMap;
-use super::visual_viewport::VisualViewport;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, cell_from_abi, cell_into_abi};
@@ -134,126 +132,4 @@ pub extern "C" fn web_css_style_sheet_dump(sheet: &InterfaceCell) -> usize {
         }
     }
     text.finish().into_raw()
-}
-
-/// A new VisualViewport of the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    document: &LentCppCell<cpp_class::Document>,
-) -> *mut c_void {
-    let vm = settings.vm();
-    // NB: The relevant realm of the document.
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let document = CppCell::from_lent(document);
-    cell_into_abi(VisualViewport::create(vm, realm, document))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_event_target(viewport: &InterfaceCell) -> *mut c_void {
-    viewport.object::<VisualViewport>().event_target().as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_offset(viewport: &InterfaceCell) -> FfiCssPixelPoint {
-    viewport.object::<VisualViewport>().offset().into()
-}
-
-/// A metric of a VisualViewport that C++ reads, see [`web_visual_viewport_metric`].
-/// NB: Laid out as VisualViewportMetric in CSS/VisualViewport.cpp.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum VisualViewportMetric {
-    OffsetLeft,
-    OffsetTop,
-    PageLeft,
-    PageTop,
-    Width,
-    Height,
-    Scale,
-}
-
-/// The value of `metric` of the viewport.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_metric(viewport: &InterfaceCell, metric: VisualViewportMetric) -> f64 {
-    let viewport = viewport.object::<VisualViewport>();
-    match metric {
-        VisualViewportMetric::OffsetLeft => viewport.offset_left_value(),
-        VisualViewportMetric::OffsetTop => viewport.offset_top_value(),
-        VisualViewportMetric::PageLeft => viewport.page_left_value(),
-        VisualViewportMetric::PageTop => viewport.page_top_value(),
-        VisualViewportMetric::Width => viewport.width_value(),
-        VisualViewportMetric::Height => viewport.height_value(),
-        VisualViewportMetric::Scale => viewport.scale_value(),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_scroll_by(viewport: &InterfaceCell, delta: FfiCssPixelPoint) {
-    viewport.object::<VisualViewport>().scroll_by(delta.into());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_zoom(viewport: &InterfaceCell, position: FfiCssPixelPoint, scale_delta: f64) {
-    viewport.object::<VisualViewport>().zoom(position.into(), scale_delta);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_set_scale_zoomed_by_compositor(viewport: &InterfaceCell, scale: f64) {
-    viewport
-        .object::<VisualViewport>()
-        .set_scale_zoomed_by_compositor(scale);
-}
-
-/// Whether the scale changed since the compositor last heard of it, in which case `scale` receives it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_take_scale_for_compositor(viewport: &InterfaceCell, scale: &mut f64) -> bool {
-    let taken = viewport.object::<VisualViewport>().take_scale_for_compositor();
-    if let Some(taken) = taken {
-        *scale = taken;
-    }
-    taken.is_some()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_map_to_layout_viewport(
-    viewport: &InterfaceCell,
-    position: FfiCssPixelPoint,
-) -> FfiCssPixelPoint {
-    viewport
-        .object::<VisualViewport>()
-        .map_to_layout_viewport(position.into())
-        .into()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_map_point_from_layout_viewport(
-    viewport: &InterfaceCell,
-    position: FfiCssPixelPoint,
-) -> FfiCssPixelPoint {
-    viewport
-        .object::<VisualViewport>()
-        .map_point_from_layout_viewport(position.into())
-        .into()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_map_rect_from_layout_viewport(
-    viewport: &InterfaceCell,
-    rect: FfiCssPixelRect,
-) -> FfiCssPixelRect {
-    let viewport = viewport.object::<VisualViewport>();
-    let mapped = viewport.map_rect_from_layout_viewport(CssPixelRect::new(rect.x, rect.y, rect.width, rect.height));
-    FfiCssPixelRect {
-        x: mapped.x,
-        y: mapped.y,
-        width: mapped.width,
-        height: mapped.height,
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_reset(viewport: &InterfaceCell) {
-    viewport.object::<VisualViewport>().reset();
 }

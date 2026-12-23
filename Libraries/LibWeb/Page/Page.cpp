@@ -25,7 +25,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -755,7 +754,7 @@ Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixel
         // The word is drawn over the page as the user sees it, which the local root's visual viewport may magnify.
         auto scale = client().zoom_level();
         if (auto local_root_document = navigable->local_root()->active_document())
-            scale *= local_root_document->visual_viewport()->scale();
+            scale *= local_root_document->visual_viewport_scale();
         lookup.style = dictionary_lookup_text_style_from_layout_node(*layout_node, scale);
         if (range)
             lookup.baseline_origin = dictionary_lookup_baseline_origin(*range, *range_rect, *this, *layout_node);

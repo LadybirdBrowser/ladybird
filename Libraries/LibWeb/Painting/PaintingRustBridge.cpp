@@ -15,7 +15,6 @@
 #include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
@@ -164,11 +163,10 @@ Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM:
 {
     Compositing::RustFFI::FfiVisualContextTreeInputs inputs {};
     inputs.device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
-    auto const& visual_viewport = *document.visual_viewport();
-    auto offset = visual_viewport.offset().to_type<double>();
+    auto offset = document.visual_viewport_offset().to_type<double>();
     inputs.visual_viewport_offset_x = offset.x();
     inputs.visual_viewport_offset_y = offset.y();
-    inputs.visual_viewport_scale = visual_viewport.scale();
+    inputs.visual_viewport_scale = document.visual_viewport_scale();
     return inputs;
 }
 
@@ -191,11 +189,6 @@ void register_geometry_host(Layout::NodeArena& arena)
             (void)set_scroll_offset(*layout_node, offset, CompositorScrollRequest::OffsetReport); },
     };
     Layout::RustFFI::document_host_set_geometry_host(arena.host(), callbacks);
-}
-
-void rust_update_visual_viewport_transform(Layout::BegunRead const& read, DOM::Document& document)
-{
-    Layout::RustFFI::render_state_update_visual_viewport_transform(document.layout_node_arena().host(), &read, visual_context_tree_inputs(document));
 }
 
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)

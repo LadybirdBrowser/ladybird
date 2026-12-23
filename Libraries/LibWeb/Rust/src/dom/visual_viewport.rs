@@ -1,0 +1,506 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The visual viewport of a document, https://drafts.csswg.org/cssom-view/#visual-viewport, whose offset and scale the
+//! document's core holds, and the resize steps, which fire an event when it or the layout viewport changes size.
+
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use libgc_api::Trace;
+use libgfx_rust::{AffineTransform, FloatPoint, FloatRect};
+
+use super::bindings::{OnMainThreadByContract, main_thread_and_node};
+use super::cssom_view::{PendingScrollEventType, append_pending_scroll_event_at, forced_read};
+use super::dispatch;
+use super::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
+use super::hooks::{self, GeometryRead};
+use super::node::NodeCell;
+use super::node_ref::NodeRef;
+use super::trace::WrappableMember;
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
+use crate::layout::FfiCssPixelRect;
+use crate::painting::ffi::{render_state_has_visual_context_tree, update_visual_viewport_transform};
+use crate::painting::host::FfiVisualContextTreeInputs;
+use crate::painting::paint_changes::render_state_visual_context_request_full_rebuild;
+use crate::painting::visual_context::dirty::VisualContextUpdateScope;
+use crate::stage::{MainThread, OnMainThread};
+
+const MIN_ALLOWED_SCALE: f64 = 1.0;
+const MAX_ALLOWED_SCALE: f64 = 5.0;
+
+/// What the core of a document keeps of its visual viewport.
+#[derive(Trace)]
+#[repr(C)]
+pub struct VisualViewportState {
+    /// The VisualViewport object, or none where script did not ask for it yet, which no event is fired at then.
+    object: WrappableMember,
+    /// The event target of `object`.
+    event_target: EventTargetMember,
+    /// Where the visual viewport is in the layout viewport.
+    #[gc(untraced)]
+    offset: Cell<FfiCssPixelPoint>,
+    scale: Cell<f64>,
+    /// The scale, width and height of the visual viewport as the resize steps ran last.
+    last_scale: Cell<f64>,
+    last_width: Cell<f64>,
+    last_height: Cell<f64>,
+    /// The size of the layout viewport as the resize steps ran last.
+    last_viewport_width: Cell<i32>,
+    last_viewport_height: Cell<i32>,
+    /// Whether the last sizes above were recorded yet.
+    has_last_sizes: Cell<bool>,
+    /// Whether this thread changed the scale since the compositor last heard of it.
+    scale_is_new_to_compositor: Cell<bool>,
+}
+
+impl VisualViewportState {
+    pub(super) fn new() -> Self {
+        Self {
+            object: WrappableMember::null(),
+            event_target: EventTargetMember::null(),
+            offset: Cell::new(FfiCssPixelPoint {
+                x: CssPixels::from_raw(0),
+                y: CssPixels::from_raw(0),
+            }),
+            scale: Cell::new(1.0),
+            last_scale: Cell::new(0.0),
+            last_width: Cell::new(0.0),
+            last_height: Cell::new(0.0),
+            last_viewport_width: Cell::new(0),
+            last_viewport_height: Cell::new(0),
+            has_last_sizes: Cell::new(false),
+            scale_is_new_to_compositor: Cell::new(false),
+        }
+    }
+}
+
+/// What C++ reads of the visual viewport of a document.
+#[repr(C)]
+pub struct VisualViewportMetrics {
+    pub page_left: f64,
+    pub page_top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The visual viewport of a document that the caller keeps alive.
+/// https://drafts.csswg.org/cssom-view/#visualviewport
+pub struct DocumentVisualViewport {
+    main_thread: MainThread<'static>,
+    document: NodeRef,
+}
+
+/// The sizes that the resize steps compare.
+#[derive(PartialEq)]
+struct Sizes {
+    viewport: (i32, i32),
+    visual_viewport: (f64, f64, f64),
+}
+
+impl DocumentVisualViewport {
+    pub fn of(cx: impl OnMainThread, document: &NodeCell) -> Self {
+        let (main_thread, document) = main_thread_and_node(cx, document);
+        Self { main_thread, document }
+    }
+
+    fn state(&self) -> &VisualViewportState {
+        self.document.document_core().visual_viewport()
+    }
+
+    /// The VisualViewport object, if script asked for it.
+    pub fn object(&self) -> Option<NonNull<c_void>> {
+        self.state().object.get()
+    }
+
+    /// Has the document keep `object`, its VisualViewport, whose events are fired at `event_target`.
+    pub fn set_object(&self, object: NonNull<c_void>, event_target: &EventTargetCell) {
+        // SAFETY: The caller keeps the target alive for the call.
+        let event_target = unsafe { EventTargetRef::from_cell(event_target, &self.main_thread) };
+        self.state().object.set(object);
+        self.state().event_target.set(Some(event_target));
+    }
+
+    fn event_target(&self) -> Option<EventTargetRef> {
+        // SAFETY: The document, which the caller keeps alive, keeps the target alive.
+        unsafe { EventTargetRef::from_member(&self.state().event_target) }
+    }
+
+    /// The viewport of the navigable of the document, where it is scrolled to and its size.
+    pub fn viewport_rect(&mut self) -> CssPixelRect {
+        let facts = hooks::prepare_geometry_read(&mut self.main_thread, self.document, GeometryRead::DocumentState);
+        super::cssom_view::viewport_rect(&facts)
+    }
+
+    pub fn offset(&self) -> CssPixelPoint {
+        self.state().offset.get().into()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-offsetleft
+    pub fn offset_left(&mut self) -> f64 {
+        // 1. If the visual viewport’s associated document is not fully active, return 0.
+        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+            return 0.0;
+        }
+
+        // 2. Otherwise, return the offset of the left edge of the visual viewport from the left edge of the layout
+        //    viewport.
+        self.offset().x.to_double()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-offsettop
+    pub fn offset_top(&mut self) -> f64 {
+        // 1. If the visual viewport’s associated document is not fully active, return 0.
+        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+            return 0.0;
+        }
+
+        // 2. Otherwise, return the offset of the top edge of the visual viewport from the top edge of the layout
+        //    viewport.
+        self.offset().y.to_double()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-pageleft
+    pub fn page_left(&mut self) -> f64 {
+        // 1. If the visual viewport’s associated document is not fully active, return 0.
+        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+            return 0.0;
+        }
+
+        // 2. Otherwise, return the offset of the left edge of the visual viewport from the
+        //    left edge of the initial containing block of the layout viewport’s document.
+        self.viewport_rect().x.to_double() + self.offset().x.to_double()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-pagetop
+    pub fn page_top(&mut self) -> f64 {
+        // 1. If the visual viewport’s associated document is not fully active, return 0.
+        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+            return 0.0;
+        }
+
+        // 2. Otherwise, return the offset of the top edge of the visual viewport from the
+        //    top edge of the initial containing block of the layout viewport’s document.
+        self.viewport_rect().y.to_double() + self.offset().y.to_double()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-width
+    pub fn width(&mut self) -> f64 {
+        // 1. If the visual viewport’s associated document is not fully active, return 0.
+        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+            return 0.0;
+        }
+
+        // 2. Otherwise, return the width of the visual viewport
+        //    FIXME: excluding the width of any rendered vertical classic scrollbar that is fixed to the visual viewport.
+        self.viewport_rect().width.to_double() / self.scale()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-height
+    pub fn height(&mut self) -> f64 {
+        // 1. If the visual viewport’s associated document is not fully active, return 0.
+        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+            return 0.0;
+        }
+
+        // 2. Otherwise, return the height of the visual viewport
+        //    FIXME: excluding the height of any rendered vertical classic scrollbar that is fixed to the visual viewport.
+        self.viewport_rect().height.to_double() / self.scale()
+    }
+
+    // https://drafts.csswg.org/cssom-view/#dom-visualviewport-scale
+    pub fn scale(&self) -> f64 {
+        self.state().scale.get()
+    }
+
+    pub fn scroll_by(&mut self, delta: CssPixelPoint) {
+        if delta.x == CssPixels::default() && delta.y == CssPixels::default() {
+            return;
+        }
+        let offset = self.offset();
+        self.state()
+            .offset
+            .set(CssPixelPoint::new(offset.x + delta.x, offset.y + delta.y).into());
+        self.did_scroll();
+        self.did_change_offset_or_scale();
+    }
+
+    // The compositor zooms and pans the visual viewport too, and hears of every change made to it here.
+    fn did_change_offset_or_scale(&mut self) {
+        if let Some(host) = self.document.document_core().style_engine_host() {
+            let facts = hooks::prepare_geometry_read(&mut self.main_thread, self.document, GeometryRead::DocumentState);
+            let read = host.begun_read_of_script_call(forced_read());
+            if facts.is_rendered && render_state_has_visual_context_tree(host, read) {
+                let offset = self.offset();
+                update_visual_viewport_transform(
+                    host,
+                    read,
+                    FfiVisualContextTreeInputs {
+                        device_pixels_per_css_pixel: facts.device_pixels_per_css_pixel,
+                        visual_viewport_offset_x: offset.x.to_double(),
+                        visual_viewport_offset_y: offset.y.to_double(),
+                        visual_viewport_scale: self.scale(),
+                        force_dark: false,
+                    },
+                );
+            } else {
+                render_state_visual_context_request_full_rebuild(host, VisualContextUpdateScope::FreshTree);
+            }
+        }
+        hooks::request_frame_for_pending_repaint(&mut self.main_thread, self.document);
+    }
+
+    fn append_pending_scroll_event(&mut self, event_type: PendingScrollEventType) {
+        if let Some(event_target) = self.event_target() {
+            append_pending_scroll_event_at(&mut self.main_thread, self.document, event_target, event_type);
+        }
+    }
+
+    // https://drafts.csswg.org/cssom-view-1/#scrolling-events
+    fn did_scroll(&mut self) {
+        // Whenever a visual viewport gets scrolled (whether in response to user interaction or by an API), the user
+        // agent must run these steps:
+
+        // 1. Let vv be the VisualViewport object that was scrolled.
+        // 2. Let doc be vv's associated document.
+        // 3. If (vv, "scroll") is already in doc's pending scroll events, abort these steps.
+        // 4. Append (vv, "scroll") to doc's pending scroll events.
+        self.append_pending_scroll_event(PendingScrollEventType::Scroll);
+    }
+
+    fn transform(&self) -> AffineTransform {
+        let offset = self.offset();
+        let scale = self.scale();
+        AffineTransform::identity()
+            .translated(
+                (-offset.x.to_double() * scale) as f32,
+                (-offset.y.to_double() * scale) as f32,
+            )
+            .scaled(scale as f32, scale as f32)
+    }
+
+    pub fn zoom(&mut self, position: CssPixelPoint, scale_delta: f64) {
+        let scale = self.scale();
+        let new_scale = (scale * (1.0 + scale_delta)).clamp(MIN_ALLOWED_SCALE, MAX_ALLOWED_SCALE);
+        let applied_delta = new_scale / scale;
+
+        // For pinch zoom we want focal_point to stay put on screen:
+        // scale_new * (focal_point - offset_new) = scale_old * (focal_point - offset_old)
+        let old_offset = self.offset();
+        let new_offset_along = |offset: CssPixels, position: CssPixels, viewport_length: CssPixels| {
+            let new_offset = offset.to_double() * scale * applied_delta + position.to_double() * (applied_delta - 1.0);
+            let max_offset = (viewport_length.to_double() * (new_scale - 1.0)).max(0.0);
+            CssPixels::nearest_value_for(new_offset.clamp(0.0, max_offset) / new_scale)
+        };
+        let viewport_rect = self.viewport_rect();
+        let new_offset = CssPixelPoint::new(
+            new_offset_along(old_offset.x, position.x, viewport_rect.width),
+            new_offset_along(old_offset.y, position.y, viewport_rect.height),
+        );
+
+        let state = self.state();
+        state.scale.set(new_scale);
+        state.scale_is_new_to_compositor.set(true);
+        state.offset.set(new_offset.into());
+        if new_offset != old_offset {
+            self.did_scroll();
+        }
+        self.did_change_offset_or_scale();
+    }
+
+    pub fn set_scale_zoomed_by_compositor(&mut self, scale: f64) {
+        if scale == self.scale() {
+            return;
+        }
+        self.state().scale.set(scale);
+        self.did_change_offset_or_scale();
+    }
+
+    /// The scale, if this thread changed it since the compositor last heard of it.
+    pub fn take_scale_for_compositor(&self) -> Option<f64> {
+        self.state()
+            .scale_is_new_to_compositor
+            .replace(false)
+            .then(|| self.scale())
+    }
+
+    pub fn reset(&mut self) {
+        let state = self.state();
+        state.scale.set(1.0);
+        state.scale_is_new_to_compositor.set(true);
+        let old_offset = state.offset.replace(FfiCssPixelPoint::default());
+        if old_offset != FfiCssPixelPoint::default() {
+            self.did_scroll();
+            // Resetting performs an instant scroll, so its scrollend event is queued immediately.
+            self.append_pending_scroll_event(PendingScrollEventType::ScrollEnd);
+        }
+        self.did_change_offset_or_scale();
+    }
+
+    fn sizes(&mut self) -> Sizes {
+        let viewport = self.viewport_rect();
+        Sizes {
+            viewport: (viewport.width.to_int(), viewport.height.to_int()),
+            visual_viewport: (self.scale(), self.width(), self.height()),
+        }
+    }
+
+    /// The sizes as the resize steps ran last, if any were recorded.
+    fn last_sizes(&self) -> Option<Sizes> {
+        let state = self.state();
+        state.has_last_sizes.get().then(|| Sizes {
+            viewport: (state.last_viewport_width.get(), state.last_viewport_height.get()),
+            visual_viewport: (state.last_scale.get(), state.last_width.get(), state.last_height.get()),
+        })
+    }
+
+    fn set_last_sizes(&self, sizes: &Sizes) {
+        let state = self.state();
+        state.last_viewport_width.set(sizes.viewport.0);
+        state.last_viewport_height.set(sizes.viewport.1);
+        let (scale, width, height) = sizes.visual_viewport;
+        state.last_scale.set(scale);
+        state.last_width.set(width);
+        state.last_height.set(height);
+        state.has_last_sizes.set(true);
+    }
+
+    // https://drafts.csswg.org/cssom-view/#document-run-the-resize-steps
+    fn run_the_resize_steps(&mut self) {
+        // 1. If doc’s viewport has had its width or height changed
+        //    (e.g. as a result of the user resizing the browser window, or changing the page zoom scale factor,
+        //    or an iframe element’s dimensions are changed) since the last time these steps were run,
+        //    fire an event named resize at the Window object associated with doc.
+        // 2. If the VisualViewport associated with doc has had its scale, width, or height properties changed
+        //    since the last time these steps were run, fire an event named resize at the VisualViewport.
+        let sizes = self.sizes();
+        let last_sizes = self.last_sizes();
+        self.set_last_sizes(&sizes);
+        let Some(last_sizes) = last_sizes else {
+            return;
+        };
+        if last_sizes.viewport != sizes.viewport
+            && let Some(window) = self.document.window()
+        {
+            dispatch::fire_an_event_at(&mut self.main_thread, self.document, window, dispatch::RESIZE, 0);
+        }
+        if last_sizes.visual_viewport != sizes.visual_viewport
+            && let Some(event_target) = self.event_target()
+        {
+            dispatch::fire_an_event_at(&mut self.main_thread, self.document, event_target, dispatch::RESIZE, 0);
+        }
+    }
+}
+
+/// The visual viewport of `document`, for an export.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+unsafe fn visual_viewport_of(document: &NodeCell) -> DocumentVisualViewport {
+    // SAFETY: Guaranteed by the caller.
+    DocumentVisualViewport::of(unsafe { OnMainThreadByContract::new() }, document)
+}
+
+/// Maps `position` from the visual viewport of `document` to its layout viewport.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_map_to_layout_viewport(document: &NodeCell, position: &mut FfiCssPixelPoint) {
+    // SAFETY: Guaranteed by the caller.
+    let inverse = unsafe { visual_viewport_of(document) }
+        .transform()
+        .inverse()
+        .unwrap_or_default();
+    let mapped = inverse.map_point(FloatPoint {
+        x: position.x.to_float(),
+        y: position.y.to_float(),
+    });
+    *position = FfiCssPixelPoint {
+        x: CssPixels::nearest_value_for_f32(mapped.x),
+        y: CssPixels::nearest_value_for_f32(mapped.y),
+    };
+}
+
+/// Maps `rect` from the layout viewport of `document` to its visual viewport.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_map_rect_from_layout_viewport(document: &NodeCell, rect: &mut FfiCssPixelRect) {
+    // SAFETY: Guaranteed by the caller.
+    let mapped = unsafe { visual_viewport_of(document) }.transform().map_rect(FloatRect {
+        x: rect.x.to_float(),
+        y: rect.y.to_float(),
+        width: rect.width.to_float(),
+        height: rect.height.to_float(),
+    });
+    *rect = FfiCssPixelRect {
+        x: CssPixels::nearest_value_for_f32(mapped.x),
+        y: CssPixels::nearest_value_for_f32(mapped.y),
+        width: CssPixels::nearest_value_for_f32(mapped.width),
+        height: CssPixels::nearest_value_for_f32(mapped.height),
+    };
+}
+
+/// Where the visual viewport of `document` is on its page, and its size.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_visual_viewport_metrics(document: &NodeCell) -> VisualViewportMetrics {
+    // SAFETY: Guaranteed by the caller.
+    let mut visual_viewport = unsafe { visual_viewport_of(document) };
+    VisualViewportMetrics {
+        page_left: visual_viewport.page_left(),
+        page_top: visual_viewport.page_top(),
+        width: visual_viewport.width(),
+        height: visual_viewport.height(),
+    }
+}
+
+/// Whether a viewport of `document` changed size since its resize steps ran last.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_has_resize_steps_to_run(document: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut visual_viewport = unsafe { visual_viewport_of(document) };
+    Some(visual_viewport.sizes()) != visual_viewport.last_sizes()
+}
+
+/// Runs the resize steps of `document`. Can run script.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_the_resize_steps(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { visual_viewport_of(document) }.run_the_resize_steps();
+}
+
+/// Records the sizes of the viewports of `document` as those its resize steps saw last, unless they ran already.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_record_initial_viewport_sizes(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut visual_viewport = unsafe { visual_viewport_of(document) };
+    if visual_viewport.last_sizes().is_none() {
+        let sizes = visual_viewport.sizes();
+        visual_viewport.set_last_sizes(&sizes);
+    }
+}
