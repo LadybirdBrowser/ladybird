@@ -1,0 +1,3 @@
+404 of type application/xml: a page is shown
+404 of type application/example+xml: a page is shown
+404 of type application/octet-stream: a page is shown

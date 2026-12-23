@@ -145,17 +145,24 @@ Variant<Web::HTML::NavigationResponseHandling, NavigationLoader::ResponseBodyByt
     if (!type.has_value())
         return ResponseBodyBytesToRead { Web::MimeSniff::MAXIMUM_RESOURCE_HEADER_SIZE };
 
+    auto algorithm = Web::HTML::document_loading_algorithm_for_type(*type);
+
+    // AD-HOC: Match other browsers and show a UA error page for an HTTP error response of a type that is not displayed.
+    auto is_error_response = m_navigable && response.status() >= 400 && response.status() <= 599;
+    if (is_error_response && !algorithm.has_value())
+        return Web::HTML::NavigationResponseHandling { Web::HTML::NavigationResponseCreatesAnHTTPErrorPage {} };
+
     // AD-HOC: Match other browsers and show a UA error page for an empty HTTP error response to a top-level navigation.
-    auto is_error_response_to_a_top_level_navigation = m_navigable && m_navigable->is_top_level_traversable() && response.status() >= 400 && response.status() <= 599;
+    auto is_error_response_to_a_top_level_navigation = is_error_response && m_navigable->is_top_level_traversable();
     if (is_error_response_to_a_top_level_navigation && !resource_header.has_value())
         return ResponseBodyBytesToRead { 1 };
     if (is_error_response_to_a_top_level_navigation && resource_header->is_empty())
-        return Web::HTML::NavigationResponseHandling { Web::HTML::NavigationResponseCreatesAnHTTPErrorPage {} };
+        return Web::HTML::NavigationResponseHandling { Web::HTML::NavigationResponseCreatesAnHTTPErrorPage { .response_is_empty = true } };
 
     // 2. If the user agent has been configured to process resources of the given type using some mechanism other than
     //    rendering the content in a navigable, then skip this step.
     //    Otherwise, if the type is one of the following types: [...]
-    if (auto algorithm = Web::HTML::document_loading_algorithm_for_type(*type); algorithm.has_value())
+    if (algorithm.has_value())
         return Web::HTML::NavigationResponseHandling { Web::HTML::NavigationResponseLoadsADocument { *algorithm, type->serialized() } };
 
     // FIXME: 3. If, given type, the new resource is to be handled by displaying some sort of inline content, e.g., a
@@ -504,14 +511,15 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
             m_result->navigation_params.get<NavigationParams>().service_worker_response_body = nullptr;
             complete_population(population_page);
         },
-        [&](Web::HTML::NavigationResponseCreatesAnHTTPErrorPage) {
+        [&](Web::HTML::NavigationResponseCreatesAnHTTPErrorPage error_page_reason) {
             auto& params = m_result->navigation_params.get<NavigationParams>();
             auto const& response = *params.response;
             auto error_page = Web::HTML::NavigationErrorPage {
                 .failed_url = response.url().value(),
                 .message = Utf16String::formatted("HTTP error: {} {}", response.status(), response.status_message()),
             };
-            finish_response_without_body(empty_body_timing);
+            // NB: The body of a response that is not displayed is not read to its end, so its size is not known.
+            finish_response_without_body(empty_body_timing, error_page_reason.response_is_empty ? Optional<StringView> {} : "The response is not displayed"sv);
             params.response_body = Empty {};
             params.service_worker_response_body = nullptr;
             if (!m_population_completion_steps || !m_navigable)
@@ -963,7 +971,7 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
             auto& pdf = result.navigation_params.get<NavigationParams>();
             *viewer = { take_response_for_document(pdf), timing_info_for_document(pdf) };
         }
-        // NB: The error page for an empty HTTP error response stands in for the navigation's own document.
+        // NB: The error page for an HTTP error response stands in for the navigation's own document.
         document = Web::HTML::NavigationDocument {
             .navigation_id = m_has_reported_navigation_failed ? Optional<Utf16String> {} : m_request.navigation_id,
             .initialization = m_document_initialization.release_value(),
@@ -1019,7 +1027,7 @@ void NavigationLoader::did_place_document(CanonicalDocument const& document, Web
 
     // 5.2. Let saveExtraDocumentState be true.
     // 5.4.3. Set saveExtraDocumentState to false.
-    // NB: The UA error page for an empty HTTP error response also skips saving the document's origin and policy.
+    // NB: The UA error page for an HTTP error response also skips saving the document's origin and policy.
     auto save_extra_document_state = !m_document_content->has<Web::HTML::NavigationErrorPage>();
 
     // 5.7. If entry's document state's document is not null:
@@ -1060,17 +1068,17 @@ void NavigationLoader::did_place_document(CanonicalDocument const& document, Web
     }
 }
 
-void NavigationLoader::finish_response_without_body(Requests::RequestTimingInfo const* timing_info)
+void NavigationLoader::finish_response_without_body(Requests::RequestTimingInfo const* timing_info, Optional<StringView> error)
 {
     auto const* body_handle = response_body_handle();
     auto request_id = body_handle ? body_handle->devtools_request_id : Optional<u64> {};
     release_response_body();
-    report_webdriver_bidi_response_end({}, timing_info);
+    report_webdriver_bidi_response_end(error, timing_info);
     if (auto* view = m_population_page->view_if_exists(); view && request_id.has_value()) {
         Web::Fetch::Engine::Event::TransportActivity::RequestFinished finished {
             .total_size = 0,
             .timing_info = timing_info ? *timing_info : Requests::RequestTimingInfo {},
-            .network_error = {},
+            .network_error = error.has_value() ? Requests::NetworkError::CanceledByEmbedder : Optional<Requests::NetworkError> {},
         };
         view->did_receive_network_activity(*request_id, { .request_id = {}, .activity = move(finished) });
     }

@@ -772,6 +772,16 @@ void expect_hyperlink_download_of_an_error_fails(Core::AnonymousBuffer const& th
     EXPECT_EQ(finished_download("a link to a 404 response"sv, recorder).status, WebView::FileDownloader::DownloadStatus::Failed);
 }
 
+void expect_navigation_to_an_error_shows_a_page(Core::AnonymousBuffer const& theme, StringView headers)
+{
+    TestHttpServer server { headers, make_body(100), {}, AfterPause::SendRest, "404 Not Found" };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+
+    FinishedDownloadRecorder recorder;
+    load_page(*view, server.url());
+    EXPECT(!recorder.has_started());
+}
+
 void expect_hyperlink_download_of_a_null_body_status_downloads_nothing(Core::AnonymousBuffer const& theme)
 {
     {
@@ -1432,6 +1442,7 @@ TEST_CASE(navigation_downloads)
     expect_hyperlink_downloads_are_named(theme);
     expect_cross_origin_hyperlink_download_makes_one_request_without_credentials(theme);
     expect_hyperlink_download_of_an_error_fails(theme);
+    expect_navigation_to_an_error_shows_a_page(theme, "Content-Type: application/octet-stream\r\n"sv);
     expect_hyperlink_download_of_a_null_body_status_downloads_nothing(theme);
     expect_hyperlink_downloads_local_bodies(theme);
     expect_sandboxed_frame_does_not_download_hyperlink(theme);

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        for (const type of ["application/xml", "application/example+xml", "application/octet-stream"]) {
+            const url = await server.createEcho("GET", `/http-error-in-a-frame/${type}`, {
+                status: 404,
+                headers: { "Access-Control-Allow-Origin": "*", "Content-Type": type },
+                body: "<root/>",
+            });
+            const outer = document.createElement("iframe");
+            outer.srcdoc = `<iframe src="${url}"></iframe>`;
+            document.body.append(outer);
+            await new Promise(resolve => outer.addEventListener("load", resolve, { once: true }));
+            println(`404 of type ${type}: ${outer.contentDocument.querySelector("iframe").contentDocument ? "blank" : "a page is shown"}`);
+            outer.remove();
+        }
+    });
+</script>
