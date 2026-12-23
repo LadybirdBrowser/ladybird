@@ -66,6 +66,10 @@ pub(crate) struct Storage {
 }
 
 impl Wrappable for Storage {
+    fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
+        Some(self.map.contains_key(name))
+    }
+
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         Some(self.realm)
     }

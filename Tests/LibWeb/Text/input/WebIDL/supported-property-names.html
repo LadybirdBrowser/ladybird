@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        element.setAttribute("data-a--b", "");
+        println(Object.hasOwn(element.dataset, "a-B"));
+        println(Object.hasOwn(element.dataset, "a--b"));
+        element.removeAttribute("data-a--b");
+        println("a-B" in element.dataset);
+
+        const key = "test-supported-property";
+        localStorage.setItem(key, "");
+        println(Object.hasOwn(localStorage, key));
+        println(localStorage[key] === "");
+        localStorage.removeItem(key);
+        println(key in localStorage);
+    });
+</script>
