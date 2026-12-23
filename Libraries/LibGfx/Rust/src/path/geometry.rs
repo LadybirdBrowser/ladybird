@@ -313,6 +313,16 @@ impl PathGeometry {
         self.conic_weights.push(weight);
     }
 
+    /// Append two conics with the same non-unit weight to the current contour.
+    pub(super) fn contour_conic_pair(&mut self, points: [FloatPoint; 4], weight: f32) {
+        debug_assert_ne!(weight, 1.0);
+        self.start_contour_for_segment();
+        self.verbs.extend_from_slice(&[PathVerb::Conic; 2]);
+        self.has_only_finite_points &= points.into_iter().all(is_finite_point);
+        self.points.extend_from_slice(&points);
+        self.conic_weights.extend_from_slice(&[weight; 2]);
+    }
+
     pub fn contour_cubic_to(&mut self, control1: FloatPoint, control2: FloatPoint, point: FloatPoint) {
         self.start_contour_for_segment();
         self.verbs.push(PathVerb::Cubic);

@@ -262,8 +262,15 @@ fn append_conics(
         };
         let weight = COSINE_OF_FRAC_PI_4 as f32;
         let midpoint = ellipse.map_point(mid_x, mid_y);
-        geometry.contour_conic_to(ellipse.map_point(mid_x + x, mid_y + y), midpoint, weight);
-        geometry.contour_conic_to(ellipse.map_point(mid_x - x, mid_y - y), end, weight);
+        geometry.contour_conic_pair(
+            [
+                ellipse.map_point(mid_x + x, mid_y + y),
+                midpoint,
+                ellipse.map_point(mid_x - x, mid_y - y),
+                end,
+            ],
+            weight,
+        );
         return;
     }
     append_conics_by_rotation(geometry, ellipse, start_on_circle, sweep_angle, end);
@@ -407,5 +414,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn half_turn_with_an_overflowing_control_point_has_no_geometry() {
+        use super::{Ellipse, FRAC_PI_4, PI, PathGeometry, append_conics};
+
+        // Only the second control point lies beyond the range of f32.
+        let limit = f64::from(f32::MAX);
+        let (sin_rotation, cos_rotation) = math::sincos(FRAC_PI_4);
+        let ellipse = Ellipse {
+            center_x: -0.5 * limit,
+            center_y: 0.0,
+            radius_x: 0.6 * limit,
+            radius_y: 0.6 * limit,
+            sin_rotation,
+            cos_rotation,
+        };
+        let mut path = PathGeometry::new();
+        path.move_to(ellipse.point(1.0, 0.0));
+        assert!(path.has_geometry());
+        append_conics(&mut path, &ellipse, (1.0, 0.0), PI, ellipse.point(-1.0, 0.0));
+        assert!(!path.has_geometry());
     }
 }
