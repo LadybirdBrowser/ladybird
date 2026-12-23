@@ -1,0 +1,11 @@
+Ladybird lets the window under the pointer choose the cursor. Its
+edge-resize override ends when the pointer leaves that window or
+enters another one, even if the first window missed the exit.
+
+This comparison comes from reading Chromium and Firefox source.
+In Chromium, CompoundEventFilter::UpdateCursor() uses the frame
+hit test to choose a resize cursor, and forces an update on entry.
+Firefox delegates ordinary window borders to GTK, which gives each
+resize border its own cursor. GDK selects the cursor for the window
+under the pointer. Firefox’s nsWindow::CheckResizerEdge() handles
+only media picture-in-picture windows.
