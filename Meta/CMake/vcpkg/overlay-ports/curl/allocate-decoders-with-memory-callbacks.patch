@@ -1,0 +1,49 @@
+From: Ladybird
+Subject: content_encoding: allocate decoders with the memory callbacks
+
+The Brotli and zstd decoders hold the largest buffers of a transfer, but
+allocate them from the system's allocator even if the application gave
+curl_global_init_mem() its own. The zlib decoder does not.
+
+diff --git a/lib/content_encoding.c b/lib/content_encoding.c
+index cd85a8c..c44a300 100644
+--- a/lib/content_encoding.c
++++ b/lib/content_encoding.c
+@@ -43,6 +43,10 @@
+ #endif
+ 
+ #ifdef HAVE_ZSTD
++/* for ZSTD_createDStream_advanced() */
++#ifndef ZSTD_STATIC_LINKING_ONLY
++#define ZSTD_STATIC_LINKING_ONLY
++#endif
+ #include <zstd.h>
+ #endif
+ 
+@@ -451,13 +455,25 @@ static CURLcode brotli_map_error(BrotliDecoderErrorCode be)
+   return CURLE_WRITE_ERROR;
+ }
+ 
++static void *brotli_alloc_cb(void *opaque, size_t size)
++{
++  (void)opaque;
++  return curlx_malloc(size);
++}
++
++static void brotli_free_cb(void *opaque, void *address)
++{
++  (void)opaque;
++  curlx_free(address);
++}
++
+ static CURLcode brotli_do_init(struct Curl_easy *data,
+                                struct Curl_cwriter *writer)
+ {
+   struct brotli_writer *bp = (struct brotli_writer *)writer;
+   (void)data;
+ 
+-  bp->br = BrotliDecoderCreateInstance(NULL, NULL, NULL);
++  bp->br = BrotliDecoderCreateInstance(brotli_alloc_cb, brotli_free_cb, NULL);
+   return bp->br ? CURLE_OK : CURLE_OUT_OF_MEMORY;
+ }
+ 
