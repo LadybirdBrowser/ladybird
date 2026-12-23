@@ -18,7 +18,11 @@ namespace Gfx {
 struct PNGLoadingContext {
     AK_ALLOC_WITH_KMALLOC;
 
+    ReadonlyBytes data;
+    // What the header says, before the EXIF orientation turns the image.
+    IntSize stored_size;
     IntSize size;
+    bool has_animation { false };
     u32 loop_count { 0 };
     Vector<ImageFrameDescriptor> frame_descriptors;
     Optional<Media::CodingIndependentCodePoints> cicp;
@@ -28,7 +32,13 @@ struct PNGLoadingContext {
     RefPtr<Bitmap> pending_bitmap;
     int pending_frame_duration { 0 };
 
+    PNGLoadingContext(ReadonlyBytes data)
+        : data(data)
+    {
+    }
+
     ErrorOr<void> read_image_info(ImageDecoders::FFI::PNGImageInfo const&);
+    ErrorOr<void> ensure_frames();
     ErrorOr<void> apply_exif_orientation();
 
     static bool image_info(void* context, ImageDecoders::FFI::PNGImageInfo const* info)
@@ -42,7 +52,7 @@ struct PNGLoadingContext {
         if (self.pending_bitmap)
             return false;
 
-        auto bitmap_or_error = Bitmap::create_shareable_with_gpu_access(BitmapFormat::BGRA8888, AlphaType::Unpremultiplied, self.size);
+        auto bitmap_or_error = Bitmap::create_shareable_with_gpu_access(BitmapFormat::BGRA8888, AlphaType::Unpremultiplied, self.stored_size);
         if (bitmap_or_error.is_error())
             return false;
 
@@ -66,10 +76,12 @@ ErrorOr<void> PNGLoadingContext::read_image_info(ImageDecoders::FFI::PNGImageInf
 {
     if (info.width > static_cast<u32>(NumericLimits<int>::max()) || info.height > static_cast<u32>(NumericLimits<int>::max()))
         return Error::from_string_literal("PNGImageDecoderPlugin: Image dimensions are too large");
-    size = { static_cast<int>(info.width), static_cast<int>(info.height) };
+    stored_size = { static_cast<int>(info.width), static_cast<int>(info.height) };
+    size = stored_size;
     if (Bitmap::size_would_overflow(BitmapFormat::BGRA8888, size))
         return Error::from_string_literal("PNGImageDecoderPlugin: Image dimensions are too large");
 
+    has_animation = info.has_animation;
     loop_count = info.loop_count;
 
     if (info.has_cicp) {
@@ -83,39 +95,52 @@ ErrorOr<void> PNGLoadingContext::read_image_info(ImageDecoders::FFI::PNGImageInf
         icc_profile = TRY(ByteBuffer::copy(info.icc_profile, info.icc_profile_len));
     }
 
-    if (info.exif)
+    if (info.exif) {
         exif_metadata = TRY(TIFF::read_exif_metadata({ info.exif, info.exif_len }));
+        size = ExifOrientedBitmap::oriented_size(stored_size, exif_metadata->orientation().value_or(TIFF::Orientation::Default));
+    }
 
     return {};
 }
 
 ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> PNGImageDecoderPlugin::create(ReadonlyBytes bytes)
 {
-    auto decoder = adopt_own(*new PNGImageDecoderPlugin);
+    auto decoder = adopt_own(*new PNGImageDecoderPlugin(bytes));
     auto& context = *decoder->m_context;
 
-    auto result = ImageDecoders::FFI::png_rust_decode(bytes.data(), bytes.size(), &context, PNGLoadingContext::image_info, PNGLoadingContext::get_frame_buffer, PNGLoadingContext::frame_decoded);
-    context.pending_bitmap = nullptr;
-
-    if (result == ImageDecoders::FFI::PNGDecodeResult::InvalidHeader)
+    if (!ImageDecoders::FFI::png_rust_read_info(bytes.data(), bytes.size(), &context, PNGLoadingContext::image_info))
         return Error::from_string_literal("PNGImageDecoderPlugin: Unable to read the image header");
 
-    if (result == ImageDecoders::FFI::PNGDecodeResult::DecodingFailed) {
-        // NOTE: The header was read, so we know the size. We create a single-frame bitmap with that size and return it.
-        //       This is weird, but kinda matches the behavior of other browsers.
-        context.frame_descriptors.clear();
-        auto bitmap = TRY(Bitmap::create_shareable_with_gpu_access(BitmapFormat::BGRA8888, AlphaType::Premultiplied, context.size));
-        context.frame_descriptors.append({ move(bitmap), 0 });
-        return decoder;
-    }
-
-    if (context.exif_metadata)
-        TRY(context.apply_exif_orientation());
+    // NB: Only decoding an animation tells how many of its frames can be shown.
+    if (context.has_animation)
+        TRY(context.ensure_frames());
     return decoder;
 }
 
-PNGImageDecoderPlugin::PNGImageDecoderPlugin()
-    : m_context(adopt_own(*new PNGLoadingContext))
+ErrorOr<void> PNGLoadingContext::ensure_frames()
+{
+    if (!frame_descriptors.is_empty())
+        return {};
+
+    bool decoded = ImageDecoders::FFI::png_rust_decode(data.data(), data.size(), this, get_frame_buffer, frame_decoded);
+    pending_bitmap = nullptr;
+
+    if (!decoded) {
+        // NOTE: The header was read, so we know the size. We create a single-frame bitmap with that size and return it.
+        //       This is weird, but kinda matches the behavior of other browsers.
+        frame_descriptors.clear();
+        auto bitmap = TRY(Bitmap::create_shareable_with_gpu_access(BitmapFormat::BGRA8888, AlphaType::Premultiplied, size));
+        frame_descriptors.append({ move(bitmap), 0 });
+        return {};
+    }
+
+    if (exif_metadata)
+        TRY(apply_exif_orientation());
+    return {};
+}
+
+PNGImageDecoderPlugin::PNGImageDecoderPlugin(ReadonlyBytes data)
+    : m_context(adopt_own(*new PNGLoadingContext(data)))
 {
 }
 
@@ -141,6 +166,8 @@ size_t PNGImageDecoderPlugin::loop_count()
 
 size_t PNGImageDecoderPlugin::frame_count()
 {
+    if (!m_context->has_animation)
+        return 1;
     return m_context->frame_descriptors.size();
 }
 
@@ -153,9 +180,10 @@ int PNGImageDecoderPlugin::frame_duration(size_t index)
 
 ErrorOr<ImageFrameDescriptor> PNGImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
 {
-    if (index >= m_context->frame_descriptors.size())
+    if (index >= frame_count())
         return Error::from_errno(EINVAL);
 
+    TRY(m_context->ensure_frames());
     return m_context->frame_descriptors[index];
 }
 
@@ -190,8 +218,6 @@ ErrorOr<void> PNGLoadingContext::apply_exif_orientation()
 
         img_frame_descriptor.image = oriented_bmp.bitmap();
     }
-
-    size = ExifOrientedBitmap::oriented_size(size, orientation);
 
     return {};
 }

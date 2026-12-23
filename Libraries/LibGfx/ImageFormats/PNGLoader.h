@@ -32,7 +32,7 @@ public:
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() override;
 
 private:
-    PNGImageDecoderPlugin();
+    explicit PNGImageDecoderPlugin(ReadonlyBytes);
 
     OwnPtr<PNGLoadingContext> m_context;
 };
