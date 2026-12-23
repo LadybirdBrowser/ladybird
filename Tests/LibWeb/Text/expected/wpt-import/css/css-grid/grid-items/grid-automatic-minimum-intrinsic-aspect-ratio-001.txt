@@ -2,10 +2,9 @@ Harness status: OK
 
 Found 14 tests
 
-13 Pass
-1 Fail
+14 Pass
 Pass	.container 1
-Fail	.container 2
+Pass	.container 2
 Pass	.container 3
 Pass	.container 4
 Pass	.container 5
