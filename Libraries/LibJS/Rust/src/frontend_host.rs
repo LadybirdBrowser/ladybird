@@ -22,7 +22,7 @@ pub fn number_to_utf16(value: f64) -> Vec<u16> {
     number_to_string(value).encode_utf16().collect()
 }
 
-/// Compiles a regular expression literal, so that the frontend can report an invalid one as an early error.
+/// Parses the pattern of a regular expression literal, so that the frontend can report an invalid one as an early error.
 pub fn validate_regex(pattern: &[u16], flags: &[u16]) -> Result<(), RegexError> {
     let has_flag = |flag: u8| flags.contains(&u16::from(flag));
 
@@ -39,7 +39,7 @@ pub fn validate_regex(pattern: &[u16], flags: &[u16]) -> Result<(), RegexError> 
         sticky: has_flag(b'y'),
         has_indices: has_flag(b'd'),
     };
-    Regex::compile_utf16(&parsed_pattern, compile_flags, |error| match error {
+    Regex::validate_utf16(&parsed_pattern, compile_flags, |error| match error {
         ParseError::TooDeeplyNested => RegexError::OutOfStack,
         error => RegexError::Invalid(format!("RegExp compile error: {error}")),
     })?;
