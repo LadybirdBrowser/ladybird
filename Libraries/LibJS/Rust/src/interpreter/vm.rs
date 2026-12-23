@@ -610,6 +610,15 @@ fn key_concatenation_cache_index(lhs: u64, rhs: u64) -> usize {
     (((lhs >> 4) ^ (rhs >> 4).wrapping_mul(33)) as usize) & (KEY_CONCATENATION_CACHE_SIZE - 1)
 }
 
+/// The source, search string, replacement and result of a literal string replacement.
+/// All four references are weak. Discard them on every collection, before cells can
+/// move or their storage can be reused.
+#[derive(Clone, Default)]
+pub(crate) struct StringReplacementSlot(pub(crate) Cell<Option<[Gc<PrimitiveString>; 4]>>);
+
+// SAFETY: The VM clears all slots in remove_dead_strings_from_weak_caches().
+unsafe impl crate::gc::weak::SweptAfterCollection for StringReplacementSlot {}
+
 pub struct NumericStringCacheEntry {
     pub number: Cell<u64>,
     pub string: Cell<Option<Gc<PrimitiveString>>>,
@@ -803,6 +812,7 @@ pub struct Vm {
     host_classes: RefCell<HostClassRegistry>,
     pub jit: JitState,
     pub code_flushing: CodeFlushing,
+    string_replacements: OnceCell<Box<[StringReplacementSlot]>>,
 }
 
 const _: () = assert!(core::mem::offset_of!(Vm, head) == 0);
@@ -977,6 +987,7 @@ impl Vm {
             host_classes: RefCell::new(HostClassRegistry::default()),
             jit: JitState::new(JitOptions::from_environment()),
             code_flushing: CodeFlushing::new(CodeFlushingOptions::from_environment()),
+            string_replacements: OnceCell::new(),
         };
         // SAFETY: The caller provides storage for a Vm.
         unsafe { storage.write(vm) };
@@ -2032,6 +2043,11 @@ impl Vm {
             .borrow_mut()
             .fill_with(CharactersToAtomCacheEntry::default);
         self.json_parse_cache.remove_dead_strings(sweep);
+        if let Some(slots) = self.string_replacements.get() {
+            for slot in slots {
+                slot.0.set(None);
+            }
+        }
         for entry in self.key_concatenation_cache.iter() {
             entry.lhs.set(0);
             entry.rhs.set(0);
@@ -2507,6 +2523,27 @@ impl Vm {
 
     pub fn json_parse_cache(&self) -> &JsonParseCache {
         &self.json_parse_cache
+    }
+
+    /// Reuse literal substitutions in long strings. The table is lazy and cleared at every collection.
+    pub(crate) fn string_replacement_slots(
+        &self,
+        string: Gc<PrimitiveString>,
+        search: Gc<PrimitiveString>,
+        replacement: Gc<PrimitiveString>,
+    ) -> &[StringReplacementSlot] {
+        const SLOT_COUNT: usize = 512;
+        const WAYS: usize = 4;
+        let slots = self
+            .string_replacements
+            .get_or_init(|| vec![StringReplacementSlot::default(); SLOT_COUNT].into_boxed_slice());
+        let hash = crate::runtime::primitive_string::u64_hash(
+            (string.as_ptr().addr() as u64)
+                ^ (search.as_ptr().addr() as u64).rotate_left(21)
+                ^ (replacement.as_ptr().addr() as u64).rotate_left(42),
+        );
+        let first = hash as usize % (SLOT_COUNT / WAYS) * WAYS;
+        &slots[first..first + WAYS]
     }
 
     pub fn json_stringify_cache(&self) -> &JsonStringifyCache {
