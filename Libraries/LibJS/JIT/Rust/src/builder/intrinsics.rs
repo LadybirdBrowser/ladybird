@@ -2435,7 +2435,8 @@ impl<'a> GraphBuilder<'a, '_> {
             self.end_hot_path(&mut slow_paths, &[string]);
             self.block = other;
             let primitive = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], false);
-            self.emit(Op::PrimitiveToString, &[primitive], Some(Repr::Tagged))
+            let string = self.emit(Op::PrimitiveToString, &[primitive], Some(Repr::Tagged));
+            self.branch_if_empty(&mut slow_paths, string)
         } else {
             // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value
             let (object, other) = self.branch_both_ways(BranchCondition::Object, &[value]);

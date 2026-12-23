@@ -25,6 +25,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::string_object::StringObject;
+use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
 #[repr(C)]
@@ -113,10 +114,7 @@ impl StringConstructor {
         // 2. Else,
         // a. If NewTarget is undefined and value is a Symbol, return SymbolDescriptiveString(value).
         if value.is_symbol() {
-            return Ok(Value::from_string(PrimitiveString::create(
-                vm,
-                value.as_symbol().descriptive_string(),
-            )));
+            return SymbolPrototype::descriptive_string(vm, value.as_symbol());
         }
 
         // b. Let s be ? ToString(value).

@@ -835,7 +835,11 @@ fn print_regexp_object(print_context: &mut PrintContext<'_>, regexp_object: Gc<R
     js_out(print_context, " \x1b[34;1m/")?;
     js_out_utf16_argument(
         print_context,
-        Utf16View::of_string(&regexp_object.escape_regexp_pattern()),
+        Utf16View::of_string(
+            &regexp_object
+                .escape_regexp_pattern()
+                .unwrap_or_else(|| Utf16String::from_utf8("…")),
+        ),
     )?;
     js_out(print_context, "/")?;
     js_out_utf16_argument(print_context, Utf16View::of_string(&regexp_object.flags()))?;

@@ -11,8 +11,10 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::abstract_operations::checked_js_string_length_sum;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::list_format::{ListFormat, format_list, format_list_to_parts, string_list_from_iterable};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
@@ -21,6 +23,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::utf16::Utf16View;
 
 /// 14.3 Properties of the Intl.ListFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-listformat-prototype-object
 #[repr(C)]
@@ -147,7 +150,21 @@ impl ListFormatPrototype {
         let string_list = string_list_from_iterable(vm, list)?;
 
         // 4. Return ! FormatList(lf, stringList).
+        string_list.iter().try_fold(0, |length, item| {
+            checked_js_string_length_sum(
+                vm,
+                length,
+                Utf16View::of_string(item).length_in_code_units(),
+                ErrorType::StringSizeMustNotOverflow,
+            )
+        })?;
         let formatted = format_list(&list_format, &string_list);
+        checked_js_string_length_sum(
+            vm,
+            0,
+            Utf16View::of_string(&formatted).length_in_code_units(),
+            ErrorType::StringSizeMustNotOverflow,
+        )?;
         Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
     }
 

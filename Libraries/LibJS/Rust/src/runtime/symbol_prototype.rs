@@ -13,6 +13,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::abstract_operations::checked_js_string_length_sum;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -25,6 +26,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::symbol::Symbol;
 use crate::runtime::symbol_object::SymbolObject;
+use crate::utf16::Utf16View;
 
 /// %Symbol.prototype.toString%.
 pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(SymbolPrototype::to_string);
@@ -116,12 +118,23 @@ impl SymbolPrototype {
         let symbol = this_symbol_value(vm, vm.this_value())?;
 
         // 2. Return SymbolDescriptiveString(sym).
-        Ok(Self::descriptive_string(vm, symbol))
+        Self::descriptive_string(vm, symbol)
     }
 
     /// SymbolDescriptiveString(symbol), as a string value.
-    pub(crate) fn descriptive_string(vm: &Vm, symbol: Gc<Symbol>) -> Value {
-        Value::from_string(PrimitiveString::create(vm, symbol.descriptive_string()))
+    pub(crate) fn descriptive_string(vm: &Vm, symbol: Gc<Symbol>) -> ThrowCompletionOr<Value> {
+        if let Some(description) = symbol.description() {
+            checked_js_string_length_sum(
+                vm,
+                Utf16View::of_string(description).length_in_code_units(),
+                "Symbol()".len(),
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
+        }
+        Ok(Value::from_string(PrimitiveString::create(
+            vm,
+            symbol.descriptive_string(),
+        )))
     }
 
     // 20.4.3.4 Symbol.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-symbol.prototype.valueof

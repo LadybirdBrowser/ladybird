@@ -16,11 +16,9 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-#[cfg(feature = "jit")]
-use crate::runtime::abstract_operations::max_js_string_length;
 use crate::runtime::abstract_operations::{
     TemplateMatch, append_replacement_part, call, call_function_object, checked_js_string_length_product,
-    checked_js_string_length_sum, construct, replace_with_template, require_object_coercible,
+    checked_js_string_length_sum, construct, max_js_string_length, replace_with_template, require_object_coercible,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -362,29 +360,35 @@ impl StringPrototype {
     }
 
     /// `S.toLowerCase()` of the string `S`, which runs no code.
-    pub fn to_lowercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> Value {
+    pub fn to_lowercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
         let utf16_string = string.utf16_string();
         let view = Utf16View::of_string(&utf16_string);
         // OPTIMIZATION: An ASCII string without uppercase letters is its own lowercase form.
         if let Utf16View::Ascii(units) = view
             && !units.iter().any(u8::is_ascii_uppercase)
         {
-            return Value::from_string(string);
+            return Ok(Value::from_string(string));
         }
-        string_value(vm, view.to_lowercase())
+        let Some(mapped) = view.to_lowercase() else {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        };
+        Ok(string_value(vm, mapped))
     }
 
     /// `S.toUpperCase()` of the string `S`, which runs no code.
-    pub fn to_uppercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> Value {
+    pub fn to_uppercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
         let utf16_string = string.utf16_string();
         let view = Utf16View::of_string(&utf16_string);
         // OPTIMIZATION: An ASCII string without lowercase letters is its own uppercase form.
         if let Utf16View::Ascii(units) = view
             && !units.iter().any(u8::is_ascii_lowercase)
         {
-            return Value::from_string(string);
+            return Ok(Value::from_string(string));
         }
-        string_value(vm, view.to_uppercase())
+        let Some(mapped) = view.to_uppercase() else {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        };
+        Ok(string_value(vm, mapped))
     }
 
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<StringPrototype> {
@@ -1118,7 +1122,9 @@ impl StringPrototype {
         } else {
             NormalizationForm::NFKC
         };
-        let normalized = normalize(string.utf16_string_view(), form);
+        let Some(normalized) = normalize(string.utf16_string_view(), form) else {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        };
 
         // 7. Return ns.
         Ok(Value::from_string(PrimitiveString::create(vm, normalized)))
@@ -2172,7 +2178,7 @@ impl StringPrototype {
         // 4. Let lowerText be the result of toLowercase(sText), according to the Unicode Default Case Conversion algorithm.
         // 5. Let L be CodePointsToString(lowerText).
         // 6. Return L.
-        Ok(Self::to_lowercase_string(vm, string))
+        Self::to_lowercase_string(vm, string)
     }
 
     // 22.1.3.29 String.prototype.toString ( ), https://tc39.es/ecma262/#sec-string.prototype.tostring
@@ -2186,7 +2192,7 @@ impl StringPrototype {
         // This method interprets a String value as a sequence of UTF-16 encoded code points, as described in 6.1.4.
         // It behaves in exactly the same way as String.prototype.toLowerCase, except that the String is mapped using the toUppercase algorithm of the Unicode Default Case Conversion.
         let string = primitive_string_from(vm)?;
-        Ok(Self::to_uppercase_string(vm, string))
+        Self::to_uppercase_string(vm, string)
     }
 
     // 22.1.3.31 String.prototype.toWellFormed ( ), https://tc39.es/ecma262/#sec-string.prototype.towellformed
@@ -2630,7 +2636,10 @@ fn transform_case(
     };
 
     // 10. Return CodePointsToString(newCodePoints).
-    Ok(new_code_points)
+    match new_code_points {
+        Some(mapped) => Ok(mapped),
+        None => vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]),
+    }
 }
 
 // 22.1.3.32.1 TrimString ( string, where ), https://tc39.es/ecma262/#sec-trimstring
@@ -2679,9 +2688,10 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
     require_object_coercible(vm, string)?;
 
     // 2. Let S be ? ToString(str).
-    let str = string.to_utf16_string(vm)?;
+    let str = string.to_primitive_string(vm)?;
 
     // 3. Let p1 be the string-concatenation of "<" and tag.
+    let length = str.length_in_utf16_code_units() + 2 * tag.len() + "<></>".len();
     let mut builder = Utf16StringBuilder::new();
     builder.append_ascii("<");
     builder.append_ascii(tag);
@@ -2689,9 +2699,22 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
     // 4. If attribute is not the empty String, then
     if !attribute.is_empty() {
         // a. Let V be ? ToString(value).
-        let value_string = value.to_utf16_string(vm)?;
+        let value_string = value.to_primitive_string(vm)?;
 
         // b. Let escapedV be the String value that is the same as V except that each occurrence of the code unit 0x0022 (QUOTATION MARK) in V has been replaced with the six code unit sequence "&quot;".
+        let value_length = value_string.length_in_utf16_code_units();
+        let length = checked_js_string_length_sum(
+            vm,
+            length + attribute.len() + 4,
+            value_length,
+            ErrorType::StringSizeMustNotOverflow,
+        )?;
+        let value = value_string.utf16_string_view();
+        if value_length > (max_js_string_length() - length) / 5 {
+            let quotes = value.code_units().filter(|&unit| unit == u16::from(b'"')).count();
+            checked_js_string_length_sum(vm, length, quotes * 5, ErrorType::StringSizeMustNotOverflow)?;
+        }
+
         // c. Set p1 to the string-concatenation of:
         // - p1
         // - the code unit 0x0020 (SPACE)
@@ -2702,7 +2725,7 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
         // - the code unit 0x0022 (QUOTATION MARK)
         builder.append_ascii("=\"");
         // - escapedV
-        for code_unit in Utf16View::of_string(&value_string).code_units() {
+        for code_unit in value.code_units() {
             if code_unit == u16::from(b'"') {
                 builder.append_ascii("&quot;");
             } else {
@@ -2711,13 +2734,15 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
         }
         // - the code unit 0x0022 (QUOTATION MARK)
         builder.append_ascii("\"");
+    } else {
+        checked_js_string_length_sum(vm, length, 0, ErrorType::StringSizeMustNotOverflow)?;
     }
 
     // 5. Let p2 be the string-concatenation of p1 and ">".
     builder.append_ascii(">");
 
     // 6. Let p3 be the string-concatenation of p2 and S.
-    builder.append(Utf16View::of_string(&str));
+    builder.append(str.utf16_string_view());
 
     // 7. Let p4 be the string-concatenation of p3, "</", tag, and ">".
     builder.append_ascii("</");
