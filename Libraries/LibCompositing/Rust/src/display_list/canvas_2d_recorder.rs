@@ -66,8 +66,8 @@ pub trait Transport {
     fn canvas_id(&self) -> Option<CanvasId>;
     fn destroy_context(&self);
 
-    /// Appends one record for the canvas of the context to the shared stream.
-    fn append_command(&self, record: &[u8]);
+    /// Appends one record for the canvas of the context to the shared stream, and tells which canvas it reads, if any.
+    fn append_command(&self, record: &[u8], canvas_read: Option<CanvasId>);
     fn add_font(&self, font: &Self::Font) -> FontResourceId;
     fn add_image_frame(&self, frame: &Self::ImageFrame) -> ImageFrameResourceId;
     /// Keeps the held video frame until the Compositor has drawn the records that name it.
@@ -150,9 +150,13 @@ impl<T: Transport> Recorder<T> {
     }
 
     fn record(&mut self, write: impl FnOnce(&mut TapeWriter)) {
+        self.record_reading_canvas(None, write);
+    }
+
+    fn record_reading_canvas(&mut self, canvas_read: Option<CanvasId>, write: impl FnOnce(&mut TapeWriter)) {
         self.tape.clear();
         write(&mut self.tape);
-        self.transport.append_command(self.tape.bytes());
+        self.transport.append_command(self.tape.bytes(), canvas_read);
     }
 
     pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
@@ -234,7 +238,9 @@ impl<T: Transport> Recorder<T> {
         scaling_mode: ScalingMode,
         compositing: &Compositing,
     ) {
-        self.record(|tape| tape.draw_canvas(source_canvas_id, dst_rect, src_rect, scaling_mode, compositing));
+        self.record_reading_canvas(Some(source_canvas_id), |tape| {
+            tape.draw_canvas(source_canvas_id, dst_rect, src_rect, scaling_mode, compositing);
+        });
     }
 
     /// Draws the frame that `hold` keeps, of the video sink with the handle, at the generation.
@@ -339,7 +345,7 @@ mod tests {
 
         fn destroy_context(&self) {}
 
-        fn append_command(&self, record: &[u8]) {
+        fn append_command(&self, record: &[u8], _: Option<CanvasId>) {
             assert_eq!(validate_canvas_2d_tape(record), Ok(()));
             let mut command_types = Vec::new();
             for_each_command(record, |header, _, _| command_types.push(header.command_type));
