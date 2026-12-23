@@ -13,14 +13,19 @@
         padding: 5px;
         border: 3px solid black;
         margin: 10px;
+        display: inline-block;
     }
 
     #border-box {
         box-sizing: border-box;
     }
 
-    #clamped {
+    #maximum {
         max-width: 150px;
+        max-height: 90px;
+    }
+
+    #minimum {
         min-height: 60px;
     }
 
@@ -34,7 +39,8 @@
 </style>
 <div id="content-box"></div>
 <div id="border-box"></div>
-<div id="clamped"></div>
+<div id="maximum"></div>
+<div id="minimum"></div>
 <div id="rtl"></div>
 <div id="vertical"></div>
 <script>
@@ -55,7 +61,10 @@
     test(() => {
         dragResizer("content-box", 40, 20);
         dragResizer("border-box", 40, 20);
-        dragResizer("clamped", 100, -100);
+        dragResizer("maximum", 100, 40);
+        const maximum = document.getElementById("maximum");
+        println(`maximum border box: ${maximum.offsetWidth}x${maximum.offsetHeight}`);
+        dragResizer("minimum", 0, -60);
         dragResizer("rtl", -40, 20);
         dragResizer("vertical", 40, 30);
     });

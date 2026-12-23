@@ -580,15 +580,13 @@ pub(crate) fn resized_size(
         {
             let reference_basis =
                 crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(rows, containing_block);
-            let (clamped_width, clamped_height) = crate::css::computed_values::clamp_size(
-                style.sizing(),
-                reference_basis.width().to_double(),
-                reference_basis.height().to_double(),
-                width.to_double(),
-                height.to_double(),
-            );
-            width = CssPixels::nearest_value_for(clamped_width);
-            height = CssPixels::nearest_value_for(clamped_height);
+            let sizing = style.sizing();
+            if sizing.min_width.is_length_percentage() {
+                width = width.max(sizing.min_width.to_px(reference_basis.width()));
+            }
+            if sizing.min_height.is_length_percentage() {
+                height = height.max(sizing.min_height.to_px(reference_basis.height()));
+            }
         }
         if style.box_sizing() == box_sizing::CONTENT_BOX {
             let (_, padding, _) = crate::painting::paintable_geometry::unbroken_box_model(rows, slot);
