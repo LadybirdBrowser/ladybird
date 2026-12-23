@@ -43,6 +43,8 @@
 //! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
 //!   cancels the animations of elements the style engine tracked, which are connected.
 
+use core::ptr::NonNull;
+
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
 use super::element_core::ELEMENT_IS_CUSTOM;
@@ -120,7 +122,7 @@ pub(super) fn check_for_transfer(parent: NodeRef) -> Option<DescendantRemoval> {
         if !can_skip_temporary_fragment(node) {
             return None;
         }
-        // NB: Keep these checks in sync with try_finish_descendant_removing_steps()
+        // NB: Keep these checks in sync with try_finish_element_removing_steps()
         //     and character_data_removing_steps_do_nothing().
         if only_disconnect {
             only_disconnect = Some(node) != focused_area
@@ -316,6 +318,8 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
 }
 
 unsafe extern "C" {
+    fn web_dom_element_run_pointer_lock_removing_steps(element: NonNull<NodeCell>);
+
     /// Whether the subtree joined a parent with no inclusive form or fieldset ancestor.
     fn web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root: &NodeCell) -> bool;
 }
@@ -480,15 +484,16 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
     true
 }
 
-/// Finish removing an HTML element below the removed root where we can account for all its steps.
-/// The node has already been disconnected. Only the root checks for a pointer lock target in the subtree.
+/// Finish removing an HTML element where we can account for all its steps.
+/// The node has already been disconnected. A subtree root arrives here only from a connected tree.
 /// Keep in sync with Node::removed_from(), Element::removed_from() and HTMLElement::removed_from().
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 #[inline]
-pub(super) fn try_finish_descendant_removing_steps(
+pub(super) fn try_finish_element_removing_steps(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     old_parent: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
 ) -> bool {
     // Slots affect dir=auto. Of the HTML elements that can block rendering, link and style
     // have removing steps of their own and script has post-connection steps.
@@ -529,6 +534,12 @@ pub(super) fn try_finish_descendant_removing_steps(
         return false;
     }
     node.core().set_in_editable_subtree(false);
+    if is_subtree_root == IsSubtreeRoot::Yes {
+        // The pointer lock target may have left with this element. Check after disconnecting
+        // the whole subtree, before invalidating an ancestor's form control state.
+        // SAFETY: The subtree root is a live HTML element.
+        unsafe { web_dom_element_run_pointer_lock_removing_steps(node.cell().into()) };
+    }
     // Even an unowned control can have contributed to an ancestor fieldset's validity.
     if is_control && document.has_form_or_fieldset_element() {
         super::hooks::invalidate_style_after_form_control_left(main_thread, old_parent);

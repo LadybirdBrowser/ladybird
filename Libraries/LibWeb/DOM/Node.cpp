@@ -2419,8 +2419,8 @@ public:
 
     static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine)
     {
-        // NB: libweb_rust handles some HTML elements below the removed root directly.
-        //     See try_finish_descendant_removing_steps() in Rust/src/dom/steps.rs.
+        // NB: libweb_rust handles some HTML elements directly, including the removed root.
+        //     See try_finish_element_removing_steps() in Rust/src/dom/steps.rs.
         auto* element = as_if<Element>(*node);
         // OPTIMIZATION: An element whose animations were never created has none to cancel.
         if (element && was_tracked_by_style_engine && element->element_animations_if_created())
