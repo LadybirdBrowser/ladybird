@@ -82,7 +82,7 @@ u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
-u64 web_bindings_window_page_id(HTML::Window*);
+PageClient* web_bindings_window_page_client(HTML::Window*);
 HTML::BrowsingContext* web_bindings_window_browsing_context(HTML::Window*);
 bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
 bool web_bindings_window_is_webdriver_active(HTML::Window*);
@@ -222,9 +222,9 @@ DOM::Document* web_bindings_window_associated_document(HTML::Window* window)
     return &window->associated_document();
 }
 
-u64 web_bindings_window_page_id(HTML::Window* window)
+PageClient* web_bindings_window_page_client(HTML::Window* window)
 {
-    return window->page().client().id().value();
+    return &window->page().client();
 }
 
 HTML::BrowsingContext* web_bindings_window_browsing_context(HTML::Window* window)

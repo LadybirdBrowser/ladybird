@@ -3395,6 +3395,9 @@ void web_page_schedule_translation_rescan(DOM::Node const* node);
 size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
 void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
 
+// Called by Bindings/Rust/src/page/page_client.rs.
+u64 web_page_client_id(PageClient const&);
+
 u64 web_page_allocate_translation_unit_id(DOM::Node const* document)
 {
     return const_cast<DOM::Document&>(document->document()).page().allocate_translation_unit_id();
@@ -3440,6 +3443,12 @@ void web_page_client_request_extension_change_for_testing(HTML::Window& window, 
         on_answer(cell.ptr(), Utf16String::from_utf8(answer).into_raw());
     }));
 }
+
+u64 web_page_client_id(PageClient const& page_client)
+{
+    return page_client.id().value();
+}
+
 }
 
 void Page::request_translation_for_testing(String const& target_language)
