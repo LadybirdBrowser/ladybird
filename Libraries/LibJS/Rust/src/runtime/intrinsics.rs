@@ -206,6 +206,12 @@ define_intrinsics! {
     new_regexp_object_shape: NullableMember<Shape>,
     new_array_shape: NullableMember<Shape>,
     new_promise_shape: NullableMember<Shape>,
+    // NB: Two objects share a shape only if their own lookups answer for the same names. Property lookup caches apply
+    //     what they found for one object to every object of its shape, so an object whose own lookup answers for a
+    //     name itself, before its prototype chain does, must not share a shape with an object that left that name to
+    //     its prototype chain. Each class of such objects starts from a root shape of its own, which no object of
+    //     another class reaches.
+    typed_array_root_shape: NullableMember<Shape>,
     bound_function_shape: NullableMember<Shape>,
     proxy_object_shape: NullableMember<Shape>,
 
@@ -1586,6 +1592,18 @@ impl Intrinsics {
             .create_prototype_transition(vm, Some(self.promise_prototype(vm)));
         self.new_promise_shape.set(Some(shape));
         shape
+    }
+
+    /// The shape of a new typed array with `prototype`. Typed arrays of every kind answer for all canonical numeric
+    /// strings themselves, whatever their prototype chain holds, so they start from a root shape of their own (see
+    /// the NB at `typed_array_root_shape`).
+    pub fn shape_for_new_typed_array(&self, vm: &Vm, prototype: Gc<Object>) -> Gc<Shape> {
+        let root = self.typed_array_root_shape.get().unwrap_or_else(|| {
+            let root = Shape::create(vm, self.realm);
+            self.typed_array_root_shape.set(Some(root));
+            root
+        });
+        root.create_prototype_transition(vm, Some(prototype))
     }
 
     /// The shape of a new promise with %Promise.prototype%, once something has made a promise with it.
