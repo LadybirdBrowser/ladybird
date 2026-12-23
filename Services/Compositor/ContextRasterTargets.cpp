@@ -44,6 +44,12 @@ void ContextRasterTargets::retain_only_image_frames(ReadonlySpan<u64> image_fram
     m_raster_cache.forget_image_frames(m_image_frames.retain_only(image_frame_ids));
 }
 
+void ContextRasterTargets::forget_images()
+{
+    m_raster_cache.forget_images();
+    m_overlay_raster_cache.forget_images();
+}
+
 static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_points)
 {
     static Optional<Utf16FlyString> s_system_sans_serif_family;

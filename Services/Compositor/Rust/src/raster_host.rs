@@ -278,7 +278,7 @@ pub struct FfiRasterHost {
     /// Frees the GPU resources nothing uses once no GPU work was submitted for a while.
     pub purge_unused_gpu_resources_once_idle: unsafe extern "C" fn(*mut c_void),
     /// Drops the images the context made from its image frames, which it makes again when they are next drawn.
-    pub forget_images_of_image_frames: unsafe extern "C" fn(*mut c_void, u64),
+    pub forget_images: unsafe extern "C" fn(*mut c_void, u64),
     pub log_presented_frame: unsafe extern "C" fn(*mut c_void, u64, IntRect),
     /// Calls `compositor_core_presented_store_released` on a later turn.
     pub release_store_later: unsafe extern "C" fn(*mut c_void, u64, i32),
@@ -892,9 +892,9 @@ impl RasterHost {
         unsafe { (self.0.purge_unused_gpu_resources_once_idle)(self.host()) };
     }
 
-    pub fn forget_images_of_image_frames(&self, context_id: CompositorContextId) {
+    pub fn forget_images(&self, context_id: CompositorContextId) {
         // SAFETY: The host outlives this.
-        unsafe { (self.0.forget_images_of_image_frames)(self.host(), context_id.0) };
+        unsafe { (self.0.forget_images)(self.host(), context_id.0) };
     }
 
     pub fn log_presented_frame(&self, page_id: u64, damage_rect: IntRect) {

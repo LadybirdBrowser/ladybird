@@ -28,7 +28,7 @@ use crate::host::{
 };
 use crate::overlays::UIOverlays;
 use crate::prepared_web_content::PreparedWebContentMessage;
-use crate::presenting::ContextPresenting;
+use crate::presenting::{ContextPresenting, PurgeableTiles};
 use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
@@ -826,22 +826,13 @@ impl CompositorCore {
         let visibility_changes = context.borrow().visibility() != visibility;
         let became_visible = visibility_changes && visibility == ContextVisibility::Visible;
         context.borrow_mut().set_visibility(visibility);
-        if visibility_changes
-            && visibility == ContextVisibility::Hidden
-            && let Some(presenting) = self.presenting_of(context_id)
-        {
-            let presenting = presenting.borrow();
-            presenting.schedule_hidden_store_retirement(context_id, &self.host);
-            presenting.schedule_hidden_last_store_retirement(context_id, &self.host);
-            presenting.schedule_hidden_tile_drop(context_id, &self.host);
+        if visibility_changes && visibility == ContextVisibility::Hidden {
+            self.schedule_release_of_surfaces_of_hidden_context(context_id);
         }
         if became_visible {
-            self.host.cancel_timer(context_id, ContextTimer::HiddenStoreRetirement);
+            self.host.cancel_timer(context_id, ContextTimer::HiddenSurfaceRelease);
             self.host
-                .cancel_timer(context_id, ContextTimer::HiddenLastStoreRetirement);
-            self.host.cancel_timer(context_id, ContextTimer::HiddenTilePurge);
-            self.host.cancel_timer(context_id, ContextTimer::HiddenTileDrop);
-            self.restore_backing_stores_retired_while_hidden(context_id, now);
+                .cancel_timer(context_id, ContextTimer::HiddenPurgeableTileDrop);
             self.resume_presentation_after_becoming_visible(context_id, now);
         }
         self.finish_entry(now);
@@ -878,14 +869,12 @@ impl CompositorCore {
                 self.resize_backing_stores_if_needed(context_id, now);
             }
             ContextTimer::SurplusStoreRetirement => self.retire_idle_surplus_backing_stores(context_id),
-            ContextTimer::HiddenStoreRetirement => self.retire_backing_stores_of_hidden_context(context_id),
-            ContextTimer::HiddenLastStoreRetirement => self.retire_every_backing_store_of_hidden_context(context_id),
-            ContextTimer::HiddenTilePurge => self.let_go_of_tiles_and_images_of_hidden_context(
-                context_id,
-                ContextPresenting::let_system_purge_tiles_or_drop_them,
-            ),
-            ContextTimer::HiddenTileDrop => self
-                .let_go_of_tiles_and_images_of_hidden_context(context_id, ContextPresenting::drop_tiles_while_hidden),
+            ContextTimer::HiddenSurfaceRelease => {
+                self.release_surfaces_of_hidden_context(context_id, PurgeableTiles::Keep);
+            }
+            ContextTimer::HiddenPurgeableTileDrop => {
+                self.release_surfaces_of_hidden_context(context_id, PurgeableTiles::Drop);
+            }
             ContextTimer::SpareTileEviction => {
                 if let Some(presenting) = self.presenting_of(context_id) {
                     let environment = self.environment(

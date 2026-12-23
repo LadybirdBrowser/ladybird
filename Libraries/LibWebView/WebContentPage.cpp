@@ -706,13 +706,15 @@ void WebContentPage::did_retire_backing_stores(ReadonlySpan<i32> bitmap_ids)
     }
     if (!m_presented_backing_stores.has_value())
         return;
-    // The first store is the one the view installs as its front buffer, which the compositor never retires.
-    for (size_t i = m_presented_backing_stores->bitmap_ids.size(); i-- > 1;) {
+    for (size_t i = m_presented_backing_stores->bitmap_ids.size(); i-- > 0;) {
         if (!bitmap_ids.contains_slow(m_presented_backing_stores->bitmap_ids[i]))
             continue;
         m_presented_backing_stores->bitmap_ids.remove(i);
         m_presented_backing_stores->backing_stores.remove(i);
     }
+    // The first store, which the view would install as its front buffer, is only retired along with all others.
+    if (m_presented_backing_stores->bitmap_ids.is_empty())
+        m_presented_backing_stores.clear();
 }
 
 Optional<WebContentPage::PresentedBackingStores> WebContentPage::take_presented_backing_stores()

@@ -80,8 +80,8 @@ public:
     void forget_fonts(ReadonlySpan<u64> font_ids);
     // Drops everything made from these image frames, which are no longer drawn.
     void forget_image_frames(ReadonlySpan<u64> image_frame_ids);
-    // Drops the images made from the image frames, which are made again from the frames when they are next drawn.
-    void forget_images_of_image_frames();
+    // Drops every image, which is made again from its image frame or video frame when that is next drawn.
+    void forget_images();
     // Drops the images made from the frames of every video sink but these, which are the ones still drawn.
     void keep_only_video_sinks(ReadonlySpan<u64> drawn_video_sink_handles);
 

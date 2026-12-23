@@ -848,10 +848,8 @@ impl ContextState {
             // The core handles the timers of presenting.
             ContextTimer::BackingStoreShrink
             | ContextTimer::SurplusStoreRetirement
-            | ContextTimer::HiddenStoreRetirement
-            | ContextTimer::HiddenLastStoreRetirement
-            | ContextTimer::HiddenTilePurge
-            | ContextTimer::HiddenTileDrop
+            | ContextTimer::HiddenSurfaceRelease
+            | ContextTimer::HiddenPurgeableTileDrop
             | ContextTimer::SpareTileEviction
             | ContextTimer::TileRasterScratchSurfaceRelease => {}
         }
