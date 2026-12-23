@@ -79,6 +79,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path == "/policy/main":
                 self.wfile.write(b"<iframe src='/policy/frame'></iframe>")
             return
+        if self.path.startswith("/source/"):
+            is_image = "/image/" in self.path
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml" if is_image else "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b"<svg xmlns='http://www.w3.org/2000/svg'/>" if is_image else b"<!doctype html>")
+            return
         if self.path == "/before-stall":
             release_downloads.wait()
         if self.path == "/stall":
@@ -380,6 +388,66 @@ with tempfile.TemporaryDirectory() as directory:
             "execute/sync",
             {"script": "return [frames[0].document.contentType, frames[0].document.body.innerText]", "args": []},
         ) == ["text/html", ""]
+        command("window", {"handle": settings_window})
+        settings(
+            "setCustomContentBlockerFilters",
+            "/source/any/\n/source/third-party/$third-party\n/source/domain/$domain=localhost",
+        )
+        command("window", {"handle": page_window})
+        command("url", {"url": f"http://localhost:{server.server_port}/page"})
+        assert (
+            command(
+                "execute/async",
+                {
+                    "script": """
+                const done = arguments[0];
+                const requests = kind => ["any", "third-party", "domain"].map(rule => {
+                    const url = type => `${location.origin}/source/${rule}/${type}/${kind}`;
+                    return `<img src="${url("image")}"><iframe src="${url("frame")}"></iframe>`;
+                }).join("");
+                const dataURL = html => `data:text/html,${encodeURIComponent(html)}`;
+                const kinds = {
+                    page: null,
+                    data: { src: dataURL(requests("data")) },
+                    blob: {
+                        src: dataURL(`<!doctype html><body><script>
+                            const frame = document.createElement("iframe");
+                            const html = ${JSON.stringify(requests("blob"))};
+                            frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+                            document.body.append(frame);
+                        <\\/script>`),
+                    },
+                };
+                const loads = [];
+                for (const [kind, attributes] of Object.entries(kinds)) {
+                    const container = document.createElement("div");
+                    if (attributes)
+                        container.append(Object.assign(document.createElement("iframe"), attributes));
+                    else
+                        container.innerHTML = requests(kind);
+                    for (const child of container.children)
+                        loads.push(new Promise(resolve => (child.onload = child.onerror = resolve)));
+                    document.body.append(container);
+                }
+                Promise.all(loads).then(() => done(true));
+            """,
+                    "args": [],
+                },
+            )
+            is True
+        )
+        # A frame's document that has no host is third-party to every request it makes.
+        expected = {
+            f"/source/{rule}/{type}/{kind}"
+            for rule, kinds in [
+                ("third-party", ["page"]),
+                ("domain", ["data", "blob"]),
+            ]
+            for kind in kinds
+            for type in ["image", "frame"]
+        }
+        requested = {path for path in hits if path.startswith("/source/")}
+        assert requested == expected, sorted(requested ^ expected)
         command("window", {"handle": settings_window})
         settings("setCustomContentBlockerFilters", "")
         command(
