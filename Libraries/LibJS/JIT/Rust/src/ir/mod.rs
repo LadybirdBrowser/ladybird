@@ -536,6 +536,17 @@ macro_rules! define_ops {
                     $(Op::$variant { .. } => stringify!($variant)),*
                 }
             }
+
+            /// Writes the named fields of the op as `{:?}` does, each after a space: the text of an op in an IR
+            /// dump, after its name, unless the dump writes it in a form of its own (see `ir::dump`).
+            pub fn write_fields(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                match self {
+                    $(Op::$variant { $($($field,)*)? .. } => {
+                        $($(write!(f, " {:?}", $field)?;)*)?
+                        Ok(())
+                    }),*
+                }
+            }
         }
     };
 }
