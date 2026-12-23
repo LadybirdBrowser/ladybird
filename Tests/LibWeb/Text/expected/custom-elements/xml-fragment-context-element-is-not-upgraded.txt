@@ -1,0 +1,3 @@
+Constructions of the context element: 0
+Child uses the host's registry: true
+Constructions of the context element after a later definition: 0
