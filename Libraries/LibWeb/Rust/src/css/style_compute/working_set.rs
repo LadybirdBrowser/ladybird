@@ -73,7 +73,7 @@ impl AnimationWorkingSet {
         if !animates_color_scheme && let Ok(scheme) = u8::try_from(longhands.effective_color_scheme()) {
             return scheme;
         }
-        let (value, _) = longhands.effective_value_and_source(self.overlay(), property_id::COLOR_SCHEME, true);
+        let value = longhands.effective_value(self.overlay(), property_id::COLOR_SCHEME);
         let StyleValueData::ColorScheme(payload) = value.data() else {
             unreachable!("computed color-scheme must have color-scheme data");
         };
@@ -218,8 +218,7 @@ pub extern "C" fn rust_animation_working_set_effective_value(
     property: u16,
 ) -> *const StyleValueData {
     crate::css::style::ViewLonghands::of_record(&working_set.record)
-        .effective_value_and_source(working_set.overlay(), property, true)
-        .0
+        .effective_value(working_set.overlay(), property)
         .pointer()
 }
 

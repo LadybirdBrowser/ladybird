@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::{PageSelectorList, ParsedRuleChild, ParsedRuleKind, ParsedStyleSheet, parse_shared_stylesheet};
+use super::{
+    PageSelectorList, ParsedRuleChild, ParsedRuleKind, ParsedStyleSheet, RuleContext, parse_shared_stylesheet,
+};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::query_parser::css_query_evaluate_supports;
 use crate::css::parser::syntax::{SyntaxNode, SyntaxType};
+use crate::css::rule::{NativeRuleList, NativeRuleType};
 use crate::css::selector_parser::StyleNestingParent;
 use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::css::style_rule::StyleRule;
@@ -88,7 +91,7 @@ fn style_rule_mutation_forks_current_selectors_and_declarations() {
     let block = rule.declarations.clone();
     let retained_block = rule.declarations.clone();
     block.replace(&declarations("width: 31px; --色: 青"));
-    assert_eq!(block.identity(), retained_block.identity());
+    assert!(block.shares_owner_with(&retained_block));
     assert_eq!(first_value(&retained_block), utf16("31px"));
     assert!(rule.set_selector_text(
         TokenizerInput::Utf16(&utf16(".子")),
@@ -247,7 +250,6 @@ fn font_feature_mutation_preserves_live_owners_and_shared_maps() {
 
 #[test]
 fn keyframe_mutation_preserves_exposed_declarations_and_snapshots() {
-    use crate::css::declaration_block::{rust_declaration_block_identity as identity, rust_declaration_block_replace};
     use crate::css::property_metadata::property_id;
     use crate::css::rule::*;
 
@@ -270,66 +272,57 @@ fn keyframe_mutation_preserves_exposed_declarations_and_snapshots() {
     let original_frames = shared.rule_at(0);
     let retained = frames.clone();
     let second_retained = retained.clone();
-    let declarations_at =
-        |list: &NativeRuleList, index| unsafe { Box::from_raw(rust_rule_declarations(&list.rule_at(index))) };
-    unsafe {
-        let children = &*rust_rule_children(&frames);
-        let originals = &*rust_rule_children(&original_frames);
-        let owners = RULE_OWNER_ALLOCATIONS.get();
-        assert_eq!(
-            frames.find_keyframe(&ak::Utf16String::from_utf16(&utf16("from, 50%"))),
-            Some(0)
-        );
-        assert_eq!(frames.find_keyframe(&ak::Utf16String::from_utf16(&utf16("50%"))), None);
-        assert_eq!(RULE_OWNER_ALLOCATIONS.get(), owners);
-        let mut early = declarations_at(children, 1);
-        let later = children.rule_at(1);
-        let later_declarations = Box::from_raw(rust_rule_declarations(&later));
-        assert_eq!(identity(&early), identity(&later_declarations));
-        rust_declaration_block_replace(&mut early, &declarations("width: 23px"));
-        assert_eq!(first_value(&later_declarations), utf16("23px"));
-        assert_eq!(first_value(&declarations_at(originals, 1)), utf16("19px"));
-        let exposed = children.rule_at(2);
-        let mut exposed_declarations = Box::from_raw(rust_rule_declarations(&exposed));
-        rust_declaration_block_replace(&mut exposed_declarations, &declarations("width: 31px"));
-        let original = declarations_at(originals, 2);
-        assert_eq!(first_value(&declarations_at(children, 2)), utf16("31px"));
-        assert_eq!(first_value(&original), utf16("29px"));
-        let snapshot = exposed_declarations.data();
-        rust_rule_list_remove(children, 0);
-        assert_eq!(rust_rule_list_count(&*rust_rule_children(&retained)), 2);
-        assert_eq!(identity(&declarations_at(children, 0)), identity(&early));
-        assert_eq!(identity(&declarations_at(children, 1)), identity(&exposed_declarations));
-        rust_rule_list_remove(children, 1);
-        rust_declaration_block_replace(&mut exposed_declarations, &original);
-        children.insert(1, exposed.clone());
-        assert_eq!(identity(&declarations_at(children, 1)), identity(&exposed_declarations));
-        assert_eq!(
-            serialize_style_value_to_utf16(&snapshot.properties().get(0).unwrap().value),
-            utf16("31px")
-        );
-        frames.set_keyframes_name(&ak::Utf16String::from_utf16(&utf16("新しい名前")));
-        assert_eq!(
-            rust_rule_payload(&retained).name.to_utf16().unwrap(),
-            utf16("新しい名前")
-        );
-        assert_eq!(
-            rust_rule_payload(&original_frames).name.to_utf16().unwrap(),
-            utf16("色")
-        );
-        drop((rules, frames, shared, original_frames));
-        let children = &*rust_rule_children(&second_retained);
-        assert_eq!(rust_rule_list_count(children), 2);
-        assert_eq!(identity(&declarations_at(children, 1)), identity(&exposed_declarations));
-        rust_rule_list_remove(children, 0);
-        assert_eq!(rust_rule_list_count(&*rust_rule_children(&retained)), 1);
-        assert_eq!(first_value(&later_declarations), utf16("23px"));
-        assert_eq!(
-            retained.find_keyframe(&ak::Utf16String::from_utf16(&utf16("to"))),
-            Some(0)
-        );
-        assert_eq!(first_value(&exposed_declarations), utf16("29px"));
-    }
+    let declarations_at = |list: &NativeRuleList, index| list.rule_at(index).declaration_block().unwrap().clone();
+    let children = frames.child_rules().unwrap();
+    let originals = original_frames.child_rules().unwrap();
+    let owners = RULE_OWNER_ALLOCATIONS.get();
+    assert_eq!(
+        frames.find_keyframe(&ak::Utf16String::from_utf16(&utf16("from, 50%"))),
+        Some(0)
+    );
+    assert_eq!(frames.find_keyframe(&ak::Utf16String::from_utf16(&utf16("50%"))), None);
+    assert_eq!(RULE_OWNER_ALLOCATIONS.get(), owners);
+    let early = declarations_at(children, 1);
+    let later = children.rule_at(1);
+    let later_declarations = later.declaration_block().unwrap().clone();
+    assert!(early.shares_owner_with(&later_declarations));
+    early.replace(&declarations("width: 23px"));
+    assert_eq!(first_value(&later_declarations), utf16("23px"));
+    assert_eq!(first_value(&declarations_at(originals, 1)), utf16("19px"));
+    let exposed = children.rule_at(2);
+    let exposed_declarations = exposed.declaration_block().unwrap().clone();
+    exposed_declarations.replace(&declarations("width: 31px"));
+    let original = declarations_at(originals, 2);
+    assert_eq!(first_value(&declarations_at(children, 2)), utf16("31px"));
+    assert_eq!(first_value(&original), utf16("29px"));
+    let snapshot = exposed_declarations.data();
+    children.remove(0);
+    assert_eq!(rust_rule_list_count(retained.child_rules().unwrap()), 2);
+    assert!(declarations_at(children, 0).shares_owner_with(&early));
+    assert!(declarations_at(children, 1).shares_owner_with(&exposed_declarations));
+    children.remove(1);
+    exposed_declarations.replace(&original);
+    children.insert(1, exposed.clone());
+    assert!(declarations_at(children, 1).shares_owner_with(&exposed_declarations));
+    assert_eq!(
+        serialize_style_value_to_utf16(&snapshot.properties().get(0).unwrap().value),
+        utf16("31px")
+    );
+    frames.set_keyframes_name(&ak::Utf16String::from_utf16(&utf16("新しい名前")));
+    assert_eq!(*retained.keyframes_name().to_utf16(), utf16("新しい名前"));
+    assert_eq!(*original_frames.keyframes_name().to_utf16(), utf16("色"));
+    drop((rules, frames, shared, original_frames));
+    let children = second_retained.child_rules().unwrap();
+    assert_eq!(rust_rule_list_count(children), 2);
+    assert!(declarations_at(children, 1).shares_owner_with(&exposed_declarations));
+    children.remove(0);
+    assert_eq!(rust_rule_list_count(retained.child_rules().unwrap()), 1);
+    assert_eq!(first_value(&later_declarations), utf16("23px"));
+    assert_eq!(
+        retained.find_keyframe(&ak::Utf16String::from_utf16(&utf16("to"))),
+        Some(0)
+    );
+    assert_eq!(first_value(&exposed_declarations), utf16("29px"));
 }
 
 #[test]
@@ -533,15 +526,8 @@ fn import_preludes_outlive_the_worker_and_shared_sheet() {
     assert_eq!(serialize_style_value_to_utf16(&named.url), utf16("url(\"a.css\")"));
 }
 
-unsafe extern "C" fn collect_text(context: *mut std::ffi::c_void, text: *const u16, length: usize) {
-    let result = unsafe { &mut *context.cast::<Vec<u16>>() };
-    result.extend_from_slice(unsafe { ak::slice_from_raw_parts(text, length) });
-}
-
 fn page_text(selectors: &PageSelectorList) -> Vec<u16> {
-    let mut text = Vec::<u16>::new();
-    unsafe { super::rust_page_selector_list_serialize(selectors, (&raw mut text).cast(), collect_text) };
-    text
+    super::serialized_page_selectors(selectors).to_utf16().into_owned()
 }
 
 #[test]
@@ -1011,24 +997,6 @@ fn calculation_nodes_retain_native_function_values() {
 }
 
 #[test]
-fn declaration_image_traversal_skips_non_resource_values() {
-    use crate::css::declaration_block::visit_declaration_images;
-    use crate::css::style_value::StyleValueData;
-    let block = declarations(
-        "width: 13px; background-image: url(a), linear-gradient(red, blue); content: url(b) / 'text'; border-image-source: image-set(url(c) 1x, url(d) 2x); --ignored: url(e)",
-    );
-    let mut images = 0;
-    let mut image_sets = 0;
-    visit_declaration_images(&block.data(), &mut |value| match value {
-        StyleValueData::Image { .. } => images += 1,
-        StyleValueData::ImageSet { .. } => image_sets += 1,
-        _ => panic!("Image traversal visited a non-resource value"),
-    });
-    assert_eq!(images, 2);
-    assert_eq!(image_sets, 1);
-}
-
-#[test]
 fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
     use crate::css::declaration_block::DeclarationBlock;
     use crate::css::property_metadata::property_id;
@@ -1082,9 +1050,7 @@ fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
 fn media_mutation_preserves_live_owners_and_shared_snapshots() {
     use crate::css::media_list::*;
     fn text(list: &MediaList) -> Vec<u16> {
-        let mut text = Vec::<u16>::new();
-        unsafe { rust_media_list_serialize(list, (&raw mut text).cast(), collect_text) };
-        text
+        list.media_text().to_utf16().into_owned()
     }
     let sheet = parse_shared_on_worker("@import 'data:text/css,' screen, écran; @media all, print {}");
     assert_eq!(sheet.roots.len(), 2);
@@ -1094,52 +1060,43 @@ fn media_mutation_preserves_live_owners_and_shared_snapshots() {
     assert_eq!(text(&imported), utf16("screen, écran"));
     assert_eq!(text(&media), utf16("all, print"));
     let retained = media.clone();
-    unsafe {
-        let shared = Box::from_raw(rust_media_list_share(&media));
-        assert!(rust_media_list_evaluate(
-            &media,
-            crate::css::parser::query_parser::FfiMediaEnvironment::new(None)
-        ));
-        assert!(retained.matches());
-        assert!(!shared.matches());
-        assert!(matches!(
-            media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("all"))),
-            MediaListDeleteResult::Removed
-        ));
-        assert!(!media.matches());
-        assert_eq!(text(&retained), utf16("print"));
-        assert_eq!(text(&shared), utf16("all, print"));
-        assert!(!media.append_medium(ak::Utf16StringUnits::Utf16(&utf16("PRINT"))));
-        assert!(!media.append_medium(ak::Utf16StringUnits::Utf16(&utf16("screen, print"))));
-        assert!(matches!(
-            media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("screen, print"))),
-            MediaListDeleteResult::Invalid
-        ));
-        assert!(matches!(
-            media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("screen"))),
-            MediaListDeleteResult::NotFound
-        ));
-        rust_media_list_set_text(&media, view(&utf16("écran, écran")));
-        assert!(matches!(
-            media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("écran"))),
-            MediaListDeleteResult::Removed
-        ));
-        assert_eq!(rust_media_list_length(&retained), 0);
-        assert!(retained.matches());
-        let mut item = Vec::<u16>::new();
-        assert!(!rust_media_list_item(
-            &retained,
-            0,
-            (&raw mut item).cast(),
-            collect_text
-        ));
-        assert!(media.append_medium(ak::Utf16StringUnits::Utf16(&utf16(""))));
-        assert!(rust_media_list_item(&retained, 0, (&raw mut item).cast(), collect_text));
-        assert_eq!(item, utf16("not all"));
-        drop(media);
-        assert_eq!(text(&retained), utf16("not all"));
-        assert_eq!(text(&shared), utf16("all, print"));
-    }
+    let shared = media.share();
+    assert!(rust_media_list_evaluate(
+        &media,
+        crate::css::parser::query_parser::FfiMediaEnvironment::new(None)
+    ));
+    assert!(retained.matches());
+    assert!(!shared.matches());
+    assert!(matches!(
+        media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("all"))),
+        MediaListDeleteResult::Removed
+    ));
+    assert!(!media.matches());
+    assert_eq!(text(&retained), utf16("print"));
+    assert_eq!(text(&shared), utf16("all, print"));
+    assert!(!media.append_medium(ak::Utf16StringUnits::Utf16(&utf16("PRINT"))));
+    assert!(!media.append_medium(ak::Utf16StringUnits::Utf16(&utf16("screen, print"))));
+    assert!(matches!(
+        media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("screen, print"))),
+        MediaListDeleteResult::Invalid
+    ));
+    assert!(matches!(
+        media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("screen"))),
+        MediaListDeleteResult::NotFound
+    ));
+    rust_media_list_set_text(&media, view(&utf16("écran, écran")));
+    assert!(matches!(
+        media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("écran"))),
+        MediaListDeleteResult::Removed
+    ));
+    assert_eq!(retained.length(), 0);
+    assert!(retained.matches());
+    assert!(retained.item(0).is_none());
+    assert!(media.append_medium(ak::Utf16StringUnits::Utf16(&utf16(""))));
+    assert_eq!(*retained.item(0).unwrap().to_utf16(), *utf16("not all"));
+    drop(media);
+    assert_eq!(text(&retained), utf16("not all"));
+    assert_eq!(text(&shared), utf16("all, print"));
 }
 
 #[test]
@@ -1218,4 +1175,71 @@ fn descriptor_mutation_forks_worker_parsed_data() {
     ));
     assert_eq!(font.descriptors.len(), 2);
     assert_eq!(serialize_style_value_to_utf16(&font.descriptors[0].value), utf16("色"));
+}
+
+#[test]
+fn rule_lists_keep_the_owners_of_their_rules_through_edits() {
+    let source = "@import 'sheet.css'; @layer 雪;\n.色 { width: 13px; @media all {} height: 17px; } \
+                  @function --幅() { --長さ: 19px; @media all { result: var(--長さ); } } \
+                  @page 原:left { @TOP-LEFT { width: 23px; } }";
+    let sheet = parse_shared_on_worker(source);
+    let rules = NativeRuleList::from_parsed(sheet.clone());
+    let other = NativeRuleList::from_parsed(sheet);
+    assert_eq!(rules.len(), 5);
+    let style = rules.rule_at(2);
+    assert_ne!(style.cssom_identity(), other.rule_at(2).cssom_identity());
+    assert!(style.source_position().is_some());
+    let nested = style.child_rules().unwrap();
+    assert_eq!(nested.len(), 2);
+    let nested_declarations = nested.rule_at(1);
+    assert!(nested_declarations.cssom_type() == NativeRuleType::NestedDeclarations);
+    assert!(nested_declarations.source_position().is_some());
+    assert_eq!(first_value(&nested_declarations.cssom_declarations()), utf16("17px"));
+
+    for path in [&[3, 0][..], &[3, 1, 0]] {
+        assert!(rules.rule_at_path(path).cssom_type() == NativeRuleType::FunctionDeclarations);
+    }
+    let page = rules.rule_at(4);
+    assert_eq!(page.child_rules().unwrap().len(), 1);
+    let margin = page.child_rules().unwrap().rule_at(0);
+    assert!(margin.cssom_type() == NativeRuleType::Margin);
+    assert_eq!(*margin.at_rule_name().to_utf16(), *utf16("top-left"));
+
+    style.cssom_declarations().replace(&declarations("width: 29px"));
+    assert_eq!(first_value(&other.rule_at(2).cssom_declarations()), utf16("13px"));
+    assert!(page.set_page_selector_text(&ak::Utf16String::from_utf16(&utf16("新しい:right"))));
+    assert_eq!(*page.page_selector_text().to_utf16(), *utf16("新しい:right"));
+    assert_eq!(*other.rule_at(4).page_selector_text().to_utf16(), *utf16("原:left"));
+
+    rules.remove_imports();
+    assert_eq!((rules.len(), other.len()), (4, 5));
+    rules.replace(&other);
+    assert_eq!(rules.rule_at(2).cssom_identity(), other.rule_at(2).cssom_identity());
+    assert_eq!(first_value(&style.cssom_declarations()), utf16("29px"));
+    rules.clear();
+    assert_eq!(nested.len(), 2);
+}
+
+#[test]
+fn fragments_of_functions_hold_function_declarations() {
+    let context = super::tests::parse_context();
+    let block = super::parse_shared_block(
+        TokenizerInput::Utf16(&utf16("result: 60px;")),
+        vec![RuleContext::AtFunction],
+        Some(&context),
+        false,
+    );
+    let rules = NativeRuleList::from_parsed(block);
+    assert_eq!(rules.len(), 1);
+    assert!(rules.rule_at(0).cssom_type() == NativeRuleType::FunctionDeclarations);
+
+    let rule = super::parse_shared_rule(
+        TokenizerInput::Utf16(&utf16("@supports (display: block) { result: 50px; }")),
+        vec![RuleContext::AtFunction],
+        true,
+        Some(&context),
+    );
+    let rules = NativeRuleList::from_parsed(rule);
+    assert_eq!((rules.len(), rules.rule_at(0).child_rules().unwrap().len()), (1, 1));
+    assert!(rules.rule_at_path(&[0, 0]).cssom_type() == NativeRuleType::FunctionDeclarations);
 }

@@ -931,7 +931,7 @@ void HTMLElement::set_own_inline_style(DOM::Element& element, CSS::RustDeclarati
 {
     // Every value change asks again, and nearly always the element holds the defaults already. The element's copy
     // shares the declarations it was given until either side changes, so sharing answers that without serializing.
-    if (auto const* current = element.inline_style_declarations(); current && defaults.shares_declarations_with(CSS::RustDeclarationBlock { CSS::Parser::ValueParserFFI::rust_declaration_block_retain(current) }))
+    if (auto const* current = element.inline_style_declarations(); current && CSS::Parser::ValueParserFFI::rust_declaration_blocks_share_declarations(defaults.handle(), current))
         return;
     element.set_inline_style(CSS::CSSStyleProperties::create(element, defaults.share()));
 }

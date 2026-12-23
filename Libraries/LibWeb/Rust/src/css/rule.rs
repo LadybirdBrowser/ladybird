@@ -8,9 +8,9 @@ use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::counter_style::FfiCounterStyle;
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
-use crate::css::declaration_block::{DeclarationBlock, visit_declaration_images};
+use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::FfiDescriptorBlock;
-use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc, OwnedRc, RcRef};
+use crate::css::ffi_support::{OwnedArc, OwnedRc, RcRef};
 use crate::css::font_feature_values::FontFeatureValuesRule;
 use crate::css::font_palette_values::FfiFontPaletteValues;
 use crate::css::function_signature::FunctionSignature;
@@ -29,10 +29,8 @@ use crate::css::selector_operations::{absolutize_selector_list, scope_root_selec
 use crate::css::selector_parser::{RustParsedSelectorList, StyleNestingParent};
 use crate::css::static_data::StaticArc;
 use crate::css::style_rule::StyleRule;
-use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, Ref, RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
-use std::ffi::c_void;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -75,32 +73,6 @@ pub enum NativeRuleType {
     PositionTry = 108,
     StartingStyle = 109,
     FontPaletteValues = 110,
-}
-
-// Borrowed payload handles used when creating or inspecting a document-local
-// rule. Only the fields belonging to the rule's type are populated.
-#[derive(Default)]
-#[repr(C)]
-pub struct FfiRulePayload<'a> {
-    pub has_source_position: bool,
-    pub start_line: usize,
-    pub start_column: usize,
-    pub import_rule: *const ImportRuleData,
-    pub media: *const MediaList,
-    pub declarations: *const DeclarationBlock,
-    pub descriptors: *const FfiDescriptorBlock,
-    pub page_selectors: *const PageSelectorList,
-    pub keyframe: *const FfiKeyframe,
-    pub name: FfiUtf16View<'a>,
-    pub namespace_rule: *const NamespaceRuleData,
-    pub counter_style: *const FfiCounterStyle,
-    pub supports: *const FfiQueryHandle,
-    pub font_feature_values: *const FontFeatureValuesRule,
-    pub layer_names: *const LayerNames,
-    pub property: *const PropertyRuleData,
-    pub function_signature: *const FunctionSignature,
-    pub container: *const ContainerConditionsData,
-    pub scope: *const ScopeSelectors,
 }
 
 pub(crate) enum RulePayload {
@@ -474,10 +446,6 @@ impl NativeRule {
             RulePayload::Import { scope: Some(scope), .. } => scope.clone(),
             _ => unreachable!(),
         }
-    }
-
-    fn internal_layer_name(&self) -> Option<Cow<'_, [u16]>> {
-        RuleRef::Materialized(self).internal_layer_name()
     }
 
     pub(crate) fn new(
@@ -941,11 +909,6 @@ pub extern "C" fn rust_rule_release(rule: OwnedRc<NativeRule>) {
     drop(rule);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_identity(rule: &NativeRule) -> u64 {
-    rule.identity
-}
-
 /// The function rule `rule` is, or is inside, or null.
 pub(crate) fn containing_function(rule: &NativeRule) -> *const NativeRule {
     if rule.rule_type == NativeRuleType::Function {
@@ -961,23 +924,6 @@ pub(crate) fn containing_function(rule: &NativeRule) -> *const NativeRule {
     std::ptr::null()
 }
 
-/// # Safety
-/// `visit` must accept `context` and a UTF-16 slice borrowed for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_internal_layer_name(
-    rule: &NativeRule,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(*mut c_void, *const u16, usize),
-) -> bool {
-    let Some(name) = rule.internal_layer_name() else {
-        return false;
-    };
-    unsafe {
-        visit(context, name.as_ptr(), name.len());
-    }
-    true
-}
-
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FfiRuleTraversalOrder {
@@ -985,53 +931,9 @@ pub enum FfiRuleTraversalOrder {
     Postorder,
 }
 
-/// Visit attachment images in postorder, including styles in inactive groups.
-/// Imports register images when their own sheets are attached. Other declaration-bearing rule
-/// types load resources when their values are consumed, rather than preloading them here.
-///
-/// # Safety
-/// The callback must not mutate the rule tree and must retain any values it keeps after returning.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_list_visit_images(
-    list: &NativeRuleList,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(*mut c_void, *const c_void),
-) {
-    unsafe fn visit_rule(
-        rule: RuleRef<'_>,
-        context: *mut c_void,
-        visit: unsafe extern "C" fn(*mut c_void, *const c_void),
-    ) {
-        let _ = rule.visit_children(&mut |child| {
-            unsafe { visit_rule(child, context, visit) };
-            std::ops::ControlFlow::Continue(())
-        });
-        if rule.rule_type() == NativeRuleType::Style {
-            visit_declaration_images(&rule.cascade_declarations().unwrap(), &mut |value| unsafe {
-                visit(context, std::ptr::from_ref(value).cast());
-            });
-        }
-    }
-    let _ = list.visit_rules(&mut |rule| {
-        unsafe { visit_rule(rule, context, visit) };
-        std::ops::ControlFlow::Continue(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_type(rule: &NativeRule) -> NativeRuleType {
-    rule.rule_type
-}
-
 /// Whether the rule is a style rule that holds no rule.
 pub(crate) fn is_style_rule_without_child_rules(rule: &NativeRule) -> bool {
     rule.rule_type == NativeRuleType::Style && rule.children.get().is_none_or(|children| children.len() == 0)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_declarations(rule: &NativeRule) -> *mut DeclarationBlock {
-    rule.declaration_block()
-        .map_or(std::ptr::null_mut(), |block| Box::into_raw(Box::new(block.clone())))
 }
 
 fn rule_external_memory_size(rule: &NativeRule) -> usize {
@@ -1065,64 +967,6 @@ fn rule_external_memory_size(rule: &NativeRule) -> usize {
     size_of::<NativeRule>().saturating_add(payload_size)
 }
 
-/// # Safety
-/// The caller must not set a keyframes rule's name while it uses the returned name view.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_payload(rule: &NativeRule) -> FfiRulePayload<'_> {
-    let mut result = FfiRulePayload::default();
-    if let Some((line, column)) = rule.source_position {
-        result.has_source_position = true;
-        result.start_line = line as usize;
-        result.start_column = column as usize;
-    }
-    match &rule.payload {
-        RulePayload::Style(_) => {}
-        RulePayload::Import { data, media, scope } => {
-            result.import_rule = Arc::as_ptr(data);
-            result.media = std::ptr::from_ref(media);
-            result.scope = scope.as_ref().map_or(std::ptr::null(), Arc::as_ptr);
-        }
-        RulePayload::Media { list, .. } => result.media = std::ptr::from_ref(list),
-        RulePayload::FontFace(data) | RulePayload::FunctionDeclarations(data) => result.descriptors = &raw const **data,
-        RulePayload::Page { selectors, descriptors } => {
-            result.page_selectors = Arc::as_ptr(&selectors.borrow());
-            result.descriptors = &raw const **descriptors;
-        }
-        RulePayload::Keyframes(name) => {
-            // SAFETY: The caller reads the payload before it next sets the name.
-            let name = unsafe { name.try_borrow_unguarded() }.expect("the name is not being set");
-            result.name = FfiUtf16View::from_utf16(name.units());
-        }
-        RulePayload::Keyframe(data) => result.keyframe = &raw const **data,
-        RulePayload::Margin { name, declarations } | RulePayload::PositionTry { name, declarations } => {
-            result.name = FfiUtf16View::from_utf16(name.units());
-            result.declarations = &raw const **declarations;
-        }
-        RulePayload::Namespace(data) => result.namespace_rule = StaticArc::as_ptr(data),
-        RulePayload::CounterStyle(data) => result.counter_style = &raw const **data,
-        // NB: The style engine reads what an @font-palette-values rule declares.
-        RulePayload::FontPaletteValues(_) => {}
-        RulePayload::Supports(data) => result.supports = Arc::as_ptr(data),
-        RulePayload::FontFeatureValues(data) => result.font_feature_values = &raw const **data,
-        RulePayload::LayerNames(data) => result.layer_names = StaticArc::as_ptr(data),
-        RulePayload::NestedDeclarations(data) => result.declarations = &raw const **data,
-        RulePayload::Property(data) => result.property = Arc::as_ptr(data),
-        RulePayload::Function(data) => result.function_signature = Arc::as_ptr(data),
-        RulePayload::Container(data) => result.container = Arc::as_ptr(data),
-        RulePayload::Scope(data) => result.scope = Arc::as_ptr(&data.borrow()),
-        RulePayload::StartingStyle => {}
-    }
-    result
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_set_page_selectors(rule: &NativeRule, selectors: ArcRef<'_, PageSelectorList>) {
-    let RulePayload::Page { selectors: current, .. } = &rule.payload else {
-        unreachable!()
-    };
-    *current.borrow_mut() = selectors.to_arc();
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_source_text(list: &NativeRuleList, has_text: &mut bool) -> usize {
     let text = list.source_text();
@@ -1131,23 +975,8 @@ pub extern "C" fn rust_rule_list_source_text(list: &NativeRuleList, has_text: &m
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_children(rule: &NativeRule) -> *const NativeRuleList {
-    rule.child_rules().map_or(std::ptr::null(), Rc::as_ptr)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_create() -> *const NativeRuleList {
     Rc::into_raw(NativeRuleList::new(Vec::new(), None))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_replace(list: &NativeRuleList, source: &NativeRuleList) {
-    list.replace(source);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_remove_imports(list: &NativeRuleList) {
-    list.remove_imports();
 }
 
 #[unsafe(no_mangle)]
@@ -1184,11 +1013,6 @@ pub(crate) fn rule_list_identity_at(list: &NativeRuleList, index: usize) -> u64 
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_insert(list: &NativeRuleList, index: usize, rule: RcRef<'_, NativeRule>) {
-    list.insert(index, rule.to_rc());
-}
-
 #[repr(u8)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum RuleInsertionResult {
@@ -1207,11 +1031,6 @@ pub extern "C" fn rust_rule_list_insert_css_rule(
     nested: bool,
 ) -> RuleInsertionResult {
     list.insert_css_rule(index, rule.to_rc(), nested)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_remove(list: &NativeRuleList, index: usize) {
-    list.remove(index);
 }
 
 /// Whether a rule of the type can be nested in a style rule, directly or in the rules that can be.
@@ -1237,9 +1056,4 @@ pub enum RuleRemovalResult {
     Success,
     IndexSizeError,
     InvalidStateError,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_clear(list: &NativeRuleList) {
-    list.clear();
 }

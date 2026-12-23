@@ -1021,10 +1021,9 @@ pub extern "C" fn rust_style_sheet_set_flag(sheet: &NativeStyleSheet, flag: Nati
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::media_list::rust_media_list_length;
     use crate::css::parser::syntax_parser::{ParsedStyleSheet, parse_shared_stylesheet};
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::{rust_rule_list_count, rust_rule_list_remove};
+    use crate::css::rule::rust_rule_list_count;
 
     fn parse(source: &str) -> std::sync::Arc<ParsedStyleSheet> {
         let units: Vec<_> = source.encode_utf16().collect();
@@ -1158,10 +1157,10 @@ mod tests {
         rust_style_sheet_set_flag(&first, NativeStyleSheetFlag::Disabled, false);
         assert!(rust_style_sheet_flag(&first, NativeStyleSheetFlag::Constructed));
         assert!(rust_style_sheet_flag(&second, NativeStyleSheetFlag::OriginClean));
-        rust_rule_list_remove(&first.rules, 0);
+        first.rules.remove(0);
         set_media(&first, "print, screen");
         assert_eq!(rust_rule_list_count(&second.rules), 2);
-        assert_eq!(rust_media_list_length(&second.media), 1);
+        assert_eq!(second.media.length(), 1);
         assert_eq!(rust_rule_list_count(&sheet(&parsed).rules), 2);
         drop(parsed);
 
@@ -1171,7 +1170,7 @@ mod tests {
         let media = retained.media.clone();
         drop(retained);
         assert_eq!(rust_rule_list_count(&rules), 1);
-        assert_eq!(rust_media_list_length(&media), 2);
+        assert_eq!(media.length(), 2);
     }
 
     fn layer_names(sheet: &NativeStyleSheet) -> Vec<Vec<u16>> {
@@ -1449,8 +1448,8 @@ mod tests {
         let leaf = sheet(&parse("@layer 内;"));
         let root_import = &root.rules.rule_at(0);
         let middle_import = &middle.rules.rule_at(0);
-        let root_id = crate::css::rule::rust_rule_identity(root_import);
-        let middle_id = crate::css::rule::rust_rule_identity(middle_import);
+        let root_id = root_import.cssom_identity();
+        let middle_id = middle_import.cssom_identity();
         middle.set_import(middle_id, Some(leaf.clone()));
         root.set_import(root_id, Some(middle.clone()));
         let weak_middle = Rc::downgrade(&middle);
@@ -1486,10 +1485,7 @@ mod tests {
         for _ in 0..20_000 {
             let parent = sheet(&parsed);
             let rule = &parent.rules.rule_at(0);
-            parent
-                .imports
-                .borrow_mut()
-                .insert(crate::css::rule::rust_rule_identity(rule), child);
+            parent.imports.borrow_mut().insert(rule.cssom_identity(), child);
             child = parent;
         }
         drop(parsed);

@@ -8,8 +8,6 @@
 //! evaluated, the dependency flags, the metadata the host settles beside them, and the recorded
 //! specified values helpers.
 
-use std::ffi::c_void;
-
 use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, property_is_inherited};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 
@@ -20,19 +18,6 @@ pub(crate) fn is_current_color_keyword(value: &StyleValueData) -> bool {
 }
 
 pub(crate) const LONGHAND_BITMAP_BYTES: usize = LONGHAND_COUNT.div_ceil(8);
-
-/// The effective value of one longhand: the value data pointer together with
-/// which source produced it, so the C++ side can preserve wrapper identity
-/// for overlay values and stamp style sheet context only onto table mints.
-#[repr(C)]
-pub struct FfiEffectiveLonghandValue {
-    pub value: *const c_void,
-    pub source: u8,
-}
-
-pub const EFFECTIVE_LONGHAND_SOURCE_TABLE: u8 = 0;
-pub const EFFECTIVE_LONGHAND_SOURCE_OVERLAY: u8 = 1;
-pub const EFFECTIVE_LONGHAND_SOURCE_SPECIFIED: u8 = 2;
 
 /// The longhands that inherit by default, by slot.
 const INHERITED_LONGHAND_BITS: [u8; LONGHAND_BITMAP_BYTES] = {

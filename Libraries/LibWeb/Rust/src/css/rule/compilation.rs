@@ -906,9 +906,9 @@ mod tests {
                 qualified("根.終", &[])
             ]
         );
-        crate::css::rule::rust_rule_list_remove(source.rules(), 0);
+        source.rules().remove(0);
         assert_eq!(name(&source.rules().rule_at(0)), imported_name);
-        crate::css::rule::rust_rule_list_clear(source.rules());
+        source.rules().clear();
         assert_eq!(name(&anonymous), anonymous_name);
     }
 
@@ -953,7 +953,6 @@ mod tests {
 
     #[test]
     fn ancestor_lifetimes_follow_detachment_and_reparenting() {
-        use crate::css::rule::rust_rule_list_clear;
         fn ancestors(rule: &NativeRule) -> Vec<Rc<NativeRule>> {
             let mut result = Vec::new();
             let mut parent = rule.parent();
@@ -978,7 +977,7 @@ mod tests {
             NativeRuleType::Media,
             NativeRuleType::LayerBlock,
         ]));
-        rust_rule_list_clear(roots);
+        roots.clear();
         assert_eq!(ancestors(&leaf).len(), 3);
         drop(retained);
         assert!(ancestors(&leaf).is_empty());
@@ -987,13 +986,13 @@ mod tests {
         let reparented = ancestors(&leaf);
         assert_eq!(reparented.len(), 1);
         assert_eq!(reparented[0].identity, destination.identity);
-        rust_rule_list_clear(children);
+        children.clear();
         assert!(ancestors(&leaf).is_empty());
     }
 
     #[test]
     fn cssom_access_only_materializes_requested_rules_and_preserves_detached_identities() {
-        use crate::css::rule::{RULE_OWNER_ALLOCATIONS, rule_list_identity_at, rust_rule_list_clear};
+        use crate::css::rule::{RULE_OWNER_ALLOCATIONS, rule_list_identity_at};
 
         let source = sheet(
             "@media all { .first { color: red; } .second { color: blue; } }
@@ -1030,7 +1029,7 @@ mod tests {
         assert!(list.rules.borrow().is_none());
         assert!(children.rules.borrow().is_none());
 
-        rust_rule_list_clear(list);
+        list.clear();
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), before + 4);
         assert!(media.parent().is_none());
         assert!(keyframes.parent().is_none());
@@ -1040,9 +1039,7 @@ mod tests {
 
     #[test]
     fn replacement_keeps_new_rules_shared_and_detaches_only_exposed_old_rules() {
-        use crate::css::rule::{
-            RULE_OWNER_ALLOCATIONS, rule_list_identity_at, rust_rule_list_remove_imports, rust_rule_list_replace,
-        };
+        use crate::css::rule::{RULE_OWNER_ALLOCATIONS, rule_list_identity_at};
 
         let old = sheet("@media all { .old { color: red; } .unread { color: blue; } } .other { width: 1px; }");
         let media = old.rules().rule_at(0);
@@ -1050,8 +1047,8 @@ mod tests {
         let replacement = sheet("@media all { .new { color: green; } } .last { width: 2px; }");
         let expected_identity = rule_list_identity_at(replacement.rules(), 0);
         let before = RULE_OWNER_ALLOCATIONS.get();
-        rust_rule_list_remove_imports(replacement.rules());
-        rust_rule_list_replace(old.rules(), replacement.rules());
+        replacement.rules().remove_imports();
+        old.rules().replace(replacement.rules());
         assert_eq!(RULE_OWNER_ALLOCATIONS.get(), before);
         assert!(old.rules().rules.borrow().is_none());
         assert!(replacement.rules().rules.borrow().is_none());
@@ -1065,7 +1062,7 @@ mod tests {
 
     #[test]
     fn shared_rule_traversal_preserves_identities_without_materializing_owners() {
-        use crate::css::rule::{RuleRef, rust_rule_list_count, rust_rule_list_visit_images};
+        use crate::css::rule::{RuleRef, rust_rule_list_count};
         use std::ops::ControlFlow;
 
         fn collect(rule: RuleRef<'_>, result: &mut Vec<(u64, u16)>) {
@@ -1083,10 +1080,6 @@ mod tests {
             });
             result
         }
-        unsafe extern "C" fn image(context: *mut c_void, _: *const c_void) {
-            unsafe { *context.cast::<usize>() += 1 };
-        }
-
         let source = sheet(
             "@namespace 色 url(urn:color); .対象 { background-image: url(image.png);
             @media all { color: red; & > .子 { width: 1px; } } }
@@ -1102,9 +1095,6 @@ mod tests {
         let mut namespaces = 0;
         rules.for_each_namespace(|_| namespaces += 1);
         assert_eq!(namespaces, 1);
-        let mut images = 0_usize;
-        unsafe { rust_rule_list_visit_images(rules, (&raw mut images).cast(), image) };
-        assert_eq!(images, 1);
         let environment = FfiMediaEnvironment::new(None);
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
@@ -1457,12 +1447,12 @@ mod tests {
 
     #[test]
     fn namespace_parse_context_outlives_the_native_sheet_on_a_worker() {
-        use crate::css::rule::{rust_rule_list_clear, rust_rule_list_namespace_context};
+        use crate::css::rule::rust_rule_list_namespace_context;
         use std::sync::Arc;
         let sheet = sheet("@namespace 色 url(urn:color); @namespace 色 url(urn:other);");
         let namespaces = unsafe { Arc::from_raw(rust_rule_list_namespace_context(sheet.rules())) };
         assert_eq!(namespaces.prefixes.len(), 1);
-        rust_rule_list_clear(sheet.rules());
+        sheet.rules().clear();
         drop(sheet);
         std::thread::spawn(move || {
             let context = ParseContext {
@@ -1506,20 +1496,20 @@ mod tests {
 
     #[test]
     fn native_removal_validation_preserves_the_rule_list() {
-        use crate::css::rule::{RuleRemovalResult, rust_rule_list_remove};
+        use crate::css::rule::RuleRemovalResult;
         let sheet = sheet("@namespace p url(urn:p); div {}");
         let rules = sheet.rules();
         assert_eq!(rules.validate_removal(2), RuleRemovalResult::IndexSizeError);
         assert_eq!(rules.validate_removal(0), RuleRemovalResult::InvalidStateError);
         assert_eq!(rules.materialized_rules().len(), 2);
         assert_eq!(rules.validate_removal(1), RuleRemovalResult::Success);
-        rust_rule_list_remove(rules, 1);
+        rules.remove(1);
         assert_eq!(rules.validate_removal(0), RuleRemovalResult::Success);
     }
 
     #[test]
     fn function_mutation_context_follows_native_membership() {
-        use crate::css::rule::{containing_function, rust_rule_list_clear};
+        use crate::css::rule::containing_function;
         let sheet = sheet("@function --f() { @media all { result: 1px; } }");
         let function = sheet.rules().materialized_rules()[0].clone();
         let body = function.child_rules().unwrap();
@@ -1533,7 +1523,7 @@ mod tests {
         assert_eq!(containing_function(&function), Rc::as_ptr(&function));
         assert_eq!(containing_function(&group), Rc::as_ptr(&function));
         assert_eq!(containing_function(&declarations), Rc::as_ptr(&function));
-        rust_rule_list_clear(body);
+        body.clear();
         assert!(containing_function(&group).is_null());
         assert!(containing_function(&declarations).is_null());
     }
@@ -1650,37 +1640,28 @@ mod tests {
 
     #[test]
     fn keyframe_children_share_declarations_and_track_native_membership() {
-        use crate::css::declaration_block::rust_declaration_block_identity;
-        use crate::css::rule::{rust_rule_declarations, rust_rule_list_clear, rust_rule_list_remove};
         let sheet = sheet("@keyframes 色 { from { opacity: 0.25; } to { opacity: 0.75; } }");
         let rule = sheet.rules().materialized_rules()[0].clone();
         let children = rule.child_rules().unwrap();
         let first = children.materialized_rules()[0].clone();
         assert_eq!(first.declaration_owner_identity(), Some(rule.identity));
-        let native = unsafe { Box::from_raw(rust_rule_declarations(&first)) };
-        let animation = unsafe { Box::from_raw(rust_rule_declarations(&children.rule_at(0))) };
-        assert_eq!(
-            rust_declaration_block_identity(&native),
-            rust_declaration_block_identity(&animation)
-        );
-        rust_rule_list_remove(children, 0);
+        let native = first.declaration_block().unwrap().clone();
+        let animation = children.rule_at(0).declaration_block().unwrap().clone();
+        assert!(native.shares_owner_with(&animation));
+        children.remove(0);
         assert_eq!(first.declaration_owner_identity(), None);
         assert_eq!(children.materialized_rules().len(), 1);
         children.insert(1, first.clone());
         assert_eq!(first.declaration_owner_identity(), Some(rule.identity));
-        let reinserted = unsafe { Box::from_raw(rust_rule_declarations(&children.rule_at(1))) };
-        assert_eq!(
-            rust_declaration_block_identity(&native),
-            rust_declaration_block_identity(&reinserted)
-        );
-        rust_rule_list_clear(children);
+        let reinserted = children.rule_at(1).declaration_block().unwrap().clone();
+        assert!(native.shares_owner_with(&reinserted));
+        children.clear();
         assert_eq!(children.materialized_rules().len(), 0);
         assert_eq!(first.declaration_owner_identity(), None);
     }
 
     #[test]
     fn native_rule_identity_survives_tree_edits() {
-        use crate::css::rule::{rust_rule_list_clear, rust_rule_list_remove, rust_rule_list_replace};
         let source = ".先頭 {} @media all { .兄弟 {} @supports (display: grid) { .対象 { width: 13px } } }";
         let first = sheet(source);
         let second = sheet(source);
@@ -1699,19 +1680,19 @@ mod tests {
         assert_eq!(path(rules, target.identity), [1, 1, 0]);
         assert!(path(other, target.identity).is_empty());
         assert!(path(rules, 0).is_empty());
-        rust_rule_list_remove(rules, 0);
+        rules.remove(0);
         assert_eq!(path(rules, target.identity), [0, 1, 0]);
-        rust_rule_list_remove(children, 0);
+        children.remove(0);
         assert_eq!(path(rules, target.identity), [0, 0, 0]);
-        rust_rule_list_remove(descendants, 0);
+        descendants.remove(0);
         assert!(path(rules, target.identity).is_empty());
         descendants.insert(0, target.clone());
         assert_eq!(path(rules, target.identity), [0, 0, 0]);
-        rust_rule_list_clear(rules);
+        rules.clear();
         assert!(path(rules, target.identity).is_empty());
         rules.insert(0, media.clone());
         assert_eq!(path(rules, target.identity), [0, 0, 0]);
-        rust_rule_list_replace(rules, other);
+        rules.replace(other);
         assert!(path(rules, target.identity).is_empty());
     }
 }

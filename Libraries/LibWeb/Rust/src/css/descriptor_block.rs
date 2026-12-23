@@ -178,7 +178,6 @@ mod tests {
     use super::*;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::rust_rule_payload;
     use crate::css::style_value::StyleValueData;
 
     #[test]
@@ -229,7 +228,7 @@ mod tests {
         let parse = parse_shared_stylesheet(input, Some(&context));
         let rules = crate::css::rule::NativeRuleList::from_parsed(parse);
         let rule = rules.rule_at(0);
-        let block = unsafe { &*rust_rule_payload(&rule).descriptors };
+        let block = rule.descriptor_block();
         let snapshot = block.data();
         assert_eq!(snapshot.descriptors.len(), 2);
         assert_eq!(block.data().descriptors.len(), 2);

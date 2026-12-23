@@ -9,14 +9,13 @@ use ak::Utf16StringUnits;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
 use crate::css::parser::query_parser::{
-    FfiMediaEnvironment, FfiQueryHandle, MediaEnvironment, MediaQuery, VisitQuerySerialization, invalid_media_query,
-    media_query_handle_owned, parse_media_query_list, resolve_query_feature,
+    FfiMediaEnvironment, FfiQueryHandle, MediaEnvironment, MediaQuery, invalid_media_query, media_query_handle_owned,
+    parse_media_query_list, resolve_query_feature,
 };
 use crate::css::serialize::TextSink;
 use crate::css::static_data::StaticArc;
 use crate::css::thin_slice::ThinSlice;
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::rc::Rc;
 
 /// A media list's queries, held by one pointer with their count before them.
@@ -280,55 +279,14 @@ pub extern "C" fn rust_media_list_retain(list: &MediaList) -> *mut MediaList {
     Box::into_raw(Box::new(list.clone()))
 }
 
-#[cfg(test)]
-pub(crate) fn rust_media_list_share(list: &MediaList) -> *mut MediaList {
-    Box::into_raw(Box::new(list.share()))
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_free(list: OwnedBox<MediaList>) {
     drop(list);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_length(list: &MediaList) -> usize {
-    list.length()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_set_text(list: &MediaList, source: FfiUtf16View) {
     list.set_text(source.units().unwrap());
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_media_list_serialize(
-    list: &MediaList,
-    context: *mut c_void,
-    visit: VisitQuerySerialization,
-) {
-    let text = list.media_text();
-    let units = text.to_utf16();
-    unsafe { visit(context, units.as_ptr(), units.len()) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_media_list_item(
-    list: &MediaList,
-    index: usize,
-    context: *mut c_void,
-    visit: VisitQuerySerialization,
-) -> bool {
-    let Some(text) = list.item(index) else {
-        return false;
-    };
-    let units = text.to_utf16();
-    unsafe { visit(context, units.as_ptr(), units.len()) };
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_item_matches(list: &MediaList, index: usize) -> bool {
-    list.owner.borrow().matches[index]
 }
 
 /// Whether `queries` match `environment`, and whether a query that matches asks for a dark color scheme, if

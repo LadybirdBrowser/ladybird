@@ -60,11 +60,10 @@ mod tests {
     use crate::css::css_tokenizer::TokenizerInput;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::{NativeRule, NativeRuleList, rust_rule_list_visit_images};
+    use crate::css::rule::{NativeRule, NativeRuleList};
     use crate::css::selector::SelectorListRef;
     use crate::css::selector_parser::StyleNestingParent;
     use crate::css::selector_serialization::serialize_selector_without_namespaces;
-    use std::ffi::c_void;
     use std::rc::Rc;
 
     fn rules(source: &str) -> Rc<NativeRuleList> {
@@ -77,10 +76,10 @@ mod tests {
     }
 
     #[test]
-    fn native_publication_and_image_discovery_keep_style_data_immutable() {
+    fn native_publication_keeps_style_data_immutable() {
         use crate::css::style::StyleEngine;
         use crate::css::style::pipeline::rule_store::{CascadeOrigin, RuleKind};
-        let rules = rules(".文字 { width: 13px; transition: width 1s; background-image: url(image.png); }");
+        let rules = rules(".文字 { width: 13px; transition: width 1s; }");
         let rule = &rules.rule_at(0);
         let style = rule.style_rule();
         assert!(style.declarations.is_immutable());
@@ -101,16 +100,6 @@ mod tests {
         let sheet = engine.add_sheet(CascadeOrigin::Author);
         let id = engine.add_non_matching_rule(sheet, None, RuleKind::Style);
         engine.publish_block_declarations(id, &declarations);
-        extern "C" fn image(context: *mut c_void, _: *const c_void) {
-            unsafe {
-                *context.cast::<usize>() += 1;
-            }
-        }
-        let mut images = 0_usize;
-        unsafe {
-            rust_rule_list_visit_images(&rules, (&raw mut images).cast(), image);
-        }
-        assert_eq!(images, 1);
         assert!(style.declarations.is_immutable());
     }
 
@@ -163,7 +152,6 @@ mod tests {
     fn cascade_targets_retain_immutable_snapshots_without_promoting_style_owners() {
         use crate::css::media_list::MediaList;
         use crate::css::property_metadata::property_id;
-        use crate::css::rule::rust_rule_list_clear;
         use crate::css::style::StyleEngine;
         use crate::css::style::pipeline::rule_store::{CascadeOrigin, RuleKind};
         use crate::css::style::rule_writes::publish_native_rule_declarations;
@@ -184,7 +172,7 @@ mod tests {
         let id = engine.add_non_matching_rule(sheet, None, RuleKind::Style);
         engine.register_native_rule(
             id,
-            crate::css::rule::rust_rule_identity(&rule),
+            rule.cssom_identity(),
             source.identity(),
             std::sync::Arc::default(),
             Box::default(),
@@ -213,7 +201,7 @@ mod tests {
         assert!(!SharedDeclarationBlock::ptr_eq(&snapshot, &edited_snapshot));
         drop(declarations);
         drop(rule);
-        rust_rule_list_clear(&rules);
+        rules.clear();
         drop(source);
         drop(rules);
         assert!(source_lifetime.upgrade().is_none());

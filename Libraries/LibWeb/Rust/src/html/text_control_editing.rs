@@ -620,7 +620,7 @@ fn move_cursor_on_lines(
     let Some(text) = text_node(&control) else {
         return;
     };
-    hooks::update_layout_for_caret_navigation(main_thread, text);
+    hooks::update_layout_if_needed_for_node(main_thread, text, hooks::LayoutRead::CaretGeometry);
     let core = text_control_core(&control);
     let moved = {
         let Some(host) = host_of(main_thread, text) else {
@@ -776,7 +776,7 @@ fn move_cursor_without_layout(
 /// `collapse` says so, as the user does.
 fn move_cursor_by_page(main_thread: &mut MainThread<'_>, control: NodeRef, forward: bool, collapse: bool) {
     hooks::with_temporary_execution_context(main_thread, control, |main_thread| {
-        hooks::update_layout_for_caret_navigation(main_thread, control);
+        hooks::update_layout_if_needed_for_node(main_thread, control, hooks::LayoutRead::CaretGeometry);
         let document = control.document();
         // SAFETY: The main thread token proves that this runs on the main thread.
         let cx = unsafe { OnMainThreadByContract::new() };

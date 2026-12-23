@@ -13,8 +13,9 @@ use core::ptr::NonNull;
 use ak::{Utf16String, Utf16StringUnits};
 
 use crate::css::property_metadata::property_id;
+use crate::css::style::redundant_inline_style::{InlineStyleRedundancy, inline_style_without_redundant_declarations};
 use crate::dom::editability::{editing_host, is_editable, is_editing_host};
-use crate::dom::hooks::{self, InlineStyleRedundancy};
+use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -1477,12 +1478,12 @@ fn remove_redundant_styles_from_inserted_content(
             if element.parent().is_none() {
                 continue;
             }
-            match hooks::inline_style_without_redundant_declarations(main_thread, element) {
-                InlineStyleRedundancy::Retained(None) => {}
-                InlineStyleRedundancy::Retained(Some(serialized_style)) => {
+            match inline_style_without_redundant_declarations(main_thread, element) {
+                InlineStyleRedundancy::None => {}
+                InlineStyleRedundancy::Some(serialized_style) => {
                     history::set_attribute_value(main_thread, element, &style, serialized_style);
                 }
-                InlineStyleRedundancy::AllRedundant => {
+                InlineStyleRedundancy::All => {
                     let should_unwrap = element.class_id().is_a(NodeClassId::HTMLSpanElement)
                         && attribute_count(element) == 1
                         && element.first_child().is_some();

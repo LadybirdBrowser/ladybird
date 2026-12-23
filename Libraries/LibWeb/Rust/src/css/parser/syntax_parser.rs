@@ -4239,44 +4239,6 @@ pub(crate) fn parse_keyframe_selector_list(source: TokenizerInput<'_>) -> Option
     }
 }
 
-/// Parses an immutable CSS page selector list.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_page_selector_list(source: FfiUtf16View) -> *const PageSelectorList {
-    let Some(source) = source.units() else {
-        return std::ptr::null();
-    };
-    let Some(selectors) = parse_page_selector_list(source) else {
-        return std::ptr::null();
-    };
-    Arc::into_raw(Arc::new(PageSelectorList::new(selectors)))
-}
-
-/// # Safety
-/// `list` must be null or point into a live `Arc<PageSelectorList>`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_page_selector_list_retain(list: *const PageSelectorList) -> *const PageSelectorList {
-    if !list.is_null() {
-        unsafe { Arc::increment_strong_count(list) };
-    }
-    list
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_page_selector_list_release(list: OwnedArc<PageSelectorList>) {
-    drop(list);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_page_selector_list_serialize(
-    list: &PageSelectorList,
-    context: *mut c_void,
-    visit: crate::css::parser::query_parser::VisitQuerySerialization,
-) {
-    let text = serialized_page_selectors(list);
-    let units = text.to_utf16();
-    unsafe { visit(context, units.as_ptr(), units.len()) };
-}
-
 /// The text of a list of page selectors.
 pub(crate) fn serialized_page_selectors(list: &PageSelectorList) -> ak::Utf16String {
     let mut text = TextSink::new();

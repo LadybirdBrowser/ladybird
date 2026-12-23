@@ -3250,9 +3250,10 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void update_layout_for_caret_navigation(Node* node)
+    static void update_layout_if_needed_for_node(Node* node, RustFFI::LayoutRead read)
     {
-        node->document().update_layout_if_needed_for_node(*node, UpdateLayoutReason::CursorLineNavigation);
+        auto reason = read == RustFFI::LayoutRead::CaretGeometry ? UpdateLayoutReason::CursorLineNavigation : UpdateLayoutReason::NavigableSelectedText;
+        node->document().update_layout_if_needed_for_node(*node, reason);
     }
 
     static void const* inline_style_declarations(Node* element)
@@ -3997,7 +3998,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
-        .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
+        .update_layout_if_needed_for_node = RustDOMHooks::update_layout_if_needed_for_node,
         .inline_style_declarations = RustDOMHooks::inline_style_declarations,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
@@ -4053,7 +4054,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
         .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
         .create_contextual_fragment = Editing::RustEditingHooks::create_contextual_fragment,
-        .inline_style_without_redundant_declarations = Editing::RustEditingHooks::inline_style_without_redundant_declarations,
         .materialized_legacy_font_color = Editing::RustEditingHooks::materialized_legacy_font_color,
         .script_edits_for_the_user = Editing::RustEditingHooks::script_edits_for_the_user,
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,

@@ -189,7 +189,6 @@ RENDER_STATE_ALLOWED = {
             "animations/effect.rs:NEXT",
             "animations/timeline.rs:NEXT",
             "cow_column.rs:NEXT",
-            "css/declaration_block.rs:NEXT_DECLARATION_BLOCK_IDENTITY",
             "css/rule.rs:NEXT_RULE_IDENTITY",
             "css/style/font_computer.rs:NEXT_ENVIRONMENT_GENERATION",
             "css/style_compute/working_set.rs:NEXT_OVERLAY_IDENTITY",

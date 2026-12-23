@@ -347,29 +347,6 @@ impl<'a> ViewLonghands<'a> {
         self.0.effective_color_scheme()
     }
 
-    /// The value of `property` the element's styles read, as [`Self::effective_value`] answers it
-    /// with what `overlay` composes where `with_animations` asks for that, and which source it is.
-    pub(crate) fn effective_value_and_source(
-        self,
-        overlay: Option<&'a crate::css::animated_overlay::AnimatedOverlay>,
-        property: u16,
-        with_animations: bool,
-    ) -> (&'a RetainedStyleValueData, u8) {
-        use crate::css::computed_longhand_table::{
-            EFFECTIVE_LONGHAND_SOURCE_OVERLAY, EFFECTIVE_LONGHAND_SOURCE_SPECIFIED, EFFECTIVE_LONGHAND_SOURCE_TABLE,
-        };
-        if with_animations && let Some(value) = self.overlay_value(overlay, property) {
-            return (value, EFFECTIVE_LONGHAND_SOURCE_OVERLAY);
-        }
-        match self.0.rare().value_facts.value_read_in_place(property) {
-            Some(value) => (value, EFFECTIVE_LONGHAND_SOURCE_SPECIFIED),
-            None => (
-                self.0.longhand(crate::css::computed_values::LonghandID::new(property)),
-                EFFECTIVE_LONGHAND_SOURCE_TABLE,
-            ),
-        }
-    }
-
     /// The value of `property` the element's styles read: what `overlay` composes over these
     /// longhands where it wins, else its recorded `currentcolor`-dependent specified value where
     /// the computation did not evaluate it, else its computed value, as
