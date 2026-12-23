@@ -2828,7 +2828,7 @@ def inherited_attribute_getter_call(context: GenerationContext, interface: Inter
 
 def write_css_property_accessors(out: TextIO) -> None:
     """The getter and the setter of the accessors of CSSStyleProperties, one for each CSS property, which behave as a
-    [CEReactions, LegacyNullToEmptyString] attribute of type CSSOMString does:
+    [CEReactions, LegacyNullToEmptyString] attribute of type DOMString does:
     https://drafts.csswg.org/cssom/#dom-cssstyleproperties-camel_cased_attribute"""
     out.write(
         """

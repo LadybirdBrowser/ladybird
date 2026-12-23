@@ -78,7 +78,6 @@ FLOATING_POINT_TYPES = {"float": "f32", "unrestricted float": "f32", "double": "
 # cell, which holds_cells() relies on.
 PLAIN_DATA_TYPES = {
     "ByteString": "ByteString",
-    "CSSOMString": "Utf16String",
     "DOMString": "Utf16String",
     "USVString": "UsvString",
     "boolean": "bool",

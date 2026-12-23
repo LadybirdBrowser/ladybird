@@ -561,7 +561,7 @@ def rust_members(interface: Interface) -> RustMembers:
             interface.setlike.value_type, writable_operations(interface.setlike, ["add", "delete", "clear"])
         )
     if interface.maplike is not None:
-        if interface.maplike.key_type.name not in ("DOMString", "CSSOMString"):
+        if interface.maplike.key_type.name != "DOMString":
             fail("its maplike declaration has keys that are not strings")
         members.maplike = RustMaplike(
             interface.maplike.value_type, writable_operations(interface.maplike, ["set", "delete", "clear"])

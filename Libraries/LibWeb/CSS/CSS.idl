@@ -1,3 +1,6 @@
+// https://drafts.csswg.org/cssom/#cssomstring-type
+typedef DOMString CSSOMString;
+
 // https://drafts.csswg.org/cssom-1/#namespacedef-css
 [Exposed=Window, ImplementedIn=Rust]
 namespace CSS {

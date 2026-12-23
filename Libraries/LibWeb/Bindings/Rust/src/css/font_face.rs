@@ -78,8 +78,8 @@ pub(crate) struct FontFaceDescriptors {
 }
 
 /// The union (CSSOMString or BufferSource) that the constructor takes.
-pub(crate) enum CSSOMStringOrBufferSource {
-    CSSOMString(Utf16String),
+pub(crate) enum DOMStringOrBufferSource {
+    DOMString(Utf16String),
     BufferSource(BufferSource),
 }
 
@@ -779,7 +779,7 @@ impl FontFace {
     pub(crate) fn construct(
         cx: &BrandedCallContext<'_>,
         family: Utf16String,
-        source: CSSOMStringOrBufferSource,
+        source: DOMStringOrBufferSource,
         descriptors: FontFaceDescriptors,
     ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
@@ -828,7 +828,7 @@ impl FontFace {
         try_set_descriptor(FontFaceDescriptor::LineGapOverride, &descriptors.line_gap_override);
         try_set_descriptor(FontFaceDescriptor::SizeAdjust, &descriptors.size_adjust);
         let mut parsed_source = None;
-        if let CSSOMStringOrBufferSource::CSSOMString(source) = &source {
+        if let DOMStringOrBufferSource::DOMString(source) = &source {
             parsed_source = parse_value_for_descriptor(FONT_FACE_AT_RULE, "src", source);
             if parsed_source.is_none() {
                 font_face.reject_status_promise(vm, invalid("src"));
@@ -845,11 +845,11 @@ impl FontFace {
         // 2. If the source argument was a CSSOMString, set font face’s internal [[Urls]] slot to the string.
         //    If the source argument was a BinaryData, set font face’s internal [[Data]] slot to the passed argument.
         match source {
-            CSSOMStringOrBufferSource::CSSOMString(_) => {
+            DOMStringOrBufferSource::DOMString(_) => {
                 let parsed_source = parsed_source.expect("a source that does not parse is an error");
                 *font_face.urls.borrow_mut() = loadable_font_sources(&parsed_source);
             }
-            CSSOMStringOrBufferSource::BufferSource(source) => {
+            DOMStringOrBufferSource::BufferSource(source) => {
                 // SAFETY: Copying the bytes neither runs script nor allocates a cell.
                 *font_face.data.borrow_mut() = unsafe { source.with_bytes(|bytes| Box::from(bytes)) };
             }
