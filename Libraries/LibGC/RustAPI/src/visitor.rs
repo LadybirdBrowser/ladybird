@@ -763,6 +763,16 @@ unsafe impl<K: Trace, V: Trace, H> Trace for std::collections::HashMap<K, V, cor
     }
 }
 
+// SAFETY: Forwards to every key and value.
+unsafe impl<K: Trace, V: Trace> Trace for std::collections::BTreeMap<K, V> {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        for (key, value) in self {
+            key.trace(visitor);
+            value.trace(visitor);
+        }
+    }
+}
+
 // SAFETY: Forwards to every key and value. The default RandomState hasher holds no cells.
 unsafe impl<K: Trace, V: Trace> Trace for indexmap::IndexMap<K, V> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
