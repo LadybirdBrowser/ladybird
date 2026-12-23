@@ -21,7 +21,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::trace::WrappableMember;
-use crate::html::bitmap_image::BitmapImage;
+use crate::html::bitmap_image::{BitmapImage, bitmap_image_of};
 use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
     SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
@@ -271,15 +271,10 @@ pub(crate) unsafe fn natural_size_of_image_data_at(image_data: NonNull<c_void>, 
 ///
 /// `image_data` must be live decoded image data, and the call must be made on the main thread.
 pub(crate) unsafe fn single_pixel_color_of_image_data(image_data: NonNull<c_void>) -> Option<libgfx_rust::Color> {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { facts_of(image_data) };
     // NB: The compositor moves through the frames of an animated image, so its first frame's color says nothing about
     //     the others.
-    if facts.kind != DecodedImageKind::Bitmap {
-        return None;
-    }
-    // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
-    unsafe { &*facts.content.cast::<BitmapImage>() }
+    // SAFETY: Guaranteed by the caller.
+    unsafe { bitmap_image_of(image_data) }?
         .color_if_single_pixel_bitmap()
         .map(libgfx_rust::Color)
 }

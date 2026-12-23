@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    #spacer {
+        height: 10000px;
+    }
+</style>
+<body>
+<div id="spacer"></div>
+<script>
+    // An image that loaded far from the viewport, so that it is not decoded, is decoded once script calls decode() or
+    // reads its pixels.
+    function imageURL(type, width, height) {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(255, 0, 0)";
+        context.fillRect(0, 0, width, height);
+        context.fillStyle = "rgb(0, 0, 255)";
+        context.fillRect(0, 0, width / 2, height);
+        return canvas.toDataURL(type, 1);
+    }
+
+    function loaded(image) {
+        return new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    function frameSize(image) {
+        return internals.decodedImageFrameSize(image) || "none";
+    }
+
+    async function loadFarFromViewport(type) {
+        const image = document.createElement("img");
+        image.src = imageURL(type, 2048, 1536);
+        document.body.appendChild(image);
+        await loaded(image);
+        return image;
+    }
+
+    promiseTest(async () => {
+        for (const type of ["image/jpeg", "image/png"]) {
+            const image = await loadFarFromViewport(type);
+            println(`${type}: frame once loaded: ${frameSize(image)}`);
+            await image.decode();
+            println(`${type}: frame once decode() resolved: ${frameSize(image)}`);
+
+            internals.discardDecodedImageFrames();
+            println(`${type}: frame once discarded: ${frameSize(image)}`);
+            const canvas = document.createElement("canvas");
+            canvas.width = 2048;
+            canvas.height = 1536;
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            const left = context.getImageData(10, 10, 1, 1).data;
+            const right = context.getImageData(2000, 1500, 1, 1).data;
+            println(`${type}: left is blue: ${left[2] > 240 && left[0] < 16}, right is red: ${right[0] > 240 && right[2] < 16}`);
+            println(`${type}: frame once drawn into a canvas: ${frameSize(image)}`);
+        }
+    });
+</script>

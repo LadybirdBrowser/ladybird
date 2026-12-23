@@ -70,7 +70,7 @@ void RemoteImageCodecPlugin::disconnect_client()
 
 RemoteImageCodecPlugin::~RemoteImageCodecPlugin() = default;
 
-NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(ReadonlyBytes bytes, Optional<Gfx::IntSize> ideal_size, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected)
+NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(ReadonlyBytes bytes, Optional<Gfx::IntSize> ideal_size, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit)
 {
     auto promise = Core::Promise<DecodedImage>::construct();
     if (on_resolved)
@@ -109,7 +109,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
             promise->reject(Error::copy(error));
             client_may_have_become_idle();
         },
-        ideal_size);
+        ideal_size, {}, still_frame_byte_limit);
 
     return promise;
 }

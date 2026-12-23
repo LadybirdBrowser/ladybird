@@ -20,6 +20,7 @@ use libweb_rust::dom::hooks::{
     ImageContinuation, ImageContinuationState,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::bitmap_image::bitmap_image_of;
 use libweb_rust::html::image::{
     ImageDecodeFacts, continue_image, image_decode_facts, image_document_observer, set_lazy_load_resumption_steps,
     wait_for_lazy_load,
@@ -43,7 +44,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
-use crate::html::shared_resource_request::{RequestRef, add_callbacks, request_from_cell};
+use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
 use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
@@ -178,6 +179,39 @@ impl DecodeWaiter {
         None
     }
 
+    /// Resolves the promise once the image of the current request, which has loaded, is decoded, or rejects it if the image
+    /// cannot be decoded.
+    fn settle_once_decoded(&self, vm: &Vm, facts: &ImageDecodeFacts) {
+        // SAFETY: The img element keeps the image data of its current request alive.
+        let Some(image) = facts
+            .image_data
+            .and_then(|image_data| unsafe { bitmap_image_of(image_data) })
+        else {
+            return self.queue_resolve_task(vm);
+        };
+        if image.has_frame() {
+            return self.queue_resolve_task(vm);
+        }
+        let cell = pending_steps(vm, self.clone(), |vm, waiter| {
+            let facts = image_decode_facts(on_main_thread(vm), waiter.image().cell());
+            if let Some(error) = waiter.error_once_fetched(&facts) {
+                return waiter.queue_reject_task(vm, error);
+            }
+            // SAFETY: The img element keeps the image data of its current request alive.
+            let image = facts
+                .image_data
+                .and_then(|image_data| unsafe { bitmap_image_of(image_data) });
+            if image.is_some_and(|image| !image.has_frame()) {
+                return waiter.queue_reject_task(vm, DecodeError::CurrentRequestBroken);
+            }
+            waiter.queue_resolve_task(vm);
+        });
+        // SAFETY: The cell is live, and the decode keeps it alive until it runs the steps.
+        if !unsafe { image.decode_and_then(cell, run_pending_steps) } {
+            self.queue_reject_task(vm, DecodeError::CurrentRequestBroken);
+        }
+    }
+
     /// Queues a global task on the DOM manipulation task source given global to resolve the promise.
     fn queue_resolve_task(&self, vm: &Vm) {
         queue_a_global_task(
@@ -250,7 +284,7 @@ pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: Stored
         // 3. Otherwise, in parallel wait for one of the following cases to occur, and perform the corresponding
         //    actions:
         if facts.state == IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE {
-            return waiter.queue_resolve_task(vm);
+            return waiter.settle_once_decoded(vm, &facts);
         }
         if facts.shared_resource_request.is_none() {
             return waiter.queue_reject_task(vm, DecodeError::CurrentRequestChanged);
@@ -302,7 +336,7 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
             if facts.state == IMAGE_REQUEST_STATE_BROKEN {
                 return waiter.queue_reject_task(vm, DecodeError::CurrentRequestBroken);
             }
-            waiter.queue_resolve_task(vm);
+            waiter.settle_once_decoded(vm, &facts);
         });
         // SAFETY: The document and the cell are live.
         unsafe { web_html_image_element_queue_task(document, cell, run_pending_steps) };
@@ -314,7 +348,15 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
             .unwrap_or(DecodeError::CurrentRequestBroken);
         waiter.queue_reject_task(vm, error);
     });
-    add_callbacks(vm, shared_resource_request, Some(on_finish), Some(on_fail), None, false);
+    add_callbacks(
+        vm,
+        shared_resource_request,
+        Some(on_finish),
+        Some(on_fail),
+        None,
+        PixelUse::Read,
+        false,
+    );
 }
 
 /// Settles a decode() call that waited for the lazy load resumption steps of its img element: if those resumed the
@@ -621,6 +663,7 @@ pub unsafe extern "C" fn web_rust_html_image_queue_continuation(
                 Some(on_finish),
                 Some(on_fail),
                 None,
+                PixelUse::ReadUnlessConnected(image),
                 true,
             );
             // SAFETY: The img element, the shared resource request and the string are live.
@@ -655,6 +698,7 @@ fn await_the_fetch(vm: &Vm, captures: &ImageContinuationCaptures) -> u64 {
         Some(captures.at(ImageContinuation::FetchFinished).once(vm)),
         Some(captures.at(ImageContinuation::FetchFailed).once(vm)),
         Some(captures.at(ImageContinuation::FetchStopped).once(vm)),
+        PixelUse::ReadUnlessConnected(captures.image),
         captures.flags & IMAGE_CONTINUATION_DELAYS_LOAD_EVENT != 0,
     )
 }

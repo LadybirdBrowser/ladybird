@@ -35,7 +35,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
 use crate::dom::document::CppDocument;
 use crate::html::decoded_image_data::{DecodedImageData, register_client, unregister_client};
-use crate::html::shared_resource_request::{RequestRef, add_callbacks, request_from_cell};
+use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
 
 unsafe extern "C" {
     /// Prunes the image resource caches of the document.
@@ -499,7 +499,7 @@ impl CssImageResources {
         let on_finish = OnceSteps::new(vm, LoadCaptures { resources: this, id }, |vm, captures| {
             CssImageResources::did_load(captures.resources, vm, captures.id);
         });
-        add_callbacks(vm, request, Some(on_finish), None, None, true);
+        add_callbacks(vm, request, Some(on_finish), None, None, PixelUse::Drawn, true);
         // Only a new request can have run callbacks since the check for a live resource.
         this.for_new_user(vm, id)
     }

@@ -30,6 +30,7 @@ struct DecodedImage {
     bool is_animated { false };
     u32 loop_count { 0 };
     u32 frame_count { 0 };
+    // Empty for a still image that reached the limit from which its frame is left out.
     Vector<Frame> frames;
     Vector<u32> all_durations;
     Gfx::ColorSpace color_space;
@@ -57,8 +58,9 @@ public:
     virtual ~ImageCodecPlugin();
 
     // An image that can be decoded at reduced sizes is decoded at the smallest one that still covers ideal_size, if
-    // there is one; see Gfx::ImageDecoderPlugin::frame().
-    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size, ESCAPING Function<ErrorOr<void>(DecodedImage&)> on_resolved, ESCAPING Function<void(Error&)> on_rejected) = 0;
+    // there is one; see Gfx::ImageDecoderPlugin::frame(). With a limit, a still image whose frame would take up that many
+    // bytes or more is answered from its header, without its frame.
+    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size, ESCAPING Function<ErrorOr<void>(DecodedImage&)> on_resolved, ESCAPING Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit = {}) = 0;
 
     // Decodes the first frame of an image while the caller waits, for a caller that needs the pixels of an image it
     // decoded before, either again after discarding them or at a larger size than it has.

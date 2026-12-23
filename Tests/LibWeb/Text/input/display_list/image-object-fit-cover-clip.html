@@ -16,7 +16,8 @@
 <script>
     asyncTest((done) => {
         const image = document.createElement("img");
-        image.onload = () => {
+        image.onload = async () => {
+            await image.decode();
             println(internals.dumpDisplayList());
             done();
         };

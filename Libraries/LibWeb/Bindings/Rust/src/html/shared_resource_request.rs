@@ -16,11 +16,14 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, Gc, GcRefCell, Trace, Visitor, Vm};
 
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use libweb_rust::html::decoded_image::{SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::promise::OnceSteps;
+use crate::bindings::world::on_main_thread;
 use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
@@ -85,11 +88,24 @@ impl FetchSteps {
     }
 }
 
+/// What a user does with the pixels of the image that it waits for. A large still image is only decoded before its users
+/// learn that it loaded if one of them reads its pixels, which it may do right then. Otherwise, the image is decoded once
+/// a recording draws it, as it does near the viewport.
+#[derive(Clone, Copy, Trace)]
+pub(crate) enum PixelUse {
+    Drawn,
+    Read,
+    /// The user is an img element. Script loads an image into one outside of a document to read its pixels, or to show
+    /// them the moment it inserts the element.
+    ReadUnlessConnected(DomNode),
+}
+
 /// The callbacks of a user that waits for the fetch.
 #[derive(Trace)]
 struct Callbacks {
     /// Zero once nothing waits for these callbacks anymore.
     id: u64,
+    pixel_use: PixelUse,
     delays_load_event: bool,
     on_finish: Option<FetchSteps>,
     on_fail: Option<FetchSteps>,
@@ -190,6 +206,7 @@ impl SharedResourceRequest {
         on_finish: Option<FetchSteps>,
         on_fail: Option<FetchSteps>,
         on_stop: Option<FetchSteps>,
+        pixel_use: PixelUse,
         delays_load_event: bool,
     ) -> u64 {
         let steps = match self.state() {
@@ -201,6 +218,7 @@ impl SharedResourceRequest {
                 self.next_callbacks_id.set(id + 1);
                 self.callbacks.borrow_mut(vm).push(Callbacks {
                     id,
+                    pixel_use,
                     delays_load_event,
                     on_finish,
                     on_fail,
@@ -248,6 +266,19 @@ impl SharedResourceRequest {
         if self.state() == State::Fetching && nothing_waits && !self.fetch_has_user_without_callbacks.get() {
             self.stop_delaying_load_event();
         }
+    }
+
+    /// Whether a user that waits for the fetch reads the pixels of the image.
+    fn has_user_that_reads_pixels(&self, vm: &Vm) -> bool {
+        self.callbacks
+            .borrow()
+            .iter()
+            .filter(|callbacks| callbacks.id != 0)
+            .any(|callbacks| match callbacks.pixel_use {
+                PixelUse::Drawn => false,
+                PixelUse::Read => true,
+                PixelUse::ReadUnlessConnected(image) => !dom_bindings::is_connected(on_main_thread(vm), image.cell()),
+            })
     }
 
     fn wait_without_callbacks(&self) {
@@ -328,6 +359,7 @@ pub(crate) fn add_callbacks(
     on_finish: Option<OnceSteps>,
     on_fail: Option<OnceSteps>,
     on_stop: Option<OnceSteps>,
+    pixel_use: PixelUse,
     delays_load_event: bool,
 ) -> u64 {
     request.add_callbacks(
@@ -335,6 +367,7 @@ pub(crate) fn add_callbacks(
         on_finish.map(FetchSteps::Rust),
         on_fail.map(FetchSteps::Rust),
         on_stop.map(FetchSteps::Rust),
+        pixel_use,
         delays_load_event,
     )
 }
@@ -392,11 +425,23 @@ pub extern "C" fn web_rust_shared_resource_request_add_callbacks(
     on_finish: Option<&LentCppCell<cpp_class::Steps>>,
     on_fail: Option<&LentCppCell<cpp_class::Steps>>,
     on_stop: Option<&LentCppCell<cpp_class::Steps>>,
+    reads_pixels: bool,
     delays_load_event: bool,
 ) -> u64 {
     let (vm, request) = lent(request);
     let (on_finish, on_fail, on_stop) = (steps(on_finish), steps(on_fail), steps(on_stop));
-    request.add_callbacks(vm, on_finish, on_fail, on_stop, delays_load_event)
+    let pixel_use = if reads_pixels { PixelUse::Read } else { PixelUse::Drawn };
+    request.add_callbacks(vm, on_finish, on_fail, on_stop, pixel_use, delays_load_event)
+}
+
+/// Whether a user that waits for the fetch reads the pixels of the image, rather than only drawing it.
+///
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_shared_resource_request_has_user_that_reads_pixels(
+    request: &EmbedderCell<SharedResourceRequest>,
+) -> bool {
+    let (vm, request) = lent(request);
+    request.has_user_that_reads_pixels(vm)
 }
 
 /// Removes the callbacks with the id, after which the fetch no longer delays the load event for them.

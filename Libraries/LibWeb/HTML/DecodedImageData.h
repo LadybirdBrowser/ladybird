@@ -107,6 +107,9 @@ extern "C" void web_rust_paint_timing_process_an_image_that_finished_loading(DOM
 // of an image that can be decoded at reduced sizes may be smaller than the image's natural size, and is then decoded
 // again at its full size when that is needed.
 GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document&, Gfx::DecodedImageFrame const&, size_t frame_count, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes);
+// Makes the image data of a still image from what its header says. It is decoded once a recording draws it, at the size its
+// draws need, or its pixels are read, or, at the smallest size that still covers ideal_size, once script asks for that.
+GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document&, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size);
 // Makes the image data of a multi-frame image that the decoder streams, which the compositor of the document's page moves
 // through by itself under the id of the first frame.
 GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document&, Platform::DecodedImage&, Gfx::DecodedImageFrame first_frame);
