@@ -1009,8 +1009,7 @@ pub(crate) fn buffer_source_if(
     if let Some(typed_array) = object.downcast::<TypedArrayBase>()
         && let Some(rules) = types.array_buffer_view_type
     {
-        let type_name = format!("{:?}", typed_array.kind());
-        check_buffer_of_buffer_source(vm, &typed_array.viewed_array_buffer(), &type_name, rules)?;
+        check_buffer_of_buffer_source(vm, &typed_array.viewed_array_buffer(), typed_array.class_name(), rules)?;
         return Ok(Some(BufferSource::TypedArray(typed_array)));
     }
 
@@ -1038,8 +1037,7 @@ pub(crate) fn to_array_buffer_view(
         //     1. If types includes a typed array type whose name is the value of V's [[TypedArrayName]] internal slot,
         //        then return the result of converting V to that type.
         if let Some(typed_array) = object.downcast::<TypedArrayBase>() {
-            let type_name = format!("{:?}", typed_array.kind());
-            check_buffer_of_buffer_source(vm, &typed_array.viewed_array_buffer(), &type_name, rules)?;
+            check_buffer_of_buffer_source(vm, &typed_array.viewed_array_buffer(), typed_array.class_name(), rules)?;
             return Ok(ArrayBufferView::TypedArray(typed_array));
         }
     }
