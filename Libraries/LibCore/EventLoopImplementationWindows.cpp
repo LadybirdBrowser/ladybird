@@ -354,7 +354,8 @@ ThreadData* ThreadData::the()
 
 static MutexProtected<HashMap<pid_t, NonnullOwnPtr<EventLoopProcess>>> s_processes;
 
-// Arms (or disarms) the thread's shared waitable timer for the earliest pending deadline.
+// Arms (or disarms) the thread's shared waitable timer for the earliest pending deadline. Only a pump that is about to
+// wait needs this: arming the timer and taking its completion costs more than most of what a zero-delay timer runs.
 static void arm_master_timer(ThreadData& thread_data)
 {
     auto& master_timer = *thread_data.master_timer;
@@ -629,17 +630,8 @@ static void handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& e
     if (packet->type == CompletionType::Timer) {
         auto* master_timer = static_cast<EventLoopMasterTimer*>(packet);
         master_timer->wait_packet_associated = false;
+        // NB: The pump fires the timers that are due once every packet that was taken has been handled.
         thread_data.armed_deadline = {};
-
-        // TimeoutSet fires due timers in registration order for equal deadlines. (This cannot rely on
-        // kernel wakeup order: simultaneously signaled wait completion packets are delivered in LIFO
-        // order.)
-        auto now = MonotonicTime::now();
-        thread_data.timeouts.fire_expired(now);
-        // Zero-interval reloads are rescheduled relative to defer them to the next pump.
-        thread_data.timeouts.absolutize_relative_timeouts(now);
-
-        arm_master_timer(thread_data);
         return;
     }
     if (packet->type == CompletionType::Socket) {
@@ -685,6 +677,25 @@ static void finish_socket_poll(ThreadData& thread_data, ThreadEventQueue& event_
     }
 }
 
+static bool has_due_timer(ThreadData& thread_data)
+{
+    auto earliest = thread_data.timeouts.next_timer_expiration();
+    return earliest.has_value() && *earliest <= MonotonicTime::now();
+}
+
+static void fire_due_timers(ThreadData& thread_data)
+{
+    if (!thread_data.timeouts.next_timer_expiration().has_value())
+        return;
+
+    // TimeoutSet fires due timers in registration order for equal deadlines. (This cannot rely on kernel wakeup order:
+    // simultaneously signaled wait completion packets are delivered in LIFO order.)
+    auto now = MonotonicTime::now();
+    thread_data.timeouts.fire_expired(now);
+    // Zero-interval reloads are rescheduled relative to defer them to the next pump.
+    thread_data.timeouts.absolutize_relative_timeouts(now);
+}
+
 size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
 {
     auto& event_queue = ThreadEventQueue::current();
@@ -703,8 +714,10 @@ size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
 
     bool has_pending_events = event_queue.has_pending_events();
     DWORD timeout = 0;
-    if (!has_pending_events && pump_mode == PumpMode::WaitForEvents)
+    if (!has_pending_events && pump_mode == PumpMode::WaitForEvents && !has_due_timer(*thread_data)) {
+        arm_master_timer(*thread_data);
         timeout = INFINITE;
+    }
 
     start_socket_poll(*thread_data, timeout != 0);
 
@@ -726,6 +739,7 @@ size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
     }
 
     finish_socket_poll(*thread_data, event_queue);
+    fire_due_timers(*thread_data);
 
     return event_queue.process();
 }
@@ -890,7 +904,6 @@ intptr_t EventLoopManagerWindows::register_timer(EventReceiver& object, AK::Dura
     static Atomic<intptr_t> next_timer_id { 1 };
     auto timer_id = next_timer_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
     thread_data->timers.set(timer_id, move(timer));
-    arm_master_timer(*thread_data);
     return timer_id;
 }
 
@@ -902,7 +915,6 @@ void EventLoopManagerWindows::unregister_timer(intptr_t timer_id)
             return;
         if ((*timer)->is_scheduled())
             thread_data->timeouts.unschedule(timer->ptr());
-        arm_master_timer(*thread_data);
     }
 }
 
