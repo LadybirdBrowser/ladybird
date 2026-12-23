@@ -87,6 +87,10 @@ pub struct HelperCall {
     /// the items after the first of `Array.prototype.unshift`, or locales and options. Calls that pass them do not
     /// use the helper.
     pub extra_arguments_are_observable: bool,
+    /// The helper declines for whole kinds of arguments, like a proxy, a source with an accessor, a target with a
+    /// setter, an array or a promise of a subclass, or a promise with own properties, for which a slow path costs
+    /// more than a native call.
+    pub declines_for_whole_kinds: bool,
 }
 
 impl HelperCall {
