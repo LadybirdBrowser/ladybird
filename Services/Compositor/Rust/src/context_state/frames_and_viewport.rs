@@ -292,6 +292,20 @@ impl ContextState {
         IntRect::new(0, 0, self.viewport_size.width, self.viewport_size.height)
     }
 
+    pub fn quantized_high_dynamic_range_headroom(&self) -> Option<f32> {
+        let headroom = self.display_high_dynamic_range_headroom?;
+        // Round down in sixteenths of a stop so small variations do not invalidate tiles.
+        let stops = (ak::math::log2(headroom) * 16.0).floor() / 16.0;
+        // Some screens report 1.0 until a layer requests extended range.
+        Some(ak::math::exp2(stops).min(headroom).max(1.0625))
+    }
+
+    pub fn deliver_worker_display_tick(&mut self) {
+        if let Some(reply) = self.worker_display_tick_reply.take() {
+            reply.send(RequestWorkerDisplayTickResponse {});
+        }
+    }
+
     pub fn set_visibility(&mut self, visibility: ContextVisibility) -> bool {
         if self.visibility == visibility {
             return false;

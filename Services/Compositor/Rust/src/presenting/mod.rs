@@ -41,13 +41,11 @@ use libcompositing_rust::display_list::replay::{
 };
 use libcompositing_rust::host::{FfiRaster, FfiRasterPainter};
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
-use libcompositing_rust::ipc_types::render_clock_server::messages::RequestWorkerDisplayTickResponse;
 use libcompositing_rust::scrolling::DisplayList;
 use libgfx_rust::{
     AffineTransform, Color, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntPoint, IntRect, IntSize,
     enclosing_int_rect,
 };
-use pacing::PacedTickRequest;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
@@ -95,6 +93,9 @@ pub struct PresentingEnvironment<'a> {
     pub now: MonotonicTime,
     pub has_gpu: bool,
     pub window_server_may_show_high_dynamic_range: bool,
+    pub high_dynamic_range_headroom_of_display: Option<f32>,
+    pub presents_from_cpu_memory: bool,
+    pub scales_frames_to_fit: bool,
     pub nested_contexts: &'a dyn NestedContexts,
 }
 
@@ -374,21 +375,8 @@ pub(crate) enum LayerPlanRequest<'a> {
 
 pub struct ContextPresenting {
     pub presents_to_client: bool,
-    pub display_id: Option<u64>,
-    pub display_refresh_rate: f64,
-    /// None on a display that never shows high dynamic range.
-    pub display_high_dynamic_range_headroom: Option<f32>,
-    /// Whether the presentation shows this context's frames from CPU memory for now, as when the UI paints it itself.
-    pub presents_from_cpu_memory: bool,
-    pub scales_frames_to_fit: bool,
     pub belongs_to_remote_layer: bool,
-    /// The viewport size of the frame that the page presented last, which it laid out at.
-    pub size_laid_out_by_page: IntSize,
     pub latest_page_generation: u64,
-    pub rendering_opportunity_request: PacedTickRequest,
-    pub clock_tick_request: PacedTickRequest,
-    pub worker_display_tick_request: PacedTickRequest,
-    pub worker_display_tick_reply: Option<libipc_rust::Reply<RequestWorkerDisplayTickResponse>>,
 
     viewport_size: IntSize,
     device_pixel_ratio: f64,
@@ -430,35 +418,11 @@ pub struct ContextPresenting {
 }
 
 impl ContextPresenting {
-    pub fn deliver_worker_display_tick(&mut self) {
-        if let Some(reply) = self.worker_display_tick_reply.take() {
-            reply.send(RequestWorkerDisplayTickResponse {});
-        }
-    }
-
-    pub fn quantized_high_dynamic_range_headroom(&self) -> Option<f32> {
-        let headroom = self.display_high_dynamic_range_headroom?;
-        // Round down in sixteenths of a stop so small variations do not invalidate tiles.
-        let stops = (ak::math::log2(headroom) * 16.0).floor() / 16.0;
-        // Some screens report 1.0 until a layer requests extended range.
-        Some(ak::math::exp2(stops).min(headroom).max(1.0625))
-    }
-
     pub fn new(presents_to_client: bool) -> Self {
         Self {
             presents_to_client,
-            display_id: None,
-            display_refresh_rate: 60.0,
-            display_high_dynamic_range_headroom: None,
-            presents_from_cpu_memory: false,
-            scales_frames_to_fit: false,
             belongs_to_remote_layer: false,
-            size_laid_out_by_page: IntSize::default(),
             latest_page_generation: 0,
-            rendering_opportunity_request: PacedTickRequest::default(),
-            clock_tick_request: PacedTickRequest::default(),
-            worker_display_tick_request: PacedTickRequest::default(),
-            worker_display_tick_reply: None,
             viewport_size: IntSize::default(),
             device_pixel_ratio: 1.0,
             window_resize_in_progress: false,
@@ -1733,11 +1697,11 @@ impl ContextPresenting {
         self.layers.tile_raster_scratch_surface_release_timer_fired();
     }
 
-    fn allows_lcd_text(&self, frame_inputs: &FrameInputs) -> bool {
+    fn allows_lcd_text(&self, env: &PresentingEnvironment<'_>, frame_inputs: &FrameInputs) -> bool {
         let tree = &frame_inputs.visual_context_tree;
         // LCD coverage follows the physical pixel grid.
         self.backing_stores.publication() == StorePublication::Published
-            && !self.scales_frames_to_fit
+            && !env.scales_frames_to_fit
             // A pinch from zoom 1 keeps the tiles it starts with, scaled, until it rasters at another scale.
             && frame_inputs.raster_scale == 1
             && self.device_pixel_ratio.fract() == 0.0

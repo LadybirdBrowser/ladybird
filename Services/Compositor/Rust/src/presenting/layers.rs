@@ -1465,7 +1465,7 @@ impl ContextPresenting {
         }
         let headroom_of_display_for_gain_maps = env
             .window_server_may_show_high_dynamic_range
-            .then(|| self.quantized_high_dynamic_range_headroom())
+            .then_some(env.high_dynamic_range_headroom_of_display)
             .flatten();
         let live_stack = self.layers.live_stack.as_mut().unwrap();
         let tile_keys_by_layer = &mut live_stack.tile_keys;

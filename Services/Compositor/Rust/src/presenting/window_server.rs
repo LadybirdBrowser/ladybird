@@ -201,7 +201,7 @@ impl ContextPresenting {
         if !env.has_gpu {
             return Err(WhyMediaIsReplayed::NoGpu);
         }
-        if self.presents_from_cpu_memory {
+        if env.presents_from_cpu_memory {
             return Err(WhyMediaIsReplayed::ContextIsPresentedFromCpuMemory);
         }
         let Some(window_server) = env.window_server_of_remote_layer() else {
@@ -351,7 +351,7 @@ impl ContextPresenting {
         if !self.present_compositor_overlays_to_window_server(env, frame, like, overlays_draw_same_as_in_latest_frame) {
             return None;
         }
-        let sublayers = self.sublayers_shown_by_window_server(painted_layers);
+        let sublayers = self.sublayers_shown_by_window_server(env, painted_layers);
         (sublayers.len() <= MAXIMUM_SUBLAYERS_THE_WINDOW_SERVER_SHOWS_OF_FRAME).then_some(sublayers)
     }
 
@@ -527,7 +527,11 @@ impl ContextPresenting {
 
     /// The sublayers the window server shows of a frame that did `painted` with its layers, bottom to top, each group
     /// before the sublayers in it.
-    fn sublayers_shown_by_window_server(&self, painted: &PaintedLayers) -> Vec<PlannedSublayer> {
+    fn sublayers_shown_by_window_server(
+        &self,
+        env: &PresentingEnvironment<'_>,
+        painted: &PaintedLayers,
+    ) -> Vec<PlannedSublayer> {
         let layers = &self.layers.window_server;
         let mut sublayers = Vec::new();
         if !painted.shown_by_window_server() {
@@ -546,7 +550,7 @@ impl ContextPresenting {
         ));
         let index_of_group_of_raster = Some(sublayers.len() - 1);
         // The remote layer scales the sublayers of a frame it scales to fit a view along with the frame.
-        let raster_moves_by_whole_pixels_only = !self.scales_frames_to_fit
+        let raster_moves_by_whole_pixels_only = !env.scales_frames_to_fit
             && painted
                 .raster_to_frame
                 .is_none_or(AffineTransform::is_whole_pixel_translation);

@@ -119,10 +119,10 @@ impl CompositorCore {
         now: MonotonicTime,
         nested_contexts: &'a dyn NestedContexts,
     ) -> PresentingEnvironment<'a> {
-        let context = self.context_if_present(context_id).expect("context exists");
+        let context = self.context_if_present(context_id).expect("context exists").borrow();
         PresentingEnvironment {
             context_id,
-            web_content_client_id: context.borrow().web_content_client_id(),
+            web_content_client_id: context.web_content_client_id(),
             remote_layer: self
                 .remote_layers
                 .borrow()
@@ -134,6 +134,9 @@ impl CompositorCore {
             now,
             has_gpu: self.has_gpu,
             window_server_may_show_high_dynamic_range: self.window_server_may_show_high_dynamic_range.get(),
+            high_dynamic_range_headroom_of_display: context.quantized_high_dynamic_range_headroom(),
+            presents_from_cpu_memory: context.presents_from_cpu_memory,
+            scales_frames_to_fit: context.scales_frames_to_fit,
             nested_contexts,
         }
     }
@@ -187,20 +190,18 @@ impl CompositorCore {
     // that knows its display.
     pub(super) fn display_of(&self, context_id: CompositorContextId) -> (Option<u64>, f64) {
         let own_refresh_rate = self
-            .presenting_of(context_id)
-            .map_or(60.0, |presenting| presenting.borrow().display_refresh_rate);
-        let mut current = Some(context_id);
+            .context_if_present(context_id)
+            .map_or(60.0, |context| context.borrow().display_refresh_rate);
+        let mut current = self.context_if_present(context_id);
         for _ in 0..=self.contexts.len() {
-            let Some(id) = current else { break };
-            if let Some(presenting) = self.presenting_of(id) {
-                let presenting = presenting.borrow();
-                if presenting.display_id.is_some() {
-                    return (presenting.display_id, presenting.display_refresh_rate);
-                }
+            let Some(context) = current else { break };
+            let context = context.borrow();
+            if context.display_id.is_some() {
+                return (context.display_id, context.display_refresh_rate);
             }
-            current = self
-                .context_if_present(id)
-                .and_then(|context| context.borrow().parent_context_id());
+            current = context
+                .parent_context_id()
+                .and_then(|parent| self.context_if_present(parent));
         }
         (None, own_refresh_rate)
     }
@@ -311,11 +312,8 @@ impl CompositorCore {
         {
             return;
         }
-        let mut presenting = presenting.borrow_mut();
-        presenting.mark_pending_present_frame_scheduled();
-        // NB: A context presented to a client asks for the ticks of its own display, which is the one it knows.
-        self.raster
-            .request_vsync(presenting.display_id, presenting.display_refresh_rate);
+        presenting.borrow_mut().mark_pending_present_frame_scheduled();
+        self.request_vsync_for(context_id);
     }
 
     fn schedule_animation_frames_if_needed(&self, context_id: CompositorContextId, now: MonotonicTime) {
@@ -610,7 +608,7 @@ impl CompositorCore {
         // once it is done.
         let hands_off_early = presenting.presents_to_client
             && self.has_gpu
-            && !presenting.presents_from_cpu_memory
+            && !context.borrow().presents_from_cpu_memory
             && self.frame_hand_off(context_id) == FrameHandOff::OnceGpuWorkIsScheduled;
         drop(presenting);
         if switched_lists {
@@ -750,9 +748,9 @@ impl CompositorCore {
             return;
         };
         let presenting = self.presenting_of(context_id);
-        let laid_out_by_page = presenting
-            .as_ref()
-            .is_some_and(|presenting| presenting.borrow().size_laid_out_by_page == viewport_size);
+        let laid_out_by_page = self
+            .context_if_present(context_id)
+            .is_some_and(|context| context.borrow().size_laid_out_by_page == viewport_size);
         let latest_rendered_store = || {
             presenting.as_ref().and_then(|presenting| {
                 presenting
@@ -883,9 +881,13 @@ impl CompositorCore {
         if presenting.borrow().stores_are_retired_while_hidden() {
             return StoreResizeOutcome::Unchanged;
         }
-        let (bound_presentation, display_list) = {
+        let (bound_presentation, display_list, gpu_sharing_allowed) = {
             let context = context.borrow();
-            (context.bound_presentation(), context.display_list())
+            (
+                context.bound_presentation(),
+                context.display_list(),
+                !context.presents_from_cpu_memory,
+            )
         };
         let held_previous_list = display_list
             .as_ref()
@@ -897,7 +899,6 @@ impl CompositorCore {
         } else {
             StorePublication::Unpublished
         };
-        let gpu_sharing_allowed = !presenting.borrow().presents_from_cpu_memory;
         let environment = self.environment(context_id, now, &NoCompositedContexts);
         let outcome = presenting.borrow_mut().resize_backing_stores_if_needed(
             &environment,
@@ -1168,11 +1169,11 @@ impl CompositorCore {
             .collect();
         for id in context_ids {
             self.schedule_animation_frames_if_needed(id, now);
-            let wants_ticks = self.presenting_of(id).is_some_and(|presenting| {
-                let presenting = presenting.borrow();
-                presenting.rendering_opportunity_request.is_requested()
-                    || presenting.clock_tick_request.is_requested()
-                    || presenting.worker_display_tick_request.is_requested()
+            let wants_ticks = self.context_if_present(id).is_some_and(|context| {
+                let context = context.borrow();
+                context.rendering_opportunity_request.is_requested()
+                    || context.clock_tick_request.is_requested()
+                    || context.worker_display_tick_request.is_requested()
             });
             if wants_ticks && self.context_is_effectively_visible_inner(id) {
                 self.request_vsync_for(id);
@@ -1288,11 +1289,10 @@ impl CompositorCore {
     ) {
         let _entered = self.enter();
 
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
-        if !presenting
+        if !context
             .borrow_mut()
             .rendering_opportunity_request
             .request(maximum_frames_per_second)
@@ -1307,7 +1307,7 @@ impl CompositorCore {
         //          next opportunity after the tick has already happened. This keeps heavy frames from waiting an extra
         //          tick.
         if let Some(frame_time) = self.raster.most_recent_tick_time(display_id, now, display_refresh_rate) {
-            let delivery = presenting
+            let delivery = context
                 .borrow_mut()
                 .rendering_opportunity_request
                 .deliver_if_due(frame_time, display_refresh_rate);
@@ -1334,27 +1334,24 @@ impl CompositorCore {
         reply: libipc_rust::Reply<RequestWorkerDisplayTickResponse>,
     ) {
         let _entered = self.enter();
-        let Some(presenting) = self.presenting_of(context_id) else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
         let (display_id, refresh_rate) = self.display_of(context_id);
-        presenting.borrow_mut().worker_display_tick_reply = Some(reply);
-        if !presenting
-            .borrow_mut()
-            .worker_display_tick_request
-            .request(refresh_rate)
+        context.borrow_mut().worker_display_tick_reply = Some(reply);
+        if !context.borrow_mut().worker_display_tick_request.request(refresh_rate)
             || !self.context_is_effectively_visible_inner(context_id)
         {
             return;
         }
         if let Some(frame_time) = self.raster.most_recent_tick_time(display_id, now, refresh_rate)
-            && presenting
+            && context
                 .borrow_mut()
                 .worker_display_tick_request
                 .deliver_if_due(frame_time, refresh_rate)
                 .is_some()
         {
-            presenting.borrow_mut().deliver_worker_display_tick();
+            context.borrow_mut().deliver_worker_display_tick();
             return;
         }
         self.raster.request_vsync(display_id, refresh_rate);
@@ -1365,22 +1362,21 @@ impl CompositorCore {
     pub fn hurry_rendering_opportunity(&self, context_id: CompositorContextId, now: MonotonicTime) {
         let _entered = self.enter();
 
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
+        let Some(context) = self.context_if_present(context_id) else {
             return;
         };
-        if !presenting.borrow().rendering_opportunity_request.is_requested()
+        if !context.borrow().rendering_opportunity_request.is_requested()
             || !self.context_is_effectively_visible_inner(context_id)
         {
             return;
         }
         let (_, display_refresh_rate) = self.display_of(context_id);
         let frame_interval = {
-            let mut presenting = presenting.borrow_mut();
-            let frame_interval = presenting
+            let mut context = context.borrow_mut();
+            let frame_interval = context
                 .rendering_opportunity_request
                 .frame_interval(display_refresh_rate);
-            presenting.rendering_opportunity_request.did_deliver(now);
+            context.rendering_opportunity_request.did_deliver(now);
             frame_interval
         };
         self.post_rendering_opportunity(
@@ -1433,8 +1429,7 @@ impl CompositorCore {
                 }
                 frame_interval
             };
-            let rendering_opportunity =
-                deliver_requested_tick(&mut presenting.borrow_mut().rendering_opportunity_request);
+            let rendering_opportunity = deliver_requested_tick(&mut context.borrow_mut().rendering_opportunity_request);
             if let Some(frame_interval) = rendering_opportunity {
                 self.post_rendering_opportunity(
                     context,
@@ -1445,23 +1440,21 @@ impl CompositorCore {
                     RenderingOpportunityFrameTime::DisplayTick,
                 );
             }
-            if deliver_requested_tick(&mut presenting.borrow_mut().worker_display_tick_request).is_some() {
-                presenting.borrow_mut().deliver_worker_display_tick();
+            if deliver_requested_tick(&mut context.borrow_mut().worker_display_tick_request).is_some() {
+                context.borrow_mut().deliver_worker_display_tick();
             }
 
-            let present_is_scheduled_on_tick_display = {
-                let presenting = presenting.borrow();
-                presenting.pending_present_frame_scheduled() && presenting.display_id == display_id
-            };
+            let present_is_scheduled_on_tick_display =
+                || presenting.borrow().pending_present_frame_scheduled() && context.borrow().display_id == display_id;
             let clock_tick_interval_in_milliseconds =
-                deliver_requested_tick(&mut presenting.borrow_mut().clock_tick_request);
+                deliver_requested_tick(&mut context.borrow_mut().clock_tick_request);
             let tick = self.display_tick_inner(
                 context_id,
                 frame_time,
                 now,
                 &crate::host::DisplayTickInputs {
                     context_is_on_tick_display,
-                    present_is_scheduled_on_tick_display,
+                    present_is_scheduled_on_tick_display: present_is_scheduled_on_tick_display(),
                     clock_tick_interval_in_milliseconds,
                 },
             );
@@ -1484,11 +1477,8 @@ impl CompositorCore {
             self.add_backing_store_for_pending_frame_if_needed(context_id);
             let pending_frame = presenting.borrow_mut().take_pending_present_frame_if_unblocked();
             let Some(pending_frame) = pending_frame else {
-                let present_is_scheduled = {
-                    let presenting = presenting.borrow();
-                    presenting.pending_present_frame_scheduled() && presenting.display_id == display_id
-                };
-                if present_is_scheduled || (tick.needs_animation_frames && context_is_on_tick_display) {
+                if present_is_scheduled_on_tick_display() || (tick.needs_animation_frames && context_is_on_tick_display)
+                {
                     self.raster.request_vsync(display_id, display_refresh_rate);
                 }
                 continue;
@@ -1569,9 +1559,9 @@ impl CompositorCore {
     }
 
     pub(super) fn maximum_display_refresh_rate(&self) -> f64 {
-        self.presenting
+        self.contexts
             .values()
-            .map(|presenting| presenting.borrow().display_refresh_rate)
+            .map(|context| context.borrow().display_refresh_rate)
             .fold(60.0, f64::max)
     }
 }
