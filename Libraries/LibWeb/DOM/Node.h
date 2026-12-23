@@ -150,6 +150,9 @@ struct RustMadePrefix {
 // their classes befriend.
 struct RustElementObjectHooks;
 
+// The same for the nodes other than elements (see DOM/NodeObjects.cpp).
+struct RustNodeObjectHooks;
+
 // Whether T is the C++ shell of a class of nodes whose objects libweb_rust defines whole, as RustObject: it adds no
 // member to the object Rust lays out, has no allocator of its own, so that C++ cannot allocate one, and no destructor
 // that C++ can call, as Rust destroys every one.

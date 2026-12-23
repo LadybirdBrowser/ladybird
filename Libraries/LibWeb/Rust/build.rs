@@ -2489,8 +2489,8 @@ struct NodeClass {
     last_descendant: usize,
     /// Whether the class is a class of elements, whose objects libweb_rust defines (see src/dom/element_objects.rs).
     rust_owned: bool,
-    /// For a class of elements that adds nothing to the class it derives from, whose C++ class is the header-only shell
-    /// that generate_element_shells() writes: whether the class has an IDL interface of its own.
+    /// For a class of nodes that adds nothing to the class it derives from, whose C++ class is the header-only shell
+    /// that generate_node_shells() writes: whether the class has an IDL interface of its own.
     shell: Option<ShellInterface>,
     /// The steps that Rust has for the class, which its shell forwards to.
     forwarded_steps: Vec<ForwardedStep>,
@@ -2614,7 +2614,7 @@ const NAMED_PROPERTY_FORWARDERS: &str = "    virtual bool is_supported_property_
      return names;\n    \
      }\n";
 
-/// Whether the shell of a class of elements has an IDL interface of its own, which DOM/NodeClasses.json says by listing
+/// Whether the shell of a class of nodes has an IDL interface of its own, which DOM/NodeClasses.json says by listing
 /// the class as "shell" or as "non-IDL shell". The shell of an abstract class lists its subclasses after its kind, as in
 /// ["shell", { "SVG::SVGSetElement": "shell" }].
 #[derive(Clone, Copy, PartialEq)]
@@ -2876,11 +2876,11 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
         writeln!(headers, "#include <LibWeb/{}/{}.h>", class.namespace, class.name)?;
     }
     std::fs::write(out_dir.join("DOM/NodeClassHeadersGenerated.h"), headers)?;
-    generate_element_shells(&classes, out_dir)
+    generate_node_shells(&classes, out_dir)
 }
 
-// Writes the C++ class of each class of elements that DOM/NodeClasses.json lists as a shell: a header-only class that
-// adds nothing to the class it derives from. The class keeps the C++ type identity of the elements, for is<>, as<> and
+// Writes the C++ class of each class of nodes that DOM/NodeClasses.json lists as a shell: a header-only class that
+// adds nothing to the class it derives from. The class keeps the C++ type identity of the nodes, for is<>, as<> and
 // the bindings, and the interface name its vtable answers with, and overrides the C++ virtual functions of the steps
 // that Rust has for the class, to forward to them (see ForwardedStep). CMakeLists.txt copies the headers to where
 // <LibWeb/Namespace/Class.h> finds them.
@@ -2889,28 +2889,26 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 // elements of whole, with the vtable pointers DOM/ElementObjects.cpp takes from a probe of the class. One that derives
 // from another class of elements has the payload of that class, which C++ constructs over the prefix libweb_rust made,
 // see DOM::RustMadePrefix. DOM/ElementObjects.cpp checks that each is one or the other.
-fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box<dyn Error>> {
+//
+// A shell that is no element is always made whole, with the vtable pointers DOM/NodeObjects.cpp takes from a probe. It
+// has none of the members that Rust keeps after its base class, which C++ has no use for.
+fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box<dyn Error>> {
     for (index, class) in classes.iter().enumerate() {
         let Some(interface) = class.shell else {
             continue;
         };
         let is_abstract = class.last_descendant != index;
-        let base = &classes[class.parent.expect("a shell is an element")];
-        if !class.rust_owned {
-            return Err(format!(
-                "the shell {} is no class of elements whose objects libweb_rust defines",
-                class.name
-            )
-            .into());
-        }
+        let base = &classes[class.parent.expect("a shell derives from a class of nodes")];
         let wrappable = match interface {
             ShellInterface::Idl => "WEB_WRAPPABLE",
             ShellInterface::NonIdl => "WEB_NON_IDL_WRAPPABLE",
         };
-        let base_has_no_payload = ELEMENT_LAYOUT_CLASSES
-            .iter()
-            .chain(&MEMBERLESS_BASE_CLASSES)
-            .any(|name| *name == base.name);
+        let is_element = class.rust_owned;
+        let base_has_no_payload = !is_element
+            || ELEMENT_LAYOUT_CLASSES
+                .iter()
+                .chain(&MEMBERLESS_BASE_CLASSES)
+                .any(|name| *name == base.name);
         let constructor_argument = if base_has_no_payload {
             "DOM::VtableProbe probe"
         } else {
@@ -2920,8 +2918,10 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
         let (name, base_name) = (&class.name, &base.name);
         let (final_specifier, friend, constructor_access) = if is_abstract {
             ("", "", "protected")
-        } else {
+        } else if is_element {
             (" final", "    friend struct DOM::RustElementObjectHooks;\n", "private")
+        } else {
+            (" final", "    friend struct DOM::RustNodeObjectHooks;\n", "private")
         };
         let header = format!(
             "// Generated by Rust/build.rs from DOM/NodeClasses.json, which lists {name} as a shell.\n\n\
