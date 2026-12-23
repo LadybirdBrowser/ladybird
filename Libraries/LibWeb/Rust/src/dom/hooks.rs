@@ -50,6 +50,7 @@ use crate::html::custom_element_registry::{
     DefinitionFlag, DefinitionName, LifecycleCallback, RawCustomElementDefinition, RawCustomElementRegistry,
 };
 use crate::html::decoded_image::VectorNaturalSize;
+use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
@@ -907,6 +908,20 @@ pub struct ElementStepHooks {
     /// See [`with_temporary_execution_context`].
     pub with_temporary_execution_context:
         unsafe extern "C" fn(node: RawNodeRef, run: unsafe extern "C" fn(*mut c_void), context: *mut c_void),
+    /// See [`create_text_track`].
+    pub create_text_track: unsafe extern "C" fn(track_element: RawNodeRef) -> NonNull<c_void>,
+    /// See [`track_element_attribute_changed`].
+    pub track_element_attribute_changed:
+        unsafe extern "C" fn(text_track: NonNull<c_void>, attribute: TrackElementAttribute, value: usize),
+    /// See [`track_element_inserted`].
+    pub track_element_inserted:
+        unsafe extern "C" fn(text_track: NonNull<c_void>, parent_text_tracks: Option<NonNull<c_void>>),
+    /// See [`track_element_parent_changed`].
+    pub track_element_parent_changed: unsafe extern "C" fn(
+        text_track: NonNull<c_void>,
+        old_text_tracks: Option<NonNull<c_void>>,
+        new_text_tracks: Option<NonNull<c_void>>,
+    ),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1090,6 +1105,65 @@ pub(crate) fn with_temporary_execution_context<'m, F: FnOnce(&mut MainThread<'m>
     // SAFETY: The callback is called on the main thread with a live node, and runs `run_once` with the steps before
     //         it returns.
     unsafe { with_temporary_execution_context(node, run_once::<'m, F>, (&raw mut context).cast()) };
+}
+
+/// Creates the TextTrack of `track_element`, see Bindings/Rust/src/html/text_track.rs. Allocates, but runs no script.
+#[inline]
+pub(crate) fn create_text_track(main_thread: &mut MainThread<'_>, track_element: NodeRef) -> NonNull<c_void> {
+    // SAFETY: The callback is called on the main thread with a live track element.
+    unsafe { (hooks(main_thread).element_steps.create_text_track)(track_element) }
+}
+
+/// Runs the steps of a track element whose attribute changed to the string whose raw word is `value`, or 0 for null, see
+/// Bindings/Rust/src/html/text_track.rs.
+///
+/// # Safety
+///
+/// `text_track` must be the live TextTrack of a track element, and `value` 0 or the raw word of a live string.
+#[inline]
+pub(crate) unsafe fn track_element_attribute_changed(
+    main_thread: &mut MainThread<'_>,
+    text_track: NonNull<c_void>,
+    attribute: TrackElementAttribute,
+    value: usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (hooks(main_thread).element_steps.track_element_attribute_changed)(text_track, attribute, value) };
+}
+
+/// Runs the steps of a track element that was inserted, whose parent is a media element with the TextTrackList
+/// `parent_text_tracks`, if any, see Bindings/Rust/src/html/text_track.rs.
+///
+/// # Safety
+///
+/// `text_track` must be the live TextTrack of a track element, and the list must be live.
+#[inline]
+pub(crate) unsafe fn track_element_inserted(
+    main_thread: &mut MainThread<'_>,
+    text_track: NonNull<c_void>,
+    parent_text_tracks: Option<NonNull<c_void>>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (hooks(main_thread).element_steps.track_element_inserted)(text_track, parent_text_tracks) };
+}
+
+/// Runs the steps of a track element whose parent changed, from a media element with the TextTrackList
+/// `old_text_tracks`, if any, to one with `new_text_tracks`, if any, see Bindings/Rust/src/html/text_track.rs.
+///
+/// # Safety
+///
+/// `text_track` must be the live TextTrack of a track element, and the lists must be live.
+#[inline]
+pub(crate) unsafe fn track_element_parent_changed(
+    main_thread: &mut MainThread<'_>,
+    text_track: NonNull<c_void>,
+    old_text_tracks: Option<NonNull<c_void>>,
+    new_text_tracks: Option<NonNull<c_void>>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        (hooks(main_thread).element_steps.track_element_parent_changed)(text_track, old_text_tracks, new_text_tracks);
+    };
 }
 
 /// Registers the DOM's callbacks.

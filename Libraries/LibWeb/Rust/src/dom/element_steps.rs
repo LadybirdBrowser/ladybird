@@ -65,6 +65,7 @@ use crate::html::frame;
 use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::html_html_element;
+use crate::html::html_track_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image;
@@ -812,6 +813,16 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(title::insertion_steps)
             .with_removing_steps(title::removing_steps)
             .with_children_changed_steps(title::children_changed_steps),
+    ),
+    (
+        NodeClassId::HTMLTrackElement,
+        ElementSteps::NONE
+            .with_payload(&html_track_element::PAYLOAD)
+            .with_creation_steps(html_track_element::creation_steps)
+            .with_attribute_change_steps(html_track_element::attribute_change_steps)
+            .with_insertion_steps(html_track_element::insertion_steps)
+            .with_removing_steps(html_track_element::removing_steps)
+            .with_moving_steps(html_track_element::moving_steps),
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
     (
