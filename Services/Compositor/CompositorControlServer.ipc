@@ -4,7 +4,6 @@
 #include <LibGfx/Point.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/File.h>
-#include <LibIPC/TransportHandle.h>
 
 endpoint CompositorControlServer
 {
@@ -12,10 +11,11 @@ endpoint CompositorControlServer
 
     [RustReceiver] set_window_server_may_show_high_dynamic_range(bool may_show) =|
 
-    connect_web_content() => (IPC::TransportHandle handle, i32 web_content_connection_id)
-    connect_render_clock(i32 web_content_connection_id, IPC::TransportHandle handle) =|
+    connect_web_content(i32 web_content_connection_id, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client) =|
+    connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client) =|
     connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end) =|
-    create_presentation_connection(bool synthesizes_scroll_momentum, bool scrolls_elastically) => (IPC::TransportHandle handle, u64 presentation_id)
+    // Synchronous, so that the browser finds out as it launches the Compositor if that one ends before it is up.
+    create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) => (u64 presentation_id)
     [RustReceiver] bind_presentation(Web::CompositorContextId context_id, u64 presentation_id) => ()
     // The host handle's kind is None where the presentation has no remote layers.
     [RustReceiver] create_remote_layer(u64 presentation_id, u64 remote_layer_id) => (Compositing::RemoteLayerHostHandle host_handle)

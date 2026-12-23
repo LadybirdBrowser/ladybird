@@ -17,13 +17,15 @@
 #include <AK/RefPtr.h>
 #include <LibCore/Forward.h>
 #include <LibGfx/Point.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibThreading/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Page/CompositorContextId.h>
+
+class RenderClockClientEndpoint;
 
 namespace Web::Layout::RustFFI {
 
@@ -77,7 +79,7 @@ public:
 
     // Takes up a channel to the Compositor on the clock thread, in place of the previous one and with nothing armed.
     // Blocks until the channel exists.
-    ErrorOr<void> attach(IPC::TransportHandle);
+    ErrorOr<void> attach(IPC::ChannelEnd<RenderClockClientEndpoint> const&);
 
     // Asynchronous. Hands the pointer moves over the context to `ticks` from now on, until another document's ticks take
     // their place or the channel is lost, and arms the context's ticks for them where they ask for them; with
@@ -116,7 +118,7 @@ private:
     void run_on_clock_thread_and_wait(Function<void()>);
 
     // On the clock thread.
-    ErrorOr<void> replace_channel(IPC::TransportHandle);
+    ErrorOr<void> replace_channel(IPC::ChannelEnd<RenderClockClientEndpoint> const&);
     void drop_channel();
 
     NonnullRefPtr<Threading::Thread> m_thread;

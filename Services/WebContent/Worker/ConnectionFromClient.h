@@ -128,7 +128,8 @@ private:
 
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;
     bool m_did_ask_for_compositor_connection { false };
-    u64 m_compositor_generation { 0 };
+    // Empty while the browser has yet to say which Compositor gets the channel.
+    Optional<u64> m_compositor_generation;
 
     // FIXME: Route console messages to the Browser UI using a ConsoleClient
 

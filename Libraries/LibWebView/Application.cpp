@@ -38,7 +38,7 @@
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
@@ -2420,26 +2420,23 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
     if (web_content_client.compositor_connection_id({}).has_value())
         return {};
 
-    if (!m_compositor_client)
+    if (!can_send_compositor_process_ipc(m_compositor_client))
         return Error::from_string_literal("Compositor process is not available");
 
-    auto response_or_error = m_compositor_client->try_connect_web_content();
-    if (response_or_error.is_error())
-        return Error::from_string_literal("Compositor process disconnected while connecting WebContent");
-    auto response = response_or_error.release_value();
+    auto channel = TRY((IPC::create_channel<CompositorWebContentServerEndpoint, CompositorWebContentClientEndpoint>()));
+    auto render_clock_channel = TRY((IPC::create_channel<RenderClockServerEndpoint, RenderClockClientEndpoint>()));
 
-    // The render clock channel is made here, so neither process is handed an end of the other's choosing.
-    auto render_clock_channel = TRY(IPC::TransportHandle::create_pair());
-
-    web_content_client.set_compositor_connection_id({}, response.web_content_connection_id());
+    auto web_content_connection_id = m_next_web_content_connection_id++;
+    m_compositor_client->async_connect_web_content(web_content_connection_id, channel.first);
+    m_compositor_client->async_connect_render_clock(web_content_connection_id, render_clock_channel.first);
+    web_content_client.set_compositor_connection_id({}, web_content_connection_id);
     // The process can name the frames of its screenshots to the Compositor once it is handed its end of the connection,
     // so the Compositor is asked for them first.
     for (auto const& [request_id, screenshot] : m_pending_screenshots) {
         if (screenshot.client.ptr() == &web_content_client)
-            ask_compositor_for_screenshot(request_id, response.web_content_connection_id());
+            ask_compositor_for_screenshot(request_id, web_content_connection_id);
     }
-    m_compositor_client->async_connect_render_clock(response.web_content_connection_id(), move(render_clock_channel.first));
-    web_content_client.async_connect_to_compositor_process(response.take_handle(), move(render_clock_channel.second), web_content_client.last_keyboard_dispatch_id());
+    web_content_client.async_connect_to_compositor_process(channel.second, render_clock_channel.second, web_content_client.last_keyboard_dispatch_id());
     return {};
 }
 
@@ -2452,19 +2449,16 @@ bool Application::connect_video_presentation_to_compositor(WebContentClient& web
     return true;
 }
 
-void Application::connect_worker_to_compositor(WebWorkerClient& worker, IPC::Reply<IPC::TransportHandle, u64> reply)
+void Application::connect_worker_to_compositor(WebWorkerClient& worker, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client, IPC::Reply<u64> reply)
 {
     if (can_send_compositor_process_ipc(m_compositor_client)) {
-        auto response = m_compositor_client->try_connect_web_content();
-        if (!response.is_error()) {
-            reply(response.release_value().take_handle(), m_compositor_generation);
-            return;
-        }
+        m_compositor_client->async_connect_web_content(m_next_web_content_connection_id++, client);
+        reply(m_compositor_generation);
+        return;
     }
 
-    m_workers_awaiting_compositor.remove_all_matching([](auto const& pending) { return !pending.worker || !pending.worker->is_open(); });
-    if (!any_of(m_workers_awaiting_compositor, [&](auto const& pending) { return pending.worker.ptr() == &worker; }))
-        m_workers_awaiting_compositor.append({ worker.make_weak_ptr<WebWorkerClient>(), move(reply) });
+    m_workers_awaiting_compositor.remove_all_matching([&](auto const& pending) { return !pending.worker || !pending.worker->is_open() || pending.worker.ptr() == &worker; });
+    m_workers_awaiting_compositor.append({ worker.make_weak_ptr<WebWorkerClient>(), move(client), move(reply) });
 }
 
 void Application::register_compositor_context(WebContentClient& web_content_client, Web::CompositorContextId context_id, Optional<Web::PageId> page_id)
@@ -3438,13 +3432,12 @@ ErrorOr<void> Application::launch_compositor_process()
 
     update_compositor_high_dynamic_range_surfaces();
 
-    auto presentation_or_error = m_compositor_client->try_create_presentation_connection(!platform_reports_scroll_momentum(), platform_scrolls_elastically());
-    if (presentation_or_error.is_error())
+    auto presentation_channel = TRY(IPC::open_channel<CompositorPresentationClient>());
+    auto presentation_id = m_compositor_client->try_create_presentation_connection(move(presentation_channel.peer_end), !platform_reports_scroll_momentum(), platform_scrolls_elastically());
+    if (presentation_id.is_error())
         return Error::from_string_literal("Compositor process disconnected while creating presentation connection");
-    auto presentation = presentation_or_error.release_value();
-    auto transport = TRY(presentation.take_handle().create_transport());
-    m_compositor_presentation_client = adopt_ref(*new CompositorPresentationClient(move(transport)));
-    m_compositor_presentation_id = presentation.presentation_id();
+    m_compositor_presentation_client = presentation_channel.connection;
+    m_compositor_presentation_id = presentation_id.value();
     m_compositor_presentation_client->async_set_scrollbar_track_press_jumps(platform_scrollbar_track_press_jumps());
     platform_scrollbar_visibility_changed();
     send_motion_preference_to_compositor();
@@ -3659,9 +3652,9 @@ void Application::bring_up_compositor_process()
         client->notify_compositor_process_reconnected({});
 
     auto workers = move(m_workers_awaiting_compositor);
-    for (auto& [weak_worker, reply] : workers) {
+    for (auto& [weak_worker, client, reply] : workers) {
         if (auto worker = weak_worker.strong_ref(); worker && worker->is_open())
-            connect_worker_to_compositor(*worker, move(reply));
+            connect_worker_to_compositor(*worker, move(client), move(reply));
     }
     WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
 }

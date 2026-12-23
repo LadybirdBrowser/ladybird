@@ -21,6 +21,7 @@
 #include <LibGfx/Rect.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
@@ -28,6 +29,8 @@
 #include <LibWeb/Export.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/Page/PageId.h>
+
+class RenderClockClientEndpoint;
 
 namespace Compositing::RustFFI {
 
@@ -121,7 +124,7 @@ public:
     void ensure_image_decoder_channel();
     // Takes up the render clock channel the Browser made between this process and the Compositor, which delivers
     // display ticks over it from then on.
-    void attach_render_clock(IPC::TransportHandle);
+    void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const&);
     Function<void(Web::PageId page_id, Web::MouseEvent)> on_mouse_event;
     Function<void(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll)> on_keyboard_scroll_finished;
     Function<void(Web::PageId page_id, Web::PinchEvent)> on_pinch_event;

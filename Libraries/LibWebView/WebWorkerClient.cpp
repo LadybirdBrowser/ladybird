@@ -356,9 +356,9 @@ void WebWorkerClient::did_release_image_decoder()
         ImageDecoderManager::the().process_did_release_decoder(child_id(), *generation);
 }
 
-void WebWorkerClient::request_compositor_connection(IPC::Reply<IPC::TransportHandle, u64> reply)
+void WebWorkerClient::request_compositor_connection(IPC::ChannelEnd<CompositorWebContentServerEndpoint> client, IPC::Reply<u64> reply)
 {
-    Application::the().connect_worker_to_compositor(*this, move(reply));
+    Application::the().connect_worker_to_compositor(*this, move(client), move(reply));
 }
 
 void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message)

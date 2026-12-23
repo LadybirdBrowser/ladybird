@@ -119,14 +119,14 @@ bool RenderClock::invoke_on_clock_thread(Function<void()> function)
     return event_loop->deferred_invoke(move(function));
 }
 
-ErrorOr<void> RenderClock::attach(IPC::TransportHandle handle)
+ErrorOr<void> RenderClock::attach(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
 {
     Mutex result_mutex;
     ConditionVariable result_condition { result_mutex };
     Optional<ErrorOr<void>> result;
 
-    auto invoked = invoke_on_clock_thread([&, handle = move(handle)]() mutable {
-        auto channel_result = replace_channel(move(handle));
+    auto invoked = invoke_on_clock_thread([&] {
+        auto channel_result = replace_channel(end);
         MutexLocker locker(result_mutex);
         result = move(channel_result);
         result_condition.broadcast();
@@ -140,13 +140,12 @@ ErrorOr<void> RenderClock::attach(IPC::TransportHandle handle)
     return result.release_value();
 }
 
-ErrorOr<void> RenderClock::replace_channel(IPC::TransportHandle handle)
+ErrorOr<void> RenderClock::replace_channel(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
 {
     // A new channel starts with nothing armed: the contexts armed on the previous one were armed for a Compositor that
     // is gone.
     drop_channel();
-    auto transport = TRY(handle.create_transport());
-    m_channel = adopt_ref(*new RenderClockChannel(move(transport), *this));
+    m_channel = TRY(end.connect<RenderClockChannel>(*this));
     m_poster_of_channel = IPC::ThreadSafeMessagePoster::create(m_channel->transport());
     RustFFI::render_clock_lanes_replace_channel(&m_lanes, m_poster_of_channel->to_ffi_with_one_reference());
     return {};

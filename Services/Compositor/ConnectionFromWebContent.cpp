@@ -36,15 +36,15 @@ void ConnectionFromWebContent::die()
         m_on_death(*this);
 }
 
-void ConnectionFromWebContent::install_render_clock_channel(IPC::TransportHandle handle)
+void ConnectionFromWebContent::install_render_clock_channel(IPC::ChannelEnd<RenderClockServerEndpoint> const& client)
 {
-    auto transport_or_error = handle.create_transport();
-    if (transport_or_error.is_error()) {
-        dbgln("Compositor: Could not take up a render clock channel: {}", transport_or_error.error());
+    auto connection = client.connect<RenderClockConnection>(client_id());
+    if (connection.is_error()) {
+        dbgln("Compositor: Could not take up a render clock channel: {}", connection.error());
         return;
     }
     // A new channel replaces the one before it, whose requests were for the contexts the process armed then.
-    m_render_clock_connection = RenderClockConnection::construct(transport_or_error.release_value(), client_id());
+    m_render_clock_connection = connection.release_value();
     m_render_clock_connection->on_raw_message = [this](IPC::RawMessage& message) {
         auto outcome = m_compositor_state->handle_message_from_render_clock(web_content_client_id(), message);
         if (outcome.misbehavior.has_value())

@@ -15,7 +15,6 @@
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibMediaClient/MediaServerControllerClient.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/HTML/BroadcastChannelMessage.h>
@@ -28,6 +27,7 @@
 #include <WebContent/WebWorkerClientEndpoint.h>
 #include <WebContent/WebWorkerServerEndpoint.h>
 
+class CompositorWebContentServerEndpoint;
 class ImageDecoderServerEndpoint;
 class MediaServerEndpoint;
 class ServiceWorkerFetchClientEndpoint;
@@ -93,7 +93,7 @@ public:
     virtual void request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client) override;
     virtual void request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) override;
     virtual void did_release_image_decoder() override;
-    virtual void request_compositor_connection(IPC::Reply<IPC::TransportHandle, u64> reply) override;
+    virtual void request_compositor_connection(IPC::ChannelEnd<CompositorWebContentServerEndpoint> client, IPC::Reply<u64> reply) override;
     virtual void did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage) override;
     virtual void register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) override;
     virtual Messages::WebWorkerClient::ConnectToIndexedDbResponse connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) override;

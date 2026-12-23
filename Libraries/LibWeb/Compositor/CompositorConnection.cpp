@@ -18,10 +18,10 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/Typeface.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Limits.h>
 #include <LibIPC/Transport.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
@@ -69,11 +69,11 @@ void CompositorConnection::ensure_video_presentation_channel()
     dbgln_if(VIDEO_PRESENTATION_CHANNEL_DEBUG, "WebContent: asked the Browser for a video presentation channel to the Compositor");
 }
 
-void CompositorConnection::attach_render_clock(IPC::TransportHandle handle)
+void CompositorConnection::attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
 {
     if (!can_send_message_to_compositor())
         return;
-    if (auto result = RenderClock::the().attach(move(handle)); result.is_error())
+    if (auto result = RenderClock::the().attach(end); result.is_error())
         dbgln("Failed to attach the render clock to the compositor: {}", result.error());
 }
 

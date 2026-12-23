@@ -5,7 +5,6 @@
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/MediaSession.h>
 #include <LibWebCommon/Bindings/Navigation.h>
@@ -107,7 +106,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     connect_to_request_server(IPC::ChannelEnd<RequestClientEndpoint> end, int client_id, Optional<Utf16String> top_level_site) =|
     connect_to_test_endpoint(IPC::ChannelEnd<WebContentTestServerEndpoint> end) =|
     disconnect_from_image_decoder() =|
-    connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) =|
+    connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id) =|
     compositor_process_reconnected() =|
     set_site_compatibility_data(JsonValue data) =|
     set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot) =|
