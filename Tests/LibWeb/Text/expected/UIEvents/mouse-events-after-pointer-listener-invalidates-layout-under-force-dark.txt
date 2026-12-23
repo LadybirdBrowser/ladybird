@@ -1,0 +1,8 @@
+append an element
+  mouseover at 30,40
+remove an element
+  mouseover at 30,40
+resize the list
+  mouseover at 30,40
+show a popover
+  mouseover at 30,40

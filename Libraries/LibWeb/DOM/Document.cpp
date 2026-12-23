@@ -2720,7 +2720,11 @@ Layout::RustFFI::FfiPaintPreparationHostCallbacks Document::paint_preparation_ho
             auto& document = *static_cast<Document*>(context);
             viewport->visual_context_tree_inputs = Painting::visual_context_tree_inputs(document);
             auto navigable = document.navigable();
-            viewport->visual_context_tree_inputs.force_dark = navigable && navigable->force_dark_applies_to_active_document();
+            // A pointer event can prepare these after a listener made layout stale — so, the last answer stands until layout
+            // is up to date again.
+            if (!document.layout_is_known_stale())
+                document.m_force_dark_applied_to_visual_contexts = navigable && navigable->force_dark_applies_to_active_document();
+            viewport->visual_context_tree_inputs.force_dark = document.m_force_dark_applied_to_visual_contexts;
             viewport->device_viewport_size = navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {}; },
         .svg_paint_resources_document = [](void* context) -> Node const* {
             auto const& document = *static_cast<Document*>(context);
