@@ -10,11 +10,9 @@
 #pragma once
 
 #include <AK/Utf16View.h>
-#include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/FileAPI/FileList.h>
-#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
@@ -128,10 +126,6 @@ public:
     WebIDL::UnsignedLong size() const;
     Optional<u32> number_input_size_in_characters() const;
 
-    WebIDL::UnsignedLong height() const;
-
-    WebIDL::UnsignedLong width() const;
-
     Color value_as_color() const;
 
     enum class CommitChange : u8 {
@@ -184,8 +178,6 @@ public:
     virtual bool uses_button_layout() const override { return has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT); }
     bool is_allowed_to_be_readonly() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_READONLY_APPLIES); }
 
-    // NB: What the image box of an image button shows.
-
 private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
@@ -202,10 +194,7 @@ private:
     virtual bool supports_dimension_attributes() const override { return type_state() == TypeAttributeState::ImageButton; }
 
     virtual void visit_edges(Cell::Visitor&) override;
-    virtual void finalize() override;
     virtual void adopted_from(DOM::Document&) override;
-
-    WebIDL::ExceptionOr<void> handle_src_attribute(Utf16View value);
 
     // NB: This is the first member, where libweb_rust finds it, see Rust/src/html/text_control.rs.
     DOM::RustFFI::TextControlCore m_text_control_core {
@@ -238,19 +227,9 @@ private:
     struct TypeSpecificState {
         AK_ALLOC_WITH_KMALLOC;
 
-        // The image an image button shows, which libweb_rust reads at the start of the state, see
-        // Rust/src/html/image_provider.rs.
-        DOM::RustFFI::ImageProviderCore image_provider_core {};
-
-        GC::Ptr<SharedResourceRequest> resource_request() const { return static_cast<SharedResourceRequest*>(const_cast<void*>(image_provider_core.resource_request)); }
-
         // The parts of the shadow tree of a range, color, search, number or file input or an image button, which
-        // libweb_rust reads right after the image, see Rust/src/html/input_shadow_tree.rs.
+        // libweb_rust reads at the start of the state, see Rust/src/html/input_shadow_tree.rs.
         DOM::RustFFI::InputShadowParts shadow_parts {};
-
-        // The state of an image button.
-        Optional<DOM::DocumentLoadEventDelayer> load_event_delayer;
-        Utf16String last_src_value;
 
         // The selected files of a file input.
         // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
@@ -265,8 +244,6 @@ private:
     bool close_data_list_suggestions();
     bool move_data_list_highlight(bool down);
     bool accept_highlighted_suggestion();
-
-    GC::Ptr<DecodedImageData> image_data() const;
 };
 
 }

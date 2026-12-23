@@ -10,8 +10,7 @@
 //! an image button, and the button and the label of a file input. C++ keeps the event listeners of the buttons.
 //!
 //! The element keeps the parts of these trees in a TextInputParts, which C++ allocates the first time the element makes
-//! the tree of a text input, and in an InputShadowParts at the start of its type specific state, right after its
-//! ImageProviderCore. C++ traces both.
+//! the tree of a text input, and in an InputShadowParts at the start of its type specific state. C++ traces both.
 
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
@@ -98,8 +97,8 @@ pub struct TextInputParts {
     pub placeholder_text_node: NodeMember,
 }
 
-/// The parts of the shadow tree of an input of another type than a text input, which C++ allocates at
-/// INPUT_SHADOW_PARTS_OFFSET in the type specific state of HTMLInputElement.
+/// The parts of the shadow tree of an input of another type than a text input, which C++ allocates at the
+/// start of the type specific state of HTMLInputElement.
 #[repr(C)]
 pub struct InputShadowParts {
     pub slider_runnable_track: NodeMember,
@@ -118,9 +117,9 @@ pub struct InputShadowParts {
 
 /// Where HTMLInputElement holds the pointer to its TextInputParts, as HTML/HTMLInputElement.cpp asserts.
 pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 232;
-/// Where the type specific state of HTMLInputElement holds its InputShadowParts, right after its ImageProviderCore, as
+/// Where HTMLInputElement holds the pointer to its type specific state, which starts with its InputShadowParts, as
 /// HTML/HTMLInputElement.cpp asserts.
-pub const INPUT_SHADOW_PARTS_OFFSET: usize = 16;
+pub const HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET: usize = 240;
 
 /// What C++ asks of the shadow tree of an input element, see rust_html_input_shadow_tree_step().
 #[repr(u8)]
@@ -129,7 +128,6 @@ pub const INPUT_SHADOW_PARTS_OFFSET: usize = 16;
 pub enum InputShadowTreeStep {
     ComputedPropertiesChanged,
     EnsureTextNode,
-    UpdateImageButtonAltTextShadowTree,
     UpdateFileInputShadowTree,
 }
 
@@ -180,12 +178,8 @@ fn ensure_text_input_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef)
 }
 
 fn shadow_parts<'a>(input: NodeRef) -> Option<&'a InputShadowParts> {
-    // SAFETY: The parts live at the offset in the type specific state, which lives as long as the element.
-    allocation_at(
-        input,
-        crate::html::image_provider::HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET,
-    )
-    .map(|state| unsafe { state.add(INPUT_SHADOW_PARTS_OFFSET).cast().as_ref() })
+    // SAFETY: The parts start the type specific state, which lives as long as the element.
+    allocation_at(input, HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET).map(|state| unsafe { state.cast().as_ref() })
 }
 
 fn ensure_shadow_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a InputShadowParts {
@@ -1229,7 +1223,7 @@ fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
     set_part(&parts.image_button_alt_text_node, None);
 }
 
-fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // Whether an image button renders as its alternative text decides which box it asks for.
     record_element_facts(main_thread, input, ELEMENT_FACTS_BOX_KIND);
 
@@ -1370,9 +1364,6 @@ pub extern "C" fn rust_html_input_shadow_tree_step(
             update_shadow_tree(&mut main_thread, input);
         }
         InputShadowTreeStep::EnsureTextNode => return ensure_text_node(&mut main_thread, input).is_some(),
-        InputShadowTreeStep::UpdateImageButtonAltTextShadowTree => {
-            update_image_button_alt_text_shadow_tree(&mut main_thread, input);
-        }
         InputShadowTreeStep::UpdateFileInputShadowTree => update_file_input_shadow_tree(&mut main_thread, input),
     }
     false

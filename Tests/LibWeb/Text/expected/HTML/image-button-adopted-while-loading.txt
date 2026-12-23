@@ -1,0 +1,2 @@
+The document that adopted the image button waited for its image: true
+40x30

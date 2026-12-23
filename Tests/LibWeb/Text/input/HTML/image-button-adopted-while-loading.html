@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe></iframe>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = `image-button-${crypto.randomUUID()}`;
+        const imageURL = await server.createEcho("GET", `/${token}.svg`, {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"></svg>`,
+            wait_for_unblock: token,
+        });
+
+        const frame = document.querySelector("iframe");
+        frame.contentDocument.open();
+        frame.contentDocument.write("<body>");
+
+        const input = document.createElement("input");
+        input.type = "image";
+        const imageLoad = new Promise(resolve => input.addEventListener("load", resolve));
+        input.src = imageURL;
+        await server.waitForRequest(imageURL);
+        frame.contentDocument.body.append(input);
+
+        let unblocked = false;
+        const frameLoad = new Promise(resolve => frame.addEventListener("load", resolve)).then(() => {
+            println(`The document that adopted the image button waited for its image: ${unblocked}`);
+        });
+        frame.contentDocument.close();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        unblocked = true;
+        await fetch(new URL(`/unblock/${token}`, imageURL), { mode: "no-cors" });
+        await frameLoad;
+        await imageLoad;
+        println(`${input.width}x${input.height}`);
+    });
+</script>
