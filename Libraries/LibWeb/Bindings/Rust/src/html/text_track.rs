@@ -681,6 +681,12 @@ impl TextTrack {
             list.add_newly_introduced_cues(vm, &self.list_of_cues.borrow());
             list.queue_track_event_task(TrackListEvent::AddTrack, self.this());
             TextTrackList::text_track_corresponding_to_track_element_added(vm, list);
+
+            // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
+            // When a text track corresponding to a track element experiences any of the following circumstances, the
+            // user agent must start the track processing model for that text track and its track element:
+            // - The track element's parent element changes and the new parent is a media element.
+            self.start_the_track_processing_model(vm);
         }
     }
 

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div><track src="data:text/vtt,WEBVTT%0A%0A00:00.000%20--%3E%2000:10.000%0ACue%0A"></div>
+<video></video>
+<script>
+    asyncTest(done => {
+        const track = document.querySelector("track");
+        track.track.mode = "hidden";
+        track.onload = () => {
+            println(`Loaded with ${track.track.cues.length} cue`);
+            done();
+        };
+        document.querySelector("video").moveBefore(track, null);
+    });
+</script>
