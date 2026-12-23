@@ -188,11 +188,6 @@ impl screen_capture_server_control::Handler for HubMessages {
         )
     }
 
-    fn cancel_selection(&mut self, message: messages::CancelSelection) -> Result<(), Misbehavior> {
-        self.0.cancel_selection(message.session_id);
-        Ok(())
-    }
-
     fn end_session(&mut self, message: messages::EndSession) -> Result<(), Misbehavior> {
         self.0.end_session(message.session_id);
         Ok(())

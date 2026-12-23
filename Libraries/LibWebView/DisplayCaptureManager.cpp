@@ -438,10 +438,6 @@ void DisplayCaptureManager::carry_out(Commands const& commands)
             }
             break;
         }
-        case FFI::FfiDisplayCaptureCommandKind::CancelSelection:
-            if (auto* server = renderer ? renderer->screen_capture_server() : nullptr)
-                server->async_cancel_selection(command.session);
-            break;
         case FFI::FfiDisplayCaptureCommandKind::EndSession:
             if (auto* server = renderer ? renderer->screen_capture_server() : nullptr)
                 server->async_end_session(command.session);

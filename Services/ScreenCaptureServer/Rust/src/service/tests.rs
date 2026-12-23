@@ -751,40 +751,18 @@ fn chosen_sources_share_the_bound_and_the_ids_of_selected_ones() {
         (one_too_many, ScreenCapture_SelectionFailure::Failed)
     );
 
-    harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
+    harness.hub.post(hub_messages::EndSession { session_id: 1 });
     expect_selection_failed(harness.next_hub_message());
     harness
         .hub
         .use_chosen_source(one_too_many + 1, chosen(SurfaceKind::Monitor, "Screen 1"));
     expect_source_selected(harness.next_hub_message());
 
-    // A session that was answered stays as it is when Hub cancels it.
-    harness.hub.post(hub_messages::CancelSelection {
-        session_id: one_too_many + 1,
-    });
-    harness.assert_hub_heard_nothing_more();
-
     // An id that a selection used is not used again for a chosen source.
     harness
         .hub
         .use_chosen_source(2, chosen(SurfaceKind::Monitor, "Screen 1"));
     harness.wait_until_server_ends();
-}
-
-#[test]
-fn hub_cancels_a_pending_selection_once() {
-    let mut harness = Harness::new();
-    harness.start_pending_selection(1);
-    harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
-    assert_eq!(
-        expect_selection_failed(harness.next_hub_message()),
-        (1, ScreenCapture_SelectionFailure::CancelledByHub)
-    );
-
-    harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
-    harness.hub.post(hub_messages::EndSession { session_id: 1 });
-    harness.select(2, SyntheticSelection::Monitor);
-    harness.assert_hub_heard_nothing_more();
 }
 
 #[test]
@@ -841,7 +819,7 @@ fn a_cancelled_selection_whose_picker_stays_up_is_answered_once_the_picker_is() 
         let picker = PickerThatStaysUp::default();
         let mut harness = Harness::with_backend(Box::new(picker.clone()));
         harness.hub.start_selection(1, offering_both());
-        harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
+        harness.hub.post(hub_messages::EndSession { session_id: 1 });
         // The server takes what Hub asks in order, so it cancelled the selection before it connected the renderer.
         harness.connect_renderer();
         // Hub starts no other selection, which the picker's answer could be taken for, until it hears of this one.
@@ -856,7 +834,6 @@ fn a_cancelled_selection_whose_picker_stays_up_is_answered_once_the_picker_is() 
             expect_selection_failed(harness.next_hub_message()),
             (1, ScreenCapture_SelectionFailure::CancelledByHub)
         );
-        harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
         harness.hub.post(hub_messages::EndSession { session_id: 1 });
         harness.assert_hub_heard_nothing_more();
 
@@ -864,16 +841,6 @@ fn a_cancelled_selection_whose_picker_stays_up_is_answered_once_the_picker_is() 
         harness.post_open_stream(1, 1, unconstrained());
         harness.wait_until_renderer_is_disconnected();
     }
-}
-
-#[test]
-fn cancelling_a_selection_that_was_answered_leaves_its_session() {
-    let mut harness = Harness::new();
-    harness.connect_renderer();
-    harness.select(1, SyntheticSelection::Window);
-    harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
-    assert_eq!(harness.open_stream(1, 1, unconstrained()), SurfaceKind::Window);
-    harness.assert_hub_heard_nothing_more();
 }
 
 #[test]
@@ -889,7 +856,7 @@ fn hub_has_a_bounded_number_of_live_sessions() {
         (one_too_many, ScreenCapture_SelectionFailure::Failed)
     );
 
-    harness.hub.post(hub_messages::CancelSelection { session_id: 1 });
+    harness.hub.post(hub_messages::EndSession { session_id: 1 });
     expect_selection_failed(harness.next_hub_message());
     harness.select(one_too_many + 1, SyntheticSelection::Monitor);
 }
