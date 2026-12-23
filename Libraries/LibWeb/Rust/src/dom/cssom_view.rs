@@ -1415,18 +1415,6 @@ pub fn range_client_rects_contain_point(cx: impl OnMainThread, range: &RangeCell
         .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
 }
 
-/// See [`range_client_rects_contain_point`], for C++.
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_client_rects_contain_point(range: &RangeCell, x: f64, y: f64) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    range_client_rects_contain_point(cx, range, x, y)
-}
-
 /// The rect that getBoundingClientRect() answers for `range`, for C++.
 ///
 /// # Safety

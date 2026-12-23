@@ -30,7 +30,7 @@ fn lang_value<'a>(_: &'a MainThread<'_>, element: NodeRef) -> &'a OptionalString
 }
 
 /// The parent of `element` where it is an element, or the host of its parent where that is a shadow root.
-fn parent_or_shadow_host_element(element: NodeRef) -> Option<NodeRef> {
+pub(crate) fn parent_or_shadow_host_element(element: NodeRef) -> Option<NodeRef> {
     let parent = element.parent()?;
     match parent.is_shadow_root() {
         true => parent.host(),

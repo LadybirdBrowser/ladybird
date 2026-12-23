@@ -7781,14 +7781,6 @@ Optional<Painting::HitTestResult> Document::hit_test(Layout::BegunRead const& re
     return {};
 }
 
-TraversalDecision Document::hit_test_all(Layout::BegunRead const& read, CSSPixelPoint position, Function<TraversalDecision(Painting::HitTestResult)> const& callback)
-{
-    auto query = prepare_hit_test_query(read);
-    if (!query.has_value())
-        return TraversalDecision::Continue;
-    return query->hit_test_all(read, position, callback);
-}
-
 Unicode::Segmenter& Document::grapheme_segmenter() const
 {
     if (!m_grapheme_segmenter)

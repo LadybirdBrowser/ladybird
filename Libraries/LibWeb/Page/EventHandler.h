@@ -202,8 +202,7 @@ private:
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
 
     EventResult finish_pointer_input(EventResult, PointerInputOutcome const&, u32 button, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target);
-    void show_context_menu(GC::Ref<DOM::Node>, CSSPixelPoint viewport_position, unsigned modifiers, Optional<CSSPixelPoint> visual_viewport_position = {});
-    void show_keyboard_context_menu(DOM::Document&, unsigned modifiers);
+    void show_context_menu(ContextMenu const&, unsigned modifiers);
 
     // Both drop the latch when what it refers to is gone from the document, so that the event is targeted afresh.
     Layout::Node* validated_latched_wheel_event_target_layout_node(Layout::BegunRead const& read, DOM::Document&);

@@ -18,6 +18,7 @@ use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
 use libweb_rust::html::key_input::EventResult;
 use libweb_rust::html::pointer_input;
 
+use super::context_menu::ContextMenu;
 use super::legacy_mouse::{movement_to, shadow_including_inclusive_ancestors};
 use super::slider_drag::SliderMouseEvent;
 use super::{
@@ -73,23 +74,11 @@ pub(crate) struct PointerInputOutcome {
     position_in_remote_container: FfiCssPixelPoint,
     /// The link that a click activates, or null.
     pub(super) activated_link: *mut c_void,
-    pub(super) context_menu: ContextMenuRequest,
+    pub(super) context_menu: ContextMenu,
     /// The document in which a press started a middle button scroll, or null.
     pub(super) middle_button_scroll_document: *mut c_void,
     /// Whether a click pastes the primary selection.
     pub(super) requests_primary_paste: bool,
-}
-
-/// A context menu that the user agent is to show. Laid out as PointerInputOutcome::ContextMenu in Page/Pointers.h.
-#[repr(C)]
-pub(crate) struct ContextMenuRequest {
-    /// The document that the mouse opened the menu in, or null for no menu.
-    pub(super) document: *mut c_void,
-    pub(super) target: *mut c_void,
-    /// Where the mouse is in the visual viewport.
-    pub(super) position: FfiCssPixelPoint,
-    /// Where the mouse is in the layout viewport.
-    pub(super) viewport_position: FfiCssPixelPoint,
 }
 
 /// The content navigable of a navigable container. Laid out as ContentPointers in Page/Pointers.h.

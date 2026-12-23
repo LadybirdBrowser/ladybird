@@ -15,9 +15,9 @@ use libjs_rust::api::{EmbedderCell, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::drag_and_drop::draggable_inclusive_ancestor;
 use libweb_rust::html::key_input::EventResult;
-use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
 
 use super::contact::{PointerInput, PointerInputOutcome};
+use super::context_menu::{ContextMenu, ContextMenuTarget, ContextMenuText};
 use super::dragging::DragInputType;
 use super::hover::HoverUpdate;
 use super::legacy_mouse::MouseContext;
@@ -207,16 +207,26 @@ pub(crate) extern "C" fn web_page_pointers_dictionary_lookup_range_at(
     pointers.dictionary_lookup_range_at(Vm::of_this_thread(), position.into())
 }
 
-/// A misspelled word. Laid out as MisspellingAtMouse in Page/Pointers.h.
-#[repr(C)]
-pub(crate) struct Misspelling {
-    text: *mut c_void,
-    start: u32,
-    end: u32,
+/// Writes what `menu` is about to `target`, see [`ContextMenu::find_target`]. Answers whether there is anything.
+///
+/// # Safety
+///
+/// The document and the target of the menu must be live.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_find_context_menu_target(
+    menu: &ContextMenu,
+    target: &mut ContextMenuTarget,
+) -> bool {
+    match menu.find_target(Vm::of_this_thread()) {
+        Some(found) => {
+            *target = found;
+            true
+        }
+        None => false,
+    }
 }
 
-/// Selects what a context menu opened at `position` in the visual viewport is about: the text of `link`, if there is one,
-/// or else the misspelled word there, which it writes to `misspelling`, or the text there.
+/// See [`Pointers::select_text_for_context_menu`].
 ///
 /// # Safety
 ///
@@ -224,36 +234,25 @@ pub(crate) struct Misspelling {
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn web_page_pointers_select_text_for_context_menu(
     pointers: &LentPointers,
-    position: FfiCssPixelPoint,
-    viewport_position: FfiCssPixelPoint,
+    menu: &ContextMenu,
     link: Option<&NodeCell>,
-    misspelling: &mut Misspelling,
+    text: &mut ContextMenuText,
 ) {
-    let vm = Vm::of_this_thread();
-    let Some(document) = pointers.active_document.get() else {
-        return;
-    };
-    let input = MouseSelectionInput {
-        point: position.into(),
-        viewport_point: viewport_position.into(),
-        link,
-        ..MouseSelectionInput::default()
-    };
-    if link.is_none() {
-        let step = MouseSelectionStep::SelectContextMenuMisspelling;
-        let outcome = pointers.take_selection_step(vm, document, step, &input);
-        if outcome.answer {
-            if let Some((text, start, end)) = outcome.misspelling {
-                *misspelling = Misspelling {
-                    text: text.as_ptr().cast(),
-                    start,
-                    end,
-                };
-            }
-            return;
-        }
-    }
-    pointers.take_selection_step(vm, document, MouseSelectionStep::SelectContextMenuText, &input);
+    *text = pointers.select_text_for_context_menu(Vm::of_this_thread(), menu, link);
+}
+
+/// See [`Pointers::open_keyboard_context_menu`].
+///
+/// # Safety
+///
+/// Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_pointers_open_keyboard_context_menu(
+    pointers: &LentPointers,
+    modifiers: u32,
+    outcome: &mut PointerInputOutcome,
+) {
+    pointers.open_keyboard_context_menu(Vm::of_this_thread(), modifiers, outcome);
 }
 
 /// Runs a tick of the auto scrolls of the navigable, and has the selection that the mouse makes follow.

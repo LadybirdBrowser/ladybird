@@ -1383,7 +1383,6 @@ fn ffi_point_hit(
     source: &crate::painting::paint_read::PaintSource<'_>,
     hit: &crate::painting::hit_test::walk::PointHit,
     root_element: u32,
-    image_map_area: ImageMapArea,
 ) -> crate::painting::host::FfiPointHit {
     use crate::layout::node_data::{FfiNodeIdentity, NodeKind};
     use crate::painting::paint_read::GeometryRead;
@@ -1419,14 +1418,8 @@ fn ffi_point_hit(
     // https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
     // NB: The image publishes the areas of the map it is associated with onto its row, so the hit names one of them
     //     without asking the DOM for the map or for the areas' attributes.
-    let mut image_map_area_is_unresolved = false;
     if node.is_none() && paintable_kind.is_some() {
-        match image_map_area {
-            ImageMapArea::Resolve => {
-                node.style_node = image_map_area_at(rows, source, hit.item.paintable, hit.local_point);
-            }
-            ImageMapArea::LeaveToConsumer => image_map_area_is_unresolved = true,
-        }
+        node.style_node = image_map_area_at(rows, source, hit.item.paintable, hit.local_point);
     }
     if node.is_none() {
         node = resolved.dispatch;
@@ -1442,15 +1435,7 @@ fn ffi_point_hit(
         chrome_widget_kind: hit.item.chrome_widget_kind,
         local: hit.local_point.into(),
         resolved,
-        image_map_area_is_unresolved,
     }
-}
-
-/// Whether a hit names the area of an image map under it right away, or leaves that to whoever consumes the hit.
-#[derive(Clone, Copy)]
-enum ImageMapArea {
-    Resolve,
-    LeaveToConsumer,
 }
 
 /// The area of the image map of the image whose paintable row is `paintable` that covers `local_point`, named by its
@@ -1467,24 +1452,6 @@ fn image_map_area_at(
     let x = (local_point.x - origin.x).to_float();
     let y = (local_point.y - origin.y).to_float();
     rows.image_map_area_for_point(paintable, x, y)
-}
-
-/// The area of an image map that the hit of `paintable` at `local` names, which a hit of all hits left to its
-/// consumer, named by its style-tree identity, or zero for none.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_hit_image_map_area(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    paintable: NodeSlotId,
-    local: FfiCssPixelPoint,
-) -> u32 {
-    host.read_rows_measured_for_hit_testing(read, |rows, source| {
-        image_map_area_at(rows, source, paintable, local.into())
-    })
 }
 
 /// Writes the topmost thing under `point` to `out` and answers whether there is one.
@@ -1518,7 +1485,7 @@ pub(crate) fn topmost_point_hit(
 ) -> Option<crate::painting::host::FfiPointHit> {
     with_point_query(host, read, query, point, None, |rows, source, point_query| {
         crate::painting::hit_test::walk::topmost_hit(source, point_query)
-            .map(|hit| ffi_point_hit(rows, source, &hit, query.root_element, ImageMapArea::Resolve))
+            .map(|hit| ffi_point_hit(rows, source, &hit, query.root_element))
     })
 }
 
@@ -1548,37 +1515,9 @@ pub(crate) fn all_point_hits(
     with_point_query(host, read, query, point, Vec::new(), |rows, source, point_query| {
         crate::painting::hit_test::walk::all_hits(source, point_query)
             .iter()
-            .map(|hit| ffi_point_hit(rows, source, hit, query.root_element, ImageMapArea::Resolve))
+            .map(|hit| ffi_point_hit(rows, source, hit, query.root_element))
             .collect()
     })
-}
-
-/// Hands `visit` everything under `point`, topmost first.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread; the sink pointer must stay valid for this
-/// synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_hit_test_all_hits(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    query: crate::painting::host::FfiHitTestQuery,
-    point: FfiCssPixelPoint,
-    sink: *mut c_void,
-    visit: unsafe extern "C" fn(*mut c_void, &crate::painting::host::FfiPointHit),
-) {
-    let hits = with_point_query(host, read, &query, point, Vec::new(), |rows, source, point_query| {
-        crate::painting::hit_test::walk::all_hits(source, point_query)
-            .iter()
-            // NB: The caller can stop at any hit, so the ones it never consumes look up no area.
-            .map(|hit| ffi_point_hit(rows, source, hit, query.root_element, ImageMapArea::LeaveToConsumer))
-            .collect()
-    });
-    for hit in &hits {
-        // SAFETY: The C++ sink consumes the hit synchronously.
-        unsafe { visit(sink, hit) };
-    }
 }
 
 /// The identity of `node`, as DOM::NodeIdentity::of() gives it: the document, or the StyleNodeID of a shadow root, an

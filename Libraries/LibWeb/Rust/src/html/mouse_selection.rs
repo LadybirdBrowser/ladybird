@@ -54,7 +54,7 @@ use crate::layout::text_queries::{host_inline_word_range, host_text_word_range};
 use crate::painting::ffi::{FfiChromeMetrics, all_point_hits, caret_at_point, hit_caret_position, topmost_point_hit};
 use crate::painting::host::{
     CHROME_WIDGET_HORIZONTAL_SCROLLBAR, CHROME_WIDGET_RESIZE_HANDLE, CHROME_WIDGET_VERTICAL_SCROLLBAR,
-    FfiBoundaryIdentity, FfiCaretBoundaryKind, FfiHitTestQuery,
+    FfiBoundaryIdentity, FfiCaretBoundaryKind, FfiHitTestQuery, FfiPointHit,
 };
 use crate::painting::paint_passes::prepare_paint_properties;
 use crate::painting::paint_read::GeometryRead as _;
@@ -177,9 +177,9 @@ impl MouseSelection {
     }
 }
 
-/// How [`MouseSelector::for_each_hit_element`] walks the boxes under a point.
+/// How [`MouseSelector::for_each_hit`] walks the boxes under a point.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum HitWalk {
+pub(super) enum HitWalk {
     /// OPTIMIZATION: The topmost box usually has an element, so it is tried alone first.
     TopmostFirst,
     All,
@@ -280,8 +280,8 @@ pub(super) struct Hit {
     pub(super) is_scrollbar: bool,
 }
 
-struct MouseSelector<'a, 'm> {
-    main_thread: &'a mut MainThread<'m>,
+pub(super) struct MouseSelector<'a, 'm> {
+    pub(super) main_thread: &'a mut MainThread<'m>,
     state: &'a MouseSelection,
     document: NodeRef,
     facts: GeometryReadFacts,
@@ -291,7 +291,7 @@ struct MouseSelector<'a, 'm> {
 impl<'a, 'm> MouseSelector<'a, 'm> {
     /// A selector of the document, whose facts it reads first. The steps that bring layout up to date themselves read
     /// the facts of the document again as they do.
-    fn new(main_thread: &'a mut MainThread<'m>, state: &'a MouseSelection, document: NodeRef) -> Self {
+    pub(super) fn new(main_thread: &'a mut MainThread<'m>, state: &'a MouseSelection, document: NodeRef) -> Self {
         let mut selector = Self {
             main_thread,
             state,
@@ -313,7 +313,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         self.prepare(GeometryRead::MouseSelection)
     }
 
-    fn host(&self) -> Option<&DocumentHost> {
+    pub(super) fn host(&self) -> Option<&DocumentHost> {
         let document = &self.document;
         document.document_core().style_engine_host()
     }
@@ -357,7 +357,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     /// See [`Self::hit_test_at_time`].
-    fn hit_test(&mut self, point: CssPixelPoint) -> Option<Hit> {
+    pub(super) fn hit_test(&mut self, point: CssPixelPoint) -> Option<Hit> {
         self.hit_test_at_time(point, None)
     }
 
@@ -1702,14 +1702,26 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         (!is_outside).then_some(position)
     }
 
-    /// Hands `visit` the element associated with each box under `position`, topmost first, until it breaks. With
-    /// [`HitWalk::TopmostFirst`], the topmost box is tried alone before the walk of all of them, which a break at the
-    /// topmost box then skips.
+    /// Hands `visit` the element associated with each box under `position`, see [`Self::for_each_hit`].
     fn for_each_hit_element(
         &mut self,
         position: CssPixelPoint,
         walk: HitWalk,
         mut visit: impl FnMut(NodeRef) -> ControlFlow<()>,
+    ) {
+        self.for_each_hit(position, walk, |selector, _, hit| {
+            selector.visit_hit_element(hit, &mut visit)
+        });
+    }
+
+    /// Hands `visit` the hit of each box under `position`, topmost first, until it breaks. With
+    /// [`HitWalk::TopmostFirst`], the topmost box is tried alone before the walk of all of them, which a break at the
+    /// topmost box then skips.
+    pub(super) fn for_each_hit(
+        &mut self,
+        position: CssPixelPoint,
+        walk: HitWalk,
+        mut visit: impl FnMut(&mut Self, &DocumentHost, &FfiPointHit) -> ControlFlow<()>,
     ) {
         let Some(query) = self.hit_test_query(None) else {
             return;
@@ -1724,7 +1736,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             let Some(hit) = topmost_point_hit(host, read, &query, position.into()) else {
                 return;
             };
-            if self.visit_hit_element(&hit, &mut visit).is_break() {
+            if visit(self, host, &hit).is_break() {
                 return;
             }
             skipped_hits = 1;
@@ -1734,7 +1746,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             .iter()
             .skip(skipped_hits)
         {
-            if self.visit_hit_element(hit, &mut visit).is_break() {
+            if visit(self, host, hit).is_break() {
                 return;
             }
         }
@@ -1742,7 +1754,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     fn visit_hit_element(
         &mut self,
-        hit: &crate::painting::host::FfiPointHit,
+        hit: &FfiPointHit,
         visit: &mut impl FnMut(NodeRef) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
         let Some(node) = self.resolve(hit.node) else {
