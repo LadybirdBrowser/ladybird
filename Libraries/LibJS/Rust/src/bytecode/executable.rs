@@ -1847,7 +1847,7 @@ impl Executable {
         let (line, column) = if entry.source_offset == SourceOffset::NONE {
             (0, 0)
         } else {
-            let position = self.code.position_source.lines.position(entry.source_offset.0);
+            let position = self.code.position_source.position(entry.source_offset.0);
             (position.line, position.column)
         };
         Some(SourceRange {
@@ -1956,7 +1956,7 @@ impl Executable {
             return None;
         }
         let position = |offset: SourceOffset| {
-            let position = self.code.position_source.lines.position(offset.0);
+            let position = self.code.position_source.position(offset.0);
             Position {
                 line: position.line,
                 column: position.column,
