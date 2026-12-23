@@ -225,6 +225,7 @@ public:
 signals:
     void frame_presented();
     void crash_overlay_changed();
+    void view_opened_on_retry();
     void image_overlay_needs_update();
     void urls_dropped(QList<QUrl> const&);
 

@@ -1194,6 +1194,10 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
 
 void BrowserWindow::initialize_tab_view(Tab* tab)
 {
+    QObject::connect(&tab->view(), &WebContentView::view_opened_on_retry, this, [this] {
+        report_window_to_hub();
+    });
+
     QObject::connect(&tab->view(), &WebContentView::urls_dropped, this, [this](auto& dropped_urls) {
         Vector<URL::URL> urls;
         for (auto const& dropped_url : dropped_urls) {
