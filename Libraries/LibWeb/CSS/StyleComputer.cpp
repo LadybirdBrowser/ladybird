@@ -343,7 +343,6 @@ struct StyleComputer::AnimationSample {
     Vector<u8> document_supported_color_scheme_codes;
     // The custom-property environments whose stores the input names.
     RefPtr<CustomPropertyData const> custom_property_data;
-    RefPtr<CustomPropertyData const> base_custom_property_data;
     RefPtr<CustomPropertyData const> inheritance_custom_property_data;
     ComputedValuesFFI::FfiStyleComputationEnvironment environment {};
     ComputedValuesFFI::FfiHostAnimationSample input {};
@@ -429,12 +428,13 @@ NonnullOwnPtr<StyleComputer::AnimationSample> StyleComputer::begin_animation_sam
     // composes over them with the overlay of the sample before peeled off, and a keyframe saying `inherit` takes
     // the environment the element inherits.
     auto& custom_property_data = sample->custom_property_data;
-    auto& base_custom_property_data = sample->base_custom_property_data;
     auto& inheritance_custom_property_data = sample->inheritance_custom_property_data;
     custom_property_data = abstract_element.custom_property_data();
-    base_custom_property_data = custom_property_data;
-    if (base_custom_property_data && abstract_element.custom_property_data_is_animation_overlay())
-        base_custom_property_data = base_custom_property_data->parent();
+    // The sample keeps the store alive, and an overlay keeps its base alive in turn.
+    auto const* custom_property_store = custom_property_data ? custom_property_data->rust_store() : nullptr;
+    auto const* base_custom_property_store = custom_property_store;
+    if (custom_property_store && abstract_element.custom_property_data_is_animation_overlay())
+        base_custom_property_store = ComputedValuesFFI::rust_custom_property_store_chain_parent(custom_property_store);
     auto inheritance_parent = abstract_element.element_to_inherit_style_from();
     inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
 
@@ -482,8 +482,8 @@ NonnullOwnPtr<StyleComputer::AnimationSample> StyleComputer::begin_animation_sam
         .animations = &abstract_element.element().ensure_animations(),
         .working_set = &working_set,
         .style_record = abstract_element.installed_style().record_pointer(),
-        .custom_property_store = custom_property_data ? custom_property_data->rust_store() : nullptr,
-        .base_custom_property_store = base_custom_property_data ? base_custom_property_data->rust_store() : nullptr,
+        .custom_property_store = custom_property_store,
+        .base_custom_property_store = base_custom_property_store,
         .inheritance_custom_property_store = inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
         .custom_property_environments = {
             custom_property_data ? custom_property_data->identity() : 0,
