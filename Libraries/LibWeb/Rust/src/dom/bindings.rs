@@ -356,8 +356,7 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
 /// Runs script.
 pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
     let mut main_thread = main_thread(cx);
-    // SAFETY: The reference to the cell is valid for the call, so the event is live.
-    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    let event = EventRef::from_cell(event, &main_thread);
     super::dispatch::dispatch_event_at(&mut main_thread, event, event_target(cx, target)).not_canceled
 }
 
@@ -365,16 +364,14 @@ pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTa
 /// of its type that is not passive.
 pub fn event_path_has_non_passive_listener(cx: impl OnMainThread, event: &EventCell, target: &NodeCell) -> bool {
     let (mut main_thread, target) = main_thread_and_node(cx, target);
-    // SAFETY: The reference to the cell is valid for the call, so the event is live.
-    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    let event = EventRef::from_cell(event, &main_thread);
     super::dispatch::event_path_has_non_passive_listener(&mut main_thread, event, target.into())
 }
 
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
     let mut main_thread = main_thread(cx);
-    // SAFETY: The reference to the cell is valid for the call, so the event is live.
-    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    let event = EventRef::from_cell(event, &main_thread);
     super::dispatch::dispatch_untrusted_event(&mut main_thread, event, event_target(cx, target))
 }
 
@@ -599,8 +596,7 @@ pub(crate) fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
 /// The event target, as the steps of a member of EventTarget hold it.
 #[inline(always)]
 pub(crate) fn event_target(cx: impl OnMainThread, this: &EventTargetCell) -> EventTargetRef {
-    // SAFETY: The reference to the cell is valid for the call, so the event target is live.
-    unsafe { EventTargetRef::from_cell(this, &main_thread(cx)) }
+    EventTargetRef::from_cell(this, &main_thread(cx))
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has
@@ -661,8 +657,7 @@ pub unsafe fn preserve_wrappable_main_world_wrapper(wrappable: NonNull<c_void>) 
 /// The node, as the steps of a member of an interface it implements hold it.
 #[inline(always)]
 pub(crate) fn node(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
-    // SAFETY: The reference to the cell is valid for the call, so the node is live.
-    unsafe { NodeRef::from_cell(node, &main_thread(cx)) }
+    NodeRef::from_cell(node, &main_thread(cx))
 }
 
 /// The main thread token of a call of the bindings, and the node, as the steps of a member of an interface it
@@ -2345,8 +2340,7 @@ pub fn set_value_of_indexed_property_of_options(
     option: Option<&NodeCell>,
 ) -> Result<(), OptionsException> {
     let (mut main_thread, select) = main_thread_and_node(cx, select);
-    // SAFETY: The caller holds the option.
-    let option = option.map(|option| unsafe { NodeRef::from_cell(option, &main_thread) });
+    let option = option.map(|option| NodeRef::from_cell(option, &main_thread));
     options_collection::set_value_of_indexed_property(&mut main_thread, select, index, option)
 }
 

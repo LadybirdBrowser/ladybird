@@ -501,8 +501,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     fn node_of_input(&self, cell: Option<&NodeCell>) -> Option<NodeRef> {
-        // SAFETY: The input lends a live node.
-        cell.map(|cell| unsafe { NodeRef::from_cell(cell, self.main_thread) })
+        cell.map(|cell| NodeRef::from_cell(cell, self.main_thread))
     }
 
     fn is_active(&mut self) -> bool {
@@ -1810,8 +1809,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let (mut start_node, mut start_offset) = self.resolve_boundary(caret.boundary)?;
         let is_allowed = |shadow_root: NodeRef| {
             shadow_roots.iter().any(|&allowed| {
-                // SAFETY: The caller keeps the allowed shadow roots alive.
-                let allowed = unsafe { NodeRef::from_cell(allowed, self.main_thread) };
+                let allowed = NodeRef::from_cell(allowed, self.main_thread);
                 is_shadow_including_inclusive_descendant_of(allowed, shadow_root)
             })
         };

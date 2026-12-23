@@ -78,13 +78,10 @@ pub unsafe fn process_lazy_load_intersection_observer_entry(
     is_intersecting: bool,
 ) {
     let main_thread = &mut MainThread::of(cx);
-    // SAFETY: Guaranteed by the caller.
-    let (document, target) = unsafe {
-        (
-            NodeRef::from_cell(document, main_thread),
-            NodeRef::from_cell(target, main_thread),
-        )
-    };
+    let (document, target) = (
+        NodeRef::from_cell(document, main_thread),
+        NodeRef::from_cell(target, main_thread),
+    );
     let is_iframe = target.class_id() == NodeClassId::HTMLIFrameElement;
 
     // 1. Let resumptionSteps be null.

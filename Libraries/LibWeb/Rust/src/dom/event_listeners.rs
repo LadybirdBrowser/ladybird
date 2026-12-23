@@ -771,8 +771,7 @@ pub unsafe extern "C" fn rust_dom_add_an_event_listener(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     add_an_event_listener(&mut main_thread, target, EventListenerRef::from_cell(listener))
 }
 
@@ -788,8 +787,7 @@ pub unsafe extern "C" fn rust_dom_add_an_event_listener(
 pub unsafe extern "C" fn rust_dom_append_event_listener(target: &EventTargetCell, listener: &EventListenerCell) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     let listener = EventListenerRef::from_cell(listener);
     let list = ensure_listener_list(&target);
     debug_assert!({
@@ -819,8 +817,7 @@ pub unsafe extern "C" fn rust_dom_remove_matching_event_listener(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     // SAFETY: The callback is live.
     let callback = callback.map(|callback| unsafe { callback_identity(callback) });
     remove_matching_event_listener(&mut main_thread, target, type_raw, callback, capture);
@@ -836,8 +833,7 @@ pub unsafe extern "C" fn rust_dom_remove_matching_event_listener(
 pub unsafe extern "C" fn rust_dom_remove_an_event_listener(target: &EventTargetCell, listener: &EventListenerCell) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     let listener = EventListenerRef::from_cell(listener);
     if remove_an_event_listener(target, listener) {
         event_listener_list_changed(&mut main_thread, target, listener, false);
@@ -897,8 +893,7 @@ pub unsafe extern "C" fn rust_dom_event_listener_list_has(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     let Some(list) = listener_list(&target) else {
         return false;
     };
@@ -934,8 +929,7 @@ pub unsafe extern "C" fn rust_dom_event_listener_list_has(
 pub unsafe extern "C" fn rust_dom_event_listener_count(target: &EventTargetCell) -> usize {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     listener_list(&target).map_or(0, EventListenerList::len)
 }
 
@@ -948,8 +942,7 @@ pub unsafe extern "C" fn rust_dom_event_listener_count(target: &EventTargetCell)
 pub unsafe extern "C" fn rust_dom_event_listener_at(target: &EventTargetCell, index: usize) -> RawEventListenerRef {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let target = EventTargetRef::from_cell(target, &main_thread);
     let list = listener_list(&target).expect("the target has listeners");
     list.get(index)
 }

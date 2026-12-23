@@ -219,8 +219,7 @@ pub(crate) fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
 pub unsafe extern "C" fn rust_dom_compare_document_position(this: &NodeCell, other: &NodeCell) -> u16 {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let [this, other] = [this, other].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let [this, other] = [this, other].map(|cell| NodeRef::from_cell(cell, &main_thread));
     compare_document_position(this, other)
 }
 
@@ -344,8 +343,7 @@ pub unsafe extern "C" fn rust_dom_is_shadow_including_descendant_of(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let [node, other] = [node, other].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let [node, other] = [node, other].map(|cell| NodeRef::from_cell(cell, &main_thread));
     if node == other {
         return inclusive;
     }
@@ -390,8 +388,7 @@ pub(crate) fn is_closed_shadow_hidden_from(a: NodeRef, b: NodeRef) -> bool {
 pub unsafe extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: &NodeCell, b: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let [a, b] = [a, b].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let [a, b] = [a, b].map(|cell| NodeRef::from_cell(cell, &main_thread));
     is_closed_shadow_hidden_from(a, b)
 }
 
@@ -1036,8 +1033,7 @@ pub(super) fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -
 pub unsafe extern "C" fn rust_dom_is_before(node: &NodeCell, other: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let [node, other] = [node, other].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let [node, other] = [node, other].map(|cell| NodeRef::from_cell(cell, &main_thread));
     is_before(node, other)
 }
 

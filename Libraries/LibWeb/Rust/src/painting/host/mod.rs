@@ -106,7 +106,7 @@ impl FfiPaintPreparationHostCallbacks {
     ) -> Option<crate::dom::node_ref::NodeRef> {
         // SAFETY: The host hands its live document over.
         (self.svg_paint_resources_document)(self.context)
-            .map(|document| unsafe { crate::dom::node_ref::NodeRef::from_cell(document, main_thread) })
+            .map(|document| crate::dom::node_ref::NodeRef::from_cell(document, main_thread))
     }
 
     /// Has the document record its display list again, and with `request_frame` render a frame for it.

@@ -148,7 +148,7 @@ pub(crate) fn host_of(document: NodeRef) -> &'static DocumentHost {
 /// `cell` must be a live node, and the call made on the main thread.
 pub(super) unsafe fn node(cell: &NodeCell) -> NodeRef {
     // SAFETY: Guaranteed by the caller.
-    unsafe { NodeRef::from_cell(cell, &main_thread()) }
+    NodeRef::from_cell(cell, &unsafe { main_thread() })
 }
 
 pub(super) fn flush_deferred_style_change_event(document: NodeRef) {

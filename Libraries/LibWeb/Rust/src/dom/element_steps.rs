@@ -1464,14 +1464,11 @@ pub unsafe extern "C" fn rust_dom_run_class_removing_steps(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (node, old_ancestor, old_root) = unsafe {
-        (
-            NodeRef::from_cell(node, &main_thread),
-            NodeRef::from_cell(old_ancestor, &main_thread),
-            NodeRef::from_cell(old_root, &main_thread),
-        )
-    };
+    let (node, old_ancestor, old_root) = (
+        NodeRef::from_cell(node, &main_thread),
+        NodeRef::from_cell(old_ancestor, &main_thread),
+        NodeRef::from_cell(old_root, &main_thread),
+    );
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::removing_steps(&mut main_thread, node, is_subtree_root, old_ancestor, old_root);
     }
@@ -1494,13 +1491,10 @@ pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (node, old_ancestor) = unsafe {
-        (
-            NodeRef::from_cell(node, &main_thread),
-            NodeRef::from_cell(old_ancestor, &main_thread),
-        )
-    };
+    let (node, old_ancestor) = (
+        NodeRef::from_cell(node, &main_thread),
+        NodeRef::from_cell(old_ancestor, &main_thread),
+    );
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::moving_steps(&mut main_thread, node, is_subtree_root, old_ancestor);
     }
@@ -1549,13 +1543,10 @@ pub extern "C" fn rust_dom_run_class_children_changed_steps(
 pub unsafe extern "C" fn rust_dom_run_class_adopting_steps(node: &NodeCell, old_document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (node, old_document) = unsafe {
-        (
-            NodeRef::from_cell(node, &main_thread),
-            NodeRef::from_cell(old_document, &main_thread),
-        )
-    };
+    let (node, old_document) = (
+        NodeRef::from_cell(node, &main_thread),
+        NodeRef::from_cell(old_document, &main_thread),
+    );
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::adopting_steps(&mut main_thread, node, old_document);
     }

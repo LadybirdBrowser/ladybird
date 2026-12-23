@@ -335,8 +335,7 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
 pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<NonNull<c_void>>, FfiNaturalSize)> {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let (image_data, density) = shown_image_data(unsafe { NodeRef::from_cell(element, &main_thread) })?;
+    let (image_data, density) = shown_image_data(NodeRef::from_cell(element, &main_thread))?;
     let Some(image_data) = image_data else {
         return Some((None, absent_natural_size()));
     };
@@ -364,8 +363,7 @@ pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<NonNul
 pub unsafe extern "C" fn rust_html_element_shown_image_data(element: &NodeCell) -> *mut c_void {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    shown_image_data(unsafe { NodeRef::from_cell(element, &main_thread) })
+    shown_image_data(NodeRef::from_cell(element, &main_thread))
         .and_then(|(image_data, _)| image_data)
         .map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }
@@ -379,8 +377,7 @@ pub unsafe extern "C" fn rust_html_element_shown_image_data(element: &NodeCell) 
 pub(crate) unsafe fn shown_image_preserve_aspect_ratio(element: &NodeCell) -> (u8, u8) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    if unsafe { NodeRef::from_cell(element, &main_thread) }.class_id() != NodeClassId::SVGImageElement {
+    if NodeRef::from_cell(element, &main_thread).class_id() != NodeClassId::SVGImageElement {
         return (crate::svg::view_box::ALIGN_X_MID_Y_MID, crate::svg::view_box::MEET);
     }
     // SAFETY: Guaranteed by the caller.

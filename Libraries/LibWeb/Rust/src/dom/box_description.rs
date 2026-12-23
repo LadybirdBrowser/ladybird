@@ -107,8 +107,7 @@ pub unsafe extern "C" fn rust_layout_row_describe(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let document = NodeRef::from_cell(document, &main_thread);
     let rows = host.fresh_rows(read);
     let description = describe_row(&mut main_thread, document, &rows, id);
     // SAFETY: Guaranteed by the caller.
@@ -180,8 +179,7 @@ pub unsafe extern "C" fn rust_layout_row_async_scroll_node_stable_id(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let document = NodeRef::from_cell(document, &main_thread);
     let Some(id) = async_scroll_node_stable_id(&mut main_thread, document, host, read, id) else {
         return false;
     };

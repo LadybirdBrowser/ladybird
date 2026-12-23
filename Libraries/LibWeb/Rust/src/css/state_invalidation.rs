@@ -361,8 +361,7 @@ pub unsafe extern "C" fn style_engine_invalidate_after_pseudo_class_state_change
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let node = |cell: &NodeCell| NodeRef::from_cell(cell, &main_thread);
     let (old_state, new_state) = (old_state.map(node), new_state.map(node));
     invalidate_after_pseudo_class_state_change(&mut main_thread, fact, old_state, new_state);
 }

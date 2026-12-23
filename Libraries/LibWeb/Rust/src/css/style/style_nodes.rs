@@ -280,8 +280,7 @@ pub extern "C" fn style_engine_forget_style_nodes_retired_beside_lanes(host: &Do
 pub unsafe extern "C" fn style_engine_tree_scope_of(host: &DocumentHost, document_or_shadow_root: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { NodeRef::from_cell(document_or_shadow_root, &main_thread) };
+    let node = NodeRef::from_cell(document_or_shadow_root, &main_thread);
     host.engine_memo().style_nodes.tree_scope_of(node).0
 }
 
@@ -307,8 +306,7 @@ pub unsafe extern "C" fn style_engine_next_numbered_shadow_root(
 ) -> RawNullableNodeRef {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let document = NodeRef::from_cell(document, &main_thread);
     host.engine_memo()
         .style_nodes
         .next_shadow_root(document, tree_scope, last)

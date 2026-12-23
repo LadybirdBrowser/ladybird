@@ -2861,10 +2861,8 @@ pub unsafe extern "C" fn rust_html_run_focusing_steps(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let new_focus_target = new_focus_target.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
-    // SAFETY: The nodes are live.
-    let fallback_target = fallback_target.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let new_focus_target = new_focus_target.map(|node| NodeRef::from_cell(node, &main_thread));
+    let fallback_target = fallback_target.map(|node| NodeRef::from_cell(node, &main_thread));
     run_focusing_steps(
         &mut main_thread,
         new_focus_target,
@@ -2904,10 +2902,8 @@ pub unsafe extern "C" fn rust_html_run_focus_update_steps_between(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let old_focused_area = old_focused_area.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
-    // SAFETY: The nodes are live.
-    let new_focused_area = new_focused_area.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let old_focused_area = old_focused_area.map(|node| NodeRef::from_cell(node, &main_thread));
+    let new_focused_area = new_focused_area.map(|node| NodeRef::from_cell(node, &main_thread));
     run_focus_update_steps_between(&mut main_thread, old_focused_area, new_focused_area);
 }
 
@@ -2920,8 +2916,7 @@ pub unsafe extern "C" fn rust_html_run_focus_update_steps_between(
 pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply(focused_area: Option<&NodeCell>) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let focused_area = focused_area.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let focused_area = focused_area.map(|node| NodeRef::from_cell(node, &main_thread));
     focus_fixup_rule_may_apply(&mut main_thread, focused_area)
 }
 

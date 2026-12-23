@@ -557,8 +557,7 @@ impl EndState {
 
         // 2. Fire an event named DOMContentLoaded at the Document object, with its bubbles attribute initialized to
         //    true.
-        // SAFETY: The document is live.
-        let document_ref = unsafe { NodeRef::from_cell(document, main_thread) };
+        let document_ref = NodeRef::from_cell(document, main_thread);
         dispatch::fire_an_event(main_thread, document_ref, DOM_CONTENT_LOADED, EVENT_INIT_BUBBLES);
 
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives

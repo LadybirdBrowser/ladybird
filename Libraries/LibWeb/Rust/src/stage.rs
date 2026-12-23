@@ -155,7 +155,7 @@ macro_rules! main_thread_ffi_entries {
         ///
         /// # Safety
         ///
-        /// As for [`crate::stage::from_ffi_entry`], and the node must be live.
+        /// As for [`crate::stage::from_ffi_entry`].
         #[allow(dead_code, reason = "not every module's entry points take a node")]
         #[inline(always)]
         unsafe fn main_thread_and_node(
@@ -163,8 +163,7 @@ macro_rules! main_thread_ffi_entries {
         ) -> ($crate::stage::MainThread<'static>, $crate::dom::node_ref::NodeRef) {
             // SAFETY: Guaranteed by the caller.
             let main_thread = unsafe { main_thread() };
-            // SAFETY: The node is live.
-            let node = unsafe { $crate::dom::node_ref::NodeRef::from_cell(cell, &main_thread) };
+            let node = $crate::dom::node_ref::NodeRef::from_cell(cell, &main_thread);
             (main_thread, node)
         }
     };

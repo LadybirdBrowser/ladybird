@@ -119,8 +119,7 @@ impl DocumentVisualViewport {
 
     /// Has the document keep `object`, its VisualViewport, whose events are fired at `event_target`.
     pub fn set_object(&self, object: NonNull<c_void>, event_target: &EventTargetCell) {
-        // SAFETY: The caller keeps the target alive for the call.
-        let event_target = unsafe { EventTargetRef::from_cell(event_target, &self.main_thread) };
+        let event_target = EventTargetRef::from_cell(event_target, &self.main_thread);
         self.state().object.set(object);
         self.state().event_target.set(Some(event_target));
     }

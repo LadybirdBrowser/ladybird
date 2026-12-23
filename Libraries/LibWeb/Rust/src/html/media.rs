@@ -1904,8 +1904,7 @@ pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
 ) {
     let (mut main_thread, element) = element.enter();
     if let Some(child) = child {
-        // SAFETY: The nodes are live.
-        let child = unsafe { NodeRef::from_cell(child, &main_thread) };
+        let child = NodeRef::from_cell(child, &main_thread);
         let old_previous_sibling = old_previous_sibling.map(|node| node.hold(&main_thread));
         source_element_child_removed(element, child, old_previous_sibling);
         source_element_child_left(element, child);
@@ -1960,8 +1959,7 @@ pub extern "C" fn rust_html_media_resume_source_selection(element: EntryNode<'_>
 pub(crate) unsafe fn media_element(element: &NodeCell) -> (MainThread<'static>, NodeRef) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let element = NodeRef::from_cell(element, &main_thread);
     (main_thread, element)
 }
 

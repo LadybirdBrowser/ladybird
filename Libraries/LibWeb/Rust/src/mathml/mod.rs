@@ -151,8 +151,7 @@ fn layout_reads_attribute(name: usize) -> bool {
 pub unsafe extern "C" fn rust_mathml_publish_attribute_facts(host: &DocumentHost, element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let node = unsafe { NodeRef::from_cell(element, &main_thread) }.read(&main_thread);
+    let node = NodeRef::from_cell(element, &main_thread).read(&main_thread);
     publish_attribute_facts(host, node);
 }
 

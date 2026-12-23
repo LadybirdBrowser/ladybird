@@ -979,8 +979,7 @@ pub unsafe fn current_event_handler_for_event(
     world: Option<NonNull<c_void>>,
 ) -> CurrentEventHandlerValue {
     let main_thread = MainThread::of(cx);
-    // SAFETY: The event is live.
-    let event = unsafe { super::event::EventRef::from_cell(event, &main_thread) };
+    let event = super::event::EventRef::from_cell(event, &main_thread);
     // SAFETY: The event is live, which keeps its current target alive.
     let Some(event_target) = (unsafe { event.core().current_target() }) else {
         return CurrentEventHandlerValue::Null;
@@ -1039,7 +1038,6 @@ pub unsafe extern "C" fn rust_dom_erase_all_event_listeners_and_handlers(
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let event_target = unsafe { EventTargetRef::from_cell(event_target, &main_thread) };
+    let event_target = EventTargetRef::from_cell(event_target, &main_thread);
     erase_all_event_listeners_and_handlers(&mut main_thread, event_target);
 }

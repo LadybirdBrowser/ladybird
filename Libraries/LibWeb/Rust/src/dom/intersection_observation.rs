@@ -57,8 +57,7 @@ struct Observer {
 
 impl Observer {
     fn of(view: &ObserverView<'_>, main_thread: &MainThread<'_>) -> Self {
-        // SAFETY: The caller keeps the root and the document alive for the call.
-        let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, main_thread) };
+        let node = |cell: &NodeCell| NodeRef::from_cell(cell, main_thread);
         Self {
             root: view.root.map(node),
             document: view.document.map(node),
@@ -581,8 +580,7 @@ impl IntersectionObserverCollector<'_, '_, '_> {
         if !self.is_collecting_observer {
             return;
         }
-        // SAFETY: The bindings hand a live element, which the list keeps alive from here on.
-        self.nodes.push(unsafe { NodeRef::from_cell(target, self.main_thread) });
+        self.nodes.push(NodeRef::from_cell(target, self.main_thread));
         self.observers.last_mut().expect("an observer was pushed").target_count += 1;
     }
 }

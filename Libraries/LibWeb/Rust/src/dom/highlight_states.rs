@@ -417,8 +417,7 @@ pub(crate) fn document_recording_facts(
     read: &BegunRead,
     text_fragment_ranges: &[super::range::RangeRef],
 ) -> DocumentRecordingFacts {
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, main_thread) };
+    let document = NodeRef::from_cell(document, main_thread);
     let focused_area = focused_area(document);
     let reads = HighlightReads::new(main_thread, host, document, read);
     let focused_text_control = focused_area.filter(is_text_control).and_then(|text_control| {

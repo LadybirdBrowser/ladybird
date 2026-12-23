@@ -285,8 +285,7 @@ pub unsafe extern "C" fn render_state_is_scroll_snap_container(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let root_element_snaps = root_element_snaps(&main_thread, document);
     // NB: The kind and style of a box say whether it snaps, without the rows being measured.
     let is_scroll_snap_container = host.read_rows(super::node_read(), false, |rows| {
@@ -328,8 +327,7 @@ pub unsafe extern "C" fn render_state_collect_scroll_snap_containers(
     registered.retain(|&slot| rows.shell_facts(slot).is_some());
     let candidates = registered.clone();
     host_tables.scroll_snap_containers.replace(registered);
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let root_element_snaps = root_element_snaps(&main_thread, document);
     for slot in candidates {
         // The scroll snap properties of a registered box can stop making it a snap container without its row being
@@ -749,8 +747,7 @@ pub unsafe extern "C" fn render_state_take_recording_trace(
     };
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let mut name = |slot| {
         if slot == pending.viewport {
             return "@viewport".into();
@@ -1630,8 +1627,7 @@ pub unsafe extern "C" fn render_state_paintable_flex_layout_json(
     };
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let main_thread = core::cell::RefCell::new(main_thread);
     let json = crate::painting::devtools_layout::serialize_flex_layout(&data, container_node_id, |style_node| {
         let main_thread = &mut *main_thread.borrow_mut();

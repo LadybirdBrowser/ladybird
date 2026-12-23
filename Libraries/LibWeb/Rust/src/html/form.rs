@@ -1290,8 +1290,7 @@ pub(crate) fn default_button_state_maybe_changed(
 ///
 /// `form` must be a live form element, and the call must be made on the main thread.
 unsafe fn form_ref(form: &NodeCell, main_thread: &MainThread<'_>) -> NodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let form = unsafe { NodeRef::from_cell(form, main_thread) };
+    let form = NodeRef::from_cell(form, main_thread);
     assert!(form.class_id() == NodeClassId::HTMLFormElement);
     form
 }

@@ -1886,8 +1886,7 @@ pub unsafe extern "C" fn rust_html_invoke_text_directives(
 ) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let document = NodeRef::from_cell(document, &main_thread);
     // SAFETY: Guaranteed by the caller.
     let fragment_directive = unsafe { ak::slice_from_raw_parts(fragment_directive, length) };
     let document_language = document_language(document);
@@ -1935,8 +1934,7 @@ pub unsafe extern "C" fn rust_html_selection_is_eligible_for_text_fragment_gener
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { crate::stage::from_hostless_ffi_entry(&MainThreadFfiEntry { _private: () }) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let document = NodeRef::from_cell(document, &main_thread);
     let (start, end) = range_boundary_points(&main_thread, range);
     let (start, end) = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
     super::text_directive_generator::selection_is_eligible_for_text_fragment_generation(
@@ -1971,8 +1969,7 @@ pub unsafe extern "C" fn rust_html_generate_text_fragment(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let document = NodeRef::from_cell(document, &main_thread);
     // SAFETY: Guaranteed by the caller.
     let current_fragment = has_fragment.then(|| unsafe { ak::slice_from_raw_parts(fragment, fragment_length) });
     let document_language = document_language(document);

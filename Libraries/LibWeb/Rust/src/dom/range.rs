@@ -1085,13 +1085,10 @@ pub fn start_container(cx: impl OnMainThread, range: &RangeCell) -> &NodeCell {
 pub(crate) fn start_node_and_common_ancestor(main_thread: &MainThread<'_>, range: &RangeCell) -> (NodeRef, NodeRef) {
     let (start, _) = range.core().start(main_thread);
     let common_ancestor = get_the_common_ancestor(main_thread, range.core());
-    // SAFETY: The range keeps its start node, and so its ancestors, alive.
-    unsafe {
-        (
-            NodeRef::from_cell(start.cell(), main_thread),
-            NodeRef::from_cell(common_ancestor.cell(), main_thread),
-        )
-    }
+    (
+        NodeRef::from_cell(start.cell(), main_thread),
+        NodeRef::from_cell(common_ancestor.cell(), main_thread),
+    )
 }
 
 /// https://dom.spec.whatwg.org/#get-the-common-ancestor

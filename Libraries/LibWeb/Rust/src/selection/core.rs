@@ -605,8 +605,7 @@ impl SelectionCore {
 // Each unsafe one must be called with the core of a live selection and live nodes and ranges.
 
 fn node_of(main_thread: &MainThread<'_>, node: &NodeCell) -> NodeRef {
-    // SAFETY: The caller passes a live node.
-    unsafe { NodeRef::from_cell(node, main_thread) }
+    NodeRef::from_cell(node, main_thread)
 }
 
 /// The anchor of the selection, https://w3c.github.io/selection-api/#dfn-anchor
