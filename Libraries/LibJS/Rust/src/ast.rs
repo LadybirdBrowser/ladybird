@@ -396,7 +396,7 @@ impl<'t> Deref for SyntaxTree<'t> {
 
 impl SyntaxTree<'_> {
     fn range(&self, offset: u32) -> SourceRange {
-        let position = self.script.positions.lines.position(offset);
+        let position = self.script.positions.position(offset);
         SourceRange {
             start: position,
             end: position,
@@ -405,8 +405,8 @@ impl SyntaxTree<'_> {
 
     pub(crate) fn range_between(&self, start: u32, end: u32) -> SourceRange {
         SourceRange {
-            start: self.script.positions.lines.position(start),
-            end: self.script.positions.lines.position(end),
+            start: self.script.positions.position(start),
+            end: self.script.positions.position(end),
         }
     }
 

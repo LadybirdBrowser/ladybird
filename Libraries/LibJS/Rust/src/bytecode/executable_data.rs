@@ -426,7 +426,7 @@ impl ExecutableData {
                     column: 0,
                 };
             }
-            let position = self.position_source.lines.position(entry.source_offset.0);
+            let position = self.position_source.position(entry.source_offset.0);
             SourceMapEntry {
                 bytecode_offset: entry.bytecode_offset,
                 line: position.line,
