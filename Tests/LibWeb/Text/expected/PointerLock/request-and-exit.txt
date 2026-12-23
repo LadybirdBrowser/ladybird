@@ -11,3 +11,5 @@ request without a user activation after Escape: rejected with NotAllowedError, e
 request with a user activation after Escape: resolved, events: pointerlockchange
 pointerLockElement after the target was removed: null
 request for a disconnected element: rejected with WrongDocumentError, events: pointerlockerror
+request for a descendant: resolved, events: pointerlockchange
+pointerLockElement after the ancestor was removed: null

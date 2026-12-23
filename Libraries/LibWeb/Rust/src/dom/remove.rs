@@ -25,7 +25,7 @@ use super::slots::assign_slots_after_unlinking;
 use super::steps::after_removal_unlink_does_nothing;
 use super::steps::character_data_removing_steps_do_nothing;
 use super::steps::removing_steps_do_nothing;
-use super::steps::try_finish_descendant_removing_steps;
+use super::steps::try_finish_element_removing_steps;
 use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_descendant;
 use super::tree::shadow_including_inclusive_descendants;
@@ -331,7 +331,10 @@ fn run_removing_steps_for_subtree(
             }
         }
     }
-    if steps_may_do_something(node) {
+    if steps_may_do_something(node)
+        && (!parent_root.is_connected()
+            || !try_finish_element_removing_steps(main_thread, node, parent, IsSubtreeRoot::Yes))
+    {
         hooks::run_removing_steps(
             main_thread,
             node,
@@ -354,7 +357,8 @@ fn run_removing_steps_for_subtree(
     //        with descendant, callback name "disconnectedCallback", and « ».
     //     2. Run the removing steps with descendant, false, and parent.
     for_each_shadow_including_descendant(node, &mut |descendant| {
-        if !steps_may_do_something(descendant) || try_finish_descendant_removing_steps(main_thread, descendant, parent)
+        if !steps_may_do_something(descendant)
+            || try_finish_element_removing_steps(main_thread, descendant, parent, IsSubtreeRoot::No)
         {
             return;
         }

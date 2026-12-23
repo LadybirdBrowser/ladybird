@@ -68,6 +68,16 @@
         println(`pointerLockElement after the target was removed: ${document.pointerLockElement}`);
 
         println(`request for a disconnected element: ${await request(target)}`);
+
+        const container = document.createElement("div");
+        container.append(target);
+        document.body.append(container);
+        internals.grantTransientActivation();
+        println(`request for a descendant: ${await request(target)}`);
+        const releasedWithAncestor = nextEvent("pointerlockchange");
+        container.remove();
+        await releasedWithAncestor;
+        println(`pointerLockElement after the ancestor was removed: ${document.pointerLockElement}`);
         done();
     });
 </script>

@@ -4331,6 +4331,12 @@ bool Element::is_potentially_render_blocking()
     return value.has_value() && blocking_tokens_contain_render(value->utf16_view());
 }
 
+// NB: A plain HTML element can run the rest of its removing steps in Rust, see Rust/src/dom/steps.rs.
+void RustFFI::web_dom_element_run_pointer_lock_removing_steps(Node* element)
+{
+    PointerLock::removing_steps(as<Element>(*element));
+}
+
 // NB: What setting the focused area asks of elements, see Rust/src/html/focus.rs.
 void RustFFI::web_dom_element_did_lose_focus(Node* element)
 {
