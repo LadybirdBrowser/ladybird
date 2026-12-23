@@ -367,7 +367,7 @@ impl ContextState {
         };
         // FIXME: implement context attribute .color_type
         // FIXME: implement context attribute .desynchronized
-        let recorder = Recorder::new(transport);
+        let mut recorder = Recorder::new(transport);
         if !recorder.create_context(
             self.size.get(),
             self.context_attributes.alpha,

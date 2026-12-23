@@ -1,0 +1,28 @@
+willReadFrequently: false
+source read between fills: 255,0,0,255 | 0,255,0,255
+source after the last fill: 0,0,255,255 | 0,0,255,255
+filled inside a clip: 0,255,0,255 | 255,0,0,255
+cleared inside a clip: 0,0,0,0 | 255,0,0,255
+filled after the clip: 0,0,255,255 | 0,0,255,255
+filled in half the size: 0,255,0,255 | 255,0,0,255
+filled in twice the size: 0,0,255,255 | 0,0,255,255
+filled below: 255,0,0,255 | 0,255,0,255
+filled with no alpha: 255,0,0,255 | 0,255,0,255
+pixels put over half: 255,0,0,255 | 255,255,255,255
+pixels put over all: 255,255,255,255 | 255,255,255,255
+animated: 0,0,0,0 | 0,255,0,255
+filled once more: 0,0,0,0 | 0,0,255,255
+willReadFrequently: true
+source read between fills: 255,0,0,255 | 0,255,0,255
+source after the last fill: 0,0,255,255 | 0,0,255,255
+filled inside a clip: 0,255,0,255 | 255,0,0,255
+cleared inside a clip: 0,0,0,0 | 255,0,0,255
+filled after the clip: 0,0,255,255 | 0,0,255,255
+filled in half the size: 0,255,0,255 | 255,0,0,255
+filled in twice the size: 0,0,255,255 | 0,0,255,255
+filled below: 255,0,0,255 | 0,255,0,255
+filled with no alpha: 255,0,0,255 | 0,255,0,255
+pixels put over half: 255,0,0,255 | 255,255,255,255
+pixels put over all: 255,255,255,255 | 255,255,255,255
+animated: 0,0,0,0 | 0,255,0,255
+filled once more: 0,0,0,0 | 0,0,255,255
