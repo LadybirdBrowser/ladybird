@@ -26,7 +26,9 @@ use libweb_rust::canvas_values::{
     CanvasFontSelection, CanvasParsedFont, CanvasStyleValue, FfiColorResolutionStyle,
 };
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::image::current_request_state;
 
 use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
@@ -182,18 +184,12 @@ struct ImageSourceFacts {
     has_image_data: bool,
     /// Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
     is_cors_cross_origin: bool,
-    /// The state of the current request of an img element, as the C++ enum ImageRequest::State has it.
-    current_request_state: u8,
     /// The readyState of a video, as the C++ enum HTMLMediaElement::ReadyState has it.
     ready_state: u8,
     /// The width and the height of a video.
     width: i32,
     height: i32,
 }
-
-/// The values of the C++ enum ImageRequest::State that the checks read.
-const IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE: u8 = 2;
-const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
 
 /// The values of the C++ enum HTMLMediaElement::ReadyState that the checks read.
 const READY_STATE_HAVE_NOTHING: u8 = 0;
@@ -658,7 +654,10 @@ impl CanvasImageSourceKind {
             // HTMLOrSVGImageElement
             Self::HTMLImageElement => {
                 // If image's current request's state is broken, then throw an "InvalidStateError" DOMException.
-                if facts.current_request_state == IMAGE_REQUEST_STATE_BROKEN {
+                // SAFETY: The source is a live img element, which its wrapper keeps alive.
+                let image = unsafe { DomNode::from_ptr(source.cell_ptr().as_ptr()) }.expect("a live cell is not null");
+                let state = current_request_state(on_main_thread(Vm::of_this_thread()), image.cell());
+                if state == IMAGE_REQUEST_STATE_BROKEN {
                     return Usability::InvalidState(Utf16String::from_ascii(b"Image element state is broken"));
                 }
 
@@ -666,7 +665,7 @@ impl CanvasImageSourceKind {
                 // If image has a natural width or natural height (or both) equal to zero, then return bad.
                 // NB: An image whose current request is not completely available is not fully decodable, even while
                 //     the request still holds image data.
-                if facts.current_request_state != IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE || !facts.image_is_usable() {
+                if state != IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE || !facts.image_is_usable() {
                     return Usability::Bad;
                 }
             }

@@ -1001,7 +1001,7 @@ Vector<PresentationalHint> StyleComputer::collect_presentational_hint_properties
     element.append_presentational_hints(properties);
     if (element.supports_dimension_attributes()) {
         auto const& dimension_source = is<HTML::HTMLImageElement>(element)
-            ? static_cast<HTML::HTMLImageElement const&>(element).dimension_attribute_source()
+            ? as<DOM::Element>(*DOM::RustFFI::rust_html_image_dimension_attribute_source(&element))
             : element;
         auto width = collect_dimension_attribute(properties, dimension_source, HTML::AttributeNames::width, CSS::PropertyID::Width);
         auto height = collect_dimension_attribute(properties, dimension_source, HTML::AttributeNames::height, CSS::PropertyID::Height);

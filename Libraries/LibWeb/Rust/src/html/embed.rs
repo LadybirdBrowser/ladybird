@@ -25,7 +25,7 @@ use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, create_new_child_navigable, destroy_the_child_navigable,
-    navigate_content_navigable, observe_document_activity,
+    navigate_content_navigable, observe_document_activity, retarget_document_observer,
 };
 use super::object;
 use super::presentational_hints::{attribute, has_attribute};
@@ -57,7 +57,6 @@ unsafe extern "C" {
     /// Calls rust_html_embed_element_image_request_ended() once `image_request` has ended.
     fn web_html_embed_element_observe_image_request(embed: RawNodeRef, image_request: NonNull<c_void>, generation: u64);
     fn web_html_embed_element_end_image_request(image_request: NonNull<c_void>);
-    fn web_html_embed_element_retarget_document_observer(embed: RawNodeRef, observer: NonNull<c_void>);
     fn web_html_embed_element_update_layout(embed: RawNodeRef);
     /// Tells style and layout that `embed` represents something else.
     fn web_html_embed_element_representation_changed(embed: RawNodeRef);
@@ -180,12 +179,7 @@ pub(crate) fn document_activity_changed(main_thread: &mut MainThread<'_>, embed:
 }
 
 pub(crate) fn adopting_steps(_: &mut MainThread<'_>, embed: NodeRef, _old_document: NodeRef) {
-    let observer = embed_core(&embed)
-        .document_observer
-        .get()
-        .expect("an embed element has a document observer once it is created");
-    // SAFETY: The element is live, and keeps its observer alive.
-    unsafe { web_html_embed_element_retarget_document_observer(embed, observer) };
+    retarget_document_observer(embed, &embed_core(&embed).document_observer);
 }
 
 pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, embed: NodeRef) {

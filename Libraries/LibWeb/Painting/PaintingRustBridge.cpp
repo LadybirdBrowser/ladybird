@@ -310,7 +310,7 @@ static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bo
             auto const* image_element = as_if<HTML::HTMLImageElement>(node_identity_of(node).resolve(document_of_dump(document)).ptr());
             if (!image_element)
                 return nullptr;
-            auto svg_image_data = image_element->decoded_image_data();
+            auto svg_image_data = HTML::shown_image_data_of(*image_element);
             if (!svg_image_data || !svg_image_data->is_vector())
                 return nullptr;
             // The image's tree is the dump's own read of its document's render state.

@@ -81,6 +81,8 @@ unsafe extern "C" {
     fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
     /// Returns a new DOM::DocumentObserver that calls rust_html_embed_or_object_document_activity_changed().
     fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
+    /// Has `observer`, a DOM::DocumentObserver, follow the node document of `element`.
+    fn web_html_element_retarget_document_observer(element: RawNodeRef, observer: NonNull<c_void>);
     /// Tells style and layout that what the box of `element` is sized from changed.
     fn web_html_embed_or_object_natural_size_changed(element: RawNodeRef);
     fn web_html_can_load_document_with_essence(essence: ak::Span<'_, u8>) -> bool;
@@ -457,6 +459,15 @@ pub extern "C" fn rust_html_navigable_container_content_navigable_completely_fin
 pub(super) fn observe_document_activity(_: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
     // SAFETY: The element is live.
     unsafe { web_html_embed_or_object_observe_document_activity(element) }
+}
+
+/// Has `observer`, the C++ DOM::DocumentObserver of `element`, follow the document that `element` was adopted into.
+pub(super) fn retarget_document_observer(element: NodeRef, observer: &WrappableMember) {
+    let observer = observer
+        .get()
+        .expect("the element has a document observer once it is created");
+    // SAFETY: The element is live, and keeps its observer alive.
+    unsafe { web_html_element_retarget_document_observer(element, observer) };
 }
 
 #[unsafe(no_mangle)]

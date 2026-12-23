@@ -41,7 +41,7 @@
                     "HTML::HTMLHeadElement": "shell",
                     "HTML::HTMLHeadingElement": "shell",
                     "HTML::HTMLHtmlElement": ["shell", "children changed steps"],
-                    "HTML::HTMLImageElement": {},
+                    "HTML::HTMLImageElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "adopting steps"],
                     "HTML::HTMLLIElement": "shell",
                     "HTML::HTMLLabelElement": ["shell", "activation behavior"],
                     "HTML::HTMLLegendElement": ["shell", "insertion steps", "moving steps"],

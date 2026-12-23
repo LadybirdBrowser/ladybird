@@ -32,7 +32,11 @@ use crate::dom::hooks;
 use crate::dom::hooks::GeometryRead;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
+use crate::dom::hooks::ImageStep;
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -44,15 +48,18 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::html_element::set_attribute_value;
 use crate::html::image;
+use crate::html::image::IMAGE_IS_CHILD_OF_PICTURE;
 use crate::html::image::IMAGE_SHOWS_AT_NATURAL_SIZE;
 use crate::html::image::current_image_data;
 use crate::html::image::image_core;
-use crate::html::image_provider::shared_resource_request_is_fetching;
+use crate::html::image::update_the_image_data_for_relevant_mutation;
 use crate::html::navigable::is_top_level_traversable;
 use crate::html::navigable_container::node_navigable;
+use crate::html::navigable_container::retarget_document_observer;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select_rendering::append;
+use crate::html::source::is_picture;
 use crate::html::source_set;
 use crate::html::text_control::set_text_node_data;
 use crate::stage::MainThread;
@@ -61,6 +68,9 @@ unsafe extern "C" {
     /// Has the img element of an image document hand each click event at it to
     /// rust_html_image_toggle_image_document_zoom().
     fn web_html_image_element_listen_for_image_document_click(img: RawNodeRef);
+    /// Returns a new DOM::DocumentObserver that calls rust_html_image_document_became_inactive() each time the node
+    /// document of the img element stops being fully active.
+    fn web_html_image_element_observe_document_activity(img: RawNodeRef) -> NonNull<c_void>;
 }
 
 /// The img elements whose node document a document is, which react as its viewport or the results of its media queries
@@ -109,16 +119,63 @@ fn for_each_image_element_of(
     });
 }
 
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
+pub(super) fn dimension_attribute_source(img: NodeRef) -> NodeRef {
+    // SAFETY: The img element keeps its dimension attribute source alive.
+    unsafe { NodeRef::from_member(&image_core(&img).dimension_attribute_source) }.unwrap_or(img)
+}
+
+/// Sets the dimension attribute source of `img` to `source`, a source element, or to `img` itself where `source` is
+/// none.
+pub(super) fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef, source: Option<NodeRef>) {
+    let source = source.map(NodeRef::pointer);
+    let core = image_core(&img);
+    if core.dimension_attribute_source.get() != source {
+        core.dimension_attribute_source.set(source);
+        republish_presentational_hints(main_thread, img);
+    }
+}
+
 /// Has the dimension attribute source of `img` follow the source elements of its picture element.
 pub(super) fn update_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) {
-    let source = source_set::dimension_attribute_source(main_thread, img);
-    source_set::set_dimension_attribute_source(main_thread, img, source);
+    let source = source_set::select_dimension_attribute_source(main_thread, img);
+    set_dimension_attribute_source(main_thread, img, source);
+}
+
+/// Has style map the width and height attributes of the dimension attribute source of `img` again.
+pub(super) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    hooks::image_step(main_thread, img, ImageStep::RepublishPresentationalHints, 0, None);
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_image_dimension_attribute_source(img: EntryNode<'_>) -> &NodeCell {
+    let (_, img) = img.enter();
+    // SAFETY: The img element keeps its dimension attribute source alive.
+    unsafe { &*core::ptr::from_ref(dimension_attribute_source(img).cell()) }
 }
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, img: NodeRef) {
     register_with_document(main_thread, img, img.document());
+
+    // AD-HOC: Create a DocumentObserver eagerly to handle document lifecycle changes.
+    //         The document_became_inactive callback handles the navigation case by clearing the load event delayer.
+    //         A document_became_active callback is set lazily by update_the_image_data() when
+    //         needed to restart image loading after the document becomes active again.
+    // SAFETY: The element is live.
+    let observer = unsafe { web_html_image_element_observe_document_activity(img) };
+    image_core(&img).document_observer.set(observer);
 }
 
+/// Has `img` stop loading as its node document stops being fully active.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_image_document_became_inactive(img: EntryNode<'_>) {
+    let (mut main_thread, img) = img.enter();
+    image::document_became_inactive(&mut main_thread, img);
+}
+
+// NB: Pending image-data microtasks and fetch callbacks already retain the element;
+//     detached-image-load-survives-gc.html exercises that ownership directly.
 pub(crate) fn finalize(img: NodeRef) {
     image::finalize(img);
     unregister_from_document(img, img.document());
@@ -129,6 +186,66 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, img: NodeRef, old
     register_with_document(main_thread, img, img.document());
     image_core(&img).image_document_zoom_level.set(0.0);
     image::forget_associated_map_element(img);
+    retarget_document_observer(img, &image_core(&img).document_observer);
+    image::continue_loading_in_new_document(main_thread, img);
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-insertion-steps
+pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+    update_dimension_attribute_source(main_thread, inserted_node);
+
+    // 1. If insertedNode's parent is a picture element, then, count this as a relevant mutation for insertedNode.
+    // INTEROP: Other browsers and WPT only count this for an img that is inserted into its picture, not for one whose
+    //          picture is inserted somewhere else.
+    let core = image_core(&inserted_node);
+    if inserted_node.parent().is_some_and(is_picture) && !core.has(IMAGE_IS_CHILD_OF_PICTURE) {
+        core.set(IMAGE_IS_CHILD_OF_PICTURE, true);
+        update_the_image_data_for_relevant_mutation(main_thread, inserted_node, 0);
+    }
+
+    // AD-HOC: Paint timing only records an image that finished loading while it was in a document, so one that loaded
+    //         while it was not is recorded once it is inserted into one. Other engines note an image's load once it
+    //         is first painted, so its load time is no earlier than its insertion.
+    if inserted_node.root().class_id().is_a(NodeClassId::Document) {
+        image::process_shown_image_that_finished_loading(main_thread, inserted_node);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-moving-steps
+pub(crate) fn moving_steps(
+    main_thread: &mut MainThread<'_>,
+    moved_node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+) {
+    // 1. If isSubtreeRoot is true and oldAncestor is a picture element, then count this as a relevant mutation for
+    //    movedNode.
+    if is_subtree_root == IsSubtreeRoot::Yes && is_picture(old_ancestor) {
+        update_the_image_data_for_relevant_mutation(main_thread, moved_node, 0);
+    } else {
+        update_dimension_attribute_source(main_thread, moved_node);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-removing-steps
+pub(crate) fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    removed_node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+    _old_root: NodeRef,
+) {
+    let core = image_core(&removed_node);
+
+    // 1. If isSubtreeRoot is true and oldAncestor is a picture element, then count this as a relevant mutation for
+    //    removedNode.
+    if is_subtree_root == IsSubtreeRoot::Yes && is_picture(old_ancestor) {
+        core.set(IMAGE_IS_CHILD_OF_PICTURE, false);
+        update_the_image_data_for_relevant_mutation(main_thread, removed_node, 0);
+    }
+
+    // 2. Set removedNode's last auto-sizes width to null.
+    core.last_auto_sizes_width.set(None);
 }
 
 fn alt(img: Element<'_>) -> Option<&StringField> {
@@ -145,20 +262,17 @@ fn is_image_pending(img: Element<'_>) -> bool {
     //          data later, so the element renders as blank space instead of its alt text while waiting.
     let node: NodeRef = img.node().into();
     let core = image_core(&node);
-    // SAFETY: The core keeps a reference to its current request, which lives as long as the core names it.
-    let current_request = unsafe { core.current_request.get().as_ref() };
-    let state = current_request.map_or(IMAGE_REQUEST_STATE_UNAVAILABLE, |request| request.state.get());
+    let current_request = core.current_request_if_made();
+    let state = current_request
+        .as_ref()
+        .map_or(IMAGE_REQUEST_STATE_UNAVAILABLE, |request| request.state());
     if state == IMAGE_REQUEST_STATE_BROKEN {
         return false;
     }
-    if !core.pending_request.get().is_null() || !core.lazy_load_resumption_steps.get().is_null() {
+    if core.pending_request().is_some() || image::has_lazy_load_resumption_steps(node) {
         return true;
     }
-    if current_request
-        .and_then(|request| NonNull::new(request.shared_resource_request.get()))
-        // SAFETY: The img element keeps the shared resource request of its request alive.
-        .is_some_and(|request| unsafe { shared_resource_request_is_fetching(request) })
-    {
+    if current_request.is_some_and(|request| request.is_fetching()) {
         return true;
     }
     // Every failure path of "update the image data" sets the broken state synchronously, so an unavailable request on an
@@ -374,9 +488,7 @@ pub unsafe extern "C" fn rust_html_image_set_resource_from_navigation_response(
     resource: NonNull<c_void>,
 ) {
     let (mut main_thread, img) = img.enter();
-    image_core(&img)
-        .resource_from_navigation_response
-        .set(resource.as_ptr());
+    image_core(&img).resource_from_navigation_response.set(resource);
     update_image_document_zoom(&mut main_thread, img);
     // SAFETY: The element is live.
     unsafe { web_html_image_element_listen_for_image_document_click(img) };

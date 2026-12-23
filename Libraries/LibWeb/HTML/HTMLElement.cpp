@@ -610,7 +610,7 @@ void HTMLElement::did_receive_focus()
 {
     // NB: The images that use the image map of a focused area element paint its focus outline.
     if (is_html_area_element()) {
-        HTMLImageElement::repaint_images_associated_with_area(*this);
+        repaint_images_associated_with_area(*this);
         return;
     }
 
@@ -623,7 +623,7 @@ void HTMLElement::did_receive_focus()
 void HTMLElement::did_lose_focus()
 {
     if (is_html_area_element()) {
-        HTMLImageElement::repaint_images_associated_with_area(*this);
+        repaint_images_associated_with_area(*this);
         return;
     }
 

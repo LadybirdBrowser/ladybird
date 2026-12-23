@@ -605,6 +605,7 @@ generate_rust_ffi_headers(
         HTML/HTMLHeadingElement.h
         HTML/HTMLHtmlElement.h
         HTML/HTMLIFrameElement.h
+        HTML/HTMLImageElement.h
         HTML/HTMLInputElement.h
         HTML/HTMLLIElement.h
         HTML/HTMLLabelElement.h

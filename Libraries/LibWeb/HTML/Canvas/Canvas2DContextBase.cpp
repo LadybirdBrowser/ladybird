@@ -80,8 +80,6 @@ struct ImageSourceFacts {
     bool has_image_data { false };
     // Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
     bool is_cors_cross_origin { false };
-    // The state of the current request of an img element.
-    u8 current_request_state { 0 };
     // The readyState of a video.
     u8 ready_state { 0 };
     // The width and the height of a video.
@@ -281,8 +279,6 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
             facts.natural_aspect_ratio_denominator = aspect_ratio->denominator().raw_value();
         }
         facts.has_image_data = image_data != nullptr;
-        if (auto* image_element = as_if<HTMLImageElement>(cell))
-            facts.current_request_state = image_element->current_request_state();
         return;
     }
     case CanvasImageSourceKind::HTMLVideoElement: {

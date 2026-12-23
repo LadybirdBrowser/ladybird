@@ -82,15 +82,35 @@ impl ElementImage {
     /// Registers `element`, whose image this is, as a client of the image data, until it has another resource request or
     /// its finalizer calls unregister_client().
     pub(crate) fn register_client(&self, element: NodeRef) {
-        let image_data = self.image_data().map_or(core::ptr::null_mut(), NonNull::as_ptr);
         // SAFETY: The element is live, and unregisters before it dies.
-        unsafe { web_html_register_image_client(element, self.registered_image_data.as_ptr(), image_data) };
+        unsafe { register_image_client(element, &self.registered_image_data, self.image_data()) };
     }
 
     pub(crate) fn unregister_client(&self, element: NodeRef) {
-        // SAFETY: The element is the one that registered.
-        unsafe { web_html_unregister_image_client(element, self.registered_image_data.as_ptr()) };
+        unregister_image_client(element, &self.registered_image_data);
     }
+}
+
+/// Registers `element` as a client of `image_data`, if there is any, and remembers that in `registered`, which the
+/// element keeps.
+///
+/// # Safety
+///
+/// The element must call unregister_image_client() with `registered` before it dies.
+pub(super) unsafe fn register_image_client(
+    element: NodeRef,
+    registered: &Cell<usize>,
+    image_data: Option<NonNull<c_void>>,
+) {
+    let image_data = image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    // SAFETY: Guaranteed by the caller.
+    unsafe { web_html_register_image_client(element, registered.as_ptr(), image_data) };
+}
+
+/// Unregisters `element` from what `registered`, which it keeps, remembers.
+pub(super) fn unregister_image_client(element: NodeRef, registered: &Cell<usize>) {
+    // SAFETY: The element is the one that registered.
+    unsafe { web_html_unregister_image_client(element, registered.as_ptr()) };
 }
 
 /// Whether `element` shows the image of a shared resource request in its image box, and the C++

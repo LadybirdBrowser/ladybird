@@ -641,6 +641,11 @@ void* web_html_embed_or_object_observe_document_activity(Node* element)
     return observer.ptr();
 }
 
+void web_html_element_retarget_document_observer(Node* element, void* observer)
+{
+    static_cast<DocumentObserver*>(observer)->retarget_for_adoption(element->document());
+}
+
 void web_html_embed_or_object_natural_size_changed(Node* element)
 {
     CSS::record_element_replaced_content_input(as<Element>(*element));

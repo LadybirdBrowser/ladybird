@@ -51,7 +51,6 @@ use crate::html::custom_element_registry::{
 };
 use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::html_track_element::TrackElementAttribute;
-use crate::html::image::ImageCore;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
     KeyboardActivationStep,
@@ -768,8 +767,6 @@ pub struct ElementStepHooks {
     ) -> i64,
     /// See [`data_list_step`].
     pub data_list_step: extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
-    /// See [`source_step`].
-    pub source_step: extern "C" fn(element: RawNodeRef, step: SourceStep, source: RawNodeRef) -> bool,
     /// See [`media_step`].
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
     /// See [`queue_media_element_task`].
@@ -781,7 +778,7 @@ pub struct ElementStepHooks {
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     /// See [`image_step`].
     pub image_step:
-        unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, other: RawNullableNodeRef) -> f64,
+        unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, auto_width: Option<&f64>) -> f64,
     /// See [`image_request_step`].
     pub image_request_step: unsafe extern "C" fn(
         img: RawNodeRef,
@@ -792,14 +789,12 @@ pub struct ElementStepHooks {
         document: RawNullableNodeRef,
     ) -> usize,
     /// See [`queue_image_continuation`].
-    pub queue_image_continuation: unsafe extern "C" fn(
-        img: RawNodeRef,
-        core: &ImageCore,
-        continuation: ImageContinuation,
-        state: &ImageContinuationState,
-    ) -> u64,
+    pub queue_image_continuation:
+        unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState) -> u64,
     /// See [`invoke_image_lazy_load_resumption_steps`].
     pub invoke_image_lazy_load_resumption_steps: unsafe extern "C" fn(steps: NonNull<c_void>) -> bool,
+    /// See [`settle_image_decode`].
+    pub settle_image_decode: unsafe extern "C" fn(waiter: NonNull<c_void>, resumed: bool),
     /// See [`decoded_image_vector_natural_size`].
     pub decoded_image_vector_natural_size:
         unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
@@ -2032,18 +2027,6 @@ pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, st
     (hooks(main_thread).element_steps.top_layer_step)(node, step)
 }
 
-/// A step that C++ takes for an element that a source element affects, see [`source_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourceStep {
-    /// Counts a relevant mutation for the element, an img element.
-    /// https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
-    CountRelevantMutationForImage,
-    /// Republishes the presentational hints of the element, an img element, where the source element is the source of
-    /// its dimension attributes.
-    RepublishImageDimensionsFromSource,
-}
-
 /// A step that C++ takes for a media element, whose media resource, playback and tracks it keeps, see [`media_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2313,20 +2296,6 @@ pub(crate) fn set_media_error(main_thread: &mut MainThread<'_>, element: NodeRef
     unsafe { (hooks(main_thread).element_steps.set_media_error)(element, code, message) }
 }
 
-/// Runs `step` for `element`, which `source`, a source element, affects, and returns whether the step holds, for a step
-/// that asks.
-///
-/// Can allocate. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn source_step(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    step: SourceStep,
-    source: NodeRef,
-) -> bool {
-    (hooks(main_thread).element_steps.source_step)(element, step, source)
-}
-
 /// A step that C++ takes as the inertness of nodes changes, see [`inertness_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2538,16 +2507,14 @@ pub(crate) fn data_list_step(main_thread: &mut MainThread<'_>, data_list: NodeRe
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageStep {
-    /// The source size that parsing the string as a sizes attribute with the img element `other`, or null, gives for
-    /// the node document of the node, in CSS pixels.
+    /// The source size that parsing the string as a sizes attribute gives for the node document of the node, in CSS
+    /// pixels, where the auto keyword stands for the width `auto_width`, if there is one.
     /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
     SourceSizeInPixels,
     /// Whether the string, a media query list, matches the environment of the node document of the node, as 1 or 0.
     MediaMatchesTheEnvironment,
-    /// Sets the dimension attribute source of the node, an img element, to `other`, a source element, or to the node
-    /// itself where `other` is null.
-    /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
-    SetDimensionAttributeSource,
+    /// Publishes the presentational hints of the node, an img element, to style again.
+    RepublishPresentationalHints,
     /// The device pixel ratio of the window of the node document of the node, or 1 where it has none.
     DevicePixelRatio,
     /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed, or the
@@ -2555,20 +2522,19 @@ pub enum ImageStep {
     RequestDocumentRepaint,
 }
 
-/// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `other`.
+/// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `auto_width`.
 ///
-/// Parsing a sizes attribute with an img element records its last auto-sizes width, and may update the layout of its
-/// document. Runs no script.
+/// Runs no script.
 #[inline]
 pub(crate) fn image_step(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     step: ImageStep,
     string: usize,
-    other: Option<NodeRef>,
+    auto_width: Option<&f64>,
 ) -> f64 {
-    // SAFETY: The callback is called on the main thread with live nodes and a live string.
-    unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, other.into()) }
+    // SAFETY: The callback is called on the main thread with a live node and a live string.
+    unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, auto_width) }
 }
 
 /// The speculative fetch of the element that `entry` describes, whose URL is `url`.
@@ -2597,17 +2563,11 @@ pub(crate) fn issue_speculative_fetch(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageRequestStep {
-    /// Whether the node document of the img element is fully active, as 1 or 0.
-    IsFullyActive,
-    /// The shared resource request for the URL that the string parses to, for the node document and the crossorigin
-    /// attribute state of the img element, or 0 where the string does not parse.
+    /// The shared resource request for the URL that the string parses to, for the node document of the img element and
+    /// the crossorigin attribute state that the number is, or 0 where the string does not parse.
     SharedResourceRequestForUrl,
     /// Removes the callbacks with the id of the number from the shared resource request.
     RemoveCallbacks,
-    /// Stops delaying the load event of the node document for the img element.
-    ClearLoadEventDelayer,
-    /// Delays the load event of the node document for the img element.
-    DelayLoadEvent,
     /// The list of available images of the document, which it owns.
     AvailableImagesOfDocument,
     /// The origin of the document, as a string whose reference passes to the caller, which is the same for two origins
@@ -2615,18 +2575,13 @@ pub enum ImageRequestStep {
     OriginOfDocument,
     /// Prunes the image caches of the document.
     PruneImageResourceCaches,
-    /// Stops registering the img element with the decoded image data of its current request.
-    UnregisterWithDecodedImageData,
-    /// Registers the img element with the decoded image data of its current request.
-    RegisterWithDecodedImageData,
     /// Tells style that the replaced content of the img element changed, as its current request did.
     RecordReplacedContentInput,
     /// Tells the layout and the rendering of the img element that its image data changed.
     ImageDataChanged,
+    /// Restarts the animation of the decoded image data.
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     RestartTheAnimation,
-    /// Has the decode() calls that wait for lazy loading wait for the fetch if the number is 1, or reject if it is 0.
-    SettleDecodesWaitingForLazyLoad,
     /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
     SharedResourceRequestIsTheDocumentsForItsKey,
     /// Tells paint timing that the request whose current URL is the string and whose image data is the cell became
@@ -2645,7 +2600,7 @@ pub const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
 /// Runs `step` for `img`, an img element, with `cell`, `string`, the raw word of a live string or 0, `number` and
 /// `document`.
 ///
-/// Runs no script. Settling decode() calls queues tasks.
+/// Runs no script.
 #[inline]
 pub(crate) fn image_request_step(
     main_thread: &mut MainThread<'_>,
@@ -2766,7 +2721,7 @@ impl ImageContinuationState {
     }
 }
 
-/// Queues `continuation` for `img`, an img element whose core is `core`, with `state`. Answers, for a continuation that adds removable
+/// Queues `continuation` for `img`, an img element, with `state`. Answers, for a continuation that adds removable
 /// callbacks for the fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
 ///
 /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and so
@@ -2775,12 +2730,11 @@ impl ImageContinuationState {
 pub(crate) fn queue_image_continuation(
     main_thread: &mut MainThread<'_>,
     img: NodeRef,
-    core: &ImageCore,
     continuation: ImageContinuation,
     state: &ImageContinuationState,
 ) -> u64 {
-    // SAFETY: The callback is called on the main thread with a live img element, its core and live strings.
-    unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, core, continuation, state) }
+    // SAFETY: The callback is called on the main thread with a live img element and live strings.
+    unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, continuation, state) }
 }
 
 /// Returns whether `steps` resumed fetching the image. Can run script.
@@ -2791,6 +2745,14 @@ pub(crate) fn invoke_image_lazy_load_resumption_steps(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with the live cell that ImageCore held.
     unsafe { (hooks(main_thread).element_steps.invoke_image_lazy_load_resumption_steps)(steps) }
+}
+
+/// Settles `waiter`, a decode() call that waited for the lazy load resumption steps of its img element: it waits for the
+/// fetch if those `resumed` it, and otherwise rejects. Queues tasks, and runs no script.
+#[inline]
+pub(crate) fn settle_image_decode(main_thread: &mut MainThread<'_>, waiter: NonNull<c_void>, resumed: bool) {
+    // SAFETY: The callback is called on the main thread with the live cell that ImageCore held.
+    unsafe { (hooks(main_thread).element_steps.settle_image_decode)(waiter, resumed) };
 }
 
 /// The natural size of the SVG image of the decoded image data `image_data`, see the bindings crate's
