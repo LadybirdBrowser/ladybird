@@ -220,7 +220,6 @@ class StyleSheetState;
 class CursorStyleValue;
 class Display;
 class FontFace;
-class HighlightRegistry;
 class KeywordStyleValue;
 class Length;
 class LengthStyleValue;

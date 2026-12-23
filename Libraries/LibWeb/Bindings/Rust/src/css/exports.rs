@@ -16,14 +16,12 @@ use libweb_rust::{NativeMediaList, NativeRule, NativeRuleType, NativeStyleSheet}
 use super::css_import_rule::CSSImportRule;
 use super::css_rule::RuleText;
 use super::css_style_sheet::CSSStyleSheet;
-use super::highlight_registry::HighlightRegistry;
 use super::media_query_list::MediaQueryList;
 use super::style_property_map::StylePropertyMap;
 use super::visual_viewport::VisualViewport;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, cell_from_abi, cell_into_abi};
-use crate::dom::abstract_range::AnyAbstractRange;
 
 /// A new MediaQueryList of the document, whose media query list shares the queries of the one that C++ passes.
 #[unsafe(no_mangle)]
@@ -49,61 +47,6 @@ pub extern "C" fn web_media_query_list_evaluate_and_report_change(list: &Interfa
     let vm = list.vm();
     let list = list.object::<MediaQueryList>();
     list.evaluate_and_report_change(vm);
-}
-
-/// A new HighlightRegistry of the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_highlight_registry_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
-    let vm = document.vm();
-    let document = CppCell::from_lent(document);
-    cell_into_abi(HighlightRegistry::create(vm, document))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_highlight_registry_has_highlights(registry: &InterfaceCell) -> bool {
-    registry.object::<HighlightRegistry>().has_highlights()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_highlight_registry_has_ranges(registry: &InterfaceCell) -> bool {
-    registry.object::<HighlightRegistry>().has_ranges()
-}
-
-/// # Safety
-///
-/// `registry` must be a live HighlightRegistry, and `range` a live AbstractRange.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_highlight_registry_contains_range(registry: &InterfaceCell, range: *mut c_void) -> bool {
-    registry.object::<HighlightRegistry>().contains_range(range)
-}
-
-/// Calls back with the name and the ranges of each registered custom highlight, from the bottom of the stacking order
-/// to the top. The callback adopts the name, and the ranges stay alive until it returns.
-///
-/// # Safety
-///
-/// `registry` must be a live HighlightRegistry, and `callback` a function that takes `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_highlight_registry_for_each_highlight_in_stacking_order(
-    registry: &InterfaceCell,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(context: *mut c_void, name: usize, ranges: *const *mut c_void, range_count: usize),
-) {
-    let vm = registry.vm();
-    let registry = registry.object::<HighlightRegistry>();
-    for entry in registry.highlights_in_stacking_order(vm).values().iter() {
-        let ranges = entry.highlight.ranges(vm);
-        let range_cells: Vec<*mut c_void> = ranges.values().iter().map(AnyAbstractRange::as_ptr).collect();
-        // SAFETY: The caller passes a callback that takes the context, and the marked list keeps the ranges alive.
-        unsafe {
-            callback(
-                context,
-                entry.name.clone().into_raw(),
-                range_cells.as_ptr(),
-                range_cells.len(),
-            );
-        }
-    }
 }
 
 /// A new StylePropertyMap of the declaration.

@@ -20,6 +20,7 @@ pub mod cssom_view;
 pub mod direct_getters;
 pub mod dispatch;
 pub mod document;
+pub mod document_highlights;
 pub mod document_load_event_delayer;
 #[cfg(not(test))]
 pub mod document_loading;
@@ -38,6 +39,7 @@ pub mod event_listeners;
 pub mod event_target;
 pub mod fullscreen;
 pub mod highlight_states;
+pub mod highlight_styles;
 pub mod hooks;
 pub mod html_serialization;
 pub mod id_map;

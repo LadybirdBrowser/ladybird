@@ -2335,7 +2335,7 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
                 pseudo_element.publish_scroll_offset();
         });
         if (document().has_custom_highlights())
-            document().set_needs_highlight_style_update(CSS::PseudoElement::Highlight);
+            document().set_needs_highlight_style_update(RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE);
     }
     // NB: A newly minted identity holds no style on the render side, whatever the element and its pseudo-elements
     //     still hold: the render side styles the element as it arrives, and swaps in what it computed.

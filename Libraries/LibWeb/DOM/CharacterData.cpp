@@ -137,9 +137,6 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
         }
     }
 
-    // NB: libweb_rust moved the spelling markers of the node, see Rust/src/editing/spelling.rs.
-    if (steps & RustFFI::CHARACTER_DATA_SPELLING_MARKERS_CHANGED)
-        character_data.document().note_spelling_markers_changed();
     if (steps & RustFFI::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK)
         Editing::queue_editing_tasks(character_data.document(), RustFFI::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);
 

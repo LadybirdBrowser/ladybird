@@ -21,6 +21,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use super::RelationalArrivalKeys;
+use super::boundary::StyleChange;
 use super::bridge::FfiStateFact;
 use super::engine_calls::with_engine;
 use super::host_atoms;
@@ -39,7 +40,7 @@ use crate::dom::queries::is_before;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::editing::document_editing::WeakNode;
 use crate::html::directionality::has_auto_directionality;
-use crate::render_state::{BegunRead, DocumentHost};
+use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -183,6 +184,15 @@ impl Arrivals {
         }
         version
     }
+}
+
+/// Queues `change`, an input that the DOM of `document` alone does not give again, for the style engine behind `host`, and
+/// asks for a frame that takes it in.
+pub(crate) fn queue_change_of_document(host: &DocumentHost, document: NodeRef, change: StyleChange) {
+    host.engine_memo()
+        .arrivals
+        .request_frame_for_first_recorded_input(host, document, true);
+    host.queue_change(ArenaChange::Style(change));
 }
 
 /// The host of the document whose style engine tracks `node`, where it does.

@@ -187,7 +187,6 @@ ffi_entry!(crate::svg::use_element::MainThreadFfiEntry);
 ffi_entry!(crate::svg::referrers::MainThreadFfiEntry);
 ffi_entry!(crate::svg::svg_svg_element::MainThreadFfiEntry);
 ffi_entry!(crate::dom::user_select::MainThreadFfiEntry);
-ffi_entry!(crate::dom::highlight_states::MainThreadFfiEntry);
 ffi_entry!(crate::dom::box_description::MainThreadFfiEntry);
 ffi_entry!(crate::animations::compositor_update::MainThreadFfiEntry);
 ffi_entry!(crate::animations::named_timelines::MainThreadFfiEntry);
@@ -294,6 +293,8 @@ ffi_entry!(crate::html::style_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::fragment_fast_path::MainThreadFfiEntry);
 ffi_entry!(crate::html::parser::MainThreadFfiEntry);
 ffi_entry!(crate::dom::document::MainThreadFfiEntry);
+ffi_entry!(crate::dom::document_highlights::MainThreadFfiEntry);
+ffi_entry!(crate::dom::highlight_styles::MainThreadFfiEntry);
 ffi_entry!(crate::dom::document_load_event_delayer::MainThreadFfiEntry);
 #[cfg(not(test))]
 ffi_entry!(crate::dom::document_loading::MainThreadFfiEntry);

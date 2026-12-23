@@ -1401,20 +1401,26 @@ pub unsafe extern "C" fn rust_dom_range_client_rects(
     }
 }
 
-/// Whether one of the rects that getClientRects() answers for `range` contains the point (`x`, `y`), in the coordinates
-/// of the viewport, for C++.
+/// Whether one of the rects that getClientRects() answers for `range`, a live range or a StaticRange, contains the point
+/// (`x`, `y`), in the coordinates of the viewport.
+pub fn range_client_rects_contain_point(cx: impl OnMainThread, range: &RangeCell, x: f64, y: f64) -> bool {
+    // NB: A rect contains the points of its left and top edges, but not those of its right and bottom edges, so that
+    //     the empty rect of a collapsed range contains no point.
+    range_get_client_rects(cx, range)
+        .iter()
+        .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+}
+
+/// See [`range_client_rects_contain_point`], for C++.
 ///
 /// # Safety
 ///
 /// The range must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_range_client_rects_contain_point(range: &RangeCell, x: f64, y: f64) -> bool {
-    // NB: A rect contains the points of its left and top edges, but not those of its right and bottom edges, so that
-    //     the empty rect of a collapsed range contains no point.
     // SAFETY: Guaranteed by the caller.
-    unsafe { range_get_client_rects(crate::dom::bindings::OnMainThreadByContract::new(), range) }
-        .iter()
-        .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+    let cx = unsafe { OnMainThreadByContract::new() };
+    range_client_rects_contain_point(cx, range, x, y)
 }
 
 /// The rect that getBoundingClientRect() answers for `range`, for C++.

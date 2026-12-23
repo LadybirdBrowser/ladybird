@@ -16,13 +16,13 @@ use libweb_rust::typed_om::{self, RegisteredSyntax, RetainedStyleValue};
 use super::css_rule::RuleText;
 use super::css_unit_value::CSSUnitValue;
 use super::highlight_registry::HighlightRegistry;
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::realm_window_associated_document;
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
-    fn web_css_namespace_highlight_registry(document: *mut c_void) -> *mut c_void;
     fn web_css_namespace_is_registered(document: *mut c_void, name: usize) -> bool;
     fn web_css_namespace_parse_initial_value_descriptor(document: *mut c_void, value: usize) -> *const c_void;
     fn web_css_namespace_parse_with_a_syntax(
@@ -268,8 +268,9 @@ impl CSS {
     pub(crate) fn highlights(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HighlightRegistry>> {
         // The highlight registry is accessed via the highlights attribute of the CSS namespace, and represents all the
         // custom highlights registered for the current global object’s associated Document.
-        // SAFETY: The document is live, and it returns its live registry.
-        Ok(unsafe { cell_from_abi::<HighlightRegistry>(web_css_namespace_highlight_registry(Self::document(cx))) })
+        // SAFETY: The document is live.
+        let document = unsafe { CppCell::from_raw(Self::document(cx)) };
+        Ok(HighlightRegistry::of_document(cx, document))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#numeric-factory

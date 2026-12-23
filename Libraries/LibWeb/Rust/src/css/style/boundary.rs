@@ -279,11 +279,6 @@ style_boundary! {
     |engine|
 
     writes {
-        set_highlight_observing_elements => SetHighlightObservingElements { kind: u8, nodes: Box<[StyleNodeID]> } =>
-            engine.set_highlight_observing_elements(kind, &nodes);
-        set_custom_highlight_observing_elements => SetCustomHighlightObservingElements {
-            nodes: Box<[StyleNodeID]>, names: Box<[StyleAtomID]>
-        } => engine.set_custom_highlight_observing_elements(&nodes, &names);
         set_view_transition_classes => SetViewTransitionClasses {
             document_element: Option<StyleNodeID>, names: Box<[StyleAtomID]>, classes: Box<[StyleAtomID]>
         } => engine.set_view_transition_classes(document_element, &names, &classes);
@@ -336,6 +331,10 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        SetHighlightObservingElements { kind: u8, nodes: Box<[StyleNodeID]> } =>
+            engine.set_highlight_observing_elements(kind, &nodes);
+        SetCustomHighlightObservingElements { nodes: Box<[StyleNodeID]>, names: Box<[StyleAtomID]> } =>
+            engine.set_custom_highlight_observing_elements(&nodes, &names);
         SetElementScrollState { node: StyleNodeID, stuck: u8, snapped: u8, scrollable: u8, scrolled: u8 } =>
             engine.set_element_scroll_state(node, stuck, snapped, scrollable, scrolled);
         SetHtmlElementNamespace { namespace_atom: StyleAtomID } => engine.set_html_element_namespace(namespace_atom);

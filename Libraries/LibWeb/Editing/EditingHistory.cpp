@@ -178,11 +178,6 @@ bool RustEditingHooks::is_accepted_spelling_word(DOM::Node* document, size_t wor
     return document->document().page().is_accepted_spelling_word(word_string.utf16_view());
 }
 
-void RustEditingHooks::spelling_markers_changed(DOM::Node* document)
-{
-    as<DOM::Document>(*document).note_spelling_markers_changed();
-}
-
 void RustEditingHooks::request_writing_suggestion(DOM::Node* node, u64 request_id, size_t text, u32 caret_offset)
 {
     auto& document = as<DOM::Document>(*node);

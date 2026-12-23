@@ -1649,12 +1649,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         (!is_outside).then_some(position)
     }
 
-    /// Hands `visit` the element associated with each box under `position`, topmost first, retargeted against
-    /// `context`, until it breaks. With [`HitWalk::TopmostFirst`], the topmost box is tried alone before the walk of
-    /// all of them, which a break at the topmost box then skips.
+    /// Hands `visit` the element associated with each box under `position`, topmost first, until it breaks. With
+    /// [`HitWalk::TopmostFirst`], the topmost box is tried alone before the walk of all of them, which a break at the
+    /// topmost box then skips.
     fn for_each_hit_element(
         &mut self,
-        context: NodeRef,
         position: CssPixelPoint,
         walk: HitWalk,
         mut visit: impl FnMut(NodeRef) -> ControlFlow<()>,
@@ -1672,7 +1671,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             let Some(hit) = topmost_point_hit(host, read, &query, position.into()) else {
                 return;
             };
-            if self.visit_hit_element(context, &hit, &mut visit).is_break() {
+            if self.visit_hit_element(&hit, &mut visit).is_break() {
                 return;
             }
             skipped_hits = 1;
@@ -1682,7 +1681,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             .iter()
             .skip(skipped_hits)
         {
-            if self.visit_hit_element(context, hit, &mut visit).is_break() {
+            if self.visit_hit_element(hit, &mut visit).is_break() {
                 return;
             }
         }
@@ -1690,7 +1689,6 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     fn visit_hit_element(
         &mut self,
-        context: NodeRef,
         hit: &crate::painting::host::FfiPointHit,
         visit: &mut impl FnMut(NodeRef) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
@@ -1713,10 +1711,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         } else {
             None
         };
-        // INTEROP: Chrome and Safari retarget hit elements against the document or shadow root making the query.
-        // https://dom.spec.whatwg.org/#retarget
         match element {
-            Some(element) => visit(retarget_node(element, context)),
+            Some(element) => visit(element),
             None => ControlFlow::Continue(()),
         }
     }
@@ -1944,9 +1940,11 @@ pub unsafe fn element_from_point(
 
     // 2. If there is a box in the viewport that would be a target for hit testing at coordinates x,y, when applying the transforms
     //    that apply to the descendants of the viewport, return the associated element and terminate these steps.
+    // INTEROP: Chrome and Safari retarget hit elements against the document or shadow root making the query.
+    // https://dom.spec.whatwg.org/#retarget
     let mut hit_element = None;
-    selector.for_each_hit_element(context, position, HitWalk::TopmostFirst, |element| {
-        hit_element = Some(element);
+    selector.for_each_hit_element(position, HitWalk::TopmostFirst, |element| {
+        hit_element = Some(retarget_node(element, context));
         ControlFlow::Break(())
     });
 
@@ -1955,6 +1953,45 @@ pub unsafe fn element_from_point(
     let element = hit_element.or_else(|| document_element(document))?;
     // SAFETY: The element is in the document, which keeps it alive until the caller next calls into C++.
     Some(unsafe { &*core::ptr::from_ref(element.cell()) })
+}
+
+/// Whether the point (`x`, `y`) is in the viewport of `document`, and the shadow tree that the element associated with the
+/// topmost box there is in, if it is in one, has a root that `is_allowed_shadow_root` allows, as highlightsFromPoint()
+/// asks.
+/// https://drafts.csswg.org/css-highlight-api-1/#dom-highlightregistry-highlightsfrompoint
+pub fn point_is_in_viewport_outside_other_shadow_trees(
+    cx: impl crate::dom::bindings::OnMainThread,
+    document: &NodeCell,
+    x: f64,
+    y: f64,
+    is_allowed_shadow_root: impl Fn(&NodeCell) -> bool,
+) -> bool {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let state = MouseSelection::idle();
+    let mut selector = MouseSelector::new(&mut main_thread, &state, document);
+
+    //    * x is negative
+    //    * y is negative
+    //    * x is greater than the viewport width excluding the size of a rendered scroll bar (if any)
+    //    * y is greater than the viewport height excluding the size of a rendered scroll bar (if any)
+    let Some(position) = selector.point_in_viewport(x, y) else {
+        return false;
+    };
+
+    // NB: Ensure the layout tree exists prior to hit testing.
+    selector.prepare(GeometryRead::ElementFromPoint);
+
+    //    * The topmost box in the viewport in paint order that would be a target for hit testing at coordinates x,y
+    //      when applying the transforms that apply to the descendants of the viewport, has an element associated to
+    //      it that's in a shadow tree whose shadow root is not contained by options.shadowRoots.
+    // AD-HOC: If the element is inside a UA internal shadow root, retarget to the host, as elementFromPoint()
+    //         does. UA internal shadow roots can never be passed in options.shadowRoots.
+    let mut root = None;
+    selector.for_each_hit_element(position, HitWalk::TopmostFirst, |element| {
+        root = Some(crate::editing::document_editing::host_outside_user_agent_shadow_trees(element).root());
+        ControlFlow::Break(())
+    });
+    root.is_none_or(|root| !root.is_shadow_root() || is_allowed_shadow_root(root.cell()))
 }
 
 /// Hands `append` each element of what elementsFromPoint() answers for `context`, a document or a shadow root, in
@@ -1990,7 +2027,10 @@ pub fn elements_from_point(
     // 3. For each box in the viewport, in paint order, starting with the topmost box, that would be a target for
     //    hit testing at coordinates x,y even if nothing would be overlapping it, when applying the transforms that
     //    apply to the descendants of the viewport, append the associated element to sequence.
-    selector.for_each_hit_element(context, position, HitWalk::All, |element| {
+    // INTEROP: Chrome and Safari retarget hit elements against the document or shadow root making the query.
+    // https://dom.spec.whatwg.org/#retarget
+    selector.for_each_hit_element(position, HitWalk::All, |element| {
+        let element = retarget_node(element, context);
         // NB: Avoid duplicates when multiple boxes resolve or retarget to the same element.
         if !sequence.contains(&element) {
             sequence.push(element);

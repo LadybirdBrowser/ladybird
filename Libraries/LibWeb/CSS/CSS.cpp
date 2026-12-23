@@ -6,7 +6,6 @@
  */
 
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
-#include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -23,7 +22,6 @@ using StyleValueData = StyleValueFFI::StyleValueData;
 extern "C" {
 
 // Declared in Bindings/Rust/src/css/css.rs.
-void* web_css_namespace_highlight_registry(void* document);
 bool web_css_namespace_is_registered(void* document, FlatPtr name);
 StyleValueData const* web_css_namespace_parse_initial_value_descriptor(void* document, FlatPtr value);
 StyleValueData const* web_css_namespace_parse_with_a_syntax(void* document, FlatPtr value, void const* syntax);
@@ -38,11 +36,6 @@ static DOM::Document& document_from_abi(void* document)
 static StyleValueData const* into_rust(RefPtr<StyleValue const> const& value)
 {
     return value ? StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()) : nullptr;
-}
-
-void* web_css_namespace_highlight_registry(void* document)
-{
-    return document_from_abi(document).highlight_registry().ptr();
 }
 
 bool web_css_namespace_is_registered(void* document, FlatPtr name)

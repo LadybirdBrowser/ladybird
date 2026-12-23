@@ -463,9 +463,8 @@ void StyleEngineFFI::web_css_publish_dom_paint_facts_of_arrivals(DOM::Node const
     }
 }
 
-void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* roots, size_t root_count, bool took_in)
+void StyleEngineFFI::web_css_finish_subtree_arrivals(GC::Ref<DOM::Node> const* roots, size_t root_count)
 {
-    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
     // The insertion that connected a subtree marked it for the layout tree build under the identity it did not have
     // yet, so the mark is made here, as the insertion would have made it.
     for (size_t i = 0; i < root_count; ++i) {
@@ -474,13 +473,6 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_n
             continue;
         roots[i]->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
     }
-    if (!took_in)
-        return;
-    // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can take
-    //     without the tree changing.
-    document.set_needs_highlight_style_update(PseudoElement::Selection);
-    document.set_needs_highlight_style_update(PseudoElement::SearchText);
-    document.set_needs_highlight_style_update(PseudoElement::SpellingError);
 }
 
 void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const* element_node)

@@ -38,6 +38,7 @@ use crate::dom::hooks::FocusAction;
 use crate::dom::hooks::FocusStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
@@ -1211,6 +1212,10 @@ fn set_focused_area(
     publish_focused_text_control_nodes(main_thread, old_focused_area, false);
     publish_focused_text_control_nodes(main_thread, focused_area, true);
 
+    // NB: The selection of the text control that has the focus is highlighted.
+    document
+        .document_core()
+        .add_highlight_flags(DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE);
     // SAFETY: The nodes are live.
     unsafe {
         web_dom_document_did_change_focused_area(document.cell().into(), focused_area.map(|area| area.cell().into()));

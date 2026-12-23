@@ -17,8 +17,6 @@ class StaticRange final : public AbstractRange {
 
 public:
     [[nodiscard]] static GC::Ref<StaticRange> create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
-
-    bool is_valid() const;
 };
 
 template<>

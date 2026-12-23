@@ -14,6 +14,4 @@ namespace Web::Painting {
 // covers the whole viewport with a blocking wheel event region.
 bool has_root_blocking_wheel_event_listener(DOM::Document&);
 
-void recompute_custom_highlight_states(Layout::BegunRead const& read, DOM::Document&, CSS::HighlightRegistry&);
-
 }

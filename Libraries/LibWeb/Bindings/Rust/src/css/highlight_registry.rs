@@ -8,27 +8,28 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Map, MarkedVec, Trace, Value, Vm};
+use libweb_rust::dom::bindings::{OnMainThreadByContract, RangeCell};
+use libweb_rust::dom::cssom_view::range_client_rects_contain_point;
+use libweb_rust::dom::document_highlights::{self, CustomHighlight, HighlightRegistryFunctions};
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::range::{AbstractRangeRef, range_is_invalid_static_range};
+use libweb_rust::html::mouse_selection::point_is_in_viewport_outside_other_shadow_trees;
+use smallvec::SmallVec;
 
 use super::highlight::Highlight;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs};
-use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wrap};
+use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, implementation_of, wrap};
 use crate::bindings::maplike::with_context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::abstract_range::AnyAbstractRange;
-
-unsafe extern "C" {
-    fn web_css_highlight_registry_point_is_in_viewport(document: *mut c_void, x: f32, y: f32) -> bool;
-    fn web_css_highlight_registry_shadow_root_at_point(document: *mut c_void, x: f32, y: f32) -> *mut c_void;
-    fn web_css_highlight_registry_range_is_hit(range: *mut c_void, x: f32, y: f32) -> bool;
-    fn web_css_highlight_registry_invalidate_custom_highlights(document: *mut c_void);
-}
 
 /// The dictionary HighlightsFromPointOptions of CSS/HighlightRegistry.idl.
 pub(crate) struct HighlightsFromPointOptions<'vm> {
@@ -66,6 +67,49 @@ pub(crate) struct HighlightRegistry {
 
 impl Wrappable for HighlightRegistry {}
 
+/// How the highlights of a document read its registry.
+const REGISTRY_FUNCTIONS: HighlightRegistryFunctions = HighlightRegistryFunctions {
+    contains_range,
+    for_each_highlight_in_stacking_order,
+};
+
+/// # Safety
+///
+/// `registry` must be a live HighlightRegistry.
+unsafe fn contains_range(registry: NonNull<c_void>, range: NonNull<RangeCell>) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let registry: Ref<HighlightRegistry> = unsafe { cell_from_abi(registry.as_ptr()) };
+    registry.contains_range(range.as_ptr().cast())
+}
+
+/// # Safety
+///
+/// `registry` must be a live HighlightRegistry.
+unsafe fn for_each_highlight_in_stacking_order(
+    registry: NonNull<c_void>,
+    callback: &mut dyn FnMut(CustomHighlight<'_>),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (vm, registry): (_, Ref<HighlightRegistry>) =
+        unsafe { (vm_of_cell(registry.as_ptr()), cell_from_abi(registry.as_ptr())) };
+    for entry in registry.highlights_in_stacking_order(vm).values().iter() {
+        let ranges = entry.highlight.ranges(vm);
+        let lent_ranges: SmallVec<[AbstractRangeRef; 4]> = ranges
+            .values()
+            .iter()
+            .map(|range| {
+                let range = NonNull::new(range.as_ptr().cast()).expect("a range has a cell");
+                // SAFETY: The marked list keeps the range alive until the callback has returned.
+                unsafe { AbstractRangeRef::new(range) }
+            })
+            .collect();
+        callback(CustomHighlight {
+            name: &entry.name,
+            ranges: &lent_ranges,
+        });
+    }
+}
+
 fn set_map_entry(cx: &BrandedCallContext<'_>, map: Gc<Map>, name: &Utf16String, highlight: Ref<Highlight>) {
     let key = name.clone().to_js(cx).expect("a string converts to a JS value");
     map.map_set(cx.vm(), key, Value::from_object(wrap(cx, highlight)));
@@ -78,7 +122,21 @@ impl HighlightRegistry {
         highlights
     }
 
-    pub(crate) fn create(vm: &Vm, document: CppCell) -> Ref<Self> {
+    /// The registry of `document`, which is made the first time it is asked for.
+    pub(crate) fn of_document(cx: &BrandedCallContext<'_>, document: CppCell) -> Ref<Self> {
+        // SAFETY: The document is live.
+        let node = unsafe { document.as_ptr().cast::<NodeCell>().as_ref() }.expect("a document is not null");
+        if let Some(registry) = document_highlights::highlight_registry(cx, node) {
+            // SAFETY: The document holds a HighlightRegistry only, which it keeps alive.
+            return unsafe { cell_from_abi(registry.as_ptr()) };
+        }
+        let registry = Self::create(cx.vm(), document);
+        let cell = NonNull::new(registry.as_ptr().cast()).expect("a registry has a cell");
+        document_highlights::set_highlight_registry(cx, node, cell, &REGISTRY_FUNCTIONS);
+        registry
+    }
+
+    fn create(vm: &Vm, document: CppCell) -> Ref<Self> {
         let registry = allocate(vm, |_| Self {
             document,
             this: Cell::new(None),
@@ -96,20 +154,16 @@ impl HighlightRegistry {
             .expect("a HighlightRegistry knows itself once it is created")
     }
 
-    pub(crate) fn has_highlights(&self) -> bool {
-        !self.highlights.borrow().is_empty()
-    }
-
     /// Whether a registered custom highlight has a range.
-    pub(crate) fn has_ranges(&self) -> bool {
+    fn has_ranges(&self) -> bool {
         self.highlights
             .borrow()
             .iter()
             .any(|entry| entry.highlight.has_ranges())
     }
 
-    /// Whether a registered custom highlight has the range whose cell C++ passes.
-    pub(crate) fn contains_range(&self, range: *mut c_void) -> bool {
+    /// Whether a registered custom highlight has the range whose cell is `range`.
+    fn contains_range(&self, range: *mut c_void) -> bool {
         self.highlights
             .borrow()
             .iter()
@@ -117,7 +171,7 @@ impl HighlightRegistry {
     }
 
     /// The registered custom highlights, from the bottom of the stacking order to the top.
-    pub(crate) fn highlights_in_stacking_order<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, RegisteredHighlight> {
+    fn highlights_in_stacking_order<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, RegisteredHighlight> {
         let highlights = self.registered_highlights(vm);
         // https://drafts.csswg.org/css-highlight-api-1/#priorities
         // A higher priority results in being above in the stacking order. [...] When two or more custom highlights
@@ -128,10 +182,20 @@ impl HighlightRegistry {
         highlights
     }
 
+    fn document(&self) -> &NodeCell {
+        // SAFETY: The registry keeps its document alive.
+        unsafe { &*self.document.as_ptr().cast::<NodeCell>() }
+    }
+
     /// Tells the document that what the custom highlights paint changed.
     pub(crate) fn invalidate_custom_highlights(&self) {
-        // SAFETY: The document is live.
-        unsafe { web_css_highlight_registry_invalidate_custom_highlights(self.document.as_ptr()) };
+        document_highlights::registered_custom_highlights_changed(
+            // SAFETY: The registry is only reached on the main thread.
+            unsafe { OnMainThreadByContract::new() },
+            self.document(),
+            !self.highlights.borrow().is_empty(),
+            self.has_ranges(),
+        );
     }
 
     // https://drafts.csswg.org/css-highlight-api-1/#dom-highlightregistry-highlightsfrompoint
@@ -144,32 +208,25 @@ impl HighlightRegistry {
     ) -> WebIdlResult<MarkedVec<'vm, HighlightHitResult>> {
         let vm = cx.vm();
         let results = MarkedVec::new(vm);
-        let document = self.document.as_ptr();
 
         // 1. If any of the following are true, return the empty sequence:
         //    * x is negative
         //    * y is negative
         //    * x is greater than the viewport width excluding the size of a rendered scroll bar (if any)
         //    * y is greater than the viewport height excluding the size of a rendered scroll bar (if any)
-        // SAFETY: The document is live.
-        if !unsafe { web_css_highlight_registry_point_is_in_viewport(document, x, y) } {
-            return Ok(results);
-        }
-
         //    * The topmost box in the viewport in paint order that would be a target for hit testing at coordinates x,y
         //      when applying the transforms that apply to the descendants of the viewport, has an element associated to
         //      it that's in a shadow tree whose shadow root is not contained by options.shadowRoots.
-        // SAFETY: The document is live.
-        let shadow_root = unsafe { web_css_highlight_registry_shadow_root_at_point(document, x, y) };
-        if !shadow_root.is_null() {
-            let is_contained = options
-                .shadow_roots
-                .to_vec()
+        let (x, y) = (f64::from(x), f64::from(y));
+        let is_in_shadow_roots = |shadow_root: &NodeCell| {
+            let shadow_root = core::ptr::from_ref(shadow_root).cast::<c_void>();
+            let allowed_shadow_roots = options.shadow_roots.values();
+            allowed_shadow_roots
                 .iter()
-                .any(|allowed_shadow_root| allowed_shadow_root.cell_ptr().as_ptr() == shadow_root);
-            if !is_contained {
-                return Ok(results);
-            }
+                .any(|allowed_shadow_root| allowed_shadow_root.cell_ptr().as_ptr().cast_const() == shadow_root)
+        };
+        if !point_is_in_viewport_outside_other_shadow_trees(cx, self.document(), x, y, is_in_shadow_roots) {
+            return Ok(results);
         }
 
         // 2. Otherwise, let results be an empty sequence.
@@ -191,10 +248,14 @@ impl HighlightRegistry {
                 // 2. Let range be a new Range whose start node and end node are set to abstractRange’s start node and
                 //    end node respectively, and start offset and end offset are set to abstractRange’s start offset
                 //    and end offset respectively.
+                // OPTIMIZATION: The rects of a range only read its boundary points, so those of abstractRange are read
+                //               instead of making a new live Range that every DOM mutation would have to update until it
+                //               is collected.
                 // 3. If the coordinates x,y fall inside at least one of the DOMRects returned by calling
                 //    getClientRects() on range, then append abstractRange to result.ranges.
-                // SAFETY: The range is live.
-                if unsafe { web_css_highlight_registry_range_is_hit(abstract_range.as_ptr(), x, y) } {
+                // SAFETY: The highlight keeps the range alive.
+                let range = unsafe { &*abstract_range.as_ptr().cast::<RangeCell>() };
+                if !range_is_invalid_static_range(cx, range) && range_client_rects_contain_point(cx, range, x, y) {
                     ranges.push(*abstract_range);
                 }
             }

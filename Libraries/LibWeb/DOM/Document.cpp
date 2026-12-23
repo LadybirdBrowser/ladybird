@@ -47,7 +47,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
@@ -1095,9 +1094,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_browsing_context);
 
     visitor.visit(m_font_computer);
-    visitor.visit(m_highlight_registry);
-    visitor.visit(m_find_in_page_active_match);
-    visitor.visit(m_find_in_page_highlighted_matches);
     visitor.visit(m_first_base_element_with_href_in_tree_order);
     visitor.visit(m_first_base_element_with_target_in_tree_order);
     visitor.visit(m_lazy_load_intersection_observer);
@@ -1238,125 +1234,12 @@ GC::Ptr<Selection::Selection> Document::get_selection() const
     return m_document_core.selection;
 }
 
-void Document::set_find_in_page_active_match(GC::Ptr<Range> active_match)
-{
-    if (m_find_in_page_active_match == active_match)
-        return;
-    m_find_in_page_active_match = active_match;
-    m_find_in_page_active_match_text = active_match ? active_match->to_string() : Utf16String {};
-    set_needs_highlight_style_update(CSS::PseudoElement::SearchText);
-    // The boxes the match paints through are found at the next read of the paint state: the match may change beside a
-    // frame in flight, which holds the boxes.
-    m_search_text_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
-void Document::note_find_in_page_dim_changed()
-{
-    m_search_text_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
 void Document::note_selection_changed()
 {
-    m_selection_states_are_stale = true;
+    m_document_core.highlight_flags |= RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE;
     request_frame_for_pending_repaint();
     if (editing_follows_caret())
         Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_change_selection(this));
-}
-
-void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
-{
-    // A document without a browsing context has no selection.
-    if (exchange(m_selection_states_are_stale, false) && has_committed_viewport_box()) {
-        auto selection = get_selection();
-        auto range = selection ? selection->range() : nullptr;
-        RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
-        // The viewport's box paints again too, not just the display list.
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-    if (exchange(m_search_text_states_are_stale, false) && has_committed_viewport_box()) {
-        recompute_search_text_paint_states(read);
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-    if (exchange(m_spelling_error_states_are_stale, false) && has_committed_viewport_box()) {
-        recompute_spelling_error_paint_states(read);
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-    if (m_has_registered_custom_highlight_ranges && !m_custom_highlight_states_are_stale) {
-        auto row_generation = m_layout_node_arena ? Layout::RustFFI::render_state_custom_highlight_row_generation(m_layout_node_arena->host(), &read) : 0;
-        m_custom_highlight_states_are_stale = dom_tree_version() != m_custom_highlight_states_dom_tree_version
-            || character_data_version() != m_custom_highlight_states_character_data_version
-            || row_generation != m_custom_highlight_states_row_generation;
-    }
-    if (m_custom_highlight_states_are_stale && has_committed_viewport_box()) {
-        m_custom_highlight_states_are_stale = false;
-        recompute_custom_highlight_paint_states(read);
-        Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    }
-}
-
-bool Document::has_custom_highlights() const
-{
-    return m_highlight_registry && m_highlight_registry->has_highlights();
-}
-
-void Document::invalidate_custom_highlights()
-{
-    // https://drafts.csswg.org/css-highlight-api-1/#repaint
-    // The addition or removal of a custom highlight in the highlight registry, or of a range in a registered custom
-    // highlight, must cause the user agent to reevaluate the rendering, and to repaint if appropriate. The user agent
-    // must also repaint highlights as needed in response to changes by the author to the priority, or to the boundary
-    // points of Ranges of a registered custom highlight.
-    m_custom_highlight_states_are_stale = true;
-    set_needs_highlight_style_update(CSS::PseudoElement::Highlight);
-    bool has_ranges = m_highlight_registry && m_highlight_registry->has_ranges();
-    if (has_ranges != m_has_registered_custom_highlight_ranges) {
-        m_has_registered_custom_highlight_ranges = has_ranges;
-        if (m_layout_node_arena)
-            Layout::RustFFI::render_state_set_has_registered_custom_highlight_ranges(m_layout_node_arena->host(), has_ranges);
-    }
-    // This repaint is asynchronous, and the APIs mentioned above must not block while waiting for the repaint to
-    // happen.
-    request_frame_for_pending_repaint();
-}
-
-void Document::recompute_custom_highlight_paint_states(Layout::BegunRead const& read)
-{
-    m_custom_highlight_states_dom_tree_version = dom_tree_version();
-    m_custom_highlight_states_character_data_version = character_data_version();
-    m_custom_highlight_states_row_generation = 0;
-    if (m_layout_node_arena) {
-        Layout::RustFFI::render_state_set_has_registered_custom_highlight_ranges(m_layout_node_arena->host(), m_has_registered_custom_highlight_ranges);
-        m_custom_highlight_states_row_generation = Layout::RustFFI::render_state_custom_highlight_row_generation(m_layout_node_arena->host(), &read);
-    }
-    if (!has_custom_highlights()) {
-        Layout::RustFFI::render_state_clear_custom_highlights(layout_node_arena().host());
-        return;
-    }
-    Painting::recompute_custom_highlight_states(read, *this, *m_highlight_registry);
-}
-
-void Document::set_find_in_page_highlighted_matches(GC::RootVector<GC::Ref<Range>> matches)
-{
-    if (matches.is_empty() && m_find_in_page_highlighted_matches.is_empty())
-        return;
-    m_find_in_page_highlighted_matches = move(matches);
-    m_find_in_page_highlighted_match_texts.clear_with_capacity();
-    for (auto const& match : m_find_in_page_highlighted_matches)
-        m_find_in_page_highlighted_match_texts.append(match->to_string());
-    set_needs_highlight_style_update(CSS::PseudoElement::SearchText);
-    m_search_text_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
-void Document::recompute_search_text_paint_states(Layout::BegunRead const& read)
-{
-    if (!m_find_in_page_active_match && m_find_in_page_highlighted_matches.is_empty()) {
-        Layout::RustFFI::render_state_clear_search_text(layout_node_arena().host());
-        return;
-    }
-    RustFFI::rust_paint_search_text_states(this, layout_node_arena().host(), &read, m_find_in_page_active_match.ptr(), m_find_in_page_highlighted_matches.span(), page().is_dimmed_for_find_in_page(*this));
 }
 
 static Optional<Bindings::ScrollLogicalPosition> scroll_position_for_snap_alignment(CSS::StyleValue const& value)
@@ -1419,67 +1302,14 @@ static void scroll_element_fragment_into_view(Document& document, Element& eleme
     web_dom_scroll_into_view(&element, nullptr, Bindings::ScrollBehavior::Auto, block, inline_);
 }
 
-static bool realign_find_in_page_match_to_its_text(Range& match, Utf16String const& text)
+void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
 {
-    if (match.collapsed())
-        return false;
-    auto current_text = match.to_string();
-    if (current_text == text)
-        return true;
-    auto* start_text = as_if<Text>(*match.start_container());
-    if (!start_text || !current_text.utf16_view().ends_with(text.utf16_view()))
-        return false;
-    auto new_start_offset = match.start_offset() + (current_text.length_in_code_units() - text.length_in_code_units());
-    if (new_start_offset > start_text->length_in_utf16_code_units())
-        return false;
-    MUST(match.set_start(*start_text, new_start_offset));
-    return true;
+    RustFFI::rust_dom_update_highlight_states_if_needed(this, &read);
 }
 
-void Document::collapse_find_in_page_active_match_if_its_text_changed()
+void Document::did_drop_find_in_page_highlighted_matches()
 {
-    auto match = m_find_in_page_active_match;
-    if (!match || match->collapsed() || realign_find_in_page_match_to_its_text(*match, m_find_in_page_active_match_text))
-        return;
-    set_find_in_page_active_match(Range::create(match->start_container(), match->start_offset(), match->start_container(), match->start_offset()));
-}
-
-void Document::note_spelling_markers_changed()
-{
-    set_needs_highlight_style_update(CSS::PseudoElement::SpellingError);
-    // The boxes the markers paint through are found at the next read of the paint state, as for find-in-page matches.
-    m_spelling_error_states_are_stale = true;
-    request_frame_for_pending_repaint();
-}
-
-void Document::recompute_spelling_error_paint_states(Layout::BegunRead const& read)
-{
-    if (!has_spelling_markers()) {
-        Layout::RustFFI::render_state_clear_spelling_errors(layout_node_arena().host());
-        return;
-    }
-    RustFFI::rust_paint_spelling_error_states(this, layout_node_arena().host(), &read);
-}
-
-void Document::remove_find_in_page_highlighted_matches_whose_text_changed()
-{
-    if (m_find_in_page_highlighted_matches.is_empty())
-        return;
-    if (dom_tree_version() == m_find_in_page_highlighted_matches_dom_tree_version
-        && character_data_version() == m_find_in_page_highlighted_matches_character_data_version)
-        return;
-    m_find_in_page_highlighted_matches_dom_tree_version = dom_tree_version();
-    m_find_in_page_highlighted_matches_character_data_version = character_data_version();
-
-    GC::RootVector<GC::Ref<Range>> matches;
-    for (size_t i = 0; i < m_find_in_page_highlighted_matches.size(); ++i) {
-        auto const& match = m_find_in_page_highlighted_matches[i];
-        if (realign_find_in_page_match_to_its_text(*match, m_find_in_page_highlighted_match_texts[i]))
-            matches.append(match);
-    }
-    if (matches.size() != m_find_in_page_highlighted_matches.size())
-        set_find_in_page_highlighted_matches(move(matches));
-    if (m_find_in_page_highlighted_matches.is_empty() && !page().has_find_in_page_highlighted_matches())
+    if (!page().has_find_in_page_highlighted_matches())
         page().stop_dimming_for_find_in_page();
 }
 
@@ -2101,13 +1931,8 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // NB: Called during layout update.
     set_needs_to_record_display_list();
 
-    // A tree update can replace layout nodes referenced by selection state.
-    if (auto range = get_selection()->range())
-        RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
-    collapse_find_in_page_active_match_if_its_text_changed();
-    remove_find_in_page_highlighted_matches_whose_text_changed();
-    recompute_search_text_paint_states(read);
-    recompute_spelling_error_paint_states(read);
+    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read))
+        did_drop_find_in_page_highlighted_matches();
 
     // Broadcast the current viewport rect to any new committed boxes, so they know whether
     // they're visible or not.
@@ -3642,13 +3467,6 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
     }
 }
 
-GC::Ref<CSS::HighlightRegistry> Document::highlight_registry()
-{
-    if (!m_highlight_registry)
-        m_highlight_registry = CSS::HighlightRegistry::create(*this);
-    return *m_highlight_registry;
-}
-
 void Document::set_source(Utf16String source)
 {
     if (source.is_empty()) {
@@ -3786,8 +3604,6 @@ void RustFFI::web_dom_document_did_change_focused_area(Node* document, Node* foc
 
 void Document::did_change_focused_area(GC::Ptr<Node> node)
 {
-    set_needs_highlight_style_update(CSS::PseudoElement::Selection);
-
     auto* new_focused_element = as_if<Element>(node.ptr());
     if (new_focused_element)
         new_focused_element->did_receive_focus();
@@ -5663,10 +5479,9 @@ void Document::destroy()
     abort();
 
     m_page->notifications_document_destroyed(*this);
-    if (!m_find_in_page_highlighted_matches.is_empty()) {
-        set_find_in_page_highlighted_matches({});
-        if (!page().has_find_in_page_highlighted_matches())
-            page().stop_dimming_for_find_in_page();
+    if (RustFFI::rust_dom_has_find_in_page_highlighted_matches(this)) {
+        RustFFI::rust_dom_set_find_in_page_highlighted_matches(this, {});
+        did_drop_find_in_page_highlighted_matches();
     }
     stop_compositor_animation_timers();
     cancel_active_refresh();

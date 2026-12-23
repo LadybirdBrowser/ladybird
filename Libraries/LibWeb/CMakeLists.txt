@@ -43,7 +43,6 @@ set(SOURCES
     CSS/EasingFunction.cpp
     CSS/Fetch.cpp
     CSS/FontLoading.cpp
-    CSS/HighlightRegistry.cpp
     CSS/Invalidation/AttributeInvalidator.cpp
     CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
@@ -99,7 +98,6 @@ set(SOURCES
     DOM/CommitMessages.cpp
     DOM/CustomEvent.cpp
     DOM/Document.cpp
-    DOM/DocumentHighlightStyles.cpp
     DOM/DocumentBindingsExports.cpp
     DOM/DocumentFragment.cpp
     DOM/DocumentLoadEventDelayer.cpp
