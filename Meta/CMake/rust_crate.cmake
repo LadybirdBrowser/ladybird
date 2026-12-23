@@ -396,8 +396,19 @@ function(build_rust_binary)
     endif()
 endfunction()
 
+# test_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [LINKS_AK] [ENVIRONMENT VARIABLE=value...])
+#
+# Adds the target <crate>-test, which runs the unit tests of the crate.
+# LINKS_AK is for a crate whose tests call functions of the ak crate that C++ implements. Builds in which tests cannot
+# link the C++ libraries do not have the target.
 function(test_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME" "ENVIRONMENT")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME" "ENVIRONMENT")
+    if (ARG_LINKS_AK)
+        if (NOT RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
+            return()
+        endif()
+        list(APPEND ARG_ENVIRONMENT "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:AK>")
+    endif()
     _rust_crate_common_setup(
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}

@@ -12,7 +12,7 @@ mod cose;
 
 use std::collections::HashSet;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use ak::{Base64Alphabet, encode_base64};
 use libcrypto_rust::{ShaHashKind, XpiDigest, sha_digest, verify_detached_xpi_signature};
 
 use super::manifest;
@@ -33,9 +33,13 @@ const SIGNATURE: &str = "META-INF/mozilla.rsa";
 const SIGNED_FILE: &str = "META-INF/mozilla.sf";
 const MANIFEST: &str = "META-INF/manifest.mf";
 
+fn to_base64(bytes: &[u8]) -> String {
+    String::from_utf16_lossy(&encode_base64(bytes, Base64Alphabet::Base64, false).to_utf16())
+}
+
 pub(super) fn digest(bytes: &[u8]) -> Result<String, LoadError> {
     sha_digest(ShaHashKind::Sha256, bytes)
-        .map(|hash| STANDARD.encode(hash))
+        .map(|hash| to_base64(&hash))
         .map_err(|_| LoadError::InvalidSignature)
 }
 
@@ -163,7 +167,7 @@ fn signer_id<'a>(
 fn manifest_digest(algorithm: XpiDigest, bytes: &[u8]) -> Result<String, LoadError> {
     match algorithm {
         XpiDigest::Sha1 => sha_digest(ShaHashKind::Sha1, bytes)
-            .map(|hash| STANDARD.encode(hash))
+            .map(|hash| to_base64(&hash))
             .map_err(|_| LoadError::InvalidSignature),
         XpiDigest::Sha256 => digest(bytes),
     }

@@ -260,7 +260,7 @@ if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     #     copies in the process bind to this one.
     target_link_options(LibWebView PRIVATE LINKER:--exclude-libs=liblibwebview_rust.a)
 endif()
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebview_rust)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebview_rust LINKS_AK)
 
 get_target_property(_libwebview_rust_lib libwebview_rust IMPORTED_LOCATION)
 set_property(SOURCE Authenticator.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
