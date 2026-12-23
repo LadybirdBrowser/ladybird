@@ -685,7 +685,7 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
 
 /// Sets the dimension attribute source of `img`, an img element, to `source`, a source element, or to `img` itself
 /// where `source` is null.
-fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef, source: Option<NodeRef>) {
+pub(super) fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef, source: Option<NodeRef>) {
     hooks::image_step(main_thread, img, ImageStep::SetDimensionAttributeSource, 0, source);
 }
 

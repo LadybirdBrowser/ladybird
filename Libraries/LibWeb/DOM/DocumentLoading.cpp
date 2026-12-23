@@ -217,7 +217,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
     if (image_element) {
         // INTEROP: All major engines present the image from the response that was navigated to rather than fetching it
         //          again. A second fetch would be subject to the Content-Security-Policy of that same response.
-        image_element->set_resource_from_navigation_response(HTML::SharedResourceRequest::create_from_image_response_body(document, document->url(), *navigation_params.response->body(), false, stop_parsing));
+        DOM::RustFFI::rust_html_image_set_resource_from_navigation_response(image_element.ptr(), HTML::SharedResourceRequest::create_from_image_response_body(document, document->url(), *navigation_params.response->body(), false, stop_parsing).ptr());
     } else {
         navigation_params.response->body()->fully_read(
             document->relevant_settings_object(),

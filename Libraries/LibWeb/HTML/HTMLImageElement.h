@@ -15,7 +15,6 @@
 #include <LibGfx/Forward.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/DOM/ViewportClient.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -44,9 +43,7 @@ extern "C" void web_html_image_element_when_fully_active(HTMLImageElement&, GC::
 extern "C" void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
 extern "C" GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags);
 
-class HTMLImageElement final
-    : public HTMLElement
-    , public DOM::ViewportClient {
+class HTMLImageElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLImageElement, HTMLElement);
 
 public:
@@ -67,9 +64,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
     void update_the_image_data(bool restart_the_animations = false, bool maybe_omit_events = false);
-
-    // NB: The next update of the image data presents this resource instead of fetching the image.
-    void set_resource_from_navigation_response(GC::Ref<SharedResourceRequest>);
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
     DOM::Element const& dimension_attribute_source() const;
@@ -104,9 +98,6 @@ private:
 
     // What libweb_rust keeps of the current request, an initial one before the img element has its current request.
     DOM::RustFFI::ImageRequestFacts const& current_request() const;
-    bool current_request_is_available() const;
-
-    CSSPixelSize density_corrected_natural_width_and_height() const;
 
     explicit HTMLImageElement(DOM::RustMadePrefix);
 
@@ -121,9 +112,6 @@ private:
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
     virtual bool supports_dimension_attributes() const override { return true; }
 
-    virtual void did_set_viewport_rect(CSSPixelRect const&) override;
-    virtual void did_evaluate_media_queries() override;
-
     enum class LazyLoadOutcome {
         Resumed,
         Superseded,
@@ -131,9 +119,6 @@ private:
     void settle_decodes_waiting_for_lazy_load(LazyLoadOutcome);
     NonnullRefPtr<Fetch::Infrastructure::Request> create_image_fetch_request(Utf16String const& selected_source, u8 flags, bool for_environment);
     CORSSettingAttribute cors_setting() const { return static_cast<CORSSettingAttribute>(m_image_core.cors_setting); }
-    void update_image_document_zoom();
-    double image_document_zoom_factor() const;
-    void toggle_image_document_zoom(double offset_x, double offset_y);
 
     void set_needs_layout_update_or_repaint_after_image_data_change();
 
@@ -147,12 +132,6 @@ private:
     // NB: Parsing a sizes attribute records this through a const img, so it is mutable.
     mutable Optional<CSSPixels> m_last_auto_sizes_width;
 
-    GC::Ptr<SharedResourceRequest> m_resource_from_navigation_response;
-
-    CSSPixelSize m_last_seen_viewport_size;
-    Optional<double> m_image_document_zoom_level;
-
-    bool m_show_image_at_natural_size { false };
     bool m_is_child_of_picture { false };
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source

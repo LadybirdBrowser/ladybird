@@ -8,11 +8,18 @@
 
 //! The img element, https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element
 //!
-//! An img element whose image is known not to render shows its alternative text in a shadow tree instead. Its image
-//! requests are in image.rs.
+//! An img element whose image is known not to render shows its alternative text in a shadow tree instead. The img element
+//! of an image document fits its viewport, and a click shows it at its natural size. Its image requests are in image.rs.
 
+use core::cell::RefCell;
+use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::HashSet;
 
+use crate::css::css_pixels::CssPixelSize;
+use crate::css::css_pixels::CssPixels;
+use crate::css::css_pixels::FfiCssPixelSize;
+use crate::css::property_metadata::property_id;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::ELEMENT_FACTS_BOX_KIND;
 use crate::css::style::element_facts::record_element_facts;
@@ -22,22 +29,107 @@ use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
+use crate::dom::hooks::GeometryRead;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
+use crate::dom::node_core::NodePointer;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
+use crate::dom::rare_extras::ensure_rare_extras;
+use crate::dom::rare_extras::rare_extras;
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::html_element::set_attribute_value;
+use crate::html::image;
+use crate::html::image::IMAGE_SHOWS_AT_NATURAL_SIZE;
 use crate::html::image::current_image_data;
 use crate::html::image::image_core;
 use crate::html::image_provider::shared_resource_request_is_fetching;
+use crate::html::navigable::is_top_level_traversable;
+use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select_rendering::append;
+use crate::html::source_set;
 use crate::html::text_control::set_text_node_data;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    /// Has the img element of an image document hand each click event at it to
+    /// rust_html_image_toggle_image_document_zoom().
+    fn web_html_image_element_listen_for_image_document_click(img: RawNodeRef);
+}
+
+/// The img elements whose node document a document is, which react as its viewport or the results of its media queries
+/// change. The set keeps none of them alive: each leaves it in its finalizer.
+#[derive(Default)]
+pub(crate) struct ImageElementsField(RefCell<HashSet<NodePointer>>);
+
+fn register_with_document(main_thread: &mut MainThread<'_>, img: NodeRef, document: NodeRef) {
+    let images = &ensure_rare_extras(main_thread, document)
+        .ensure_rarer()
+        .image_elements
+        .0;
+    let is_new = images.borrow_mut().insert(img.pointer());
+    assert!(is_new);
+}
+
+fn image_elements<'a>(document: NodeRef) -> Option<&'a RefCell<HashSet<NodePointer>>> {
+    Some(&rare_extras(document)?.rarer()?.image_elements.0)
+}
+
+fn unregister_from_document(img: NodeRef, document: NodeRef) {
+    let was_removed = image_elements(document).is_some_and(|images| images.borrow_mut().remove(&img.pointer()));
+    assert!(was_removed);
+}
+
+/// Runs `steps` for each img element whose node document is `document`, except one that leaves it before its turn.
+fn for_each_image_element_of(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
+) {
+    let Some(images) = image_elements(document) else {
+        return;
+    };
+    with_rooted_nodes(main_thread, |main_thread, rooted_images| {
+        for &img in &*images.borrow() {
+            // SAFETY: An img element leaves the set before it dies.
+            rooted_images.push(unsafe { NodeRef::from_pointer(img) });
+        }
+        for index in 0..rooted_images.len() {
+            let img = rooted_images.get(index);
+            if img.document() == document {
+                steps(main_thread, img);
+            }
+        }
+    });
+}
+
+/// Has the dimension attribute source of `img` follow the source elements of its picture element.
+pub(super) fn update_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    let source = source_set::dimension_attribute_source(main_thread, img);
+    source_set::set_dimension_attribute_source(main_thread, img, source);
+}
+
+pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    register_with_document(main_thread, img, img.document());
+}
+
+pub(crate) fn finalize(img: NodeRef) {
+    image::finalize(img);
+    unregister_from_document(img, img.document());
+}
+
+pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, img: NodeRef, old_document: NodeRef) {
+    unregister_from_document(img, old_document);
+    register_with_document(main_thread, img, img.document());
+    image_core(&img).image_document_zoom_level.set(0.0);
+    image::forget_associated_map_element(img);
+}
 
 fn alt(img: Element<'_>) -> Option<&StringField> {
     attribute_in_no_namespace(img, ak::fly_string_raw!("alt"))
@@ -167,4 +259,159 @@ pub extern "C" fn rust_html_image_create_alt_text_shadow_tree_if_needed(img: Ent
     if needs_preparation_for_style_computation(&main_thread, img) {
         create_alt_text_shadow_tree(&mut main_thread, img);
     }
+}
+
+fn viewport_size(main_thread: &mut MainThread<'_>, img: NodeRef) -> CssPixelSize {
+    let facts = hooks::prepare_geometry_read(main_thread, img, GeometryRead::DocumentState);
+    CssPixelSize::new(
+        CssPixels::from_raw(facts.viewport_width),
+        CssPixels::from_raw(facts.viewport_height),
+    )
+}
+
+pub(super) fn note_viewport_size(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    let size = viewport_size(main_thread, img);
+    image_core(&img).last_seen_viewport_size.set(size.into());
+}
+
+/// How many times larger the image of `img`, the img element of an image document, is at its natural size than where it
+/// fits the viewport, or 1 where that is not known.
+fn image_document_zoom_factor(main_thread: &mut MainThread<'_>, img: NodeRef) -> f64 {
+    let core = image_core(&img);
+    let zoom_level = core.image_document_zoom_level.get();
+    if zoom_level == 0.0
+        || !node_navigable(img).is_some_and(is_top_level_traversable)
+        || !core.current_request_is_available()
+    {
+        return 1.0;
+    }
+
+    let viewport = viewport_size(main_thread, img);
+    let (viewport_width, viewport_height) = (viewport.width.to_double(), viewport.height.to_double());
+    if viewport_width <= 0.0 || viewport_height <= 0.0 {
+        return 1.0;
+    }
+
+    let natural = image::density_corrected_natural_width_and_height(main_thread, img);
+    let width_factor = natural.width.to_double() / viewport_width;
+    let height_factor = natural.height.to_double() / viewport_height;
+    width_factor.max(height_factor) / zoom_level
+}
+
+/// Has `img`, the img element of an image document, fit the viewport, or shows it at its natural size, whichever it did
+/// not do before a click at the given offset from it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_image_toggle_image_document_zoom(img: EntryNode<'_>, offset_x: f64, offset_y: f64) {
+    let (mut main_thread, img) = img.enter();
+    let main_thread = &mut main_thread;
+    let factor = image_document_zoom_factor(main_thread, img);
+    if factor <= 1.0 || !hooks::is_fully_active(main_thread, img.document()) {
+        return;
+    }
+
+    let core = image_core(&img);
+    let show_at_natural_size = !core.has(IMAGE_SHOWS_AT_NATURAL_SIZE);
+    core.set(IMAGE_SHOWS_AT_NATURAL_SIZE, show_at_natural_size);
+    update_image_document_zoom(main_thread, img);
+
+    let viewport = viewport_size(main_thread, img);
+    let window = img.document().window().expect("a fully active document has a Window");
+    let (x, y) = if show_at_natural_size {
+        (
+            offset_x * factor - viewport.width.to_double() / 2.0,
+            offset_y * factor - viewport.height.to_double() / 2.0,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    hooks::scroll_window(main_thread, window, x, y, None, core::ptr::null_mut());
+}
+
+fn update_image_document_zoom(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    let core = image_core(&img);
+    let zoom_level = hooks::prepare_geometry_read(main_thread, img, GeometryRead::DocumentState).zoom_level;
+    core.image_document_zoom_level.set(zoom_level);
+
+    // Fit against the viewport at 100% page zoom. Viewport units keep the fit responsive to window resizing.
+    let shows_at_natural_size = core.has(IMAGE_SHOWS_AT_NATURAL_SIZE);
+    let cursor = if image_document_zoom_factor(main_thread, img) <= 1.0 {
+        "auto"
+    } else if shows_at_natural_size {
+        "zoom-out"
+    } else {
+        "zoom-in"
+    };
+    let (max_width, max_height) = if shows_at_natural_size {
+        ("none".to_owned(), "none".to_owned())
+    } else {
+        (format!("{}vw", 100.0 * zoom_level), format!("{}vh", 100.0 * zoom_level))
+    };
+    for (property, value) in [
+        (property_id::CURSOR, cursor),
+        (property_id::MAX_WIDTH, &max_width),
+        (property_id::MAX_HEIGHT, &max_height),
+    ] {
+        let value = ak::Utf16String::from_ascii(value.as_bytes());
+        hooks::set_inline_style_property(main_thread, img, property, Some(&value));
+    }
+}
+
+pub(super) fn update_image_document_zoom_if_needed(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    if image_core(&img).image_document_zoom_level.get() != 0.0 {
+        update_image_document_zoom(main_thread, img);
+    }
+}
+
+/// Has `img`, the img element of an image document, present `resource`, the HTML::SharedResourceRequest that the response
+/// of the navigation fills, instead of fetching the image with the next update of its image data.
+///
+/// # Safety
+///
+/// `resource` must be a live shared resource request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_set_resource_from_navigation_response(
+    img: EntryNode<'_>,
+    resource: NonNull<c_void>,
+) {
+    let (mut main_thread, img) = img.enter();
+    image_core(&img)
+        .resource_from_navigation_response
+        .set(resource.as_ptr());
+    update_image_document_zoom(&mut main_thread, img);
+    // SAFETY: The element is live.
+    unsafe { web_html_image_element_listen_for_image_document_click(img) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_images_did_set_viewport_rect(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
+    let size = FfiCssPixelSize {
+        width: CssPixels::from_raw(facts.viewport_width),
+        height: CssPixels::from_raw(facts.viewport_height),
+    };
+    for_each_image_element_of(&mut main_thread, document, |main_thread, img| {
+        let core = image_core(&img);
+        let size_changed = size != core.last_seen_viewport_size.get();
+        let zoom_level = core.image_document_zoom_level.get();
+        if zoom_level != 0.0 && (size_changed || zoom_level != facts.zoom_level) {
+            update_image_document_zoom(main_thread, img);
+        }
+
+        if !size_changed {
+            return;
+        }
+        core.last_seen_viewport_size.set(size);
+        update_dimension_attribute_source(main_thread, img);
+        image::queue_reaction_to_changes_in_the_environment(main_thread, img);
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_images_did_evaluate_media_queries(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    for_each_image_element_of(&mut main_thread, document, |main_thread, img| {
+        update_dimension_attribute_source(main_thread, img);
+        image::queue_reaction_to_changes_in_the_environment(main_thread, img);
+    });
 }

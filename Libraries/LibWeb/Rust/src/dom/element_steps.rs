@@ -651,7 +651,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLImageElement,
         html::IMAGE
             .with_box_kind(BoxKindStep::Of(html_image_element::box_kind))
-            .with_attribute_change_steps(image::attribute_change_steps),
+            .with_creation_steps(html_image_element::creation_steps)
+            .with_attribute_change_steps(image::attribute_change_steps)
+            .with_adopting_steps(html_image_element::adopting_steps)
+            .with_finalizer(html_image_element::finalize),
     ),
     (
         NodeClassId::HTMLLIElement,

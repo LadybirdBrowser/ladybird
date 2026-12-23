@@ -52,7 +52,10 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
-use crate::html::html_image_element::{remove_alt_text_shadow_tree, update_alt_text_shadow_tree};
+use crate::html::html_image_element::{
+    note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree, update_dimension_attribute_source,
+    update_image_document_zoom_if_needed,
+};
 use crate::html::image_provider::{
     image_data_of_shared_resource_request, shared_resource_request_is_fetching, shown_image_of,
 };
@@ -110,6 +113,14 @@ pub struct ImageCore {
     /// The ElementBoxKind last published for the img element, which its box was built with unless it is marked to be
     /// built again.
     pub recorded_box_kind: Cell<u8>,
+    /// The size of the viewport that the img element last selected an image source for.
+    pub last_seen_viewport_size: Cell<FfiCssPixelSize>,
+    /// The zoom level of the page that the img element of an image document fits the viewport at, or 0 for any other img
+    /// element.
+    pub image_document_zoom_level: Cell<f64>,
+    /// The HTML::SharedResourceRequest that the next update of the image data presents instead of fetching the image, or
+    /// null. HTMLImageElement::visit_edges() traces it.
+    pub resource_from_navigation_response: Cell<*mut c_void>,
 }
 
 /// Whether the img element resumed lazy loading once, after which it does not defer a fetch anymore.
@@ -117,6 +128,8 @@ pub const IMAGE_HAS_RESUMED_LAZY_LOADING: u8 = 1 << 0;
 /// Whether the img element retires its lazy load continuation, which then must not fetch.
 pub const IMAGE_IS_RETIRING_LAZY_LOAD_CONTINUATION: u8 = 1 << 1;
 const IMAGE_UPDATE_QUEUED: u8 = 1 << 2;
+/// Whether the img element of an image document shows its image at its natural size instead of fitting the viewport.
+pub(super) const IMAGE_SHOWS_AT_NATURAL_SIZE: u8 = 1 << 3;
 
 /// The state of the crossorigin attribute that requests no CORS, as C++'s HTML::CORSSettingAttribute::NoCORS has it.
 const CORS_SETTING_NO_CORS: u8 = 0;
@@ -265,12 +278,12 @@ fn into_raw_request(request: Rc<ImageRequest>) -> *const ImageRequestFacts {
 
 impl ImageCore {
     #[inline(always)]
-    fn has(&self, flag: u8) -> bool {
+    pub(super) fn has(&self, flag: u8) -> bool {
         self.flags.get() & flag != 0
     }
 
     #[inline(always)]
-    fn set(&self, flag: u8, value: bool) {
+    pub(super) fn set(&self, flag: u8, value: bool) {
         let flags = self.flags.get();
         self.flags.set(if value { flags | flag } else { flags & !flag });
     }
@@ -327,7 +340,7 @@ impl ImageCore {
         borrow_request(self.pending_request.get())
     }
 
-    fn current_request_is_available(&self) -> bool {
+    pub(super) fn current_request_is_available(&self) -> bool {
         borrow_request(self.current_request.get()).is_some_and(|request| request.is_available())
     }
 
@@ -472,10 +485,12 @@ impl Image<'_> {
         self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
     }
 
-    /// Tells style, the layout, the rendering and the alternative text of the img element that its image data changed.
+    /// Tells style, the layout, the rendering, the alternative text and the zoom of the img element that its image data
+    /// changed.
     fn image_data_changed(self, main_thread: &mut MainThread<'_>) {
         self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
         update_alt_text_shadow_tree(main_thread, self.img);
+        update_image_document_zoom_if_needed(main_thread, self.img);
         self.step(main_thread, ImageRequestStep::ImageDataChanged);
     }
 
@@ -987,8 +1002,10 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     // 19. Let image request be a new image request whose current URL is urlString and whose current pixel density is
     //     selected pixel density.
     let image_request = image.core.new_request();
-    let resource_from_navigation_response =
-        image.step(main_thread, ImageRequestStep::TakeResourceFromNavigationResponse) as *mut c_void;
+    let resource_from_navigation_response = image
+        .core
+        .resource_from_navigation_response
+        .replace(core::ptr::null_mut());
     if resource_from_navigation_response.is_null() {
         image.set_current_url(main_thread, &image_request, &url_string);
     } else {
@@ -1627,7 +1644,7 @@ pub(crate) fn allows_auto_sizes(main_thread: &MainThread<'_>, img: NodeRef) -> b
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-fn density_corrected_natural_width_and_height(_: &MainThread<'_>, img: NodeRef) -> CssPixelSize {
+pub(super) fn density_corrected_natural_width_and_height(_: &MainThread<'_>, img: NodeRef) -> CssPixelSize {
     // 1. Let density be img's current request's current pixel density.
     // 2. Let dimensions be img's current request's preferred density-corrected dimensions.
     // 3. If dimensions is not null, then return a struct with its width set to dimensions's width divided by density
@@ -1837,8 +1854,8 @@ fn parse_a_hash_name_reference_to_a_map_element(
 
 /// The img element `img` and its core `core`.
 ///
-/// Where the ImageCore of an img element starts, after the vtable pointer of its DOM::ViewportClient base.
-const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + size_of::<usize>();
+/// Where the ImageCore of an img element starts.
+const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
 /// `img`, an img element, and its core.
 fn image_of(img: NodeRef) -> Image<'static> {
@@ -1917,14 +1934,9 @@ pub fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> u
 /// IMAGE_CONTINUATION_* `flags`.
 fn update_the_image_data_for_relevant_mutation(main_thread: &mut MainThread<'_>, image: Image<'_>, flags: u8) {
     // NB: Step 2 waits for a fully active document, but dimension hints follow DOM changes right away.
-    let dimension_attribute_source = source_set::dimension_attribute_source(main_thread, image.img);
-    hooks::image_step(
-        main_thread,
-        image.img,
-        ImageStep::BeginUpdateTheImageDataForMutation,
-        0,
-        dimension_attribute_source,
-    );
+    update_dimension_attribute_source(main_thread, image.img);
+    // NB: This selects a source for the viewport as it is, so only another viewport is a change in the environment.
+    note_viewport_size(main_thread, image.img);
     update_the_image_data(main_thread, image, flags);
 }
 
@@ -2096,6 +2108,7 @@ pub unsafe fn continue_image(
                 image.core.replace_pending_request(None);
             }
         }
+        ImageContinuation::ReactToChangesInTheEnvironment => react_to_changes_in_the_environment(main_thread, image),
         ImageContinuation::FetchTheImage
         | ImageContinuation::DeferFetchingTheImage
         | ImageContinuation::AwaitTheFetch
@@ -2106,28 +2119,17 @@ pub unsafe fn continue_image(
     false
 }
 
-/// Runs "react to changes in the environment" for `img`. Runs no script.
-/// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
-///
-/// # Safety
-///
-/// The img element must be live, its core must be the one it embeds, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_react_to_changes_in_the_environment(img: &NodeCell, core: &ImageCore) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let image = unsafe { image(img, core, &main_thread) };
-    react_to_changes_in_the_environment(&mut main_thread, image);
+pub(super) fn queue_reaction_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    image_of(img).queue(
+        main_thread,
+        ImageContinuation::ReactToChangesInTheEnvironment,
+        &continuation_state(0, 0),
+    );
 }
 
-/// Releases what the core of an img element holds, as the element is finalized.
-///
-/// # Safety
-///
-/// The core must be the one a live img element embeds, which nothing reads after this.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_finalize(core: &ImageCore) {
+/// Releases what the core of `img`, an img element, holds, as the element is finalized.
+pub(super) fn finalize(img: NodeRef) {
+    let core = image_core(&img);
     core.set_last_selected_source(None);
     drop(take_request(core.current_request.replace(core::ptr::null())));
     drop(take_request(core.pending_request.replace(core::ptr::null())));
@@ -2157,20 +2159,6 @@ pub extern "C" fn rust_html_image_natural_width(img: EntryNode<'_>) -> u32 {
 pub extern "C" fn rust_html_image_natural_height(img: EntryNode<'_>) -> u32 {
     let (main_thread, img) = img.enter();
     natural_height(&main_thread, img)
-}
-
-/// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_density_corrected_natural_width_and_height(
-    img: EntryNode<'_>,
-    size: &mut FfiCssPixelSize,
-) {
-    let (main_thread, img) = img.enter();
-    let natural = density_corrected_natural_width_and_height(&main_thread, img);
-    *size = FfiCssPixelSize {
-        width: natural.width,
-        height: natural.height,
-    };
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#use-srcset-or-picture
@@ -2217,24 +2205,11 @@ pub(crate) fn associated_map_element(main_thread: &MainThread<'_>, img: NodeRef)
     map
 }
 
-/// Forgets the map element the img element `img` was found to be associated with.
-fn forget_associated_map_element(img: NodeRef) {
+/// Forgets the map element the img element `img` was found to be associated with, as it moves to another document.
+pub(super) fn forget_associated_map_element(img: NodeRef) {
     let image = image_of(img);
     image.core.associated_map.set(None);
     image.core.associated_map_dom_tree_version.set(0);
-}
-
-/// Forgets the map element the img element `img` was found to be associated with, as it moves to another document.
-///
-/// # Safety
-///
-/// The img element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_forget_associated_map_element(img: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    forget_associated_map_element(unsafe { NodeRef::from_cell(img, &main_thread) });
 }
 
 /// The map element that is an ancestor of the area element `area`, if any.

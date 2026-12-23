@@ -247,7 +247,7 @@ pub(super) fn inclusive_ancestor_navigables_with_url(node: NodeRef, url: &Url) -
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#top-level-traversable
-fn is_top_level_traversable(navigable: NonNull<c_void>) -> bool {
+pub(super) fn is_top_level_traversable(navigable: NonNull<c_void>) -> bool {
     // A top-level traversable is a traversable navigable with a null parent.
     // NB: Every navigable with a null parent is a traversable navigable.
     core_of(navigable).parent.0.get().is_none()
