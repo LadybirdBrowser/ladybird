@@ -18,5 +18,9 @@
         // Should end with the filename we set.
         const ends_with = value.endsWith("/dummy.js");
         println(`ends_with_dummy = ${ends_with}`);
+
+        const scriptWithNamespacedSrc = document.createElement("script");
+        scriptWithNamespacedSrc.setAttributeNS("urn:test", "src", "https://example.com/dummy.js");
+        println(`src with a namespaced attribute = "${scriptWithNamespacedSrc.src}"`);
     });
 </script>

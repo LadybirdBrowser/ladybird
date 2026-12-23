@@ -99,24 +99,21 @@ pub(crate) fn set_text(
     Ok(())
 }
 
-/// https://w3c.github.io/trusted-types/dist/spec/#the-src-idl-attribute
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-src
 pub(crate) fn src(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedScriptURLOrUSVString> {
-    // 1. Let element be the result of running this's get the element.
-    // 2. Let contentAttributeValue be the result of running this's get the content attribute.
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    let content_attribute_value = unsafe {
-        libweb_rust::dom::attributes::element_get_attribute_by_fly_name(this.cell(), &ak::fly_string!("src"))
-    };
+    // 1. Let attribute be the result of getting an attribute by namespace and local name given null, src's local name,
+    //    and this.
+    let attribute_value = dom_bindings::get_attribute_ns(cx, this.cell(), None, &Utf16String::from_ascii(b"src"));
 
-    // 3. If contentAttributeValue is null, then return the empty string.
-    // 4. Let urlString be the result of encoding-parsing-and-serializing a URL given contentAttributeValue, relative to
-    //    element's node document.
-    let url_string = content_attribute_value
+    // 2. If attribute is null, then return the empty string.
+    // 3. Let urlString be the result of encoding-parsing-and-serializing a URL given attribute's value, relative to
+    //    this's node document.
+    let url_string = attribute_value
         .and_then(|value| dom_bindings::encoding_parse_and_serialize_url(cx, this.cell(), value.as_units()));
 
-    // 5. If urlString is not failure, then return urlString.
-    // 6. Return contentAttributeValue, converted to a scalar value string.
-    // FIXME: This returns the empty string rather than contentAttributeValue where urlString is failure.
+    // 4. If urlString is not failure, then return urlString.
+    // 5. Return attribute's value, converted to a scalar value string.
+    // FIXME: This returns the empty string rather than attribute's value where urlString is failure.
     Ok(TrustedScriptURLOrUSVString::USVString(UsvString::from_ascii_string(
         url_string.unwrap_or_default(),
     )))
