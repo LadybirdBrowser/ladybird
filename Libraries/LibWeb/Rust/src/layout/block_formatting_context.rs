@@ -9072,9 +9072,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         // The space allocated for the element's border on the block-start side is expected to be the element's
         // 'border-block-start-width' or the rendered legend's margin box size in the fieldset's block-flow direction,
         // whichever is greater.
-        let effective_border = fieldset
-            .cells
-            .border_top
+        // NB: The border comes from the style, as a measurement leaves the borders of its root unresolved.
+        let effective_border = self
+            .style(fieldset.node)
+            .border_top_width()
             .max(outcome.cells.margin_box_block_size(false));
         (outcome, effective_border)
     }
@@ -9099,7 +9100,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let (mut legend_outcome, effective_border) =
             self.layout_fieldset_legend(fieldset_block_container, legend, child_space.layout_input());
         let legend_cells = legend_outcome.cells;
-        let extra_top = effective_border - fieldset_block_container.cells.border_top;
+        let extra_top = effective_border - self.style(fieldset).border_top_width();
 
         // Lay out non-legend children below the legend accommodation.
         self.margin_state_mut().reset();
