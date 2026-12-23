@@ -15,10 +15,8 @@ endpoint ScreenCaptureServerControl
     // the source and cannot be handed in the payload, if anything, such as the connection to PipeWire that the desktop
     // opened for the source on Linux.
     use_chosen_source(u64 session_id, ScreenCapture::ChosenSource source, Optional<IPC::File> platform_file) => async (ScreenCapture::SelectionResult result)
-    // Reply with CancelledByHub once the picker closes. A selection that was answered already is left as it is.
-    cancel_selection(u64 session_id) =|
-    // A pending selection is cancelled as by cancel_selection, and a session whose source was selected ends. Ending a
-    // session that has ended does nothing.
+    // A session whose source was selected ends. A pending selection is answered with CancelledByHub once the picker
+    // closes, which the Hub waits for, so it does not cancel the request. Ending a session that has ended does nothing.
     end_session(u64 session_id) =|
 
     // For tests. Only a server started with --headless, whose sources are synthetic, accepts these.

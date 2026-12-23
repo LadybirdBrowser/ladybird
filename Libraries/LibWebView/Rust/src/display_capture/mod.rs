@@ -166,10 +166,6 @@ pub enum Command {
         session: u64,
         surface_kinds: SurfaceKinds,
     },
-    CancelSelection {
-        renderer: u64,
-        session: u64,
-    },
     /// Has the user choose a source for the session, in the browser's picker over the tab, or through the desktop's
     /// portal, which settles with the choice whether the frames show the cursor. The picker tells the user which
     /// document asks, which may be one that the tab's own document embeds.
@@ -410,7 +406,6 @@ impl DisplayCapture {
             .chosen_kind
             .is_some_and(|chosen_kind| chosen_kind != source.kind);
         if let Some(denial) = given_up_with.or(is_not_what_was_chosen.then_some(Denial::Failed)) {
-            // A server that selected the source before it heard that Hub gave up leaves the selection as it is.
             session.state = SessionState::Ending;
             return vec![
                 Command::EndSession {
@@ -625,7 +620,7 @@ impl DisplayCapture {
             } = &mut session.state
             {
                 *given_up_with = Some(denial);
-                commands.push(Command::CancelSelection {
+                commands.push(Command::EndSession {
                     renderer: session.renderer,
                     session: *id,
                 });

@@ -582,7 +582,7 @@ fn a_selection_given_up_on_is_cancelled_and_answered_when_the_server_answers() {
             .unwrap();
         assert_eq!(
             give_up(&mut machine),
-            vec![Command::CancelSelection {
+            vec![Command::EndSession {
                 renderer: RENDERER,
                 session: 1,
             }]
@@ -674,7 +674,7 @@ fn a_stop_while_selecting_ends_the_live_sessions_of_the_tab_too() {
                 renderer: RENDERER,
                 session: live,
             },
-            Command::CancelSelection {
+            Command::EndSession {
                 renderer: RENDERER,
                 session: selecting,
             },
@@ -758,7 +758,7 @@ fn a_document_that_goes_away_while_selecting_leaves_the_sessions_of_other_docume
         .unwrap();
     assert_eq!(
         machine.document_gone(RENDERER, PAGE, DOCUMENT),
-        vec![Command::CancelSelection {
+        vec![Command::EndSession {
             renderer: RENDERER,
             session: live + 1,
         }]
@@ -1116,7 +1116,7 @@ fn a_chosen_source_given_up_on_before_the_server_answers_is_cancelled_as_a_selec
     machine.choice_made(TAB, 1, chosen_window());
     assert_eq!(
         machine.stop(TAB),
-        vec![Command::CancelSelection {
+        vec![Command::EndSession {
             renderer: RENDERER,
             session: 1,
         }]
@@ -1397,7 +1397,7 @@ fn a_source_taken_back_while_the_server_takes_it_is_cancelled_and_denied_as_fail
     let mut machine = machine_handing_over_a_chosen_window(4);
     assert_eq!(
         machine.source_taken_back(1),
-        vec![Command::CancelSelection {
+        vec![Command::EndSession {
             renderer: RENDERER,
             session: 1,
         }]

@@ -184,7 +184,6 @@ pub struct FfiDisplayCaptureEvent {
 #[derive(Clone, Copy)]
 pub enum FfiDisplayCaptureCommandKind {
     StartSelection,
-    CancelSelection,
     RequestChoice,
     WithdrawChoice,
     UseChosenSource,
@@ -253,11 +252,6 @@ impl FfiDisplayCaptureCommand {
                 offer_monitors: surface_kinds.monitors,
                 offer_windows: surface_kinds.windows,
                 ..Self::new(Kind::StartSelection)
-            },
-            Command::CancelSelection { renderer, session } => Self {
-                renderer,
-                session,
-                ..Self::new(Kind::CancelSelection)
             },
             Command::RequestChoice {
                 tab,
