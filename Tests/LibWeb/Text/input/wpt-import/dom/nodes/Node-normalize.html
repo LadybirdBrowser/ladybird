@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <title>Node.normalize()</title>
+<link rel="help" href="https://dom.spec.whatwg.org/#dom-node-normalize">
 <script src="../../resources/testharness.js"></script>
 <script src="../../resources/testharnessreport.js"></script>
+<script src="mutationobservers.js"></script>
 <div id=log></div>
 <script>
 test(function() {
@@ -80,4 +82,60 @@ test(function() {
   div.normalize()
   assert_array_equals(div.childNodes, expected)
 }, "Non-text nodes with empty textContent values.")
+
+function normalizeAndGetRecords(parent) {
+  const observer = new MutationObserver(() => {});
+  observer.observe(parent, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    characterDataOldValue: true
+  });
+  parent.normalize();
+  return observer.takeRecords();
+}
+
+test(() => {
+  const div = document.createElement("div");
+  div.append("a");
+  assert_array_equals(normalizeAndGetRecords(div), []);
+}, "normalize() queues no mutation records for a single nonempty text node");
+
+test(() => {
+  const div = document.createElement("div");
+  div.append("a", "");
+  const [first, empty] = div.childNodes;
+  checkRecords(div, normalizeAndGetRecords(div), [
+    { type: "childList", removedNodes: [empty], previousSibling: first }
+  ]);
+}, "normalize() removes a trailing empty text node without changing the preceding text node");
+
+test(() => {
+  const div = document.createElement("div");
+  div.append("a", "b", "", "c");
+  const [a, b, empty, c] = div.childNodes;
+  checkRecords(div, normalizeAndGetRecords(div), [
+    { type: "characterData", target: a, oldValue: "a" },
+    { type: "childList", removedNodes: [b], previousSibling: a, nextSibling: empty },
+    { type: "childList", removedNodes: [empty], previousSibling: a, nextSibling: c },
+    { type: "characterData", target: a, oldValue: "ab" },
+    { type: "childList", removedNodes: [c], previousSibling: a }
+  ]);
+}, "normalize() appends each nonempty text sibling's data immediately before removing it");
+
+test(() => {
+  const outer = document.createElement("div");
+  const inner = document.createElement("span");
+  inner.append("a", "b");
+  outer.append(inner, "c", "d");
+  const [a, b] = inner.childNodes;
+  const [, c, d] = outer.childNodes;
+
+  checkRecords(outer, normalizeAndGetRecords(outer), [
+    { type: "characterData", target: a, oldValue: "a" },
+    { type: "childList", target: inner, removedNodes: [b], previousSibling: a },
+    { type: "characterData", target: c, oldValue: "c" },
+    { type: "childList", removedNodes: [d], previousSibling: c }
+  ]);
+}, "normalize() merges text inside an element before merging its following text siblings");
 </script>

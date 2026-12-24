@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+5 Pass
+1 Fail
+Pass	Mutating the style element: inserting a Comment node
+Pass	Mutating the style element: mutating a Comment node
+Pass	Mutating the style element: using normalize()
+Fail	Mutating the style element: normalize() preserves the sheet for a single nonempty text node
+Pass	Mutating the style element: removing a Comment node
+Pass	Mutating the style element: inserting an empty DocumentFragment node

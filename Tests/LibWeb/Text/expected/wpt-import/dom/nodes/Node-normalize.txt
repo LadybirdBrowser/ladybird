@@ -1,9 +1,14 @@
 Harness status: OK
 
-Found 4 tests
+Found 8 tests
 
-4 Pass
+5 Pass
+3 Fail
 Pass	Node.normalize()
 Pass	Empty text nodes separated by a non-empty text node
 Pass	Empty text nodes
 Pass	Non-text nodes with empty textContent values.
+Fail	normalize() queues no mutation records for a single nonempty text node
+Fail	normalize() removes a trailing empty text node without changing the preceding text node
+Fail	normalize() appends each nonempty text sibling's data immediately before removing it
+Pass	normalize() merges text inside an element before merging its following text siblings
