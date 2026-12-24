@@ -555,6 +555,9 @@ public:
     // where `blocker` is none and the layout is not up to date. The next layout update takes it in. Answers whether the
     // round flies.
     bool let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker);
+    // Whether the focus fixup rule may apply once the layout that flew is taken in. Its style tells, which was read ahead of it: a
+    // read beside the layout waits for it.
+    bool focus_fixup_rule_may_apply_after_flown_layout() const { return m_focus_fixup_rule_may_apply_after_flown_layout; }
     void hand_svg_root_natural_size_to_container(Layout::BegunRead const&);
     // Takes in the layout round that flew, as the frame it flew in left the document, and answers whether that laid the
     // document out: no other round runs, so what was written since the round flew is the next layout update's.
@@ -1816,6 +1819,7 @@ private:
     bool m_needs_animated_style_update { false };
     bool m_cursor_may_be_stale { false };
     bool m_reads_layout_as_it_flew { false };
+    bool m_focus_fixup_rule_may_apply_after_flown_layout { false };
     bool m_force_dark_applied_to_visual_contexts { false };
     u64 m_svg_paint_resource_changes { 0 };
     u64 m_svg_paint_resource_changes_when_layout_flew { 0 };

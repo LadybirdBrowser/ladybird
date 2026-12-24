@@ -10,6 +10,7 @@
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
@@ -180,9 +181,11 @@ bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
         return false;
     Layout::ForcedReadScope read { *this };
     update_highlight_states_if_needed(read);
+    bool focus_fixup_rule_may_apply = DOM::RustFFI::rust_html_focus_fixup_rule_may_apply_after_layout(focused_area().ptr());
     auto inputs = first_layout_round_inputs();
     if (!Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker))
         return false;
+    m_focus_fixup_rule_may_apply_after_flown_layout = focus_fixup_rule_may_apply;
     m_svg_paint_resource_changes_when_layout_flew = m_svg_paint_resource_changes;
     return true;
 }

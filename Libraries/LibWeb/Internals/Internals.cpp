@@ -973,10 +973,8 @@ static void inject_rendering_opportunity(HTML::Window& window, double frame_time
 static Utf16String frame_scheduler_state()
 {
     auto const& event_loop = HTML::main_thread_event_loop();
-    if (event_loop.lays_out_rendering_update_in_flight())
-        return "laying-out"_utf16;
     if (event_loop.has_frame_in_flight())
-        return "in-flight"_utf16;
+        return event_loop.lays_out_rendering_update_in_flight() ? "laying-out"_utf16 : "in-flight"_utf16;
     if (event_loop.has_rendering_update_in_flight())
         return "landed"_utf16;
     return "idle"_utf16;

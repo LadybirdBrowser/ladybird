@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<input id="input">
+<div id="spacer">x</div>
+<script>
+    // A key press that comes beside a rendering update is handled as the update is over, not in the next one.
+    promiseTest(async () => {
+        input.focus();
+        await twoFramesLanded();
+        const pressed = new Promise(resolve => (input.onkeydown = event => resolve(event.key)));
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.holdNextFrame();
+                internals.setManualRenderingOpportunities(true);
+                spacer.firstChild.data = "xx";
+                setTimeout(resolve, 0);
+            });
+        });
+        println(`state: ${internals.frameSchedulerState()}`);
+        internals.beginRenderingTrace();
+        internals.sendKeyThroughUIProcess("A");
+        // NB: The task that is to handle the press comes while the update is in flight, and leaves it for its end.
+        while (!internals.takeRenderingTrace().includes("input waits")) {
+            internals.beginRenderingTrace();
+            await nextTask();
+        }
+        internals.releaseHeldFrame();
+        println(`pressed: ${(await pressed).toLowerCase()}`);
+        internals.setManualRenderingOpportunities(false);
+    });
+</script>

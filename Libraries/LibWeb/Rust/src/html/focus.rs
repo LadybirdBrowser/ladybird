@@ -2096,6 +2096,23 @@ pub(crate) fn focus_fixup_rule_may_apply(main_thread: &mut MainThread<'_>, focus
         || !hooks::focus_step(main_thread, focused_area, FocusStep::ContentNavigableActiveDocument).0
 }
 
+/// Whether the focus fixup rule may still find `focused_area` not focusable once a rendering update has laid out its
+/// document, whose style the update has already taken in.
+/// NB: Only layout tells whether a scroll container can be scrolled, or an area element's image is rendered, so those
+///     may still turn out not to be focusable. Every other element is focusable by its attributes and its style.
+fn focus_fixup_rule_may_apply_after_layout(main_thread: &mut MainThread<'_>, focused_area: Option<NodeRef>) -> bool {
+    if !focus_fixup_rule_may_apply(main_thread, focused_area) {
+        return false;
+    }
+    focused_area.is_some_and(|focused_area| {
+        !focused_area.is_element()
+            || focused_area.class_id().is_a(NodeClassId::HTMLAreaElement)
+            || is_inert_for_focus(focused_area)
+            || shadow_root_delegating_focus(focused_area).is_some()
+            || !hooks::focus_step(main_thread, focused_area, FocusStep::IsFocusable).0
+    })
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
 pub(crate) fn focus_fixup_rule_applies(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let focused_area = focused_area(document);
@@ -2898,6 +2915,19 @@ pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply(focused_area: Opti
     let mut main_thread = unsafe { main_thread() };
     let focused_area = focused_area.map(|node| NodeRef::from_cell(node, &main_thread));
     focus_fixup_rule_may_apply(&mut main_thread, focused_area)
+}
+
+/// See [`focus_fixup_rule_may_apply_after_layout`].
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply_after_layout(focused_area: Option<&NodeCell>) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let focused_area = focused_area.map(|node| NodeRef::from_cell(node, &main_thread));
+    focus_fixup_rule_may_apply_after_layout(&mut main_thread, focused_area)
 }
 
 /// Whether the focus fixup rule applies to `document`: whether its focused area is not a focusable area.

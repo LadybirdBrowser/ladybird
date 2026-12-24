@@ -298,6 +298,7 @@ private:
     void finish_rendering_update(double update_start_time);
     void resume_rendering_update_in_flight();
     void finish_ended_rendering_update_in_flight();
+    void process_input_events_that_waited_for_rendering_update();
     bool finish_ended_rendering_update_as_its_layout_flew();
     void note_script_ran_beside_rendering_update_in_flight();
     // Goes on with the rendering update in flight where it has landed, and presents the recordings that have landed.
@@ -353,6 +354,8 @@ private:
     bool m_running_synchronous_rendering_update { false };
     bool m_rendering_task_queued { false };
     bool m_input_events_task_queued { false };
+    // Whether that task came while a rendering update was in flight, and runs again once the update is over.
+    bool m_input_events_wait_for_rendering_update_in_flight { false };
     bool m_rendering_update_requested { false };
     MonotonicTime m_rendering_task_queued_time { MonotonicTime::now_coarse() };
 
