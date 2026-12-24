@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+    async function removeElement(state, route) {
+        const iframe = document.createElement("iframe");
+        iframe.allowFullscreen = true;
+        document.body.append(iframe);
+        const from = route.startsWith("page") ? document : iframe.contentDocument;
+        const to = route.endsWith("iframe") ? iframe.contentDocument : document;
+
+        const element = from.createElement("div");
+        element.textContent = "text";
+        from.body.append(element);
+        from.defaultView.internals.grantTransientActivation();
+        await element.requestFullscreen();
+        println(`${state}, ${route}: ${from.fullscreenElement === element}`);
+        await nextFrame();
+        const events = [];
+        const listener = ({ target }) => events.push(target === element ? "element" : target.nodeName);
+        document.addEventListener("fullscreenchange", listener);
+        if (state === "exiting") from.exitFullscreen().catch(() => {});
+        if (route.startsWith("removed iframe")) iframe.remove();
+        element.remove();
+        println(`    removed: ${element.matches(":fullscreen")}, ${from.fullscreenElement}`);
+
+        to.body.append(element);
+        while (document.fullscreenElement) await nextFrame();
+        await nextFrame();
+        const rendersInFullscreen = getComputedStyle(element).position === "fixed";
+        println(`    inserted: ${element.matches(":fullscreen")}, ${rendersInFullscreen}`);
+        println(`    fullscreenchange events in the page: ${events.join(", ")}`);
+        document.removeEventListener("fullscreenchange", listener);
+
+        element.popover = "manual";
+        element.showPopover();
+        await nextFrame();
+        println(`    shown as a popover: ${element.matches(":popover-open")}`);
+        element.hidePopover();
+        await nextFrame();
+        println(`    hidden: ${element.matches(":popover-open")}`);
+        element.remove();
+        iframe.remove();
+    }
+
+    asyncTest(async done => {
+        for (const state of ["fullscreen", "exiting"]) {
+            for (const route of ["page to page", "page to iframe", "iframe to page", "removed iframe to page"])
+                await removeElement(state, route);
+        }
+        done();
+    });
+</script>

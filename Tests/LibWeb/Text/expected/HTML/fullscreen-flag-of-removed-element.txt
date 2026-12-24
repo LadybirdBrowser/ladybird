@@ -1,0 +1,48 @@
+fullscreen, page to page: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: element
+    shown as a popover: true
+    hidden: false
+fullscreen, page to iframe: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: #document
+    shown as a popover: true
+    hidden: false
+fullscreen, iframe to page: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: IFRAME
+    shown as a popover: true
+    hidden: false
+fullscreen, removed iframe to page: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: #document
+    shown as a popover: true
+    hidden: false
+exiting, page to page: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: element
+    shown as a popover: true
+    hidden: false
+exiting, page to iframe: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: #document
+    shown as a popover: true
+    hidden: false
+exiting, iframe to page: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: IFRAME
+    shown as a popover: true
+    hidden: false
+exiting, removed iframe to page: true
+    removed: false, null
+    inserted: false, false
+    fullscreenchange events in the page: #document
+    shown as a popover: true
+    hidden: false
