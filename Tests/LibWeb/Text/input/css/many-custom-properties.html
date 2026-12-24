@@ -1,0 +1,74 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const declarations = "--key:one!important;" +
+            Array.from({ length: 4096 }, (_, i) => `--p${i}:${i};`).join("") +
+            "--p1:win;--key:two";
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`p { ${declarations} }`);
+        const inline = document.createElement("div").style;
+        inline.cssText = declarations;
+        for (const style of [sheet.cssRules[0].style, inline]) {
+            println([style.length, style[0], style[2], style[style.length - 1]].join());
+            println(style.getPropertyValue("--key") + " " + style.getPropertyPriority("--key"));
+            style.setProperty("--p1", "edited");
+            style.removeProperty("--p3");
+            style.setProperty("--p4", "four");
+            style.setProperty("--p3", "three");
+            println([style[3], style[style.length - 1], style.getPropertyValue("--p4"), style.getPropertyValue("--p1")].join());
+        }
+        const edited = document.createElement("div").style;
+        for (let i = 0; i < 512; ++i)
+            edited.setProperty("--p" + i, i);
+        edited.setProperty("--p4", "4");
+        edited.setProperty("--p4", "4", "important");
+        println([edited.length, edited[4], edited.getPropertyPriority("--p4")].join());
+
+        const element = document.createElement("div");
+        const map = element.attributeStyleMap;
+        element.style.cssText = "--p0:old!important";
+        for (let i = 1; i < 2000; ++i)
+            map.set("--p" + i, "old");
+        for (let i = 0; i < 2000; ++i)
+            map.set("--p" + i, "new");
+        map.set("--p1", "last");
+        element.style.removeProperty("--p2");
+        element.style.setProperty("--p3", "edited");
+        const style = element.style;
+        println([style.length, style[0], style[1], style[style.length - 1]].join());
+        println([style.getPropertyValue("--p0"), style.getPropertyPriority("--p0"), style.getPropertyValue("--p3")].join());
+
+        for (const count of [63, 64, 65, 256]) {
+            const names = Array.from({ length: count }, (_, i) => "--x" + i);
+            for (const method of ["remove", "empty", "typed"]) {
+                style.cssText = names.map(name => name + ":old").join(";");
+                for (const name of names) {
+                    style.setProperty(name, "old");
+                    if (method === "remove") {
+                        if (style.removeProperty(name) !== "old")
+                            println("Wrong value for " + name);
+                    } else if (method === "empty") {
+                        style.setProperty(name, "");
+                    } else {
+                        map.delete(name);
+                    }
+                }
+                println(style.length);
+                for (const name of names)
+                    style.setProperty(name, "new");
+                println(names.every((name, i) => style.item(i) === name && style.getPropertyValue(name) === "new"));
+            }
+        }
+        const rules = value => Array.from({ length: 256 }, (_, i) => `--x${i}:${value}`).join(";");
+        document.body.append(element);
+        style.cssText = "";
+        document.adoptedStyleSheets = [sheet];
+        for (const layers of [0, 20]) {
+            sheet.replaceSync(`@layer base { div { ${rules("base")} } }` +
+                Array.from({ length: layers }, (_, i) => `@layer l${i} { div { ${rules("revert-layer")} } }`).join(""));
+            const computed = getComputedStyle(element);
+            println([0, 64, 255].map(i => computed.getPropertyValue("--x" + i)).join());
+        }
+    });
+</script>

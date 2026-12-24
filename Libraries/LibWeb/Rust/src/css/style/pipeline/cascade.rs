@@ -116,7 +116,7 @@ pub(super) struct Cascade {
     /// The custom property declaration that won each name, highest priority first, with the
     /// value it was written with.
     pub(super) custom_winners: Vec<(CustomDeclaration, RetainedStyleValueData)>,
-    decided_names: Vec<StyleAtomID>,
+    decided_names: HashSet<StyleAtomID>,
     /// Each declaration of `revert` or `revert-layer` the ordered cascade met for a custom
     /// property it had not decided, with the name.
     reverting_names: Vec<(StyleAtomID, Reverting)>,
@@ -170,7 +170,7 @@ impl Cascade {
             custom_candidate_indices: HashMap::default(),
             winners: Vec::new(),
             custom_winners: Vec::new(),
-            decided_names: Vec::new(),
+            decided_names: HashSet::default(),
             reverting_names: Vec::new(),
             backed_kind: u8::MAX,
             backed_is_only_child: false,
@@ -371,7 +371,15 @@ impl Cascade {
                 }
             }
         }
-        if self.blocks.len() > ORDERED_BLOCKS {
+        // Walking in priority order handles all reverting names together. Searching each block for each name
+        // would make a rollback through a large block quadratic in the number of names.
+        if self.blocks.len() > ORDERED_BLOCKS
+            && !self.blocks.iter().any(|&(_, source, _, entry, _, custom)| {
+                custom
+                    && custom_declarations_of(state, index, own, node, source, entry)
+                        .is_some_and(|(declarations, _)| declarations.len() > LINEAR_CUSTOM_CANDIDATES)
+            })
+        {
             self.cascade_unordered(state, index, node);
             return;
         }
@@ -404,7 +412,7 @@ impl Cascade {
                             self.reverting_names.push((declaration.name, (priority, operator)));
                         }
                         CascadeOperator::Declared => {
-                            self.decided_names.push(declaration.name);
+                            self.decided_names.insert(declaration.name);
                             self.custom_winners.push((*declaration, written.clone()));
                         }
                         // A registered name's CSS-wide keywords take its registration's initial value, or
@@ -413,15 +421,17 @@ impl Cascade {
                         CascadeOperator::Inherit | CascadeOperator::Unset | CascadeOperator::Initial
                             if state.custom_property_name_is_registered(declaration.name) =>
                         {
-                            self.decided_names.push(declaration.name);
+                            self.decided_names.insert(declaration.name);
                             self.custom_winners.push((*declaration, written.clone()));
                         }
                         // https://drafts.csswg.org/css-variables-2/#defining-variables
                         // Custom properties are inherited, so these keep the inherited value.
-                        CascadeOperator::Inherit | CascadeOperator::Unset => self.decided_names.push(declaration.name),
+                        CascadeOperator::Inherit | CascadeOperator::Unset => {
+                            self.decided_names.insert(declaration.name);
+                        }
                         // The initial value of a custom property is the guaranteed-invalid value.
                         CascadeOperator::Initial => {
-                            self.decided_names.push(declaration.name);
+                            self.decided_names.insert(declaration.name);
                             self.custom_winners.push((
                                 *declaration,
                                 RetainedStyleValueData::from_owned(
