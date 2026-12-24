@@ -10,10 +10,14 @@
 
 use core::cell::{Cell, RefCell};
 
-use ak::Utf16String;
+use std::rc::Rc;
+
+use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
+use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
 
 use crate::dom::bindings::{InputType, OnMainThread, main_thread_and_node};
+use crate::dom::character_data::substring_of_data;
 use crate::dom::dispatch::{
     PlatformInputEvent, UserInputEventType, create_beforeinput_event, create_composition_event, fire_user_input_event,
 };
@@ -22,13 +26,17 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::is_before;
+use crate::dom::range::text_between;
+use crate::dom::strings::{equals_ignoring_ascii_case, units_equal, units_slice};
+use crate::editing::algorithms::is_text;
 use crate::editing::document_editing::{did_end_composition, editing_of, ensure_editing};
 use crate::editing::history::HeldNode;
 use crate::editing::writing_suggestions::dismiss_suggestion;
 use crate::html::focus::focused_area;
 use crate::html::key_input::{
-    InputEventsTarget, TargetRange, active_input_events_target, body_or_root, editing_follows_caret,
-    is_text_entry_control,
+    InputEventsTarget, InputEventsTargetKind, TargetRange, active_input_events_target, body_or_root,
+    editing_follows_caret, is_text_entry_control,
 };
 use crate::html::text_control;
 use crate::selection::core::{BoundaryPoint, get_selection, selected_string};
@@ -39,15 +47,15 @@ use crate::stage::MainThread;
 pub(crate) struct Composition {
     /// Whether a composition session has begun, that is, whether compositionstart was dispatched and not canceled.
     is_in_progress: Cell<bool>,
-    /// Where the marked (preedit) text starts, which spans from there to the caret.
-    start: RefCell<Option<(HeldNode, u32)>>,
+    // An insertion can fail, or insert identical text. Only a fresh record tells those apart after script runs.
+    marked: RefCell<Option<Rc<MarkedText>>>,
     /// The most recent marked text: what compositionend reports as the final result when the input method finishes the
     /// composition without committing new text.
     last_marked_text: RefCell<Utf16String>,
 }
 
 impl Composition {
-    /// Visits the node that the marked text starts in, in the allocation the document owns.
+    /// Visits both containers of the marked text.
     ///
     /// # Safety
     ///
@@ -55,27 +63,71 @@ impl Composition {
     pub(crate) unsafe fn trace_owned_slots<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: Tracing runs while the main thread, which alone writes the state, is stopped, and the main thread
         //         never allocates a cell while it borrows the state.
-        let start =
-            unsafe { self.start.try_borrow_unguarded() }.expect("the composition is not borrowed during a collection");
-        if let Some((node, _)) = start {
-            node.trace(visitor);
+        let marked =
+            unsafe { self.marked.try_borrow_unguarded() }.expect("the composition is not borrowed during a collection");
+        if let Some(range) = marked {
+            range.start.0.trace(visitor);
+            range.end.0.trace(visitor);
         }
     }
 
-    fn start(&self) -> Option<BoundaryPoint> {
-        self.start
+    fn range(&self, main_thread: &MainThread<'_>) -> Option<(BoundaryPoint, BoundaryPoint)> {
+        self.marked
             .borrow()
             .as_ref()
-            .map(|(node, offset)| (node.node(), *offset))
+            .filter(|range| range.still_matches(main_thread))
+            .map(|range| range.points())
     }
 
-    fn set_start(&self, start: Option<BoundaryPoint>) {
-        *self.start.borrow_mut() = start.map(|(node, offset)| (HeldNode::new(Some(node)), offset));
+    fn follow_reformatted_text(
+        &self,
+        main_thread: &MainThread<'_>,
+        document: NodeRef,
+        previous: Option<&Rc<MarkedText>>,
+    ) {
+        let Some(range) = self.marked.borrow().clone() else {
+            return;
+        };
+        if previous.is_some_and(|old| Rc::ptr_eq(old, &range)) {
+            return;
+        }
+        let ((node, start), (end_node, end)) = range.points();
+        if node != end_node {
+            return;
+        }
+        let Some((caret_node, caret)) = cursor_position(main_thread, document) else {
+            return;
+        };
+        if node != caret_node {
+            return;
+        }
+
+        let data = node.read(main_thread).data().units();
+        let original = range.inserted_into.as_units();
+        let before = units_slice(data, 0, caret as usize);
+        let inserted = range.inserted.as_units();
+        let mut offset = start as usize;
+        let keeps_text_before = units_equal(units_slice(before, 0, offset), units_slice(original, 0, offset));
+        let keeps_length_after = data.len().checked_sub(caret as usize) == Some(original.len() - end as usize);
+        if !keeps_text_before || !keeps_length_after {
+            let Some(new_start) = before.len().checked_sub(inserted.len()) else {
+                return;
+            };
+            offset = new_start;
+            if !equals_ignoring_ascii_case(units_slice(before, offset, before.len()), inserted) {
+                return;
+            }
+        }
+        if offset < before.len()
+            && (offset != start as usize || !units_equal(units_slice(before, offset, before.len()), inserted))
+        {
+            did_insert_composition_text(main_thread, (node, offset as u32), (node, caret));
+        }
     }
 
     /// Drops every trace of the session, and answers its last marked text, if it had begun.
     fn take(&self) -> Option<Utf16String> {
-        self.set_start(None);
+        self.marked.take();
         let last_marked_text = self.last_marked_text.take();
         self.is_in_progress.replace(false).then_some(last_marked_text)
     }
@@ -195,18 +247,235 @@ fn abandon(main_thread: &mut MainThread<'_>, document: NodeRef) {
     end(main_thread, document, Some(&Utf16String::default()));
 }
 
-/// Drops the start of the marked text of `document` where it is stale, for example where the editable content was
-/// replaced, or where focus moved to a different editable.
-fn drop_stale_start(main_thread: &MainThread<'_>, document: NodeRef, target: InputEventsTarget) {
-    let composition = &ensure_editing(&document).composition;
-    // NB: The offset is checked against the node's current length as well, which script that runs from a composition
-    //     event can have shortened.
-    if composition.start().is_some_and(|(node, offset)| {
-        !node.is_connected()
-            || active_input_events_target(main_thread, document, Some(node)) != Some(target)
-            || offset as usize > node.read(main_thread).length()
-    }) {
-        composition.set_start(None);
+struct MarkedText {
+    start: (HeldNode, u32),
+    end: (HeldNode, u32),
+    inserted: Utf16String,
+    inserted_into: Utf16String,
+}
+
+impl MarkedText {
+    fn points(&self) -> (BoundaryPoint, BoundaryPoint) {
+        ((self.start.0.node(), self.start.1), (self.end.0.node(), self.end.1))
+    }
+
+    fn still_matches(&self, main_thread: &MainThread<'_>) -> bool {
+        let (start, end) = self.points();
+        if !valid_points(main_thread, start, end) {
+            return false;
+        }
+        if start.0 != end.0 {
+            return text_across_nodes(main_thread, start, end) == self.inserted;
+        }
+        let units = start.0.read(main_thread).data().units();
+        !splits_pair(units, start.1 as usize)
+            && units_equal(
+                units_slice(units, start.1 as usize, end.1 as usize),
+                self.inserted.as_units(),
+            )
+    }
+}
+
+fn valid_points(main_thread: &MainThread<'_>, (node, start): BoundaryPoint, (end_node, end): BoundaryPoint) -> bool {
+    node.is_connected()
+        && end_node.is_connected()
+        && start as usize <= node.read(main_thread).length()
+        && end as usize <= end_node.read(main_thread).length()
+        && if node == end_node {
+            is_text(node) && start < end
+        } else {
+            node.root() == end_node.root() && is_before(node, end_node)
+        }
+}
+
+fn text_across_nodes(main_thread: &MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) -> Utf16String {
+    text_between((start.0.read(main_thread), start.1), (end.0.read(main_thread), end.1))
+}
+
+fn splits_pair(units: Utf16StringUnits<'_>, offset: usize) -> bool {
+    offset > 0
+        && offset < units.len()
+        && is_utf16_high_surrogate(units.code_unit_at(offset - 1))
+        && is_utf16_low_surrogate(units.code_unit_at(offset))
+}
+
+/// Drops the marked range on removal, even if script puts its containers back before the next update.
+pub(crate) fn clear_detached_marked_text(document: NodeRef) {
+    if let Some(editing) = editing_of(&document) {
+        let marked = &editing.composition.marked;
+        if marked
+            .borrow()
+            .as_ref()
+            .is_some_and(|range| !range.start.0.node().is_connected() || !range.end.0.node().is_connected())
+        {
+            marked.take();
+        }
+    }
+}
+
+/// Records the actual insertion before the input event can move the caret or change the text.
+pub(crate) fn did_insert_composition_text(main_thread: &MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) {
+    let document = start.0.document();
+    let Some(editing) = editing_of(&document) else { return };
+    let composition = &editing.composition;
+    if !composition.is_in_progress.get() || !valid_points(main_thread, start, end) {
+        return;
+    }
+    let (inserted, inserted_into) = if start.0 == end.0 {
+        let data = start.0.read(main_thread).data();
+        (
+            substring_of_data(data, start.1 as usize, (end.1 - start.1) as usize),
+            data.to_utf16_string(),
+        )
+    } else {
+        let inserted = text_across_nodes(main_thread, start, end);
+        // Paragraph breaks have no code unit in a range's string, and editing can turn spaces into non-breaking spaces.
+        let requested = composition.last_marked_text.borrow();
+        let requested = requested.as_units();
+        let actual = inserted.as_units();
+        let mut expected = (0..requested.len())
+            .map(|i| requested.code_unit_at(i))
+            .filter(|&ch| ch != 10);
+        for i in 0..actual.len() {
+            let Some(ch) = expected.next() else { return };
+            let unit = actual.code_unit_at(i);
+            if unit != ch && !(ch == 0x20 && unit == 0xa0) {
+                return;
+            }
+        }
+        if expected.next().is_some() {
+            return;
+        }
+        (inserted, Utf16String::default())
+    };
+    composition.marked.replace(Some(Rc::new(MarkedText {
+        start: (HeldNode::new(Some(start.0)), start.1),
+        end: (HeldNode::new(Some(end.0)), end.1),
+        inserted,
+        inserted_into,
+    })));
+}
+
+#[derive(Default)]
+struct InputMethodSelection {
+    node: Option<NodeRef>,
+    value: Utf16String,
+    cursor: usize,
+    anchor: usize,
+    gap: usize,
+    omitted: usize,
+}
+
+impl InputMethodSelection {
+    fn read(main_thread: &mut MainThread<'_>, document: NodeRef) -> Self {
+        let mut result = Self::default();
+        if let Some(control) = focused_area(document).filter(text_control::is_text_control) {
+            let core = text_control::text_control_core(&control);
+            result.node = text_control::text_node(&control);
+            result.value = text_control::relevant_value(main_thread, control);
+            result.cursor = core.selection_end() as usize;
+            result.anchor = core.selection_start() as usize;
+            if core.selection_direction.get() == text_control::SELECTION_DIRECTION_BACKWARD {
+                core::mem::swap(&mut result.cursor, &mut result.anchor);
+            }
+        } else if let Some(selection) = get_selection(document)
+            && let Some((node, cursor)) = selection.focus_point(main_thread)
+            && is_text(node)
+        {
+            result.node = Some(node);
+            result.value = node.read(main_thread).data().to_utf16_string();
+            result.cursor = cursor as usize;
+            result.anchor = selection
+                .anchor_point(main_thread)
+                .filter(|point| point.0 == node)
+                .map_or(result.cursor, |point| point.1 as usize);
+        }
+        let length = result.value.as_units().len();
+        result.cursor = result.cursor.min(length);
+        result.anchor = result.anchor.min(length);
+        if let Some((start, end)) = editing_of(&document).and_then(|editing| editing.composition.range(main_thread))
+            && Some(end.0) == result.node
+            && end.1 as usize <= length
+            && (result.cursor != result.anchor || result.cursor == end.1 as usize)
+        {
+            result.gap = if start.0 == end.0 { start.1 as usize } else { 0 };
+            result.omitted = end.1 as usize - result.gap;
+        }
+        result
+    }
+
+    fn surrounding_offset(&self, offset: usize) -> usize {
+        offset - offset.saturating_sub(self.gap).min(self.omitted)
+    }
+
+    // A range starting at the gap starts after the preedit. One ending there ends before it.
+    fn dom_start(&self, offset: usize) -> usize {
+        if offset >= self.gap {
+            offset + self.omitted
+        } else {
+            offset
+        }
+    }
+
+    fn dom_end(&self, offset: usize) -> usize {
+        if offset > self.gap {
+            offset + self.omitted
+        } else {
+            offset
+        }
+    }
+
+    fn splits_pair(&self, offset: usize) -> bool {
+        let units = self.value.as_units();
+        offset > 0
+            && offset < units.len() - self.omitted
+            && is_utf16_high_surrogate(units.code_unit_at(self.dom_start(offset - 1)))
+            && is_utf16_low_surrogate(units.code_unit_at(self.dom_start(offset)))
+    }
+
+    fn window(&self, start: usize, end: usize) -> Utf16String {
+        let units = self.value.as_units();
+        Utf16String::from_units_concatenation([
+            units_slice(units, start, end.min(self.gap)),
+            units_slice(units, start.max(self.gap) + self.omitted, end + self.omitted),
+        ])
+    }
+}
+
+/// The offsets in the committed value and the surrounding text. The caller adopts both strings.
+#[repr(C)]
+pub struct InputMethodSurroundingText {
+    /// The cursor in UTF-16 code units.
+    pub cursor: i32,
+    /// The selection anchor in UTF-16 code units.
+    pub anchor: i32,
+    /// The raw word of the text before the cursor.
+    pub before: usize,
+    /// The raw word of the text after the cursor.
+    pub after: usize,
+}
+
+/// The surrounding text of a non-sensitive text control or editing host, without the preedit.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_editing_input_method_surrounding_text(document: EntryNode<'_>) -> InputMethodSurroundingText {
+    const LIMIT: usize = 1024;
+    let (mut main_thread, document) = document.enter();
+    let selection = InputMethodSelection::read(&mut main_thread, document);
+    let length = selection.value.as_units().len() - selection.omitted;
+    let cursor = selection.surrounding_offset(selection.cursor);
+    let mut start = cursor.saturating_sub(LIMIT);
+    let mut end = cursor.saturating_add(LIMIT).min(length);
+    if selection.splits_pair(start) {
+        start += 1;
+    }
+    if selection.splits_pair(end) {
+        end -= 1;
+    }
+    InputMethodSurroundingText {
+        cursor: i32::try_from(cursor).unwrap_or(i32::MAX),
+        anchor: i32::try_from(selection.surrounding_offset(selection.anchor)).unwrap_or(i32::MAX),
+        before: selection.window(start, cursor).into_raw(),
+        after: selection.window(cursor, end).into_raw(),
     }
 }
 
@@ -224,7 +493,6 @@ fn replace_marked_text(main_thread: &mut MainThread<'_>, document: NodeRef, text
         abandon(main_thread, document);
         return;
     };
-    drop_stale_start(main_thread, document, target);
 
     // https://w3c.github.io/uievents/#event-type-compositionstart
     // A user agent MUST dispatch this event when a text composition system is enabled and a new composition session is
@@ -252,16 +520,12 @@ fn replace_marked_text(main_thread: &mut MainThread<'_>, document: NodeRef, text
         }
     }
 
-    // When the start of the marked text is known, select it [composition start, caret], so this update replaces it.
-    // Otherwise, on the first update with a caret, remember that caret as where the marked text begins: the pre-insert
-    // caret is used (rather than one derived after the insertion) because inserting into an editing host can replace
-    // the text node, which would leave a post-insert start stale on the next update.
-    // A caret is available whenever the selection is collapsed; a text control with a non-collapsed selection has none.
-    if let Some(caret) = cursor_position(main_thread, document) {
-        match composition.start() {
-            Some(start) => select(main_thread, target, start, caret),
-            None => composition.set_start(Some(caret)),
-        }
+    if let Some((start, end)) = composition.range(main_thread)
+        && (text.as_units().is_empty() || cursor_position(main_thread, document) == Some(end))
+        && active_input_events_target(main_thread, document, Some(start.0)) == Some(target)
+        && active_input_events_target(main_thread, document, Some(end.0)) == Some(target)
+    {
+        select(main_thread, target, start, end);
     }
 
     // https://w3c.github.io/input-events/#event-order-during-composition
@@ -295,16 +559,10 @@ fn replace_marked_text(main_thread: &mut MainThread<'_>, document: NodeRef, text
 
     // The DOM update, which fires the matching input event (inputType insertCompositionText, isComposing true) from the
     // editing command for an editing host, or from the text control's value change for a form control.
+    let previous = composition.marked.borrow().clone();
     target.insert_composition_text(main_thread, text);
-
-    // The first update over a non-collapsed selection had no pre-insert caret to remember as the marked-text start.
-    // Derive it now from the post-insert caret, which the insertion above collapsed to the end of the inserted text.
-    // So the marked text begins text's length before it.
-    if composition.start().is_none()
-        && let Some((node, offset)) = cursor_position(main_thread, document)
-        && let Some(offset) = (offset as usize).checked_sub(text.as_units().len())
-    {
-        composition.set_start(Some((node, offset as u32)));
+    if target_is_still(main_thread, document, target) {
+        composition.follow_reformatted_text(main_thread, document, previous.as_ref());
     }
 }
 
@@ -339,8 +597,7 @@ fn dispatch_replacement_events(
     target_is_still(main_thread, document, target)
 }
 
-/// Commits `text` in place of the `replacement_length` code units that start `replacement_start` after the start of the
-/// marked text, or after the caret where there is none. Answers false where there is no such range.
+/// Commits `text` over a range relative to the cursor in the surrounding text. Answers false for an invalid range.
 fn commit_replacement(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -360,34 +617,71 @@ fn commit_replacement(
         abandon(main_thread, document);
         return true;
     };
-    drop_stale_start(main_thread, document, target);
-
-    let start = composition.start();
-    let caret = cursor_position(main_thread, document);
-    if caret.is_none() && start.is_some() {
-        return false;
-    }
-    if let Some(caret) = caret {
-        let (node, offset) = start.unwrap_or(caret);
-        if node != caret.0 {
+    let selection = InputMethodSelection::read(main_thread, document);
+    let (node, cursor) = if selection.omitted != 0 {
+        let node = selection.node.expect("only a text node can have omitted text");
+        if active_input_events_target(main_thread, document, Some(node)) != Some(target) {
             return false;
         }
-        let Some(start) = offset.checked_add_signed(replacement_start) else {
+        (node, selection.surrounding_offset(selection.cursor))
+    } else if let Some((node, offset)) = cursor_position(main_thread, document) {
+        (node, offset as usize)
+    } else {
+        if composition.range(main_thread).is_some() {
             return false;
-        };
-        let Some(end) = start
-            .checked_add(replacement_length)
-            .filter(|&end| end as usize <= node.read(main_thread).length())
-        else {
-            return false;
-        };
-        select(main_thread, target, (node, start), (node, end));
-    }
-
+        }
+        if dispatch_replacement_events(main_thread, document, target, text) {
+            target.insert_composition_text(main_thread, text);
+        }
+        return true;
+    };
+    let Some(start) = cursor.checked_add_signed(replacement_start as isize) else {
+        return false;
+    };
+    let Some(end) = start
+        .checked_add(replacement_length as usize)
+        .filter(|&end| end <= node.read(main_thread).length().saturating_sub(selection.omitted))
+    else {
+        return false;
+    };
+    let start = selection.dom_start(start) as u32;
+    let end = if replacement_length == 0 {
+        start
+    } else {
+        selection.dom_end(end) as u32
+    };
+    let previous = composition.marked.borrow().clone();
+    select(main_thread, target, (node, start), (node, end));
     // INTEROP: A commit that replaces text around the caret is still composition-typed input in other browsers, so it
     //          carries inputType insertCompositionText, like every other insertion of an input method.
-    if dispatch_replacement_events(main_thread, document, target, text) {
+    let still_target = dispatch_replacement_events(main_thread, document, target, text);
+    if still_target {
         target.insert_composition_text(main_thread, text);
+    }
+
+    // If the insertion failed, don't leave the correction selected for the next keystroke to replace.
+    if selection.omitted != 0
+        && !text.as_units().is_empty()
+        && let Some(previous) = previous
+        && composition
+            .marked
+            .borrow()
+            .as_ref()
+            .is_some_and(|range| Rc::ptr_eq(range, &previous))
+        && let Some((_, end)) = composition.range(main_thread)
+    {
+        if still_target {
+            select(main_thread, target, end, end);
+        } else if target.kind == InputEventsTargetKind::TextControl {
+            text_control::set_the_selection_range(
+                main_thread,
+                target.node,
+                Some(end.1),
+                Some(end.1),
+                text_control::SELECTION_DIRECTION_NONE,
+                text_control::SelectionSource::Dom,
+            );
+        }
     }
     true
 }
@@ -408,8 +702,8 @@ pub unsafe extern "C" fn rust_editing_set_marked_text(document: EntryNode<'_>, t
     // extent or pass a replacement length. An empty marked string means there's no preedit: so, clear any text marked
     // thus far, and end the composition, rather than starting or keeping a composition that has no marked text.
     let is_empty = text.as_units().is_empty();
-    let has_start = editing_of(&document).is_some_and(|editing| editing.composition.start().is_some());
-    if !is_empty || has_start {
+    let has_range = editing_of(&document).is_some_and(|editing| editing.composition.marked.borrow().is_some());
+    if !is_empty || has_range {
         replace_marked_text(main_thread, document, &text);
     }
     if is_empty {

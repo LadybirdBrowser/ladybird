@@ -329,6 +329,7 @@ fn run_removing_steps_for_subtree(
                 }
             }
         }
+        crate::editing::composition::clear_detached_marked_text(parent.document());
     }
     if steps_may_do_something(node)
         && (!parent_root.is_connected()

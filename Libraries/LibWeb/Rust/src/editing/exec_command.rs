@@ -685,6 +685,16 @@ fn run_command(
         canonicalize_collapsed_selection_for_editing(main_thread, document);
     }
 
+    let multiline_start =
+        if is_user_input_type(ak::fly_string_raw!("insertCompositionText")) && contains_ascii(value, "\n") {
+            active_range_points(main_thread, document).map(|(start, _)| start)
+        } else {
+            None
+        };
+    if let Some((node, _)) = multiline_start {
+        roots.push(node);
+    }
+
     // AD-HOC: Record the mutations performed by the command action on the editing history, so the user can undo them.
     // NB: The early return below ends the recording itself, before the recording is ended explicitly.
     let is_cut_or_paste = is_user_input_type(ak::fly_string_raw!("deleteByCut"))
@@ -833,6 +843,17 @@ fn run_command(
     }
     match (input_event, affected_editing_host) {
         (Some((input_type, data)), Some(editing_host)) => {
+            if input_type.raw_identity() == ak::fly_string_raw!("insertCompositionText")
+                && let Some((start, end)) = active_range_points(main_thread, document)
+                && start == end
+                && let Some(insertion_start) = multiline_start.or_else(|| {
+                    end.1
+                        .checked_sub(value.as_units().len() as u32)
+                        .map(|offset| (end.0, offset))
+                })
+            {
+                super::composition::did_insert_composition_text(main_thread, insertion_start, end);
+            }
             hooks::queue_user_edit_tasks(main_thread, document, tasks);
             // NB: The input event is a trusted event named "input" that bubbles, using InputEvent, whose isComposing
             //     attribute says whether an input method is composing in the document.

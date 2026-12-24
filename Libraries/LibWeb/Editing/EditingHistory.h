@@ -35,4 +35,12 @@ extern "C" u8 web_page_editing_services(DOM::Node* document);
 // Drops the writing suggestion that shows in the document, for code outside LibWeb.
 WEB_API void dismiss_writing_suggestion(DOM::Document&);
 
+struct InputMethodSurroundingText {
+    i32 cursor { 0 };
+    i32 anchor { 0 };
+    Utf16String before;
+    Utf16String after;
+};
+WEB_API InputMethodSurroundingText input_method_surrounding_text(DOM::Document&);
+
 }

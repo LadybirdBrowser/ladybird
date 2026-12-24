@@ -51,9 +51,9 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/GamepadRegistry.h>
@@ -93,7 +93,6 @@
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/PointerLock/PointerLock.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
@@ -3409,8 +3408,6 @@ void ConnectionFromClient::unmark_text_from_input_method(Web::PageId page_id)
     update_input_method_state(page_id);
 }
 
-static constexpr size_t maximum_input_method_surrounding_text_length = 1024;
-
 // https://html.spec.whatwg.org/multipage/interaction.html#input-modalities:-the-inputmode-attribute
 static Web::HTML::InputMode input_mode_of(Web::DOM::Node const& node)
 {
@@ -3471,10 +3468,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
     bool is_enabled = false;
     bool is_sensitive = false;
     auto input_mode = Web::HTML::InputMode::Text;
-    i32 cursor_position = 0;
-    i32 anchor_position = 0;
-    Utf16String text_before_cursor;
-    Utf16String text_after_cursor;
+    Web::Editing::InputMethodSurroundingText surrounding;
 
     auto navigable = page->page().hosted_focused_navigable();
     if (auto document = navigable ? navigable->active_document() : nullptr) {
@@ -3496,18 +3490,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 //     works without surrounding text.
                 is_sensitive = true;
             } else if (Web::HTML::text_control_selection_applies(*text_control)) {
-                auto value = Web::HTML::text_control_relevant_value(*text_control);
-                auto selection = Web::HTML::text_control_selection(*text_control);
-                auto cursor = selection.direction == Web::HTML::SelectionDirection::Backward ? selection.start : selection.end;
-                auto anchor = cursor == selection.start ? selection.end : selection.start;
-                auto value_length = value.length_in_code_units();
-                auto text_before_start = cursor > maximum_input_method_surrounding_text_length ? cursor - maximum_input_method_surrounding_text_length : 0;
-                auto text_after_length = min(value_length - cursor, maximum_input_method_surrounding_text_length);
-
-                cursor_position = AK::clamp_to<i32>(cursor);
-                anchor_position = AK::clamp_to<i32>(anchor);
-                text_before_cursor = Utf16String::from_utf16(value.substring_view(text_before_start, cursor - text_before_start));
-                text_after_cursor = Utf16String::from_utf16(value.substring_view(cursor, text_after_length));
+                surrounding = Web::Editing::input_method_surrounding_text(*document);
             }
         } else if (auto focused_area = document->focused_area(); focused_area && focused_area->is_editable_or_editing_host()) {
             // The focused area is contenteditable, or a document with designMode enabled. Qt answers Qt::ImEnabled from
@@ -3515,30 +3498,11 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             is_enabled = true;
             input_mode = input_mode_of(*focused_area);
 
-            // Approximate the surrounding text as the contents of the Text node containing the selection focus. This
-            // reports exactly the text a replacement request can reach. With the caret between elements, an empty
-            // context is reported: Composition still works — but the input method just gets no surrounding text.
-            if (auto selection = document->get_selection()) {
-                if (auto const* text_node = as_if<Web::DOM::Text>(selection->focus_node().ptr())) {
-                    auto const& data = Web::DOM::data_of(*text_node);
-                    auto data_length = data.length_in_code_units();
-                    auto cursor = min(static_cast<size_t>(selection->focus_offset()), data_length);
-                    auto anchor = selection->anchor_node() == selection->focus_node()
-                        ? min(static_cast<size_t>(selection->anchor_offset()), data_length)
-                        : cursor;
-                    auto text_before_start = cursor > maximum_input_method_surrounding_text_length ? cursor - maximum_input_method_surrounding_text_length : 0;
-                    auto text_after_length = min(data_length - cursor, maximum_input_method_surrounding_text_length);
-
-                    cursor_position = AK::clamp_to<i32>(cursor);
-                    anchor_position = AK::clamp_to<i32>(anchor);
-                    text_before_cursor = Utf16String::from_utf16(data.substring_view(text_before_start, cursor - text_before_start));
-                    text_after_cursor = Utf16String::from_utf16(data.substring_view(cursor, text_after_length));
-                }
-            }
+            surrounding = Web::Editing::input_method_surrounding_text(*document);
         }
     }
 
-    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor), input_mode);
+    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, surrounding.cursor, surrounding.anchor, move(surrounding.before), move(surrounding.after), input_mode);
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)

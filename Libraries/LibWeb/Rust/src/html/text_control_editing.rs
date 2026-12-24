@@ -208,6 +208,13 @@ pub(crate) fn handle_insert_of_units(
         category,
         closes_after_next_merge,
     );
+    if is_input_type(ak::fly_string_raw!("insertCompositionText")) && insertion_length > 0 {
+        crate::editing::composition::did_insert_composition_text(
+            main_thread,
+            (text_node, selection_start),
+            (text_node, selection_start + insertion_length as u32),
+        );
+    }
 
     // The input event's data attribute is only set for certain input types according to:
     // https://w3c.github.io/input-events/#overview

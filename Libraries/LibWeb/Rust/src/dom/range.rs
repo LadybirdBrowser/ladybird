@@ -1456,9 +1456,15 @@ fn next_after_subtree(node: Node<'_>) -> Option<Node<'_>> {
 
 /// https://dom.spec.whatwg.org/#dom-range-stringifier
 fn stringify(main_thread: &MainThread<'_>, range: &RangeCore) -> ak::Utf16String {
-    let (start_node, start_offset) = range.start(main_thread);
-    let (end_node, end_offset) = range.end(main_thread);
+    text_between(range.start(main_thread), range.end(main_thread))
+}
 
+/// The stringifier of a range given its ordered, in-bounds boundary points.
+/// https://dom.spec.whatwg.org/#dom-range-stringifier
+pub(crate) fn text_between(
+    (start_node, start_offset): (Node<'_>, u32),
+    (end_node, end_offset): (Node<'_>, u32),
+) -> ak::Utf16String {
     // 1. Let s be the empty string.
     let mut s = ConcatenatedUnits::new();
 
