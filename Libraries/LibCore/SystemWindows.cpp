@@ -55,6 +55,15 @@ ErrorOr<void> chdir(StringView path)
     return {};
 }
 
+ErrorOr<void> mkdir(StringView path, mode_t)
+{
+    // NB: Windows directories have no POSIX permission bits, so the mode is ignored.
+    auto wide_path = TRY(to_wide_string(path));
+    if (::_wmkdir(wide_path.data()) < 0)
+        return Error::from_syscall("mkdir"sv, errno);
+    return {};
+}
+
 ErrorOr<void*> reserve_address_space(size_t size, [[maybe_unused]] MemoryTag tag, [[maybe_unused]] FlatPtr preferred_address)
 {
     void* ptr = VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
