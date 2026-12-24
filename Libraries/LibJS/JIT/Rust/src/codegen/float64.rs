@@ -15,6 +15,7 @@ use crate::asm::DoubleCondition;
 use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
+use crate::asm::StoreAddress;
 use crate::codegen::Codegen;
 use crate::codegen::InputValue;
 use crate::ir::BinaryOp;
@@ -193,7 +194,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // NB: The function is not needed from here on, so its register is free.
         let temp = function;
-        self.masm.store64(&Address::new(realm, state), high);
+        self.masm
+            .store64(&StoreAddress::without_cells(Address::new(realm, state)), high);
         self.masm.add64(sum, high, low);
         self.masm.shl64_imm(temp, low, 23);
         self.masm.xor64(low, low, temp);
@@ -202,7 +204,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.shr64_imm(temp, high, 5);
         self.masm.xor64(temp, temp, high);
         self.masm.xor64(low, low, temp);
-        self.masm.store64(&Address::new(realm, state + 8), low);
+        self.masm
+            .store64(&StoreAddress::without_cells(Address::new(realm, state + 8)), low);
         self.masm.add64(sum, sum, low);
         // NB: The number is the low 53 bits, scaled to be less than 1.
         self.masm.shl64_imm(sum, sum, 11);

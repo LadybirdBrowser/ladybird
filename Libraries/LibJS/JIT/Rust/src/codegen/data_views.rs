@@ -13,6 +13,7 @@ use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::ir::NodeId;
 use crate::ir::TypedArrayElement;
 
@@ -82,7 +83,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_store_data_view_value(&mut self, node: NodeId, element: TypedArrayElement) {
         let temp = self.temp(node, 0);
         let scratch = self.pinned.scratch;
-        let address = self.data_view_address(node, temp, element);
+        let address = StoreAddress::outside_heap(self.data_view_address(node, temp, element));
         let order = self.byte_order(node, 3);
         if element.is_float() {
             let source = self.float_input(node, 2);

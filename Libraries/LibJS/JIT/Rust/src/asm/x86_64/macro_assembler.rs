@@ -10,6 +10,7 @@ use super::super::Address;
 use super::super::Architecture;
 use super::super::AsmError;
 use super::super::AtomicOperation;
+use super::super::CodePosition;
 use super::super::Condition;
 use super::super::DoubleCondition;
 use super::super::Fpr;
@@ -19,7 +20,9 @@ use super::super::GprSet;
 use super::super::JumpPatch;
 use super::super::Label;
 use super::super::MachineFrame;
+use super::super::NewCell;
 use super::super::PortableMacroAssembler;
+use super::super::StoreAddress;
 use super::super::Width;
 use super::super::Width::W32;
 use super::super::Width::W64;
@@ -63,6 +66,10 @@ pub struct MacroAssembler<'a> {
     cell_encoding: Option<CellEncoding>,
     forbidden_cells: ZoneVec<'a, u64>,
     has_untyped_cell: bool,
+    /// Tells if a `NewCell` is still new.
+    position: CodePosition,
+    /// If a store went into a cell that was no longer new.
+    has_stale_new_cell: bool,
 }
 
 fn condition_code(condition: Condition) -> Cond {
@@ -155,6 +162,14 @@ impl<'a> BranchGroups<'a> for MacroAssembler<'a> {
 }
 
 impl<'a> MacroAssembler<'a> {
+    /// Where a store to `address` goes. Has `finish()` fail if that is in a cell that is no longer new.
+    fn store_target(&mut self, address: &StoreAddress) -> Address {
+        if !address.is_valid_at(self.position) {
+            self.has_stale_new_cell = true;
+        }
+        **address
+    }
+
     /// Completes code that tests assemble, like `PortableMacroAssembler::finish()`, without the cells it holds.
     #[cfg(test)]
     pub fn finish(self) -> Result<usize, AsmError> {
@@ -456,6 +471,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
             cell_encoding: None,
             forbidden_cells: ZoneVec::new_in(work),
             has_untyped_cell: false,
+            position: CodePosition::default(),
+            has_stale_new_cell: false,
         }
     }
 
@@ -468,6 +485,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn bind(&mut self, label: Label) {
+        self.position.labels += 1;
         self.assembler.bind(label);
     }
 
@@ -488,9 +506,22 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         JumpPatch::new(&[0xe9, b0, b1, b2, b3])
     }
 
+    fn bind_with_new_cell(&mut self, label: Label, cell: &mut NewCell) {
+        let before = self.position;
+        self.bind(label);
+        *cell = cell.moved_past_label(before, self.position);
+    }
+
+    fn new_cell(&mut self, base: Gpr) -> NewCell {
+        NewCell::new(base, self.position)
+    }
+
     fn finish(mut self, cells: &mut impl Extend<(u32, RelocationKind)>) -> Result<usize, AsmError> {
         if self.has_untyped_cell {
             return Err(AsmError::UntypedCell);
+        }
+        if self.has_stale_new_cell {
+            return Err(AsmError::StaleNewCell);
         }
         let data_offset = self.assembler.offset();
         if !self.constants128.is_empty() {
@@ -584,44 +615,53 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.mov_rm(W64, dst, address);
     }
 
-    fn store8(&mut self, address: &Address, src: Gpr) {
+    fn store8(&mut self, address: &StoreAddress, src: Gpr) {
+        let address = &self.store_target(address);
         self.assembler.mov8_mr(address, src);
     }
 
-    fn store16(&mut self, address: &Address, src: Gpr) {
+    fn store16(&mut self, address: &StoreAddress, src: Gpr) {
+        let address = &self.store_target(address);
         self.assembler.mov16_mr(address, src);
     }
 
-    fn store32(&mut self, address: &Address, src: Gpr) {
+    fn store32(&mut self, address: &StoreAddress, src: Gpr) {
+        let address = &self.store_target(address);
         self.assembler.mov_mr(W32, address, src);
     }
 
-    fn store64(&mut self, address: &Address, src: Gpr) {
+    fn store64(&mut self, address: &StoreAddress, src: Gpr) {
+        let address = &self.store_target(address);
         self.assembler.mov_mr(W64, address, src);
     }
 
-    fn store_imm8(&mut self, address: &Address, imm: u8) {
+    fn store_imm8(&mut self, address: &StoreAddress, imm: u8) {
+        let address = &self.store_target(address);
         self.assembler.mov8_mi(address, imm);
     }
 
     // OPTIMIZATION: A 16-bit immediate after an operand-size prefix stalls the legacy decoders for a few cycles, which
     //               a store of the low half of a register avoids.
-    fn store_imm16(&mut self, address: &Address, imm: u16) {
+    fn store_imm16(&mut self, address: &StoreAddress, imm: u16) {
+        let address = &self.store_target(address);
         self.assembler.mov_ri32(SCRATCH, u32::from(imm));
         self.assembler.mov16_mr(address, SCRATCH);
     }
 
-    fn store_imm32(&mut self, address: &Address, imm: u32) {
+    fn store_imm32(&mut self, address: &StoreAddress, imm: u32) {
+        let address = &self.store_target(address);
         self.assembler.mov_mi(W32, address, imm as i32);
     }
 
-    fn store_cell32(&mut self, address: &Address, compressed: CompressedCell) {
+    fn store_cell32(&mut self, address: &StoreAddress, compressed: CompressedCell) {
+        let address = &self.store_target(address);
         let compressed = compressed.bits();
         self.assembler.mov_mi(W32, address, compressed as i32);
         self.note_cell_immediate();
     }
 
-    fn store_imm64(&mut self, address: &Address, imm: u64) {
+    fn store_imm64(&mut self, address: &StoreAddress, imm: u64) {
+        let address = &self.store_target(address);
         if let Ok(imm) = i32::try_from(imm as i64) {
             self.check_plain_bits(imm as u64);
             self.assembler.mov_mi(W64, address, imm);
@@ -631,16 +671,19 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         }
     }
 
-    fn store_cell64(&mut self, address: &Address, cell: CellConstant) {
+    fn store_cell64(&mut self, address: &StoreAddress, cell: CellConstant) {
+        let address = &self.store_target(address);
         self.move_cell(SCRATCH, cell);
         self.assembler.mov_mr(W64, address, SCRATCH);
     }
 
-    fn add32_to_memory_imm(&mut self, address: &Address, imm: i32) {
+    fn add32_to_memory_imm(&mut self, address: &StoreAddress, imm: i32) {
+        let address = &self.store_target(address);
         self.assembler.alu_mi(AluOp::Add, W32, address, imm);
     }
 
-    fn add64_to_memory_imm(&mut self, address: &Address, imm: i32) {
+    fn add64_to_memory_imm(&mut self, address: &StoreAddress, imm: i32) {
+        let address = &self.store_target(address);
         self.assembler.alu_mi(AluOp::Add, W64, address, imm);
     }
 
@@ -652,7 +695,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.movsd_rm(dst, address);
     }
 
-    fn store_double(&mut self, address: &Address, src: Fpr) {
+    fn store_double(&mut self, address: &StoreAddress, src: Fpr) {
+        let address = &self.store_target(address);
         self.assembler.movsd_mr(address, src);
     }
 
@@ -663,7 +707,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.movups_r_label(dst, label);
     }
 
-    fn store128(&mut self, address: &Address, src: Fpr) {
+    fn store128(&mut self, address: &StoreAddress, src: Fpr) {
+        let address = &self.store_target(address);
         self.assembler.movups_mr(address, src);
     }
 
@@ -672,7 +717,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.cvtss2sd(dst, dst);
     }
 
-    fn store_double_as_float(&mut self, address: &Address, src: Fpr) {
+    fn store_double_as_float(&mut self, address: &StoreAddress, src: Fpr) {
+        let address = &self.store_target(address);
         self.assembler.cvtsd2ss(FP_SCRATCH, src);
         self.assembler.movss_mr(address, FP_SCRATCH);
     }
@@ -1060,19 +1106,23 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn call(&mut self, target: Label) {
+        self.position.calls += 1;
         self.assembler.call(target);
     }
 
     fn call_register(&mut self, target: Gpr) {
+        self.position.calls += 1;
         self.assembler.call_r(target);
     }
 
     fn call_absolute(&mut self, address: u64) {
+        self.position.calls += 1;
         let label = self.constant(address);
         self.assembler.call_label_indirect(label);
     }
 
     fn call_with_result_pointer(&mut self, target: Gpr, argument: Gpr) {
+        self.position.calls += 1;
         // NB: The Windows calling convention has its own argument registers, and has the caller leave 32 bytes of
         //     stack above the return address for the callee to use.
         let (registers, home) = if cfg!(windows) {
@@ -1365,13 +1415,23 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.load_zero_extended(size, dst, address);
     }
 
-    fn atomic_store32(&mut self, size: u32, address: &Address, src: Gpr) {
+    fn atomic_store32(&mut self, size: u32, address: &StoreAddress, src: Gpr) {
+        let address = &self.store_target(address);
         // NB: An exchange is locked, which keeps later loads after the store, as sequential consistency requires.
         self.assembler.mov_rr(W64, SCRATCH2, src);
         self.assembler.xchg_mr(size, address, SCRATCH2);
     }
 
-    fn atomic_rmw32(&mut self, op: AtomicOperation, size: u32, old: Gpr, address: &Address, operand: Gpr, temp: Gpr) {
+    fn atomic_rmw32(
+        &mut self,
+        op: AtomicOperation,
+        size: u32,
+        old: Gpr,
+        address: &StoreAddress,
+        operand: Gpr,
+        temp: Gpr,
+    ) {
+        let address = &self.store_target(address);
         let alu = match op {
             AtomicOperation::Add | AtomicOperation::Sub => {
                 self.assembler.mov_rr(W32, old, operand);
@@ -1413,11 +1473,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         &mut self,
         size: u32,
         old: Gpr,
-        address: &Address,
+        address: &StoreAddress,
         expected: Gpr,
         replacement: Gpr,
         _temp: Gpr,
     ) {
+        let address = &self.store_target(address);
         self.assembler.lea(W64, SCRATCH, address);
         self.borrow_rax(size, old, |this, saved| {
             let replacement = if replacement == RAX { saved } else { replacement };

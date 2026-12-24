@@ -82,8 +82,11 @@ When modifying a type that has opted in, check all the ways its references can c
   A bulk copy or a move between cards needs `value_storage::remember_range` on the destination.
   In the interpreter, a store into `HeapSlots` makes the barrier, and flapc rejects a store
   into a field whose Rust type records its stores. It cannot check a raw address, such as
-  the `u64` a helper returns: alias one that points at slots of a cell to `HeapSlots`. Check the
-  JIT for stores that bypass the runtime.
+  the `u64` a helper returns: alias one that points at slots of a cell to `HeapSlots`. In the JIT, stores take a
+  [StoreAddress](../Libraries/LibJS/JIT/Rust/src/asm/mod.rs), which says why they need no
+  barrier: they go outside the heap, into a field without cells, or into a `NewCell`, which
+  is new only up to the next call or label. These are claims by whoever writes the code,
+  except that the assembler checks how long a cell is new. All others go through `codegen/barriers.rs`.
 * LibGC reads dirty portions of old value storage directly, even if its owner is clean.
   Initialize every slot, including unused capacity up to the end of the allocation.
   The owner must still trace the storage cell and its live values.

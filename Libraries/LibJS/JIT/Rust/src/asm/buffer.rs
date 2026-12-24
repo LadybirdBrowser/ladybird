@@ -22,6 +22,9 @@ pub enum AsmError {
     TooLarge,
     /// The code holds a cell it embeds as plain bits (see `PortableMacroAssembler::forbid_untyped_cells()`).
     UntypedCell,
+    /// The code stores into a new cell without a write barrier after a call or a label, before which the code may have collected garbage (see
+    /// `NewCell`).
+    StaleNewCell,
     /// A place where the code holds a cell holds none of the cells it embeds.
     UnknownCell,
 }

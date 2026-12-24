@@ -17,6 +17,8 @@ use super::FprSet;
 use super::Gpr;
 use super::GprSet;
 use super::Label;
+use super::NewCell;
+use super::StoreAddress;
 use super::relocation::CellConstant;
 use super::relocation::CompressedCell;
 use super::relocation::EmbeddedCells;
@@ -164,6 +166,15 @@ pub trait PortableMacroAssembler: Sized {
     /// keep their bits private, so only tagged constants, which are plain `u64` values, can get here.)
     fn forbid_untyped_cells(&mut self, cells: &EmbeddedCells<'_>);
 
+    /// The cell with its address in `base`, which the code just took off a free list or got from an allocating call:
+    /// stores into it take no write barrier up to the next call or label. `finish()` fails if there is one after that.
+    /// NB: An allocating call may have made the cell old already, by collecting garbage at its end. So the code may
+    ///     only store cells into it that were live during the call, which are old then too.
+    fn new_cell(&mut self, base: Gpr) -> NewCell;
+    /// Binds a label in the code that initializes `cell`, which stays new: every jump to the label comes from after the
+    /// code took the cell, and with no call in between.
+    fn bind_with_new_cell(&mut self, label: Label, cell: &mut NewCell);
+
     /// A guaranteed trap for code that must never run.
     fn unreachable(&mut self);
 
@@ -185,34 +196,34 @@ pub trait PortableMacroAssembler: Sized {
     fn load16_sign_extend(&mut self, dst: Gpr, address: &Address);
     fn load32(&mut self, dst: Gpr, address: &Address);
     fn load64(&mut self, dst: Gpr, address: &Address);
-    fn store8(&mut self, address: &Address, src: Gpr);
-    fn store16(&mut self, address: &Address, src: Gpr);
-    fn store32(&mut self, address: &Address, src: Gpr);
-    fn store64(&mut self, address: &Address, src: Gpr);
-    fn store_imm8(&mut self, address: &Address, imm: u8);
-    fn store_imm16(&mut self, address: &Address, imm: u16);
-    fn store_imm32(&mut self, address: &Address, imm: u32);
-    fn store_imm64(&mut self, address: &Address, imm: u64);
+    fn store8(&mut self, address: &StoreAddress, src: Gpr);
+    fn store16(&mut self, address: &StoreAddress, src: Gpr);
+    fn store32(&mut self, address: &StoreAddress, src: Gpr);
+    fn store64(&mut self, address: &StoreAddress, src: Gpr);
+    fn store_imm8(&mut self, address: &StoreAddress, imm: u8);
+    fn store_imm16(&mut self, address: &StoreAddress, imm: u16);
+    fn store_imm32(&mut self, address: &StoreAddress, imm: u32);
+    fn store_imm64(&mut self, address: &StoreAddress, imm: u64);
     /// Stores `compressed`, the compressed pointer of a cell, which the code holds where `finish()` lists it.
-    fn store_cell32(&mut self, address: &Address, compressed: CompressedCell);
+    fn store_cell32(&mut self, address: &StoreAddress, compressed: CompressedCell);
     /// Stores `cell`, which the code holds where `finish()` lists it.
-    fn store_cell64(&mut self, address: &Address, cell: CellConstant);
+    fn store_cell64(&mut self, address: &StoreAddress, cell: CellConstant);
     /// Loads the 16 bytes of `imm` (little-endian) into all of `dst`, from
     /// the constant pool.
     fn load_imm128(&mut self, dst: Fpr, imm: u128);
     /// Stores all 16 bytes of `src` at `address`.
-    fn store128(&mut self, address: &Address, src: Fpr);
+    fn store128(&mut self, address: &StoreAddress, src: Fpr);
     /// Adds `imm` to the 32-bit value at `address`.
-    fn add32_to_memory_imm(&mut self, address: &Address, imm: i32);
+    fn add32_to_memory_imm(&mut self, address: &StoreAddress, imm: i32);
     /// Adds `imm` to the 64-bit value at `address`.
-    fn add64_to_memory_imm(&mut self, address: &Address, imm: i32);
+    fn add64_to_memory_imm(&mut self, address: &StoreAddress, imm: i32);
     fn load_effective_address(&mut self, dst: Gpr, address: &Address);
     fn load_double(&mut self, dst: Fpr, address: &Address);
-    fn store_double(&mut self, address: &Address, src: Fpr);
+    fn store_double(&mut self, address: &StoreAddress, src: Fpr);
     /// Loads a float and widens it to a double.
     fn load_float_as_double(&mut self, dst: Fpr, address: &Address);
     /// Rounds a double to a float and stores it.
-    fn store_double_as_float(&mut self, address: &Address, src: Fpr);
+    fn store_double_as_float(&mut self, address: &StoreAddress, src: Fpr);
 
     // Integer arithmetic and logic.
     fn add32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
@@ -391,18 +402,26 @@ pub trait PortableMacroAssembler: Sized {
     /// Loads the value at `address`.
     fn atomic_load32(&mut self, size: u32, dst: Gpr, address: &Address);
     /// Stores the low `size` bytes of `src` at `address`.
-    fn atomic_store32(&mut self, size: u32, address: &Address, src: Gpr);
+    fn atomic_store32(&mut self, size: u32, address: &StoreAddress, src: Gpr);
     /// Replaces the value at `address` by itself `op` the low `size` bytes of `operand` (by those bytes for
     /// `AtomicOperation::Exchange`), and gives the old value in `old`. `temp` may be part of `address` and is
     /// clobbered; `old` differs from every other register.
-    fn atomic_rmw32(&mut self, op: AtomicOperation, size: u32, old: Gpr, address: &Address, operand: Gpr, temp: Gpr);
+    fn atomic_rmw32(
+        &mut self,
+        op: AtomicOperation,
+        size: u32,
+        old: Gpr,
+        address: &StoreAddress,
+        operand: Gpr,
+        temp: Gpr,
+    );
     /// Stores the low `size` bytes of `replacement` at `address` if that holds the low `size` bytes of `expected`, and
     /// gives the old value in `old` either way. `temp` and `old` as for `atomic_rmw32()`.
     fn atomic_compare_exchange32(
         &mut self,
         size: u32,
         old: Gpr,
-        address: &Address,
+        address: &StoreAddress,
         expected: Gpr,
         replacement: Gpr,
         temp: Gpr,

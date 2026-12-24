@@ -20,6 +20,7 @@ use super::Codegen;
 use super::allocation::AllocationCall;
 use super::allocation::stored_fields_fit;
 use super::allocation::template_fields;
+use super::call::NewMemory;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
@@ -155,7 +156,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let output = self.output(node);
         let rope = self.runtime.rope_allocation;
         let string_length = |string: Gpr| Address::new(string, rope.length_offset as i32);
-        let at = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
         // An empty string concatenates to the other one.
         let lhs_not_empty = self.masm.new_label();
@@ -189,7 +189,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // The cell, per the allocation contract.
         self.emit_check_heap_threshold(rope.cell_size, cell, other, allocate);
-        self.emit_pop_free_list(rope.allocator, cell, other, allocate);
+        let new_rope = self.emit_pop_free_list(rope.allocator, cell, other, allocate);
         self.emit_count_allocation(rope.cell_size, rope.cell_size, other, false);
 
         let mut fields = self.spare_fields.take();
@@ -199,13 +199,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &rope_stored_fields(&rope),
             &mut fields,
         )?;
-        self.emit_constant_fields(cell, other, &mut fields)?;
+        self.emit_constant_fields(NewMemory::Cell(new_rope), other, &mut fields)?;
         self.spare_fields = fields;
-        self.masm.store32(&string_length(cell), length);
+        self.masm
+            .store32(&new_rope.at(string_length(cell).displacement), length);
         // NB: The halves are compressed from their string values, whose tag
         //     the 32-bit stores drop.
-        self.emit_store_compressed_cell(&at(cell, rope.lhs_offset), lhs, other);
-        self.emit_store_compressed_cell(&at(cell, rope.rhs_offset), rhs, other);
+        self.emit_store_compressed_cell(&new_rope.at(rope.lhs_offset as i32), lhs, other);
+        self.emit_store_compressed_cell(&new_rope.at(rope.rhs_offset as i32), rhs, other);
         self.box_cell_with_tag(output, cell, value::STRING_TAG);
         self.masm.jump(done);
 

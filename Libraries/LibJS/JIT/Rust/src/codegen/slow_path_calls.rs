@@ -22,6 +22,7 @@ use crate::asm::Gpr;
 use crate::asm::GprSet;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
+use crate::asm::StoreAddress;
 use crate::bytecode::OpCode;
 use crate::code::Repr;
 use crate::code::SiteKind;
@@ -102,7 +103,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// The address of the word of the saves area for float `index` of `saved_floats_of()`, after the words of the
     /// general purpose registers.
-    pub(super) fn float_save_address(&self, index: usize) -> Address {
+    pub(super) fn float_save_address(&self, index: usize) -> StoreAddress {
         self.save_address(Self::float_saves_start() + index)
     }
 
@@ -303,13 +304,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// The address of word `index` of the saves area.
-    pub(super) fn save_address(&self, index: usize) -> Address {
+    pub(super) fn save_address(&self, index: usize) -> StoreAddress {
         self.note_saves_area_use();
         let offset = self.locals.saves + 8 * index as u32;
         // The storage growth subroutine uses these slots too. Its return address changes
         // the stack pointer on x86-64, but leaves the frame pointer in place.
         match M::ARCHITECTURE {
-            Architecture::X86_64 => Address::new(M::FRAME_POINTER, self.local_frame_pointer_offset(offset)),
+            Architecture::X86_64 => {
+                StoreAddress::outside_heap(Address::new(M::FRAME_POINTER, self.local_frame_pointer_offset(offset)))
+            }
             Architecture::AArch64 => self.local_address(offset),
         }
     }

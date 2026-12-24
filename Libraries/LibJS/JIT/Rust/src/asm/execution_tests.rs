@@ -16,6 +16,7 @@ use super::Gpr;
 use super::GprSet;
 use super::PortableMacroAssembler;
 use super::Scale;
+use super::StoreAddress;
 use super::Width;
 use super::executable_code::ExecutableCode;
 use super::x86_64::*;
@@ -661,8 +662,8 @@ fn additions_to_memory() {
     type Add = extern "sysv64" fn(*mut u64);
     for imm in IMMEDIATES.map(|imm| imm as i32) {
         let code = assemble(|masm| {
-            masm.add32_to_memory_imm(&Address::new(RDI, 8), imm);
-            masm.add64_to_memory_imm(&Address::new(RDI, 16), imm);
+            masm.add32_to_memory_imm(&StoreAddress::outside_heap(Address::new(RDI, 8)), imm);
+            masm.add64_to_memory_imm(&StoreAddress::outside_heap(Address::new(RDI, 16)), imm);
             masm.ret();
         });
         // SAFETY: The code implements `Add`.
@@ -689,12 +690,12 @@ fn loads_and_stores_of_128_bit_constants() {
     let second = u128::MAX - 7;
     let code = assemble(|masm| {
         masm.load_imm128(XMM0, first);
-        masm.store128(&Address::new(RDI, 8), XMM0);
+        masm.store128(&StoreAddress::outside_heap(Address::new(RDI, 8)), XMM0);
         masm.load_imm128(XMM15, second);
-        masm.store128(&Address::new(RDI, 24), XMM15);
+        masm.store128(&StoreAddress::outside_heap(Address::new(RDI, 24)), XMM15);
         // The same constant again, from the same pool entry.
         masm.load_imm128(XMM1, first);
-        masm.store128(&Address::new(RDI, 40), XMM1);
+        masm.store128(&StoreAddress::outside_heap(Address::new(RDI, 40)), XMM1);
         masm.ret();
     });
     // SAFETY: The code implements `Store`.
@@ -872,7 +873,7 @@ fn loads_and_stores() {
         }
     }
 
-    type Store = fn(&mut MacroAssembler, &Address, Gpr);
+    type Store = fn(&mut MacroAssembler, &StoreAddress, Gpr);
     let stores: [(Store, usize); 4] = [
         (|m, a, s| m.store8(a, s), 1),
         (|m, a, s| m.store16(a, s), 2),
@@ -883,7 +884,7 @@ fn loads_and_stores() {
         // Use a value register that needs a REX prefix for byte stores.
         let code = assemble(|masm| {
             masm.move64(RSI, RSI);
-            store(masm, &Address::new(RDI, 5), RSI);
+            store(masm, &StoreAddress::outside_heap(Address::new(RDI, 5)), RSI);
             masm.ret();
         });
         // SAFETY: The code implements `Access`.
@@ -897,10 +898,10 @@ fn loads_and_stores() {
 
     for imm in [0u64, 7, 0xffff_ffff_ffff_fff0, 0x1234_5678_9abc_def0] {
         let code = assemble(|masm| {
-            masm.store_imm64(&Address::new(RDI, 0), imm);
-            masm.store_imm32(&Address::new(RDI, 8), imm as u32);
-            masm.store_imm16(&Address::new(RDI, 12), imm as u16);
-            masm.store_imm8(&Address::new(RDI, 14), imm as u8);
+            masm.store_imm64(&StoreAddress::outside_heap(Address::new(RDI, 0)), imm);
+            masm.store_imm32(&StoreAddress::outside_heap(Address::new(RDI, 8)), imm as u32);
+            masm.store_imm16(&StoreAddress::outside_heap(Address::new(RDI, 12)), imm as u16);
+            masm.store_imm8(&StoreAddress::outside_heap(Address::new(RDI, 14)), imm as u8);
             masm.ret();
         });
         // SAFETY: The code implements `Access`.
@@ -917,7 +918,7 @@ fn loads_and_stores() {
     let code = assemble(|masm| {
         masm.load_double(XMM3, &Address::indexed(RDI, RSI, Scale::Eight, 0));
         masm.add_double(XMM3, XMM3, XMM3);
-        masm.store_double(&Address::new(RDI, 0), XMM3);
+        masm.store_double(&StoreAddress::outside_heap(Address::new(RDI, 0)), XMM3);
         masm.ret();
     });
     // SAFETY: The code implements `Access`.
@@ -929,9 +930,9 @@ fn loads_and_stores() {
     // Floats widened to doubles and doubles rounded to floats.
     let code = assemble(|masm| {
         masm.load_float_as_double(XMM3, &Address::indexed(RDI, RSI, Scale::Four, 0));
-        masm.store_double(&Address::new(RDI, 8), XMM3);
+        masm.store_double(&StoreAddress::outside_heap(Address::new(RDI, 8)), XMM3);
         masm.move_double_imm(XMM4, 0.1);
-        masm.store_double_as_float(&Address::new(RDI, 0), XMM4);
+        masm.store_double_as_float(&StoreAddress::outside_heap(Address::new(RDI, 0)), XMM4);
         masm.ret();
     });
     // SAFETY: The code implements `Access`.
@@ -1339,7 +1340,7 @@ fn calls_with_frames() {
         masm.emit_prologue(&frame);
         // Keep the argument in a callee-saved register across the call.
         masm.move64(RBX, RDI);
-        masm.store64(&frame.local(RSP, 8), RDI);
+        masm.store64(&StoreAddress::outside_heap(frame.local(RSP, 8)), RDI);
         let arguments = <MacroAssembler as PortableMacroAssembler>::ARGUMENT_GPRS;
         for (i, register) in arguments.iter().enumerate() {
             masm.move_imm64(*register, i as u64 + 1);
@@ -1434,8 +1435,11 @@ fn prologue_and_epilogue_preserve_callee_saved_registers() {
                     masm.move_double_imm(register, 13.0);
                 }
                 if locals > 0 {
-                    masm.store_imm64(&frame.local(RSP, 0), 0xbad);
-                    masm.store_imm64(&frame.local(RSP, frame.locals_size - 8), 0xbad);
+                    masm.store_imm64(&StoreAddress::outside_heap(frame.local(RSP, 0)), 0xbad);
+                    masm.store_imm64(
+                        &StoreAddress::outside_heap(frame.local(RSP, frame.locals_size - 8)),
+                        0xbad,
+                    );
                 }
                 masm.move64(RAX, RSP);
                 masm.and64_imm(RAX, RAX, 15);
@@ -1538,7 +1542,7 @@ fn atomic_accesses() {
                     masm.move_imm32(index, 1);
                     masm.move64(operand, R11);
                     masm.move64(replacement, R11);
-                    let address = Address::indexed(base, index, scale, 0);
+                    let address = StoreAddress::outside_heap(Address::indexed(base, index, scale, 0));
                     match op {
                         Some(op) => masm.atomic_rmw32(op, size, old, &address, operand, index),
                         None => masm.atomic_compare_exchange32(size, old, &address, expected, replacement, index),

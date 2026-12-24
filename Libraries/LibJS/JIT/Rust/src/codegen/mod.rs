@@ -45,6 +45,7 @@ pub use entry::generate_entry_trampoline;
 mod array_iterators;
 mod arrays;
 mod atomics;
+mod barriers;
 mod concatenation;
 mod data_views;
 mod dates;
@@ -80,6 +81,7 @@ use crate::asm::Label;
 use crate::asm::MachineFrame;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::asm::disassembler;
 use crate::bytecode::DecodedInstruction;
 use crate::bytecode::EXCEPTION_REGISTER;
@@ -126,6 +128,7 @@ use ak::ZoneMap;
 use ak::ZoneSet;
 use ak::ZoneVec;
 use call::Field;
+use call::NewMemory;
 use sites::SiteScratch;
 use sites::SiteSource;
 
@@ -629,11 +632,17 @@ pub fn cell_encoding(runtime: &RuntimeInfo) -> CellEncoding {
 
 /// Why a compile fails when the assembler could not finish the code.
 pub(crate) fn assembly_failure(error: crate::asm::AsmError) -> CompileFailure {
+    // NB: The function would silently stay without compiled code.
+    debug_assert!(
+        !matches!(error, crate::asm::AsmError::StaleNewCell),
+        "code stores into a new cell after a call, which takes a write barrier"
+    );
     match error {
         crate::asm::AsmError::TooLarge => CompileFailure::TooLarge,
         crate::asm::AsmError::UnboundLabel
         | crate::asm::AsmError::BranchOutOfRange
         | crate::asm::AsmError::UntypedCell
+        | crate::asm::AsmError::StaleNewCell
         | crate::asm::AsmError::UnknownCell => CompileFailure::CodeGeneration,
     }
 }
@@ -1055,25 +1064,31 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         i32::try_from(from_stack_pointer - frame_pointer).expect("JIT frames are smaller than 2 GiB")
     }
 
-    fn spill_address(&self, slot: u32) -> Address {
-        Address::new(M::STACK_POINTER, (self.locals.spills + 8 * slot) as i32)
+    fn spill_address(&self, slot: u32) -> StoreAddress {
+        StoreAddress::outside_heap(Address::new(M::STACK_POINTER, (self.locals.spills + 8 * slot) as i32))
     }
 
-    fn local_address(&self, offset: u32) -> Address {
-        Address::new(M::STACK_POINTER, offset as i32)
+    fn local_address(&self, offset: u32) -> StoreAddress {
+        StoreAddress::outside_heap(Address::new(M::STACK_POINTER, offset as i32))
     }
 
     /// The address of frame slot `index` (a flat operand index).
-    fn slot_address(&self, index: u32) -> Result<Address, CompileFailure> {
+    fn slot_address(&self, index: u32) -> Result<StoreAddress, CompileFailure> {
         let offset = u64::from(self.runtime.offsets.execution_context_slots) + 8 * u64::from(index);
-        Ok(Address::new(self.pinned.frame, checked_i32(offset)?))
+        Ok(StoreAddress::outside_heap(Address::new(
+            self.pinned.frame,
+            checked_i32(offset)?,
+        )))
     }
 
     /// The address of the slot `slot` of the frame at `frame` that is the home of a value (see
     /// `regalloc::frame_home()`), which the value's `LoadSlot` addressed already.
-    fn frame_home_address(&self, frame: Gpr, slot: u32) -> Address {
+    fn frame_home_address(&self, frame: Gpr, slot: u32) -> StoreAddress {
         let offset = u64::from(self.runtime.offsets.execution_context_slots) + 8 * u64::from(slot);
-        Address::new(frame, i32::try_from(offset).expect("the load of the slot addressed it"))
+        StoreAddress::outside_heap(Address::new(
+            frame,
+            i32::try_from(offset).expect("the load of the slot addressed it"),
+        ))
     }
 
     /// Loads the value that the compiled function's frame slot `slot` holds (see `regalloc::frame_home()`) into `dst`
@@ -1122,7 +1137,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// Stores the constant `bits` of `repr`, like `move_constant()`.
-    fn store_constant(&mut self, address: &Address, bits: u64, repr: Repr) {
+    fn store_constant(&mut self, address: &StoreAddress, bits: u64, repr: Repr) {
         match self.constant_cell(bits, repr) {
             Some(cell) => self.masm.store_cell64(address, cell),
             None => self.masm.store_imm64(address, bits),
@@ -1130,50 +1145,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// Stores `value`, like `move_value()`.
-    fn store_value(&mut self, address: &Address, value: u64) {
+    fn store_value(&mut self, address: &StoreAddress, value: u64) {
         if self.cell_encoding.is_cell_value(value) {
             self.masm.store_cell64(address, CellConstant::value(value));
         } else {
             self.masm.store_imm64(address, value);
         }
-    }
-
-    /// Stores a value into a cell, including named properties, array elements and environment bindings. Use
-    /// the address of the slot, so a minor collection only reads the changed part of a large storage cell.
-    /// Clobbers the scratch register, which can be part of the address.
-    fn store_value_in_cell(&mut self, slot: &Address, value: Gpr) {
-        self.masm.store64(slot, value);
-        if self.runtime.card_table == 0 {
-            return;
-        }
-        let done = self.masm.new_label();
-        // NB: The cell pattern is a run of high bits, so an unsigned comparison tests all of them at once.
-        //     Compare to the last non-cell to avoid embedding a constant that looks like a tagged cell.
-        let pattern = self.runtime.shifted_is_cell_pattern;
-        debug_assert_eq!(pattern.leading_ones() + pattern.trailing_zeros(), 64);
-        self.masm
-            .branch64_imm(Condition::BelowOrEqual, value, (pattern - 1) as i64, done);
-        self.dirty_card(slot);
-        self.masm.bind(done);
-    }
-
-    /// Dirties the card of a store of a cell pointer, using only the scratch register.
-    fn dirty_card(&mut self, slot: &Address) {
-        if self.runtime.card_table == 0 {
-            return;
-        }
-        let scratch = self.pinned.scratch;
-        self.masm.load_effective_address(scratch, slot);
-        // NB: Every slot is in the heap region, whose base is card-aligned. Fold the base's card
-        //     index into the address of the table so the barrier needs only one shift.
-        let shift = self.runtime.card_shift;
-        let table = self
-            .runtime
-            .card_table
-            .wrapping_sub(self.runtime.heap_region_base >> shift);
-        self.masm.shr64_imm(scratch, scratch, shift);
-        self.masm.add64_imm(scratch, scratch, table as i64);
-        self.masm.store_imm8(&Address::new(scratch, 0), 1);
     }
 
     /// Compares `lhs` with `value`, like `move_value()`.
@@ -1186,8 +1163,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
     }
 
-    fn frame_field(&self, offset: u32) -> Address {
-        Address::new(self.pinned.frame, offset as i32)
+    fn frame_field(&self, offset: u32) -> StoreAddress {
+        StoreAddress::outside_heap(Address::new(self.pinned.frame, offset as i32))
     }
 
     /// The instruction at `pc` of executable `executable`.
@@ -1275,7 +1252,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 executable,
                 &Address::new(self.pinned.frame, offsets.execution_context_executable as i32),
             );
-            let idle_collection_count = Address::new(executable, offsets.executable_idle_collection_count as i32);
+            let idle_collection_count = StoreAddress::without_cells(Address::new(
+                executable,
+                offsets.executable_idle_collection_count as i32,
+            ));
             self.masm.load8(count, &idle_collection_count);
             let entered = self.masm.new_label();
             self.masm.branch32_imm(Condition::Equal, count, 0, entered);
@@ -1402,7 +1382,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let exit = self.exit_site(node);
         let scratch = self.pinned.scratch;
         self.masm.move_imm64(scratch, countdown);
-        let address = Address::new(scratch, 0);
+        let address = StoreAddress::outside_heap(Address::new(scratch, 0));
         self.masm.add32_to_memory_imm(&address, -1);
         self.masm.branch32_memory_imm(Condition::Equal, &address, 0, exit);
     }
@@ -2526,8 +2506,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let cell = self.cell_address_of(node_id, storage, 2);
         let offsets = self.runtime.offsets;
         let shape_field = Address::new(cell, offsets.object_shape as i32);
-        self.masm.store_cell32(&shape_field, shape.compressed());
-        self.dirty_card(&shape_field);
+        self.store_constant_compressed_cell_in_cell(&shape_field, shape.compressed());
         self.masm
             .load64(storage, &Address::new(cell, offsets.object_named_properties as i32));
         let slot = self.named_property_address(storage, offset)?;
@@ -2681,7 +2660,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// Stores the cell pointer `cell` (or 0 for null) to the compressed cell
     /// pointer field at `address`, through `temp`, which may be `cell`. The
     /// heap region is aligned to its size, so compressing needs no base.
-    fn emit_store_compressed_cell(&mut self, address: &Address, cell: Gpr, temp: Gpr) {
+    fn emit_store_compressed_cell(&mut self, address: &StoreAddress, cell: Gpr, temp: Gpr) {
         self.masm.shr64_imm(temp, cell, COMPRESSED_POINTER_SHIFT);
         self.masm.store32(address, temp);
     }
@@ -2716,7 +2695,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     /// Makes the frame in `frame` the running one.
     fn emit_publish_frame_from(&mut self, frame: Gpr) {
-        let running = Address::new(self.pinned.vm, self.runtime.offsets.vm_running_execution_context as i32);
+        let running = StoreAddress::outside_heap(Address::new(
+            self.pinned.vm,
+            self.runtime.offsets.vm_running_execution_context as i32,
+        ));
         self.masm.store64(&running, frame);
     }
 
@@ -2743,7 +2725,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.masm.load_effective_address(self.pinned.scratch, &end);
             let again = self.masm.new_label();
             self.masm.bind(again);
-            self.masm.store64(&Address::new(cursor, 0), value);
+            self.masm
+                .store64(&StoreAddress::outside_heap(Address::new(cursor, 0)), value);
             self.masm.add64_imm(cursor, cursor, 8);
             self.masm.branch64(Condition::Below, cursor, self.pinned.scratch, again);
         } else {
@@ -2763,7 +2746,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             1,
             Field::Bits(1),
         ));
-        self.emit_constant_fields_with_vector(self.pinned.frame, value, &mut fields, Some(vector), &[])?;
+        self.emit_constant_fields_with_vector(
+            NewMemory::Frame(self.pinned.frame),
+            value,
+            &mut fields,
+            Some(vector),
+            &[],
+        )?;
         self.spare_fields = fields;
         Ok(())
     }
@@ -3935,10 +3924,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             for index in 0..self.leave_arguments.len() {
                 let slot = self.leave_arguments[index].0;
                 let offset = u64::from(self.runtime.offsets.execution_context_slots) + 8 * u64::from(slot);
-                let address = Address::new(
+                let address = StoreAddress::outside_heap(Address::new(
                     arguments[1],
                     checked_i32(offset).expect("frame state slots are in the frame"),
-                );
+                ));
                 self.masm.store64(&address, M::RETURN_GPRS[0]);
             }
             self.masm.move64(control, scratch);

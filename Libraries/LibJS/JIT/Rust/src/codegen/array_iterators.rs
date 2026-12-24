@@ -14,6 +14,7 @@ use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
+use crate::asm::StoreAddress;
 use crate::ir::NodeId;
 use crate::ir::value;
 
@@ -79,7 +80,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         self.masm.move32(scratch, index);
         self.masm.store64(
-            &Address::new(iterator, self.runtime.layout.array_iterator_index as i32),
+            &StoreAddress::without_cells(Address::new(iterator, self.runtime.layout.array_iterator_index as i32)),
             scratch,
         );
     }
@@ -87,11 +88,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `FinishArrayIterator`.
     pub(in crate::codegen) fn emit_finish_array_iterator(&mut self, node: NodeId) {
         let iterator = self.input(node, 0);
-        let scratch = self.pinned.scratch;
-        self.masm.move_imm64(scratch, value::UNDEFINED);
-        self.masm.store64(
+        self.store_constant_value_in_cell(
             &Address::new(iterator, self.runtime.layout.array_iterator_array as i32),
-            scratch,
+            value::UNDEFINED,
         );
     }
 }
