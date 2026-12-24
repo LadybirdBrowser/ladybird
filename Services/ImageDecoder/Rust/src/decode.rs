@@ -59,8 +59,8 @@ fn open_and_decode(
     };
     Ok(ImageDecoder_ImageData {
         first_frame: Some(Gfx_DecodedImageFrame {
-            pixels: frame.share(image.color_space)?,
-            gain_map: gain_map.map(GainMap::share).transpose()?,
+            pixels: frame.share(image.color_space),
+            gain_map: gain_map.map(GainMap::share),
         }),
         frame_durations: image.frame_durations,
         loop_count: image.loop_count,
@@ -119,7 +119,7 @@ impl Animation {
                 Ok(frame) => {
                     let frame = frame.into_premultiplied().reduced(reduction_denominator)?;
                     frames.push(Gfx_DecodedImageFrame {
-                        pixels: frame.share(image.color_space.clone())?,
+                        pixels: frame.share(image.color_space.clone()),
                         gain_map: None,
                     });
                 }

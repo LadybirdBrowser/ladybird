@@ -2160,6 +2160,7 @@ dependencies = [
  "jxl",
  "ladybird_allocator",
  "ladybird_build_support",
+ "libcore_rust",
  "libimagedecoderclient_rust",
  "libipc_rust",
  "libxml_rust",

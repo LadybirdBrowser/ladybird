@@ -188,7 +188,7 @@ static ErrorOr<void> encode_pixel_storage(Encoder& encoder, Gfx::DecodedImageFra
     return {};
 }
 
-ErrorOr<void> encode_pixels_of_frame(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
+static ErrorOr<void> encode_pixels_of_frame(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
 {
     TRY(encode_pixel_storage(encoder, frame));
     TRY(encoder.encode(frame.size()));

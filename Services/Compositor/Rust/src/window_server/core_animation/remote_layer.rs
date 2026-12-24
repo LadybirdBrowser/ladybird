@@ -906,7 +906,6 @@ fn update_path_clip_mask(native: &mut Sublayer, placement: &WindowServerPlacemen
 
 #[cfg(test)]
 mod tests {
-    use super::super::frameworks::{CFDictionaryRef, CFStringRef, IOSurfaceRef};
     use super::*;
     use crate::cpp_object::FfiCppObject;
     use crate::surfaces::painting_surface::testing::surface_for_testing;
@@ -915,24 +914,11 @@ mod tests {
     };
     use crate::window_server::FrameSublayer;
     use ladybird_objc::{sel, send};
+    use libcore_rust::io_surface::{IOSurfaceHandle, four_character_code};
     use std::ffi::c_void;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
-
-    #[link(name = "IOSurface", kind = "framework")]
-    unsafe extern "C" {
-        static kIOSurfaceWidth: CFStringRef;
-        static kIOSurfaceHeight: CFStringRef;
-        static kIOSurfaceBytesPerElement: CFStringRef;
-        static kIOSurfacePixelFormat: CFStringRef;
-
-        fn IOSurfaceCreate(properties: CFDictionaryRef) -> IOSurfaceRef;
-        fn IOSurfaceLock(surface: IOSurfaceRef, options: u32, seed: *mut u32) -> i32;
-        fn IOSurfaceUnlock(surface: IOSurfaceRef, options: u32, seed: *mut u32) -> i32;
-        fn IOSurfaceGetBaseAddress(surface: IOSurfaceRef) -> *mut u8;
-        fn IOSurfaceGetBytesPerRow(surface: IOSurfaceRef) -> usize;
-    }
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -952,42 +938,21 @@ mod tests {
     /// An IOSurface of BGRA pixels whose rows have the colors given in RGBA, shown by a surface the window server can
     /// show.
     fn presentable_surface_with_rows(width: i32, colors_of_rows: &[[u8; 4]]) -> Rc<PresentableSurface> {
-        const BGRA: f64 = 0x4247_5241 as f64;
-        let height = colors_of_rows.len();
-        // SAFETY: The keys are constants of IOSurface, and the numbers live until the dictionary has retained them.
-        let properties = unsafe {
-            CfRetained::dictionary(&[
-                (kIOSurfaceWidth, CfRetained::number(f64::from(width)).as_ptr()),
-                (kIOSurfaceHeight, CfRetained::number(height as f64).as_ptr()),
-                (kIOSurfaceBytesPerElement, CfRetained::number(4.0).as_ptr()),
-                (kIOSurfacePixelFormat, CfRetained::number(BGRA).as_ptr()),
-            ])
-        };
-        // SAFETY: The properties describe a surface of 32-bit pixels, the answer is a new surface the caller owns, and
-        // the pixels are written within its rows while it is locked.
-        let io_surface = unsafe {
-            let io_surface =
-                CfRetained::adopt(IOSurfaceCreate(properties.as_ptr()).cast_const()).expect("an IOSurface");
-            let pointer = io_surface.as_mut_ptr();
-            IOSurfaceLock(pointer, 0, std::ptr::null_mut());
-            let base = IOSurfaceGetBaseAddress(pointer);
-            let bytes_per_row = IOSurfaceGetBytesPerRow(pointer);
-            for (row, [red, green, blue, alpha]) in colors_of_rows.iter().enumerate() {
-                for column in 0..width as usize {
-                    let pixel = base.add(row * bytes_per_row + column * 4);
+        let height = colors_of_rows.len() as i32;
+        let io_surface = IOSurfaceHandle::create(width, height, 4, four_character_code(b"BGRA")).expect("an IOSurface");
+        assert!(io_surface.lock_for_writing());
+        for (row, [red, green, blue, alpha]) in colors_of_rows.iter().enumerate() {
+            for column in 0..width as usize {
+                let offset = row * io_surface.bytes_per_row() + column * 4;
+                // SAFETY: The pixel is within the rows of the surface, which is locked.
+                unsafe {
+                    let pixel = io_surface.data().cast::<u8>().add(offset);
                     std::ptr::copy_nonoverlapping([*blue, *green, *red, *alpha].as_ptr(), pixel, 4);
                 }
             }
-            IOSurfaceUnlock(pointer, 0, std::ptr::null_mut());
-            io_surface
-        };
-        let painting_surface = surface_for_testing(
-            IntSize {
-                width,
-                height: height as i32,
-            },
-            0,
-        );
+        }
+        io_surface.unlock_after_writing();
+        let painting_surface = surface_for_testing(IntSize { width, height }, 0);
         // SAFETY: The painting surface is live, and the IOSurface, which the surface retains, is of the kind given.
         unsafe {
             Rc::from_raw(compositor_presentable_surface_create(
@@ -995,7 +960,7 @@ mod tests {
                 false,
                 FfiWindowServerSurface {
                     kind: WindowServerSurfaceKind::IOSurface,
-                    handle: io_surface.as_mut_ptr(),
+                    handle: io_surface.core_foundation_pointer(),
                     owner: FfiCppObject::default(),
                 },
             ))

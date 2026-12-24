@@ -74,9 +74,10 @@ pub unsafe extern "C" fn image_rust_frame(
 }
 
 fn decode_frame(image: &mut OpenImage, index: usize) -> Result<DecodedImageFrame, DecodeError> {
-    let pixels = image.frame(index, None)?.share(image.color_space.clone())?;
-    let gain_map = image.gain_map(None).map(GainMap::share).transpose()?;
-    Ok(DecodedImageFrame { pixels, gain_map })
+    Ok(DecodedImageFrame {
+        pixels: image.frame(index, None)?.share(image.color_space.clone()),
+        gain_map: image.gain_map(None).map(GainMap::share),
+    })
 }
 
 /// # Safety

@@ -6,7 +6,7 @@
 
 #![allow(unsafe_code)]
 
-use crate::core_foundation::{CFRelease, CFRetain};
+use crate::core_foundation::{CFDictionaryRef, CFRelease, CFRetain, CFStringRef, CfRetained};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -14,6 +14,17 @@ pub type IOSurfaceRef = *mut c_void;
 
 #[link(name = "IOSurface", kind = "framework")]
 unsafe extern "C" {
+    static kIOSurfaceWidth: CFStringRef;
+    static kIOSurfaceHeight: CFStringRef;
+    static kIOSurfaceBytesPerElement: CFStringRef;
+    static kIOSurfaceBytesPerRow: CFStringRef;
+    static kIOSurfacePixelFormat: CFStringRef;
+
+    fn IOSurfaceCreate(properties: CFDictionaryRef) -> IOSurfaceRef;
+    fn IOSurfaceAlignProperty(property: CFStringRef, value: usize) -> usize;
+    fn IOSurfaceLock(surface: IOSurfaceRef, options: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceUnlock(surface: IOSurfaceRef, options: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceGetBytesPerRow(surface: IOSurfaceRef) -> usize;
     fn IOSurfaceLookupFromMachPort(port: u32) -> IOSurfaceRef;
     fn IOSurfaceCreateMachPort(surface: IOSurfaceRef) -> u32;
     fn IOSurfaceGetID(surface: IOSurfaceRef) -> u32;
@@ -38,6 +49,49 @@ unsafe impl Send for IOSurfaceHandle {}
 unsafe impl Sync for IOSurfaceHandle {}
 
 impl IOSurfaceHandle {
+    // A surface with zeroed pixels, or None if the system cannot make one. The format is a four_character_code().
+    pub fn create(width: i32, height: i32, bytes_per_element: i32, pixel_format: u32) -> Option<Self> {
+        // NB: The code is a number of 32 bits, whose sign means nothing.
+        let [width, height, bytes_per_element, pixel_format] =
+            [width, height, bytes_per_element, pixel_format.cast_signed()].map(CfRetained::integer);
+        // SAFETY: The keys live as long as the process, and the numbers as long as the dictionary needs them. The call
+        // answers a new surface that the caller owns, or null.
+        let reference = unsafe {
+            let properties = CfRetained::dictionary(&[
+                (kIOSurfaceWidth, width.as_ptr()),
+                (kIOSurfaceHeight, height.as_ptr()),
+                (kIOSurfaceBytesPerElement, bytes_per_element.as_ptr()),
+                (kIOSurfacePixelFormat, pixel_format.as_ptr()),
+            ]);
+            IOSurfaceCreate(properties.as_ptr())
+        };
+        NonNull::new(reference).map(|reference| Self { reference })
+    }
+
+    // How many bytes the rows of a surface take up that hold as many.
+    pub fn aligned_bytes_per_row(bytes_per_row: usize) -> usize {
+        // SAFETY: The key lives as long as the process.
+        unsafe { IOSurfaceAlignProperty(kIOSurfaceBytesPerRow, bytes_per_row) }
+    }
+
+    // Answers whether the surface is locked, which unlock_after_writing() must end.
+    #[must_use]
+    pub fn lock_for_writing(&self) -> bool {
+        // SAFETY: The surface is live for as long as this holds its reference, and the lock takes no seed.
+        unsafe { IOSurfaceLock(self.reference.as_ptr(), 0, std::ptr::null_mut()) == 0 }
+    }
+
+    pub fn unlock_after_writing(&self) {
+        // SAFETY: As above.
+        let result = unsafe { IOSurfaceUnlock(self.reference.as_ptr(), 0, std::ptr::null_mut()) };
+        assert_eq!(result, 0, "a locked surface can be unlocked");
+    }
+
+    pub fn bytes_per_row(&self) -> usize {
+        // SAFETY: The surface is live for as long as this holds its reference.
+        unsafe { IOSurfaceGetBytesPerRow(self.reference.as_ptr()) }
+    }
+
     // The surface that the Mach send right of the name refers to, if it refers to one. The right stays with the caller.
     pub fn look_up(send_right: u32) -> Option<Self> {
         // SAFETY: The lookup only reads the port, and returns null when the port does not refer to a surface.

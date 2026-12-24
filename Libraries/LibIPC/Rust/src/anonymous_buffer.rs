@@ -8,14 +8,12 @@ use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle};
 
 use crate::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File};
 
-#[cfg(unix)]
-fn file_of(handle: SharedMemoryHandle) -> File {
-    File(handle)
-}
-
-#[cfg(windows)]
-fn file_of(handle: SharedMemoryHandle) -> File {
-    File(handle.into())
+impl From<SharedMemoryHandle> for File {
+    fn from(handle: SharedMemoryHandle) -> Self {
+        #[cfg(windows)]
+        let handle = handle.into();
+        Self(handle)
+    }
 }
 
 /// `Core::AnonymousBuffer` goes as its size and a descriptor of its shared memory, or as nothing for a buffer that
@@ -25,7 +23,7 @@ impl Encode for AnonymousBuffer {
         encoder.encode(&self.shared_memory.is_some())?;
         if let Some((size, handle)) = &self.shared_memory {
             encoder.encode(size)?;
-            encoder.encode_owned(file_of(handle.try_clone().map_err(EncodeError::Attachment)?))?;
+            encoder.encode_owned(File::from(handle.try_clone().map_err(EncodeError::Attachment)?))?;
         }
         Ok(())
     }
@@ -34,7 +32,7 @@ impl Encode for AnonymousBuffer {
         encoder.encode(&self.shared_memory.is_some())?;
         if let Some((size, handle)) = self.shared_memory {
             encoder.encode(&size)?;
-            encoder.encode_owned(file_of(handle))?;
+            encoder.encode_owned(File::from(handle))?;
         }
         Ok(())
     }
