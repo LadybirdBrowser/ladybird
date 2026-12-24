@@ -164,12 +164,12 @@ Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse Conne
 {
     auto const* image = m_compositor_state->animated_image(*this, id);
     if (!image)
-        return { false, 0, 0, 0, false };
+        return { false, 0, 0, 0, false, {} };
     auto now = MonotonicTime::now();
-    return { image->is_animating(now), image->frame_index_at(now), image->shown_frame_index(), image->loops_completed_at(now), m_open_animations.contains(id) };
+    return { image->is_animating(now), image->frame_index_at(now), image->shown_frame_index(), image->loops_completed_at(now), m_open_animations.contains(id), image->shown_frame().size() };
 }
 
-bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::ImageFrameResourceId id, u32 start_frame_index)
+bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::ImageFrameResourceId id, u32 start_frame_index, u8 reduction_denominator)
 {
     if (!ensure_image_decoder())
         return false;
@@ -177,7 +177,7 @@ bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::Imag
         m_image_decoder->async_open_animation(id.value(), m_registered_image_frames.image_frame(id)->encoded_data());
         return make<IPC::ReplyScope>();
     });
-    m_image_decoder->async_decode_animation_frames(id.value(), start_frame_index, AnimatedImage::FRAMES_PER_REQUEST, decode->track([this, id](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
+    m_image_decoder->async_decode_animation_frames(id.value(), start_frame_index, AnimatedImage::FRAMES_PER_REQUEST, reduction_denominator, decode->track([this, id](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
         // NB: Losing the decoder ends all of its decodes together.
         if (response.is_error())
             return;

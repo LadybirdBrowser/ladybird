@@ -16,6 +16,7 @@
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Forward.h>
+#include <LibGfx/Size.h>
 
 namespace Compositor {
 
@@ -47,12 +48,17 @@ public:
     Gfx::DecodedImageFrame const& shown_frame() const { return m_shown_frame; }
     u32 shown_frame_index() const { return m_shown_frame_index; }
 
+    // The reduction of the image's size, see Gfx::reduced_size(), at which its frames have a pixel for each that it is
+    // drawn on. An image that is drawn larger than before shows the frames it has until it gets those with more detail.
+    void set_wanted_reduction_denominator(u8 denominator) { m_wanted_reduction_denominator = denominator; }
+
     // Whether the image stays on the frame it shows.
     bool has_nothing_more_to_show(MonotonicTime now) const;
     // The first of the frames to ask the decoder for next, if any.
     Optional<u32> next_frames_to_request(MonotonicTime now) const;
-    void did_request_frames(u32 start_frame_index) { m_requested_start_frame_index = start_frame_index; }
-    // Whether the image has every frame, and so no more use for the decoder.
+    // The frames come at the reduction that was wanted then.
+    void did_request_frames(u32 start_frame_index);
+    // Whether the image has every frame in the detail it wants, and so no more use for the decoder.
     bool has_all_frames() const;
     // Lets go of all frames but the one the image shows, and of what the decoder was asked for.
     void let_go_of_frames();
@@ -75,6 +81,7 @@ private:
     struct BufferSlot {
         Optional<u32> frame_index;
         Optional<Gfx::DecodedImageFrame> frame;
+        u8 reduction_denominator { 1 };
         u64 generation { 0 };
     };
 
@@ -88,8 +95,9 @@ private:
 
     u32 frame_count() const { return m_frame_durations_in_milliseconds.size(); }
     TimelinePosition position_at(MonotonicTime now) const;
-    BufferSlot const* find_slot(u32 frame_index) const;
-    BufferSlot& evict_oldest_slot();
+    BufferSlot* find_slot(u32 frame_index);
+    bool has_frame(u32 frame_index, u8 coarsest_reduction_denominator) const;
+    BufferSlot& oldest_slot();
     u32 frames_behind(u32 frame_index, u32 target_frame_index) const;
 
     Vector<u32> m_frame_durations_in_milliseconds;
@@ -101,12 +109,16 @@ private:
     Array<BufferSlot, BUFFER_POOL_SIZE> m_buffer_slots;
     u64 m_write_generation { 0 };
     Optional<u32> m_requested_start_frame_index;
+    u8 m_requested_reduction_denominator { 1 };
+    u8 m_wanted_reduction_denominator { 1 };
     u32 m_lost_requests { 0 };
     Optional<MonotonicTime> m_out_of_view_since;
     Optional<MonotonicTime> m_earliest_next_request_time;
 
+    Gfx::IntSize m_size;
     Gfx::DecodedImageFrame m_shown_frame;
     u32 m_shown_frame_index { 0 };
+    u8 m_shown_reduction_denominator { 1 };
 };
 
 }

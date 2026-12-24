@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/GenericShorthands.h>
 #include <AK/IDAllocator.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
@@ -245,7 +246,7 @@ void ConnectionFromClient::close_animation(u64 animation_id)
     m_animations.remove(animation_id);
 }
 
-ErrorOr<Gfx::BitmapSequence> ConnectionFromClient::Animation::decode_frames(PendingJob const& job, u32 start_frame_index, u32 count)
+ErrorOr<Gfx::BitmapSequence> ConnectionFromClient::Animation::decode_frames(PendingJob const& job, u32 start_frame_index, u32 count, u8 reduction_denominator)
 {
     MutexLocker locker { mutex };
     if (job.is_canceled())
@@ -269,16 +270,20 @@ ErrorOr<Gfx::BitmapSequence> ConnectionFromClient::Animation::decode_frames(Pend
             break;
         }
         frame.value().image->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);
-        bitmaps.append(move(frame.value().image));
+        bitmaps.append(TRY(Gfx::reduced_bitmap(frame.release_value().image, reduction_denominator)));
     }
     return Gfx::BitmapSequence { move(bitmaps) };
 }
 
-void ConnectionFromClient::decode_animation_frames(u64 animation_id, u32 start_frame_index, u32 count, IPC::Reply<FrameResult> reply)
+void ConnectionFromClient::decode_animation_frames(u64 animation_id, u32 start_frame_index, u32 count, u8 reduction_denominator, IPC::Reply<FrameResult> reply)
 {
     auto animation = m_animations.find(animation_id);
     if (animation == m_animations.end()) {
         reply("No such animation"_string);
+        return;
+    }
+    if (!first_is_one_of(reduction_denominator, 1, 2, 4, 8)) {
+        reply("No such reduction"_string);
         return;
     }
 
@@ -287,8 +292,8 @@ void ConnectionFromClient::decode_animation_frames(u64 animation_id, u32 start_f
 
     auto& main_thread_event_loop = Core::EventLoop::current();
     Threading::ThreadPool::the().submit(
-        [strong_this = NonnullRefPtr(*this), animation = animation->value, job = move(job), reply = move(reply), &main_thread_event_loop, start_frame_index, count]() mutable {
-            auto result = animation->decode_frames(*job, start_frame_index, count);
+        [strong_this = NonnullRefPtr(*this), animation = animation->value, job = move(job), reply = move(reply), &main_thread_event_loop, start_frame_index, count, reduction_denominator]() mutable {
+            auto result = animation->decode_frames(*job, start_frame_index, count, reduction_denominator);
             main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply), result = move(result)] mutable {
                 if (!strong_this->is_open())
                     return;

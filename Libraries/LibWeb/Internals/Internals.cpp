@@ -1080,6 +1080,7 @@ static WebIDL::ExceptionOr<JsonObject> image_animation_state_for_url(HTML::Windo
     object.set("frameCount"sv, image.animation().frame_durations_in_milliseconds.size());
     object.set("loopsCompleted"sv, state.loops_completed);
     object.set("isOpenInDecoder"sv, state.is_open_in_decoder);
+    object.set("shownFrameSize"sv, MUST(String::formatted("{}x{}", state.shown_frame_size.width(), state.shown_frame_size.height())));
     object.set("loopCount"sv, image.animation().loop_count);
     object.set("clientCount"sv, facts.client_count);
 

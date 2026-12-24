@@ -31,7 +31,7 @@ endpoint CompositorWebContentServer
     image_decoder_is_in_use() => async (bool is_in_use)
     // Has an animated image that is registered start over from the time, or stay on the frame it shows without one.
     set_image_animation_start_time(Compositing::ImageFrameResourceId image_id, Optional<MonotonicTime> start_time) =|
-    animated_image_state_for_testing(Compositing::ImageFrameResourceId image_id) => (bool is_animating, u32 frame_index, u32 shown_frame_index, u32 loops_completed, bool is_open_in_decoder)
+    animated_image_state_for_testing(Compositing::ImageFrameResourceId image_id) => (bool is_animating, u32 frame_index, u32 shown_frame_index, u32 loops_completed, bool is_open_in_decoder, Gfx::IntSize shown_frame_size)
 
     [RustReceiver] set_parent_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id) =|
     [RustReceiver] stop_presenting_to_client(Web::CompositorContextId context_id) =|

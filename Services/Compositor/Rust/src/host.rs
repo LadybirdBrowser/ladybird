@@ -211,7 +211,7 @@ pub struct FfiCompositorCoreHost {
     /// Arguments: the client, and the id of a still image. The core hears nothing more of the decode it asked for.
     pub cancel_decode_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
     pub drop_pixels_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
-    /// Has the host look, on a later turn, for animated images that it can go on with.
+    /// Has the host look, on a later turn, for animated images that it can go on with, or that need more detail.
     pub animated_images_came_into_view: unsafe extern "C" fn(*mut c_void),
 }
 

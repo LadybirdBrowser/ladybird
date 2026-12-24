@@ -333,7 +333,7 @@ void CompositorState::connect_video_presentation(WebContentClientId client_id, I
 void CompositorState::register_animated_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image)
 {
     m_animated_images.ensure(&client).set(image.id.value(), make<AnimatedImage>(*image.pixels, *image.animation));
-    RustFFI::compositor_core_register_animated_image(m_core, client.web_content_client_id().value(), image.id.value());
+    RustFFI::compositor_core_register_animated_image(m_core, client.web_content_client_id().value(), image.id.value(), image.natural_size);
 }
 
 void CompositorState::unregister_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
@@ -419,13 +419,16 @@ void CompositorState::for_each_context_drawing_image(ConnectionFromWebContent& c
     }
 }
 
-bool CompositorState::animated_image_is_in_view(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id)
+Optional<u8> CompositorState::reduction_denominator_of_animated_image_in_view(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id)
 {
-    for (auto& [context_id, context] : m_presented_contexts) {
-        if (context->web_content_client.web_content_client_id() == client->web_content_client_id() && context->raster_targets.image_frames().contains(id) && RustFFI::compositor_core_context_shows_animated_image(m_core, context_id.value(), id.value()))
-            return true;
-    }
-    return false;
+    Optional<u8> reduction_denominator;
+    for_each_context_drawing_image(*client, id, [&](auto context_id, auto&) {
+        // NB: This is 0 for a context that draws the image out of view.
+        auto in_context = RustFFI::compositor_core_reduction_denominator_of_animated_image_in_view(m_core, context_id.value(), id.value());
+        if (in_context != 0)
+            reduction_denominator = min(reduction_denominator.value_or(in_context), in_context);
+    });
+    return reduction_denominator;
 }
 
 void CompositorState::show_animated_image_frame(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id, Gfx::DecodedImageFrame const& frame)
@@ -455,7 +458,8 @@ void CompositorState::update_animated_images()
             };
 
             // An image out of view comes to cost nothing. It goes on from the frame it is at once it comes into view again.
-            if (!animated_image_is_in_view(client, id)) {
+            auto reduction_denominator = reduction_denominator_of_animated_image_in_view(client, id);
+            if (!reduction_denominator.has_value()) {
                 if (auto time_to_let_go = image.time_to_let_go_while_out_of_view(now); time_to_let_go > now)
                     update_at(time_to_let_go);
                 else
@@ -463,6 +467,7 @@ void CompositorState::update_animated_images()
                 continue;
             }
             image.came_into_view(now);
+            image.set_wanted_reduction_denominator(*reduction_denominator);
 
             if (image.advance_to(now))
                 show_animated_image_frame(client, id, image.shown_frame());
@@ -471,7 +476,7 @@ void CompositorState::update_animated_images()
                 let_go();
                 continue;
             }
-            if (auto start_frame_index = image.next_frames_to_request(now); start_frame_index.has_value() && client->decode_frames_of_animated_image(id, *start_frame_index))
+            if (auto start_frame_index = image.next_frames_to_request(now); start_frame_index.has_value() && client->decode_frames_of_animated_image(id, *start_frame_index, *reduction_denominator))
                 image.did_request_frames(*start_frame_index);
             if (image.has_all_frames())
                 client->close_animation(id);
