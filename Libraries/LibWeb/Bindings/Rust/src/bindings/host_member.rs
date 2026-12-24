@@ -211,9 +211,8 @@ fn verify_host_entry_result(vm: &Vm, value: Value, name: &'static str) {
 ///
 /// The receiver says how the members of the interface check the this value and find what they run on in a wrapper
 /// that passed the check: `node Class` for the nodes of a class, and for the other interfaces the wrapper class and
-/// `implementation`, `receiver`, `event` or `cpp`, for implementation_of(), receiver_of(), event_of_wrapper() or
-/// CppInterface::from_wrapper(). The steps are those of the native function of the member after its check of the
-/// this value, with `implementation` and its branded context `cx`.
+/// `implementation` for an exact class, `receiver` for an interface with subclasses, `event` for an event base
+/// or `cpp` for a C++ interface.
 macro_rules! host_member {
     ($record:ident, $native:ident, $entry:ident, $($receiver:ident)+, $kind:ident, $interface_name:expr, $identifier:literal,
      |$vm:ident, $cx:ident, $implementation:ident| $steps:block) => {
@@ -279,7 +278,8 @@ macro_rules! host_member {
         implementation_of($object)
     };
     (@implementation $object:ident, $wrapper_class:ident receiver) => {
-        receiver_of($object)
+        // SAFETY: The caller of an entry passes a wrapper that passed the receiver check of the member.
+        unsafe { Receiver::<Implementation>::of_checked_wrapper($object) }
     };
     (@implementation $object:ident, $wrapper_class:ident event) => {
         // SAFETY: The caller of an entry passes a wrapper that passed the receiver check of the member.
