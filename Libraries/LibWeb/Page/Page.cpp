@@ -2273,11 +2273,14 @@ void web_page_client_request_extension_change_for_testing(HTML::Window& window, 
 
 // Called by Bindings/Rust/src/page/page.rs.
 PageClient* web_page_client(Page&);
+void web_page_window_position(Page const&, Gfx::IntPoint&);
+void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
 void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
+double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
 bool web_page_client_wait_for_display_tick(PageClient&);
 void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
@@ -2351,6 +2354,16 @@ PageClient* web_page_client(Page& page)
     return &page.client();
 }
 
+void web_page_window_position(Page const& page, Gfx::IntPoint& position)
+{
+    position = page.window_position().to_type<int>();
+}
+
+void web_page_window_size(Page const& page, Gfx::IntSize& size)
+{
+    size = page.window_size().to_type<int>();
+}
+
 void web_page_prepare_canvas_contexts_for_compositing(Page& page)
 {
     page.prepare_canvas_contexts_for_compositing();
@@ -2365,6 +2378,11 @@ void web_page_hosted_navigables(Page const& page, void* navigables, void (*on_na
 u64 web_page_client_id(PageClient const& page_client)
 {
     return page_client.id().value();
+}
+
+double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)
+{
+    return page_client.device_pixels_per_css_pixel();
 }
 
 double web_page_client_maximum_frames_per_second(PageClient const& page_client)

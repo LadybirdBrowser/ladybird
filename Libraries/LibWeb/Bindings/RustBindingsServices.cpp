@@ -16,9 +16,12 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
+#include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -127,6 +130,13 @@ bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
 void web_bindings_document_ancestor_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 void web_bindings_document_descendant_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
+void web_bindings_document_document_tree_child_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
+HTML::History* web_bindings_document_history(DOM::Document*);
+HTML::Storage* web_bindings_document_storage_holder(DOM::Document*, HTML::Storage::Type);
+void web_bindings_document_set_storage_holder(DOM::Document*, HTML::Storage::Type, HTML::Storage*);
+bool web_bindings_document_ready_for_post_load_tasks(DOM::Document*);
+void web_bindings_document_run_the_printing_steps(DOM::Document*);
+void web_bindings_document_set_print_when_loaded(DOM::Document*);
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_fully_active(DOM::Document*);
@@ -155,6 +165,7 @@ bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSet
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
 void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_bindings_environment_settings_object_creation_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+bool web_bindings_environment_settings_object_agent_cluster_is_origin_keyed(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_top_level_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject*);
@@ -313,6 +324,47 @@ void web_bindings_document_descendant_navigables(DOM::Document* document, void* 
 {
     for (auto const& navigable : document->descendant_navigables())
         on_navigable(navigables, navigable.ptr());
+}
+
+void web_bindings_document_document_tree_child_navigables(DOM::Document* document, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
+{
+    for (auto const& navigable : document->document_tree_child_navigables())
+        on_navigable(navigables, navigable.ptr());
+}
+
+HTML::History* web_bindings_document_history(DOM::Document* document)
+{
+    return document->history().ptr();
+}
+
+HTML::Storage* web_bindings_document_storage_holder(DOM::Document* document, HTML::Storage::Type type)
+{
+    if (type == HTML::Storage::Type::Local)
+        return document->local_storage_holder().ptr();
+    return document->session_storage_holder().ptr();
+}
+
+void web_bindings_document_set_storage_holder(DOM::Document* document, HTML::Storage::Type type, HTML::Storage* storage)
+{
+    if (type == HTML::Storage::Type::Local)
+        document->set_local_storage_holder(storage);
+    else
+        document->set_session_storage_holder(storage);
+}
+
+bool web_bindings_document_ready_for_post_load_tasks(DOM::Document* document)
+{
+    return document->ready_for_post_load_tasks();
+}
+
+void web_bindings_document_run_the_printing_steps(DOM::Document* document)
+{
+    document->run_the_printing_steps();
+}
+
+void web_bindings_document_set_print_when_loaded(DOM::Document* document)
+{
+    document->set_print_when_loaded();
 }
 
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* document)
@@ -490,6 +542,11 @@ void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSett
     auto api_base_url = settings_object->api_base_url();
     auto rust_url = api_base_url.to_rust();
     on_url(url, &rust_url);
+}
+
+bool web_bindings_environment_settings_object_agent_cluster_is_origin_keyed(HTML::EnvironmentSettingsObject* settings_object)
+{
+    return as<HTML::WindowEnvironmentSettingsObject>(*settings_object).agent_cluster_is_origin_keyed();
 }
 
 double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject* settings_object)

@@ -9,8 +9,6 @@
 
 //! Storage, https://html.spec.whatwg.org/multipage/webstorage.html#storage-2
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, MarkedVec, Realm, Throw, Trace, Value, Visitor, Vm};
 use liburl_rust::url::ExcludeFragment;
@@ -19,7 +17,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, active_windows, relevant_global_object, window_from_global_object};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -29,27 +27,12 @@ use crate::storage_api::storage_bottle::StorageBottle;
 use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key};
 use crate::webidl::quota_exceeded_error;
 
-unsafe extern "C" {
-    fn web_html_window_storage(window: *mut c_void, storage_type: u8) -> *mut c_void;
-}
-
 /// https://html.spec.whatwg.org/multipage/webstorage.html#concept-storage-type
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum StorageType {
     Local = 0,
     Session = 1,
-}
-
-impl StorageType {
-    /// The storage type that LibWeb passes, an HTML::Storage::Type.
-    pub(crate) fn from_abi(value: u8) -> Self {
-        match value {
-            0 => StorageType::Local,
-            1 => StorageType::Session,
-            _ => panic!("LibWeb passes a storage type"),
-        }
-    }
 }
 
 // SAFETY: A storage type holds no cells.
@@ -88,11 +71,12 @@ impl EmbedderValue for StorageChange {
 }
 
 /// The Storage object that the Window's localStorage or sessionStorage getter returns, if it does not throw.
-fn window_storage(window: &CppWindow, storage_type: StorageType) -> Option<Ref<Storage>> {
-    // SAFETY: The Window is live, and LibWeb returns null or the live cell of a Storage object.
-    let storage = unsafe { web_html_window_storage(window.as_ptr(), storage_type as u8) };
-    // SAFETY: A non-null pointer is the live cell of a Storage object.
-    (!storage.is_null()).then(|| unsafe { cell_from_abi::<Storage>(storage) })
+fn window_storage(vm: &Vm, window: &CppWindow, storage_type: StorageType) -> Option<Ref<Storage>> {
+    let window = window.state();
+    match storage_type {
+        StorageType::Local => window.local_storage(vm).ok(),
+        StorageType::Session => window.session_storage(vm).ok(),
+    }
 }
 
 /// Fires the storage events for a change to a storage area of the type with the storage key, made by the script of
@@ -124,7 +108,7 @@ pub(crate) fn dispatch_storage_events(
     let windows = active_windows(vm);
     for window in windows.values().iter() {
         // * type is storage's type
-        let Some(storage) = window_storage(window, storage_type) else {
+        let Some(storage) = window_storage(vm, window, storage_type) else {
             continue;
         };
 

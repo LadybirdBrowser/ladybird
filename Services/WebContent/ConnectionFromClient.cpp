@@ -1602,22 +1602,20 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
 
     if (request == "dump-local-storage") {
         if (auto document = page->page().local_top_level_document()) {
-            auto storage_or_error = document->window()->local_storage();
-            if (storage_or_error.is_error())
-                dbgln("Failed to retrieve local storage: {}", storage_or_error.release_error());
+            if (auto storage = document->window()->local_storage())
+                storage->dump();
             else
-                storage_or_error.release_value()->dump();
+                dbgln("Failed to retrieve local storage");
         }
         return;
     }
 
     if (request == "dump-session-storage") {
         if (auto document = page->page().local_top_level_document()) {
-            auto storage_or_error = document->window()->session_storage();
-            if (storage_or_error.is_error())
-                dbgln("Failed to retrieve session storage: {}", storage_or_error.release_error());
+            if (auto storage = document->window()->session_storage())
+                storage->dump();
             else
-                storage_or_error.release_value()->dump();
+                dbgln("Failed to retrieve session storage");
         }
         return;
     }
@@ -1672,20 +1670,20 @@ void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI:
         return;
     }
 
-    Web::WebIDL::ExceptionOr<GC::Ref<Web::HTML::Storage>> storage_or_error = [&]() -> Web::WebIDL::ExceptionOr<GC::Ref<Web::HTML::Storage>> {
+    auto storage = [&] {
         if (storage_endpoint == Web::StorageAPI::StorageEndpointType::LocalStorage)
             return document->window()->local_storage();
         VERIFY(storage_endpoint == Web::StorageAPI::StorageEndpointType::SessionStorage);
         return document->window()->session_storage();
     }();
 
-    if (storage_or_error.is_error()) {
+    if (!storage) {
         reply(JsonArray {});
         return;
     }
 
     JsonArray storage_items;
-    storage_or_error.value()->for_each_item([&](auto const& name, auto const& value) {
+    storage->for_each_item([&](auto const& name, auto const& value) {
         JsonObject item;
         item.set("name"sv, name.to_utf8());
         item.set("value"sv, value.to_utf8());

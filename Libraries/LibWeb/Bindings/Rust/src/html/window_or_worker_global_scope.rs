@@ -20,13 +20,12 @@ use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decod
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm,
 };
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
+use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, relevant_settings_object, settings_object_argument,
 };
@@ -36,7 +35,6 @@ use crate::bindings::promise::OnceSteps;
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::wrapper::main_world_wrapper;
-use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::crypto::crypto::Crypto;
@@ -288,73 +286,10 @@ pub(crate) enum TimerHandler {
     TrustedScript(Ref<TrustedScript>),
 }
 
-/// The objects that a Window or a worker global scope holds, which web_html_global_scope_object() wraps.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum GlobalScopeObject {
-    History = 0,
-    FrameElement = 1,
-    LocalStorage = 2,
-    SessionStorage = 3,
-    Document = 4,
-}
-
-unsafe extern "C" {
-    fn web_html_global_scope_object(
-        exception: *mut HookException,
-        global_scope: *mut c_void,
-        which: GlobalScopeObject,
-        result: *mut ObjectToWrap,
-    ) -> bool;
-}
-
 /// The global scope that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
 #[inline(always)]
 pub(crate) fn global_scope_cell(this: &DomEventTarget) -> *mut c_void {
     core::ptr::from_ref(this.cell()).cast_mut().cast()
-}
-
-/// An object of a global scope that web_html_global_scope_object() returns for the bindings to wrap: the cell of a
-/// Bindings::GCAllocatedWrappable, or that of an object of an interface implemented in Rust, which is wrapped as an
-/// object of the interface it names.
-#[repr(C)]
-struct ObjectToWrap {
-    cell: *mut c_void,
-    is_rust_interface_object: bool,
-    interface_name: u16,
-}
-
-/// The object of the global scope, wrapped in the realm of the call context.
-pub(crate) fn global_scope_object(
-    this: &DomEventTarget,
-    cx: &BrandedCallContext<'_>,
-    which: GlobalScopeObject,
-) -> WebIdlResult<Value> {
-    let global_scope = global_scope_cell(this);
-    let mut exception = HookException::new();
-    let mut object = ObjectToWrap {
-        cell: core::ptr::null_mut(),
-        is_rust_interface_object: false,
-        interface_name: 0,
-    };
-    // SAFETY: The slot holds no exception, and the global scope is live.
-    let completed = unsafe { web_html_global_scope_object(&raw mut exception, global_scope, which, &raw mut object) };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    let Some(cell) = NonNull::new(object.cell) else {
-        return Ok(Value::NULL);
-    };
-    if !object.is_rust_interface_object {
-        // SAFETY: LibWeb returns the cell of a live Bindings::GCAllocatedWrappable.
-        return Ok(Value::from_object(unsafe { wrap_wrappable(cx, cell) }));
-    }
-    // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
-    let wrapper =
-        unsafe { wrap_rust_interface_object(cx.realm().as_ptr().cast(), object.interface_name, cell.as_ptr()) };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
-    // SAFETY: The bindings return a live wrapper.
-    Ok(Value::from_object(unsafe { Gc::from_non_null(wrapper) }))
 }
 
 /// The relevant settings object of the Window or the WorkerGlobalScope, that of the realm of its wrapper in the main

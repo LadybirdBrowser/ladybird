@@ -185,6 +185,10 @@ impl CppWindow {
         self.0.as_ptr()
     }
 
+    pub(crate) fn non_null(&self) -> NonNull<c_void> {
+        self.0.non_null()
+    }
+
     pub(crate) fn state(&self) -> WindowRef {
         // SAFETY: The Window is live.
         unsafe { Window::of(self.0.as_ptr()) }

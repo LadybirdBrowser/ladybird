@@ -7,26 +7,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Storage.h>
-#include <LibWeb/HTML/Window.h>
 
 namespace Web::HTML {
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-void* web_rust_html_create_storage(EnvironmentSettingsObject&, u8 type);
 void web_rust_html_storage_connect(Storage*);
 void web_rust_html_storage_for_each_item(Storage*, void* ctx, void (*on_item)(void*, FlatPtr key, FlatPtr value));
-
-// Declared on the Rust side in Bindings/Rust/src/html/storage.rs.
-Storage* web_html_window_storage(Window*, u8 type);
-}
-
-GC::Ptr<Storage> Storage::create(Window& window, Type type)
-{
-    return static_cast<Storage*>(web_rust_html_create_storage(window.relevant_settings_object(), to_underlying(type)));
 }
 
 void Storage::connect()
@@ -50,14 +39,6 @@ void Storage::dump()
     dbgln("Storage ({} key(s))", lines.size());
     for (auto const& line : lines)
         dbgln("{}", line);
-}
-
-Storage* web_html_window_storage(Window* window, u8 type)
-{
-    auto storage = static_cast<Storage::Type>(type) == Storage::Type::Local ? window->local_storage() : window->session_storage();
-    if (storage.is_exception())
-        return nullptr;
-    return storage.release_value().ptr();
 }
 
 }

@@ -8069,7 +8069,6 @@ void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
-void web_html_navigable_stop_loading(HTML::LocalNavigable*);
 }
 
 // NB: The entry global object's associated Document. The entry global object is the global object of the entry
@@ -8145,11 +8144,6 @@ void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const* navigable)
 {
     return navigable->ongoing_navigation().has<Utf16String>();
-}
-
-void web_html_navigable_stop_loading(HTML::LocalNavigable* navigable)
-{
-    navigable->stop_loading();
 }
 
 }

@@ -29,10 +29,6 @@ public:
         Session,
     };
 
-    // A new Storage object of the type for the window, whose map is a new storage proxy map over the bottle for the
-    // window's relevant settings object, or null when obtaining the bottle map fails.
-    [[nodiscard]] static GC::Ptr<Storage> create(Window&, Type);
-
     // A window listening for storage events has its storage connected so that changes made in other processes reach
     // it; a map is otherwise only loaded on first access.
     void connect();

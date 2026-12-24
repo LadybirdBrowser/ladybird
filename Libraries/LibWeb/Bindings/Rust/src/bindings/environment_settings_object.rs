@@ -26,6 +26,7 @@ unsafe extern "C" {
         settings_object: *mut c_void,
         agent_cluster: *mut u64,
     ) -> bool;
+    fn web_bindings_environment_settings_object_agent_cluster_is_origin_keyed(settings_object: *mut c_void) -> bool;
     fn web_bindings_environment_settings_object_top_level_origin(
         settings_object: *mut c_void,
         origin: *mut c_void,
@@ -188,6 +189,13 @@ impl CppEnvironmentSettingsObject {
         // SAFETY: The settings object is live, and the agent cluster is written if there is one.
         unsafe { web_bindings_environment_settings_object_agent_cluster(self.as_ptr(), &raw mut agent_cluster) }
             .then_some(agent_cluster)
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-origin-keyed
+    // NB: The settings object must be that of a Window.
+    pub(crate) fn agent_cluster_is_origin_keyed(&self) -> bool {
+        // SAFETY: The settings object is live.
+        unsafe { web_bindings_environment_settings_object_agent_cluster_is_origin_keyed(self.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-time-origin

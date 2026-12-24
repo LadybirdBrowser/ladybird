@@ -100,8 +100,9 @@ public:
 
     void fire_a_page_transition_event(Utf16FlyString const& event_name, bool persisted);
 
-    WebIDL::ExceptionOr<GC::Ref<Storage>> local_storage();
-    WebIDL::ExceptionOr<GC::Ref<Storage>> session_storage();
+    // Null if the getter of the attribute throws.
+    GC::Ptr<Storage> local_storage();
+    GC::Ptr<Storage> session_storage();
 
     // https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
     bool has_sticky_activation() const;
@@ -114,54 +115,24 @@ public:
 
     // JS API functions
     GC::Ref<WindowProxy> window() const;
-    GC::Ref<WindowProxy> self() const;
-    GC::Ref<DOM::Document const> document() const;
-    Utf16String name() const;
-    void set_name(Utf16View);
-    void close();
-    bool closed() const;
-    GC::Ref<History> history() const;
     GC::Ref<Navigation> navigation() const;
-    bool origin_agent_cluster() const;
-    void stop();
     void focus();
-    void blur();
 
-    GC::Ref<WindowProxy> frames() const;
-    u32 length();
-    GC::Ptr<WindowProxy const> top() const;
-    GC::Ptr<WindowProxy> opener() const;
-    GC::Ptr<WindowProxy const> parent() const;
-    GC::Ptr<DOM::Element const> frame_element() const;
     WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> open(Optional<Utf16String> const& url, Optional<Utf16String> const& target, Optional<Utf16String> const& features);
 
     GC::Ptr<MediaCapture::MediaDevices> media_devices_if_created() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
     DOM::RustFFI::CloseWatcherManager& close_watcher_manager() const;
 
-    void print();
-
     void queue_posted_message(SerializedTransferRecord, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source);
 
-    void update_layout_that_sizes_viewport();
     i32 inner_width() const;
     i32 inner_height() const;
 
-    double scroll_x() const;
-    double scroll_y() const;
-
-    i32 screen_x() const;
-    i32 screen_y() const;
-    i32 outer_width() const;
-    i32 outer_height() const;
     double device_pixel_ratio() const;
 
     // Adds the steps to run with the timestamp when this next runs its animation frame callbacks.
     void add_animation_frame_steps(GC::Ref<GC::Function<void(double)>>);
-
-    GC::Ptr<Selection::Selection> get_selection() const;
-
-    [[nodiscard]] GC::Ref<CustomElementRegistry> custom_elements();
 
     void notify_about_user_activation();
     enum class NotifyPageClient : u8 {
