@@ -1,0 +1,3 @@
+PASS: unclipped (work + checks)
+PASS: resized with an inherited clip (work + checks)
+PASS: resized and unclipped (work + checks)
