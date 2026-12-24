@@ -141,10 +141,11 @@ macro_rules! modules_of_interfaces_that_only_inherit_from_web_gl_object {
         pub(crate) mod $module {
             use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
-            use $crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+            use $crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
             use $crate::web_gl::state::ContextState;
             use $crate::web_gl::web_gl_object::WebGLObject;
 
+            #[repr(transparent)]
             #[derive(Trace)]
             pub(crate) struct $interface {
                 object: WebGLObject,
@@ -156,11 +157,7 @@ macro_rules! modules_of_interfaces_that_only_inherit_from_web_gl_object {
                 }
             }
 
-            impl Inherits<WebGLObject> for $interface {
-                fn parent(&self) -> &WebGLObject {
-                    &self.object
-                }
-            }
+            inherits!($interface, WebGLObject, object);
 
             impl $interface {
                 pub(crate) fn create(vm: &Vm, context: &ContextState, handle: u32) -> Ref<Self> {

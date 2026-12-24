@@ -24,7 +24,7 @@ use super::audio_node::{
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{Exception, WebIdlResult};
@@ -33,6 +33,7 @@ pub(crate) use libweb_webaudio::rendering::node_message::OverSampleType;
 
 // https://webaudio.github.io/web-audio-api/#WaveShaperNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct WaveShaperNode {
     node: AudioNode,
 
@@ -51,11 +52,7 @@ pub(crate) struct WaveShaperNode {
     oversample: Cell<OverSampleType>,
 }
 
-impl Inherits<AudioNode> for WaveShaperNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(WaveShaperNode, AudioNode, node);
 
 impl Wrappable for WaveShaperNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

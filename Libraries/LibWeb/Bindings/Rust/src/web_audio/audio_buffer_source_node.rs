@@ -25,30 +25,27 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#AudioBufferSourceNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct AudioBufferSourceNode {
     node: AudioScheduledSourceNode,
     buffer: Cell<Option<Ref<AudioBuffer>>>,
     playback_rate: Ref<AudioParam>,
     detune: Ref<AudioParam>,
-    r#loop: Cell<bool>,
     loop_start: Cell<f64>,
     loop_end: Cell<f64>,
+    r#loop: Cell<bool>,
 
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffersourcenode-buffer-set-slot
     buffer_set: Cell<bool>,
 }
 
-impl Inherits<AudioScheduledSourceNode> for AudioBufferSourceNode {
-    fn parent(&self) -> &AudioScheduledSourceNode {
-        &self.node
-    }
-}
+inherits!(AudioBufferSourceNode, AudioScheduledSourceNode, node);
 
 impl Wrappable for AudioBufferSourceNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

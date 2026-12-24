@@ -21,7 +21,7 @@ use super::audio_node::{
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -29,12 +29,9 @@ pub(crate) use libweb_webaudio::rendering::node_message::{DistanceModelType, Pan
 
 // https://webaudio.github.io/web-audio-api/#PannerNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PannerNode {
     node: AudioNode,
-
-    // https://webaudio.github.io/web-audio-api/#dom-pannernode-panningmodel
-    #[gc(untraced)]
-    panning_model: Cell<PanningModelType>,
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-positionx
     position_x: Ref<AudioParam>,
@@ -53,6 +50,10 @@ pub(crate) struct PannerNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-orientationz
     orientation_z: Ref<AudioParam>,
+
+    // https://webaudio.github.io/web-audio-api/#dom-pannernode-panningmodel
+    #[gc(untraced)]
+    panning_model: Cell<PanningModelType>,
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-distancemodel
     #[gc(untraced)]
@@ -77,11 +78,7 @@ pub(crate) struct PannerNode {
     cone_outer_gain: Cell<f64>,
 }
 
-impl Inherits<AudioNode> for PannerNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(PannerNode, AudioNode, node);
 
 impl Wrappable for PannerNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

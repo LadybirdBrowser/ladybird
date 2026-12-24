@@ -147,7 +147,7 @@ extensions::modules_of_extension_interfaces_without_operations! {
 //     pub(crate) mod web_gl_query {
 //         pub(crate) struct WebGLQuery { object: WebGLObject }
 //         impl Wrappable for WebGLQuery { .. }
-//         impl Inherits<WebGLObject> for WebGLQuery { .. }
+//         inherits!(WebGLQuery, WebGLObject, object);
 //         impl WebGLQuery { pub(crate) fn create(vm: &Vm, context: &ContextState, handle: u32) -> Ref<Self> { .. } }
 //     }
 #[cfg(not(test))]

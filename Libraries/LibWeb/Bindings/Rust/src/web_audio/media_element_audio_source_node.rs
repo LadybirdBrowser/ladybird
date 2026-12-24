@@ -17,22 +17,19 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 
 // https://webaudio.github.io/web-audio-api/#MediaElementAudioSourceNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct MediaElementAudioSourceNode {
     node: AudioNode,
     media_element: CppCell,
 }
 
-impl Inherits<AudioNode> for MediaElementAudioSourceNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(MediaElementAudioSourceNode, AudioNode, node);
 
 impl Wrappable for MediaElementAudioSourceNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

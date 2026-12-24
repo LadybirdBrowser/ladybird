@@ -18,12 +18,13 @@ use super::audio_node::{
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#DynamicsCompressorNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct DynamicsCompressorNode {
     node: AudioNode,
 
@@ -46,11 +47,7 @@ pub(crate) struct DynamicsCompressorNode {
     reduction: f32, // [[internal reduction]]
 }
 
-impl Inherits<AudioNode> for DynamicsCompressorNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(DynamicsCompressorNode, AudioNode, node);
 
 impl Wrappable for DynamicsCompressorNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

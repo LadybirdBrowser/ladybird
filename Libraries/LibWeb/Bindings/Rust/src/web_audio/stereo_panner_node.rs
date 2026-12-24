@@ -19,12 +19,13 @@ use super::audio_node::{
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#stereopannernode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct StereoPannerNode {
     node: AudioNode,
 
@@ -32,11 +33,7 @@ pub(crate) struct StereoPannerNode {
     pan: Ref<AudioParam>,
 }
 
-impl Inherits<AudioNode> for StereoPannerNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(StereoPannerNode, AudioNode, node);
 
 impl Wrappable for StereoPannerNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
