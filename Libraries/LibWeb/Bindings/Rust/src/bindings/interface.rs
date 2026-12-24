@@ -25,10 +25,10 @@ use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetter, DirectGetterClass, DirectGetterFunction, EmbedderCell, EmbedderClass,
     EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
-    JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, NativeAccessorFunctions, Object,
-    PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
-    ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets, get_function_realm, host_class_of,
-    host_data_of, is_host_instance_of,
+    JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, JSHostObjectHooks,
+    NativeAccessorFunctions, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
+    RawNativeFunctionPointer, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets,
+    get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 use libweb_rust::dom::bindings::InterfaceObjectRef;
 
@@ -61,6 +61,9 @@ use crate::html::{cross_origin, exception_reporting};
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
 /// the virtual functions of Web::Bindings::Wrappable.
 pub(crate) trait Wrappable {
+    const WRAPPER_HOOKS: Option<&'static JSHostObjectHooks> = None;
+    const EXTRA_WRAPPER_FLAGS: u32 = 0;
+
     /// The realm of the relevant global object of the object, which the wrapper of the object in the main world is
     /// created in, as Wrappable::relevant_global_impl() decides for a C++ implementation object. Without one, the
     /// wrapper is created in the realm that first asks for it.
@@ -233,6 +236,14 @@ impl<T: Wrappable + Trace> ExternalMemorySize for Wrapped<T> {
     fn external_memory_size(&self) -> usize {
         self.implementation.external_memory_size()
     }
+}
+
+pub(crate) const fn wrapper_host_class<T: Wrappable>(mut host: JSHostClass) -> JSHostClass {
+    if let Some(hooks) = T::WRAPPER_HOOKS {
+        host.hooks = core::ptr::from_ref(hooks).cast();
+    }
+    host.flags |= T::EXTRA_WRAPPER_FLAGS;
+    host
 }
 
 /// The class of the cells of the objects of an interface, which the generated bindings of the interface define once.

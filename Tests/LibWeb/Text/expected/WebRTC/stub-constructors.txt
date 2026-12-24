@@ -1,6 +1,7 @@
 RTCError: name RTCError, length 1
 RTCError: RTCError same realm prototype true
   name OperationError message "" code 0 instanceof DOMException true errorDetail undefined
+  Error.isError: true
 RTCError without a message: RTCError same realm prototype true
 RTCError with no arguments: TypeError RTCError() needs one argument
 RTCError without errorDetail: TypeError Required property errorDetail is missing or undefined

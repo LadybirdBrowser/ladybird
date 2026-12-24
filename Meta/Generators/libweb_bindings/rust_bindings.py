@@ -113,8 +113,6 @@ from Generators.libweb_bindings.security_checks import cross_origin_functions
 from Generators.libweb_bindings.security_checks import window_member_is_cross_origin_accessible
 from Generators.libweb_bindings.wrappers import has_unforgeable_members
 from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
-from Generators.libweb_bindings.wrappers import wrapper_host_class_flags
-from Generators.libweb_bindings.wrappers import wrapper_host_class_hooks
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
@@ -496,17 +494,7 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         )
         hooks = f"(&raw const {hooks_name}).cast()"
         flags = "PLATFORM_OBJECT_HOST_CLASS_FLAGS | JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE"
-        if interface.name == "HTMLAllCollection":
-            flags += " | JS_HOST_CLASS_IS_HTMLDDA"
-    elif interface.name == "Location":
-        documentation = """/// The wrappers are exotic objects with the internal methods of Location, which hold the Location in their host data.
-"""
-        hooks = f"(&raw const {wrapper_host_class_hooks(context, interface)}).cast()"
-        flags = " | ".join(rust_host_class_flag(flag) for flag in wrapper_host_class_flags(context, interface))
     elif not supports_indexed_properties:
-        documentation = """/// The wrappers are platform objects with ordinary internal methods, whose implementation is a cell in their host data.
-/// The hooks preserve the wrappers outside the main world, which their implementation does not keep alive.
-"""
         # https://webidl.spec.whatwg.org/#js-DOMException-specialness
         if any(ancestor.name == "DOMException" for ancestor in context.inheritance_stack(interface)):
             hooks = "(&raw const web_bindings_dom_exception_wrapper_hooks).cast()"
@@ -536,9 +524,7 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         hooks = "(&raw const web_bindings_indexed_legacy_platform_object_hooks).cast()"
         flags = "PLATFORM_OBJECT_HOST_CLASS_FLAGS | JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE"
 
-    write_rust_host_class(
-        out, wrapper_class, interface.name, parent_host_class, hooks, info_fields, flags, documentation
-    )
+    write_rust_host_class(out, wrapper_class, interface, parent_host_class, hooks, info_fields, flags, documentation)
     if rust_members(interface).pair_iterator is not None:
         out.write(
             f"""/// The class of the default iterator objects of {interface.name}, whose cells the Rust bindings create.
@@ -560,7 +546,7 @@ pub(crate) static {async_iterator_class}: JSHostClass =
 def write_rust_host_class(
     out: TextIO,
     name: str,
-    class_name: str,
+    interface: Interface,
     parent: Optional[str],
     hooks: str,
     info_fields: Optional[List[Tuple[str, str]]],
@@ -569,10 +555,13 @@ def write_rust_host_class(
 ) -> None:
     """A static host class of kind JS_HOST_CLASS_OBJECT, whose user data is its LegacyPlatformObjectInfo if it has one."""
     parent = f"Some({parent})" if parent is not None else "None"
+    host_class = f'JSHostClass::new(JS_HOST_CLASS_OBJECT, "{interface.name}", {parent}, {hooks}, {flags})'
+    if is_implemented_in_rust(interface):
+        host_class = f"wrapper_host_class::<{rust_interface_path(interface)}>({host_class})"
     if info_fields is None:
         out.write(
             f"""{documentation}pub(crate) static {name}: JSHostClass =
-    JSHostClass::new(JS_HOST_CLASS_OBJECT, "{class_name}", {parent}, {hooks}, {flags});
+    {host_class};
 
 """
         )
@@ -586,7 +575,7 @@ def write_rust_host_class(
 
 {documentation}pub(crate) static {name}: JSHostClass = JSHostClass {{
     user_data: (&raw const {info}).cast(),
-    ..JSHostClass::new(JS_HOST_CLASS_OBJECT, "{class_name}", {parent}, {hooks}, {flags})
+    ..{host_class}
 }};
 
 """

@@ -10,7 +10,7 @@
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
-use libjs_rust::api::Trace;
+use libjs_rust::api::{JS_HOST_CLASS_IS_HTMLDDA, Trace};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, Collection, CollectionFilter, CollectionNames, CollectionScope,
 };
@@ -35,7 +35,9 @@ pub(crate) struct HTMLAllCollection {
     collection: Collection,
 }
 
-impl Wrappable for HTMLAllCollection {}
+impl Wrappable for HTMLAllCollection {
+    const EXTRA_WRAPPER_FLAGS: u32 = JS_HOST_CLASS_IS_HTMLDDA;
+}
 
 impl HTMLAllCollection {
     pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
