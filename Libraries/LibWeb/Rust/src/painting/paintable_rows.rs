@@ -640,23 +640,6 @@ impl PaintableRowStore {
         Some(read(slot.link.as_ref()?))
     }
 
-    /// Whether the slot holds `link` already, placed the same way, with geometry current for `geometry_epoch`.
-    pub(crate) fn holds_current_committed_fragment_link(
-        &self,
-        layout_slot_index: u32,
-        layout_slot_generation: u8,
-        geometry_epoch: u32,
-        link: &fragment_tree::FragmentLink,
-    ) -> bool {
-        self.with_current_committed_fragment_link(
-            layout_slot_index,
-            layout_slot_generation,
-            geometry_epoch,
-            |committed| link.places_same_fragment_identically_to(committed),
-        )
-        .unwrap_or(false)
-    }
-
     pub(crate) fn invalidate_committed_geometry(&mut self, layout_slot_index: u32) {
         if let Some(mut slot) = RowMut::new(&mut self.committed_fragment_links, layout_slot_index as usize) {
             slot.geometry_is_current = false;

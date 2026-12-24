@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #spacer { height: 10px; }
+    #scroller { width: 100px; height: 40px; overflow: auto; overflow-anchor: none; }
+    #target { height: 20px; transform: translateY(40px); background: green; }
+    #content { height: 100px; }
+</style>
+<div id="spacer"></div>
+<div id="scroller"><div id="content"><div id="target"></div></div></div>
+<div id="after" style="height: 50px"></div>
+<script>
+    test(() => {
+        const spacer = document.getElementById("spacer");
+        const scroller = document.getElementById("scroller");
+        const target = document.getElementById("target");
+
+        function hit(y) {
+            return document.elementFromPoint(10, y).id;
+        }
+
+        function check() {
+            println(`scrollTop: ${scroller.scrollTop}, target top: ${target.getBoundingClientRect().top}`);
+            println(`hits: ${hit(25)} ${hit(85)}`);
+        }
+
+        scroller.scrollTop = 30;
+        check();
+        spacer.style.height = "70px";
+        check();
+        spacer.style.height = "10px";
+        check();
+    });
+</script>
