@@ -87,7 +87,6 @@ set(SOURCES
     DOM/CustomEvent.cpp
     DOM/Document.cpp
     DOM/DocumentBindingsExports.cpp
-    DOM/DocumentFragment.cpp
     DOM/DocumentLoadEventDelayer.cpp
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
@@ -114,7 +113,6 @@ set(SOURCES
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
-    DOM/ShadowRoot.cpp
     DOM/Slottable.cpp
     DOM/StaticRange.cpp
     DOM/SubtreeInsertionScope.cpp
@@ -559,10 +557,12 @@ generate_rust_ffi_headers(
         DOM/Attr.h
         DOM/CDATASection.h
         DOM/Comment.h
+        DOM/DocumentFragment.h
         DOM/DocumentType.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
         DOM/ProcessingInstruction.h
+        DOM/ShadowRoot.h
         HTML/FormAssociatedTextControlElement.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h

@@ -64,7 +64,7 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
     }
 
     document.for_each_shadow_root([&](auto& shadow_root) {
-        shadow_root.style_scope().for_each_active_css_style_sheet(evaluate_author_sheet);
+        StyleScope { shadow_root }.for_each_active_css_style_sheet(evaluate_author_sheet);
     });
 
     Parser::ValueParserFFI::rust_style_sheets_evaluate_shared_compiled_media(document.style_computer().style_engine().host(), &document,

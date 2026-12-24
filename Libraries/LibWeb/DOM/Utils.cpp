@@ -15,9 +15,9 @@ Element* retarget_from_ua_internal_shadow_root(Element& element)
 {
     auto* result = &element;
     while (auto shadow_root = result->containing_shadow_root()) {
-        if (!shadow_root->is_user_agent_internal())
+        if (!is_user_agent_internal(*shadow_root))
             break;
-        result = shadow_root->host();
+        result = host_of(*shadow_root);
     }
     return result;
 }

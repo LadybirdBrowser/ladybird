@@ -309,9 +309,9 @@ static bool style_around_node_depends_on_size_container_query(DOM::Node& node)
     if (auto* element = as_if<DOM::Element>(node)) {
         inheriting_element = DOM::AbstractElement { *element };
     } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {
-        if (shadow_root->host()->style_depends_on_size_container_query())
+        if (host_of(*shadow_root)->style_depends_on_size_container_query())
             return true;
-        inheriting_element = DOM::AbstractElement { *shadow_root->host() };
+        inheriting_element = DOM::AbstractElement { *host_of(*shadow_root) };
     }
     if (inheriting_element.has_value()) {
         for (auto ancestor = inheriting_element->element_to_inherit_style_from(); ancestor.has_value(); ancestor = ancestor->element_to_inherit_style_from()) {

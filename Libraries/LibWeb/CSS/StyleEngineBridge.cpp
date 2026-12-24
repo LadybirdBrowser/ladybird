@@ -200,7 +200,7 @@ bool StyleEngine::has_starting_style_rules()
         };
         check_scope(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-            check_scope(shadow_root.style_scope());
+            check_scope(StyleScope { shadow_root });
         });
     }
     return m_document_has_starting_style_rules;
@@ -541,7 +541,7 @@ Vector<CollectedStyleSheetResourceContext> collect_style_sheet_resource_contexts
     for (auto origin : { CascadeOrigin::UserAgent, CascadeOrigin::User, CascadeOrigin::Author })
         document.style_scope().for_each_stylesheet(origin, collect);
     document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-        shadow_root.style_scope().for_each_stylesheet(CascadeOrigin::Author, collect);
+        StyleScope { shadow_root }.for_each_stylesheet(CascadeOrigin::Author, collect);
     });
     return move(collection.contexts);
 }
@@ -601,7 +601,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         auto has_function_rules = [](StyleScope const& scope) { return StyleEngineFFI::style_engine_rule_cache_has_functions(scope.rule_cache()); };
         m_document_has_function_rules = has_function_rules(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-            m_document_has_function_rules = m_document_has_function_rules || has_function_rules(shadow_root.style_scope());
+            m_document_has_function_rules = m_document_has_function_rules || has_function_rules(StyleScope { shadow_root });
         });
     }
     if (m_document_has_function_rules) {
@@ -613,7 +613,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
                 bit_cast<FlatPtr>(parent), scope.style_engine_tree_scope().value());
         };
         publish_scope(document.style_scope());
-        document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(shadow_root.style_scope()); });
+        document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(StyleScope { shadow_root }); });
     }
     lent.inputs = {
         .in_quirks_mode = m_style_computer->document().in_quirks_mode(),

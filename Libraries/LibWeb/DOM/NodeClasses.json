@@ -14,9 +14,9 @@
                 "HTML::HTMLDocument": {},
                 "DOM::XMLDocument": {}
             },
-            "DOM::DocumentFragment": {
-                "DOM::ShadowRoot": {}
-            },
+            "DOM::DocumentFragment": ["shell", "inlines", {
+                "DOM::ShadowRoot": ["shell", "inlines"]
+            }],
             "DOM::Element": {
                 "HTML::HTMLElement": ["shell", "inlines", {
                     "HTML::HTMLAnchorElement": ["shell", "activation behavior", "focusability"],

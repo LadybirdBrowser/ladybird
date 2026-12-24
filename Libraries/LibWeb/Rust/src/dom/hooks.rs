@@ -417,8 +417,6 @@ pub struct DomHooks {
     pub window_inner_height: extern "C" fn(document: RawNodeRef) -> i32,
     /// See [`style_engine_staged_first_input`].
     pub style_engine_staged_first_input: extern "C" fn(document: RawNodeRef),
-    /// See [`construct_shadow_root`].
-    pub construct_shadow_root: extern "C" fn(shadow_root: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
     /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
@@ -3735,9 +3733,8 @@ pub(crate) fn transient_registered_observer_added(
     unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
 }
 
-/// Cloning a single node `node`, a document or a document fragment, with `document`, followed by the cloning steps of
-/// cloning a node with `subtree`, step 3 of it. Answers the copy, or none where a step threw, whose exception `exception`
-/// then holds.
+/// Cloning a single node `node`, a document, with `document`, followed by the cloning steps of cloning a node with
+/// `subtree`, step 3 of it. Answers the copy, or none where a step threw, whose exception `exception` then holds.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
 /// https://dom.spec.whatwg.org/#concept-node-clone
 ///
@@ -3888,15 +3885,6 @@ pub(crate) fn character_data_replaced(main_thread: &mut MainThread<'_>, node: No
 #[inline]
 pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
     (hooks(main_thread).style_engine_staged_first_input)(document);
-}
-
-/// Has C++ construct the payload of the new shadow root `shadow_root`, whose prefix Rust made, as DOM::ShadowRoot's
-/// constructor does.
-///
-/// Allocates, runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn construct_shadow_root(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
-    (hooks(main_thread).construct_shadow_root)(shadow_root);
 }
 
 /// Appends `hints` to the C++ list `list`, which takes the references to their values.

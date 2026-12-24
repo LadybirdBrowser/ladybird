@@ -244,7 +244,7 @@ void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope const
 {
     for (auto& document_or_shadow_root : owning_documents_or_shadow_roots()) {
         auto style_scope = document_or_shadow_root->is_shadow_root()
-            ? as<DOM::ShadowRoot>(*document_or_shadow_root).style_scope()
+            ? StyleScope { *document_or_shadow_root }
             : document_or_shadow_root->document().style_scope();
 
         callback(style_scope);

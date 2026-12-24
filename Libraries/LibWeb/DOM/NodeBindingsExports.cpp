@@ -7,6 +7,7 @@
 #include <AK/Utf16String.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/DocumentOrShadowRoot.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ParentNode.h>
@@ -56,7 +57,7 @@ Element* web_dom_node_element(Node* node, NodeElement which)
     auto& shadow_root = as<ShadowRoot>(*node);
     switch (which) {
     case NodeElement::Active:
-        return shadow_root.active_element().ptr();
+        return calculate_active_element(shadow_root).ptr();
     case NodeElement::AssignedSlot:
         break;
     }

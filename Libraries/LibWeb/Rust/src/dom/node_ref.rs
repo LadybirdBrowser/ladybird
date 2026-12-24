@@ -465,8 +465,7 @@ impl NodeRef {
                 Some(&unsafe { prefix_of::<DocumentPrefix, _>(self.pinned_cell()) }.tree_versions)
             }
             NodeType::DOCUMENT_FRAGMENT_NODE => {
-                // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix, which DocumentFragment.cpp
-                //         asserts.
+                // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix.
                 Some(&unsafe { prefix_of::<DocumentFragmentPrefix, _>(self.pinned_cell()) }.tree_versions)
             }
             _ => None,
@@ -643,7 +642,7 @@ impl NodeRef {
         if self.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
             return None;
         }
-        // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix, which DocumentFragment.cpp asserts.
+        // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix.
         Some(&unsafe { prefix_of::<DocumentFragmentPrefix, _>(self.pinned_cell()) }.core)
     }
 
@@ -654,7 +653,7 @@ impl NodeRef {
         if !self.is_shadow_root() {
             return None;
         }
-        // SAFETY: Every shadow root starts with a ShadowRootPrefix, which ShadowRoot.cpp asserts.
+        // SAFETY: Every shadow root starts with a ShadowRootPrefix.
         Some(&unsafe { prefix_of::<ShadowRootPrefix, _>(self.pinned_cell()) }.core)
     }
 
@@ -716,7 +715,7 @@ impl NodeRef {
         if self.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
             return None;
         }
-        // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix, which DocumentFragment.cpp asserts.
+        // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix.
         Self::follow(
             unsafe { prefix_of::<DocumentFragmentPrefix, _>(self.pinned_cell()) }
                 .core

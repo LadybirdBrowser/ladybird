@@ -201,16 +201,17 @@ static void dump_element(Web::DOM::Element const& element, size_t indent)
         dump_attribute(name, value, indent + 1);
     });
 
-    if (auto shadow_root = element.shadow_root(); shadow_root && !shadow_root->is_user_agent_internal()) {
+    if (auto shadow_root = element.shadow_root(); shadow_root && !is_user_agent_internal(*shadow_root)) {
+        auto flags = shadow_root_core(*shadow_root).flags;
         dump_line_prefix(indent + 1);
-        out("#shadow-root mode=\"{}\"", shadow_root->mode() == Web::DOM::ShadowRootMode::Open ? "open"sv : "closed"sv);
-        if (shadow_root->declarative())
+        out("#shadow-root mode=\"{}\"", is_closed(*shadow_root) ? "closed"sv : "open"sv);
+        if (flags & Web::DOM::RustFFI::SHADOW_ROOT_DECLARATIVE)
             out(" declarative");
-        if (shadow_root->clonable())
+        if (flags & Web::DOM::RustFFI::SHADOW_ROOT_CLONABLE)
             out(" clonable");
-        if (shadow_root->serializable())
+        if (flags & Web::DOM::RustFFI::SHADOW_ROOT_SERIALIZABLE)
             out(" serializable");
-        if (shadow_root->delegates_focus())
+        if (flags & Web::DOM::RustFFI::SHADOW_ROOT_DELEGATES_FOCUS)
             out(" delegates-focus");
         outln();
         dump_children(*shadow_root, indent + 2);

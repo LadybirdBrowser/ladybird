@@ -1465,8 +1465,8 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
             });
 
             doc->for_each_shadow_root([&](auto& shadow_root) {
-                dbgln("=== In shadow root {}: ===", shadow_root.host()->debug_description());
-                shadow_root.style_scope().for_each_css_and_adopted_style_sheet([&](auto& sheet) {
+                dbgln("=== In shadow root {}: ===", host_of(shadow_root)->debug_description());
+                Web::CSS::StyleScope { shadow_root }.for_each_css_and_adopted_style_sheet([&](auto& sheet) {
                     Web::dump_sheet(sheet);
                 });
             });

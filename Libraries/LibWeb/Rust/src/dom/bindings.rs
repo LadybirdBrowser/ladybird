@@ -5204,8 +5204,8 @@ pub unsafe fn shadow_root_slot_assignment_is_manual(this: &NodeCell) -> bool {
 /// The node must be a live shadow root, and the call must be made on the main thread.
 #[inline(always)]
 unsafe fn shadow_root_core_of(this: &NodeCell) -> &ShadowRootCore {
-    // SAFETY: Every shadow root starts with a ShadowRootPrefix, which ShadowRoot.cpp asserts, and the caller guarantees
-    //         that the node is one.
+    // SAFETY: Every shadow root starts with a ShadowRootPrefix, and the caller guarantees that the node is
+    //         one.
     &unsafe { prefix_of::<ShadowRootPrefix, _>(core::ptr::from_ref(this)) }.core
 }
 
