@@ -7647,6 +7647,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         //               the container inputs are unchanged for the other clean siblings of that kind.
         //               Check memoized layouts separately because stored runs can outlive the walk's stamp.
         // NB: Newly built boxes have no committed fragment even when they aren't marked for layout.
+        let store = pass.in_flow_block_cache_store();
         let mut kept_by_kind: [Option<bool>; 2] = [None, None];
         let siblings = pass.siblings_from(first_child, Node::INVALID).filter(|&child| {
             let data = pass.node_data(child);
@@ -7655,7 +7656,12 @@ impl<'pass> BlockFormattingContext<'pass> {
             {
                 return true;
             }
-            let kept = &mut kept_by_kind[usize::from(self.keeps_memo_ahead(child))];
+            let in_parent_flow = store
+                .and_then(|store| {
+                    store.laid_out_in_parent_flow(child.slot_index(), fc_run_cache::run_root_validity(&pass, child))
+                })
+                .unwrap_or_else(|| self.keeps_memo_ahead(child));
+            let kept = &mut kept_by_kind[usize::from(in_parent_flow)];
             if let Some(kept) = *kept {
                 return !kept;
             }

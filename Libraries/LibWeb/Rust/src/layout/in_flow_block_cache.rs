@@ -642,6 +642,19 @@ impl InFlowBlockCacheStore {
         Some(stamp)
     }
 
+    /// Use the latest memo only to group siblings for speculative layout. Reusing the layout
+    /// itself also requires matching the container inputs.
+    pub(super) fn laid_out_in_parent_flow(
+        &self,
+        slot: u32,
+        validity: fc_run_cache::FcRunCacheValidity,
+    ) -> Option<bool> {
+        self.entries.with_row(slot as usize, |row| {
+            let memo = row?.memos[0].as_deref()?;
+            (memo.validity() == validity).then(|| !memo.holds(FlowMemoFlags::INDEPENDENT_BLOCK))
+        })
+    }
+
     /// The memo kept of the box in `slot` for which `stands` holds and that placed the fragment `fragment_identity`,
     /// which the box committed.
     pub(super) fn memo_shown_by(
