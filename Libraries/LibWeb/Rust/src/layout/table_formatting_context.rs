@@ -1961,15 +1961,21 @@ impl<'pass> TableFormattingContext<'pass> {
         cell_box
     }
 
-    fn compute_cell_measures(&mut self) {
+    /// Measure cells and collect the column contributions needed before processing spanning cells.
+    /// Return the largest column span.
+    fn compute_cell_measures(&mut self) -> usize {
         // Implements https://www.w3.org/TR/css-tables-3/#computing-cell-measures.
         let inline_basis = self.table_constraints.inline_basis();
         self.compute_constrainedness();
+        self.initialize_track_percentages(TrackAxis::Column);
+        let mut max_span = 1;
         let collapsed = self.style(self.run.box_).border_collapse() != BORDER_COLLAPSE_SEPARATE;
 
         for cell_index in 0..self.cells.len() {
             let cell = self.cells[cell_index];
             let style = self.style(cell.box_);
+            self.columns[cell.column_index].has_originating_cells = true;
+            max_span = max_span.max(cell.column_span);
             let cell_box = self.cell_box_with_resolved_sides(cell_index, collapsed, CssPixels::default());
             let inline_offsets = cell_box.border_box_left(collapsed) + cell_box.border_box_right(collapsed);
             let width = style.width();
@@ -2010,7 +2016,7 @@ impl<'pass> TableFormattingContext<'pass> {
                 // AD-HOC: The same section says percentage cells ignore their border and padding, but Blink and Gecko
                 //         add the cell intrinsic offsets of a content-box percentage cell to its resolved percentage
                 //         (CSS 2.1's fixed-table-layout-025..031 expect that). The offsets are kept as the outer sizes
-                //         of such a cell and become the column's percentage_offsets in initialize_intrinsic_percentages.
+                //         of such a cell and become the column's percentage_offsets in include_cell_percentage.
                 let outer = if width.percentage_fraction().is_some() && style.box_sizing() != box_sizing::BORDER_BOX {
                     inline_offsets
                 } else {
@@ -2018,6 +2024,7 @@ impl<'pass> TableFormattingContext<'pass> {
                 };
                 self.cells[cell_index].outer_min_inline_size = outer;
                 self.cells[cell_index].outer_max_inline_size = outer;
+                self.include_cell_in_column_measures(cell_index, width, max_width);
                 continue;
             }
 
@@ -2058,7 +2065,24 @@ impl<'pass> TableFormattingContext<'pass> {
                 min_inline.max(inline_size.max(capped_min_content_inline.max(max_inline.min(max_content_inline))))
                     + inline_offsets
             };
+            self.include_cell_in_column_measures(cell_index, width, max_width);
         }
+        max_span
+    }
+
+    fn include_cell_in_column_measures(&mut self, cell_index: usize, width: &ComputedSize, max_width: &ComputedSize) {
+        let cell = self.cells[cell_index];
+        if !self.cell_is_measured(cell, TrackAxis::Column) {
+            return;
+        }
+        if cell.column_span == 1 {
+            // https://www.w3.org/TR/css-tables-3/#min-content-width-of-a-column-based-on-cells-of-span-up-to-1
+            // https://www.w3.org/TR/css-tables-3/#max-content-width-of-a-column-based-on-cells-of-span-up-to-1
+            let column = &mut self.columns[cell.column_index];
+            column.min_size = column.min_size.max(cell.outer_min_inline_size);
+            column.max_size = column.max_size.max(cell.outer_max_inline_size);
+        }
+        self.include_cell_percentage(cell, TrackAxis::Column, width, max_width);
     }
 
     fn initialize_row_content_sizes(&mut self) {
@@ -2222,6 +2246,10 @@ impl<'pass> TableFormattingContext<'pass> {
             TrackAxis::Row => (style.height(), style.max_height()),
             TrackAxis::Column => (style.width(), style.max_width()),
         };
+        Self::percentage_contribution(size, max_size)
+    }
+
+    fn percentage_contribution(size: &ComputedSize, max_size: &ComputedSize) -> f64 {
         // NB: A calculation that simplified to a percentage, like calc(10% + 15%), is that percentage.
         let maximum = max_size
             .percentage_fraction()
@@ -2230,7 +2258,7 @@ impl<'pass> TableFormattingContext<'pass> {
         preferred.min(maximum)
     }
 
-    fn initialize_intrinsic_percentages(&mut self, axis: TrackAxis) {
+    fn initialize_track_percentages(&mut self, axis: TrackAxis) {
         if axis == TrackAxis::Row {
             for index in 0..self.rows.len() {
                 let style = self.style(self.rows[index].box_);
@@ -2258,33 +2286,30 @@ impl<'pass> TableFormattingContext<'pass> {
                 }
             }
         }
+    }
 
-        for cell_index in 0..self.cells.len() {
-            let cell = self.cells[cell_index];
-            if !self.cell_is_measured(cell, axis) {
-                continue;
-            }
-            let style = self.style(cell.box_);
-            let size = match axis {
-                TrackAxis::Row => style.height(),
-                TrackAxis::Column => style.width(),
-            };
-            if size.percentage_fraction().is_none() {
-                continue;
-            }
-            let start = Self::cell_index(cell, axis);
-            let span = Self::cell_span(cell, axis);
-            for index in start..start + span {
-                self.set_track_has_percentage(axis, index, true);
-            }
-            if span == 1 {
-                let percentage = Self::cell_percentage(style, axis);
-                if percentage >= self.track_percentage(axis, start) {
-                    self.set_track_percentage(axis, start, percentage);
-                    if axis == TrackAxis::Column && self.fixed_layout {
-                        // The outer sizes of a percentage cell in fixed mode are its offsets (see compute_cell_measures).
-                        self.columns[start].percentage_offsets = cell.outer_min_inline_size;
-                    }
+    fn include_cell_percentage(
+        &mut self,
+        cell: TableCell,
+        axis: TrackAxis,
+        size: &ComputedSize,
+        max_size: &ComputedSize,
+    ) {
+        if size.percentage_fraction().is_none() {
+            return;
+        }
+        let start = Self::cell_index(cell, axis);
+        let span = Self::cell_span(cell, axis);
+        for index in start..start + span {
+            self.set_track_has_percentage(axis, index, true);
+        }
+        if span == 1 {
+            let percentage = Self::percentage_contribution(size, max_size);
+            if percentage >= self.track_percentage(axis, start) {
+                self.set_track_percentage(axis, start, percentage);
+                if axis == TrackAxis::Column && self.fixed_layout {
+                    // The outer sizes of a percentage cell in fixed mode are its offsets (see compute_cell_measures).
+                    self.columns[start].percentage_offsets = cell.outer_min_inline_size;
                 }
             }
         }
@@ -2292,7 +2317,6 @@ impl<'pass> TableFormattingContext<'pass> {
 
     fn compute_intrinsic_percentage(&mut self, axis: TrackAxis, max_span: usize) {
         // https://www.w3.org/TR/css-tables-3/#intrinsic-percentage-width-of-a-column-based-on-cells-of-span-up-to-1
-        self.initialize_intrinsic_percentages(axis);
         let count = self.track_count(axis);
         // Stores intermediate values for intrinsic percentage based on cells of span up to N for the iterative algorithm, to store them back at the end of the step.
         let mut contributions = (0..count)
@@ -2376,46 +2400,31 @@ impl<'pass> TableFormattingContext<'pass> {
         }
     }
 
-    fn initialize_table_measures(&mut self, axis: TrackAxis) {
-        if axis == TrackAxis::Row {
-            for cell_index in 0..self.cells.len() {
-                let cell = self.cells[cell_index];
-                if cell.row_span == 1 {
-                    // https://www.w3.org/TR/css-tables-3/#row-layout makes specified cell height part of the initialization formula for row table measures:
-                    // This is done by running the same algorithm as the column measurement, with the span=1 value being initialized (for min-content) with
-                    // the largest of the resulting height of the previous row layout, the height specified on the corresponding table-row (if any), and
-                    // the largest height specified on cells that span this row only (the algorithm starts by considering cells of span 2 on top of that assignment).
-                    // The row measures are outer sizes, so the specified height counts with the cell's padding and
-                    // borders (the cell's outer minimum has it, see compute_table_block_size).
-                    let row = &mut self.rows[cell.row_index];
-                    row.min_size = row.min_size.max(cell.outer_min_block_size);
-                    row.max_size = row.max_size.max(cell.outer_max_block_size);
-                }
-            }
-        } else {
-            // Implement the following parts of the specification, accounting for fixed layout mode:
-            // https://www.w3.org/TR/css-tables-3/#min-content-width-of-a-column-based-on-cells-of-span-up-to-1
-            // https://www.w3.org/TR/css-tables-3/#max-content-width-of-a-column-based-on-cells-of-span-up-to-1
-            for &cell in &self.cells {
-                if cell.column_span == 1 && self.cell_is_measured(cell, axis) {
-                    let column = &mut self.columns[cell.column_index];
-                    column.min_size = column.min_size.max(cell.outer_min_inline_size);
-                    column.max_size = column.max_size.max(cell.outer_max_inline_size);
-                }
+    /// Initialize row sizes and percentages and return the largest row span.
+    fn initialize_row_measures(&mut self) -> usize {
+        self.initialize_track_percentages(TrackAxis::Row);
+        let mut max_span = 1;
+        for cell_index in 0..self.cells.len() {
+            let cell = self.cells[cell_index];
+            max_span = max_span.max(cell.row_span);
+            let style = self.style(cell.box_);
+            self.include_cell_percentage(cell, TrackAxis::Row, style.height(), style.max_height());
+            if cell.row_span == 1 {
+                // https://www.w3.org/TR/css-tables-3/#row-layout makes specified cell height part of the initialization formula for row table measures:
+                // This is done by running the same algorithm as the column measurement, with the span=1 value being initialized (for min-content) with
+                // the largest of the resulting height of the previous row layout, the height specified on the corresponding table-row (if any), and
+                // the largest height specified on cells that span this row only (the algorithm starts by considering cells of span 2 on top of that assignment).
+                // The row measures are outer sizes, so the specified height counts with the cell's padding and
+                // borders (the cell's outer minimum has it, see compute_table_block_size).
+                let row = &mut self.rows[cell.row_index];
+                row.min_size = row.min_size.max(cell.outer_min_block_size);
+                row.max_size = row.max_size.max(cell.outer_max_block_size);
             }
         }
+        max_span
     }
 
-    fn compute_table_measures(&mut self, axis: TrackAxis) {
-        self.initialize_table_measures(axis);
-        let max_span = self
-            .cells
-            .iter()
-            .copied()
-            .map(|cell| Self::cell_span(cell, axis))
-            .max()
-            .unwrap_or(1)
-            .max(1);
+    fn compute_table_measures(&mut self, axis: TrackAxis, max_span: usize) {
         // Since the intrinsic percentage specification uses non-spanning max-content size for the iterative algorithm,
         // run it before we compute the spanning max-content size with its own iterative algorithm for span up to N.
         self.compute_intrinsic_percentage(axis, max_span);
@@ -2990,9 +2999,6 @@ impl<'pass> TableFormattingContext<'pass> {
         self.cells = table_grid.cells;
         self.rows = table_grid.rows;
         self.columns = vec![Column::default(); table_grid.column_count];
-        for cell in &self.cells {
-            self.columns[cell.column_index].has_originating_cells = true;
-        }
         self.column_track_ranges = self.collect_column_track_ranges();
         for &range in &self.column_track_ranges {
             if self.column_is_collapsed(range.box_) {
@@ -3036,9 +3042,9 @@ impl<'pass> TableFormattingContext<'pass> {
         //               later row distribution. Simple tables get their actual row block sizes from cell layout.
         self.needs_row_measurement = !skip_row_measurement && !self.can_skip_row_intrinsic_measurement();
         // Compute the minimum width of each column.
-        self.compute_cell_measures();
         self.compute_outer_content_sizes();
-        self.compute_table_measures(TrackAxis::Column);
+        let max_column_span = self.compute_cell_measures();
+        self.compute_table_measures(TrackAxis::Column, max_column_span);
     }
 
     /// Lays out the contents of the cell at `cell_index` with `sizing`, in the cells and with the input this table
@@ -3253,7 +3259,8 @@ impl<'pass> TableFormattingContext<'pass> {
 
         if self.needs_row_measurement {
             self.initialize_row_content_sizes();
-            self.compute_table_measures(TrackAxis::Row);
+            let max_row_span = self.initialize_row_measures();
+            self.compute_table_measures(TrackAxis::Row, max_row_span);
             for row in &mut self.rows {
                 if !row.is_collapsed {
                     row.base_block_size = row.base_block_size.max(row.min_size);
