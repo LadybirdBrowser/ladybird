@@ -547,6 +547,11 @@ static constexpr Optional<WebDriverKeyData> webdriver_key_to_key_code(u32 code_p
     return {};
 }
 
+static Web::KeyEvent key_event(Web::KeyEvent::Type type, UIEvents::KeyCode key, u32 modifiers, u32 code_point)
+{
+    return { .type = type, .key = key, .modifiers = static_cast<UIEvents::KeyModifier>(modifiers), .code_point = code_point };
+}
+
 static WebIDL::ExceptionOr<void> send_text_editing_command(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& command_name, bool extend_selection)
 {
     using Type = Web::TextEditingCommand::Type;
@@ -579,8 +584,10 @@ static WebIDL::ExceptionOr<void> send_text_editing_command(HTML::Window& window,
         if (command_name.utf16_view() != command.name)
             continue;
         DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-        Array<TextEditingCommand, 1> editing_commands { TextEditingCommand { command.type, extend_selection } };
-        window.page().handle_keydown(UIEvents::KeyCode::Key_A, UIEvents::Mod_Ctrl, 'a', false, false, false, editing_commands, true);
+        auto event = key_event(Web::KeyEvent::Type::KeyDown, UIEvents::KeyCode::Key_A, UIEvents::Mod_Ctrl, 'a');
+        event.editing_commands.append({ command.type, extend_selection });
+        event.native_editing_binding_resolved = true;
+        window.page().handle_keydown(event);
         return {};
     }
     return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Unknown text editing command"_utf16 };
@@ -592,13 +599,14 @@ static void send_text(HTML::Window& window, HTML::HTMLElement& target, Utf16Stri
     DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
     for (auto code_point : text) {
-        if (auto data = webdriver_key_to_key_code(code_point); data.has_value()) {
-            page.handle_keydown(data->key_code, modifiers | data->additional_modifiers, data->code_point_to_send, false, data->code_point_to_send != 0);
-            page.handle_keyup(data->key_code, modifiers | data->additional_modifiers, data->code_point_to_send, false);
-        } else {
-            page.handle_keydown(UIEvents::code_point_to_key_code(code_point), modifiers, code_point, false, true);
-            page.handle_keyup(UIEvents::code_point_to_key_code(code_point), modifiers, code_point, false);
-        }
+        auto data = webdriver_key_to_key_code(code_point);
+        auto key = data.has_value() ? data->key_code : UIEvents::code_point_to_key_code(code_point);
+        auto all_modifiers = data.has_value() ? modifiers | data->additional_modifiers : modifiers;
+        auto code_point_to_send = data.has_value() ? data->code_point_to_send : code_point;
+        auto event = key_event(Web::KeyEvent::Type::KeyDown, key, all_modifiers, code_point_to_send);
+        event.should_insert_text = code_point_to_send != 0;
+        page.handle_keydown(event);
+        page.handle_keyup(key_event(Web::KeyEvent::Type::KeyUp, key, all_modifiers, code_point_to_send));
     }
 }
 
@@ -880,9 +888,12 @@ static void send_key(HTML::Window& window, HTML::HTMLElement& target, Utf16Strin
     auto key_code = UIEvents::key_code_from_string(key_name.utf16_view());
     DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
-    for (u32 press = 0; press < repeat_count; ++press)
-        window.page().handle_keydown(key_code, modifiers, 0, press > 0, false);
-    window.page().handle_keyup(key_code, modifiers, 0, false);
+    auto event = key_event(Web::KeyEvent::Type::KeyDown, key_code, modifiers, 0);
+    for (u32 press = 0; press < repeat_count; ++press) {
+        event.repeat = press > 0;
+        window.page().handle_keydown(event);
+    }
+    window.page().handle_keyup(key_event(Web::KeyEvent::Type::KeyUp, key_code, modifiers, 0));
 }
 
 static WebIDL::UnsignedLongLong speculative_request_count()
@@ -905,8 +916,15 @@ static void send_key_at_position(HTML::Window& window, HTML::HTMLElement& target
         code_point = to_ascii_uppercase(code_point) - '@';
     DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
-    window.page().handle_keydown(key_code, modifiers, code_point, false, false, false, {}, false, {}, physical_key, unmodified_key);
-    window.page().handle_keyup(key_code, modifiers, code_point, false, physical_key, unmodified_key);
+    for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
+        auto event = key_event(type, key_code, modifiers, code_point);
+        event.physical_key = physical_key;
+        event.unmodified_key = unmodified_key;
+        if (type == Web::KeyEvent::Type::KeyDown)
+            window.page().handle_keydown(event);
+        else
+            window.page().handle_keyup(event);
+    }
 }
 
 static void paste(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& text)
@@ -920,7 +938,9 @@ static void paste(HTML::Window& window, HTML::HTMLElement& target, Utf16String c
 
 static void commit_text(HTML::Window& window)
 {
-    window.page().handle_keydown(UIEvents::Key_Return, 0, 0x0d, false, true);
+    auto event = key_event(Web::KeyEvent::Type::KeyDown, UIEvents::Key_Return, 0, 0x0d);
+    event.should_insert_text = true;
+    window.page().handle_keydown(event);
 }
 
 static void mouse_down(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, Optional<WebIDL::UnsignedShort> buttons)

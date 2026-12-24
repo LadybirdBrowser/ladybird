@@ -945,8 +945,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // NB: Rust hands the registry back to C++, which alone names it.
         ("RawCustomElementDefinition", "Web::HTML::CustomElementDefinition*"),
         ("RawCustomElementRegistry", "Web::HTML::CustomElementRegistry*"),
-        // NB: Rust hands the event handler of a navigable back to C++, which alone names it.
-        ("EventHandlerRef", "Web::EventHandler*"),
+        // NB: The cell of the pointers of a navigable, which the bindings make.
+        ("EventHandlerRef", "GC::ForeignCell*"),
         ("RangeCell", "Web::DOM::AbstractRange"),
         ("RangeRef", "GC::Ref<Web::DOM::Range>"),
         ("RangeMember", "GC::Member<Web::DOM::Range>"),

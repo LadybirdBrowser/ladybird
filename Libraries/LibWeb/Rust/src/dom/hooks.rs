@@ -53,7 +53,7 @@ use crate::html::custom_element_registry::{
 use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::key_input::{
-    ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
+    ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
     KeyboardActivationStep,
 };
 use crate::html::navigable::UserNavigationInvolvement;
@@ -508,12 +508,16 @@ pub struct CustomElementHooks {
         unsafe extern "C" fn(element: RawNodeRef, callback: NonNull<c_void>, is_disabled: bool),
 }
 
-/// The callbacks through which the handling of keys, see html/key_input.rs, reaches the event handler of a navigable,
-/// the events and the input events targets that C++ keeps, as Page/EventHandler.cpp registers them.
+/// The callbacks through which the handling of keys, see html/key_input.rs, reaches the event handler of a navigable, the
+/// page and the clipboard.
 #[repr(C)]
 pub struct KeyInputHooks {
-    /// See [`key_input_state`].
-    pub state: unsafe extern "C" fn(handler: EventHandlerRef, state: &mut KeyInputState),
+    /// See [`event_handler_of_document`].
+    pub event_handler_of_document: extern "C" fn(document: RawNodeRef) -> EventHandlerRef,
+    /// See [`active_document_of_event_handler`].
+    pub active_document_of_event_handler: unsafe extern "C" fn(handler: EventHandlerRef) -> RawNullableNodeRef,
+    /// See [`key_input_facts`].
+    pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
     /// See [`editing_services`].
     pub editing_services: extern "C" fn(document: RawNodeRef) -> u8,
     /// See [`input_type_name`].
@@ -521,17 +525,9 @@ pub struct KeyInputHooks {
     /// See [`replace_word_after_typing`].
     pub replace_word_after_typing: extern "C" fn(target: RawNodeRef, typed_code_point: u32),
     /// See [`event_handler_step`].
-    pub event_handler_step: unsafe extern "C" fn(
-        handler: EventHandlerRef,
-        step: EventHandlerStep,
-        document: RawNullableNodeRef,
-        modifiers: u32,
-    ) -> EventResult,
+    pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
     /// See [`content_navigable_event_handler`].
-    pub content_navigable_event_handler:
-        unsafe extern "C" fn(container: RawNodeRef, handler: &mut EventHandlerRef) -> bool,
-    /// See [`hosted_focused_navigable_event_handler`].
-    pub hosted_focused_navigable_event_handler: unsafe extern "C" fn(handler: EventHandlerRef) -> EventHandlerRef,
+    pub content_navigable_event_handler: extern "C" fn(container: RawNodeRef, handler: &mut EventHandlerRef) -> bool,
     /// See [`keyboard_activation_target`].
     pub keyboard_activation_target: unsafe extern "C" fn(
         handler: EventHandlerRef,
@@ -573,12 +569,8 @@ pub struct EditingHooks {
         unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
     /// See [`materialized_legacy_font_color`].
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
-    /// See [`script_edits_for_the_user`].
-    pub script_edits_for_the_user: extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`did_make_user_edit`].
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
-    /// See [`perform_clipboard_action`].
-    pub perform_clipboard_action: extern "C" fn(document: RawNodeRef, cut: bool) -> bool,
     /// See [`text_content_of_html_fragment`].
     pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
     /// See [`queue_user_edit_tasks`].
@@ -4283,15 +4275,6 @@ pub(crate) fn dispatch_history_input_event(
     (hooks(main_thread).editing.dispatch_history_input_event)(editing_host, action, before_input)
 }
 
-/// Whether a script that calls execCommand() on `document` now edits for the user: it runs while the user presses a
-/// key or pastes, or the window of `document` has transient activation, as from the click handler of a toolbar button.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn script_edits_for_the_user(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    (hooks(main_thread).editing.script_edits_for_the_user)(document)
-}
-
 /// Notes that the user changed the content of an editing host in `document`, which they would lose if the document
 /// were unloaded without asking them, unless a script edits on its own.
 ///
@@ -4299,17 +4282,6 @@ pub(crate) fn script_edits_for_the_user(main_thread: &mut MainThread<'_>, docume
 #[inline]
 pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef) {
     (hooks(main_thread).editing.did_make_user_edit)(document);
-}
-
-/// Performs the copy action, or the cut action where `cut` holds, of the event handler of the navigable of `document`,
-/// as a script triggers it, and answers what the action returns, or false where `document` is not the active document
-/// of a navigable. While the action runs, `document` is inside a script edit on its own unless the script edits for
-/// the user, as [`script_edits_for_the_user`] decides first.
-///
-/// Can run script, and change the tree.
-#[inline]
-pub(crate) fn perform_clipboard_action(main_thread: &mut MainThread<'_>, document: NodeRef, cut: bool) -> bool {
-    (hooks(main_thread).editing.perform_clipboard_action)(document, cut)
 }
 
 /// The text content of the fragment that parsing `html` as a fragment with a div element of `document` as the context
@@ -4560,10 +4532,29 @@ pub(crate) fn cached_text_segmenter(
     unsafe { (hooks(main_thread).element_steps.cached_text_segmenter)(text, granularity) }
 }
 
-/// Fills `state` with what the event handler `handler` sees now. Runs no script.
-pub(crate) fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, state: &mut KeyInputState) {
+/// What handles the input events of the navigable whose active document is `document`, or null if none has it. Runs no
+/// script.
+pub(crate) fn event_handler_of_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> EventHandlerRef {
+    (hooks(main_thread).key_input.event_handler_of_document)(document)
+}
+
+/// The active document of the navigable of the event handler `handler`. Runs no script.
+pub(crate) fn active_document_of_event_handler(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live event handler.
-    unsafe { (hooks(main_thread).key_input.state)(handler, state) }
+    unsafe { (hooks(main_thread).key_input.active_document_of_event_handler)(handler) }.into()
+}
+
+/// Fills `facts` with what the page of `document` tells now, and answers what handles the input events of its focused
+/// navigable, or null if this process does not host that. Runs no script.
+pub(crate) fn key_input_facts(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    facts: &mut KeyInputFacts,
+) -> EventHandlerRef {
+    (hooks(main_thread).key_input.facts)(document, facts)
 }
 
 /// The editing services of `document`, as the EDITING_SERVICE_* flags of editing/document_editing.rs say them. Runs no
@@ -4583,16 +4574,14 @@ pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target
     (hooks(main_thread).key_input.replace_word_after_typing)(target, typed_code_point);
 }
 
-/// Takes the step of the event handler `handler`, which answers as the step says. Can run script.
+/// Takes the step in the navigable of `document`, its active document, which answers as the step says. Can run script.
 pub(crate) fn event_handler_step(
     main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
+    document: NodeRef,
     step: EventHandlerStep,
-    document: Option<NodeRef>,
     modifiers: u32,
 ) -> EventResult {
-    // SAFETY: The callback is called on the main thread with a live event handler and document.
-    unsafe { (hooks(main_thread).key_input.event_handler_step)(handler, step, document.into(), modifiers) }
+    (hooks(main_thread).key_input.event_handler_step)(document, step, modifiers)
 }
 
 /// Answers whether `container`, a navigable container, has a content navigable, and gives the event handler of that
@@ -4602,18 +4591,7 @@ pub(crate) fn content_navigable_event_handler(
     container: NodeRef,
     handler: &mut EventHandlerRef,
 ) -> bool {
-    // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).key_input.content_navigable_event_handler)(container, handler) }
-}
-
-/// The event handler of the focused navigable of the page of `handler`, if this process hosts it, or else null. Runs no
-/// script.
-pub(crate) fn hosted_focused_navigable_event_handler(
-    main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
-) -> EventHandlerRef {
-    // SAFETY: The callback is called on the main thread with a live event handler.
-    unsafe { (hooks(main_thread).key_input.hosted_focused_navigable_event_handler)(handler) }
+    (hooks(main_thread).key_input.content_navigable_event_handler)(container, handler)
 }
 
 /// Takes the step with the keyboard activation target of the event handler `handler`, which it holds weakly. Runs no

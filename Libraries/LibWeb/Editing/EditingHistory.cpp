@@ -103,36 +103,9 @@ DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* rang
     return live_range.create_contextual_fragment(Utf16String::from_raw(html), inert ? HTML::ParserScriptingMode::Inert : HTML::ParserScriptingMode::Fragment).ptr();
 }
 
-// NB: A page may edit for the user, such as with execCommand("insertText") from a keydown handler, or from the click
-//     handler of a toolbar button, which gives the window transient activation. That edit is the user's, unlike one a
-//     script makes on its own.
-bool RustEditingHooks::script_edits_for_the_user(DOM::Node* document)
-{
-    if (Web::EventHandler::is_handling_user_key_press_or_paste())
-        return true;
-    auto window = as<DOM::Document>(*document).window();
-    return window && window->has_transient_activation();
-}
-
 void RustEditingHooks::did_make_user_edit(DOM::Node* document)
 {
     as<DOM::Document>(*document).did_make_user_edit();
-}
-
-bool RustEditingHooks::perform_clipboard_action(DOM::Node* node, bool cut)
-{
-    auto& document = as<DOM::Document>(*node);
-    // NB: See the note about edits for the user in exec_command() in Rust/src/editing/exec_command.rs.
-    auto was_inside_script_edit_on_its_own = document.is_inside_script_edit_on_its_own();
-    document.set_inside_script_edit_on_its_own(!script_edits_for_the_user(node));
-    ScopeGuard restore_script_edit_state = [&] { document.set_inside_script_edit_on_its_own(was_inside_script_edit_on_its_own); };
-    auto navigable = document.navigable();
-    if (!navigable || navigable->active_document().ptr() != &document)
-        return false;
-    auto trigger = Web::EventHandler::ClipboardActionTrigger::Script;
-    if (!cut)
-        return navigable->event_handler().perform_copy_action(trigger);
-    return navigable->event_handler().perform_cut_action(trigger);
 }
 
 size_t RustEditingHooks::text_content_of_html_fragment(DOM::Node* document, size_t html)

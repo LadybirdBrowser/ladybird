@@ -1057,7 +1057,14 @@ static ErrorOr<void, WebDriver::Error> dispatch_key_down_action(ActionObject::Ke
     //     keyboard in accordance with the requirements of [UI-EVENTS], and producing the following events, as appropriate,
     //     with the specified properties. This will always produce events including at least a keyDown event.
     auto event = key_code_to_page_event(raw_key, modifiers, code);
-    browsing_context.page().handle_keydown(code.code, event.modifiers, event.code_point, repeat, event.should_insert_text);
+    browsing_context.page().handle_keydown({
+        .type = Web::KeyEvent::Type::KeyDown,
+        .key = code.code,
+        .modifiers = event.modifiers,
+        .code_point = event.code_point,
+        .repeat = repeat,
+        .should_insert_text = event.should_insert_text,
+    });
 
     // 13. Return success with data null.
     return {};
@@ -1120,7 +1127,12 @@ static ErrorOr<void, WebDriver::Error> dispatch_key_up_action(ActionObject::KeyF
     //     keyboard in accordance with the requirements of [UI-EVENTS], and producing at least the following events with
     //     the specified properties:
     auto event = key_code_to_page_event(raw_key, modifiers, code);
-    browsing_context.page().handle_keyup(code.code, event.modifiers, event.code_point, false);
+    browsing_context.page().handle_keyup({
+        .type = Web::KeyEvent::Type::KeyUp,
+        .key = code.code,
+        .modifiers = event.modifiers,
+        .code_point = event.code_point,
+    });
 
     // 13. Return success with data null.
     return {};

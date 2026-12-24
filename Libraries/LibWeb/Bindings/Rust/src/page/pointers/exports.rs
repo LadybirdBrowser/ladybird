@@ -28,7 +28,7 @@ use crate::bindings::world::on_main_thread;
 use crate::html::drag_and_drop::DraggedFile;
 use crate::html::navigable_scrolling::for_pointers::{self as scrolls, AsyncScrollOperation};
 
-type LentPointers = EmbedderCell<Pointers>;
+pub(super) type LentPointers = EmbedderCell<Pointers>;
 
 /// Makes the cell of the pointers of a navigable, which its event handler traces.
 ///
@@ -177,13 +177,7 @@ pub(crate) extern "C" fn web_page_pointers_mouse_state(pointers: &LentPointers, 
     };
 }
 
-/// The node that the last press went to, or null.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_last_press_target(pointers: &LentPointers) -> *mut c_void {
-    as_ptr(pointers.press.last_target.get())
-}
-
-fn as_ptr(node: Option<DomNode>) -> *mut c_void {
+pub(super) fn as_ptr(node: Option<DomNode>) -> *mut c_void {
     node.map_or(core::ptr::null_mut(), |node| node.as_ptr())
 }
 

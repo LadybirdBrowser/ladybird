@@ -23,6 +23,7 @@ use libweb_rust::editing::document_editing::{
 use libweb_rust::editing::spelling::{self, SpellingError};
 use libweb_rust::editing::text_replacement::{self, TypedWord};
 use libweb_rust::editing::writing_suggestions::{self, Suggestion};
+use libweb_rust::html::key_input::{self, EventResult};
 
 use super::state::{PageState, PageStateRef, document_of, run_all};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
@@ -35,8 +36,6 @@ use crate::internals::internals::PendingAnswer;
 unsafe extern "C" {
     /// The EDITING_SERVICE_* flags of the document.
     fn web_page_editing_services(document: *mut c_void) -> u8;
-    /// Inserts the text over the selection of the navigable whose active document this is, and answers whether it did.
-    fn web_page_insert_replacement_text(document: *mut c_void, text: usize) -> bool;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -129,8 +128,8 @@ fn node_of(text: &CppCell) -> &NodeCell {
 
 /// Runs script.
 fn insert_replacement_text(vm: &Vm, text: &NodeCell, replacement: &Utf16String) -> bool {
-    // SAFETY: The document and the string are live.
-    unsafe { web_page_insert_replacement_text(document_of(vm, text).as_ptr(), replacement.raw_identity()) }
+    let document = document_of(vm, text);
+    key_input::insert_replacement_text(on_main_thread(vm), document.cell(), replacement) == EventResult::Handled
 }
 
 pub(crate) fn editing_services(document: &CppDocument) -> u8 {
@@ -557,4 +556,19 @@ pub extern "C" fn web_page_did_complete_spelling_menu_action_for_testing(
     if let Some(answer) = answer {
         answer.resolve(vm, menu.to_utf16_string());
     }
+}
+
+/// Inserts the text over what is selected in the navigable whose active document this is.
+///
+/// # Safety
+///
+/// Runs script.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn web_page_insert_replacement_text(
+    document: &LentCppCell<cpp_class::Document>,
+    text: LentUtf16String<'_>,
+) -> EventResult {
+    let document = CppDocument::from_lent(document);
+    let cx = on_main_thread(Vm::of_this_thread());
+    key_input::insert_replacement_text(cx, document.cell(), &text.to_utf16_string())
 }

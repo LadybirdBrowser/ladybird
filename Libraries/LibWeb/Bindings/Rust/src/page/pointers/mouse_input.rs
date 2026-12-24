@@ -45,8 +45,6 @@ pub(crate) enum MouseInputType {
     Leave,
     /// The browser took over the press of the mouse.
     Cancel,
-    /// The user canceled the drag and drop of the mouse with a key.
-    CancelDrag,
 }
 
 /// The input of the mouse. Laid out as MouseInput in Page/Pointers.h.
@@ -154,20 +152,6 @@ impl Pointers {
             MouseInputType::Move => self.handle_mouse_move(vm, context, input, outcome),
             MouseInputType::Leave => self.handle_mouse_leave(vm, context),
             MouseInputType::Cancel => self.handle_mouse_cancel(vm, context),
-            MouseInputType::CancelDrag => {
-                let position = &self.mouse_position;
-                self.cancel_drag_and_drop(
-                    vm,
-                    context,
-                    &MouseInput {
-                        position: position.last.get().unwrap_or_default(),
-                        screen_position: position.screen.get(),
-                        button: PRIMARY_BUTTON,
-                        buttons: position.buttons.get(),
-                        ..*input
-                    },
-                )
-            }
         }
     }
 
@@ -436,7 +420,7 @@ impl Pointers {
             press.target.set(vm, Some(pointer_lock_target.unwrap_or(node)));
             press.position.set(Some(input.position));
         }
-        if press.last_target.get() != Some(node) && !pointer_input::has_focused_area(cx, document.cell()) {
+        if press.last_target.get() != Some(node) && pointer_input::focused_area_of(cx, document.cell()).is_none() {
             notify(document, PressEvent::ChangesKeyboardScrollTarget);
         }
         press.last_target.set(vm, Some(node));

@@ -377,10 +377,10 @@ pub fn document_element(cx: impl OnMainThread, document: &NodeCell) -> Option<No
     crate::dom::cssom_view::document_element(document).map(|element| NonNull::from(element.cell()))
 }
 
-/// Whether `document` has a focused area.
-pub fn has_focused_area(cx: impl OnMainThread, document: &NodeCell) -> bool {
+/// The focused area of `document`, if it has one.
+pub fn focused_area_of(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
     let (_, document) = main_thread_and_node(cx, document);
-    focus::focused_area(document).is_some()
+    focus::focused_area(document).map(|node| NonNull::from(node.cell()))
 }
 
 /// Whether `node` is in a link, as the flat tree has it.

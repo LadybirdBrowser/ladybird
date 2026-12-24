@@ -282,7 +282,6 @@ public:
     // The scrolls of the boxes of this navigable, a cell of Bindings/Rust/src/html/navigable_scrolling.
     GC::ForeignCell& scrolling();
     bool has_scrolling_work(ScrollingWork::Flag flag) const { return m_scrolling_work && (m_scrolling_work->flags & flag); }
-    bool holds_scroll_key(u32 key) const { return has_scrolling_work(ScrollingWork::HasHeldScrollKey) && m_scrolling_work->held_scroll_key == key; }
     void release_held_scroll_key();
     Optional<CSSPixelPoint> middle_button_scroll_origin() const
     {
@@ -611,7 +610,6 @@ void web_navigable_scrolling_take_unsent_scroll_requests(GC::ForeignCell&, u8 co
 void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, u8 const*, size_t);
 // Performs a scroll of the element, or of the viewport for none.
 // The default action of a key that scrolls, a DOM::RustFFI::KeyScroll, from the scroll target.
-void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
 double web_navigable_scrolling_viewport_page_step(DOM::Document&);
 // Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.
 // Runs a tick of the auto scroll and the middle button scroll, and answers whether to extend the selection to

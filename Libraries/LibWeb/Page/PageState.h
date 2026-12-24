@@ -43,6 +43,7 @@ void web_page_replace_context_menu_misspelling(GC::ForeignCell&, FlatPtr replace
 void web_page_accept_spelling_word(GC::ForeignCell&, FlatPtr word);
 void web_page_forget_accepted_spelling_words(GC::ForeignCell&);
 void web_page_did_complete_spelling_menu_action_for_testing(GC::ForeignCell&, FlatPtr menu);
+DOM::RustFFI::EventResult web_page_insert_replacement_text(DOM::Document&, FlatPtr text);
 
 // Defined in Bindings/Rust/src/page/fullscreen.rs.
 void web_page_request_fullscreen(DOM::Node& element, WebIDL::Promise*, DOM::FullscreenRequester);
@@ -82,7 +83,6 @@ DOM::Node* web_page_take_file_picker_target(GC::ForeignCell&);
 // Defined in Page/Page.cpp.
 GC::ForeignCell* web_page_state_of_document(DOM::Document&);
 void web_page_for_each_hosted_document(Page&, void* context, void (*append)(void*, DOM::Document*));
-bool web_page_insert_replacement_text(DOM::Document&, FlatPtr text);
 void web_page_did_change_translator_of(DOM::Document&);
 bool web_page_hosted_root_of(DOM::Document&, HTML::CrossProcessId*);
 void web_page_unfullscreen_descendant_documents(DOM::Document&);

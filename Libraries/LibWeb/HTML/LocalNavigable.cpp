@@ -3611,29 +3611,20 @@ Utf16String LocalNavigable::selected_text() const
 
 void LocalNavigable::copy_selection()
 {
-    (void)m_event_handler.perform_copy_action(EventHandler::ClipboardActionTrigger::User);
+    if (auto document = active_document())
+        DOM::RustFFI::rust_html_copy_or_cut_selection(document.ptr(), DOM::RustFFI::ClipboardAction::Copy);
 }
 
 void LocalNavigable::cut_selection()
 {
-    (void)m_event_handler.perform_cut_action(EventHandler::ClipboardActionTrigger::User);
+    if (auto document = active_document())
+        DOM::RustFFI::rust_html_copy_or_cut_selection(document.ptr(), DOM::RustFFI::ClipboardAction::Cut);
 }
 
 void LocalNavigable::select_all()
 {
-    auto document = active_document();
-    if (!document)
-        return;
-
-    auto selection = document->get_selection();
-    if (!selection)
-        return;
-
-    if (auto* target = DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr)) {
-        DOM::RustFFI::rust_html_input_events_target_edit(target, DOM::RustFFI::InputEventsTargetCommand::SelectAll, nullptr, 0, nullptr, nullptr, 0);
-    } else if (auto* body = document->body()) {
-        (void)selection->select_all_children(*body);
-    }
+    if (auto document = active_document())
+        DOM::RustFFI::rust_html_select_all(document.ptr());
 }
 
 void LocalNavigable::paste(Utf16View text)

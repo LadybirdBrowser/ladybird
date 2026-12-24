@@ -15,7 +15,7 @@ use ak::{Base64Alphabet, Utf16FlyString, Utf16String, encode_base64};
 use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::html::key_input::{self, ClipboardAction, EventHandlerRef, EventResult};
+use libweb_rust::html::key_input::{self, ClipboardAction, EventHandlerRef, EventResult, UserKeyPressOrPaste};
 use libwebcommon_rust::infra::strings::normalize_newlines;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -252,6 +252,8 @@ pub unsafe extern "C" fn web_clipboard_perform_paste_action(
 ) -> EventResult {
     // SAFETY: Guaranteed by the caller.
     let on_main_thread = || unsafe { OnMainThreadByContract::new() };
+    // NB: Only the user pastes, with a key or the UI's Paste command, so an edit the page makes in response is theirs.
+    let _user_paste = UserKeyPressOrPaste::new();
     let document = CppDocument::from_lent(document);
     let window = document.window().expect("a fully active document has a window");
 
