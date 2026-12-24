@@ -1,0 +1,6 @@
+Absolute ancestor: 70,30 width 20
+Vertical ancestor: 70,30 width 20
+Fixed ancestor: 70,30 width 20
+Relative ancestor: 70,30 width 20
+Moved relative ancestor: 85,23 width 20
+Anchor outside the containing block: 51,11 width 5
