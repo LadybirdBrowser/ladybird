@@ -56,7 +56,7 @@ use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
     KeyboardActivationStep,
 };
-use crate::html::navigable::{NavigableRef, RawNullableNavigableRef, UserNavigationInvolvement};
+use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
 use crate::stage::MainThread;
 
@@ -651,13 +651,6 @@ pub struct ElementStepHooks {
     pub form_string: extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
     /// See [`fire_formdata_event`].
     pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
-    /// See [`choose_a_navigable_for_form`].
-    pub choose_a_navigable_for_form: unsafe extern "C" fn(
-        form: RawNodeRef,
-        form_document: RawNodeRef,
-        form_target: usize,
-        url: *const c_void,
-    ) -> RawNullableNavigableRef,
     /// See [`plan_form_navigation`].
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
@@ -1491,33 +1484,6 @@ pub(crate) fn form_string(
 pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: InterfaceObjectRef) {
     // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
     unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data.cell()) }
-}
-
-/// Gets the target of `form` given `form_target`, and its noopener given `url` and the target, and answers the
-/// targetNavigable that applying the rules for choosing a navigable given the target, the navigable of `form_document`
-/// and the noopener return, if any.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn choose_a_navigable_for_form(
-    main_thread: &mut MainThread<'_>,
-    form: NodeRef,
-    form_document: NodeRef,
-    form_target: Option<&ak::Utf16String>,
-    url: &liburl_rust::Url,
-) -> Option<NavigableRef> {
-    let url = liburl_rust::RustUrl::from_url(url);
-    // SAFETY: The callback is called on the main thread with live nodes, and a string and a URL that live for the
-    //         call.
-    unsafe {
-        (hooks(main_thread).element_steps.choose_a_navigable_for_form)(
-            form,
-            form_document,
-            form_target.map_or(0, ak::Utf16String::raw_identity),
-            (&raw const url).cast(),
-        )
-    }
-    .into()
 }
 
 /// The request content-types of a POST resource, as HTML::POSTResource::RequestContentType numbers them.

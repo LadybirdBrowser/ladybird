@@ -11,7 +11,7 @@
 //! The entries of an entry list hold Files, which the Rust bindings own along with FormData, so an entry list here is
 //! an [`EntryList`] that they implement, see Bindings/Rust/src/html/form_submission.rs, and create through the
 //! operations that they register. The values that C++ keeps for input and textarea elements and for
-//! form-associated custom elements are read through hooks, as are the target navigable and the navigation itself.
+//! form-associated custom elements are read through hooks, as is the navigation itself.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -60,8 +60,9 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
-use crate::html::hyperlink::link_types_include;
-use crate::html::navigable::{LocalNavigableRef, NavigableRef, UserNavigationInvolvement};
+use crate::html::hyperlink::{get_an_elements_noopener, get_an_elements_target, link_types_include};
+use crate::html::navigable::{ActivateTab, LocalNavigableRef, NavigableRef, UserNavigationInvolvement};
+use crate::html::navigable_container::node_navigable;
 use crate::html::option;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute;
@@ -505,13 +506,17 @@ pub(crate) fn submit_entry_list(
         .flatten();
 
     // 20. Let target be the result of getting an element's target given submitter's form owner and formTarget.
+    let target = get_an_elements_target(main_thread, form, form_target);
+
     // 21. Let noopener be the result of getting an element's noopener with form, parsed action, and target.
+    let noopener = get_an_elements_noopener(main_thread, form, &parsed_action, &target);
+
     // 22. Let targetNavigable be the first return value of applying the rules for choosing a navigable given target,
     //     form's node navigable, and noopener.
     // 23. If targetNavigable is null, then return.
-    // NB: C++ takes steps 20 to 22.
-    let Some(target_navigable) =
-        hooks::choose_a_navigable_for_form(main_thread, form, form_document, form_target.as_ref(), &parsed_action)
+    let Some(target_navigable) = node_navigable(form_document)
+        .expect("a form that can navigate has a node navigable")
+        .choose_a_navigable(main_thread, &target, noopener, ActivateTab::Yes)
     else {
         return;
     };
