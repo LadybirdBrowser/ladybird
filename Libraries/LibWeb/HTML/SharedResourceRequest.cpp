@@ -280,11 +280,8 @@ void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bo
 
     auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
         GC::Ptr<DecodedImageData> image_data;
-        // NB: Whoever plays the animation opens it itself.
-        if (result.session_id != 0)
-            Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
         // NB: The document of an SVG image shows the first frame of an animated image.
-        if (result.session_id != 0 && !strong_this->document().is_decoded_svg()) {
+        if (result.is_animated && !strong_this->document().is_decoded_svg()) {
             // The compositor has the other frames decoded.
             auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space));
             image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, first_frame, encoded_data);

@@ -513,9 +513,6 @@ void ActiveMediaSessionTracker::fetch_next_artwork()
             return;
         }
         auto on_decoded = [page = GC::Root(page), generation](Platform::DecodedImage& image) -> ErrorOr<void> {
-            // Platform artwork uses only the first frame, so release any animation session, even for a stale decode.
-            if (image.session_id != 0)
-                Platform::ImageCodecPlugin::the().stop_animation_decode(image.session_id);
             auto& tracker = page->active_media_session_tracker();
             if (generation != tracker.m_artwork_generation)
                 return {};

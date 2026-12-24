@@ -29,12 +29,11 @@ struct Frame {
 struct DecodedImage {
     bool is_animated { false };
     u32 loop_count { 0 };
-    u32 frame_count { 0 };
-    // Empty for a still image that reached the limit from which its frame is left out.
+    // Only the first of an animated image. Empty for a still image that reached the limit from which its frame is left out.
     Vector<Frame> frames;
+    // The durations of all frames of an animated image.
     Vector<u32> all_durations;
     Gfx::ColorSpace color_space;
-    i64 session_id { 0 };
     Optional<Gfx::GainMap> gain_map {};
     // The size of the image, which its frames have unless it can be decoded at reduced sizes.
     Gfx::IntSize natural_size;
@@ -66,12 +65,9 @@ public:
     // image it does not have, or not at that size.
     virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data) = 0;
 
-    virtual void stop_animation_decode(i64 session_id) = 0;
-
-    // Has the decoder take the other end of the channel as a client that can ask for frames of this client's animation
-    // sessions.
+    // Has the decoder take the other end of the channel as a further client, which goes along with this one.
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) = 0;
-    // Changes when the decoder is replaced, which takes its sessions and frame clients with it.
+    // Changes when the decoder is replaced, which takes its frame clients with it.
     virtual u64 client_generation() const = 0;
 };
 

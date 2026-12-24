@@ -36,7 +36,6 @@ public:
 
     virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data) override;
 
-    virtual void stop_animation_decode(i64 session_id) override;
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override;
     virtual u64 client_generation() const override { return m_client_generation; }
 

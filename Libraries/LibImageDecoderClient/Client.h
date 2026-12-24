@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/HashTable.h>
 #include <ImageDecoder/ImageDecoderClientEndpoint.h>
 #include <ImageDecoder/ImageDecoderServerEndpoint.h>
 #include <LibCore/EventLoop.h>
@@ -27,12 +26,11 @@ struct DecodedImage {
     bool is_animated { false };
     Gfx::FloatPoint scale { 1, 1 };
     u32 loop_count { 0 };
-    u32 frame_count { 0 };
-    // Empty for a still image that reached the limit from which its frame is left out.
+    // Only the first of an animated image. Empty for a still image that reached the limit from which its frame is left out.
     Vector<Frame> frames;
+    // The durations of all frames of an animated image.
     Vector<u32> all_durations;
     Gfx::ColorSpace color_space;
-    i64 session_id { 0 };
     Optional<Gfx::GainMap> gain_map {};
     // The size of the image, which its frames have unless it can be decoded at reduced sizes.
     Gfx::IntSize natural_size;
@@ -61,10 +59,8 @@ public:
 
     ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data, Optional<ByteString> mime_type = {});
 
-    void stop_animation_decode(i64 session_id);
-
-    // Whether nothing depends on this connection: no decode waits on it, and no animation it opened is still playing.
-    bool is_idle() const { return m_decodes.is_empty() && m_animation_sessions.is_empty(); }
+    // Whether no decode waits on this connection.
+    bool is_idle() const { return m_decodes.is_empty(); }
 
     Function<void()> on_death;
 
@@ -80,7 +76,6 @@ private:
 
     Core::EventLoop* m_creation_event_loop { &Core::EventLoop::current() };
     IPC::ReplyScope m_decodes;
-    HashTable<i64> m_animation_sessions;
 };
 
 }

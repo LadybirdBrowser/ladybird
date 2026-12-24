@@ -116,9 +116,6 @@ NonnullRefPtr<Core::Promise<GC::Root<Favicon>>> Favicon::decode(ReadonlyBytes fa
     };
 
     auto on_successful_decode = [icon_url = move(icon_url), promise](Web::Platform::DecodedImage& decoded_image) -> ErrorOr<void> {
-        // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.
-        if (decoded_image.session_id != 0)
-            Platform::ImageCodecPlugin::the().stop_animation_decode(decoded_image.session_id);
         auto favicon_bitmap = decoded_image.frames[0].bitmap;
         dbgln_if(IMAGE_DECODER_DEBUG, "Decoded favicon, {}", favicon_bitmap->size());
 

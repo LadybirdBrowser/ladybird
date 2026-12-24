@@ -131,9 +131,6 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
         // NB: The decoder answers from outside the heap's view, so the icon, which holds the notification, is rooted
         //     for the wait. An answer for a notification that's gone in the meantime is dropped.
         auto on_decoded = [icon = GC::Root(icon), page = GC::Root(page)](Platform::DecodedImage& decoded_image) -> ErrorOr<void> {
-            // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.
-            if (decoded_image.session_id != 0)
-                Platform::ImageCodecPlugin::the().stop_animation_decode(decoded_image.session_id);
             if (!web_rust_notifications_api_is_pending(icon->m_notification.ptr()))
                 return {};
             auto* m_page = page.ptr();

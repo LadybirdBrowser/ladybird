@@ -90,16 +90,13 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::Anonym
 void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data, MayLeaveOutFrame may_leave_out_frame)
 {
     verify_event_loop();
-    auto& [is_animated, loop_count, bitmap_sequence, durations, scale, color_space, session_id, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
+    auto& [is_animated, loop_count, bitmap_sequence, durations, scale, color_space, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
     auto& bitmaps = bitmap_sequence.bitmaps;
     auto reject = [&](StringView message) {
-        // Nobody else can stop the animation opened for a rejected image.
-        if (data.session_id != 0)
-            async_stop_animation_decode(data.session_id);
         promise.reject(Error::from_string_view(message));
     };
 
-    if (may_leave_out_frame == MayLeaveOutFrame::Yes && bitmaps.is_empty() && !is_animated && session_id == 0) {
+    if (may_leave_out_frame == MayLeaveOutFrame::Yes && bitmaps.is_empty() && !is_animated) {
         if (natural_size.is_empty() || Gfx::Bitmap::size_would_overflow(Gfx::BitmapFormat::BGRA8888, natural_size)) {
             reject("Malformed image decoder reply"sv);
             return;
@@ -111,10 +108,10 @@ void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::I
         return;
     }
 
-    // The decoder parses untrusted data, so its replies are checked rather than trusted. Every frame has a duration,
-    // even in a streaming decode, which sends the durations of all frames but only the first batch of bitmaps.
-    auto has_durations_for_bitmaps = session_id != 0 ? durations.size() >= bitmaps.size() : durations.size() == bitmaps.size();
-    if (bitmaps.is_empty() || !has_durations_for_bitmaps) {
+    // The decoder parses untrusted data, so its replies are checked rather than trusted. Every frame has a duration, also
+    // those of an animated image, of which only the first is sent.
+    auto has_expected_frames = is_animated ? bitmaps.size() == 1 && durations.size() > 1 : durations.size() == bitmaps.size();
+    if (bitmaps.is_empty() || !has_expected_frames) {
         reject("Malformed image decoder reply"sv);
         return;
     }
@@ -122,21 +119,13 @@ void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::I
     DecodedImage image;
     image.is_animated = is_animated;
     image.loop_count = loop_count;
-    image.session_id = session_id;
     image.scale = scale;
     image.frames.ensure_capacity(bitmaps.size());
     image.color_space = move(color_space);
-    if (!is_animated && session_id == 0 && bitmaps.size() == 1)
+    if (!is_animated && bitmaps.size() == 1)
         image.gain_map = move(gain_map);
     image.natural_size = natural_size;
     image.can_decode_at_reduced_sizes = can_decode_at_reduced_sizes;
-
-    if (session_id != 0) {
-        // Streaming animated decode: durations contains ALL frame durations,
-        // but bitmaps only contains the first batch.
-        image.frame_count = durations.size();
-        image.all_durations = move(durations);
-    }
 
     for (size_t i = 0; i < bitmaps.size(); ++i) {
         if (!bitmaps[i]) {
@@ -144,20 +133,12 @@ void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::I
             return;
         }
 
-        u32 duration = (session_id != 0) ? image.all_durations[i] : durations[i];
-        image.frames.empend(bitmaps[i].release_nonnull(), duration);
+        image.frames.empend(bitmaps[i].release_nonnull(), durations[i]);
     }
 
-    if (session_id != 0)
-        m_animation_sessions.set(session_id);
+    if (is_animated)
+        image.all_durations = move(durations);
     promise.resolve(move(image));
-}
-
-void Client::stop_animation_decode(i64 session_id)
-{
-    verify_event_loop();
-    m_animation_sessions.remove(session_id);
-    async_stop_animation_decode(session_id);
 }
 
 void Client::verify_event_loop() const

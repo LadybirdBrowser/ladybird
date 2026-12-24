@@ -27,7 +27,6 @@ public:
     {
     }
 
-    Optional<i64> session_id;
     Vector<RefPtr<Gfx::Bitmap>> animation_frames;
     bool failed { false };
 };
@@ -51,18 +50,15 @@ TEST_CASE(animation_frames_are_decoded_from_a_copy_of_the_shared_buffer)
 
     auto shared_buffer = MUST(Core::AnonymousBuffer::create_with_size(image_file->bytes().size()));
     image_file->bytes().copy_to({ shared_buffer.data<u8>(), shared_buffer.size() });
-    client->async_decode_image(shared_buffer, {}, {}, {}, [&](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
-        if (response.is_error() || response.value().has<String>())
-            client->failed = true;
-        else
-            client->session_id = response.value().get<ImageDecoder::ImageData>().session_id;
-    });
-    event_loop.spin_until([&] { return client->session_id.has_value() || client->failed; });
-    VERIFY(!client->failed);
-    VERIFY(*client->session_id != 0);
+    u64 const animation_id = 1;
+    client->async_open_animation(animation_id, shared_buffer);
+    // NB: The decoder handles a client's messages in order, so it has taken in the data once it answers.
+    bool has_answered = false;
+    client->async_decode_animation_frames(animation_id, 0, 0, [&](auto const&) { has_answered = true; });
+    event_loop.spin_until([&] { return has_answered; });
 
     memset(shared_buffer.data<u8>(), 0, shared_buffer.size());
-    client->async_request_animation_frames(*client->session_id, 1, 1, [&](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
+    client->async_decode_animation_frames(animation_id, 1, 1, [&](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
         if (response.is_error() || response.value().has<String>())
             client->failed = true;
         else

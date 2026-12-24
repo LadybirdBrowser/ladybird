@@ -118,7 +118,7 @@ void ConnectionFromWebContent::cancel_decode_of_still_image(Compositing::ImageFr
 // The image decoder parses untrusted data, so its answer is only taken for what it was asked for.
 static ErrorOr<Gfx::DecodedImageFrame> still_image_frame_from(ImageDecoder::ImageData image, Gfx::IntSize expected_size)
 {
-    if (image.session_id != 0 || image.bitmaps.bitmaps.size() != 1 || !image.bitmaps.bitmaps.first())
+    if (image.is_animated || image.bitmaps.bitmaps.size() != 1 || !image.bitmaps.bitmaps.first())
         return Error::from_string_literal("Not a still image");
     auto bitmap = image.bitmaps.bitmaps.first().release_nonnull();
     if (bitmap->size() != expected_size)
@@ -139,9 +139,6 @@ void ConnectionFromWebContent::still_image_was_decoded(Compositing::ImageFrameRe
         return;
 
     auto result = response.release_value();
-    // NB: A still image has no animation to decode, but a session that was opened anyway is closed.
-    if (auto const* data = result.get_pointer<ImageDecoder::ImageData>(); data && data->session_id != 0)
-        m_image_decoder->async_stop_animation_decode(data->session_id);
     auto frame = [&] -> ErrorOr<Gfx::DecodedImageFrame> {
         if (result.has<String>())
             return Error::from_string_literal("The image decoder failed");

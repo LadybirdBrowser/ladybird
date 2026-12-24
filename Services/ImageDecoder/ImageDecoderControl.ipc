@@ -1,5 +1,5 @@
 endpoint ImageDecoderControl
 {
-    // Takes a new client, whose animation sessions are its own.
+    // Takes a new client, whose animations are its own.
     connect_new_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
 }
