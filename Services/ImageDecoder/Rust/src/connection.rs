@@ -104,7 +104,7 @@ impl image_decoder_server::Handler for Rc<Connection> {
     }
 
     fn open_animation(&mut self, message: messages::OpenAnimation) -> Result<(), Misbehavior> {
-        let animation = Animation::new(Arc::new(message.data.bytes.unwrap_or_default()));
+        let animation = Animation::new(Arc::new(message.data.into_received_bytes().unwrap_or_default()));
         self.animations
             .borrow_mut()
             .insert(message.animation_id, Arc::new(animation));

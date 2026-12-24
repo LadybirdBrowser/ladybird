@@ -10,10 +10,20 @@ use crate::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 /// `IPC::BufferCopiedOnReceipt`: a shared buffer that its receiver decodes into a copy of its own, as the sender can
 /// still write to the buffer it sent.
-pub struct BufferCopiedOnReceipt {
-    /// None for a buffer that is empty, too large, or could not be copied. That fails the one request, not the whole
-    /// connection.
-    pub bytes: Option<Vec<u8>>,
+pub enum BufferCopiedOnReceipt {
+    ToSend(AnonymousBuffer),
+    Received(Option<Vec<u8>>),
+}
+
+impl BufferCopiedOnReceipt {
+    /// The copy, or None for a buffer that is empty, too large, or could not be copied. That fails the one request, not the
+    /// whole connection.
+    pub fn into_received_bytes(self) -> Option<Vec<u8>> {
+        match self {
+            Self::ToSend(_) => None,
+            Self::Received(bytes) => bytes,
+        }
+    }
 }
 
 /// A receiver does not copy a buffer that is larger than this.
@@ -21,11 +31,10 @@ const MAX_SIZE: u64 = 1 << 30;
 
 impl Encode for BufferCopiedOnReceipt {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        let buffer = match &self.bytes {
-            Some(bytes) => AnonymousBuffer::create_immutable(bytes).map_err(EncodeError::Attachment)?,
-            None => AnonymousBuffer::empty(),
-        };
-        encoder.encode_owned(buffer)
+        match self {
+            Self::ToSend(buffer) => encoder.encode(buffer),
+            Self::Received(_) => Err(EncodeError::InvalidValue("a copy of a buffer that was received")),
+        }
     }
 }
 
@@ -35,12 +44,9 @@ impl Decode for BufferCopiedOnReceipt {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let buffer: AnonymousBuffer = decoder.decode()?;
         let has_bytes = (1..=MAX_SIZE).contains(&buffer.size());
-        Ok(Self {
-            // Mapping the buffer keeps the sender from making it smaller during the copy.
-            bytes: has_bytes
-                .then(|| buffer.map_read_only().ok()?.try_to_vec().ok())
-                .flatten(),
-        })
+        // Mapping the buffer keeps the sender from making it smaller during the copy.
+        let copy = || buffer.map_read_only().ok()?.try_to_vec().ok();
+        Ok(Self::Received(has_bytes.then(copy).flatten()))
     }
 }
 
@@ -50,7 +56,7 @@ mod tests {
 
     fn send(buffer: AnonymousBuffer) -> BufferCopiedOnReceipt {
         let mut encoder = Encoder::new();
-        encoder.encode_owned(buffer).unwrap();
+        encoder.encode(&BufferCopiedOnReceipt::ToSend(buffer)).unwrap();
         let (bytes, attachments) = encoder.finish();
         Decoder::new(&bytes, attachments).decode().unwrap()
     }
@@ -62,12 +68,12 @@ mod tests {
         mapping.copy_from(0, b"abc").unwrap();
         let received = send(buffer);
         mapping.copy_from(0, b"xyz").unwrap();
-        assert_eq!(received.bytes.unwrap(), b"abc");
+        assert_eq!(received.into_received_bytes().unwrap(), b"abc");
     }
 
     #[test]
     fn a_buffer_that_cannot_be_copied_arrives_without_bytes() {
-        assert!(send(AnonymousBuffer::empty()).bytes.is_none());
+        assert!(send(AnonymousBuffer::empty()).into_received_bytes().is_none());
         let AnonymousBuffer {
             shared_memory: Some((size, handle)),
         } = AnonymousBuffer::create(4096).unwrap()
@@ -78,7 +84,7 @@ mod tests {
             let lying = AnonymousBuffer {
                 shared_memory: Some((claimed_size, handle.try_clone().unwrap())),
             };
-            assert!(send(lying).bytes.is_none());
+            assert!(send(lying).into_received_bytes().is_none());
         }
     }
 }
