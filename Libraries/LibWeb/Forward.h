@@ -110,7 +110,6 @@ enum class WrapperWorldType : u8 {
 };
 
 enum class AudioContextLatencyCategory : u8;
-enum class CanPlayTypeResult : u8;
 enum class CanvasColorType : u8;
 enum class CanvasFillRule : u8;
 enum class CanvasDirection : u8;

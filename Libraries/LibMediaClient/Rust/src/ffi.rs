@@ -37,7 +37,6 @@ use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::demuxer_registry::is_supported_file_container;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::IntSize;
-use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::track::{Kind, Track, VideoData};
@@ -176,30 +175,6 @@ pub unsafe extern "C" fn media_client_shutdown(client: *const Client) {
     client.shutdown();
 }
 
-// The synchronous query serves canPlayType(), which must answer on the spot.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_query_file_media_support(
-    client: *const Client,
-    r#type: ak::Span<'_, u8>,
-    subtype: ak::Span<'_, u8>,
-    has_codecs_parameter: bool,
-    codecs_parameter: ak::Span<'_, u8>,
-) -> MediaSupport {
-    // SAFETY: The caller holds a reference to the client.
-    let client = unsafe { borrow_rc(client) };
-    let codecs_parameter =
-        has_codecs_parameter.then(|| String::from_utf8_lossy(codecs_parameter.as_slice()).into_owned());
-    client
-        .query_file_media_support(
-            &String::from_utf8_lossy(r#type.as_slice()),
-            &String::from_utf8_lossy(subtype.as_slice()),
-            codecs_parameter,
-        )
-        .support
-}
-
-// Hands each frame of the first video track of the media to receive_frame(), which copies it, and returns whether there
-// were any.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_demux_video_frames(
     client: *const Client,

@@ -30,12 +30,6 @@
 #include <LibWeb/Page/ScreenWakeLockHandle.h>
 #include <LibWebCommon/PixelUnits.h>
 
-namespace Web::Bindings {
-
-enum class CanPlayTypeResult : u8;
-
-}
-
 namespace Web::HTML {
 
 using MediaProvider = Variant<Empty, GC::Ref<MediaCapture::MediaStream>, GC::Ref<MediaSourceExtensions::MediaSource>, GC::Ref<FileAPI::Blob>>;
@@ -118,8 +112,6 @@ public:
 
     [[nodiscard]] GC::Ref<TimeRanges> buffered() const;
     [[nodiscard]] GC::Ref<TimeRanges> seekable() const;
-
-    Bindings::CanPlayTypeResult can_play_type(Utf16View type) const;
 
     enum class ReadyState : u8 {
         HaveNothing,

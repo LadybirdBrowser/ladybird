@@ -21,17 +21,21 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use ak::Utf16StringUnits;
 use ak::time::{Duration, MonotonicTime};
 use libgc_api::ForeignCellRoot;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::WeakImpl;
 use libgc_api::capi::GCVisitor;
+use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekDecision;
+use libmediaclient_rust::client::Client;
 use libmediaclient_rust::ffi::playback_manager_from_facade;
 use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
@@ -44,9 +48,11 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
+use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::InterfaceObjectRef;
 use crate::dom::trace::WrappableMember;
 use crate::dom::trace::fields_without_cells;
+use crate::html::link::code_points;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -2075,6 +2081,37 @@ fn is_current_source_selection(element: &NodeRef, selection: u64) -> bool {
     core.has(MEDIA_HAS_SOURCE_SELECTION) && u64::from(core.source_selection.get()) == selection
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
+pub(crate) fn can_play_type(r#type: Utf16StringUnits<'_>) -> MediaSupport {
+    // The canPlayType(type) method must:
+    // - return the empty string if type is a type that the user agent knows it cannot render or is the type
+    //   "application/octet-stream"
+    // - return "probably" if the user agent is confident that the type represents a media resource that it can render
+    //   if used in with this audio or video element
+    // - return "maybe" otherwise. Implementers are encouraged to return "maybe" unless the type can be confidently
+    //   established as being supported or not
+    // Generally, a user agent should never return "probably" for a type that allows the codecs parameter if that
+    // parameter is not present.
+    if units_equal_ascii(r#type, "application/octet-stream") {
+        return MediaSupport::NotSupported;
+    }
+
+    let Some(mime_type) = MimeType::parse(&code_points(r#type)) else {
+        return MediaSupport::NotSupported;
+    };
+
+    let Ok(media_client) = Client::acquire() else {
+        return MediaSupport::NotSupported;
+    };
+    let codecs_parameter = mime_type
+        .parameters()
+        .find(|(name, _)| *name == "codecs")
+        .map(|(_, codecs)| codecs.to_owned());
+    media_client
+        .query_file_media_support(mime_type.type_(), mime_type.subtype(), codecs_parameter)
+        .support
+}
+
 /// The process candidate step of the resource selection algorithm of `element`, and the steps that follow it up to the
 /// resource fetch algorithm.
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
@@ -2102,9 +2139,25 @@ fn process_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
     //    candidate's node document when the src attribute was last changed.
     // 5. ⌛ If urlRecord is failure, then end the synchronous section, and jump down to the failed with elements step
     //    below.
+    // NB: C++ runs these steps.
+
     // 6. ⌛ If candidate has a type attribute whose value, when parsed as a MIME type (including any codecs described
     //    by the codecs parameter, for types that define that parameter), represents a type that the user agent knows
     //    it cannot render, then end the synchronous section, and jump down to the failed with elements step below.
+    // NB: An empty type attribute names no type, so unlike an unparseable one, it doesn't rule the source out.
+    let has_type_that_cannot_be_rendered = {
+        let candidate = candidate
+            .read(main_thread)
+            .as_element()
+            .expect("a source element is an element");
+        attribute(candidate, ak::fly_string_raw!("type"))
+            .is_some_and(|r#type| !r#type.is_empty() && can_play_type(r#type.units()) == MediaSupport::NotSupported)
+    };
+    if has_type_that_cannot_be_rendered {
+        failed_with_elements(main_thread, element);
+        return;
+    }
+
     // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
     // 8. End the synchronous section, continuing the remaining steps in parallel.
     // 9. Run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one, then
