@@ -3062,7 +3062,7 @@ impl RunFragmentBuilder {
                 &mut candidate,
                 node,
                 containing_block,
-                content_offset,
+                offset_in_frame,
                 frames,
             );
             match inner
