@@ -54,17 +54,27 @@ impl Web_UIEvents_KeyModifier {
     };
 }
 
-impl Web_InputRoutingDecision {
-    // The name tests read a decision by. ENUMERATE_INPUT_ROUTING_DECISIONS gives each decision its name in kebab case.
-    pub fn name(self) -> String {
-        let mut name = String::new();
-        for character in format!("{self:?}").chars() {
-            if character.is_ascii_uppercase() && !name.is_empty() {
-                name.push('-');
-            }
-            name.push(character.to_ascii_lowercase());
+/// The name of the variant in kebab case, by which tests read it.
+fn kebab_case_name(variant: impl core::fmt::Debug) -> String {
+    let mut name = String::new();
+    for character in format!("{variant:?}").chars() {
+        if character.is_ascii_uppercase() && !name.is_empty() {
+            name.push('-');
         }
-        name
+        name.push(character.to_ascii_lowercase());
+    }
+    name
+}
+
+impl Web_InputRoutingDecision {
+    pub fn name(self) -> String {
+        kebab_case_name(self)
+    }
+}
+
+impl Web_InputTraceStage {
+    pub fn name(self) -> String {
+        kebab_case_name(self)
     }
 }
 

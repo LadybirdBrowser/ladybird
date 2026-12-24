@@ -155,15 +155,6 @@ pub extern "C" fn web_rust_readable_stream_current_byob_request_view_byte_length
     true
 }
 
-/// https://streams.spec.whatwg.org/#readablestream-pull-from-bytes
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_pull_from_bytes(stream: &InterfaceCell, bytes: ak::Span<'_, u8>) -> bool {
-    let vm = stream.vm();
-    let stream = stream.object::<ReadableStream>();
-    let result = ReadableStream::pull_from_bytes(stream, vm, bytes.as_slice());
-    stream.with_context(vm, |cx| completed_normally(cx, result))
-}
-
 /// Pulls from the bytes into the stream, https://streams.spec.whatwg.org/#readablestream-pull-from-bytes, and if that
 /// throws, errors the stream with the exception if it is readable and returns false.
 #[unsafe(no_mangle)]

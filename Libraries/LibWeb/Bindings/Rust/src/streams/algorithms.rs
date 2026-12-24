@@ -18,6 +18,7 @@ use crate::bindings::world::{self, StoredPromise, StoredValue};
 use crate::fetch::fetching::{CppBodyStreamPullSource, ResponseBodyForwarding};
 use crate::file_system::file_system_writable_file_stream::{FileSystemWritableFileStream, write_a_chunk};
 use crate::html::message_port::MessagePort;
+use crate::internals::byte_stream::UnpulledBytes;
 use crate::streams::cpp::{CppPromiseAlgorithm, CppSteps};
 use crate::streams::cross_realm_transform::{
     CrossRealmWritableState, cross_realm_transform_abort_algorithm, cross_realm_transform_cancel_algorithm,
@@ -107,6 +108,8 @@ pub(crate) enum PullAlgorithm {
     WithByteReadingSupport(Option<CppPromiseAlgorithm>),
     /// The pullAlgorithm of the stream that the chunks of a response body are forwarded into.
     ForwardResponseBody(Gc<EmbedderCell<ResponseBodyForwarding>>),
+    /// The pullAlgorithm of a stream that a test makes of bytes.
+    UnpulledBytes(Gc<EmbedderCell<UnpulledBytes>>),
 }
 
 impl PullAlgorithm {
@@ -145,6 +148,10 @@ impl PullAlgorithm {
                 resolved_with_undefined(cx)
             }
             Self::ForwardResponseBody(forwarding) => ResponseBodyForwarding::pull_algorithm(*forwarding, cx),
+            Self::UnpulledBytes(bytes) => {
+                bytes.pull(cx.vm());
+                resolved_with_undefined(cx)
+            }
         }
     }
 }

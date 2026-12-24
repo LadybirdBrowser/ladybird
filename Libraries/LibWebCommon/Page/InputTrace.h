@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <AK/StringView.h>
 #include <AK/Types.h>
 #include <AK/Vector.h>
 #include <LibIPC/Forward.h>
@@ -25,8 +24,6 @@ enum class InputTraceStage : u8 {
     CompositorForMainThread,
     WebContent,
 };
-
-WEBCOMMON_API StringView input_trace_stage_name(InputTraceStage);
 
 struct InputTraceRecord {
     // The id the UI gave the input event, or 0 for input that did not come from the UI.

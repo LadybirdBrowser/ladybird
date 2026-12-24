@@ -1,0 +1,2 @@
+  step 0 text/html,a/b c/<script>internals.flushSessionHistoryTraversalQueue().then(() => parent.postMessage(internals.dumpSessionHistory(), '*'))</script>/?query/#fragment/ (current)
+  step 1 session-history-dump-names-entries-by-url.html?query/#fragment/ (current)
