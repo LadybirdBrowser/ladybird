@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const name of ["NoSuchKey", ""]) {
+            try {
+                internals.sendKey(document.body, name);
+                println(`"${name}": no exception`);
+            } catch (e) {
+                println(`"${name}": ${e.name}: ${e.message}`);
+            }
+        }
+    });
+</script>

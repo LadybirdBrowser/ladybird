@@ -573,8 +573,6 @@ bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScr
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, Painting::CompositorScrollRequest, bool moved);
 bool web_navigable_scrolling_re_snap(GC::ForeignCell&, DOM::Document&, u32 slot, DOM::Node const* focused_node, DOM::Element const* targeted_element);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
-void web_navigable_scrolling_wait_for_async_scroll_operation(GC::ForeignCell&, Compositing::AsyncScrollOperationID, WebIDL::Promise*, bool navigable_is_gone);
-void web_navigable_scrolling_wait_for_wheel_scrolls(GC::ForeignCell&, void* receiver, void (*append)(void*, WebIDL::Promise*));
 void web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(GC::ForeignCell&);
 enum class ScrollingTeardown : u8 {
     HoverUpdate,

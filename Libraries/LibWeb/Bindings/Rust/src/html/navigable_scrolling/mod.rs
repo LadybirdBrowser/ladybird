@@ -194,6 +194,36 @@ pub(crate) fn wait_for_wheel_scrolls(document: &CppDocument, wait: &mut dyn FnMu
     }
 }
 
+/// Resolves the promise as the scroll with the ID that the compositor makes in `scrolling` ends, or at once if that has
+/// ended or none of the documents is in the navigable that scrolls, which is gone then.
+pub(crate) fn wait_for_async_scroll_operation(
+    vm: &Vm,
+    documents: &[CppDocument],
+    scrolling: NonNull<c_void>,
+    operation_id: u64,
+    promise: StoredPromise,
+) {
+    let scrolling = documents
+        .iter()
+        .filter_map(|document| scrolling_of_document(document.cell()))
+        .find(|candidate| candidate.as_ptr().cast() == scrolling.as_ptr());
+    let Some(scrolling) = scrolling else {
+        return queue_resolution_of(vm, promise);
+    };
+    let _call_in = scrolling.call_in(None);
+    let ended = scrolling
+        .state
+        .borrow_mut()
+        .async_scroll_operations_with_expected_wait
+        .remove(&operation_id);
+    if ended == Some(true) {
+        return queue_resolution_of(vm, promise);
+    }
+
+    // The compositor may have reported the scroll it started for this operation already, which registered it here.
+    scrolling.ensure_pending_async_scroll_operation(operation_id, |pending| pending.promises.push(promise));
+}
+
 /// Has `document` painted again, with a frame that shows it, if it has a navigable.
 pub(crate) fn request_repaint(document: &CppDocument) {
     if let Some(navigable) = document.navigable() {

@@ -2833,18 +2833,6 @@ pub(crate) fn focus(
     );
 }
 
-/// Runs the focus() method steps for `element`, an HTML, SVG or MathML element, for C++.
-/// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_focus(
-    element: EntryNode<'_>,
-    scroll_into_view: ScrollIntoViewOnFocus,
-    focus_visible: RequestedFocusVisibility,
-) {
-    let (mut main_thread, element) = element.enter();
-    focus(&mut main_thread, element, scroll_into_view, focus_visible);
-}
-
 /// Runs the focusing steps for `new_focus_target`, or for `fallback_target` where it gives no focusable area.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
 ///
