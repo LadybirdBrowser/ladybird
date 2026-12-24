@@ -1421,7 +1421,6 @@ public:
     void set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 
     Unicode::Segmenter& grapheme_segmenter() const;
-    Unicode::Segmenter& line_segmenter() const;
     Unicode::Segmenter& word_segmenter() const;
 
     struct StepsToFireBeforeunloadResult {
@@ -2035,7 +2034,6 @@ private:
     Utf16String m_cookie;
 
     mutable OwnPtr<Unicode::Segmenter> m_grapheme_segmenter;
-    mutable OwnPtr<Unicode::Segmenter> m_line_segmenter;
     mutable OwnPtr<Unicode::Segmenter> m_word_segmenter;
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder

@@ -189,9 +189,6 @@ void CharacterData::did_replace_data(Utf16String const& old_data)
     if (auto* rare_data = character_data_rare_data()) {
         if (rare_data->grapheme_segmenter)
             rare_data->grapheme_segmenter->set_segmented_text(m_character_data_core.data);
-        // The line segmenter may be the ASCII fast-path variant, which only accepts a subset of inputs; let the
-        // lazy getter re-pick the implementation against the new data.
-        rare_data->line_segmenter = nullptr;
         if (rare_data->word_segmenter)
             rare_data->word_segmenter->set_segmented_text(text_for_word_segmentation(*this));
     }
@@ -215,21 +212,6 @@ Unicode::Segmenter& CharacterData::grapheme_segmenter() const
     if (!segmenter) {
         segmenter = document().grapheme_segmenter().clone();
         segmenter->set_segmented_text(m_character_data_core.data);
-    }
-
-    return *segmenter;
-}
-
-Unicode::Segmenter& CharacterData::line_segmenter() const
-{
-    auto& segmenter = ensure_character_data_rare_data().line_segmenter;
-    if (!segmenter) {
-        if (auto ascii = Unicode::Segmenter::try_create_for_ascii_line(m_character_data_core.data.utf16_view())) {
-            segmenter = ascii.release_nonnull();
-        } else {
-            segmenter = document().line_segmenter().clone();
-            segmenter->set_segmented_text(m_character_data_core.data);
-        }
     }
 
     return *segmenter;
