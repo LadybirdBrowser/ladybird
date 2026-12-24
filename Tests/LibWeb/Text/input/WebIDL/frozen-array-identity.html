@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const font = new FontFace("Example", "local(Example)");
+        const event = new FontFaceSetLoadEvent("loadingdone", { fontfaces: [font] });
+        const faces = event.fontfaces;
+        println(`Same array: ${faces === event.fontfaces}`);
+        println(`Frozen: ${Object.isFrozen(faces)}`);
+        println(`Original font: ${faces[0] === font}`);
+        println(`Different event: ${faces !== new FontFaceSetLoadEvent("loadingdone", { fontfaces: [font] }).fontfaces}`);
+
+        const change = new CookieChangeEvent("change", { changed: [{ name: "session", value: "fresh" }] });
+        const getter = Object.getOwnPropertyDescriptor(CookieChangeEvent.prototype, "changed").get;
+        const changed = getter.call(change);
+        println(`Getter preserves identity: ${getter.call(change) === changed}`);
+        println(`Property shares the array: ${change.changed === changed}`);
+        println(`Same dictionary: ${change.changed[0] === changed[0]}`);
+        println(`Different attribute: ${change.deleted !== changed}`);
+
+        println(`Stable languages: ${navigator.languages === navigator.languages}`);
+        const item = new ClipboardItem({ "text/plain": "hello" });
+        println(`Stable types: ${item.types === item.types}`);
+    });
+</script>

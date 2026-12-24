@@ -16,11 +16,11 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, basic_parse};
 
 #[cfg(web_idl_bindings)]
-use crate::bindings::conversions::FromJs;
-use crate::bindings::conversions::{FrozenArray, ToJs, UsvString, WorldArrays};
+use crate::bindings::conversions::{FromJs, ToJs};
+use crate::bindings::conversions::{FrozenArray, UsvString, WorldArrays};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, wrap};
-use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
+use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::media_session::chapter_information::{ChapterInformation, ChapterInformationInit};
 use crate::media_session::media_session::MediaSession;
@@ -223,7 +223,7 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-artwork
-    pub(crate) fn artwork<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+    pub(crate) fn artwork(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
         // 1. If the MediaMetadata's converted artwork images is undefined, run the following steps:
         //    1. Let frozenArtwork be a JavaScript Array value.
         //    2. For each entry in the MediaMetadata's artwork images, perform the following steps:
@@ -233,10 +233,9 @@ impl MediaMetadata {
         //    3. Perform SetIntegrityLevel(frozenArtwork, "frozen").
         //    4. Set the MediaMetadata's converted artwork images to frozenArtwork.
         // 2. Return the MediaMetadata's converted artwork images.
-        let array = self.converted_artwork_images.get_or_create(cx, || {
+        self.converted_artwork_images.get_or_create(cx, || {
             Ok(frozen_array_of_images(cx, &self.artwork_images.borrow(), true))
-        })?;
-        Ok(array.to_js(cx)?.to_world_value(cx))
+        })
     }
 
     pub(crate) fn set_artwork(
@@ -264,9 +263,9 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-chapterinfo
-    pub(crate) fn chapter_info(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
+    pub(crate) fn chapter_info(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
         // On getting, it MUST return the MediaMetadata's chapter information.
-        let array = self.chapter_information_arrays.get_or_create(cx, || {
+        self.chapter_information_arrays.get_or_create(cx, || {
             let vm = cx.vm();
             let values = MarkedVec::with_capacity(vm, self.chapter_information.len());
             for chapter in &self.chapter_information {
@@ -280,8 +279,7 @@ impl MediaMetadata {
             let array = CellRoot::new(Array::create_from_list(vm, cx.realm(), &values));
             array.cell().set_integrity_level(vm, IntegrityLevel::Frozen).must();
             Ok(FrozenArray::from_frozen_object(array.cell().upcast()))
-        })?;
-        Ok(array.to_js(cx)?)
+        })
     }
 
     // https://w3c.github.io/mediasession/#the-mediametadata-interface

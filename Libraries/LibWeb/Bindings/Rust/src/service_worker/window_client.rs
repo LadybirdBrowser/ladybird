@@ -13,7 +13,7 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use liburl_rust::url::{ExcludeFragment, Url};
 
-use crate::bindings::conversions::UsvString;
+use crate::bindings::conversions::{FrozenArray, UsvString, WorldArrays};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap,
@@ -64,6 +64,7 @@ pub(crate) struct WindowClient {
     // A WindowClient object has an associated ancestor origins array.
     #[gc(untraced)]
     ancestor_origins: Vec<UsvString>,
+    ancestor_origins_arrays: WorldArrays,
 }
 
 impl Wrappable for WindowClient {
@@ -97,6 +98,7 @@ impl WindowClient {
                 .iter()
                 .map(|origin| UsvString::from_utf8(origin))
                 .collect(),
+            ancestor_origins_arrays: WorldArrays::default(),
         })
     }
 
@@ -113,9 +115,11 @@ impl WindowClient {
     }
 
     // https://w3c.github.io/ServiceWorker/#client-ancestororigins
-    pub(crate) fn ancestor_origins(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<UsvString>> {
-        // The ancestorOrigins getter steps are to return this's associated ancestor origins array.
-        Ok(self.ancestor_origins.clone())
+    pub(crate) fn ancestor_origins(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.ancestor_origins_arrays.get_or_create(cx, || {
+            // The ancestorOrigins getter steps are to return this's associated ancestor origins array.
+            FrozenArray::from_values(cx, self.ancestor_origins.clone())
+        })
     }
 
     // https://w3c.github.io/ServiceWorker/#client-navigate

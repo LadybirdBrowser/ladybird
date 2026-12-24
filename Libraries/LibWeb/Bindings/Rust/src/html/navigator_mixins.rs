@@ -15,13 +15,17 @@
 //! GlobalPrivacyControl. Navigator, which is implemented in C++, and WorkerNavigator run them on the relevant settings
 //! object of the navigator.
 
+use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::Vm;
+use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
+use crate::bindings::conversions::{FrozenArray, WorldArrays};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{NavigatorCompatibilityMode, Ref, navigator_compatibility_mode};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::window_or_worker_global_scope::global_scope_object_in;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
@@ -225,6 +229,25 @@ pub(crate) fn build_id() -> Utf16String {
 // FIXME: Honor WebDriver BiDi emulated language.
 pub(crate) fn language() -> Utf16String {
     languages().into_iter().next().unwrap_or_default()
+}
+
+#[derive(Default, Trace)]
+pub(crate) struct Languages {
+    #[gc(untraced)]
+    values: RefCell<Vec<Utf16String>>,
+    arrays: WorldArrays,
+}
+
+impl Languages {
+    pub(crate) fn get(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        let languages = languages();
+        if *self.values.borrow() != languages {
+            self.arrays.clear(cx.vm());
+            self.values.replace(languages.clone());
+        }
+        self.arrays
+            .get_or_create(cx, || FrozenArray::from_values(cx, languages))
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-languages

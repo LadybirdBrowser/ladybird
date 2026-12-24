@@ -22,7 +22,7 @@ use liburl_rust::origin::Origin;
 use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::UsvString;
+use crate::bindings::conversions::{FrozenArray, UsvString};
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
@@ -69,6 +69,7 @@ unsafe extern "C" {
 #[derive(Trace)]
 pub(crate) struct Navigator {
     window: CppWindow,
+    languages: navigator_mixins::Languages,
 
     // https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
     clipboard: OnceCell<Ref<Clipboard>>,
@@ -124,6 +125,7 @@ impl Navigator {
         }
         let navigator = allocate(vm, |_| Self {
             window: window.clone(),
+            languages: navigator_mixins::Languages::default(),
             clipboard: OnceCell::new(),
             geolocation: OnceCell::new(),
             user_activation: OnceCell::new(),
@@ -319,8 +321,8 @@ impl Navigator {
         Ok(navigator_mixins::language())
     }
 
-    pub(crate) fn languages(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
-        Ok(navigator_mixins::languages())
+    pub(crate) fn languages(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.languages.get(cx)
     }
 
     pub(crate) fn on_line(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {

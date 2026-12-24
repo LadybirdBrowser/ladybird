@@ -765,6 +765,18 @@ def implementation_parameter_list(
     return "".join(f", {rust_identifier(parameter.name)}: {parameter_type(parameter)}" for parameter in parameters)
 
 
+def attribute_result_type(attribute: RustAttribute, context: GenerationContext, what: str, branded: bool) -> str:
+    """The native return type of an attribute getter."""
+    if attribute.returns_js_value:
+        return "Value<'w>" if branded else "Value"
+    idl_type = attribute.attribute.type
+    if idl_type.name == "FrozenArray":
+        array = "crate::bindings::conversions::FrozenArray"
+        return f"Option<{array}>" if idl_type.nullable else array
+    result_type = branded_rust_type if branded else rust_type
+    return result_type(idl_type, context, what, is_result=True)
+
+
 def implementation_method_signatures(
     context: GenerationContext, interface: Interface, members: RustMembers
 ) -> List[str]:
@@ -841,17 +853,7 @@ def implementation_method_signatures(
             continue
         branded = brands_member(interface, [attribute.attribute.type], what, context)
         if not attribute.attribute.inherit:
-            result_type = (
-                "Value"
-                if attribute.returns_js_value
-                else rust_type(attribute.attribute.type, context, what, is_result=True)
-            )
-            if branded:
-                result_type = (
-                    "Value<'w>"
-                    if attribute.returns_js_value
-                    else branded_rust_type(attribute.attribute.type, context, what, is_result=True)
-                )
+            result_type = attribute_result_type(attribute, context, what, branded)
             signatures.append(f"fn {attribute.getter_method}{receiver(branded)}) -> WebIdlResult<{result_type}>")
         if attribute.setter_method is not None:
             with stored_script_values(branded and is_stored_collection_type(attribute.attribute.type)):
@@ -975,13 +977,7 @@ def implementation_method_signatures(
     for attribute in members.static_attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
         branded = brands_member(interface, [attribute.attribute.type], what, context)
-        result_type = (
-            branded_rust_type(attribute.attribute.type, context, what, is_result=True)
-            if branded
-            else "Value"
-            if attribute.returns_js_value
-            else rust_type(attribute.attribute.type, context, what, is_result=True)
-        )
+        result_type = attribute_result_type(attribute, context, what, branded)
         signatures.append(f"fn {attribute.getter_method}{static_receiver(branded)}) -> WebIdlResult<{result_type}>")
     for operation_set in members.static_operation_sets:
         for overload in operation_set.overloads:
@@ -1545,6 +1541,18 @@ def this_function(interface: Interface, identifier: str, type_: SecurityCheckTyp
     return "this_implementation"
 
 
+def attribute_result_conversion(attribute: RustAttribute, context: GenerationContext, what: str, branded: bool) -> str:
+    """Convert the getter result in the wrapper world of the call."""
+    idl_type = attribute.attribute.type
+    if attribute.returns_js_value:
+        return "Ok(cx.return_value(result))" if branded else "Ok(result)"
+    if idl_type.name == "FrozenArray":
+        return "result.to_js(cx)"
+    if branded and not is_stored_collection_type(idl_type):
+        return "Ok(cx.return_value(result))"
+    return rust_to_js_value(idl_type, "result", "cx", context, what)
+
+
 def write_rust_attributes(
     out: TextIO,
     context: GenerationContext,
@@ -1558,11 +1566,6 @@ def write_rust_attributes(
         if attribute.event_type is not None:
             write_rust_event_handler_attribute(out, attribute)
             continue
-        conversion = (
-            "Ok(result)"
-            if attribute.returns_js_value
-            else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, f"{interface.name}.{name}")
-        )
         call = f"Implementation::{attribute.getter_method}(&implementation, &cx)"
         if attribute.attribute.inherit:
             call = inherited_attribute_getter_call(context, interface, attribute)
@@ -1583,40 +1586,18 @@ def write_rust_attributes(
         if "NeedsCallerRealm" in attribute.attribute.extended_attributes:
             receiver = "(implementation, _)"
             caller_realm_context = CALLER_REALM_CONTEXT
-        steps = f"""        let result = {call}
-            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        {conversion}
-"""
-        # NB: The implementation takes a branded context, which its result may need until it is converted.
-        unbranded_conversion = (
-            "Ok(result)"
-            if attribute.returns_js_value
-            else rust_to_js_value(attribute.attribute.type, "result", "cx", context, f"{interface.name}.{name}")
+        what = f"{interface.name}.{name}"
+        branded = not attribute.attribute.inherit and brands_member(
+            interface, [attribute.attribute.type], what, context
         )
+        conversion = attribute_result_conversion(attribute, context, what, branded)
         steps = with_branded_call_context(
             f"""        let result = {call.replace("&cx", "cx", 1)}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        {unbranded_conversion}
+        {conversion}
 """,
             [],
         )
-        if not attribute.attribute.inherit and brands_member(
-            interface, [attribute.attribute.type], f"{interface.name}.{name}", context
-        ):
-            if not attribute.returns_js_value and is_stored_collection_type(attribute.attribute.type):
-                # NB: The stored values convert for the world of the call.
-                conversion = rust_to_js_value(
-                    attribute.attribute.type, "result", "cx", context, f"{interface.name}.{name}"
-                )
-            else:
-                conversion = "Ok(cx.return_value(result))"
-            steps = with_branded_call_context(
-                f"""        let result = {call.replace("&cx", "cx")}
-            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        {conversion}
-""",
-                [],
-            )
         if getter_has_host_entry(interface, attribute, context):
             write_host_entry(
                 out,
@@ -1984,11 +1965,7 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
                 f"{what} returns script values, which the Rust bindings do not brand for an attribute of a namespace "
                 "yet"
             )
-        result_type = (
-            "Value"
-            if attribute.returns_js_value
-            else rust_type(attribute.attribute.type, context, what, is_result=True)
-        )
+        result_type = attribute_result_type(attribute, context, what, False)
         signatures.append(f"fn {attribute.getter_method}(cx: &BrandedCallContext<'_>) -> WebIdlResult<{result_type}>")
     for operation_set in members.operation_sets:
         for overload in operation_set.overloads:
@@ -2539,23 +2516,15 @@ def write_rust_static_attribute_getter(
     """The native function of the getter of a static attribute, which runs in the current realm,
     https://webidl.spec.whatwg.org/#dfn-attribute-getter"""
     what = f"{interface.name}.{attribute.attribute.name}"
-    conversion = (
-        "Ok(result)"
-        if attribute.returns_js_value
-        else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, what)
-    )
-    steps = f"""        let result = cx.with_brand(|cx| Implementation::{attribute.getter_method}(cx))
+    branded = brands_member(interface, [attribute.attribute.type], what, context)
+    conversion = attribute_result_conversion(attribute, context, what, branded)
+    steps = with_branded_call_context(
+        f"""        let result = Implementation::{attribute.getter_method}(cx)
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         {conversion}
-"""
-    if brands_member(interface, [attribute.attribute.type], what, context):
-        steps = with_branded_call_context(
-            f"""        let result = Implementation::{attribute.getter_method}(cx)
-            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        Ok(cx.return_value(result))
 """,
-            [],
-        )
+        [],
+    )
     out.write(
         f"""
     fn {attribute.getter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
