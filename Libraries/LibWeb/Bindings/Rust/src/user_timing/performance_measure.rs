@@ -11,7 +11,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 
@@ -32,6 +32,7 @@ pub(crate) enum DOMStringOrDouble {
 
 /// https://w3c.github.io/user-timing/#performancemeasure
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PerformanceMeasure {
     entry: PerformanceEntry,
     /// https://w3c.github.io/user-timing/#dom-performancemeasure-detail
@@ -40,11 +41,7 @@ pub(crate) struct PerformanceMeasure {
 
 impl Wrappable for PerformanceMeasure {}
 
-impl Inherits<PerformanceEntry> for PerformanceMeasure {
-    fn parent(&self) -> &PerformanceEntry {
-        &self.entry
-    }
-}
+inherits!(PerformanceMeasure, PerformanceEntry, entry);
 
 impl PerformanceMeasure {
     // https://w3c.github.io/user-timing/#dom-performancemeasure-detail

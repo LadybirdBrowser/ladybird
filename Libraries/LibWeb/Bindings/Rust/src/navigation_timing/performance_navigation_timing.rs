@@ -14,7 +14,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Inherits, Wrappable, allocate};
+use crate::bindings::interface::{Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
@@ -45,6 +45,7 @@ impl NavigationTimingType {
 
 /// https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PerformanceNavigationTiming {
     resource_timing: PerformanceResourceTiming,
     document: CppDocument,
@@ -55,11 +56,7 @@ pub(crate) struct PerformanceNavigationTiming {
 
 impl Wrappable for PerformanceNavigationTiming {}
 
-impl Inherits<PerformanceResourceTiming> for PerformanceNavigationTiming {
-    fn parent(&self) -> &PerformanceResourceTiming {
-        &self.resource_timing
-    }
-}
+inherits!(PerformanceNavigationTiming, PerformanceResourceTiming, resource_timing);
 
 impl PerformanceNavigationTiming {
     // https://w3c.github.io/navigation-timing/#performanceentry

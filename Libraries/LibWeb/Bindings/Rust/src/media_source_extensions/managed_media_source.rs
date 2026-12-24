@@ -14,12 +14,13 @@ use libjs_rust::api::{Gc, Realm, Trace};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_source_extensions::media_source::{AnyMediaSource, MediaSource};
 
 // https://w3c.github.io/media-source/#managedmediasource-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct ManagedMediaSource {
     media_source: MediaSource,
 }
@@ -40,11 +41,7 @@ impl GetTheParent for ManagedMediaSource {
     }
 }
 
-impl Inherits<MediaSource> for ManagedMediaSource {
-    fn parent(&self) -> &MediaSource {
-        &self.media_source
-    }
-}
+inherits!(ManagedMediaSource, MediaSource, media_source);
 
 impl ManagedMediaSource {
     // https://w3c.github.io/media-source/#dom-managedmediasource-constructor

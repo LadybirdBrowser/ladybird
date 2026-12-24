@@ -14,7 +14,7 @@ use libjs_rust::api::{MarkedVec, Trace};
 use super::blob::{Blob, BlobPart, BlobPropertyBag, process_blob_parts, type_from_options};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::interface::{Wrappable, inherits};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 
@@ -25,6 +25,7 @@ pub(crate) struct FilePropertyBag {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct File {
     blob: Blob,
     // https://w3c.github.io/FileAPI/#dfn-name
@@ -47,11 +48,7 @@ impl Wrappable for File {
     }
 }
 
-impl Inherits<Blob> for File {
-    fn parent(&self) -> &Blob {
-        &self.blob
-    }
-}
+inherits!(File, Blob, blob);
 
 impl File {
     // https://w3c.github.io/FileAPI/#ref-for-dom-file-file

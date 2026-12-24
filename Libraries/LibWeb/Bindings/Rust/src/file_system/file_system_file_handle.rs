@@ -11,7 +11,7 @@ use libjs_rust::api::{Gc, Realm, Trace};
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::global_object::relevant_global_object;
-use crate::bindings::interface::{Inherits, Wrappable, allocate};
+use crate::bindings::interface::{Wrappable, allocate, inherits};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -56,6 +56,7 @@ pub(crate) struct FileSystemCreateSyncAccessHandleOptions {
 
 // https://fs.spec.whatwg.org/#filesystemfilehandle
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct FileSystemFileHandle {
     handle: FileSystemHandle,
 }
@@ -66,11 +67,7 @@ impl Wrappable for FileSystemFileHandle {
     }
 }
 
-impl Inherits<FileSystemHandle> for FileSystemFileHandle {
-    fn parent(&self) -> &FileSystemHandle {
-        &self.handle
-    }
-}
+inherits!(FileSystemFileHandle, FileSystemHandle, handle);
 
 impl FileSystemFileHandle {
     /// https://fs.spec.whatwg.org/#creating-a-child-filesystemfilehandle and

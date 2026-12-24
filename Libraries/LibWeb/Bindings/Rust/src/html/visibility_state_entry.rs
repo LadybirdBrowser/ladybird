@@ -11,23 +11,20 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::html::visibility_state::VisibilityState;
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#visibilitystateentry
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct VisibilityStateEntry {
     entry: PerformanceEntry,
 }
 
 impl Wrappable for VisibilityStateEntry {}
 
-impl Inherits<PerformanceEntry> for VisibilityStateEntry {
-    fn parent(&self) -> &PerformanceEntry {
-        &self.entry
-    }
-}
+inherits!(VisibilityStateEntry, PerformanceEntry, entry);
 
 impl VisibilityStateEntry {
     pub(crate) fn create(vm: &Vm, visibility_state: VisibilityState, timestamp: f64) -> Ref<Self> {

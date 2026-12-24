@@ -34,7 +34,7 @@ use crate::bindings::conversions::{
     CppInterface, dictionary_member, dictionary_object, iterator_method, to_dom_string,
 };
 use crate::bindings::interface::{
-    Inherits, Interface, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper, wrap,
+    Interface, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper, inherits, wrap,
 };
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
@@ -969,6 +969,7 @@ pub(crate) enum KeyframesArgument<'w> {
 }
 
 // https://www.w3.org/TR/web-animations-1/#the-keyframeeffect-interface
+#[repr(C)]
 pub(crate) struct KeyframeEffect {
     effect: AnimationEffect,
     // https://www.w3.org/TR/web-animations-1/#keyframe
@@ -982,11 +983,7 @@ unsafe impl Trace for KeyframeEffect {
     }
 }
 
-impl Inherits<AnimationEffect> for KeyframeEffect {
-    fn parent(&self) -> &AnimationEffect {
-        &self.effect
-    }
-}
+inherits!(KeyframeEffect, AnimationEffect, effect);
 
 impl Wrappable for KeyframeEffect {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;

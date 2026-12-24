@@ -10,11 +10,12 @@ use libjs_rust::api::{ArrayBuffer, Gc, Trace};
 
 use super::authenticator_response::AuthenticatorResponse;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::interface::{Wrappable, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::webidl::world_bytes::{WorldBytes, WorldBytesRef};
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct AuthenticatorAssertionResponse {
     authenticator_response: AuthenticatorResponse,
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-authenticatordata
@@ -27,11 +28,11 @@ pub(crate) struct AuthenticatorAssertionResponse {
 
 impl Wrappable for AuthenticatorAssertionResponse {}
 
-impl Inherits<AuthenticatorResponse> for AuthenticatorAssertionResponse {
-    fn parent(&self) -> &AuthenticatorResponse {
-        &self.authenticator_response
-    }
-}
+inherits!(
+    AuthenticatorAssertionResponse,
+    AuthenticatorResponse,
+    authenticator_response
+);
 
 impl AuthenticatorAssertionResponse {
     pub(crate) fn new(
