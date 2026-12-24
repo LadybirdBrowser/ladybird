@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div { width: 100px; font-size: 0; line-height: 0 }
+    i { display: inline-block; width: 20px; height: 10px }
+</style>
+<div><i></i><wbr style="display: table"><i></i></div>
+<script>
+    test(() => {
+        const line = document.querySelector("div");
+        for (const tag of ["wbr", "br"]) {
+            const element = document.createElement(tag);
+            line.children[1].replaceWith(element);
+            for (const display of ["table", "inline-table", "table-row-group", "table-header-group", "table-footer-group",
+                                   "table-row", "table-column-group", "table-column", "table-cell", "table-caption"]) {
+                element.style.display = display;
+                println(`${tag} ${display}: ${line.offsetHeight}`);
+            }
+        }
+    });
+</script>
