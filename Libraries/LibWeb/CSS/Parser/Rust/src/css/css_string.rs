@@ -260,6 +260,12 @@ impl PartialEq for CssString {
 
 impl Eq for CssString {}
 
+impl std::hash::Hash for CssString {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(self.units(), state);
+    }
+}
+
 impl std::fmt::Debug for CssString {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.units().fmt(formatter)
