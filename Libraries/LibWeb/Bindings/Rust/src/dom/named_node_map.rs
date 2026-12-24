@@ -46,12 +46,13 @@ const _: () = assert!(Wrapped::<NamedNodeMap>::IMPLEMENTATION_OFFSET_IN_CELL == 
 impl Wrappable for NamedNodeMap {
     // AD-HOC: DOM lists only lowercase property names for HTML elements in HTML documents, but sites also read
     //         attributes by mixed-case names. Apply the same lookup as getNamedItem() when looking up a single property.
-    fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
-        Some(dom_bindings::has_attribute(cx, self.element(), name))
-    }
 }
 
 impl NamedNodeMap {
+    pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        dom_bindings::has_attribute(cx, self.element(), name)
+    }
+
     // https://dom.spec.whatwg.org/#concept-namednodemap-element
     #[inline(always)]
     fn element(&self) -> &NodeCell {

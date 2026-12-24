@@ -22,8 +22,14 @@ pub(crate) struct DOMStringMap {
     associated_element: CppElement,
 }
 
-impl Wrappable for DOMStringMap {
-    fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
+impl Wrappable for DOMStringMap {}
+
+impl DOMStringMap {
+    pub(crate) fn create(vm: &Vm, associated_element: CppElement) -> Ref<Self> {
+        allocate(vm, |_| Self { associated_element })
+    }
+
+    pub(crate) fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
         let mut found = false;
         self.associated_element.for_each_attribute(|attribute, _| {
             found = found
@@ -32,13 +38,7 @@ impl Wrappable for DOMStringMap {
                     Utf16View::of_string(name),
                 );
         });
-        Some(found)
-    }
-}
-
-impl DOMStringMap {
-    pub(crate) fn create(vm: &Vm, associated_element: CppElement) -> Ref<Self> {
-        allocate(vm, |_| Self { associated_element })
+        found
     }
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-domstringmap-pairs

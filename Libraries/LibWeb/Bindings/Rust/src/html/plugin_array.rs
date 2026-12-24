@@ -29,6 +29,10 @@ impl Wrappable for PluginArray {
 }
 
 impl PluginArray {
+    pub(crate) fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        self.window.pdf_viewer_supported() && PDF_VIEWER_PLUGIN_NAMES.into_iter().any(|entry| name == entry)
+    }
+
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-pluginarray-refresh
     pub(crate) fn refresh(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The PluginArray interface's refresh() method steps are to do nothing.

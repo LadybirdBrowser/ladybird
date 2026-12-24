@@ -29,6 +29,10 @@ impl Wrappable for MimeTypeArray {
 }
 
 impl MimeTypeArray {
+    pub(crate) fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        self.window.pdf_viewer_supported() && PDF_VIEWER_MIME_TYPES.into_iter().any(|entry| name == entry)
+    }
+
     // https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewing-support:support-named-properties-2
     pub(crate) fn supported_property_names(&self, _: &BrandedCallContext<'_>) -> Vec<Utf16String> {
         // The MimeTypeArray interface supports named properties. If the user agent's PDF viewer supported is true,

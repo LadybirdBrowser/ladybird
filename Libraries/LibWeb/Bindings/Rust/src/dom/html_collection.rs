@@ -35,14 +35,14 @@ pub(crate) struct HTMLCollection {
 
 const _: () = assert!(Wrapped::<HTMLCollection>::IMPLEMENTATION_OFFSET_IN_CELL == COLLECTION_OFFSET);
 
-impl Wrappable for HTMLCollection {
-    fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
-        // SAFETY: The node is not used.
-        Some(unsafe { dom_bindings::collection_named_item(cx, &self.collection, name) }.is_some())
-    }
-}
+impl Wrappable for HTMLCollection {}
 
 impl HTMLCollection {
+    pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        // SAFETY: The node is not used.
+        unsafe { dom_bindings::collection_named_item(cx, &self.collection, name) }.is_some()
+    }
+
     pub(crate) const LENGTH_GETTER: Field = Field::new(
         CollectionCore::LENGTH_OFFSET - COLLECTION_OFFSET,
         FieldKind::IndexedLength,

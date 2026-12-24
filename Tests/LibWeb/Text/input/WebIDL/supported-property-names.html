@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<body>
 <script src="../include.js"></script>
 <script>
     test(() => {
@@ -8,6 +9,22 @@
         println(Object.hasOwn(element.dataset, "a--b"));
         element.removeAttribute("data-a--b");
         println("a-B" in element.dataset);
+
+        const div = document.body.appendChild(document.createElement("div"));
+        div.setAttribute("name", "ordinary");
+        const input = document.body.appendChild(document.createElement("input"));
+        input.name = "control";
+        println("ordinary" in document.all);
+        println("control" in document.all);
+        div.id = "ordinary";
+        println("ordinary" in document.all);
+        println("" in document.all);
+        for (const list of [navigator.plugins, navigator.mimeTypes, ...navigator.plugins]) {
+            for (const item of list) {
+                if (!Object.hasOwn(list, item.name ?? item.type))
+                    println("Missing plugin property");
+            }
+        }
 
         const key = "test-supported-property";
         localStorage.setItem(key, "");
