@@ -17,13 +17,15 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::{
-    MediaNumber, compare_document_position, media_number, queue_media_time_update_event_if_due,
+    MediaFlag, MediaNumber, MediaSteps, TimeMarchesOnReason, compare_document_position, media_flag, media_number,
+    media_steps, queue_media_time_update_event_if_due,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::queries::DOCUMENT_POSITION_FOLLOWING;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
@@ -32,9 +34,6 @@ use crate::html::text_track::{ReadinessState, TextTrack, TextTrackKind, TextTrac
 use crate::html::text_track_cue::AnyTextTrackCue;
 
 unsafe extern "C" {
-    fn web_html_media_element_show_poster(element: *mut c_void) -> bool;
-    fn web_html_media_element_pause_element(element: *mut c_void);
-    fn web_html_media_element_text_track_mode_changed(element: *mut c_void);
     fn web_html_media_element_queue_text_track_event_task(
         element: *mut c_void,
         task: TextTrackEventTask,
@@ -65,14 +64,6 @@ enum TextTrackEventTask {
     /// Fires an event named removetrack at the target, a TextTrackList, using TrackEvent, with the track attribute
     /// initialized to the other, a TextTrack.
     RemoveTrack,
-}
-
-/// HTMLMediaElement::TimeMarchesOnReason.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TimeMarchesOnReason {
-    NormalPlayback,
-    Other,
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#texttracklist
@@ -143,6 +134,11 @@ impl TextTrackList {
             .as_ptr()
     }
 
+    fn media_element(&self) -> DomNode {
+        // SAFETY: The media element is live.
+        unsafe { DomNode::from_ptr(self.media_element_ptr()) }.expect("the media element is not null")
+    }
+
     pub(crate) fn event_target(&self) -> &CppEventTarget {
         &self.event_target
     }
@@ -192,13 +188,22 @@ impl TextTrackList {
     }
 
     pub(crate) fn show_poster(&self) -> bool {
-        // SAFETY: The media element is live.
-        unsafe { web_html_media_element_show_poster(self.media_element_ptr()) }
+        let media_element = self.media_element();
+        media_flag(
+            media_element.on_main_thread(),
+            media_element.cell(),
+            MediaFlag::ShowPoster,
+        )
     }
 
     pub(crate) fn text_track_mode_changed(&self) {
-        // SAFETY: The media element is live.
-        unsafe { web_html_media_element_text_track_mode_changed(self.media_element_ptr()) };
+        let media_element = self.media_element();
+        media_steps(
+            media_element.on_main_thread(),
+            media_element.cell(),
+            MediaSteps::TextTrackModeChanged,
+            0.0,
+        );
     }
 
     fn queue_task(&self, task: TextTrackEventTask, target: *mut c_void, other: *mut c_void) {
@@ -239,6 +244,20 @@ impl TextTrackList {
                 cell,
                 crate::bindings::promise::run_pending_steps,
             );
+        }
+    }
+
+    /// Queues the task that performs automatic text track selection again, if the load algorithm removed it.
+    pub(crate) fn media_element_tasks_removed(vm: &Vm, list: Ref<TextTrackList>) {
+        if list.automatic_track_selection_task_queued.get() {
+            Self::queue_automatic_track_selection_task(vm, list);
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
+    pub(crate) fn unset_active_flag_of_cues(&self) {
+        for track in self.text_tracks.borrow().iter() {
+            track.unset_active_flag_of_cues();
         }
     }
 
@@ -365,10 +384,9 @@ impl TextTrackList {
 
     // https://html.spec.whatwg.org/multipage/media.html#time-marches-on
     pub(crate) fn time_marches_on(&self, vm: &Vm, reason: TimeMarchesOnReason) {
-        let media_element = self.media_element_ptr();
-        // SAFETY: The media element is live.
-        let element = unsafe { &*media_element.cast::<NodeCell>() };
-        let current_position = media_number(on_main_thread(vm), element, MediaNumber::CurrentPlaybackPosition);
+        let cx = on_main_thread(vm);
+        let media_element = self.media_element();
+        let current_position = media_number(cx, media_element.cell(), MediaNumber::CurrentPlaybackPosition);
 
         // 1. Let current cues be a list of cues, initialized to contain all the cues of all the hidden or showing text
         //    tracks of the media element (not the disabled ones) whose start times are less than or equal to the
@@ -426,7 +444,7 @@ impl TextTrackList {
         //    cases, such as explicit seeks, relevant events get fired as part of the overall process of changing the
         //    current playback position.)
         if reason == TimeMarchesOnReason::NormalPlayback {
-            queue_media_time_update_event_if_due(on_main_thread(vm), element);
+            queue_media_time_update_event_if_due(cx, media_element.cell());
         }
 
         let is_missed = |cue: &AnyTextTrackCue| missed_cues.iter().any(|entry| entry.ptr_eq(cue));
@@ -449,8 +467,7 @@ impl TextTrackList {
                 .iter()
                 .any(|cue| cue.pause_on_exit_flag() && (cue.is_active() || is_missed(cue)));
             if should_pause {
-                // SAFETY: The media element is live.
-                unsafe { web_html_media_element_pause_element(media_element) };
+                media_steps(cx, media_element.cell(), MediaSteps::InternalPauseSteps, 0.0);
             }
         }
 
@@ -631,13 +648,6 @@ pub extern "C" fn web_rust_text_track_list_event_target(list: &InterfaceCell) ->
     list.implementation::<TextTrackList>().event_target.as_ptr()
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_time_marches_on(list: &InterfaceCell, reason: TimeMarchesOnReason) {
-    let vm = list.vm();
-    list.implementation::<TextTrackList>().time_marches_on(vm, reason);
-}
-
 /// Sets the blocked-on-parser flag of the media element whose list of text tracks this is, which an HTML or XML parser
 /// created. https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
 #[unsafe(no_mangle)]
@@ -663,26 +673,6 @@ pub extern "C" fn web_rust_text_track_list_media_element_popped_off_parser_stack
 fn node_cell(cell: &CppCell) -> &NodeCell {
     // SAFETY: The cell is a live node, which the CppCell keeps alive for as long as it is borrowed.
     unsafe { &*cell.as_ptr().cast_const().cast::<NodeCell>() }
-}
-
-/// Queues the media element task that honors user preferences for automatic text track selection again, if the media
-/// element load algorithm removed it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_media_element_tasks_removed(list: &InterfaceCell) {
-    let vm = list.vm();
-    let list = list.object::<TextTrackList>();
-    if list.automatic_track_selection_task_queued.get() {
-        TextTrackList::queue_automatic_track_selection_task(vm, list);
-    }
-}
-
-/// Unsets the text track cue active flag of the cues of the text tracks of the list.
-/// https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_unset_active_flag_of_cues(list: &InterfaceCell) {
-    for track in list.implementation::<TextTrackList>().text_tracks.borrow().iter() {
-        track.unset_active_flag_of_cues();
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack

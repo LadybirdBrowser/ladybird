@@ -16,6 +16,8 @@
 #include <LibWeb/MediaCapture/TrackMedia.h>
 #include <LibWeb/MediaCapture/VideoPictureSource.h>
 #include <LibWeb/MediaCapture/VideoTrackEncoder.h>
+#include <LibWeb/MediaClient/RemoteLiveAudioSource.h>
+#include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 #include <LibWeb/Page/Page.h>
 
 namespace Web::MediaCapture {
@@ -541,6 +543,102 @@ void web_track_media_run_ended_callbacks(TrackMedia* media)
 void web_track_media_share_source_with_clone(TrackMedia* media, TrackMedia* clone)
 {
     media->share_source_with_clone(*clone);
+}
+}
+
+// The context of callbacks into Rust, destroyed with the last of them.
+struct RustCallbackContext : public RefCounted<RustCallbackContext> {
+    RustCallbackContext(void* context, void (*destroy)(void*))
+        : context(context)
+        , destroy(destroy)
+    {
+    }
+    ~RustCallbackContext() { destroy(context); }
+
+    void* context;
+    void (*destroy)(void*);
+};
+
+extern "C" {
+
+// Called by Bindings/Rust/src/html/media_stream_playback.rs.
+u64 web_track_media_add_ended_callback(TrackMedia*, void* context, void (*callback)(void*), void (*destroy)(void*));
+void web_track_media_remove_ended_callback(TrackMedia*, u64 id);
+void web_track_media_request_video_key_frame(TrackMedia*);
+AudioTrackSource::Subscription* web_track_media_subscribe_to_audio_source(TrackMedia*, void* context, void (*on_subscribe)(void*, MediaClient::RustFFI::RemoteLiveAudioSource const*), void (*destroy)(void*));
+void web_audio_track_source_unsubscribe(AudioTrackSource::Subscription*);
+VideoFrameSink* web_video_frame_sink_create(void* context, void (*on_frame)(void*, Media::CodecID, bool is_key_frame, i64 captured_at_in_nanoseconds, ReadonlyBytes), void (*on_subscribe)(void*, MediaClient::RustFFI::RemoteLivePictureSource const*), void (*on_output_change)(void*), void (*destroy)(void*));
+void web_video_frame_sink_switch_off(VideoFrameSink*);
+void web_video_frame_sink_release(VideoFrameSink*);
+void web_track_media_add_video_sink(TrackMedia*, VideoFrameSink*);
+void web_track_media_remove_video_sink(TrackMedia*, VideoFrameSink*);
+
+u64 web_track_media_add_ended_callback(TrackMedia* media, void* context, void (*callback)(void*), void (*destroy)(void*))
+{
+    return media->add_ended_callback([context = adopt_ref(*new RustCallbackContext(context, destroy)), callback] {
+        callback(context->context);
+    });
+}
+
+void web_track_media_remove_ended_callback(TrackMedia* media, u64 id)
+{
+    media->remove_ended_callback(id);
+}
+
+void web_track_media_request_video_key_frame(TrackMedia* media)
+{
+    media->request_video_key_frame();
+}
+
+AudioTrackSource::Subscription* web_track_media_subscribe_to_audio_source(TrackMedia* media, void* context, void (*on_subscribe)(void*, MediaClient::RustFFI::RemoteLiveAudioSource const*), void (*destroy)(void*))
+{
+    return new AudioTrackSource::Subscription(*media->audio_source(), [context = adopt_ref(*new RustCallbackContext(context, destroy)), on_subscribe](MediaClient::RemoteLiveAudioSource const& source) {
+        on_subscribe(context->context, &source.rust_source());
+    });
+}
+
+void web_audio_track_source_unsubscribe(AudioTrackSource::Subscription* subscription)
+{
+    delete subscription;
+}
+
+VideoFrameSink* web_video_frame_sink_create(void* context, void (*on_frame)(void*, Media::CodecID, bool is_key_frame, i64 captured_at_in_nanoseconds, ReadonlyBytes), void (*on_subscribe)(void*, MediaClient::RustFFI::RemoteLivePictureSource const*), void (*on_output_change)(void*), void (*destroy)(void*))
+{
+    auto callback_context = adopt_ref(*new RustCallbackContext(context, destroy));
+    auto sink = adopt_ref(*new VideoFrameSink);
+    sink->on_frame = [callback_context, on_frame](EncodedVideoFrame const& frame) {
+        on_frame(callback_context->context, frame.codec_id, frame.is_key_frame, frame.captured_at.nanoseconds(), frame.data);
+    };
+    sink->picture_subscription.on_subscribe = [callback_context, on_subscribe](MediaClient::RemoteLivePictureSource const& source) {
+        on_subscribe(callback_context->context, &source.rust_source());
+    };
+    sink->on_output_change = [callback_context, on_output_change] {
+        on_output_change(callback_context->context);
+    };
+    return &sink.leak_ref();
+}
+
+void web_video_frame_sink_switch_off(VideoFrameSink* sink)
+{
+    sink->on_frame = nullptr;
+    sink->picture_subscription.unsubscribe();
+    sink->picture_subscription.on_subscribe = nullptr;
+    sink->on_output_change = nullptr;
+}
+
+void web_video_frame_sink_release(VideoFrameSink* sink)
+{
+    sink->unref();
+}
+
+void web_track_media_add_video_sink(TrackMedia* media, VideoFrameSink* sink)
+{
+    media->add_video_sink(*sink);
+}
+
+void web_track_media_remove_video_sink(TrackMedia* media, VideoFrameSink* sink)
+{
+    media->remove_video_sink(*sink);
 }
 }
 

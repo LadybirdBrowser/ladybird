@@ -12,8 +12,8 @@
 //! the ready state that the buffered media data gives, and whether an element keeps itself alive.
 //! https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 //!
-//! The Rust bindings make the request for the fetch and read its response, see [`MediaElementOps`]. C++ keeps the tracks
-//! and the playback of a MediaStream, which the steps here reach through hooks::media_step().
+//! The Rust bindings make the request for the fetch, read its response, and keep the tracks and the playback of a
+//! MediaStream, see [`MediaElementOps`].
 
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
@@ -31,7 +31,7 @@ use ak::time::MonotonicTime;
 use libgc_api::WeakImpl;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
-use libmediaclient_rust::ffi::FfiTrack;
+use libmedia_rust::track::Track;
 use libmediaclient_rust::remote_media_stream::RemoteMediaStream;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
@@ -61,8 +61,10 @@ use crate::html::media::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK;
 use crate::html::media::MEDIA_PLAYS_MEDIA_STREAM;
 use crate::html::media::MEDIA_SEEKING;
 use crate::html::media::MEDIA_SHOW_POSTER;
+use crate::html::media::MEDIA_STREAM_HAS_BEEN_ACTIVE;
 use crate::html::media::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT;
 use crate::html::media::MediaProviderKind;
+use crate::html::media::MediaStreamPlayback;
 use crate::html::media::NETWORK_EMPTY;
 use crate::html::media::NETWORK_IDLE;
 use crate::html::media::NETWORK_LOADING;
@@ -72,13 +74,18 @@ use crate::html::media::detach_attached_media_source;
 use crate::html::media::end_source_selection;
 use crate::html::media::failed_with_attribute;
 use crate::html::media::failed_with_media_provider;
+use crate::html::media::forget_media_resource_specific_tracks;
+use crate::html::media::has_content_attribute;
 use crate::html::media::is_delaying_the_load_event;
 use crate::html::media::is_eligible_for_autoplay;
 use crate::html::media::listen_for_playback_manager_errors;
 use crate::html::media::listen_to_playback_manager;
 use crate::html::media::media_core;
 use crate::html::media::media_duration_in_seconds;
+use crate::html::media::media_stream_playback;
+use crate::html::media::play_element;
 use crate::html::media::playback_manager;
+use crate::html::media::playback_manager_state;
 use crate::html::media::process_next_candidate;
 use crate::html::media::queue_task;
 use crate::html::media::reject_pending_play_promises;
@@ -174,6 +181,14 @@ impl Drop for RemoteFetchData {
     }
 }
 
+/// How the current playback position that the time marches on steps run for was reached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeMarchesOnReason {
+    /// Through its usual monotonic increase during normal playback.
+    NormalPlayback,
+    Other,
+}
+
 /// What the Rust bindings do for media elements, which register it with [`register_media_element_ops`].
 pub struct MediaElementOps {
     /// Fetches the media resource of the element from a byte offset on, for the fetch that a generation names, and
@@ -184,6 +199,21 @@ pub struct MediaElementOps {
     pub media_source_set_assigned_to_media_element: fn(media_source: InterfaceObjectRef, element: &NodeCell),
     pub media_source_set_ready_state_to_open_and_fire_sourceopen_event: fn(media_source: InterfaceObjectRef),
     pub media_source_detach_from_media_element: fn(media_source: InterfaceObjectRef),
+    /// Plays the MediaStream through the playback manager of the element.
+    pub create_media_stream_playback: fn(element: &NodeCell, stream: InterfaceObjectRef) -> Rc<dyn MediaStreamPlayback>,
+    /// Runs the steps for where the media resource of the element is found to have the audio or video track.
+    pub audio_track_added: fn(element: &NodeCell, track: &Track),
+    pub video_track_added: fn(element: &NodeCell, track: &Track),
+    /// For a video element, sets its videoWidth and videoHeight attributes from its selected video track, if any.
+    pub set_video_dimensions_from_selected_video_track: fn(element: &NodeCell),
+    pub enable_an_audio_track_if_none_is_enabled: fn(element: &NodeCell),
+    pub select_a_video_track_if_none_is_selected: fn(element: &NodeCell),
+    pub remove_all_audio_and_video_tracks: fn(element: &NodeCell),
+    pub time_marches_on: fn(element: &NodeCell, reason: TimeMarchesOnReason),
+    /// Unsets the text track cue active flag of the cues of the text tracks of the element.
+    pub unset_active_flag_of_cues: fn(element: &NodeCell),
+    /// Queues the task again that performs automatic text track selection, if the load algorithm removed it.
+    pub text_track_tasks_removed: fn(element: &NodeCell),
 }
 
 static OPS: OnceLock<MediaElementOps> = OnceLock::new();
@@ -208,9 +238,6 @@ unsafe extern "C" {
         url: *const c_void,
         media_source: *mut *mut c_void,
     ) -> bool;
-
-    /// Runs the steps for where the media resource of `element` is found to have `track`, an FfiTrack.
-    fn web_html_media_element_track_added(element: RawNodeRef, track: *const c_void);
 }
 
 fn set_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
@@ -813,7 +840,7 @@ pub(crate) fn load_local_resource(
             core.set(MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
             listen_for_playback_manager_errors(main_thread, element);
             listen_to_playback_manager(main_thread, element, PlaybackManagerSource::MediaStream);
-            step(main_thread, element, MediaStep::PlayAssignedMediaStream);
+            play_media_stream(main_thread, element, media_provider);
         }
         MediaProviderKind::Blob => {
             // FIXME: Support File objects.
@@ -883,6 +910,82 @@ fn handle_data_request(main_thread: &mut MainThread<'_>, element: NodeRef, offse
     load_remote_resource(main_thread, element, offset);
 }
 
+/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+fn play_media_stream(main_thread: &mut MainThread<'_>, element: NodeRef, stream: InterfaceObjectRef) {
+    let media_stream_playback = (ops().create_media_stream_playback)(element.cell(), stream);
+    let core = media_core(&element);
+    core.state
+        .ensure()
+        .media_stream_playback
+        .replace(Some(Rc::clone(&media_stream_playback)));
+    core.set(MEDIA_PLAYS_MEDIA_STREAM, true);
+    let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
+    playback_manager.set_volume(media_core(&element).effective_media_volume());
+    playback_manager.start();
+
+    media_core(&element).set(MEDIA_STREAM_HAS_BEEN_ACTIVE, false);
+    // NB: A stream that has no track yet may never get one, so it doesn't hold up the document's load event, nor
+    //     count as a load in progress.
+    set_network_state(main_thread, element, NETWORK_IDLE);
+    set_delaying_the_load_event(main_thread, element, false);
+    if media_stream_playback.stream_is_active() {
+        on_media_stream_active_change(main_thread, element, true);
+    }
+}
+
+/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+pub(crate) fn on_media_stream_active_change(main_thread: &mut MainThread<'_>, element: NodeRef, active: bool) {
+    if media_stream_playback(&element).is_none() {
+        return;
+    }
+
+    if active && !media_core(&element).has(MEDIA_STREAM_HAS_BEEN_ACTIVE) {
+        media_core(&element).set(MEDIA_STREAM_HAS_BEEN_ACTIVE, true);
+        update_media_stream_ready_state(main_thread, element);
+        return;
+    }
+
+    // NB: A stream that has stopped being active ends playback once the media it gave has played out, at which point
+    //     the playback manager has ended. See has_ended_playback().
+    if active
+        && playback_manager_state(main_thread, element) == PlaybackState::Ended
+        && has_content_attribute(main_thread, element, ak::fly_string_raw!("autoplay"))
+    {
+        // Once playback has ended, it won't resume if new MediaStreamTracks are added to the MediaStream unless
+        // autoplay is true or the element is restarted, e.g., by the web application calling play().
+        // NB: Resuming by itself is autoplaying, which the user agent has to allow as it would at first.
+        if step(main_thread, element, MediaStep::IsAllowedToPlay) {
+            play_element(main_thread, element);
+        }
+    }
+    step(main_thread, element, MediaStep::UponHasEndedPlaybackPossiblyChanged);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+pub(crate) fn update_media_stream_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let Some(media_stream_playback) = media_stream_playback(&element) else {
+        return;
+    };
+    let core = media_core(&element);
+    if !core.has(MEDIA_STREAM_HAS_BEEN_ACTIVE) || core.ready_state.get() >= HAVE_METADATA {
+        return;
+    }
+
+    // -> Once enough of the media data has been fetched to determine the duration of the media resource, its
+    //    dimensions, and other metadata
+    // NB: Like other browsers, the element has the metadata of a stream once the stream has a track to play, and once
+    //     its tracks have been added, video tracks with their dimensions.
+    if media_stream_playback.is_adding_tracks() {
+        return;
+    }
+
+    // NB: A MediaStream is live and unbounded, so its duration is infinite and its data is always as complete as it
+    //     will get.
+    set_duration(main_thread, element, f64::INFINITY, None);
+    set_ready_state(main_thread, element, HAVE_METADATA);
+    set_ready_state(main_thread, element, HAVE_ENOUGH_DATA);
+}
+
 /// Gives `element` a new playback manager for media that a fetch or a MediaSource provides.
 fn create_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
     step(main_thread, element, MediaStep::CreatePlaybackManager);
@@ -924,11 +1027,16 @@ fn set_up_playback_manager_for_remote(main_thread: &mut MainThread<'_>, element:
                 listen_for_playback_manager_errors(main_thread, element);
 
                 // -> If the media resource is found to have an audio track
+                for track in &added_tracks.audio_tracks {
+                    (ops().audio_track_added)(element.cell(), track);
+                    if playback_manager_is_gone() {
+                        return;
+                    }
+                }
+
                 // -> If the media resource is found to have a video track
-                for track in added_tracks.audio_tracks.iter().chain(&added_tracks.video_tracks) {
-                    let track = FfiTrack::lend(track);
-                    // SAFETY: The element is live, and the track is lent for the call.
-                    unsafe { web_html_media_element_track_added(element, (&raw const track).cast()) };
+                for track in &added_tracks.video_tracks {
+                    (ops().video_track_added)(element.cell(), track);
                     if playback_manager_is_gone() {
                         return;
                     }
@@ -1361,11 +1469,7 @@ pub(crate) fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef
 
     // 5. For video elements, set the videoWidth and videoHeight attributes, and queue a media element task given the
     //    media element to fire an event named resize at the media element.
-    step(
-        main_thread,
-        element,
-        MediaStep::SetVideoDimensionsFromSelectedVideoTrack,
-    );
+    (ops().set_video_dimensions_from_selected_video_track)(element.cell());
 
     // 6. Set the readyState attribute to HAVE_METADATA.
     set_ready_state(main_thread, element, HAVE_METADATA);
@@ -1390,10 +1494,10 @@ pub(crate) fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef
     //            time.
 
     // 12. If there is no enabled audio track, then enable an audio track. This will cause a change event to be fired.
-    step(main_thread, element, MediaStep::EnableAnAudioTrackIfNoneIsEnabled);
+    (ops().enable_an_audio_track_if_none_is_enabled)(element.cell());
 
     // 13. If there is no selected video track, then select a video track. This will cause a change event to be fired.
-    step(main_thread, element, MediaStep::SelectAVideoTrackIfNoneIsSelected);
+    (ops().select_a_video_track_if_none_is_selected)(element.cell());
 
     // AD-HOC: Now that we've enabled one of each available track type, the playback manager can be started. If this
     //         causes the playback manager to exit the initial state, the ready state should change.
@@ -1460,7 +1564,7 @@ pub(crate) fn dedicated_media_source_failure_steps(
     detach_attached_media_source(main_thread, element);
 
     // 2. Forget the media element's media-resource-specific tracks.
-    step(main_thread, element, MediaStep::ForgetMediaResourceSpecificTracks);
+    forget_media_resource_specific_tracks(main_thread, element);
 
     // 3. Set the element's networkState attribute to the NETWORK_NO_SOURCE value.
     set_network_state(main_thread, element, NETWORK_NO_SOURCE);
@@ -1543,7 +1647,7 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
     }
 
     // NB: A track that is still being added may still fire events, and raise the readyState.
-    if step(main_thread, element, MediaStep::IsAddingMediaStreamTracks) {
+    if media_stream_playback(&element).is_some_and(|playback| playback.is_adding_tracks()) {
         return true;
     }
 
@@ -1631,14 +1735,12 @@ pub unsafe extern "C" fn rust_html_media_fetched_url(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_stop_suspending_the_download_after_a_track_change(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+pub(crate) fn stop_suspending_the_download_after_a_track_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // NB: The initial track selection happens before the first frame is available, and doesn't count as a change.
     if media_core(&element).ready_state.get() < HAVE_CURRENT_DATA {
         return;
     }
-    stop_suspending_the_download_after_first_frame(&mut main_thread, element);
+    stop_suspending_the_download_after_first_frame(main_thread, element);
 }
 
 #[unsafe(no_mangle)]
@@ -1681,12 +1783,6 @@ pub extern "C" fn rust_html_media_preload_or_autoplay_attribute_changed(element:
     }
     update_download_suspension(&mut main_thread, element);
     step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_update_ready_state(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    update_ready_state(&mut main_thread, element);
 }
 
 #[unsafe(no_mangle)]

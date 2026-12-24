@@ -30,8 +30,8 @@ use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::bindings::{
-    InterfaceObjectRef, MediaNumber, MediaObject, MediaSourceFailureSteps, OnMainThreadByContract, media_number,
-    media_object, queue_media_source_failure_steps,
+    HAVE_NOTHING, InterfaceObjectRef, MediaNumber, MediaObject, MediaSourceFailureSteps, OnMainThreadByContract,
+    media_number, media_object, media_ready_state, queue_media_source_failure_steps, set_media_duration,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;
@@ -50,6 +50,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::string_to_code_points;
 use crate::dom::event::Event;
 use crate::html::audio_track_list::AudioTrackList;
+use crate::html::html_media_element;
 use crate::html::text_track::{TextTrack, TextTrackMode};
 use crate::html::text_track_list::TextTrackList;
 use crate::html::track_event::{VideoTrackOrAudioTrackOrTextTrack, create_track_event};
@@ -69,25 +70,11 @@ pub(crate) enum TrackListKind {
 }
 
 unsafe extern "C" {
-    fn web_media_source_media_element_duration_changed(
-        media_element: *mut c_void,
-        new_duration: f64,
-        playback_position_before_the_change: f64,
-    );
     fn web_media_source_queue_a_media_source_task(
         media_element: *mut c_void,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-    pub(crate) fn web_media_source_media_element_has_error(media_element: *mut c_void) -> bool;
-    pub(crate) fn web_media_source_media_element_update_ready_state(media_element: *mut c_void);
-    fn web_media_source_media_element_ready_state_is_have_nothing(media_element: *mut c_void) -> bool;
-    pub(crate) fn web_media_source_media_element_add_track(
-        media_element: *mut c_void,
-        kind: TrackListKind,
-        track: *mut c_void,
-    );
-    fn web_media_source_media_element_remove_track(media_element: *mut c_void, kind: TrackListKind, track: *mut c_void);
     pub(crate) fn web_media_source_queue_media_element_track_event(
         media_element: *mut c_void,
         kind: TrackListKind,
@@ -428,6 +415,11 @@ impl MediaSource {
             "the MediaSource is attached to a media element"
         );
         media_element
+    }
+
+    pub(crate) fn media_element_node(&self) -> DomNode {
+        // SAFETY: The media element is live.
+        unsafe { DomNode::from_ptr(self.media_element()) }.expect("the media element is not null")
     }
 
     pub(crate) fn queue_a_media_source_task<C: Trace + Clone + 'static>(
@@ -817,14 +809,7 @@ impl MediaSource {
             );
 
             // 3. Remove audio track from the HTMLMediaElement audioTracks list.
-            // SAFETY: The media element and the track are live.
-            unsafe {
-                web_media_source_media_element_remove_track(
-                    media_element,
-                    TrackListKind::Audio,
-                    cell_into_abi(audio_track),
-                );
-            }
+            html_media_element::remove_audio_track(vm, &audio_track.base().media_element_node(), audio_track);
             // NOTE: This should trigger AudioTrackList [HTML] logic to queue a task to fire an event named removetrack
             //       using TrackEvent with the track attribute initialized to audio track, at the HTMLMediaElement
             //       audioTracks list. If the enabled attribute on audio track was true at the beginning of this removal
@@ -877,14 +862,7 @@ impl MediaSource {
             );
 
             // 3. Remove video track from the HTMLMediaElement videoTracks list.
-            // SAFETY: The media element and the track are live.
-            unsafe {
-                web_media_source_media_element_remove_track(
-                    media_element,
-                    TrackListKind::Video,
-                    cell_into_abi(video_track),
-                );
-            }
+            html_media_element::remove_video_track(vm, &video_track.base().media_element_node(), video_track);
             // NOTE: This should trigger VideoTrackList [HTML] logic to queue a task to fire an event named removetrack
             //       using TrackEvent with the track attribute initialized to video track, at the HTMLMediaElement
             //       videoTracks list. If the selected attribute on video track was true at the beginning of this removal
@@ -1075,19 +1053,13 @@ impl MediaSource {
     }
 
     fn media_element_ready_state_is_have_nothing(&self) -> bool {
-        // SAFETY: The media element is live.
-        unsafe { web_media_source_media_element_ready_state_is_have_nothing(self.media_element()) }
+        let media_element = self.media_element_node();
+        media_ready_state(media_element.on_main_thread(), media_element.cell()) == u16::from(HAVE_NOTHING)
     }
 
     fn queue_media_element_failure_steps(&self, failure_steps: MediaSourceFailureSteps) {
-        // SAFETY: The media element is live, and a MediaSource is used on the main thread.
-        unsafe {
-            queue_media_source_failure_steps(
-                OnMainThreadByContract::new(),
-                &*self.media_element().cast::<NodeCell>(),
-                failure_steps,
-            );
-        }
+        let media_element = self.media_element_node();
+        queue_media_source_failure_steps(media_element.on_main_thread(), media_element.cell(), failure_steps);
     }
 
     pub(crate) fn duration_value(&self) -> f64 {
@@ -1179,24 +1151,17 @@ impl MediaSource {
         // FIXME: Mirror to the Window when workers are supported.
         //    1. Update the media element's duration to new duration.
         // NB: Sample before the manager clamps a pending seek to the new duration.
-        let media_element = self.media_element();
-        // SAFETY: The media element is live, and a MediaSource is used on the main thread.
-        let playback_position = unsafe {
-            media_number(
-                OnMainThreadByContract::new(),
-                &*media_element.cast::<NodeCell>(),
-                MediaNumber::CurrentPlaybackPosition,
-            )
-        };
+        let media_element = self.media_element_node();
+        let cx = media_element.on_main_thread();
+        let playback_position = media_number(cx, media_element.cell(), MediaNumber::CurrentPlaybackPosition);
         let mut duration = Duration::max();
         if !new_duration.is_infinite() {
             duration = Duration::from_seconds_f64(new_duration);
         }
-        playback_manager_of(media_element).set_duration(duration);
+        playback_manager_of(media_element.as_ptr()).set_duration(duration);
 
         //    2. Run the HTMLMediaElement duration change algorithm.
-        // SAFETY: The media element is live.
-        unsafe { web_media_source_media_element_duration_changed(media_element, new_duration, playback_position) };
+        set_media_duration(cx, media_element.cell(), new_duration, playback_position);
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-setliveseekablerange

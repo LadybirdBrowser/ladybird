@@ -21,16 +21,14 @@ class PlaybackManagerField {
 
 public:
     PlaybackManagerField() = default;
-    ~PlaybackManagerField() { clear(); }
+    ~PlaybackManagerField()
+    {
+        if (m_playback_manager)
+            RustFFI::media_client_playback_manager_destroy(m_playback_manager);
+    }
 
     RustFFI::RemotePlaybackManager const* playback_manager() const { return m_playback_manager; }
     u64 generation() const { return m_generation; }
-
-    void clear()
-    {
-        if (auto const* playback_manager = exchange(m_playback_manager, nullptr))
-            RustFFI::media_client_playback_manager_destroy(playback_manager);
-    }
 
 private:
     RustFFI::RemotePlaybackManager const* m_playback_manager { nullptr };

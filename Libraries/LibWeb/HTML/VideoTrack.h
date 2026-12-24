@@ -8,22 +8,14 @@
 
 #pragma once
 
-#include <LibWeb/HTML/MediaTrackBase.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/media.html#videotrack
-class VideoTrack final : public MediaTrackBase {
+// VideoTrack is implemented in Bindings/Rust/src/html/video_track.rs.
+class VideoTrack final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(VideoTrack, video_track)
-
-public:
-    [[nodiscard]] static GC::Ref<VideoTrack> create(GC::Ref<HTMLMediaElement>, MediaClient::Track const&);
-
-    bool selected() const;
-    void set_selected(bool);
-
-    // Unselects the other tracks in the media element's list of video tracks, where this track is selected.
-    void unselect_the_other_tracks_in_the_media_element(VideoTrackList& media_element_video_tracks);
 };
 
 }

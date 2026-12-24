@@ -19,7 +19,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::html::media_track::web_html_media_element_update_representation;
+use crate::html::html_media_element;
 use crate::html::video_track::VideoTrack;
 
 // https://html.spec.whatwg.org/multipage/media.html#videotracklist
@@ -101,7 +101,7 @@ impl VideoTrackList {
         true
     }
 
-    fn remove_all_tracks(&self, vm: &Vm) {
+    pub(crate) fn remove_all_tracks(&self, vm: &Vm) {
         for track in self.video_tracks.borrow().iter() {
             track.set_selected_value(vm, false);
             track.remove_video_track_list(vm, self.this());
@@ -143,8 +143,7 @@ impl VideoTrackList {
 
     fn update_representation(&self) {
         if let Some(media_element) = &self.media_element {
-            // SAFETY: The media element is live.
-            unsafe { web_html_media_element_update_representation(media_element.as_ptr()) };
+            html_media_element::update_representation(media_element);
         }
     }
 
@@ -182,35 +181,8 @@ pub extern "C" fn web_rust_video_track_list_event_target(list: &InterfaceCell) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_add_track(list: &InterfaceCell, track: &InterfaceCell) {
-    let vm = list.vm();
-    list.implementation::<VideoTrackList>()
-        .add_track(vm, track.object::<VideoTrack>());
-}
-
-/// Removes the track from the list, and answers whether the list had it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_remove_track(list: &InterfaceCell, track: &InterfaceCell) -> bool {
-    let vm = list.vm();
-    list.implementation::<VideoTrackList>()
-        .remove_track(vm, track.object::<VideoTrack>())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_remove_all_tracks(list: &InterfaceCell) {
-    let vm = list.vm();
-    list.implementation::<VideoTrackList>().remove_all_tracks(vm);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_video_track_list_length(list: &InterfaceCell) -> usize {
     list.implementation::<VideoTrackList>().video_tracks.borrow().len()
-}
-
-/// The cell of the track at the index of the list, which is less than its length.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_item(list: &InterfaceCell, index: usize) -> *mut c_void {
-    cell_into_abi(list.implementation::<VideoTrackList>().video_tracks.borrow()[index])
 }
 
 #[unsafe(no_mangle)]

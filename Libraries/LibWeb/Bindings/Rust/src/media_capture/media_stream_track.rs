@@ -14,7 +14,7 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{self as raw, ThrowCompletionOr, Trace, Vm};
+use libjs_rust::api::{self as raw, Gc, GcWeak, ThrowCompletionOr, Trace, Vm};
 use libweb_rust::crypto::crypto::generate_random_uuid;
 
 use super::canvas_capture_media_stream_track::CanvasCaptureMediaStreamTrack;
@@ -188,6 +188,14 @@ impl MediaStreamTrack {
         self.muted.get()
     }
 
+    pub(crate) fn label_value(&self) -> &Utf16String {
+        &self.label
+    }
+
+    pub(crate) fn enabled_value(&self) -> bool {
+        self.enabled.get()
+    }
+
     pub(crate) fn is_live(&self) -> bool {
         self.ready_state.get() == MediaStreamTrackState::Live
     }
@@ -200,7 +208,7 @@ impl MediaStreamTrack {
         *self.settings.borrow_mut() = settings;
     }
 
-    pub(super) fn media(&self) -> &CppCell {
+    pub(crate) fn media(&self) -> &CppCell {
         &self.media
     }
 
@@ -465,6 +473,24 @@ impl AnyMediaStreamTrack {
         // SAFETY: The media and the track are live.
         unsafe { web_track_media_set_track(self.media.as_ptr(), self.as_abi()) };
         self.update_audio_silence_state();
+    }
+}
+
+pub(crate) struct WeakMediaStreamTrack(GcWeak<c_void>);
+
+impl WeakMediaStreamTrack {
+    pub(crate) fn new(vm: &Vm, track: AnyMediaStreamTrack) -> Self {
+        let cell = NonNull::new(track.as_abi()).expect("a track has a cell");
+        // SAFETY: The track is live.
+        Self(GcWeak::new(vm.heap(), unsafe { Gc::from_non_null(cell) }))
+    }
+
+    pub(crate) fn get(&self) -> Option<AnyMediaStreamTrack> {
+        let cell = self.0.get()?;
+        // SAFETY: A cell that the weak reference still has is live, and it is that of a track.
+        Some(AnyMediaStreamTrack::from_abi(unsafe {
+            InterfaceCell::from_raw(cell.as_ptr())
+        }))
     }
 }
 

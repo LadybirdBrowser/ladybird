@@ -15,8 +15,8 @@
 #include <LibAudio/Forward.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/MediaClient/DecoderError.h>
 #include <LibWeb/MediaClient/RustFFI.h>
-#include <LibWeb/MediaClient/Track.h>
 
 namespace MediaClient {
 

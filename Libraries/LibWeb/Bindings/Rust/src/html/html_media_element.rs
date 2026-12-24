@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2023-2026, Tim Flynn <trflynn89@ladybird.org>
+ * Copyright (c) 2025-2026, Gregory Bertilson <gregory@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -8,23 +10,32 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libhttp_rust::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderListView};
 use libjs_rust::api::{Date, Object, Trace, Value, Vm};
 use libmedia_rust::media_support::MediaSupport;
+use libmedia_rust::track::Track;
+use libmedia_rust::track_type::TrackType;
+use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HAVE_NOTHING, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaException, MediaFlag,
-    MediaNumber, MediaObject, MediaProviderKind, MediaSteps, RemoteFetchData, register_media_element_ops,
+    self as dom_bindings, HAVE_NOTHING, InterfaceObjectRef, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps,
+    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaStep, MediaSteps, RemoteFetchData,
+    register_media_element_ops,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::media_element_playback_manager;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, interface_object_ref, realm_of_node_document};
+use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::interface::{
+    Ref, cell_from_abi, cell_into_abi, interface_cell, interface_object_ref, realm_of_node_document,
+};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -32,14 +43,19 @@ use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::infrastructure::http::requests::{Destination, InitiatorType, materialize};
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, InfrastructureResponse};
 use crate::file_api::blob::AnyBlob;
+use crate::html::audio_track::AudioTrack;
 use crate::html::audio_track_list::AudioTrackList;
 use crate::html::cors_setting_attribute::cors_setting_attribute_from_keyword;
 use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
 use crate::html::media_error::MediaError;
+use crate::html::media_stream_playback::{ActivityOf, MediaStreamPlayback};
+use crate::html::media_track::MediaTrackBase;
 use crate::html::text_track::{TextTrack, TextTrackKind};
 use crate::html::text_track_list::{self, TextTrackList};
 use crate::html::time_ranges::{TimeRange, TimeRanges};
+use crate::html::track_event::{VideoTrackOrAudioTrackOrTextTrack, create_track_event};
+use crate::html::video_track::VideoTrack;
 use crate::html::video_track_list::VideoTrackList;
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_source_extensions::media_source::{
@@ -73,6 +89,14 @@ unsafe extern "C" {
         first_byte: u64,
         fetch_generation: u32,
     ) -> *mut c_void;
+
+    fn web_html_media_element_attach_selected_video_track_sink(element: *mut c_void, track_identifier: u64);
+
+    /// Lets go of the video sink that the element shows, and answers whether there was one.
+    fn web_html_media_element_release_active_video_sink(element: *mut c_void) -> bool;
+
+    /// Does nothing for an element that is not a video element.
+    fn web_html_media_element_set_intrinsic_video_dimensions(element: *mut c_void, width: u32, height: u32);
 }
 
 /// Registers what these bindings do for media elements, which each agent does as it starts.
@@ -84,6 +108,18 @@ pub(crate) fn register() {
         media_source_set_assigned_to_media_element,
         media_source_set_ready_state_to_open_and_fire_sourceopen_event,
         media_source_detach_from_media_element,
+        create_media_stream_playback,
+        audio_track_added: |element, track| on_audio_track_added(Vm::of_this_thread(), &DomNode::from(element), track),
+        video_track_added: |element, track| on_video_track_added(Vm::of_this_thread(), &DomNode::from(element), track),
+        set_video_dimensions_from_selected_video_track,
+        enable_an_audio_track_if_none_is_enabled,
+        select_a_video_track_if_none_is_selected,
+        remove_all_audio_and_video_tracks,
+        time_marches_on: |element, reason| text_track_list(element).time_marches_on(Vm::of_this_thread(), reason),
+        unset_active_flag_of_cues: |element| text_track_list(element).unset_active_flag_of_cues(),
+        text_track_tasks_removed: |element| {
+            TextTrackList::media_element_tasks_removed(Vm::of_this_thread(), text_track_list(element));
+        },
     });
 }
 
@@ -404,8 +440,438 @@ fn verify_a_media_response(
     Ok(())
 }
 
+fn media_step(this: &DomNode, step: MediaStep) -> bool {
+    dom_bindings::media_step(this.on_main_thread(), this.cell(), step)
+}
+
+pub(crate) fn update_representation(media_element: &CppCell) {
+    // SAFETY: The cell is that of a live media element.
+    let this = unsafe { DomNode::from_ptr(media_element.as_ptr()) }.expect("a CppCell holds a cell");
+    media_step(&this, MediaStep::UpdateRepresentation);
+}
+
+fn playback_manager(this: &DomNode) -> Option<Rc<RemotePlaybackManager>> {
+    media_element_playback_manager(this.on_main_thread(), this.cell())
+}
+
+fn audio_track_list(this: &DomNode) -> Ref<AudioTrackList> {
+    // SAFETY: LibWeb returns the live cell of the AudioTrackList of the element, which the element keeps alive.
+    unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Audio)) }
+}
+
+fn video_track_list(this: &DomNode) -> Ref<VideoTrackList> {
+    // SAFETY: LibWeb returns the live cell of the VideoTrackList of the element, which the element keeps alive.
+    unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Video)) }
+}
+
+pub(crate) fn add_audio_track(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
+    audio_track_list(this).add_track(vm, audio_track);
+    if audio_track.enabled_value() {
+        update_playback_of_audio_track(this, &audio_track, true);
+    }
+}
+
+pub(crate) fn remove_audio_track(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
+    if audio_track_list(this).remove_track(vm, audio_track) && audio_track.enabled_value() {
+        update_playback_of_audio_track(this, &audio_track, false);
+    }
+}
+
+pub(crate) fn update_playback_of_audio_track(this: &DomNode, audio_track: &AudioTrack, enabled: bool) {
+    let Some(playback_manager) = playback_manager(this) else {
+        return;
+    };
+
+    let track = audio_track.base().track_in_playback_manager();
+    if playback_manager.audio_tracks().contains(track) {
+        if enabled {
+            playback_manager.enable_an_audio_track(track.identifier() as u64);
+        } else {
+            playback_manager.disable_an_audio_track(track.identifier() as u64);
+        }
+        dom_bindings::stop_suspending_media_download_after_a_track_change(this.on_main_thread(), this.cell());
+    }
+
+    media_step(this, MediaStep::UpdateAudioPlayState);
+    media_step(this, MediaStep::UpdateScreenWakeLock);
+}
+
+pub(crate) fn add_video_track(vm: &Vm, this: &DomNode, video_track: Ref<VideoTrack>) {
+    let video_tracks = video_track_list(this);
+    video_tracks.add_track(vm, video_track);
+    if !video_track.selected_value() {
+        return;
+    }
+    // A SourceBuffer selects its first video track before the track is in this list, so another SourceBuffer's track
+    // may be selected here already.
+    video_track.unselect_the_other_tracks_in_the_media_element(vm, &video_tracks);
+    select_video_track(this, Some(video_track));
+}
+
+pub(crate) fn remove_video_track(vm: &Vm, this: &DomNode, video_track: Ref<VideoTrack>) {
+    if video_track_list(this).remove_track(vm, video_track)
+        && selected_video_track(this).is_some_and(|selected| selected.as_ptr() == video_track.as_ptr())
+    {
+        select_video_track(this, None);
+    }
+}
+
+fn selected_video_track(this: &DomNode) -> Option<Ref<VideoTrack>> {
+    let video_track = dom_bindings::media_selected_video_track(this.on_main_thread(), this.cell())?;
+    // SAFETY: The object is the live cell of a VideoTrack.
+    Some(unsafe { cell_from_abi(video_track.as_ptr()) })
+}
+
+pub(crate) fn select_video_track(this: &DomNode, video_track: Option<Ref<VideoTrack>>) {
+    let Some(playback_manager) = playback_manager(this) else {
+        return;
+    };
+
+    if let Some(video_track) = &video_track
+        && !playback_manager
+            .video_tracks()
+            .contains(video_track.base().track_in_playback_manager())
+    {
+        return;
+    }
+
+    dom_bindings::set_media_selected_video_track(
+        this.on_main_thread(),
+        this.cell(),
+        video_track.map(interface_object_ref),
+    );
+    dom_bindings::stop_suspending_media_download_after_a_track_change(this.on_main_thread(), this.cell());
+    if let Some(video_track) = video_track {
+        let track = video_track.base().track_in_playback_manager();
+        // SAFETY: The element is live.
+        unsafe {
+            web_html_media_element_attach_selected_video_track_sink(this.as_ptr(), track.identifier() as u64);
+        }
+        if track.video_data().pixel_width != 0 && track.video_data().pixel_height != 0 {
+            set_intrinsic_video_dimensions(this, track);
+        }
+    } else {
+        // SAFETY: The element is live.
+        let had_video_sink = unsafe { web_html_media_element_release_active_video_sink(this.as_ptr()) };
+        if had_video_sink {
+            media_step(this, MediaStep::ClearVideoDimensions);
+        }
+    }
+
+    media_step(this, MediaStep::UpdateScreenWakeLock);
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn set_intrinsic_video_dimensions(this: &DomNode, track: &Track) {
+    let video_data = track.video_data();
+    // SAFETY: The element is live.
+    unsafe {
+        web_html_media_element_set_intrinsic_video_dimensions(
+            this.as_ptr(),
+            video_data.pixel_width as u32,
+            video_data.pixel_height as u32,
+        );
+    }
+}
+
+fn set_video_dimensions_from_selected_video_track(element: &NodeCell) {
+    let this = DomNode::from(element);
+    if let Some(video_track) = selected_video_track(&this) {
+        set_intrinsic_video_dimensions(&this, video_track.base().track_in_playback_manager());
+    }
+}
+
+fn enable_an_audio_track_if_none_is_enabled(element: &NodeCell) {
+    let audio_tracks = audio_track_list(&DomNode::from(element));
+    let first_track = audio_tracks.audio_tracks().first().copied();
+    if !audio_tracks.has_enabled_track()
+        && let Some(audio_track) = first_track
+    {
+        audio_track.set_enabled_value(Vm::of_this_thread(), true);
+    }
+}
+
+fn select_a_video_track_if_none_is_selected(element: &NodeCell) {
+    let video_tracks = video_track_list(&DomNode::from(element));
+    let first_track = video_tracks.video_tracks().first().copied();
+    if video_tracks.selected_index_value() == -1
+        && let Some(video_track) = first_track
+    {
+        video_track.set_selected_value(Vm::of_this_thread(), true);
+    }
+}
+
+fn remove_all_audio_and_video_tracks(element: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    let this = DomNode::from(element);
+    audio_track_list(&this).remove_all_tracks(vm);
+    video_track_list(&this).remove_all_tracks(vm);
+}
+
+fn text_track_list(element: &NodeCell) -> Ref<TextTrackList> {
+    let text_tracks = media_element_track_list(DomNode::from(element).as_ptr(), TrackListKind::Text);
+    // SAFETY: LibWeb returns the live cell of the TextTrackList of the element, which the element keeps alive.
+    unsafe { cell_from_abi(text_tracks) }
+}
+
+fn dispatch_track_event(
+    vm: &Vm,
+    this: &DomNode,
+    list: &CppEventTarget,
+    name: &'static str,
+    track: VideoTrackOrAudioTrackOrTextTrack,
+) {
+    list.dispatch_event(create_track_event(
+        vm,
+        realm_of_node_document(this.as_ptr()),
+        name,
+        track,
+    ));
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+fn on_audio_track_added(vm: &Vm, this: &DomNode, track: &Track) {
+    // 1. Create an AudioTrack object to represent the audio track.
+    let audio_track = AudioTrack::create(vm, this, track);
+
+    // 2. Update the media element's audioTracks attribute's AudioTrackList object with the new AudioTrack object.
+    let audio_tracks = audio_track_list(this);
+    audio_tracks.add_track(vm, audio_track);
+
+    // 3. Let enable be unknown.
+    let mut enable = None;
+
+    // 4. If either the media resource or the URL of the current media resource indicate a particular set of audio
+    //    tracks to enable, or if the user agent has information that would facilitate the selection of specific audio
+    //    tracks to improve the user's experience, then: if this audio track is one of the ones to enable, then set
+    //    enable to true, otherwise, set enable to false.
+    let preferred_audio_track = playback_manager(this)
+        .expect("the element has a playback manager")
+        .preferred_audio_track();
+    if let Some(preferred_audio_track) = preferred_audio_track {
+        if *track == preferred_audio_track && !flag(this, MediaFlag::HasEnabledPreferredAudioTrack) {
+            enable = Some(true);
+            set_flag(this, MediaFlag::HasEnabledPreferredAudioTrack, true);
+        } else {
+            enable = Some(false);
+        }
+    }
+
+    // 5. If enable is still unknown, then, if the media element does not yet have an enabled audio track, then set
+    //    enable to true, otherwise, set enable to false.
+    let enable = enable.unwrap_or_else(|| !audio_tracks.has_enabled_track());
+
+    // 6. If enable is true, then enable this audio track, otherwise, do not enable this audio track.
+    if enable {
+        audio_track.set_enabled_value(vm, true);
+    }
+
+    // 7. Fire an event named addtrack at this AudioTrackList object, using TrackEvent, with the track attribute
+    //    initialized to the new AudioTrack object.
+    dispatch_track_event(
+        vm,
+        this,
+        audio_tracks.event_target(),
+        "addtrack",
+        VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),
+    );
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+fn on_video_track_added(vm: &Vm, this: &DomNode, track: &Track) {
+    // 1. Create a VideoTrack object to represent the video track.
+    let video_track = VideoTrack::create(vm, this, track);
+
+    // 2. Update the media element's videoTracks attribute's VideoTrackList object with the new VideoTrack object.
+    let video_tracks = video_track_list(this);
+    video_tracks.add_track(vm, video_track);
+
+    // 3. Let enable be unknown.
+    let mut enable = None;
+
+    // 4. If either the media resource or the URL of the current media resource indicate a particular set of video
+    //    tracks to enable, or if the user agent has information that would facilitate the selection of specific video
+    //    tracks to improve the user's experience, then: if this video track is the first such video track, then set
+    //    enable to true, otherwise, set enable to false.
+    let preferred_video_track = playback_manager(this)
+        .expect("the element has a playback manager")
+        .preferred_video_track();
+    if let Some(preferred_video_track) = preferred_video_track {
+        if *track == preferred_video_track && !flag(this, MediaFlag::HasSelectedPreferredVideoTrack) {
+            enable = Some(true);
+            set_flag(this, MediaFlag::HasSelectedPreferredVideoTrack, true);
+        } else {
+            enable = Some(false);
+        }
+    }
+
+    // 5. If enable is still unknown, then, if the media element does not yet have a selected video track, then set
+    //    enable to true, otherwise, set enable to false.
+    let enable = enable.unwrap_or_else(|| video_tracks.selected_index_value() == -1);
+
+    // 6. If enable is true, then select this track and unselect any previously selected video tracks, otherwise, do
+    //    not select this video track. If other tracks are unselected, then a change event will be fired.
+    if enable {
+        video_track.set_selected_value(vm, true);
+    }
+
+    // 7. Fire an event named addtrack at this VideoTrackList object, using TrackEvent, with the track attribute
+    //    initialized to the new VideoTrack object.
+    dispatch_track_event(
+        vm,
+        this,
+        video_tracks.event_target(),
+        "addtrack",
+        VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
+    );
+}
+
+/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+fn create_media_stream_playback(
+    element: &NodeCell,
+    stream: InterfaceObjectRef,
+) -> Rc<dyn dom_bindings::MediaStreamPlayback> {
+    let this = DomNode::from(element);
+    // NB: An audio element has ended playback once the stream is inaudible, and a video element once it is inactive.
+    let is_audio_element = dom_bindings::node_is_a(this.on_main_thread(), element, NodeClassId::HTMLAudioElement);
+    let activity_of = if is_audio_element {
+        ActivityOf::AudioTracks
+    } else {
+        ActivityOf::AnyTrack
+    };
+    MediaStreamPlayback::create(
+        Vm::of_this_thread(),
+        &this,
+        playback_manager(&this).expect("the element has a playback manager"),
+        interface_cell(&stream).object(),
+        activity_of,
+    )
+}
+
+/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+pub(crate) fn on_media_stream_track_added(vm: &Vm, this: &DomNode, track: &Track, media_stream_track_id: Utf16String) {
+    if playback_manager(this).is_none() || !flag(this, MediaFlag::PlaysMediaStream) {
+        return;
+    }
+
+    // Whenever an AudioTrack or a VideoTrack is created, the id and label attributes must be initialized to the
+    // corresponding attributes of the MediaStreamTrack, the kind attribute must be initialized to "main" and the
+    // language attribute to the empty string.
+    // NB: The label and kind are the playback's track's already.
+    if track.r#type() == TrackType::Video {
+        let video_track = VideoTrack::create(vm, this, track);
+        video_track.base().set_id(media_stream_track_id);
+        let video_tracks = video_track_list(this);
+        video_tracks.add_track(vm, video_track);
+        // NB: The first video track of the stream is selected, which is whichever is added while none is. The playback
+        //     manager's preferred track is not asked about, as a stream's tracks can leave before they are added.
+        if video_tracks.selected_index_value() == -1 {
+            video_track.set_selected_value(vm, true);
+        }
+        dispatch_track_event(
+            vm,
+            this,
+            video_tracks.event_target(),
+            "addtrack",
+            VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
+        );
+        dom_bindings::update_media_stream_ready_state(this.on_main_thread(), this.cell());
+        return;
+    }
+
+    // All of the stream's audio tracks are enabled, and play mixed together.
+    let audio_track = AudioTrack::create(vm, this, track);
+    audio_track.base().set_id(media_stream_track_id);
+    let audio_tracks = audio_track_list(this);
+    audio_tracks.add_track(vm, audio_track);
+    audio_track.set_enabled_value(vm, true);
+
+    dispatch_track_event(
+        vm,
+        this,
+        audio_tracks.event_target(),
+        "addtrack",
+        VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),
+    );
+    dom_bindings::update_media_stream_ready_state(this.on_main_thread(), this.cell());
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource
+pub(crate) fn on_media_stream_track_removed(this: &DomNode, track_identifier: u64) {
+    // NB: A MediaStreamTrack that leaves the stream, or ends while the stream goes on, ends the track that played it,
+    //     all of whose media data is then before the earliest possible position, as a stream has only the present to
+    //     play.
+    // If at any time the user agent learns that an audio or video track has ended and all media data relating to that
+    // track corresponds to parts of the media timeline that are before the earliest possible position, the user agent
+    // may queue a media element task given the media element to run these steps:
+    dom_bindings::queue_a_media_element_task_kept_until_runnable(this.on_main_thread(), this.cell(), move |element| {
+        let vm = Vm::of_this_thread();
+        let this = &DomNode::from(element);
+        if !flag(this, MediaFlag::PlaysMediaStream) {
+            return;
+        }
+
+        // 1. Remove the track from the audioTracks attribute's AudioTrackList object or the videoTracks attribute's
+        //    VideoTrackList object as appropriate.
+        let is_the_track =
+            |track: &MediaTrackBase| track.track_in_playback_manager().identifier() as u64 == track_identifier;
+        let video_tracks = video_track_list(this);
+        let video_track = video_tracks
+            .video_tracks()
+            .iter()
+            .find(|video_track| is_the_track(video_track.base()))
+            .copied();
+        if let Some(video_track) = video_track {
+            let was_selected = video_track.selected_value();
+            remove_video_track(vm, this, video_track);
+
+            // 2. Fire an event named removetrack at the media element's aforementioned AudioTrackList or
+            //    VideoTrackList object, using TrackEvent, with the track attribute initialized to the AudioTrack or
+            //    VideoTrack object representing the track.
+            dispatch_track_event(
+                vm,
+                this,
+                video_tracks.event_target(),
+                "removetrack",
+                VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
+            );
+
+            // NB: Like other browsers, the element goes on to show another of the stream's video tracks, rather than
+            //     none.
+            if was_selected {
+                select_a_video_track_if_none_is_selected(element);
+            }
+            return;
+        }
+
+        let audio_tracks = audio_track_list(this);
+        let audio_track = audio_tracks
+            .audio_tracks()
+            .iter()
+            .find(|audio_track| is_the_track(audio_track.base()))
+            .copied();
+        let Some(audio_track) = audio_track else {
+            // NB: The track may have left before it was added, while the element was waiting for it.
+            dom_bindings::update_media_stream_ready_state(this.on_main_thread(), this.cell());
+            return;
+        };
+        remove_audio_track(vm, this, audio_track);
+        dispatch_track_event(
+            vm,
+            this,
+            audio_tracks.event_target(),
+            "removetrack",
+            VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),
+        );
+    });
+}
+
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
     dom_bindings::media_flag(this.on_main_thread(), this.cell(), flag)
+}
+
+fn set_flag(this: &DomNode, flag: MediaFlag, value: bool) {
+    dom_bindings::set_media_flag(this.on_main_thread(), this.cell(), flag, value);
 }
 
 fn number(this: &DomNode, number: MediaNumber) -> f64 {
@@ -627,7 +1093,7 @@ fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
 
     // 1. If the media element is not allowed to play, then return a promise rejected with a "NotAllowedError"
     //    DOMException.
-    if !dom_bindings::media_is_allowed_to_play(on_main_thread, this) {
+    if !dom_bindings::media_step(on_main_thread, this, MediaStep::IsAllowedToPlay) {
         promise.reject_with_exception(
             vm,
             dom_exception(
@@ -694,14 +1160,12 @@ pub(crate) fn set_muted(this: &DomNode, _: &BrandedCallContext<'_>, value: bool)
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
 pub(crate) fn audio_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioTrackList>> {
-    // SAFETY: LibWeb returns the live cell of the AudioTrackList of the element, which the element keeps alive.
-    Ok(unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Audio)) })
+    Ok(audio_track_list(this))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
 pub(crate) fn video_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<VideoTrackList>> {
-    // SAFETY: LibWeb returns the live cell of the VideoTrackList of the element, which the element keeps alive.
-    Ok(unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Video)) })
+    Ok(video_track_list(this))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
