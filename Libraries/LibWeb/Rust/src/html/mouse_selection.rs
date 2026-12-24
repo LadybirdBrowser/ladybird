@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use libgc_api::{Trace, Visitor};
 
 use crate::css::css_enums::{positioning, user_select};
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelRect};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
@@ -26,6 +26,7 @@ use crate::dom::cssom_view::{
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_steps::element_box_kind;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -275,6 +276,8 @@ pub(super) struct Hit {
     /// The box that was hit, if it is committed.
     pub(super) row: Option<NodeSlotId>,
     pub(super) is_text_fragment: bool,
+    /// The offset in the text of the node that was hit, or 0.
+    pub(super) index_in_node: usize,
     /// The box whose resize handle was hit, if one was.
     pub(super) resize_handle: Option<NodeSlotId>,
     pub(super) is_scrollbar: bool,
@@ -318,8 +321,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         document.document_core().style_engine_host()
     }
 
-    /// The hit test query of the document, after it published its image map areas and prepared its paint properties,
-    /// as Document::prepare_hit_test_query() makes it.
+    /// The hit test query of the document, after it published its image map areas and prepared its paint properties.
     fn hit_test_query(&mut self, visual_animation_sample_time_ns: Option<i64>) -> Option<FfiHitTestQuery> {
         if !self.facts.is_rendered {
             return None;
@@ -383,6 +385,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             node,
             row,
             is_text_fragment: hit.resolved.is_text_fragment,
+            index_in_node: hit.resolved.index_in_node,
             resize_handle,
             is_scrollbar,
         })
@@ -2060,6 +2063,15 @@ pub fn point_is_in_viewport_outside_other_shadow_trees(
         ControlFlow::Break(())
     });
     root.is_none_or(|root| !root.is_shadow_root() || is_allowed_shadow_root(root.cell()))
+}
+
+/// The node that a hit test of `document` finds at `point` in its visual viewport, or null, for WebDriver.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_node_at_point(document: EntryNode<'_>, point: FfiCssPixelPoint) -> *const NodeCell {
+    let (mut main_thread, document) = document.enter();
+    hit_test(&mut main_thread, document, point.into(), None)
+        .and_then(|hit| hit.node)
+        .map_or(core::ptr::null(), |node| core::ptr::from_ref(node.cell()))
 }
 
 /// Hands `append` each element of what elementsFromPoint() answers for `context`, a document or a shadow root, in

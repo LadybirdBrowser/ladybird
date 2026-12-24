@@ -15,6 +15,7 @@ use core::ptr::NonNull;
 use core::time::Duration;
 
 use ak::{Utf16FlyString, Utf16String};
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{
     CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
     MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
@@ -23,6 +24,7 @@ use libjs_rust::api::{
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing;
+use libweb_rust::html::pointer_input;
 
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
@@ -293,7 +295,6 @@ unsafe extern "C" {
     fn web_internals_active_media_session_state(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_now_playing_state_for_testing(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
-    fn web_internals_hit_test(window: *mut c_void, x: f64, y: f64, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_image_animation_state_for_url(
         exception: *mut HookException,
         window: *mut c_void,
@@ -1348,12 +1349,33 @@ impl Internals {
         x: f64,
         y: f64,
     ) -> WebIdlResult<Option<world::Value<'w>>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report_value(cx, None, &["node"], |context, steps| unsafe {
-            web_internals_hit_test(window, x, y, context, steps);
+        let position = CssPixelPoint {
+            x: CssPixels::nearest_value_for(x),
+            y: CssPixels::nearest_value_for(y),
+        };
+        let document = document(cx);
+        // NB: The layout tree that is hit tested may not have been built yet.
+        if !pointer_input::update_layout(&*cx, document.cell()) {
+            return Ok(None);
+        }
+        let Some(hit) = pointer_input::hit_test(&*cx, document.cell(), position, None) else {
+            return Ok(None);
+        };
+        let vm = cx.vm();
+        // SAFETY: The node that was hit is live.
+        let node = hit.node.map_or(Value::NULL, |node| {
+            Value::from_object(wrap_node_in_realm(cx.realm(), unsafe { node.as_ref() }))
         });
-        Ok(report.is_object().then(|| report.to_world_value(cx)))
+        let report = Object::create(vm, cx.realm(), None);
+        for (name, value) in [
+            ("node", node),
+            ("indexInNode", Value::from_f64(hit.index_in_node as f64)),
+        ] {
+            report
+                .create_data_property_or_throw(vm, &PropertyKey::from_utf8(name), value)
+                .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
+        }
+        Ok(Some(of_world_of_call(cx, report)))
     }
 
     pub(crate) fn image_animation_state_for_url<'w>(

@@ -2328,13 +2328,7 @@ impl<'a> ScrollBox<'a> {
     }
 
     pub fn absolute_padding_box_rect(self) -> CssPixelRect {
-        let mut rect = FfiCssPixelRect::default();
-        crate::layout::script_entries::layout_script_paintable_absolute_padding_box_rect(
-            self.host(),
-            self.slot,
-            &mut rect,
-        );
-        rect.into()
+        crate::layout::script_entries::paintable_absolute_padding_box_rect(self.host(), self.slot)
     }
 }
 

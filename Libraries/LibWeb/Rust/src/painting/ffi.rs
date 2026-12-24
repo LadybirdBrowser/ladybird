@@ -979,28 +979,23 @@ pub unsafe extern "C" fn render_state_paintable_grid_layout_json(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_used_grid_tracks(
+/// The tracks of the grid container in the row `paintable` along one axis, as the used value of its property.
+pub(crate) fn used_grid_tracks(
     host: &DocumentHost,
     paintable: NodeSlotId,
     columns: bool,
-) -> *const c_void {
+) -> Option<crate::css::style_value_arc::StyleValueArc> {
     read_arena(
         host,
         node_read(),
         (paintable, columns),
         |arena, (paintable, columns)| {
             if !arena.paintable_row_is_populated(paintable) {
-                return std::ptr::null();
+                return None;
             }
-            let Some(tracks) = crate::painting::paintable_geometry::committed_used_grid_tracks(arena, paintable) else {
-                return std::ptr::null();
-            };
+            let tracks = crate::painting::paintable_geometry::committed_used_grid_tracks(arena, paintable)?;
             let list = if columns { &tracks.columns } else { &tracks.rows };
-            crate::css::style_value_arc::StyleValueArc::into_raw(crate::css::style_value_arc::StyleValueArc::new(
-                list.style_value(),
-            ))
-            .cast()
+            Some(crate::css::style_value_arc::StyleValueArc::new(list.style_value()))
         },
     )
 }

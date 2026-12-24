@@ -765,11 +765,6 @@ DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::
     VERIFY_NOT_REACHED();
 }
 
-void EventHandler::show_the_picker_if_applicable(DOM::Node* input)
-{
-    DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(input);
-}
-
 GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint position)
 {
     return web_page_pointers_node_at(pointers(), position);

@@ -344,19 +344,13 @@ pub extern "C" fn layout_script_paintable_absolute_rect(
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_absolute_padding_box_rect(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = read_rows(host, |arena| {
-        let paintable_rows = arena;
-        if !paintable_rows.paintable_row_is_populated(slot) {
-            return FfiCssPixelRect::default();
+pub(crate) fn paintable_absolute_padding_box_rect(host: &DocumentHost, slot: NodeSlotId) -> CssPixelRect {
+    read_rows(host, |rows| {
+        if !rows.paintable_row_is_populated(slot) {
+            return CssPixelRect::default();
         }
-        crate::painting::paintable_geometry::first_fragment_padding_box_rect(paintable_rows, slot).into()
-    });
+        crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, slot)
+    })
 }
 
 #[unsafe(no_mangle)]

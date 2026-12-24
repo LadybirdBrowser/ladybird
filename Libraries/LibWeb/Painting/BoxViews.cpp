@@ -75,13 +75,6 @@ CSSPixelRect absolute_rect(Layout::Node const& node)
     return rect;
 }
 
-CSSPixelRect absolute_padding_box_rect(Layout::Node const& node)
-{
-    CSSPixelRect rect;
-    Layout::RustFFI::layout_script_paintable_absolute_padding_box_rect(node.document_host(), committed_row_slot(node), &rect);
-    return rect;
-}
-
 CSSPixelRect absolute_border_box_rect(Layout::Node const& node)
 {
     CSSPixelRect rect;
@@ -183,15 +176,6 @@ Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const& node)
     if (!Layout::RustFFI::render_state_svg_geometry(node.document_host(), committed_row_slot(node), &geometry))
         return {};
     return geometry;
-}
-
-CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const& node, CSS::PropertyID property)
-{
-    VERIFY(property == CSS::PropertyID::GridTemplateColumns || property == CSS::PropertyID::GridTemplateRows);
-    auto* value = Layout::RustFFI::render_state_paintable_used_grid_tracks(node.document_host(), committed_row_slot(node), property == CSS::PropertyID::GridTemplateColumns);
-    if (!value)
-        return {};
-    return CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(value) };
 }
 
 static Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)

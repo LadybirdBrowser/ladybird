@@ -179,7 +179,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
-#include <LibWeb/Painting/HitTestQuery.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -7694,51 +7693,6 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
     set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
     page().client().request_frame_for(*this);
-}
-
-Optional<Painting::HitTestQuery> Document::prepare_hit_test_query(Layout::BegunRead const& read, Optional<i64> visual_animation_sample_time_nanoseconds)
-{
-    if (!has_committed_viewport_box())
-        return {};
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
-
-    // A hit test reads the document's rows as they are now, so it waits for no recording and makes none.
-    Layout::RustFFI::render_state_prepare_paint_properties(layout_node_arena().host(), &read);
-
-    return Painting::HitTestQuery {
-        layout_node_arena(),
-        page().client().device_pixels_per_css_pixel(),
-        page().chrome_metrics(),
-        visual_animation_sample_time_nanoseconds,
-    };
-}
-
-Optional<Painting::HitTestResult> Document::hit_test(Layout::BegunRead const& read, CSSPixelPoint position, Optional<i64> visual_animation_sample_time_nanoseconds)
-{
-    auto query = prepare_hit_test_query(read, visual_animation_sample_time_nanoseconds);
-    if (!query.has_value())
-        return {};
-    // https://w3c.github.io/pointerevents/#hit-test
-    // 1. Let pos be the x,y coordinates relative to the viewport
-    // 2. Return [CSSOM-View]'s elementFromPoint() with pos (the frontmost DOM element at pos)
-
-    // https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
-    // 1. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll
-    //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
-    //    or there is no viewport associated with the document, return null and terminate these steps.
-    // NB: The viewport is its own box in the display list, and its children are clipped to it.
-    // 2. If there is a box in the viewport that would be a target for hit testing at coordinates x,y, when applying
-    //    the transforms that apply to the descendants of the viewport, return the associated element and terminate
-    //    these steps.
-    auto result = query->hit_test(read, position);
-    if (result.has_value() && (result->resize_handle.has_value() || result->is_scrollbar || result->dom_node()))
-        return result;
-
-    // 3. If the document has a root element, return the root element and terminate these steps.
-    // NB: Hit testing already redirects hits that fall through to the viewport onto the root element instead.
-
-    // 4. Return null.
-    return {};
 }
 
 Unicode::Segmenter& Document::grapheme_segmenter() const

@@ -97,7 +97,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/HitTestResult.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
@@ -484,17 +483,6 @@ static WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zo
 
     Bindings::clear_javascript_system_time_zone_cache();
     return current_time_zone;
-}
-
-static Optional<Painting::HitTestResult> hit_test(HTML::Window& window, double x, double y)
-{
-    auto& active_document = window.associated_document();
-    // NOTE: Force a layout update just before hit testing. This is because the current layout tree, which is required
-    //       for stacking context traversal, might not exist if this call occurs between the tear_down_layout_tree()
-    //       and update_layout() calls
-    Layout::ForcedReadScope read { active_document };
-    active_document.update_layout(DOM::UpdateLayoutReason::InternalsHitTest);
-    return active_document.hit_test(read, { x, y });
 }
 
 struct WebDriverKeyData {
@@ -3017,20 +3005,6 @@ static void set_media_context_menu_playback_rate(HTML::Window& window, double pl
     window.page().set_media_playback_rate(playback_rate);
 }
 
-// NB: Lends the report while the result keeps its node alive.
-static void hit_test(HTML::Window& window, double x, double y, void* context, WebDriver::JSONNodeSteps steps)
-{
-    auto result = hit_test(window, x, y);
-    if (!result.has_value()) {
-        WebDriver::lend_json_nodes({}, context, steps);
-        return;
-    }
-    JsonObject report;
-    report.set("node"sv, result->dom_node()->unique_id().value());
-    report.set("indexInNode"sv, result->index_in_node);
-    WebDriver::lend_json_nodes(report, context, steps);
-}
-
 static JsonObject recorded_async_scrolling_state(HTML::Window& window)
 {
     auto& document = window.associated_document();
@@ -3074,7 +3048,6 @@ void web_internals_take_input_trace(HTML::Window&, void* context, WebDriver::JSO
 void web_internals_compositor_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
 void web_internals_recorded_display_list_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_context_menu_request(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_hit_test(HTML::Window&, double x, double y, void* context, WebDriver::JSONNodeSteps);
 bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, void* context, WebDriver::JSONNodeSteps);
 void web_internals_active_media_session_state(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_now_playing_state_for_testing(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
@@ -3171,11 +3144,6 @@ void web_internals_recorded_display_list_wheel_target_at(HTML::Window& window, d
 void web_internals_take_context_menu_request(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
 {
     take_context_menu_request(window, context, steps);
-}
-
-void web_internals_hit_test(HTML::Window& window, double x, double y, void* context, WebDriver::JSONNodeSteps steps)
-{
-    hit_test(window, x, y, context, steps);
 }
 
 bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr url, void* context, WebDriver::JSONNodeSteps steps)

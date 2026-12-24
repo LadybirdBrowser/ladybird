@@ -1830,12 +1830,6 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
     }
 }
 
-/// See [`DocumentHost::last_handled_pointer_input_event`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_last_handled_pointer_input_event(host: &DocumentHost) -> u64 {
-    host.last_handled_pointer_input_event()
-}
-
 /// Whether the frame of `host`'s document flies, where the host has not taken it in yet, whether or not it landed.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_frame_flies(host: &DocumentHost) -> bool {

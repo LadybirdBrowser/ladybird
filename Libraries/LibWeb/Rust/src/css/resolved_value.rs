@@ -1033,14 +1033,13 @@ impl ResolvedValueBox<'_> {
                     property_id::GRID_TEMPLATE_COLUMNS | property_id::GRID_TEMPLATE_ROWS
                 ) && has_committed_box(self.host, self.node)
                 {
-                    let tracks = crate::painting::ffi::render_state_paintable_used_grid_tracks(
+                    let tracks = crate::painting::ffi::used_grid_tracks(
                         self.host,
                         self.node,
                         property == property_id::GRID_TEMPLATE_COLUMNS,
                     );
-                    if !tracks.is_null() {
-                        // SAFETY: The call hands over one strong reference.
-                        return unsafe { StyleValueArc::from_raw(tracks.cast()) };
+                    if let Some(tracks) = tracks {
+                        return tracks;
                     }
                 }
 

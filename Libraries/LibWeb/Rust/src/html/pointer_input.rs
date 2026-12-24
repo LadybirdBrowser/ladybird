@@ -178,6 +178,8 @@ pub struct Hit {
     pub resize_handle: Option<NodeSlotId>,
     pub is_scrollbar: bool,
     pub is_text_fragment: bool,
+    /// The offset in the text of the node that was hit, or 0.
+    pub index_in_node: usize,
 }
 
 /// Hit tests `document` at `position` in its visual viewport, with the animations that the compositor runs as they were at
@@ -196,6 +198,7 @@ pub fn hit_test(
         resize_handle: hit.resize_handle,
         is_scrollbar: hit.is_scrollbar,
         is_text_fragment: hit.is_text_fragment,
+        index_in_node: hit.index_in_node,
     })
 }
 
