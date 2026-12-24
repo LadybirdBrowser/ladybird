@@ -15,14 +15,12 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/Navigation.h>
 #include <LibWeb/HTML/RemoteWindow.h>
-#include <LibWeb/HTML/SharedWorkerGlobalScope.h>
 #include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -149,7 +147,6 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callba
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
 GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget*);
-void web_html_worker_global_scope_close(DOM::EventTarget*, bool is_dedicated);
 }
 
 double web_html_window_metric(DOM::EventTarget* target, WindowMetric metric)
@@ -406,13 +403,6 @@ GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)
 GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget* target)
 {
     return as_worker_global_scope(target).import_scripts_perform_the_fetch_hook().ptr();
-}
-
-void web_html_worker_global_scope_close(DOM::EventTarget* target, bool is_dedicated)
-{
-    if (is_dedicated)
-        return static_cast<DedicatedWorkerGlobalScope&>(*target).close();
-    static_cast<SharedWorkerGlobalScope&>(*target).close();
 }
 
 }

@@ -95,8 +95,6 @@ protected:
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    void close_a_worker();
-
 private:
     // The WorkerGlobalScope of Bindings/Rust/src/html/worker_global_scope.rs.
     GC::Ref<GC::ForeignCell> m_state;

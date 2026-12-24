@@ -2270,8 +2270,12 @@ bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect*
 size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
 void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
 
+// Called by Bindings/Rust/src/page/page.rs.
+PageClient* web_page_client(Page&);
+
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
+void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_set_virtual_gamepad_button(PageClient&, Gamepad::GamepadHandle, i32 button, bool down);
 void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandle, i32 axis, i16 value);
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
@@ -2331,9 +2335,19 @@ void DOM::RustFFI::web_page_client_did_leave_tooltip_area(void* page_client)
     static_cast<PageClient*>(page_client)->page_did_leave_tooltip_area();
 }
 
+PageClient* web_page_client(Page& page)
+{
+    return &page.client();
+}
+
 u64 web_page_client_id(PageClient const& page_client)
 {
     return page_client.id().value();
+}
+
+void web_page_client_page_did_close_shared_worker(PageClient& page_client)
+{
+    page_client.page_did_close_shared_worker();
 }
 
 void web_page_client_set_virtual_gamepad_button(PageClient& page_client, Gamepad::GamepadHandle handle, i32 button, bool down)

@@ -40,7 +40,6 @@ void web_html_worker_global_scope_append_worker_global_scope_to_owner_set(GC::Fo
 void web_html_worker_global_scope_clear_owner_set(GC::ForeignCell&);
 bool web_html_worker_global_scope_owner_is_secure_context(GC::ForeignCell&, size_t index);
 void web_html_worker_global_scope_site_for_cookies(GC::ForeignCell&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
-void web_html_close_a_worker(GC::ForeignCell&);
 void web_html_terminate_a_worker(GC::ForeignCell&);
 }
 
@@ -163,11 +162,6 @@ URL::Origin WorkerGlobalScope::site_for_cookies() const
         *static_cast<Optional<URL::Origin>*>(site_for_cookies) = URL::RustIntegration::origin_from_ffi(*origin);
     });
     return site_for_cookies.release_value();
-}
-
-void WorkerGlobalScope::close_a_worker()
-{
-    web_html_close_a_worker(m_state);
 }
 
 void WorkerGlobalScope::terminate_a_worker()

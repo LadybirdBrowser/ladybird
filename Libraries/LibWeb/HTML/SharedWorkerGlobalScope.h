@@ -19,8 +19,6 @@ class WEB_API SharedWorkerGlobalScope
 public:
     virtual ~SharedWorkerGlobalScope() override;
 
-    void close();
-
 private:
     explicit SharedWorkerGlobalScope(GC::Ref<Web::Page>);
 };

@@ -46,6 +46,7 @@ type ReceiveRumbleEffects =
 
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
+    fn web_page_client_page_did_close_shared_worker(page_client: *mut c_void);
     fn web_page_client_set_virtual_gamepad_button(page_client: *mut c_void, handle: u32, button: i32, down: bool);
     fn web_page_client_set_virtual_gamepad_axis(page_client: *mut c_void, handle: u32, axis: i32, value: i16);
     fn web_page_client_disconnect_virtual_gamepad(page_client: *mut c_void, handle: u32);
@@ -144,6 +145,11 @@ impl CppPageClient {
     pub(crate) fn id(&self) -> u64 {
         // SAFETY: The page client is live.
         unsafe { web_page_client_id(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn page_did_close_shared_worker(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_close_shared_worker(self.0.as_ptr()) };
     }
 
     pub(crate) fn set_virtual_gamepad_button(&self, handle: u32, button: i32, down: bool) {

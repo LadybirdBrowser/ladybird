@@ -182,6 +182,10 @@ impl WorkerGlobalScope {
         &self.event_target
     }
 
+    pub(crate) fn page(&self) -> &CppPage {
+        &self.page
+    }
+
     pub(crate) fn owner_set(&self) -> core::cell::Ref<'_, Vec<Owner>> {
         self.owner_set.borrow()
     }
@@ -658,11 +662,6 @@ pub unsafe extern "C" fn web_html_worker_global_scope_site_for_cookies(
     FfiOrigin::with_origin(&global_scope.site_for_cookies(), |site| unsafe {
         on_origin(origin, site);
     });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_close_a_worker(global_scope: WorkerGlobalScopeRef) {
-    global_scope.close_a_worker();
 }
 
 #[unsafe(no_mangle)]
