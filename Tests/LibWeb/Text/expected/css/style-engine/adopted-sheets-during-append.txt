@@ -1,13 +1,13 @@
-first
-rgb(255, 0, 0)
-first, second
+
+rgb(0, 0, 0)
+second
 rgb(0, 128, 0)
-first, second, first
-rgb(255, 0, 0)
-first, second
+second
+rgb(0, 128, 0)
+second
 rgb(0, 128, 0)
 stop
-first, second
+second
 rgb(0, 128, 0)
-first
-rgb(255, 0, 0)
+
+rgb(0, 0, 255)
