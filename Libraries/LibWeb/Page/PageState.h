@@ -34,7 +34,6 @@ GC::ForeignCell* web_page_state_create(Page&, PageClient&);
 void web_page_queue_editing_tasks(DOM::Node* document, u8 tasks);
 void web_page_did_change_selection(DOM::Document&);
 void web_page_did_focus(DOM::Document&, DOM::Node* focused, u8 services);
-void web_page_did_end_input_method_composition(DOM::Document&);
 void web_page_request_spell_check(DOM::Node* document, u64 request_id, size_t text);
 void web_page_request_writing_suggestion(DOM::Node* document, u64 request_id, size_t text, u32 caret_offset);
 void web_page_replace_word_after_typing(DOM::Node* typed_into, u32 typed_code_point);

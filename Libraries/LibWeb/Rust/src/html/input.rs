@@ -1291,6 +1291,7 @@ fn before_stepping_by_user_interaction(
         input_type: InputType::InsertText,
         data: value.raw_identity(),
         has_data: true,
+        is_composition: false,
         target_range: TargetRange::none(),
         input_type_name: 0,
     };

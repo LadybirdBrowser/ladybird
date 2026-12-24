@@ -358,15 +358,6 @@ pub extern "C" fn web_page_did_focus(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_did_end_input_method_composition(document: &LentCppCell<cpp_class::Document>) {
-    let document = CppDocument::from_lent(document);
-    let vm = Vm::of_this_thread();
-    let services = editing_services(&document);
-    let tasks = document_editing::did_end_input_method_composition(on_main_thread(vm), document.cell(), services);
-    queue_editing_tasks(vm, &document, tasks);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_page_request_spell_check(
     document: &LentCppCell<cpp_class::Document>,
     request_id: u64,

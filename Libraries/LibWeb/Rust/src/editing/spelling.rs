@@ -42,10 +42,11 @@ use crate::dom::strings::{units_equal, units_slice};
 use crate::editing::algorithms::{
     child_at_index, is_character_data, is_html_element, is_text, paragraph_bounds_containing,
 };
+use crate::editing::composition::is_composing;
 use crate::editing::document_editing::{
-    CaretTextPosition, EDITING_SERVICE_INPUT_METHOD_COMPOSING, EDITING_SERVICE_SPELL_CHECKING,
-    EDITING_SERVICE_TRANSIENT_ACTIVATION, EDITING_TASK_SPELL_EXEMPT_WORD_CHECK, EDITING_TASK_SPELL_TYPING_CHECK,
-    WeakNode, caret_text_position, editing_of, ensure_editing, host_outside_user_agent_shadow_trees, schedule_task,
+    CaretTextPosition, EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_TRANSIENT_ACTIVATION,
+    EDITING_TASK_SPELL_EXEMPT_WORD_CHECK, EDITING_TASK_SPELL_TYPING_CHECK, WeakNode, caret_text_position, editing_of,
+    ensure_editing, host_outside_user_agent_shadow_trees, schedule_task,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history::HeldNode;
@@ -623,15 +624,15 @@ pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef,
     {
         return 0;
     }
-    // Committing a composition ends it, and did_end_input_method_composition() takes the check from there.
-    if services & EDITING_SERVICE_INPUT_METHOD_COMPOSING != 0 {
+    // Committing a composition ends it, and did_end_composition() takes the check from there.
+    if is_composing(document) {
         return 0;
     }
     schedule_typing_check(document)
 }
 
 // NB: Only the platform's input method commits a composition, so the user is behind it, with or without activation.
-pub(crate) fn did_end_input_method_composition(document: NodeRef, services: u8) -> u8 {
+pub(crate) fn did_end_composition(document: NodeRef, services: u8) -> u8 {
     if spell_checking_available(services) {
         return schedule_typing_check(document);
     }

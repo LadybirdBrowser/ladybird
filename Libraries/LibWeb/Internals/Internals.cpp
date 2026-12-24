@@ -1185,24 +1185,6 @@ static Optional<Utf16String> generate_text_fragment_url(HTML::Window& window, DO
     return Utf16String::from_utf8(generated_url->serialize());
 }
 
-static void set_marked_text_from_input_method(HTML::Window& window, Utf16String const& text)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->set_marked_text_from_input_method(text);
-}
-
-static void commit_text_from_input_method(HTML::Window& window, Utf16String const& text, WebIDL::Long replacement_start, WebIDL::Long replacement_length)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->commit_text_from_input_method(text, replacement_start, replacement_length);
-}
-
-static void unmark_text_from_input_method(HTML::Window& window)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->unmark_text_from_input_method();
-}
-
 static GC::Ptr<Geometry::DOMRect> current_caret_rect(HTML::Window& window)
 {
     auto& active_document = window.associated_document();
@@ -3512,17 +3494,20 @@ void web_internals_commit_text(HTML::Window& window)
 
 void web_internals_set_marked_text_from_input_method(HTML::Window& window, FlatPtr text)
 {
-    set_marked_text_from_input_method(window, Utf16String::from_raw(text));
+    if (auto navigable = window.page().hosted_focused_navigable())
+        navigable->set_marked_text_from_input_method(Utf16String::from_raw(text));
 }
 
 void web_internals_commit_text_from_input_method(HTML::Window& window, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length)
 {
-    commit_text_from_input_method(window, Utf16String::from_raw(text), replacement_start, replacement_length);
+    if (auto navigable = window.page().hosted_focused_navigable())
+        navigable->commit_text_from_input_method(Utf16String::from_raw(text), replacement_start, replacement_length);
 }
 
 void web_internals_unmark_text_from_input_method(HTML::Window& window)
 {
-    unmark_text_from_input_method(window);
+    if (auto navigable = window.page().hosted_focused_navigable())
+        navigable->unmark_text_from_input_method();
 }
 
 // The raw word of the string, whose reference passes to the caller, or 0 for none.

@@ -65,7 +65,6 @@ pub(crate) struct UserInputEventData {
     ui_event: UIEventData,
     /// The raw word of the interned name of the input type of a beforeinput event, which lives as long as the process.
     pub(crate) input_type_name: usize,
-    pub(crate) is_input_method_composing: bool,
 }
 
 unsafe extern "C" {

@@ -28,8 +28,9 @@ use super::text_control::{
 use crate::dom::dispatch::{PlatformInputEvent, create_beforeinput_event, fire_input_event, fire_user_input_event};
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
-use crate::dom::hooks::{self, InputStep, SelectPickerItem, SelectPickerItemKind};
+use crate::dom::hooks::{self, SelectPickerItem, SelectPickerItemKind};
 use crate::dom::node_ref::NodeRef;
+use crate::editing::composition::is_composing;
 use crate::editing::history::forget_steps_for;
 use crate::html::focus::focused_area;
 use crate::html::text_control::reveal_cursor_after_edit;
@@ -275,7 +276,7 @@ pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MainThread<'_>, in
     if !is_open(input) || !supports_data_list_suggestions(main_thread, input) {
         return false;
     }
-    if is_input_method_composing(main_thread, input) {
+    if is_composing(input.document()) {
         return true;
     }
 
@@ -292,13 +293,9 @@ pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MainThread<'_>, in
     true
 }
 
-fn is_input_method_composing(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
-    hooks::input_step(main_thread, input, InputStep::IsInputMethodComposing, false)
-}
-
 fn is_available(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf16String) -> bool {
     supports_data_list_suggestions(main_thread, input)
-        && !is_input_method_composing(main_thread, input)
+        && !is_composing(input.document())
         && matching_suggestions(main_thread, input)
             .iter()
             .any(|(value, _)| value == choice)
@@ -331,6 +328,7 @@ fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf
         input_type: InputType::InsertReplacementText,
         data: choice.raw_identity(),
         has_data: true,
+        is_composition: false,
         target_range: TargetRange::none(),
         input_type_name: 0,
     };

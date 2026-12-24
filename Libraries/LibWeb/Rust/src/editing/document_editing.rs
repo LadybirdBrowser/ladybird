@@ -5,7 +5,8 @@
  */
 
 //! The editing state a document owns: its editing history, see history.rs, its spellchecker and spelling markers, see
-//! spelling.rs, and its writing suggestions, see writing_suggestions.rs.
+//! spelling.rs, its writing suggestions, see writing_suggestions.rs, and its input method composition, see
+//! composition.rs.
 //!
 //! The document's core holds a DocumentEditingField, which allocates the state the first time any part of it is needed,
 //! and traces the nodes it holds as owned slots. The spellchecker and the writing suggestions ask the UI process for
@@ -13,9 +14,9 @@
 //! request here, or nothing if the document dropped it since.
 //!
 //! What only C++ knows comes in with each call: whether the page can check spelling or suggest text, whether the window
-//! has transient activation and whether an input method composition is in progress, as EDITING_SERVICE_* flags. The
-//! tasks the spellchecker and the writing suggestions want queued go back out as EDITING_TASK_* flags, which the page
-//! queues as global tasks on the user interaction task source, and which run through run_task().
+//! has transient activation, as EDITING_SERVICE_* flags. The tasks the spellchecker and the writing suggestions want
+//! queued go back out as EDITING_TASK_* flags, which the page queues as global tasks on the user interaction task
+//! source, and which run through run_task().
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -24,9 +25,11 @@ use core::ptr::NonNull;
 use libgc_api::{Trace, Visitor, WeakImpl};
 
 use crate::dom::bindings::{OnMainThread, main_thread_and_node, node};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_ref::NodeRef;
+use crate::editing::composition::Composition;
 use crate::editing::history::EditingHistory;
 use crate::editing::spelling::{self, Spelling};
 use crate::editing::writing_suggestions::{self, WritingSuggestions};
@@ -43,8 +46,6 @@ pub const EDITING_SERVICE_SPELL_CHECKING: u8 = 1 << 0;
 pub const EDITING_SERVICE_WRITING_SUGGESTIONS: u8 = 1 << 1;
 /// The document's window has transient activation.
 pub const EDITING_SERVICE_TRANSIENT_ACTIVATION: u8 = 1 << 2;
-/// An input method composition is in progress in the document.
-pub const EDITING_SERVICE_INPUT_METHOD_COMPOSING: u8 = 1 << 3;
 
 // The global tasks the editing state wants queued, a bit each in a tasks byte, in the order the page queues them.
 
@@ -63,6 +64,7 @@ pub(crate) struct DocumentEditing {
     pub(crate) history: EditingHistory,
     pub(crate) spelling: Spelling,
     pub(crate) suggestions: WritingSuggestions,
+    pub(crate) composition: Composition,
 }
 
 /// The field of a document's core that owns its editing state, allocated the first time it is needed.
@@ -95,6 +97,7 @@ impl DocumentEditingField {
                 history: EditingHistory::new(),
                 spelling: Spelling::new(),
                 suggestions: WritingSuggestions::new(),
+                composition: Composition::default(),
             });
             self.editing.set(Box::into_raw(editing).cast());
         }
@@ -127,6 +130,7 @@ unsafe impl Trace for DocumentEditingField {
             editing.history.trace_owned_slots(visitor);
             editing.spelling.trace_owned_slots(visitor);
             editing.suggestions.trace_owned_slots(visitor);
+            editing.composition.trace_owned_slots(visitor);
         }
     }
 }
@@ -273,12 +277,11 @@ pub fn did_change_document_selection(cx: impl OnMainThread, document: &NodeCell)
     did_change_selection(document)
 }
 
-/// Tells the editing state of `document` that an input method composition ended, given what `services` says of the
-/// services it uses, and answers the tasks it wants queued.
-pub fn did_end_input_method_composition(cx: impl OnMainThread, document: &NodeCell, services: u8) -> u8 {
-    let (_, document) = main_thread_and_node(cx, document);
-    let tasks = spelling::did_end_input_method_composition(document, services)
-        | writing_suggestions::did_end_input_method_composition(document, services);
+/// Tells the editing state of `document` that an input method composition ended.
+pub(crate) fn did_end_composition(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let services = hooks::editing_services(main_thread, document);
+    let tasks = spelling::did_end_composition(document, services)
+        | writing_suggestions::did_end_composition(document, services);
     update_follows_caret(document);
-    tasks
+    hooks::queue_user_edit_tasks(main_thread, document, tasks);
 }

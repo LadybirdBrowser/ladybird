@@ -23,7 +23,6 @@ namespace Web::UIEvents {
 struct UserInputEventData {
     UIEventData ui_event;
     FlatPtr input_type_name;
-    bool is_input_method_composing;
 };
 
 // Called by Bindings/Rust/src/ui_events/ui_event.rs.
@@ -58,23 +57,37 @@ static Utf16FlyString const& user_input_event_type(DOM::RustFFI::UserInputEventT
         return EventNames::beforeinput;
     case Type::Input:
         return HTML::EventNames::input;
+    case Type::CompositionStart:
+        return EventNames::compositionstart;
+    case Type::CompositionUpdate:
+        return EventNames::compositionupdate;
+    case Type::CompositionEnd:
+        return EventNames::compositionend;
     }
     VERIFY_NOT_REACHED();
 }
 
 void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, bool is_activation_triggering_input_event, UserInputEventData* data)
 {
+    using Type = DOM::RustFFI::UserInputEventType;
     auto& document = target->document();
     UIEventInit event_init;
     event_init.bubbles = true;
-    event_init.cancelable = type != DOM::RustFFI::UserInputEventType::Input;
+    // https://w3c.github.io/uievents/#event-type-compositionstart
+    //   Bubbles: Yes, Cancelable: Yes
+    // https://w3c.github.io/uievents/#event-type-compositionupdate
+    //   Bubbles: Yes, Cancelable: No
+    // https://w3c.github.io/uievents/#event-type-compositionend
+    //   Bubbles: Yes, Cancelable: No
+    event_init.cancelable = type != Type::Input && type != Type::CompositionUpdate && type != Type::CompositionEnd;
+    // INTEROP: Other browsers also mark composition events as composed. So, they cross shadow boundaries, like the
+    //          keyboard events they accompany.
     event_init.composed = true;
-    if (type == DOM::RustFFI::UserInputEventType::TextInput)
+    if (type == Type::TextInput || type == Type::CompositionStart || type == Type::CompositionUpdate || type == Type::CompositionEnd)
         event_init.view = document.navigable()->active_window_proxy();
     *data = {
         .ui_event = ui_event_data(user_input_event_type(type), event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document))),
         .input_type_name = type == DOM::RustFFI::UserInputEventType::BeforeInput ? InputTypes::input_type_name(input_type) : 0,
-        .is_input_method_composing = type == DOM::RustFFI::UserInputEventType::Input && document.is_input_method_composing(),
     };
 
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model

@@ -1323,8 +1323,6 @@ pub enum InputStep {
     /// Publishes what the type attribute state of the target, which just changed, decides for its painting, and also its
     /// presentational hints where the flag says so.
     TypeStateChanged,
-    /// Whether an input method is composing text in the node document of the target.
-    IsInputMethodComposing,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a

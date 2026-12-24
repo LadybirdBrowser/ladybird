@@ -216,8 +216,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
             CSS::republish_presentational_hints(input);
         input.clear_element_reference_pseudo_elements();
         return false;
-    case DOM::RustFFI::InputStep::IsInputMethodComposing:
-        return input.document().is_input_method_composing();
     }
     VERIFY_NOT_REACHED();
 }
