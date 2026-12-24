@@ -55,7 +55,6 @@
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
-#include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/MediaClient/RemoteMediaStream.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
@@ -67,8 +66,6 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/StorageAPI/StorageKey.h>
 #include <LibWeb/WebIDL/Promise.h>
-#include <LibWebCommon/Bindings/HTMLMediaElement.h>
-#include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {
 
@@ -879,40 +876,6 @@ GC::Ref<TimeRanges> HTMLMediaElement::seekable() const
     return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_seekable(this)) };
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
-Bindings::CanPlayTypeResult HTMLMediaElement::can_play_type(Utf16View type) const
-{
-    // The canPlayType(type) method must:
-    // - return the empty string if type is a type that the user agent knows it cannot render or is the type "application/octet-stream"
-    // - return "probably" if the user agent is confident that the type represents a media resource that it can render if used in with this audio or video element
-    // - return "maybe" otherwise. Implementers are encouraged to return "maybe" unless the type can be confidently established as being supported or not
-    // Generally, a user agent should never return "probably" for a type that allows the codecs parameter if that parameter is not present.
-    if (type == u"application/octet-stream"sv)
-        return Bindings::CanPlayTypeResult::Empty;
-
-    auto mime_type = MimeSniff::MimeType::parse(type);
-
-    if (!mime_type.has_value())
-        return Bindings::CanPlayTypeResult::Empty;
-
-    auto media_client = MediaClient::Client::acquire();
-    if (media_client.is_error())
-        return Bindings::CanPlayTypeResult::Empty;
-    Optional<StringView> codecs_parameter;
-    if (auto codecs = mime_type.value().parameters().get("codecs"sv); codecs.has_value())
-        codecs_parameter = codecs.value().bytes_as_string_view();
-    auto support = media_client.value()->query_file_media_support(mime_type.value().type(), mime_type.value().subtype(), codecs_parameter);
-    switch (support) {
-    case MediaClient::MediaSupport::NotSupported:
-        return Bindings::CanPlayTypeResult::Empty;
-    case MediaClient::MediaSupport::Maybe:
-        return Bindings::CanPlayTypeResult::Maybe;
-    case MediaClient::MediaSupport::Probably:
-        return Bindings::CanPlayTypeResult::Probably;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 double HTMLMediaElement::current_time() const
 {
     return DOM::RustFFI::rust_html_media_current_time(this);
@@ -1137,15 +1100,6 @@ bool HTMLMediaElement::fetch_source_candidate()
     // 5. ⌛ If urlRecord is failure, then end the synchronous section, and jump down to the failed with elements step below.
     if (!url_record.has_value())
         return false;
-
-    // 6. ⌛ If candidate has a type attribute whose value, when parsed as a MIME type (including any codecs described by
-    //    the codecs parameter, for types that define that parameter), represents a type that the user agent knows it
-    //    cannot render, then end the synchronous section, and jump down to the failed with elements step below.
-    // NB: An empty type attribute names no type, so unlike an unparseable one, it doesn't rule the source out.
-    if (auto type = candidate.get_attribute(HTML::AttributeNames::type); type.has_value() && !type->is_empty()) {
-        if (can_play_type(*type) == Bindings::CanPlayTypeResult::Empty)
-            return false;
-    }
 
     // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
     m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
@@ -2806,22 +2760,7 @@ void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use
 namespace Web::HTML {
 
 extern "C" {
-u8 web_html_media_element_can_play_type(HTMLMediaElement*, FlatPtr type);
 double web_html_media_element_timeline_offset(HTMLMediaElement*);
-}
-
-u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)
-{
-    auto string = Utf16String::from_raw(type);
-    switch (element->can_play_type(string)) {
-    case Bindings::CanPlayTypeResult::Empty:
-        return 0;
-    case Bindings::CanPlayTypeResult::Maybe:
-        return 1;
-    case Bindings::CanPlayTypeResult::Probably:
-        return 2;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 double web_html_media_element_timeline_offset(HTMLMediaElement* element)

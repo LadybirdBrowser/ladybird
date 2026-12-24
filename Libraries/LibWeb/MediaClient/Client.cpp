@@ -86,11 +86,6 @@ void Client::shutdown()
     RustFFI::media_client_shutdown(m_client);
 }
 
-RustFFI::MediaSupport Client::query_file_media_support(StringView type, StringView subtype, Optional<StringView> codecs_parameter)
-{
-    return RustFFI::media_client_query_file_media_support(m_client, type.bytes(), subtype.bytes(), codecs_parameter.has_value(), codecs_parameter.value_or({}).bytes());
-}
-
 Optional<Vector<DemuxedVideoFrame>> Client::demux_video_frames(ReadonlyBytes media)
 {
     Vector<DemuxedVideoFrame> frames;

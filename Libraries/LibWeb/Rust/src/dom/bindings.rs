@@ -5602,6 +5602,11 @@ pub fn media_current_src(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Str
     media_core_of(cx, this).current_src.to_utf16_string()
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
+pub fn media_can_play_type(r#type: ak::Utf16StringUnits<'_>) -> libmedia_rust::media_support::MediaSupport {
+    crate::html::media::can_play_type(r#type)
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
 #[inline(always)]
 pub fn media_network_state(cx: impl OnMainThread, this: &NodeCell) -> u16 {

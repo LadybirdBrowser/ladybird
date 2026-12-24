@@ -10,6 +10,7 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Date, Object, Value, Vm};
+use libmedia_rust::media_support::MediaSupport;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaException, MediaFlag, MediaNumber, MediaObject,
     MediaProviderKind, MediaSteps,
@@ -48,7 +49,6 @@ pub(crate) enum CanPlayTypeResult {
 }
 
 unsafe extern "C" {
-    fn web_html_media_element_can_play_type(element: *mut c_void, r#type: usize) -> u8;
     fn web_html_media_element_timeline_offset(element: *mut c_void) -> f64;
 }
 
@@ -169,18 +169,15 @@ pub(crate) fn load(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<(
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
 pub(crate) fn can_play_type(
-    this: &DomNode,
+    _: &DomNode,
     _: &BrandedCallContext<'_>,
     r#type: Utf16String,
 ) -> WebIdlResult<CanPlayTypeResult> {
-    // SAFETY: The node is a live media element, and the string is lent for the call.
-    Ok(
-        match unsafe { web_html_media_element_can_play_type(this.as_ptr(), r#type.raw_identity()) } {
-            0 => CanPlayTypeResult::Empty,
-            1 => CanPlayTypeResult::Maybe,
-            _ => CanPlayTypeResult::Probably,
-        },
-    )
+    Ok(match dom_bindings::media_can_play_type(r#type.as_units()) {
+        MediaSupport::NotSupported => CanPlayTypeResult::Empty,
+        MediaSupport::Maybe => CanPlayTypeResult::Maybe,
+        MediaSupport::Probably => CanPlayTypeResult::Probably,
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate

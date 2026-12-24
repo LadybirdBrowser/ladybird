@@ -52,9 +52,6 @@ public:
     bool did_server_start() const;
     void shutdown();
 
-    // The synchronous query serves an API that must answer on the spot.
-    RustFFI::MediaSupport query_file_media_support(StringView type, StringView subtype, Optional<StringView> codecs_parameter);
-
     // The coded frames that start the first video track of a whole media file, as the server demuxes them, or none
     // if the media has no video track that can be read.
     Optional<Vector<DemuxedVideoFrame>> demux_video_frames(ReadonlyBytes media);
