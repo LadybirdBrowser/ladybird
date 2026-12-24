@@ -6,8 +6,8 @@
 
 #include <LibGfx/CMYKBitmap.h>
 #include <LibGfx/ImageFormats/ExifOrientedBitmap.h>
-#include <LibGfx/ImageFormats/JPEGGainMap.h>
 #include <LibGfx/ImageFormats/JPEGLoader.h>
+#include <LibImageDecoders/RustFFI.h>
 #include <jpeglib.h>
 #include <setjmp.h>
 
@@ -357,11 +357,13 @@ static ErrorOr<NonnullRefPtr<Bitmap>> orient_bitmap(Bitmap& bitmap, Orientation 
 
 ErrorOr<void> JPEGLoadingContext::decode_gain_map()
 {
-    auto secondary = JPEGGainMap::find(data);
-    if (!secondary.has_value())
+    size_t offset = 0;
+    size_t size = 0;
+    ImageDecoders::FFI::GainMapMetadata metadata {};
+    if (!ImageDecoders::FFI::jpeg_rust_find_gain_map(data.data(), data.size(), &offset, &size, &metadata))
         return {};
 
-    JPEGLoadingContext secondary_image(secondary->jpeg);
+    JPEGLoadingContext secondary_image(data.slice(offset, size));
     // NB: A gain map is drawn stretched over its primary image, so it is decoded at the smallest reduction that still
     //     has a pixel for each pixel of the primary image's frame. One that is smaller than that frame already, or
     //     that can't be reduced, is decoded at its full size.
@@ -370,7 +372,7 @@ ErrorOr<void> JPEGLoadingContext::decode_gain_map()
         gain_map_reduction_denominator = reduction_denominator_covering(secondary_image.stored_size, reduced_size(stored_size, decoded_reduction_denominator));
     TRY(secondary_image.decode(gain_map_reduction_denominator, true));
     auto image = TRY(orient_bitmap(*secondary_image.rgb_bitmap, orientation));
-    gain_map = GainMap { move(image), secondary->metadata };
+    gain_map = GainMap { move(image), bit_cast<GainMapMetadata>(metadata) };
     return {};
 }
 
