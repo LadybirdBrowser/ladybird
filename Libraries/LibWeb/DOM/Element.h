@@ -147,13 +147,6 @@ public:
 
     bool creates_a_hyperlink() const;
     Utf16String hyperlink_href() const;
-    // NB: Laid out as the Rust side's InNewTopLevelTraversable.
-    enum class InNewTopLevelTraversable : u8 {
-        No,
-        InForeground,
-        InBackground,
-    };
-    void follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None, InNewTopLevelTraversable = InNewTopLevelTraversable::No);
     ReferrerPolicy::ReferrerPolicy hyperlink_referrer_policy() const;
     void download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None);
 

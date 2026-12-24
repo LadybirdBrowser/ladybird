@@ -80,6 +80,7 @@ use crate::html::form_owner::is_listed;
 use crate::html::form_owner::reset_form_owner;
 use crate::html::form_submission;
 use crate::html::html_element;
+use crate::html::hyperlink::cannot_navigate;
 use crate::html::input_state;
 use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::option::first_ancestor_of_class;
@@ -244,15 +245,6 @@ fn is_image_button(element: NodeRef) -> bool {
 fn is_submittable(element: NodeRef) -> bool {
     ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_SUBMITTABLE != 0
         || is_form_associated_custom_element(element)
-}
-
-/// Whether `element` cannot navigate, `element` being no a element.
-/// https://html.spec.whatwg.org/multipage/links.html#cannot-navigate
-fn cannot_navigate(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // An element element cannot navigate if one of the following is true:
-    // - element's node document is not fully active
-    // - element is not an a element and is not connected.
-    !hooks::is_fully_active(main_thread, element.document()) || !element.is_connected()
 }
 
 /// Pushes the submittable elements whose form owner is `form`, in tree order, to `list`.

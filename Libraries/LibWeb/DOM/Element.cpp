@@ -24,6 +24,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibURL/Parser.h>
+#include <LibURL/RustIntegration.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -529,85 +530,10 @@ Optional<URL::Origin> Element::extract_an_origin() const
     return origin;
 }
 
-// https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
-// NB: Unless InNewTopLevelTraversable is No, the hyperlink is followed as if it had target="_blank" and rel="noopener",
-//     so that it opens as a popup that script opens does.
-void Element::follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement user_involvement, InNewTopLevelTraversable in_new_top_level_traversable)
-{
-    // 1. If subject cannot navigate, then return.
-    if (cannot_navigate())
-        return;
-
-    // 2. Let targetAttributeValue be the empty string.
-    Utf16String target_attribute_value;
-
-    // 3. If subject is an a or area element, then set targetAttributeValue to the result of getting an element's target given subject.
-    if (is_html_anchor_element() || is_html_area_element() || is_svg_a_element() || is_mathml_anchor_element())
-        target_attribute_value = get_an_elements_target();
-    if (in_new_top_level_traversable != InNewTopLevelTraversable::No)
-        target_attribute_value = "_blank"_utf16;
-
-    // 4. Let urlRecord be the result of encoding-parsing a URL given subject's href attribute value, relative to subject's node document.
-    auto href = get_attribute_ns({}, HTML::AttributeNames::href);
-    // https://svgwg.org/svg2-draft/linking.html#XLinkRefAttrs
-    // NB: SVG links use xlink:href when the unnamespaced href attribute is absent.
-    if (!href.has_value() && is_svg_a_element())
-        href = get_attribute_ns(Namespace::XLink, HTML::AttributeNames::href);
-    auto url_record = document().encoding_parse_url(href.value_or({}));
-
-    // 5. If urlRecord is failure, then return.
-    if (!url_record.has_value())
-        return;
-
-    // INTEROP: Other browsers do not open a javascript: URL in a new top-level traversable for a link.
-    if (in_new_top_level_traversable != InNewTopLevelTraversable::No && url_record->scheme() == "javascript"sv)
-        return;
-
-    // 6. Let noopener be the result of getting an element's noopener with subject, urlRecord, and targetAttributeValue.
-    auto noopener = in_new_top_level_traversable != InNewTopLevelTraversable::No
-        ? HTML::TokenizedFeature::NoOpener::Yes
-        : get_an_elements_noopener(*url_record, target_attribute_value);
-
-    // 7. Let targetNavigable be the first return value of applying the rules for choosing a navigable given
-    //    targetAttributeValue, subject's node navigable, and noopener.
-    auto activate_tab = in_new_top_level_traversable == InNewTopLevelTraversable::InBackground ? HTML::ActivateTab::No : HTML::ActivateTab::Yes;
-    auto target_navigable = document().navigable()->choose_a_navigable(target_attribute_value, noopener, activate_tab).navigable;
-
-    // 8. If targetNavigable is null, then return.
-    if (!target_navigable)
-        return;
-
-    // 9. Let urlString be the result of applying the URL serializer to urlRecord.
-    auto url_string = url_record->serialize();
-
-    // 10. If hyperlinkSuffix is non-null, then append it to urlString.
-    Optional<Utf16String> url_string_with_suffix;
-    if (hyperlink_suffix.has_value()) {
-        Utf16StringBuilder url_string_builder;
-        url_string_builder.append_ascii(url_string.bytes_as_string_view());
-        url_string_builder.append(hyperlink_suffix->utf16_view());
-        url_string_with_suffix = url_string_builder.to_string();
-    }
-
-    // 11. Navigate targetNavigable to urlString using subject's node document, with referrerPolicy set to subject's
-    //     hyperlink referrer policy, userInvolvement set to userInvolvement, and sourceElement set to subject.
-    auto url = url_string_with_suffix.has_value()
-        ? URL::Parser::basic_parse(url_string_with_suffix->utf16_view())
-        : URL::Parser::basic_parse(url_string);
-    VERIFY(url.has_value());
-    MUST(target_navigable->navigate({ .url = url.release_value(), .source_document = document(), .referrer_policy = hyperlink_referrer_policy(), .user_involvement = user_involvement, .source_element = this }));
-}
-
 // https://html.spec.whatwg.org/multipage/links.html#hyperlink-referrer-policy
 ReferrerPolicy::ReferrerPolicy Element::hyperlink_referrer_policy() const
 {
-    // 1. If subject's link types includes the noreferrer keyword, then return "no-referrer".
-    if (link_types_include(u"noreferrer"sv))
-        return ReferrerPolicy::ReferrerPolicy::NoReferrer;
-
-    // 2. Return the current state of subject's referrerpolicy content attribute.
-    auto referrer_policy_attribute = attribute(HTML::AttributeNames::referrerpolicy);
-    return ReferrerPolicy::from_string(referrer_policy_attribute.has_value() ? referrer_policy_attribute->utf16_view() : u""sv).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString);
+    return static_cast<ReferrerPolicy::ReferrerPolicy>(RustFFI::rust_html_hyperlink_referrer_policy(this));
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
@@ -3829,6 +3755,25 @@ void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::
     HTML::queue_a_microtask(&element.document(), GC::create_function(GC::Heap::the(), GC::captures(element), [](DOM::Element&) {
         rust_html_process_the_backup_element_queue();
     }));
+}
+
+Node* web_dom_document_first_base_element_with_target(Node* document)
+{
+    return as<Document>(*document).first_base_element_with_target_in_tree_order().ptr();
+}
+
+void web_dom_document_blob_url_entry_origin(Node* document, void const* rust_url, void* context, ReceiveLentValue receive)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
+    if (auto entry = FileAPI::blob_url_entry_in_the_user_agent_store(as<Document>(*document).page(), url); entry.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(entry->origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
+}
+
+void web_dom_element_top_level_origin(Node* element, void* context, ReceiveLentValue receive)
+{
+    if (auto const& origin = HTML::relevant_settings_object(*element).top_level_origin; origin.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
 }

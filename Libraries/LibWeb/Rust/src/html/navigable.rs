@@ -13,6 +13,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use ak::Utf16String;
 use libgc_api::Trace;
 use libgc_api::capi::GCVisitor;
 use liburl_rust::{
@@ -28,14 +29,14 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
-use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::trace::WrappableMember;
 use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Receives a URL::FFI::FfiOrigin or URL::FFI::RustUrl that C++ lends for the call.
-type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
+pub(super) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
 
 unsafe extern "C" {
     /// The core of `navigable`, which lives as long as the navigable.
@@ -47,6 +48,13 @@ unsafe extern "C" {
     fn web_html_inform_the_navigation_api_about_child_navigable_destruction(navigable: RawLocalNavigableRef);
     /// The active document of `navigable`, or null.
     fn web_html_local_navigable_active_document(navigable: RawLocalNavigableRef) -> RawNullableNodeRef;
+    /// The first return value of applying the rules for choosing a navigable, or null. `name` is the raw word of a string.
+    fn web_html_local_navigable_choose_a_navigable(
+        navigable: RawLocalNavigableRef,
+        name: usize,
+        no_opener: bool,
+        activate_tab: ActivateTab,
+    ) -> RawNullableNavigableRef;
     /// The active HTML::WindowProxy of `navigable`, or null.
     fn web_html_navigable_active_window_proxy(navigable: RawNavigableRef) -> *mut c_void;
     fn web_html_navigable_delays_the_load_event_of_its_container(navigable: RawNavigableRef) -> bool;
@@ -85,6 +93,14 @@ pub enum UserNavigationInvolvement {
     None,
 }
 
+/// Laid out as HTML::ActivateTab.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivateTab {
+    Yes,
+    No,
+}
+
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationhistorybehavior
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +129,7 @@ pub struct NavigateParams {
     pub navigation_id: usize,
     /// The ReferrerPolicy::ReferrerPolicy.
     pub referrer_policy: usize,
+    pub source_element: NullableNodeRef,
     pub history_handling: NavigationHistoryBehavior,
     pub user_involvement: UserNavigationInvolvement,
     pub is_initial_insertion: bool,
@@ -130,6 +147,7 @@ impl Default for NavigateParams {
             srcdoc: 0,
             navigation_id: 0,
             referrer_policy: 0,
+            source_element: None.into(),
             history_handling: NavigationHistoryBehavior::Auto,
             user_involvement: UserNavigationInvolvement::None,
             is_initial_insertion: false,
@@ -373,6 +391,20 @@ impl LocalNavigableRef {
         unsafe { web_html_local_navigable_active_document(self) }.into()
     }
 
+    /// The first return value of applying the rules for choosing a navigable given `name`, the navigable and `no_opener`.
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    pub(super) fn choose_a_navigable(
+        self,
+        _: &mut MainThread<'_>,
+        name: &Utf16String,
+        no_opener: bool,
+        activate_tab: ActivateTab,
+    ) -> Option<NavigableRef> {
+        // SAFETY: The navigable is live, and the name lives for the call.
+        unsafe { web_html_local_navigable_choose_a_navigable(self, name.raw_identity(), no_opener, activate_tab) }
+            .into()
+    }
+
     /// Clears the "is delaying load events" flag of the navigable.
     pub(super) fn stop_delaying_load_events(self) {
         // SAFETY: The navigable is live.
@@ -392,13 +424,13 @@ unsafe extern "C" fn receive_url(context: *mut c_void, url: *const c_void) {
     unsafe { *context.cast::<Option<Url>>() = Some((*url.cast::<RustUrl>()).to_url()) };
 }
 
-unsafe extern "C" fn receive_origin(context: *mut c_void, origin: *const c_void) {
+pub(super) unsafe extern "C" fn receive_origin(context: *mut c_void, origin: *const c_void) {
     // SAFETY: The context is the result slot of receive_from(), and C++ lends a valid origin for the call.
     unsafe { *context.cast::<Option<Origin>>() = Some((*origin.cast::<FfiOrigin>()).to_origin()) };
 }
 
 /// The value that `query` passes to receive_url() or receive_origin(), which it calls with the context it is given.
-fn receive_from<T>(query: impl FnOnce(*mut c_void)) -> Option<T> {
+pub(super) fn receive_from<T>(query: impl FnOnce(*mut c_void)) -> Option<T> {
     let mut value = None;
     query((&raw mut value).cast());
     value
