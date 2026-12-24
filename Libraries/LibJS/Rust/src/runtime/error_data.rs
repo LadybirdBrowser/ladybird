@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::ops::ControlFlow;
 use liballocator::Vector;
 
@@ -14,6 +13,7 @@ use libgc_api::Trace;
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::layout::value::Value;
@@ -123,7 +123,7 @@ pub struct ErrorData {
     /// attached. Unlike shown_frame_count, it counts the outermost execution context when the walk got to it inside the
     /// limit.
     script_visible_frame_count: usize,
-    cached_string: Cell<Option<Gc<PrimitiveString>>>,
+    cached_string: RecordedCell<Option<Gc<PrimitiveString>>>,
     /// Whether the error data keeps the stack string of its object itself, see ErrorData::set_cached_string().
     caches_string: bool,
 }
@@ -183,7 +183,7 @@ impl ErrorData {
             traceback: Vec::new(),
             shown_frame_count: Some(0),
             script_visible_frame_count: 0,
-            cached_string: Cell::new(None),
+            cached_string: RecordedCell::new(None),
             caches_string: true,
         }
     }
@@ -197,7 +197,7 @@ impl ErrorData {
             }],
             shown_frame_count: Some(0),
             script_visible_frame_count: 1,
-            cached_string: Cell::new(None),
+            cached_string: RecordedCell::new(None),
             caches_string: true,
         }
     }
@@ -215,7 +215,7 @@ impl ErrorData {
                     traceback: Vec::new(),
                     shown_frame_count: None,
                     script_visible_frame_count: 0,
-                    cached_string: Cell::new(None),
+                    cached_string: RecordedCell::new(None),
                     caches_string: true,
                 };
             }
@@ -234,7 +234,7 @@ impl ErrorData {
             traceback,
             shown_frame_count,
             script_visible_frame_count,
-            cached_string: Cell::new(None),
+            cached_string: RecordedCell::new(None),
             caches_string: true,
         }
     }

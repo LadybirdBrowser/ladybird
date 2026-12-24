@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use std::collections::VecDeque;
 
 use ak::Utf16String;
@@ -15,6 +14,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
@@ -1426,7 +1426,7 @@ impl WindowsIterator {
 #[derive(Trace)]
 pub struct FlatMapIterator {
     header: CellHeader,
-    inner_iterator: Cell<Option<Gc<IteratorRecord>>>,
+    inner_iterator: RecordedCell<Option<Gc<IteratorRecord>>>,
 }
 
 define_cell!(FlatMapIterator, Other);
@@ -1435,7 +1435,7 @@ impl FlatMapIterator {
     fn create(vm: &Vm) -> Gc<FlatMapIterator> {
         vm.heap().allocate(|_| FlatMapIterator {
             header: CellHeader::for_class(Self::CLASS),
-            inner_iterator: Cell::new(None),
+            inner_iterator: RecordedCell::new(None),
         })
     }
 

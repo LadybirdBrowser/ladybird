@@ -12,9 +12,10 @@ use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::{Object, ViewWindow, typed_array_kind};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
@@ -127,7 +128,7 @@ impl Kind {
 /// The parts of a TypedArrayBase the interpreter does not read.
 #[derive(Trace)]
 pub struct TypedArrayBaseStorage {
-    pub(crate) viewed_array_buffer: Cell<Option<Gc<ArrayBuffer>>>,
+    pub(crate) viewed_array_buffer: RecordedCell<Option<Gc<ArrayBuffer>>>,
     #[gc(untraced)]
     byte_length: Cell<ByteLength>,
     #[gc(untraced)]
@@ -166,6 +167,10 @@ unsafe impl Trace for TypedArrayBase {
         self.base.trace(visitor);
         self.storage.trace(visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([Object::edge_stores(), TypedArrayBaseStorage::edge_stores()])
+    }
 }
 
 impl Deref for TypedArrayBase {
@@ -203,7 +208,7 @@ impl TypedArrayBase {
             kind: Cell::new(kind as u8),
             element_size: Cell::new(element_size),
             storage: TypedArrayBaseStorage {
-                viewed_array_buffer: Cell::new(None),
+                viewed_array_buffer: RecordedCell::new(None),
                 byte_length: Cell::new(ByteLength::Length(0)),
                 content_type: Cell::new(kind.content_type()),
             },

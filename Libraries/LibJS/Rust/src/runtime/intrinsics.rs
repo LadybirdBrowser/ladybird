@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
+use libgc_api::visitor::{EdgeStores, Visitor};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -181,11 +182,22 @@ pub(crate) static PARSE_INT_FUNCTION: crate::layout_forward::RawNativeFunctionPo
 
 /// The root shape of the host objects of a host class whose own lookup answers for names (see
 /// `Intrinsics::shape_for_new_host_object_answering_for_names()`).
-#[derive(Trace)]
 struct HostClassRootShape {
-    #[gc(untraced = "the address of a host class table, which is static")]
+    /// The address of a host class table, which is static.
     host_class: usize,
     root: Member<Shape>,
+}
+
+// SAFETY: Visits the root shape, the only cell it holds.
+unsafe impl Trace for HostClassRootShape {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.root.trace(visitor);
+    }
+
+    // NB: The root shape of a host class never changes, so the only store is that of the whole entry.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
+    }
 }
 
 /// Declares the intrinsics' slots, which all start out empty.

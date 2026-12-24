@@ -18,7 +18,7 @@ use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::jit::dependencies::{CellId, Dependency};
 use crate::layout::buffer::InterpreterBuffer;
@@ -79,6 +79,10 @@ impl DeclarativeEnvironmentRareData {
 unsafe impl Trace for DeclarativeEnvironmentRareData {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.storage.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        DeclarativeEnvironmentRareDataStorage::edge_stores()
     }
 }
 
@@ -193,6 +197,12 @@ unsafe impl Trace for DeclarativeEnvironment {
             visitor.visit_values(values);
         }
     }
+
+    // NB: The shape and the rare data are members, and the barriers of the runtime, the interpreter and the JIT record
+    //     the stores of binding values and the changes of their storage.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 /// How many binding values the size classes of an environment class have room for after the fields of the class.
@@ -280,6 +290,10 @@ define_cell!(GlobalDeclarativeEnvironment, Other, extends: [DeclarativeEnvironme
 unsafe impl Trace for GlobalDeclarativeEnvironment {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.base.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        DeclarativeEnvironment::edge_stores()
     }
 }
 

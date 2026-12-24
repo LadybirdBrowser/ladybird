@@ -15,6 +15,7 @@ use super::executable::ExecutableHead;
 use super::function_object::FunctionObject;
 use super::realm::Realm;
 use super::value::Value;
+use crate::layout_forward::gc_member::remember;
 use crate::layout_forward::{Module, Script};
 
 /// [[ScriptOrModule]]: null, a Script Record or a Module Record.
@@ -61,6 +62,8 @@ impl ScriptOrModuleSlot {
     }
 
     pub fn set(&self, value: ScriptOrModule) {
+        // SAFETY: A slot in the heap is in a live cell of the heap of this thread, as the cell is borrowed.
+        unsafe { remember(&raw const self.0) };
         self.0.set(Self::encode(value));
     }
 

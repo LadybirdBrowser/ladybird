@@ -16,7 +16,9 @@ use core::marker::PhantomData;
 use core::ptr::NonNull;
 
 use super::cell::Gc;
-use crate::layout_forward::gc_member::{COMPRESSED_POINTER_RANGE, COMPRESSED_POINTER_SHIFT, decompress, store_member};
+use crate::layout_forward::gc_member::{
+    COMPRESSED_POINTER_RANGE, COMPRESSED_POINTER_SHIFT, decompress, remember, store_member,
+};
 use crate::layout_forward::heap_region_base;
 
 /// The compressed form of a pointer into the heap region. The region's base is aligned to its size, so the low 32 bits
@@ -227,6 +229,43 @@ impl<T> core::fmt::Debug for NullableMember<T> {
             Some(cell) => write!(formatter, "NullableMember({:p})", cell.as_non_null()),
             None => write!(formatter, "NullableMember(null)"),
         }
+    }
+}
+
+/// A `Cell` for full-width references in a cell, such as a `Value` or an `Option<Gc<T>>`, which records each store with
+/// the write barrier, as members do.
+#[derive(Default)]
+#[repr(transparent)]
+pub struct RecordedCell<T>(Cell<T>);
+
+impl<T: Copy> RecordedCell<T> {
+    #[inline(always)]
+    pub const fn new(value: T) -> Self {
+        Self(Cell::new(value))
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> T {
+        self.0.get()
+    }
+
+    #[inline(always)]
+    pub fn set(&self, value: T) {
+        // SAFETY: A slot in the heap is in a live cell of the heap of this thread, as the cell is borrowed.
+        unsafe { remember(&raw const self.0) };
+        self.0.set(value);
+    }
+
+    #[inline(always)]
+    pub fn replace(&self, value: T) -> T {
+        let previous = self.get();
+        self.set(value);
+        previous
+    }
+
+    #[inline(always)]
+    pub fn as_ptr(&self) -> *const T {
+        self.0.as_ptr()
     }
 }
 

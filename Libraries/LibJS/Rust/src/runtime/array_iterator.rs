@@ -11,6 +11,7 @@ use libgc_api::Trace;
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::length_of_array_like;
@@ -53,7 +54,7 @@ pub fn packed_array_iteration_is_unobservable(
 #[derive(Trace)]
 pub struct ArrayIterator {
     base: Object,
-    pub(crate) array: Cell<Value>, // [[IteratedArrayLike]]
+    pub(crate) array: RecordedCell<Value>, // [[IteratedArrayLike]]
     #[gc(untraced)]
     pub(crate) iteration_kind: PropertyKind, // [[ArrayLikeIterationKind]]
     #[gc(untraced)]
@@ -100,7 +101,7 @@ impl ArrayIterator {
                 Some(realm.intrinsics().array_iterator_prototype()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            array: Cell::new(array),
+            array: RecordedCell::new(array),
             iteration_kind,
             index: Cell::new(0),
         })

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::ops::Deref;
 
 use libgc_api::Trace;
@@ -12,6 +11,7 @@ use libgc_api::Trace;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
@@ -33,7 +33,7 @@ use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 #[derive(Trace)]
 pub struct DateTimeFormatFunction {
     base: NativeFunction,
-    date_time_format: Cell<Gc<DateTimeFormat>>, // [[DateTimeFormat]]
+    date_time_format: RecordedCell<Gc<DateTimeFormat>>, // [[DateTimeFormat]]
 }
 
 static DATE_TIME_FORMAT_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = NativeFunctionMethods {
@@ -68,7 +68,7 @@ impl DateTimeFormatFunction {
     pub fn create(vm: &Vm, realm: Gc<Realm>, date_time_format: Gc<DateTimeFormat>) -> Gc<DateTimeFormatFunction> {
         realm.create_object(vm, |_| DateTimeFormatFunction {
             base: NativeFunction::new_with_prototype(vm, Self::CLASS, realm, realm.function_prototype(), None),
-            date_time_format: Cell::new(date_time_format),
+            date_time_format: RecordedCell::new(date_time_format),
         })
     }
 

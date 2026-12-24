@@ -10,7 +10,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::layout::cell::Gc;
 use crate::layout::member::Member;
 
@@ -41,6 +41,8 @@ impl ForeignCellSlot {
     /// `cell` must be a live cell of the heap the runtime allocates from, C++ or Rust, which the slot then keeps alive.
     #[inline]
     pub unsafe fn set(&self, cell: Option<NonNull<c_void>>) {
+        // SAFETY: A slot in the heap is in a live cell of the heap of this thread, as the cell is borrowed.
+        unsafe { libgc_api::member::remember(self) };
         self.0.set(cell);
     }
 }
@@ -52,6 +54,10 @@ unsafe impl Trace for ForeignCellSlot {
             // SAFETY: set() only stores cells of the heap, which the slot has kept alive.
             unsafe { visitor.visit_foreign_cell(cell) };
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -84,5 +90,9 @@ unsafe impl Trace for ForeignCellMember {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.0.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }

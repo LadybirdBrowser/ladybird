@@ -11,7 +11,7 @@ use libgc_api::Trace;
 
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::utf16::{Utf16View, utf16_string_external_memory_size};
@@ -134,6 +134,10 @@ unsafe impl Trace for SymbolsByKey {
         for symbol in self.0.values() {
             symbol.trace(visitor);
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
     }
 }
 

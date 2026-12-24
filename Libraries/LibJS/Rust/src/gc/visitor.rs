@@ -10,10 +10,10 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgc_api::visitor::{CellPointer, MemberSlot, NanBoxedValue};
-pub use libgc_api::visitor::{CellSlots, SlotKind, Trace, Visitor};
+pub use libgc_api::visitor::{CellSlots, EdgeStores, SlotKind, Trace, Visitor};
 
 use crate::layout::cell::Gc;
-use crate::layout::member::{Member, NullableMember};
+use crate::layout::member::{Member, NullableMember, RecordedCell};
 use crate::layout::value::Value;
 
 // SAFETY: A Gc is a non-null pointer to the start of a live cell.
@@ -75,6 +75,10 @@ pub fn record_cell_slots<T>(cell: Gc<T>, size: usize) -> CellSlots {
 unsafe impl Trace for crate::layout::cell::CellHeader {
     #[inline(always)]
     fn trace(&self, _: &mut Visitor<'_>) {}
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::NoEdges
+    }
 }
 
 // SAFETY: A Gc reaches exactly its cell.
@@ -84,6 +88,10 @@ unsafe impl<T> Trace for Gc<T> {
         // NB: The Gc is visited where it is, so that a collection that moves its cell rewrites it if it is in a cell.
         //     Elsewhere, such as on the stack or in malloc memory, it keeps its cell where it is.
         visitor.visit_slot(self);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
     }
 }
 
@@ -97,6 +105,10 @@ unsafe impl Trace for crate::layout::execution_context::ScriptOrModule {
             Self::Module(module) => module.trace(visitor),
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
+    }
 }
 
 // SAFETY: A member reaches exactly its cell.
@@ -105,6 +117,10 @@ unsafe impl<T> Trace for Member<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         visitor.visit_member(self);
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 // SAFETY: A nullable member reaches exactly its cell, if it has one.
@@ -112,6 +128,10 @@ unsafe impl<T> Trace for NullableMember<T> {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         visitor.visit_member(self);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -125,5 +145,22 @@ unsafe impl Trace for Value {
     #[inline(always)]
     fn trace_slice<'c>(values: &'c [Self], visitor: &mut Visitor<'c>) {
         visitor.visit_values(values);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
+    }
+}
+
+// SAFETY: Forwards to the current value, in place, so that a collection that moves cells can update a slot in it.
+unsafe impl<T: Copy + Trace> Trace for RecordedCell<T> {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: Nothing writes the value while it is traced, since the mutator waits for tracing to end.
+        unsafe { &*self.as_ptr() }.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().in_recording_slot()
     }
 }

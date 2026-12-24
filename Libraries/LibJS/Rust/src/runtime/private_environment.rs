@@ -9,7 +9,7 @@ use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 pub use crate::layout::environment::PrivateEnvironment;
@@ -62,6 +62,10 @@ unsafe impl Trace for PrivateName {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.symbol.trace(visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
+    }
 }
 
 /// The parts of a private environment the interpreter does not read.
@@ -80,6 +84,13 @@ unsafe impl Trace for PrivateEnvironment {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.outer.trace(visitor);
         self.storage.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([
+            NullableMember::<PrivateEnvironment>::edge_stores(),
+            PrivateEnvironmentStorage::edge_stores(),
+        ])
     }
 }
 

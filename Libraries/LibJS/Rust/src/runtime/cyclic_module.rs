@@ -16,6 +16,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::realm::Realm;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{all_import_attributes_supported, call_function_object};
@@ -48,18 +49,18 @@ pub enum ModuleStatus {
 #[derive(Trace)]
 pub struct CyclicModule {
     base: Module,
-    status: Cell<ModuleStatus>,                                // [[Status]]
-    evaluation_error: Cell<Option<Value>>,                     // [[EvaluationError]]
-    dfs_index: Cell<Option<u32>>,                              // [[DFSIndex]]
-    dfs_ancestor_index: Cell<Option<u32>>,                     // [[DFSAncestorIndex]]
-    requested_modules: Vec<ModuleRequest>,                     // [[RequestedModules]]
-    loaded_modules: GcRefCell<Vec<LoadedModuleRequest>>,       // [[LoadedModules]]
-    cycle_root: Cell<Option<Gc<CyclicModule>>>,                // [[CycleRoot]]
-    has_top_level_await: bool,                                 // [[HasTLA]]
-    async_evaluation_order: Cell<Option<u64>>,                 // [[AsyncEvaluationOrder]]
-    top_level_capability: Cell<Option<Gc<PromiseCapability>>>, // [[TopLevelCapability]]
-    async_parent_modules: GcRefCell<Vec<Gc<CyclicModule>>>,    // [[AsyncParentModules]]
-    pending_async_dependencies: Cell<Option<u32>>,             // [[PendingAsyncDependencies]]
+    status: Cell<ModuleStatus>,                                        // [[Status]]
+    evaluation_error: RecordedCell<Option<Value>>,                     // [[EvaluationError]]
+    dfs_index: Cell<Option<u32>>,                                      // [[DFSIndex]]
+    dfs_ancestor_index: Cell<Option<u32>>,                             // [[DFSAncestorIndex]]
+    requested_modules: Vec<ModuleRequest>,                             // [[RequestedModules]]
+    loaded_modules: GcRefCell<Vec<LoadedModuleRequest>>,               // [[LoadedModules]]
+    cycle_root: RecordedCell<Option<Gc<CyclicModule>>>,                // [[CycleRoot]]
+    has_top_level_await: bool,                                         // [[HasTLA]]
+    async_evaluation_order: Cell<Option<u64>>,                         // [[AsyncEvaluationOrder]]
+    top_level_capability: RecordedCell<Option<Gc<PromiseCapability>>>, // [[TopLevelCapability]]
+    async_parent_modules: GcRefCell<Vec<Gc<CyclicModule>>>,            // [[AsyncParentModules]]
+    pending_async_dependencies: Cell<Option<u32>>,                     // [[PendingAsyncDependencies]]
 }
 
 define_cell!(CyclicModule, Other, extends: [Module]);
@@ -123,15 +124,15 @@ impl CyclicModule {
         CyclicModule {
             base: Module::new(class, realm, filename, host_defined),
             status: Cell::new(ModuleStatus::New),
-            evaluation_error: Cell::new(None),
+            evaluation_error: RecordedCell::new(None),
             dfs_index: Cell::new(None),
             dfs_ancestor_index: Cell::new(None),
             requested_modules,
             loaded_modules: GcRefCell::new(Vec::new()),
-            cycle_root: Cell::new(None),
+            cycle_root: RecordedCell::new(None),
             has_top_level_await,
             async_evaluation_order: Cell::new(None),
-            top_level_capability: Cell::new(None),
+            top_level_capability: RecordedCell::new(None),
             async_parent_modules: GcRefCell::new(Vec::new()),
             pending_async_dependencies: Cell::new(None),
         }

@@ -12,7 +12,7 @@ use crate::gc::class::{Extends, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::embedder_cell::{EmbedderCell, EmbedderValue};
 use crate::gc::foreign::ForeignCellSlot;
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::accessor::Accessor;
@@ -20,6 +20,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::{DeclarativeEnvironment, GlobalEnvironment};
 use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::function_object::FunctionObject;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 pub use crate::layout::realm::Realm;
 use crate::random::XorShift128PlusRNG;
@@ -78,7 +79,7 @@ pub struct RealmStorage {
     /// The stack strings that the stack getter built for objects of the realm whose error data the objects of several
     /// realms share, keyed weakly by the object. The stack getter creates the map on the first such read (see
     /// `ErrorData::cached_string()`).
-    pub(crate) stack_strings_of_objects_with_shared_error_data: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) stack_strings_of_objects_with_shared_error_data: RecordedCell<Option<Gc<WeakMap>>>,
     /// Whether this is the VM's empty realm, which nothing may fill (see `Vm::empty_realm()`).
     empty: bool,
 }
@@ -116,6 +117,11 @@ unsafe impl Trace for Realm {
         //     moves the sets rewrites them.
         self.array_iterator_next_watchpoint_set.trace(visitor);
         self.array_iterator_return_watchpoint_set.trace(visitor);
+    }
+
+    // NB: Every field it visits, those of the storage included, records its stores.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -199,13 +205,13 @@ impl Realm {
     fn allocate(vm: &Vm, storage: RealmStorage) -> Gc<Realm> {
         vm.heap().allocate(|_| Realm {
             header: CellHeader::for_class(Self::CLASS),
-            global_object: Cell::new(None),
-            global_declarative_environment: Cell::new(None),
-            global_environment: Cell::new(None),
-            intrinsics: Cell::new(None),
+            global_object: RecordedCell::new(None),
+            global_declarative_environment: RecordedCell::new(None),
+            global_environment: RecordedCell::new(None),
+            intrinsics: RecordedCell::new(None),
             host_defined: ForeignCellSlot::empty(),
-            array_iterator_next_watchpoint_set: Cell::new(None),
-            array_iterator_return_watchpoint_set: Cell::new(None),
+            array_iterator_next_watchpoint_set: RecordedCell::new(None),
+            array_iterator_return_watchpoint_set: RecordedCell::new(None),
             random_number_generator_state: Cell::new([0; 2]),
             storage,
         })

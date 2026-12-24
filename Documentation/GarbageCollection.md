@@ -57,9 +57,17 @@ barrier. The barrier dirties the card containing the changed slot. A card covers
 During a minor collection, LibGC revisits the old cells overlapping dirty cards and clears
 those cards. For LibJS, see [Class::has_write_barriers](../Libraries/LibJS/Rust/src/gc/class.rs).
 
+In Rust, the types of the fields say whether they record their stores, through
+[Trace::edge_stores](../Libraries/LibGC/RustAPI/src/visitor.rs), and `#[derive(Trace)]`
+combines them. A LibJS class opts in once all its fields do, and drops out if it gets a
+field that does not, like a plain `Cell<Option<Gc<T>>>`. Use a `Member`, a `RecordedCell`
+or a `GcRefCell` for a reference that changes. A handwritten `Trace` implementation counts
+as missing stores unless it implements `edge_stores` too.
+
 When modifying a type that has opted in, check all the ways its references can change.
 
-* Assignments to `GC::Member` and LibJS `Member` fields record the store. A slot in a native
+* Assignments to `GC::Member`, LibJS `Member` and `RecordedCell` fields record the store, and
+  so do replacing the state of a `GcRefCell` or borrowing it mutably. A slot in a native
   allocation outside the heap needs a barrier on its owning cell instead. The Rust helper
   [remember](../Libraries/LibGC/RustAPI/src/member.rs) takes the address to record.
 * Use [value_storage::store](../Libraries/LibJS/Rust/src/runtime/value_storage.rs) for a

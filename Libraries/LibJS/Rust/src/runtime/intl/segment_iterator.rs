@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::ops::Deref;
 
 use ak::Utf16String;
@@ -13,6 +13,7 @@ use libgc_api::Trace;
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::runtime::intl::segments::Segments;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -30,7 +31,7 @@ pub struct SegmentIterator {
     #[gc(untraced)]
     iterated_string: Utf16String, // [[IteratedString]]
 
-    segments: Cell<Gc<Segments>>,
+    segments: RecordedCell<Gc<Segments>>,
 }
 
 define_cell!(
@@ -92,7 +93,7 @@ impl SegmentIterator {
             ),
             iterating_segmenter: RefCell::new(Some(segmenter)),
             iterated_string: string,
-            segments: Cell::new(segments),
+            segments: RecordedCell::new(segments),
         })
     }
 

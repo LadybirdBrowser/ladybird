@@ -8,7 +8,7 @@ use core::cell::Cell;
 
 use super::buffer::InterpreterBuffer;
 use super::cell::{CellHeader, CellHeaderTail, Gc};
-use super::member::NullableMember;
+use super::member::{NullableMember, RecordedCell};
 use super::object::Object;
 use super::value::Value;
 use crate::layout_forward::{
@@ -68,9 +68,9 @@ pub struct DeclarativeEnvironmentRareData {
 #[repr(C)]
 pub struct GlobalEnvironment {
     pub base: Environment,
-    pub object_record: Cell<Option<Gc<ObjectEnvironment>>>,
-    pub global_this_value: Cell<Option<Gc<Object>>>,
-    pub declarative_record: Cell<Option<Gc<DeclarativeEnvironment>>>,
+    pub object_record: RecordedCell<Option<Gc<ObjectEnvironment>>>,
+    pub global_this_value: RecordedCell<Option<Gc<Object>>>,
+    pub declarative_record: RecordedCell<Option<Gc<DeclarativeEnvironment>>>,
 }
 
 #[repr(C)]

@@ -10,6 +10,7 @@ use libgc_api::Trace;
 
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::value::Value;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -58,10 +59,10 @@ impl LegacyCaptureSlots {
 // [[RegExpParen1]] ... [[RegExpParen9]]
 #[derive(Trace)]
 pub struct RegExpLegacyStaticProperties {
-    input: Cell<Option<Gc<PrimitiveString>>>,
-    match_source: Cell<Option<Gc<PrimitiveString>>>,
-    last_paren: Cell<Option<Gc<PrimitiveString>>>,
-    parens: [Cell<Option<Gc<PrimitiveString>>>; PAREN_COUNT],
+    input: RecordedCell<Option<Gc<PrimitiveString>>>,
+    match_source: RecordedCell<Option<Gc<PrimitiveString>>>,
+    last_paren: RecordedCell<Option<Gc<PrimitiveString>>>,
+    parens: [RecordedCell<Option<Gc<PrimitiveString>>>; PAREN_COUNT],
 
     #[gc(untraced)]
     last_match_start: Cell<usize>,
@@ -75,9 +76,9 @@ pub struct RegExpLegacyStaticProperties {
     right_context_start: Cell<usize>,
     #[gc(untraced)]
     right_context_length: Cell<usize>,
-    last_match_string: Cell<Option<Gc<PrimitiveString>>>,
-    left_context_string: Cell<Option<Gc<PrimitiveString>>>,
-    right_context_string: Cell<Option<Gc<PrimitiveString>>>,
+    last_match_string: RecordedCell<Option<Gc<PrimitiveString>>>,
+    left_context_string: RecordedCell<Option<Gc<PrimitiveString>>>,
+    right_context_string: RecordedCell<Option<Gc<PrimitiveString>>>,
     #[gc(untraced)]
     last_paren_start: Cell<i32>,
     #[gc(untraced)]
@@ -102,9 +103,9 @@ pub type LegacyStaticPropertySetter = fn(&RegExpLegacyStaticProperties, Gc<Primi
 impl Default for RegExpLegacyStaticProperties {
     fn default() -> Self {
         Self {
-            input: Cell::new(None),
-            match_source: Cell::new(None),
-            last_paren: Cell::new(None),
+            input: RecordedCell::new(None),
+            match_source: RecordedCell::new(None),
+            last_paren: RecordedCell::new(None),
             parens: Default::default(),
             last_match_start: Cell::new(0),
             last_match_length: Cell::new(0),
@@ -112,9 +113,9 @@ impl Default for RegExpLegacyStaticProperties {
             left_context_length: Cell::new(0),
             right_context_start: Cell::new(0),
             right_context_length: Cell::new(0),
-            last_match_string: Cell::new(None),
-            left_context_string: Cell::new(None),
-            right_context_string: Cell::new(None),
+            last_match_string: RecordedCell::new(None),
+            left_context_string: RecordedCell::new(None),
+            right_context_string: RecordedCell::new(None),
             last_paren_start: Cell::new(-1),
             last_paren_end: Cell::new(-1),
             paren_starts: core::array::from_fn(|_| Cell::new(-1)),

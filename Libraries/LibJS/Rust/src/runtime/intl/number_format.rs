@@ -13,6 +13,7 @@ use libgc_api::Trace;
 use crate::gc::class::{Class, ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
@@ -343,6 +344,9 @@ impl NumberFormatBase {
     pub fn with_range_formatter<R>(&self, vm: &Vm, callback: impl FnOnce(&unicode::NumberFormat) -> R) -> R {
         let old_size = self.external_memory_size();
         let result = self.with_formatter(callback);
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         vm.heap()
             .account_external_memory_change(old_size, self.external_memory_size());
         result
@@ -350,6 +354,9 @@ impl NumberFormatBase {
 
     pub fn set_formatter(&self, vm: &Vm, formatter: unicode::NumberFormat) {
         vm.heap().did_allocate_external_memory(formatter.memory_size());
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         self.formatter.replace(Some(formatter));
     }
 }
@@ -377,7 +384,7 @@ pub struct NumberFormat {
     use_grouping: Cell<Grouping>, // [[UseGrouping]]
     #[gc(untraced)]
     sign_display: Cell<SignDisplay>, // [[SignDisplay]]
-    bound_format: Cell<Option<Gc<NumberFormatFunction>>>, // [[BoundFormat]]
+    bound_format: RecordedCell<Option<Gc<NumberFormatFunction>>>, // [[BoundFormat]]
 }
 
 define_cell!(NumberFormat, Object, extends: [NumberFormatBase, Object]);
@@ -403,7 +410,7 @@ impl NumberFormat {
             unit_display: Cell::new(None),
             use_grouping: Cell::new(Grouping::False),
             sign_display: Cell::new(SignDisplay::Auto),
-            bound_format: Cell::new(None),
+            bound_format: RecordedCell::new(None),
         }
     }
 

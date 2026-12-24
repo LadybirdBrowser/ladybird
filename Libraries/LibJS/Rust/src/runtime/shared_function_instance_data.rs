@@ -22,7 +22,7 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::sweep::Sweep;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::environment::Environment;
@@ -159,6 +159,12 @@ unsafe impl Trace for SharedFunctionInstanceData {
         }
         self.storage.trace(visitor);
     }
+
+    // NB: The storage and the other fields record their stores. The rare data is outside the heap, so rare_data()
+    //     dirties the shared data. Only full collections flush code, which trace every cell.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 define_cell!(CallEnvironmentTemplate, Other);
@@ -183,6 +189,10 @@ unsafe impl Trace for CallEnvironmentTemplate {
                 .cast::<NullableMember<EnvironmentShape>>()
         };
         visitor.visit_member(shape);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
     }
 }
 
@@ -260,7 +270,11 @@ impl SharedFunctionInstanceData {
         }
     }
 
+    /// The rare data, for code that may change it, which must not collect garbage before it does.
     fn rare_data(&self) -> &SharedFunctionInstanceDataRareData {
+        // NB: The rare data is outside the heap, where its own barriers record nothing.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         self.storage.rare_data.get_or_init(Box::default)
     }
 

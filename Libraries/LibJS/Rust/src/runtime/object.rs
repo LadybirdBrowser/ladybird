@@ -20,7 +20,7 @@ use crate::gc::class::{Class, Extends, GcCell, cast_ref, class_at, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::heap::{Heap, RuntimeClassAllocator, SizeClassAllocator};
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::gc::weak::GcWeak;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellKind, CellState, Gc};
@@ -469,6 +469,12 @@ unsafe impl Trace for Object {
             let storage = unsafe { value_storage::cell(indexed_elements) };
             visitor.visit_interior_pointer(&self.indexed_elements, storage);
         }
+    }
+
+    // NB: The shape is a member, and the barriers of the runtime, the interpreter and the JIT record the stores into
+    //     the storage of the properties and the changes of storage.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 

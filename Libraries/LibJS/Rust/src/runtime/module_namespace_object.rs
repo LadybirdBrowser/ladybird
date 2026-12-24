@@ -12,7 +12,7 @@ use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -43,6 +43,11 @@ unsafe impl Trace for Exports {
         for target in self.0.values() {
             target.trace(visitor);
         }
+    }
+
+    // NB: The targets are outside the heap, so the object dirties itself when it resolves one.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -188,6 +193,9 @@ impl ModuleNamespaceObject {
             // 11. If targetEnv is empty, throw a ReferenceError exception.
             ExportTarget::binding(target_module.environment()?, &binding.export_name)
         };
+        // NB: The targets are outside the heap, so the object they belong to is recorded.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         target.set(Some(resolved));
         Some(resolved)
     }

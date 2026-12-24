@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::ops::Deref;
 
 use libgc_api::Trace;
@@ -14,6 +13,7 @@ use crate::bytecode::executable::Executable;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::class_field_definition::ClassElementName;
@@ -33,7 +33,7 @@ use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunction
 #[derive(Trace)]
 pub struct NativeJavaScriptBackedFunction {
     base: NativeFunction,
-    shared_function_instance_data: Cell<Gc<SharedFunctionInstanceData>>,
+    shared_function_instance_data: RecordedCell<Gc<SharedFunctionInstanceData>>,
 }
 
 static NATIVE_JAVASCRIPT_BACKED_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = NativeFunctionMethods {
@@ -94,7 +94,7 @@ impl NativeJavaScriptBackedFunction {
         // 9. Set func.[[InitialName]] to null.
         let function = realm.create_object(vm, |_| NativeJavaScriptBackedFunction {
             base: NativeFunction::new_with_prototype(vm, Self::CLASS, realm, prototype, Some(shared_data.name())),
-            shared_function_instance_data: Cell::new(shared_data),
+            shared_function_instance_data: RecordedCell::new(shared_data),
         });
 
         function.unsafe_set_shape(realm.native_function_shape());

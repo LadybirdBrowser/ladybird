@@ -118,6 +118,9 @@ impl Segmenter {
 
     pub fn set_segmenter(&self, vm: &Vm, segmenter: unicode::Segmenter) {
         vm.heap().did_allocate_external_memory(segmenter.memory_size());
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         self.segmenter.replace(Some(segmenter));
     }
 }

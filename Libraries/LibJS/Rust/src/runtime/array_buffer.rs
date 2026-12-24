@@ -22,10 +22,11 @@ use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::heap::Heap;
 use crate::gc::primitive_storage::{ForeignPrimitiveStorage, OwnedPrimitiveStorage};
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::gc::weak::GcWeak;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, ViewWindow};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
@@ -308,6 +309,11 @@ unsafe impl Trace for DataBlock {
         if let DataBlockStorage::External(storage) = &self.byte_buffer {
             storage.owner.trace(visitor);
         }
+    }
+
+    // NB: The buffer replaces its block through a GcRefCell, and the owner is in the block itself.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -706,7 +712,7 @@ pub struct ArrayBuffer {
     pub(crate) shared_store_data_offset: Cell<usize>,
     // The various detach related members of ArrayBuffer are not used by any ECMA262 functionality,
     // but are required to be available for the use of various harnesses like the Test262 test runner.
-    detach_key: Cell<Value>,
+    detach_key: RecordedCell<Value>,
     /// The views that cache the offset of this buffer's data in the cage, which has to be invalidated once the data
     /// moves or goes away.
     #[gc(untraced)]
@@ -823,7 +829,7 @@ impl ArrayBuffer {
             data_block: GcRefCell::new(DataBlock::new(buffer, is_shared)),
             max_byte_length: Cell::new(None),
             shared_store_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
-            detach_key: Cell::new(Value::UNDEFINED),
+            detach_key: RecordedCell::new(Value::UNDEFINED),
             cached_views: RefCell::new(Vec::new()),
         }
     }
@@ -840,7 +846,7 @@ impl ArrayBuffer {
             data_block: GcRefCell::new(DataBlock::empty(is_shared)),
             max_byte_length: Cell::new(None),
             shared_store_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
-            detach_key: Cell::new(Value::UNDEFINED),
+            detach_key: RecordedCell::new(Value::UNDEFINED),
             cached_views: RefCell::new(Vec::new()),
         }
     }
@@ -1201,6 +1207,9 @@ impl ArrayBuffer {
         old_external_memory_size: usize,
         new_external_memory_size: usize,
     ) {
+        // NB: LibGC keeps the sizes of old buffers until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         if new_external_memory_size > old_external_memory_size {
             vm.heap()
                 .did_allocate_external_memory(new_external_memory_size - old_external_memory_size);
