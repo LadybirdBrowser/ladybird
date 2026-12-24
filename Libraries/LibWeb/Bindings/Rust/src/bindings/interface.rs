@@ -430,6 +430,41 @@ fn this_is_no_object_of_host_class(
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
 }
 
+/// An inherited member borrows the base implementation without getting a Ref<T> it could wrap as the base class.
+pub(super) struct Receiver<T: Interface> {
+    cell: Gc<CellHeader>,
+    implementation: core::marker::PhantomData<T>,
+}
+
+impl<T: Interface> Receiver<T> {
+    pub(super) fn of_wrapper(wrapper: Gc<Object>) -> Self {
+        assert!(is_host_instance_of(&wrapper, T::wrapper_class()));
+        // SAFETY: The wrapper passed the receiver check for T.
+        unsafe { Self::of_checked_wrapper(wrapper) }
+    }
+
+    /// # Safety
+    /// The wrapper must have passed the receiver check for T.
+    pub(super) unsafe fn of_checked_wrapper(wrapper: Gc<Object>) -> Self {
+        let cell = host_data_of(&wrapper).expect("a wrapper holds the cell of its object");
+        Self {
+            // SAFETY: The wrapper keeps its implementation cell alive.
+            cell: unsafe { Gc::from_non_null(cell.cast()) },
+            implementation: core::marker::PhantomData,
+        }
+    }
+}
+
+impl<T: Interface> Deref for Receiver<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        let cell = self.cell.as_ptr();
+        // SAFETY: The bindings require InlineParent at each step from the wrapper's class to T.
+        unsafe { &*cell.byte_add(Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL).cast::<T>() }
+    }
+}
+
 /// The object that a wrapper of exactly the interface wraps.
 pub(crate) fn implementation_of<T: Interface>(wrapper: Gc<Object>) -> Ref<T> {
     implementation_if(wrapper).expect("a wrapper holds the cell of its object")
