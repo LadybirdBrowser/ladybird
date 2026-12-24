@@ -917,7 +917,10 @@ fn stacking_context_needs_isolation(
 ) -> bool {
     // NB: The document root already paints inside the viewport's isolated group. A top layer element is a child of
     //     the viewport too, but it is not the root.
-    if !establishes_stacking_context || style_queries::node_is_root_element(arena, slot) {
+    if !establishes_stacking_context
+        || !arena.may_need_isolation_for_descendants()
+        || style_queries::node_is_root_element(arena, slot)
+    {
         return false;
     }
     // https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
