@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    #container { container-name: middle; }
+    #target { width: 10px; }
+    @container middle style(--wide: yes) {
+        #target { width: 40px; }
+    }
+</style>
+<div id="source"><div id="container"><div id="target"></div></div></div>
+<script>
+    test(() => {
+        const source = document.getElementById("source");
+        const target = document.getElementById("target");
+        println(getComputedStyle(target).width);
+        source.style.setProperty("--wide", "yes");
+        println(getComputedStyle(target).width);
+        source.style.removeProperty("--wide");
+        println(getComputedStyle(target).width);
+    });
+</script>
