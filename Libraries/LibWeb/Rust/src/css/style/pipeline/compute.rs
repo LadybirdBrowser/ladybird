@@ -2783,11 +2783,8 @@ fn property_environment_reads(property: u16) -> StyleEnvironment {
 }
 
 fn depends_on_element(dependencies: Option<crate::css::style_compute::ExternalValueDependencies>) -> bool {
-    dependencies.is_none_or(|dependencies| {
-        dependencies.uses_tree_counting_function
-            || dependencies.uses_random_function
-            || dependencies.container_relative_length_unit_mask != 0
-    })
+    dependencies
+        .is_none_or(|dependencies| dependencies.uses_tree_counting_function || dependencies.uses_random_function)
 }
 
 /// What the engine's cascade of an element holds below its winners, for a winner whose substitution
