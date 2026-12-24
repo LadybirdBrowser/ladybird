@@ -68,10 +68,11 @@ pub enum DisplayListCommandType {
     Canvas2DClearCanvas,
     Canvas2DPutImageFrame,
     Canvas2DPutPixels,
+    Canvas2DSolidFillPath,
 }
 ffi_enum_bytes!(DisplayListCommandType as u8);
 
-pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DPutPixels as usize + 1;
+pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DSolidFillPath as usize + 1;
 
 impl DisplayListCommandType {
     pub fn from_u8(value: u8) -> Option<Self> {
@@ -583,6 +584,7 @@ pub fn visit_command_struct<V: CommandStructVisitor>(command_type: DisplayListCo
         T::CompositorBlockingWheelEventRegion => visitor.visit::<CompositorBlockingWheelEventRegion>(),
         T::PaintScrollBar => visitor.visit::<PaintScrollBar>(),
         T::CompositorNestedContextWheelRegion => visitor.visit::<CompositorNestedContextWheelRegion>(),
+        T::Canvas2DSolidFillPath => visitor.visit::<Canvas2DSolidFillPath>(),
         T::Canvas2DFillPath => visitor.visit::<Canvas2DFillPath>(),
         T::Canvas2DStrokePath => visitor.visit::<Canvas2DStrokePath>(),
         T::Canvas2DDrawGlyphRuns => visitor.visit::<Canvas2DDrawGlyphRuns>(),
@@ -1712,6 +1714,23 @@ display_list_record_fields!(Canvas2DCompositing {
     has_shadow,
     shadow
 });
+
+/// A solid color composited source-over, without a filter or shadow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct Canvas2DSolidFillPath {
+    pub path_data: DisplayListDataSpan,
+    pub color: Color,
+    pub global_alpha: f32,
+    pub winding_rule: WindingRule,
+}
+display_list_record_fields!(Canvas2DSolidFillPath {
+    path_data,
+    color,
+    global_alpha = 1.0,
+    winding_rule
+});
+display_list_command_drawing_no_known_rect!(Canvas2DSolidFillPath);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]

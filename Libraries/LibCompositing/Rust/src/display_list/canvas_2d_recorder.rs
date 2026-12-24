@@ -633,7 +633,7 @@ mod tests {
             };
         let plain = Compositing::default();
         let clear = DisplayListCommandType::Canvas2DClearCanvas;
-        let fill = DisplayListCommandType::Canvas2DFillPath;
+        let fill = DisplayListCommandType::Canvas2DSolidFillPath;
         assert_eq!(last_type_after(&|_| {}, whole_canvas, RED, &plain), clear);
         assert_eq!(last_type_after(&|_| {}, half_of_canvas, RED, &plain), fill);
         assert_eq!(

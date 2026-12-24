@@ -261,6 +261,21 @@ impl TapeWriter {
     }
 
     pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
+        // OPTIMIZATION: A solid source-over fill with no effects needs only the color and alpha in
+        //               addition to the path. Leave out the gradient, pattern, shadow and filter fields.
+        if let Paint::Color(color) = *paint
+            && compositing.filter.is_none()
+            && compositing.shadow.is_none()
+            && compositing.compositing_and_blending_operator == CompositingAndBlendingOperator::SourceOver
+        {
+            self.append_with_inline_data(|inline_data| Canvas2DSolidFillPath {
+                path_data: inline_data.append_path(|bytes| path.serialize_into(bytes)),
+                color,
+                global_alpha: compositing.global_alpha,
+                winding_rule,
+            });
+            return;
+        }
         self.append_with_inline_data(|inline_data| Canvas2DFillPath {
             path_data: inline_data.append_path(|bytes| path.serialize_into(bytes)),
             paint: inline_data.append_paint(paint),
@@ -620,6 +635,75 @@ mod tests {
     }
 
     #[test]
+    fn a_solid_fill_keeps_its_color_alpha_and_winding_rule() {
+        let path = triangle();
+        let color = Color(0x8070_5030);
+        let mut writer = TapeWriter::default();
+        let compositing = Compositing {
+            global_alpha: 0.375,
+            ..Compositing::default()
+        };
+        writer.fill_path(&path, &Paint::Color(color), WindingRule::EvenOdd, &compositing);
+        assert_eq!(validate_canvas_2d_tape(writer.bytes()), Ok(()));
+        let compact = records(writer.bytes());
+        assert_eq!(compact[0].0, DisplayListCommandType::Canvas2DSolidFillPath);
+        let payload = &compact[0].1;
+        let command = read_command::<Canvas2DSolidFillPath>(payload);
+        assert_eq!(span_bytes(payload, command.path_data), path.serialize_to_bytes());
+        assert_eq!(command.color, color);
+        assert_eq!(command.global_alpha, compositing.global_alpha);
+        assert_eq!(command.winding_rule, WindingRule::EvenOdd);
+
+        assert!(Canvas2DTapeSummary::of(writer.bytes()).draws);
+
+        let mut invalid = writer.bytes().to_vec();
+        let size = HEADER_SIZE
+            + std::mem::offset_of!(Canvas2DSolidFillPath, path_data)
+            + std::mem::offset_of!(DisplayListDataSpan, size);
+        invalid[size..size + 4].copy_from_slice(&u32::MAX.to_ne_bytes());
+        assert!(validate_canvas_2d_tape(&invalid).is_err());
+        let mut invalid = writer.bytes().to_vec();
+        invalid[HEADER_SIZE + std::mem::offset_of!(Canvas2DSolidFillPath, winding_rule)] = 7;
+        assert!(validate_canvas_2d_tape(&invalid).is_err());
+    }
+
+    #[test]
+    fn solid_fills_with_effects_or_other_operators_use_the_general_record() {
+        let filter = Filter::blur(2.0, 2.0, None).serialize();
+        for compositing in [
+            Compositing {
+                compositing_and_blending_operator: CompositingAndBlendingOperator::Copy,
+                ..Compositing::default()
+            },
+            Compositing {
+                shadow: Some(Canvas2DShadow {
+                    color: Color(0xff00_0000),
+                    offset_x: 1.0,
+                    ..Canvas2DShadow::default()
+                }),
+                ..Compositing::default()
+            },
+            Compositing {
+                filter: Some(&filter),
+                ..Compositing::default()
+            },
+        ] {
+            let mut writer = TapeWriter::default();
+            writer.fill_path(
+                &triangle(),
+                &Paint::Color(Color(0xff00_0000)),
+                WindingRule::Nonzero,
+                &compositing,
+            );
+            assert_eq!(
+                read_header(writer.bytes()).command_type,
+                DisplayListCommandType::Canvas2DFillPath
+            );
+            assert_eq!(validate_canvas_2d_tape(writer.bytes()), Ok(()));
+        }
+    }
+
+    #[test]
     fn a_fill_carries_its_path_its_paint_and_its_filter_inline() {
         let colors = [Color(0xff00_00ff), Color(0xffff_0000)];
         let positions = [0.0, 1.0];
@@ -934,22 +1018,28 @@ mod tests {
             (f32::NAN, false),
             (f32::INFINITY, false),
         ] {
-            let mut writer = TapeWriter::default();
-            writer.fill_path(
-                &triangle(),
-                &Paint::Color(Color(0xff00_0000)),
-                WindingRule::Nonzero,
-                &Compositing {
-                    global_alpha,
-                    ..Compositing::default()
-                },
-            );
-            let expected = if valid {
-                Ok(())
-            } else {
-                Err("Canvas 2D stream command has a global alpha outside 0 to 1")
-            };
-            assert_eq!(validate_canvas_2d_tape(writer.bytes()), expected);
+            for operator in [
+                CompositingAndBlendingOperator::SourceOver,
+                CompositingAndBlendingOperator::Copy,
+            ] {
+                let mut writer = TapeWriter::default();
+                writer.fill_path(
+                    &triangle(),
+                    &Paint::Color(Color(0xff00_0000)),
+                    WindingRule::Nonzero,
+                    &Compositing {
+                        global_alpha,
+                        compositing_and_blending_operator: operator,
+                        ..Compositing::default()
+                    },
+                );
+                let expected = if valid {
+                    Ok(())
+                } else {
+                    Err("Canvas 2D stream command has a global alpha outside 0 to 1")
+                };
+                assert_eq!(validate_canvas_2d_tape(writer.bytes()), expected);
+            }
         }
     }
 

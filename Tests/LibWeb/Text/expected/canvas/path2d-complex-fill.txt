@@ -9,3 +9,5 @@ rectangle: 255,255,0,255
 clipped center: 0,0,0,0
 clipped arm: 0,0,255,255
 clipped outside: 0,0,0,0
+translucent center: 0,0,0,0
+translucent arm: 255,0,0,64
