@@ -381,17 +381,4 @@ void const* StyleEngineFFI::web_css_layout_node_arena_host(DOM::Node const* docu
     return arena ? arena->host() : nullptr;
 }
 
-void StyleEngineFFI::web_css_note_counter_style_scope_to_settle(DOM::Node const* shadow_root_node)
-{
-    auto& shadow_root = const_cast<DOM::ShadowRoot&>(as<DOM::ShadowRoot>(*shadow_root_node));
-    shadow_root.document().note_counter_style_scope_to_settle(shadow_root);
-}
-
-void StyleEngineFFI::web_css_for_each_shadow_root(DOM::Node const* document, void* context, void (*callback)(void*, DOM::Node const*))
-{
-    as<DOM::Document>(*document).for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-        callback(context, &shadow_root);
-    });
-}
-
 }

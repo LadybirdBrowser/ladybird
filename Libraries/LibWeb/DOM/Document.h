@@ -969,9 +969,6 @@ public:
     bool has_unreported_style_attributes_to_report() const;
     // Whether a tree scope's counter styles may have moved since a style update last settled every scope's.
     bool counter_style_scopes_need_update() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE; }
-    void set_counter_style_scopes_need_update(bool value) { set_extra_flag(RustFFI::DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE, value); }
-    void note_counter_style_scope_to_settle(ShadowRoot&);
-    void settle_counter_style_scopes(Layout::BegunRead const&);
 
     // Where a slottable's slot leaves or takes it out of a `display: none` subtree, its animations terminate or resume.
     // That is decided at the next style update, as an assignment can go through no slot on its way to another.
@@ -1182,10 +1179,6 @@ public:
     GC::Ptr<GC::ForeignCell> resize_observers() const { return m_resize_observers; }
     void set_resize_observers(GC::Ref<GC::ForeignCell> resize_observers) { m_resize_observers = resize_observers; }
 
-    void add_shadow_root_needing_slot_assignment(Badge<ShadowRoot>, ShadowRoot&);
-    void remove_shadow_root_needing_slot_assignment(Badge<ShadowRoot>, ShadowRoot&);
-    void assign_slottables_if_needed();
-
     void run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time);
 
     void start_intersection_observing_a_lazy_loading_element(Element&);
@@ -1345,24 +1338,8 @@ public:
     // Moves on whenever a style sheet may have come or gone for the document or one of its shadow roots, as with a
     // scope's rule cache or the document's shadow roots.
     u64 style_sheet_set_generation() const { return m_document_core.style_sheet_set_generation; }
-    void note_style_sheet_set_change() { ++m_document_core.style_sheet_set_generation; }
 
-    void register_shadow_root(Badge<DOM::ShadowRoot>, DOM::ShadowRoot&);
-    void unregister_shadow_root(Badge<DOM::ShadowRoot>, DOM::ShadowRoot&);
-    void publish_animation_keyframes_for_style_update();
-    template<typename Callback>
-    void for_each_shadow_root(Callback&& callback)
-    {
-        for (auto& shadow_root : m_shadow_roots)
-            callback(shadow_root);
-    }
-
-    template<typename Callback>
-    void for_each_shadow_root(Callback&& callback) const
-    {
-        for (auto& shadow_root : m_shadow_roots)
-            callback(const_cast<ShadowRoot&>(shadow_root));
-    }
+    void for_each_shadow_root(Function<void(ShadowRoot&)> const& callback) const;
 
     // https://drafts.csswg.org/css-position-4/#document-top-layer
     // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
@@ -1955,8 +1932,6 @@ private:
 
     GC::Ptr<GC::ForeignCell> m_resize_observers;
 
-    ShadowRoot::DocumentSlotAssignmentList m_shadow_roots_needing_slot_assignment;
-
     // https://html.spec.whatwg.org/multipage/semantics.html#will-declaratively-refresh
     // A Document object has an associated will declaratively refresh (a boolean). It is initially false.
     bool m_will_declaratively_refresh { false };
@@ -2039,17 +2014,8 @@ private:
 
     mutable StyleUpdateStatistics m_style_update_statistics;
 
-    // Document should not visit ShadowRoot list to avoid leaks.
-    // It's responsibility of object that allocated ShadowRoot to keep it alive.
-    ShadowRoot::DocumentShadowRootList m_shadow_roots;
-    // The shadow roots whose counter style registry may resolve or publish differently since the last style update.
-    ShadowRoot::DocumentCounterStyleSettleList m_shadow_roots_with_counter_styles_to_settle;
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_changed;
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_change_flew_past;
-    // The `@keyframes` rows the style engine still holds for shadow roots that left this document.
-    Vector<CSS::StyleEngineFFI::FfiDepartedAnimationKeyframes> m_departed_animation_keyframes;
-    // The style sheet set generation the `@keyframes` rows were last brought up to date at.
-    Optional<u64> m_animation_keyframes_published_generation;
 
     Optional<Utf16String> m_content_blocker_style_sheet;
     // Class/id tokens already covered by the cached content blocker stylesheet.

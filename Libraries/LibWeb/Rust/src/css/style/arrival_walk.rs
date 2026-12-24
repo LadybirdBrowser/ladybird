@@ -246,13 +246,6 @@ pub(super) fn assigned_slot_identity_of(element: NodeRef) -> u32 {
     style_node_of(element.assigned_slot())
 }
 
-pub(super) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
-    let root = slot.root();
-    if root.is_shadow_root() {
-        slots::assign_slottables_if_needed(main_thread, root);
-    }
-}
-
 /// The elements and shadow roots taking their identities, and the elements
 /// and text nodes in tree order, which is the order their places in the DOM child sequence can be taken in.
 struct Collected<'r, 'a, 'b, 'c> {
@@ -281,7 +274,7 @@ impl Collected<'_, '_, '_, '_> {
             self.dom_order.push(node);
             self.element_count += 1;
             if node.class_id().is_a(NodeClassId::HTMLSlotElement) {
-                assign_slottables_if_needed(main_thread, node);
+                slots::assign_slottables_of_slot_if_needed(main_thread, node);
                 for index in 0..slots::assigned_node_count(node) {
                     let assigned = slots::assigned_node(node, index);
                     if assigned.is_element() && assigned.style_node_id().is_some() {
@@ -783,7 +776,7 @@ fn republish_assigned_slots_of(main_thread: &mut MainThread<'_>, nodes: &[NodeRe
         let mut seen = HashSet::new();
         for &node in nodes {
             if let Some(slot) = node.assigned_slot() {
-                assign_slottables_if_needed(main_thread, slot);
+                slots::assign_slottables_of_slot_if_needed(main_thread, slot);
                 if seen.insert(slot.pointer()) {
                     slot_list.push(slot);
                 }

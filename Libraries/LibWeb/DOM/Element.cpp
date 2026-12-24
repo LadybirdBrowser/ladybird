@@ -1982,7 +1982,7 @@ void Element::inserted()
 
     // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
     if (m_element_core.shadow_root)
-        document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
+        CSS::StyleEngineFFI::rust_style_scope_note_counter_style_scope_to_settle(m_element_core.shadow_root.ptr());
 
     if (is_html_element())
         RustFFI::rust_html_element_insertion_steps(this);
@@ -2038,7 +2038,7 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
 
     // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
     if (m_element_core.shadow_root)
-        document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
+        CSS::StyleEngineFFI::rust_style_scope_note_counter_style_scope_to_settle(m_element_core.shadow_root.ptr());
 
     if (is_html_element())
         RustFFI::rust_html_element_removing_steps(this, old_ancestor);
@@ -2073,7 +2073,7 @@ void Element::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancest
 
     // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
     if (m_element_core.shadow_root)
-        document().note_counter_style_scope_to_settle(*m_element_core.shadow_root);
+        CSS::StyleEngineFFI::rust_style_scope_note_counter_style_scope_to_settle(m_element_core.shadow_root.ptr());
 
     if (is_html_element())
         RustFFI::rust_html_element_moving_steps(this, old_ancestor.ptr());
@@ -2511,7 +2511,7 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         break;
     case RustFFI::GeometryRead::FindMatchingText:
         document.update_layout(UpdateLayoutReason::DocumentFindMatchingText);
-        document.assign_slottables_if_needed();
+        RustFFI::rust_dom_document_assign_slottables_if_needed(&document);
         break;
     case RustFFI::GeometryRead::SelectedText:
         document.update_layout(UpdateLayoutReason::NavigableSelectedText);

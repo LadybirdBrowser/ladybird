@@ -60,6 +60,7 @@ use super::prefix::ShadowRootPrefix;
 use super::prefix::TextPrefix;
 use super::prefix::prefix_of;
 use super::qualified_name::QualifiedNameImpl;
+use super::shadow_root;
 use super::slots::ShadowRootCore;
 use crate::stage::MainThread;
 
@@ -1033,7 +1034,7 @@ pub(super) fn create_shadow_root(
     let words = objects.words(core::ptr::null());
     let document_pointer = document.core().document();
     let host_pointer = host.pointer();
-    allocate(main_thread, document, &objects.shadow_root, |node| {
+    let shadow_root = allocate(main_thread, document, &objects.shadow_root, |node| {
         let node_prefix = NodePrefix::new(
             words,
             NodeClassId::ShadowRoot,
@@ -1054,7 +1055,9 @@ pub(super) fn create_shadow_root(
                 core: ShadowRootCore::new(),
             },
         }
-    })
+    });
+    shadow_root::register(document, shadow_root);
+    shadow_root
 }
 
 /// The prefix of a new document of the class `class_id`, which is connected and its own node document, allocated in the
@@ -1166,5 +1169,5 @@ const _: () =
 const _: () = assert!(size_of::<DocumentTypeObject>() == 120 && align_of::<DocumentTypeObject>() == 8);
 const _: () = assert!(size_of::<AttrObject>() == 120 && align_of::<AttrObject>() == 8);
 const _: () = assert!(size_of::<DocumentFragmentObject>() == 120 && align_of::<DocumentFragmentObject>() == 8);
-const _: () = assert!(size_of::<ShadowRootObject>() == 184 && align_of::<ShadowRootObject>() == 8);
+const _: () = assert!(size_of::<ShadowRootObject>() == 208 && align_of::<ShadowRootObject>() == 8);
 const _: () = assert!(size_of::<DocumentObject>() == size_of::<DocumentPrefix>() && align_of::<DocumentObject>() == 8);

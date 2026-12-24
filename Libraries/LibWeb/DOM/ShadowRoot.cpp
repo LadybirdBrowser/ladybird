@@ -41,7 +41,6 @@ ShadowRoot::ShadowRoot(RustMadePrefix prefix)
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(ShadowRoot, m_shadow_root_core) >= sizeof(DocumentFragment));
     static_assert(alignof(ShadowRoot) == alignof(RustFFI::ShadowRootObject));
-    document().register_shadow_root({}, *this);
 }
 
 ShadowRoot::~ShadowRoot() = default;
@@ -49,32 +48,7 @@ ShadowRoot::~ShadowRoot() = default;
 void ShadowRoot::finalize()
 {
     Base::finalize();
-    document().unregister_shadow_root({}, *this);
-    document().remove_shadow_root_needing_slot_assignment({}, *this);
-}
-
-void ShadowRoot::adopted_from(Document& old_document)
-{
-    Base::adopted_from(old_document);
-
-    // The document tracks its shadow roots for document-wide walks (media invalidation, user style changes,
-    // tree-scoped name lookups), so adoption has to move this shadow root to the new document's list.
-    old_document.unregister_shadow_root({}, *this);
-    document().register_shadow_root({}, *this);
-    // NB: Unlike a new root, this one may bring sheets along.
-    document().note_style_sheet_set_change();
-    if (m_shadow_root_core.flags & RustFFI::SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT) {
-        old_document.remove_shadow_root_needing_slot_assignment({}, *this);
-        document().add_shadow_root_needing_slot_assignment({}, *this);
-    }
-
-    // Identities belong to one document's engine, so the root and its scope have to be minted
-    // again in the new one. Its sheets are re-adopted through the CSSOM, which is what attaches
-    // them to the new identities. Attaching a sheet names even a disconnected root, so the old
-    // document's node table may still hold it.
-    CSS::StyleEngineFFI::style_engine_unregister_style_node(old_document.style_computer().style_engine().host(), style_node_id().value());
-    m_core.style_node_id = 0;
-    set_style_engine_tree_scope(0);
+    RustFFI::rust_dom_shadow_root_finalize(this);
 }
 
 GC::Ptr<Element> ShadowRoot::active_element()
@@ -86,18 +60,6 @@ void ShadowRoot::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
     m_anchor_name_map.visit_edges(visitor);
-}
-
-void ShadowRoot::did_start_needing_slot_assignment()
-{
-    document().add_shadow_root_needing_slot_assignment({}, *this);
-}
-
-void ShadowRoot::assign_slottables_if_needed()
-{
-    // AD-HOC: Assigned nodes are recomputed lazily, see Rust/src/dom/slots.rs.
-    document().remove_shadow_root_needing_slot_assignment({}, *this);
-    RustFFI::rust_dom_assign_slottables_if_needed(this);
 }
 
 // https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry

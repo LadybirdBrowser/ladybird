@@ -1570,7 +1570,7 @@ void Node::update_inside_blocking_wheel_event_handler_state_for_subtree()
         auto flipped = node.update_inside_blocking_wheel_event_handler_state();
         // Assigned nodes are outside the slot's DOM subtree, but their wheel events pass through it.
         if (auto* slot = as_if<HTML::HTMLSlotElement>(node); slot && flipped) {
-            HTML::assign_slottables_if_needed(*slot);
+            RustFFI::rust_html_slot_assign_slottables_if_needed(slot);
             for (auto const& assigned : HTML::assigned_nodes_internal(*slot))
                 assigned->update_inside_blocking_wheel_event_handler_state_for_subtree();
         }
@@ -2569,11 +2569,6 @@ public:
         // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
         //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
         accessibility_tree_changed(slot);
-    }
-
-    static void shadow_root_needs_slot_assignment(Node* shadow_root)
-    {
-        static_cast<ShadowRoot&>(*shadow_root).did_start_needing_slot_assignment();
     }
 
     static void ensure_rare_data(Node* node)
@@ -3688,7 +3683,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .assigned_slot_changed = RustDOMHooks::assigned_slot_changed,
         .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
         .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
-        .shadow_root_needs_slot_assignment = RustDOMHooks::shadow_root_needs_slot_assignment,
     },
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },

@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use libgc_api::Visitor;
 use libgc_api::capi::GCVisitor;
 
+use super::sheet_input::host_of;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -214,16 +215,10 @@ pub(crate) fn node_for_style_node(document: NodeRef, style_node: u32) -> Option<
     host.engine_memo().style_nodes.node(StyleNodeID::from_raw(style_node)?)
 }
 
-/// Forgets the node `style_node` names in the document of `host`, as it leaves its node.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_unregister_style_node(host: &DocumentHost, style_node: u32) {
-    if let Some(style_node) = StyleNodeID::from_raw(style_node) {
-        host.engine_memo().style_nodes.unregister(host, style_node);
-    }
+/// Forgets the node `style_node` names in `document`, as it leaves its node.
+pub(crate) fn unregister(document: NodeRef, style_node: StyleNodeID) {
+    let host = host_of(document);
+    host.engine_memo().style_nodes.unregister(host, style_node);
 }
 
 /// The node `style_node` names in the document of `host`, or null.

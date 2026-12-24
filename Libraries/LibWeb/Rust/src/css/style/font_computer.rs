@@ -16,13 +16,14 @@ use super::font_face_snapshot::{
     FontFaceSnapshot, FontFaceTable, FontFeatureValuesByScope, FontFeatureValuesDeclaration, FontFeatureValuesScope,
 };
 use super::font_resolution::PublishedFontFaces;
-use super::scope_sheets::{FfiScopeSheets, for_each_shadow_root, for_each_sheet, style_engine_tree_scope};
+use super::scope_sheets::{FfiScopeSheets, for_each_sheet, style_engine_tree_scope};
 use super::sheet_input::host_of;
 use super::tree::TreeScopeID;
 use crate::css::custom_properties::Utf16SliceExt;
 use crate::css::font_palette_values::DeclaredFontPaletteValues;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleType};
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::layout_changes::relayout_users_of_font_lists;
@@ -463,7 +464,7 @@ fn font_feature_values(document: NodeRef) -> FontFeatureValuesByScope {
         }
     };
     add_declared_in(document, &|| [].into());
-    for_each_shadow_root(document, &mut |shadow_root| {
+    for shadow_root in shadow_roots(document) {
         add_declared_in(shadow_root, &|| {
             let mut enclosing = Vec::new();
             let mut host = shadow_root.host();
@@ -479,7 +480,7 @@ fn font_feature_values(document: NodeRef) -> FontFeatureValuesByScope {
             }
             enclosing.into()
         });
-    });
+    }
     feature_values
 }
 

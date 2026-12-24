@@ -523,7 +523,7 @@ Optional<StyleUpdateInputs> begin_style_update_inputs(Layout::BegunRead const& r
     // record naming a counter style names the registry it was computed against, and a shadow tree can define its own.
     // None of it depends on layout.
     if (document.counter_style_scopes_need_update())
-        document.settle_counter_style_scopes(read);
+        StyleEngineFFI::rust_style_scope_settle_counter_style_scopes(&document, &read);
     if (document.has_completed_style_update()
         && !document.style_computer().style_engine().has_pending_transaction(read)) {
         if (!document.needs_animated_style_update())
@@ -658,7 +658,7 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     //     joins a shadow root in the middle of the update. Its scope settles here, so that the update leaves a settled
     //     document behind it.
     if (document.counter_style_scopes_need_update())
-        document.settle_counter_style_scopes(read);
+        StyleEngineFFI::rust_style_scope_settle_counter_style_scopes(&document, &read);
     constexpr auto assigned_slot_changes = drains_flown_transaction ? DOM::Document::AssignedSlotChanges::FlewPast : DOM::Document::AssignedSlotChanges::Recorded;
     document.settle_elements_whose_assigned_slot_changed(assigned_slot_changes, read, [](DOM::Element& element) {
         // The animations a slot change terminated compose no more over the record.

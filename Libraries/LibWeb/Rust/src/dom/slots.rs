@@ -37,6 +37,9 @@ use hashbrown::HashSet;
 use libgc_api::Trace;
 
 use super::attributes::fly_string_of;
+use super::document_shadow_roots;
+use super::document_shadow_roots::ShadowRootLinks;
+use super::document_shadow_roots::ShadowRootList;
 use super::element_objects::PayloadClass;
 use super::element_objects::RustPayload;
 use super::element_objects::payload_class;
@@ -332,6 +335,9 @@ pub struct ShadowRootCore {
     ids: IdMapField,
     /// The style sheets of the shadow root, see css/style/scope_sheets.rs.
     style_scope: StyleScopeField,
+    /// See document_shadow_roots.rs.
+    #[gc(untraced = "a document holds its shadow roots weakly")]
+    document_links: ShadowRootLinks,
 }
 
 impl ShadowRootCore {
@@ -349,6 +355,7 @@ impl ShadowRootCore {
             adopted_style_sheets: WrappableMember::null(),
             ids: IdMapField::empty(),
             style_scope: StyleScopeField::new(),
+            document_links: ShadowRootLinks::new(),
         }
     }
 
@@ -377,6 +384,10 @@ impl ShadowRootCore {
 
     pub(crate) fn style_scope_flags(&self) -> &Cell<u16> {
         &self.style_scope_flags
+    }
+
+    pub(super) fn document_links(&self) -> &ShadowRootLinks {
+        &self.document_links
     }
 
     pub(crate) fn adopted_style_sheets(&self) -> &WrappableMember {
@@ -689,6 +700,11 @@ pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shad
     }
     core.flags
         .set(core.flags.get() & !SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT);
+    document_shadow_roots::remove(
+        shadow_root.document(),
+        ShadowRootList::NeedingSlotAssignment,
+        shadow_root,
+    );
     // NB: The list holds its slots strongly while they are settled, and is emptied once all are.
     let mut index = 0;
     while index < core_of(&shadow_root).slots_needing_assignment.len() {
@@ -700,9 +716,17 @@ pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shad
     core_of(&shadow_root).slots_needing_assignment.set_to(&[]);
 }
 
+/// AD-HOC: Brings the assigned nodes of `slot` up to date, see the module documentation.
+pub(crate) fn assign_slottables_of_slot_if_needed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+    let root = slot.root();
+    if root.is_shadow_root() {
+        assign_slottables_if_needed(main_thread, root);
+    }
+}
+
 /// AD-HOC: Has the assigned nodes of `slot`, a slot of the shadow tree of `shadow_root`, recomputed before they are
 ///         next read, see the module documentation.
-fn set_needs_assignment(main_thread: &mut MainThread<'_>, slot: NodeRef, shadow_root: NodeRef) {
+fn set_needs_assignment(slot: NodeRef, shadow_root: NodeRef) {
     let core = slot_core(&slot);
     core.flags.set(core.flags.get() | SLOT_NEEDS_ASSIGNMENT);
     let core = core_of(&shadow_root);
@@ -712,7 +736,11 @@ fn set_needs_assignment(main_thread: &mut MainThread<'_>, slot: NodeRef, shadow_
     if core.flags.get() & SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT == 0 {
         core.flags
             .set(core.flags.get() | SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT);
-        hooks::shadow_root_needs_slot_assignment(main_thread, shadow_root);
+        document_shadow_roots::append(
+            shadow_root.document(),
+            ShadowRootList::NeedingSlotAssignment,
+            shadow_root,
+        );
     }
 }
 
@@ -875,7 +903,7 @@ fn change_assigned_slot(
         return;
     }
     assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
-    set_needs_assignment(main_thread, changed_slot, shadow_root);
+    set_needs_assignment(changed_slot, shadow_root);
     signal_a_slot_change(main_thread, changed_slot);
     document_accessibility::invalidate_node(main_thread, changed_slot);
     hooks::slot_assignment_changed(main_thread, changed_slot);
@@ -1117,12 +1145,20 @@ pub(super) fn run_name_attribute_change_steps(
     assign_a_slot(main_thread, element);
 }
 
-/// Brings the assigned nodes of the slots of the shadow tree of `shadow_root` up to date, for
-/// DOM::ShadowRoot::assign_slottables_if_needed().
+/// Brings the assigned nodes of `slot` up to date.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_assign_slottables_if_needed(shadow_root: EntryNode<'_>) {
-    let (mut main_thread, shadow_root) = shadow_root.enter();
-    assign_slottables_if_needed(&mut main_thread, shadow_root);
+pub extern "C" fn rust_html_slot_assign_slottables_if_needed(slot: EntryNode<'_>) {
+    let (mut main_thread, slot) = slot.enter();
+    assign_slottables_of_slot_if_needed(&mut main_thread, slot);
+}
+
+/// Brings the assigned nodes of every slot of `document` up to date.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_assign_slottables_if_needed(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    while let Some(shadow_root) = document_shadow_roots::first(document, ShadowRootList::NeedingSlotAssignment) {
+        assign_slottables_if_needed(&mut main_thread, shadow_root);
+    }
 }
 
 /// Finds a slot given `slottable` and `open`, for DOM::SlottableMixin::assigned_slot().
