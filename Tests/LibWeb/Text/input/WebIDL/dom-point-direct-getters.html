@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function read(point, name) {
+        return point[name];
+    }
+
+    function coordinatesMatch(point, x, y, z, w) {
+        return Object.is(point.x, x) && Object.is(point.y, y) && Object.is(point.z, z) && Object.is(point.w, w);
+    }
+
+    test(() => {
+        const point = new DOMPoint(-0, Infinity, -Infinity, NaN);
+        const fixed = new DOMPointReadOnly(-0, Infinity, -Infinity, NaN);
+        const names = ["x", "y", "z", "w"];
+        const expected = [-0, Infinity, -Infinity, NaN];
+        let correct = true;
+        for (let i = 0; i < 10000; ++i) {
+            const receiver = i & 4 ? point : fixed;
+            correct &&= coordinatesMatch(receiver, ...expected);
+            correct &&= Object.is(read(receiver, names[i % 4]), expected[i % 4]);
+        }
+        println(correct);
+
+        point.x = 2.5;
+        point.y = -0;
+        point.z = NaN;
+        point.w = Infinity;
+        println(coordinatesMatch(point, 2.5, -0, NaN, Infinity));
+        println(read(point, "x"));
+
+        const getter = Object.getOwnPropertyDescriptor(DOMPointReadOnly.prototype, "x").get;
+        println(getter.call(point));
+        try {
+            read(Object.create(DOMPoint.prototype), "x");
+        } catch (error) {
+            println(error.name);
+        }
+
+        Object.defineProperty(point, "x", { value: 42 });
+        println(read(point, "x"));
+    });
+</script>

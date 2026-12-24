@@ -7,9 +7,9 @@ interface DOMPoint : DOMPointReadOnly {
 
     [NewObject] static DOMPoint fromPoint(optional DOMPointInit other = {});
 
-    inherit attribute unrestricted double x;
-    inherit attribute unrestricted double y;
-    inherit attribute unrestricted double z;
-    inherit attribute unrestricted double w;
+    [DirectGetter] inherit attribute unrestricted double x;
+    [DirectGetter] inherit attribute unrestricted double y;
+    [DirectGetter] inherit attribute unrestricted double z;
+    [DirectGetter] inherit attribute unrestricted double w;
 
 };

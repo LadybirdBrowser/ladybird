@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace};
+use libweb_rust::dom::direct_getters::Field;
 
 use super::dom_point_read_only::{DOMPointInit, DOMPointReadOnly, deserialize_point, serialize_point};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
@@ -35,7 +36,14 @@ impl Inherits<DOMPointReadOnly> for DOMPoint {
     }
 }
 
+const _: () = assert!(<DOMPoint as Inherits<DOMPointReadOnly>>::PARENT_IS_AT_START);
+
 impl DOMPoint {
+    pub(crate) const X_GETTER: Field = DOMPointReadOnly::X_GETTER;
+    pub(crate) const Y_GETTER: Field = DOMPointReadOnly::Y_GETTER;
+    pub(crate) const Z_GETTER: Field = DOMPointReadOnly::Z_GETTER;
+    pub(crate) const W_GETTER: Field = DOMPointReadOnly::W_GETTER;
+
     pub(crate) fn new(x: f64, y: f64, z: f64, w: f64) -> Self {
         Self {
             point: DOMPointReadOnly::new(x, y, z, w),

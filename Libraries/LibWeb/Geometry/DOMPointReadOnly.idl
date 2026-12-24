@@ -7,10 +7,10 @@ interface DOMPointReadOnly {
 
     [NewObject] static DOMPointReadOnly fromPoint(optional DOMPointInit other = {});
 
-    readonly attribute unrestricted double x;
-    readonly attribute unrestricted double y;
-    readonly attribute unrestricted double z;
-    readonly attribute unrestricted double w;
+    [DirectGetter] readonly attribute unrestricted double x;
+    [DirectGetter] readonly attribute unrestricted double y;
+    [DirectGetter] readonly attribute unrestricted double z;
+    [DirectGetter] readonly attribute unrestricted double w;
 
     [NewObject] DOMPoint matrixTransform(optional DOMMatrixInit matrix = {});
 
