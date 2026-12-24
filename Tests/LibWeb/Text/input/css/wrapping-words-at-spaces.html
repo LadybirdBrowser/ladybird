@@ -1,0 +1,63 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    #words { font: 10px/16px Ahem; width: 50px; }
+</style>
+<div id="words">ab cd ef gh ij</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const box = document.getElementById("words");
+        const text = box.firstChild;
+        const range = document.createRange();
+        function positions() {
+            const origin = box.getBoundingClientRect();
+            const words = [];
+            for (let offset = 0; offset < text.length; offset += 3) {
+                range.setStart(text, offset);
+                range.setEnd(text, offset + 2);
+                const rect = range.getBoundingClientRect();
+                const line = Math.round((rect.top - origin.top) / 16);
+                words.push(`${line}:${rect.left - origin.left}`);
+            }
+            println(words.join(" "));
+        }
+
+        // Two words and the space between them fit exactly.
+        positions();
+        // Only the space inside the first line contributes to its width.
+        for (const offset of [2, 5]) {
+            range.setStart(text, offset);
+            range.setEnd(text, offset + 1);
+            println(`space at ${offset}: ${range.getBoundingClientRect().width}`);
+        }
+
+        box.style.width = "49px";
+        text.data = "ab cd ef gh ij kl";
+        positions();
+        text.data = "ab cd ef gh ij";
+        box.style.width = "50px";
+        box.style.textIndent = "20px hanging";
+        positions();
+        box.style.textIndent = "";
+        text.data = "ab cd ef gh";
+        positions();
+        box.style.textAlign = "right";
+        text.data = "ab cd ef";
+        positions();
+
+        // A word wider than the line overflows unless it can break internally.
+        box.style.textAlign = "";
+        text.data = "abcdef gh";
+        range.setStart(text, 0);
+        range.setEnd(text, 6);
+        println(`unbroken: ${range.getBoundingClientRect().width}`);
+
+        box.style.overflowWrap = "anywhere";
+        text.data = "ab cd efghij";
+        range.setStart(text, 6);
+        range.setEnd(text, text.length);
+        println(`long word: ${Array.from(range.getClientRects(), rect => rect.width).join(" ")}`);
+    });
+</script>

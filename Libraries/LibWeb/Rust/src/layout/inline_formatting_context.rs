@@ -4971,13 +4971,13 @@ impl<'context> InlineFormattingContext<'context> {
     }
 
     /// One text node with ordinary spaces can go straight from its prepared
-    /// words to a line if no break could shorten it. Check the whole line
-    /// before the builder commits any pending block margin.
-    fn try_single_text_line(&self, prepared: &prepared_inline_content::PreparedInlineContent) -> bool {
+    /// words to lines when they fit or only break at spaces. Check the whole
+    /// paragraph before the builder commits any pending block margin.
+    fn try_prepared_text_lines(&self, prepared: &prepared_inline_content::PreparedInlineContent) -> bool {
         use inline_level_iterator::ItemType;
         use prepared_inline_content::PreparedItem;
 
-        let AvailableSize::Definite(mut remaining) = self.input.available_space.inline_size else {
+        let AvailableSize::Definite(available) = self.input.available_space.inline_size else {
             return false;
         };
         if !prepared.box_events.is_empty()
@@ -5014,6 +5014,8 @@ impl<'context> InlineFormattingContext<'context> {
         {
             return false;
         }
+        let mut remaining = available;
+        let mut breaks = smallvec::SmallVec::<[(usize, usize); 4]>::new();
         let mut glyph_count = 0;
         for (index, item) in prepared.items.iter().enumerate() {
             if item.type_() != ItemType::Text
@@ -5028,9 +5030,8 @@ impl<'context> InlineFormattingContext<'context> {
                 return false;
             }
             let shape = item.shape();
-            glyph_count += shape.glyphs().len();
             let width = CssPixels::nearest_value_for_f32(shape.width());
-            if width < CssPixels::default() || (wraps && width > remaining) {
+            if width < CssPixels::default() {
                 return false;
             }
             if index % 2 == 1 {
@@ -5042,6 +5043,29 @@ impl<'context> InlineFormattingContext<'context> {
                     || shape.trailing_whitespace_length_in_code_units() != 0
                 {
                     return false;
+                }
+                // The preceding space counts toward the fit, but belongs to the previous line
+                // as trimmed whitespace if the word wraps.
+                if wraps && width > remaining {
+                    if width > available
+                        || !prepared.soft_wraps.is_empty()
+                        || self.overflow_break_applies_to_style(style)
+                        || style.white_space_collapse() != white_space_collapse::COLLAPSE
+                        || style.text_indent_hanging()
+                    {
+                        return false;
+                    }
+                    // The first word fits an empty line, so a space precedes this one.
+                    let space = index - 1;
+                    let space_shape = prepared.items[space].shape();
+                    let space_width = CssPixels::nearest_value_for_f32(space_shape.width());
+                    // As in extent_past_whitespace(), the word must advance past the space.
+                    if space_width + width <= space_width {
+                        return false;
+                    }
+                    breaks.push((space, glyph_count - space_shape.glyphs().len()));
+                    glyph_count = 0;
+                    remaining = available;
                 }
                 // As in append_fitting_words, a prefix shaped on its own
                 // can be wider than the whole word.
@@ -5058,13 +5082,22 @@ impl<'context> InlineFormattingContext<'context> {
                     return false;
                 }
             }
+            glyph_count += shape.glyphs().len();
             remaining -= width;
         }
 
-        // The text fits on one line. Avoid allocating the initial four line boxes of a growing vector.
-        self.line_data_mut().line_boxes.reserve_exact(1);
+        self.line_data_mut().line_boxes.reserve_exact(breaks.len() + 1);
         let mut builder = line_builder::LineBuilder::new(self);
-        builder.append_prepared_line(prepared, style, glyph_count);
+        let mut start = 0;
+        for (space, count) in breaks {
+            builder.append_prepared_line(prepared, &prepared.items[start..space], style, count);
+            start = space + 1;
+            self.set_current_line_start_offset(start, 0);
+            builder.break_line(line_builder::ForcedBreak::No, None, None);
+            let whitespace = inline_level_iterator::Item::from_prepared_text(space, &prepared.items[space]);
+            builder.set_trailing_whitespace_on_previous_line(&whitespace);
+        }
+        builder.append_prepared_line(prepared, &prepared.items[start..], style, glyph_count);
         self.apply_text_overflow(0);
         builder.update_last_line(false);
         builder.remove_last_line_if_empty();
@@ -5079,7 +5112,7 @@ impl<'context> InlineFormattingContext<'context> {
             }
             None => {
                 let prepared = self.prepare_inline_content();
-                if self.try_single_text_line(&prepared) {
+                if self.try_prepared_text_lines(&prepared) {
                     return;
                 }
                 prepared.resolve_items_for_run(self, inline_level_iterator::AtomicInlineSizing::Layout)
