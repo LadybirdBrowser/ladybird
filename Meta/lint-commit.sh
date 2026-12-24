@@ -36,17 +36,17 @@ while read -r line; do
   fi
 
   merge_commit_pattern="^Merge branch"
-  if [[ $line_number -eq 1 ]] && (echo "$line" | grep -E -q "$merge_commit_pattern"); then
+  if [[ $line_number -eq 1 ]] && grep -E -q "$merge_commit_pattern" <<<"$line"; then
     error "Commit is a git merge commit, use the rebase command instead"
   fi
 
   category_pattern='^(Revert "|\S+: )'
-  if [[ $line_number -eq 1 ]] && (echo "$line" | grep -E -v -q "$category_pattern"); then
+  if [[ $line_number -eq 1 ]] && grep -E -v -q "$category_pattern" <<<"$line"; then
     error "Missing category in commit title (if this is a fix up of a previous commit, it should be squashed)"
   fi
 
   title_case_pattern="^\S.*?: [A-Z0-9]"
-  if [[ $line_number -eq 1 ]] && (echo "$line" | grep -E -v -q "$title_case_pattern"); then
+  if [[ $line_number -eq 1 ]] && grep -E -v -q "$title_case_pattern" <<<"$line"; then
     error "First word of commit after the subsystem is not capitalized"
   fi
 
@@ -55,7 +55,7 @@ while read -r line; do
   fi
 
   url_pattern='^\s*[a-z]+:\/\/([a-z0-9\-]+\.)+[a-z]{2,}(:\d+)?(\/[a-zA-Z_0-9@#:;%+.~?&=\-]+)*$'
-  if [[ $line_length -gt 72 ]] && (echo "$line" | grep -E -v -q "$url_pattern"); then
+  if [[ $line_length -gt 72 ]] && grep -E -v -q "$url_pattern" <<<"$line"; then
     error "Commit message lines are too long (maximum allowed is 72 characters, except for URLs on their own line)"
   fi
 
