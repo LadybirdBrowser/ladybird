@@ -157,18 +157,16 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
 
     // 10. If is shared is true, then:
     if (is_shared) {
-        auto& shared_global_scope = static_cast<Web::HTML::SharedWorkerGlobalScope&>(*worker_global_scope);
-        // 1. Set worker global scope's constructor origin to outside settings's origin.
-        shared_global_scope.set_constructor_origin(outside_settings->settings.origin);
-
+        // 1. Set worker global scope's constructor storage key to the result of running obtain a storage key for
+        //    non-storage purposes given outside settings.
         // 2. Set worker global scope's constructor URL to url.
-        shared_global_scope.set_constructor_url(m_url);
+        // NB: The Hub holds them, as it finds the global that a SharedWorker constructor obtains.
 
         // 3. Set worker global scope's type to options["type"].
-        shared_global_scope.set_type(m_type);
+        worker_global_scope->set_type(m_type);
 
         // 4. Set worker global scope's credentials to options["credentials"].
-        shared_global_scope.set_credentials(static_cast<Web::Fetch::Infrastructure::Request::CredentialsMode>(credentials));
+        // NB: The Hub holds them as well.
 
         // FIXME: 5. Set worker global scope's extended lifetime to options["extendedLifetime"].
     }
