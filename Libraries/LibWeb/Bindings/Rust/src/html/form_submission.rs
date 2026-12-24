@@ -9,10 +9,10 @@
 //! functions here, and their serializations, which form submission and the bodies of Fetch send,
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm
 //!
-//! The operations here are registered with libweb_rust, as it cannot name this crate. An entry list that libweb_rust
-//! holds is the FormData object that is associated with it, kept alive by a root, so
-//! that the formdata event fires with the object that the entries are appended to, and so that the FormData
-//! constructor takes the clone that the construction returns as its new object.
+//! libweb_rust cannot name this crate, so it holds an entry list as the trait that it is here, and creates one through
+//! the operations registered with it. An entry list that libweb_rust holds is the FormData object that is associated
+//! with it, kept alive by a root, so that the formdata event fires with the object that the entries are appended to, and
+//! so that the FormData constructor takes the clone that the construction returns as its new object.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -21,17 +21,19 @@ use ak::{Utf16String, Utf16StringUnits};
 use encoding_rs::{EncoderResult, Encoding, UTF_8};
 use libjs_rust::api::{CellRoot, DeferGc, EmbedderCell, Vm};
 use liburl_rust::url::{UrlInput, form_urlencoded};
-use libweb_rust::dom::bindings::{self as dom_bindings, EntryListOps, EntryListSerialization};
+use libweb_rust::dom::bindings::{
+    EntryList as EntryListSteps, EntryListOps, EntryListSerialization, InterfaceObjectRef, register_entry_list_ops,
+};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrapped, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Inherits, Ref, Wrapped, allocate, interface_cell, interface_object_ref};
 use crate::file_api::exports::any_blob_from_abi;
 use crate::file_api::file::File;
 use crate::xhr::exports::EntryAbi;
 use crate::xhr::form_data::{Entry, FormData, FormDataEntryValue, StringOrBlob, create_an_entry, file_property_bag};
 
-/// An entry list that libweb_rust holds as an opaque pointer, see the module documentation.
+/// An entry list that libweb_rust holds, see the module documentation.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#entry-list
 pub(crate) struct EntryList {
     vm: NonNull<Vm>,
@@ -40,12 +42,12 @@ pub(crate) struct EntryList {
 
 impl EntryList {
     /// A new entry list, whose FormData object `create` creates while collections wait.
-    fn new(vm: &Vm, create: impl FnOnce(&DeferGc<'_>) -> FormData) -> Box<Self> {
+    fn new(vm: &Vm, create: impl FnOnce(&DeferGc<'_>) -> FormData) -> Self {
         let form_data = allocate(vm, create);
-        Box::new(Self {
+        Self {
             vm: NonNull::from(vm),
             form_data: CellRoot::new(form_data),
-        })
+        }
     }
 
     fn vm(&self) -> &Vm {
@@ -61,19 +63,14 @@ impl EntryList {
         self.form_data().push_entry(self.vm(), entry);
     }
 
-    /// The entry list that libweb_rust hands over.
+    /// The entry list that into_raw() handed out.
     ///
     /// # Safety
     ///
-    /// `list` must be an entry list that libweb_rust hands over, which nothing uses after.
-    pub(crate) unsafe fn from_raw(list: NonNull<c_void>) -> Box<Self> {
+    /// `list` must be what into_raw() returned, which nothing uses after.
+    unsafe fn from_raw(list: NonNull<c_void>) -> Box<Self> {
         // SAFETY: Guaranteed by the caller.
         unsafe { Box::from_raw(list.cast().as_ptr()) }
-    }
-
-    /// The FormData object that the entry list is associated with, which nothing else references.
-    pub(crate) fn into_form_data(self) -> Ref<FormData> {
-        self.form_data()
     }
 }
 
@@ -84,142 +81,94 @@ fn vm_of_node(node: &NodeCell) -> &Vm {
     unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(node).cast()).cast::<Vm>() }
 }
 
-/// # Safety
-///
-/// `list` must be a live entry list that libweb_rust lends.
-unsafe fn lent<'a>(list: NonNull<c_void>) -> &'a EntryList {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { list.cast().as_ref() }
-}
+impl EntryListSteps for EntryList {
+    fn append_string(&self, name: &Utf16String, value: &Utf16String) {
+        self.append(create_an_entry(
+            self.vm(),
+            name,
+            StringOrBlob::String(value.clone()),
+            None,
+        ));
+    }
 
-/// What these bindings do with the entry lists that libweb_rust constructs.
-static ENTRY_LIST_OPS: EntryListOps = EntryListOps {
-    create,
-    destroy,
-    append_string,
-    append_file,
-    append_empty_file,
-    append_entries,
-    form_data: form_data_of,
-    clone: clone_list,
-    serialize,
-    get_an_encoding,
-};
+    fn append_file(&self, name: &Utf16String, file: InterfaceObjectRef) {
+        self.append(create_an_entry(
+            self.vm(),
+            name,
+            StringOrBlob::Blob(any_blob_from_abi(interface_cell(&file))),
+            None,
+        ));
+    }
 
-/// Registers what these bindings do with the entry lists that libweb_rust constructs, for C++, which calls this once,
-/// before any form exists.
-///
-/// # Safety
-///
-/// No form may exist yet, and the call must be made on the main thread, before any other thread starts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_register_entry_list_ops() {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { dom_bindings::register_entry_list_ops(&ENTRY_LIST_OPS) };
-}
+    fn append_empty_file(&self, name: &Utf16String) {
+        let options = file_property_bag(Utf16String::from_ascii(b"application/octet-stream"), None);
+        let file = File::create(Vec::new(), Utf16String::default(), &options);
+        let file = allocate(self.vm(), |_| file);
+        self.append((UsvString::from_utf16_string(name), FormDataEntryValue::File(file)));
+    }
 
-/// A new empty entry list, for the construction of an entry list for `form`.
-fn create(form: &NodeCell) -> NonNull<c_void> {
-    NonNull::from(Box::leak(EntryList::new(vm_of_node(form), |defer_gc| {
-        FormData::new(defer_gc, Vec::new())
-    })))
-    .cast()
-}
+    fn append_entries(&self, form_data: InterfaceObjectRef) {
+        let form_data = interface_cell(&form_data).object::<FormData>();
+        for entry in form_data.entry_list().iter() {
+            self.append(entry.clone());
+        }
+    }
 
-/// Destroys the entry list that libweb_rust hands over.
-///
-/// # Safety
-///
-/// `list` must be an entry list that libweb_rust hands over.
-unsafe fn destroy(list: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { EntryList::from_raw(list) });
-}
+    fn form_data(&self) -> InterfaceObjectRef {
+        interface_object_ref(self.form_data.cell())
+    }
 
-/// Creates an entry with `name` and `value`, and appends it to `list`.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#create-an-entry
-///
-/// # Safety
-///
-/// `list` must be a live entry list that the caller lends.
-unsafe fn append_string(list: NonNull<c_void>, name: &Utf16String, value: &Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let list = unsafe { lent(list) };
-    list.append(create_an_entry(
-        list.vm(),
-        name,
-        StringOrBlob::String(value.clone()),
-        None,
-    ));
-}
+    fn clone_list(&self) -> Box<dyn EntryListSteps> {
+        let form_data = self.form_data();
+        Box::new(Self::new(self.vm(), |defer_gc| {
+            FormData::new(defer_gc, form_data.entry_list().clone())
+        }))
+    }
 
-/// Creates an entry with `name` and the File whose cell starts at `file`, and appends it to `list`.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#create-an-entry
-///
-/// # Safety
-///
-/// `list` must be a live entry list that the caller lends, and `file` a live File.
-unsafe fn append_file(list: NonNull<c_void>, name: &Utf16String, file: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (list, file) = unsafe { (lent(list), file.cast::<InterfaceCell>().as_ref()) };
-    list.append(create_an_entry(
-        list.vm(),
-        name,
-        StringOrBlob::Blob(any_blob_from_abi(file)),
-        None,
-    ));
-}
+    fn serialize(&self, serialization: EntryListSerialization, encoding: &Utf16String) -> (Vec<u8>, String) {
+        let encoding = encoding_for_byte_serialization(encoding);
+        let form_data = self.form_data();
+        let entry_list = form_data.entry_list();
+        match serialization {
+            EntryListSerialization::UrlEncoded => (
+                urlencoded_serialize(&convert_to_a_list_of_name_value_pairs(&entry_list), encoding).into_bytes(),
+                String::new(),
+            ),
+            EntryListSerialization::MultipartFormData => multipart_form_data_encode(&entry_list, encoding),
+            EntryListSerialization::TextPlain => {
+                let body = text_plain_encode(&convert_to_a_list_of_name_value_pairs(&entry_list));
+                let mut bytes = Vec::new();
+                encode(&body, encoding, &mut bytes);
+                (bytes, String::new())
+            }
+            EntryListSerialization::TextPlainPercentEncoded => {
+                let body = text_plain_encode(&convert_to_a_list_of_name_value_pairs(&entry_list));
+                (
+                    liburl_rust::url::utf8_percent_encode_path(body.as_str()).into_bytes(),
+                    String::new(),
+                )
+            }
+        }
+    }
 
-/// Creates an entry with `name` and a new File object with an empty name, application/octet-stream as type, and an
-/// empty body, and appends it to `list`.
-///
-/// # Safety
-///
-/// `list` must be a live entry list that the caller lends.
-unsafe fn append_empty_file(list: NonNull<c_void>, name: &Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let list = unsafe { lent(list) };
-    let options = file_property_bag(Utf16String::from_ascii(b"application/octet-stream"), None);
-    let file = File::create(Vec::new(), Utf16String::default(), &options);
-    let file = allocate(list.vm(), |_| file);
-    list.append((UsvString::from_utf16_string(name), FormDataEntryValue::File(file)));
-}
-
-/// # Safety
-///
-/// `list` must be a live entry list that the caller lends, and `form_data` another live FormData object.
-unsafe fn append_entries(list: NonNull<c_void>, form_data: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (list, form_data) = unsafe { (lent(list), cell_from_abi::<FormData>(form_data.as_ptr())) };
-    for entry in form_data.entry_list().iter() {
-        list.append(entry.clone());
+    fn into_raw(self: Box<Self>) -> NonNull<c_void> {
+        NonNull::from(Box::leak(self)).cast()
     }
 }
 
-/// The cell of the FormData object that `list` is associated with.
-///
-/// # Safety
-///
-/// `list` must be a live entry list that the caller lends.
-unsafe fn form_data_of(list: NonNull<c_void>) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    NonNull::new(cell_into_abi(unsafe { lent(list) }.form_data())).expect("a FormData object is a cell")
+/// Registers what these bindings do for form submission, which each agent does as it starts.
+pub(crate) fn register() {
+    register_entry_list_ops(EntryListOps {
+        create,
+        get_an_encoding,
+    });
 }
 
-/// A clone of `list`, whose entries may have changed since they were appended, as script can change the FormData
-/// object that the list is associated with.
-///
-/// # Safety
-///
-/// `list` must be a live entry list that the caller lends.
-unsafe fn clone_list(list: NonNull<c_void>) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let list = unsafe { lent(list) };
-    let form_data = list.form_data();
-    NonNull::from(Box::leak(EntryList::new(list.vm(), |defer_gc| {
-        FormData::new(defer_gc, form_data.entry_list().clone())
-    })))
-    .cast()
+/// A new empty entry list, for the construction of an entry list for `form`.
+fn create(form: &NodeCell) -> Box<dyn EntryListSteps> {
+    Box::new(EntryList::new(vm_of_node(form), |defer_gc| {
+        FormData::new(defer_gc, Vec::new())
+    }))
 }
 
 /// Hands a copy of each entry of `list`, which C++ hands over, to `on_entry` with `context`, which takes it, and
@@ -240,44 +189,6 @@ pub unsafe extern "C" fn web_html_entry_list_take(
     for entry in form_data.entry_list().iter() {
         // SAFETY: The callback takes the entry, whose File the list keeps alive until it returns.
         unsafe { on_entry(context, EntryAbi::from_entry(entry)) };
-    }
-}
-
-/// `list` serialized as `serialization` says, with `encoding`, and the multipart/form-data boundary string, which is
-/// empty for any other serialization.
-///
-/// # Safety
-///
-/// `list` must be a live entry list that libweb_rust lends.
-unsafe fn serialize(
-    list: NonNull<c_void>,
-    serialization: EntryListSerialization,
-    encoding: &Utf16String,
-) -> (Vec<u8>, String) {
-    // SAFETY: Guaranteed by the caller.
-    let list = unsafe { lent(list) };
-    let encoding = encoding_for_byte_serialization(encoding);
-    let form_data = list.form_data();
-    let entry_list = form_data.entry_list();
-    match serialization {
-        EntryListSerialization::UrlEncoded => (
-            urlencoded_serialize(&convert_to_a_list_of_name_value_pairs(&entry_list), encoding).into_bytes(),
-            String::new(),
-        ),
-        EntryListSerialization::MultipartFormData => multipart_form_data_encode(&entry_list, encoding),
-        EntryListSerialization::TextPlain => {
-            let body = text_plain_encode(&convert_to_a_list_of_name_value_pairs(&entry_list));
-            let mut bytes = Vec::new();
-            encode(&body, encoding, &mut bytes);
-            (bytes, String::new())
-        }
-        EntryListSerialization::TextPlainPercentEncoded => {
-            let body = text_plain_encode(&convert_to_a_list_of_name_value_pairs(&entry_list));
-            (
-                liburl_rust::url::utf8_percent_encode_path(body.as_str()).into_bytes(),
-                String::new(),
-            )
-        }
     }
 }
 

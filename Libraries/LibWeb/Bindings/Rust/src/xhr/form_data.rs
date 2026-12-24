@@ -16,12 +16,11 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, interface_cell};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
-use crate::html::form_submission::EntryList;
 
 /// https://xhr.spec.whatwg.org/#formdataentryvalue
 #[derive(Clone, Trace)]
@@ -131,8 +130,7 @@ impl FormData {
         // NB: libweb_rust runs the substeps, see Rust/src/html/form_submission.rs, and constructs the entry list, whose
         //     clone is the FormData object that no one else references, which becomes this.
         match dom_bindings::form_data_entry_list(cx, form.cell(), submitter.as_ref().map(DomNode::cell)) {
-            // SAFETY: libweb_rust hands over the entry list.
-            Ok(entry_list) => Ok(unsafe { EntryList::from_raw(entry_list) }.into_form_data()),
+            Ok(entry_list) => Ok(interface_cell(&entry_list.form_data()).object()),
             Err(FormDataError::NotASubmitButton) => {
                 Err(Exception::type_error("Submitter is not a valid submit button."))
             }

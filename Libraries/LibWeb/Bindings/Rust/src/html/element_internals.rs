@@ -6,8 +6,6 @@
 
 //! ElementInternals, https://html.spec.whatwg.org/multipage/custom-elements.html#the-elementinternals-interface
 
-use core::ptr::NonNull;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{
@@ -24,7 +22,7 @@ use super::validity_state::ValidityState;
 use crate::bindings::attr_associated_elements::CachedAttrAssociatedElementsObjects;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document_or_shadow_root::states_set;
@@ -78,16 +76,15 @@ pub(crate) enum FileOrUSVStringOrFormData {
 
 /// `value` if it is not a FormData object, or a clone of its entry list otherwise.
 fn form_value(cx: &BrandedCallContext<'_>, value: Option<FileOrUSVStringOrFormData>) -> FormValue {
-    let cell = |cell| NonNull::new(cell).expect("a cell is not null");
     match value {
         None => FormValue::Null,
-        Some(FileOrUSVStringOrFormData::File(file)) => FormValue::File(cell(cell_into_abi(file))),
+        Some(FileOrUSVStringOrFormData::File(file)) => FormValue::File(interface_object_ref(file)),
         Some(FileOrUSVStringOrFormData::USVString(string)) => FormValue::String(string.into_utf16_string()),
         Some(FileOrUSVStringOrFormData::FormData(form_data)) => {
             let clone = allocate(cx.vm(), |defer_gc| {
                 FormData::new(defer_gc, form_data.entry_list().clone())
             });
-            FormValue::Entries(cell(cell_into_abi(clone)))
+            FormValue::Entries(interface_object_ref(clone))
         }
     }
 }

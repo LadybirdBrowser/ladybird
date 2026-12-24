@@ -16,13 +16,4 @@ void fire_formdata_event(HTMLFormElement&, XHR::FormData&);
 DOM::RustFFI::ChosenNavigable choose_a_navigable_for_form(HTMLFormElement&, DOM::Document& form_document, size_t form_target, void const* rust_url);
 u64 plan_form_navigation(HTMLFormElement&, DOM::RustFFI::FormNavigation const&, HTMLElement& submitter);
 
-extern "C" {
-
-// Defined in Bindings/Rust/src/html/form_submission.rs.
-void web_html_register_entry_list_ops();
-
-// Defined in Bindings/Rust/src/html/file_input.rs.
-void web_html_register_file_list_ops();
-}
-
 }

@@ -7,76 +7,48 @@
 //! What libweb_rust does with the FileList objects of file inputs, see Rust/src/html/file_input.rs. The operations here
 //! are registered with libweb_rust, as it cannot name this crate.
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
-
 use ak::Utf16String;
 use libjs_rust::api::Vm;
-use libweb_rust::dom::bindings::{self as dom_bindings, FileListOps};
+use libweb_rust::dom::bindings::{FileListOps, InterfaceObjectRef, register_file_list_ops};
 
-use crate::bindings::interface::{allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{allocate, interface_cell, interface_object_ref};
 use crate::file_api::file::File;
 use crate::file_api::file_list::FileList;
 
-static FILE_LIST_OPS: FileListOps = FileListOps {
-    create,
-    file_count,
-    file,
-    add_file,
-    file_name,
-};
-
-/// Registers what these bindings do with FileList objects, for C++, which calls this once, before any element exists.
-///
-/// # Safety
-///
-/// No element may exist yet, and the call must be made on the main thread, before any other thread starts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_register_file_list_ops() {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { dom_bindings::register_file_list_ops(&FILE_LIST_OPS) };
+/// Registers what these bindings do with FileList objects, which each agent does as it starts.
+pub(crate) fn register() {
+    register_file_list_ops(FileListOps {
+        create,
+        file_count,
+        file,
+        add_file,
+        file_name,
+    });
 }
 
-fn create() -> NonNull<c_void> {
-    let list = allocate(Vm::of_this_thread(), |defer_gc| FileList::new(defer_gc, &[]));
-    NonNull::new(cell_into_abi(list)).expect("a cell has an address")
+fn create() -> InterfaceObjectRef {
+    interface_object_ref(allocate(Vm::of_this_thread(), |defer_gc| FileList::new(defer_gc, &[])))
 }
 
-/// # Safety
-///
-/// `list` must be the cell of a live FileList.
-unsafe fn file_count(list: NonNull<c_void>) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { cell_from_abi::<FileList>(list.as_ptr()) }.file_count()
+fn file_count(list: InterfaceObjectRef) -> u32 {
+    interface_cell(&list).object::<FileList>().file_count()
 }
 
-/// # Safety
-///
-/// `list` must be the cell of a live FileList.
-unsafe fn file(list: NonNull<c_void>, index: u32) -> Option<NonNull<c_void>> {
-    // SAFETY: Guaranteed by the caller.
-    let list = unsafe { cell_from_abi::<FileList>(list.as_ptr()) };
-    NonNull::new(cell_into_abi(list.file(index)?))
+fn file(list: InterfaceObjectRef, index: u32) -> Option<InterfaceObjectRef> {
+    interface_cell(&list)
+        .object::<FileList>()
+        .file(index)
+        .map(interface_object_ref)
 }
 
-/// # Safety
-///
-/// `list` must be the cell of a live FileList, and `file` that of a live File.
-unsafe fn add_file(list: NonNull<c_void>, file: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (list, file) = unsafe {
-        (
-            cell_from_abi::<FileList>(list.as_ptr()),
-            cell_from_abi::<File>(file.as_ptr()),
-        )
-    };
+fn add_file(list: InterfaceObjectRef, file: InterfaceObjectRef) {
+    let (list, file) = (
+        interface_cell(&list).object::<FileList>(),
+        interface_cell(&file).object::<File>(),
+    );
     list.add_file(Vm::of_this_thread(), file);
 }
 
-/// # Safety
-///
-/// `file` must be the cell of a live File.
-unsafe fn file_name(file: NonNull<c_void>) -> Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { cell_from_abi::<File>(file.as_ptr()) }.name_string().clone()
+fn file_name(file: InterfaceObjectRef) -> Utf16String {
+    interface_cell(&file).object::<File>().name_string().clone()
 }

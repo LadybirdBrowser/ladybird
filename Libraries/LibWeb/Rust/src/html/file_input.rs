@@ -15,9 +15,9 @@
 //! The Rust bindings define FileList and File, which this crate cannot name, and register what this module does with
 //! them. C++ reads the files that the user picks, see HTML/HTMLInputElement.cpp.
 
-use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::sync::OnceLock;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::input_extras::{ensure_input_extras, input_extras};
@@ -29,79 +29,58 @@ use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::trace::InterfaceObjectRef;
 use crate::html::input_state::set_is_open;
 use crate::stage::MainThread;
 
-/// What the Rust bindings do with the FileList and File objects, whose cells the pointers are.
+/// What the Rust bindings do with the FileList and File objects, which register it with [`register_file_list_ops`].
 pub struct FileListOps {
     /// A new FileList with no files.
-    pub create: fn() -> NonNull<c_void>,
-    pub file_count: unsafe fn(list: NonNull<c_void>) -> u32,
-    /// The file at an index of the list, which keeps it alive.
-    pub file: unsafe fn(list: NonNull<c_void>, index: u32) -> Option<NonNull<c_void>>,
-    pub add_file: unsafe fn(list: NonNull<c_void>, file: NonNull<c_void>),
-    pub file_name: unsafe fn(file: NonNull<c_void>) -> ak::Utf16String,
+    pub create: fn() -> InterfaceObjectRef,
+    pub file_count: fn(list: InterfaceObjectRef) -> u32,
+    /// The File at an index of the list, which keeps it alive.
+    pub file: fn(list: InterfaceObjectRef, index: u32) -> Option<InterfaceObjectRef>,
+    pub add_file: fn(list: InterfaceObjectRef, file: InterfaceObjectRef),
+    pub file_name: fn(file: InterfaceObjectRef) -> ak::Utf16String,
 }
 
-/// The registered operations, which the Rust bindings set once, before any element exists, and never change after that.
-#[repr(transparent)]
-struct RegisteredOps(UnsafeCell<Option<&'static FileListOps>>);
-
-// SAFETY: The table is set once, before any element exists, and only the main thread, which runs the steps of every
-//         element, reads it.
-unsafe impl Sync for RegisteredOps {}
-
-static OPS: RegisteredOps = RegisteredOps(UnsafeCell::new(None));
+static OPS: OnceLock<FileListOps> = OnceLock::new();
 
 fn ops() -> &'static FileListOps {
-    // SAFETY: Nothing writes the table after the first element exists, see RegisteredOps.
-    unsafe { *OPS.0.get() }.expect("the file list operations are registered before any element exists")
+    OPS.get()
+        .expect("the bindings register the file list operations before any element exists")
 }
 
-/// Registers what the Rust bindings do with FileList and File objects.
-///
-/// # Safety
-///
-/// No element may exist yet, and the call must be made on the main thread, before any other thread starts.
-pub unsafe fn register_file_list_ops(table: &'static FileListOps) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { *OPS.0.get() = Some(table) };
+/// Registers what the Rust bindings do with FileList and File objects, which each agent does as it starts, before any
+/// element exists in it. All of them register the same operations, of which the first stay.
+pub fn register_file_list_ops(ops: FileListOps) {
+    OPS.get_or_init(|| ops);
 }
 
-fn selected_file_list(input: NodeRef) -> Option<NonNull<c_void>> {
-    input_extras(input)?.selected_files.get()
+/// The FileList of the selected files of `input`, if it has one.
+fn selected_file_list(input: NodeRef) -> Option<InterfaceObjectRef> {
+    // SAFETY: The input traces the extras, and only the functions here set the field, to a FileList.
+    unsafe { input_extras(input)?.selected_files.interface_object() }
 }
 
-/// The cells of the Files in `list`, which keeps them alive.
-///
-/// # Safety
-///
-/// `list` must be the cell of a live FileList.
-unsafe fn files_of_list(list: NonNull<c_void>) -> Vec<NonNull<c_void>> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        (0..(ops().file_count)(list))
-            .filter_map(|index| (ops().file)(list, index))
-            .collect()
-    }
+/// The Files in `list`, a FileList, which keeps them alive.
+fn files_of_list(list: InterfaceObjectRef) -> impl Iterator<Item = InterfaceObjectRef> {
+    (0..(ops().file_count)(list)).filter_map(move |index| (ops().file)(list, index))
 }
 
-/// The cells of the Files in the list of selected files of `input`, which keeps them alive.
+/// The Files in the list of selected files of `input`, which keeps them alive.
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
-pub(crate) fn selected_files(input: NodeRef) -> Vec<NonNull<c_void>> {
-    // SAFETY: The element keeps its list alive.
-    selected_file_list(input).map_or_else(Vec::new, |list| unsafe { files_of_list(list) })
+pub(crate) fn selected_files(input: NodeRef) -> impl Iterator<Item = InterfaceObjectRef> {
+    selected_file_list(input).into_iter().flat_map(files_of_list)
 }
 
 pub(crate) fn selected_file_count(input: NodeRef) -> u32 {
-    // SAFETY: The element keeps its list alive.
-    selected_file_list(input).map_or(0, |list| unsafe { (ops().file_count)(list) })
+    selected_file_list(input).map_or(0, |list| (ops().file_count)(list))
 }
 
 pub(crate) fn first_selected_file_name(input: NodeRef) -> Option<ak::Utf16String> {
     let list = selected_file_list(input)?;
-    // SAFETY: The element keeps its list alive, and the list its files.
-    unsafe { (ops().file)(list, 0).map(|file| (ops().file_name)(file)) }
+    (ops().file)(list, 0).map(|file| (ops().file_name)(file))
 }
 
 /// Empties the list of selected files of `input`, whose FileList object changes if script could have seen it.
@@ -109,7 +88,7 @@ pub(crate) fn empty_selected_files(input: NodeRef) {
     if let Some(extras) = input_extras(input)
         && extras.selected_files.get().is_some()
     {
-        extras.selected_files.set((ops().create)());
+        extras.selected_files.set((ops().create)().cell());
     }
 }
 
@@ -121,7 +100,7 @@ pub(crate) fn clear_selected_files(input: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-pub(crate) fn files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<InterfaceObjectRef> {
     // On getting, if the IDL attribute applies, it must return a FileList object that represents the current selected
     // files. The same object must be returned until the list of selected files changes. If the IDL attribute does not
     // apply, then it must instead return null.
@@ -129,15 +108,15 @@ pub(crate) fn files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<
         return None;
     }
 
-    let selected_files = &ensure_input_extras(main_thread, input).selected_files;
-    if selected_files.get().is_none() {
-        selected_files.set((ops().create)());
-    }
-    selected_files.get()
+    Some(selected_file_list(input).unwrap_or_else(|| {
+        let list = (ops().create)();
+        ensure_input_extras(main_thread, input).selected_files.set(list.cell());
+        list
+    }))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-pub(crate) fn set_files(main_thread: &mut MainThread<'_>, input: NodeRef, files: Option<NonNull<c_void>>) {
+pub(crate) fn set_files(main_thread: &mut MainThread<'_>, input: NodeRef, files: Option<InterfaceObjectRef>) {
     // 1. If the IDL attribute does not apply or the given value is null, then return.
     if type_state(input) != INPUT_TYPE_STATE_FILE_UPLOAD {
         return;
@@ -147,7 +126,7 @@ pub(crate) fn set_files(main_thread: &mut MainThread<'_>, input: NodeRef, files:
     };
 
     // 2. Replace the element's selected files with the given value.
-    ensure_input_extras(main_thread, input).selected_files.set(files);
+    ensure_input_extras(main_thread, input).selected_files.set(files.cell());
     update_file_input_shadow_tree(main_thread, input);
 }
 
@@ -178,24 +157,25 @@ pub extern "C" fn rust_html_input_did_dismiss_file_picker(input: EntryNode<'_>) 
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#update-the-file-selection
-fn update_the_file_selection(main_thread: &mut MainThread<'_>, input: NodeRef, files: NonNull<c_void>, append: bool) {
+fn update_the_file_selection(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    files: InterfaceObjectRef,
+    append: bool,
+) {
     // 1. Queue an element task on the user interaction task source given element and the following steps:
     // https://github.com/whatwg/html/issues/1080
     // INTEROP: Other engines perform these steps synchronously once the file picker closes.
 
     // 1. Update element's selected files so that it represents the user's selection.
     let multiple = has_attribute(as_element(main_thread, input), ak::fly_string_raw!("multiple"));
-    let selected_files = &ensure_input_extras(main_thread, input).selected_files;
-    match selected_files.get() {
+    match selected_file_list(input) {
         Some(list) if multiple && append => {
-            // SAFETY: The element keeps its list alive, and the caller the new files.
-            unsafe {
-                for file in files_of_list(files) {
-                    (ops().add_file)(list, file);
-                }
+            for file in files_of_list(files) {
+                (ops().add_file)(list, file);
             }
         }
-        _ => selected_files.set(files),
+        _ => ensure_input_extras(main_thread, input).selected_files.set(files.cell()),
     }
 
     update_file_input_shadow_tree(main_thread, input);
@@ -212,7 +192,7 @@ fn update_the_file_selection(main_thread: &mut MainThread<'_>, input: NodeRef, f
 ///
 /// # Safety
 ///
-/// `input` must be a live input element, `files` a live FileList, and the call must be made on the main thread.
+/// `files` must be a live FileList.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_update_the_file_selection(
     input: EntryNode<'_>,
@@ -220,6 +200,8 @@ pub unsafe extern "C" fn rust_html_input_update_the_file_selection(
     append: bool,
 ) {
     let (mut main_thread, input) = input.enter();
+    // SAFETY: Guaranteed by the caller.
+    let files = unsafe { InterfaceObjectRef::from_cell(files) };
     update_the_file_selection(&mut main_thread, input, files, append);
 }
 

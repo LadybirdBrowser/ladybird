@@ -38,6 +38,7 @@ use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
+use super::trace::InterfaceObjectRef;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::display::FfiDisplay;
@@ -1510,15 +1511,15 @@ pub(crate) fn form_string(
     (raw != 0).then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
 }
 
-/// Fires an event named formdata at `form` using FormDataEvent, with the formData attribute initialized to the FormData
-/// object whose cell starts at `form_data` and the bubbles attribute initialized to true.
+/// Fires an event named formdata at `form` using FormDataEvent, with the formData attribute initialized to `form_data`, a
+/// FormData object, and the bubbles attribute initialized to true.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
-pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: NonNull<c_void>) {
+pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: InterfaceObjectRef) {
     // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
-    unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data) }
+    unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data.cell()) }
 }
 
 /// The navigable that C++ chose for a form submission.

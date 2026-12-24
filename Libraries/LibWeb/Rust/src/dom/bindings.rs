@@ -197,6 +197,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
 use crate::html::accessible_name::{self, ShouldComputeRole};
 use crate::html::all_collection;
@@ -212,6 +213,7 @@ pub use crate::html::close_watcher::CloseWatcherScriptOps;
 pub use crate::html::close_watcher::close_for_script as close_watcher_close;
 pub use crate::html::close_watcher::destroy_for_script as close_watcher_destroy;
 pub use crate::html::close_watcher::establish_for_script as close_watcher_establish;
+pub use crate::html::close_watcher::register_close_watcher_script_ops;
 pub use crate::html::close_watcher::request_to_close_for_script as close_watcher_request_close;
 use crate::html::constraint_validation;
 pub use crate::html::constraint_validation::{
@@ -238,6 +240,7 @@ pub use crate::html::form::RequestSubmitError;
 pub use crate::html::form_associated_custom_element::{FormValue, set_face_state, set_face_submission_value};
 use crate::html::form_owner;
 use crate::html::form_submission;
+pub use crate::html::form_submission::EntryList;
 pub use crate::html::form_submission::EntryListOps;
 pub use crate::html::form_submission::EntryListSerialization;
 pub use crate::html::form_submission::FormDataError;
@@ -1155,20 +1158,16 @@ pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16St
     );
 }
 
-/// The cell of the FileList that the files attribute of the input element `this` returns, which the element keeps alive.
+/// The FileList that the files attribute of the input element `this` returns, which the element keeps alive.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-pub fn input_files(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+pub fn input_files(cx: impl OnMainThread, this: &NodeCell) -> Option<InterfaceObjectRef> {
     let (mut main_thread, input) = main_thread_and_node(cx, this);
     file_input::files(&mut main_thread, input)
 }
 
-/// Sets the files attribute of the input element `this` to the FileList whose cell is `files`, if any.
+/// Sets the files attribute of the input element `this` to `files`, a FileList, if any.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-///
-/// # Safety
-///
-/// `files` must be the cell of a live FileList.
-pub unsafe fn input_set_files(cx: impl OnMainThread, this: &NodeCell, files: Option<NonNull<c_void>>) {
+pub fn input_set_files(cx: impl OnMainThread, this: &NodeCell, files: Option<InterfaceObjectRef>) {
     let (mut main_thread, input) = main_thread_and_node(cx, this);
     file_input::set_files(&mut main_thread, input, files);
 }
@@ -5388,17 +5387,16 @@ pub fn form_element_report_validity(cx: impl OnMainThread, this: &NodeCell) -> b
     form::report_validity(&mut main_thread, form)
 }
 
-/// The entry list that the FormData constructor sets its entry list to, given `form` and `submitter`, a handle that
-/// the caller takes, see Bindings/Rust/src/html/form_submission.rs.
+/// The entry list that the FormData constructor sets its entry list to, given `form` and `submitter`.
 /// https://xhr.spec.whatwg.org/#dom-formdata
 pub fn form_data_entry_list(
     cx: impl OnMainThread,
     form: &NodeCell,
     submitter: Option<&NodeCell>,
-) -> Result<NonNull<c_void>, FormDataError> {
+) -> Result<Box<dyn EntryList>, FormDataError> {
     let (mut main_thread, form) = main_thread_and_node(cx, form);
     let submitter = submitter.map(|submitter| node(cx, submitter));
-    form_submission::form_data_entry_list(&mut main_thread, form, submitter).map(form_submission::EntryList::into_raw)
+    form_submission::form_data_entry_list(&mut main_thread, form, submitter)
 }
 
 pub use crate::html::body::SetBodyError;
