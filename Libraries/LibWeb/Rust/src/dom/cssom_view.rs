@@ -18,6 +18,7 @@ use libgc_api::Trace;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use core::ffi::c_void;
+use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategy;
@@ -1020,7 +1021,7 @@ pub unsafe extern "C" fn rust_dom_element_layout_metric(element: &NodeCell, metr
 fn query_client_rects<R: Default>(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    query: impl FnOnce(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
+    query: impl Fn(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
 ) -> R {
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
     let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::ClientRects);
@@ -1050,22 +1051,33 @@ fn query_client_rects<R: Default>(
     let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
     let visual_contexts_need_update =
         facts.has_layout_root && host.paint_preparation().visual_contexts_need_update.get();
-    let (principal, needs_no_visual_context_update) = host.read_rows(forced_read(), false, |rows| {
+    // OPTIMIZATION: If the rects need no mapping, read them from the rows we already have.
+    let principal = match host.read_rows(forced_read(), false, |rows| {
         let principal = principal_box(rows, element_box);
-        let needs_no_visual_context_update = visual_contexts_need_update
-            && client_rects::can_compute_client_rects_without_visual_context_update(
+        if !facts.is_rendered
+            || (visual_contexts_need_update
+                && client_rects::can_compute_client_rects_without_visual_context_update(
+                    rows,
+                    principal,
+                    viewport_scroll_offset_is_zero,
+                ))
+        {
+            return ControlFlow::Break(query(
                 rows,
                 principal,
-                viewport_scroll_offset_is_zero,
-            );
-        (principal, needs_no_visual_context_update)
-    });
-    let viewport_mapping = if needs_no_visual_context_update || !facts.is_rendered {
-        ResolvedViewportMapping::unmapped()
-    } else {
-        let read = host.begun_read_of_script_call(forced_read());
-        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+                &ViewportMapping::default(),
+                CssPixelPoint::default(),
+            ));
+        }
+        ControlFlow::Continue(principal)
+    }) {
+        ControlFlow::Break(rects) => return rects,
+        ControlFlow::Continue(principal) => principal,
     };
+
+    // NB: Resolving the viewport mapping can publish new rows.
+    let read = host.begun_read_of_script_call(forced_read());
+    let viewport_mapping = resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32);
     host.read_rows(forced_read(), false, |rows| {
         query(rows, principal, &viewport_mapping.mapping(), CssPixelPoint::default())
     })
