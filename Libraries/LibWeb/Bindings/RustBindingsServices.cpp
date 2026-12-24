@@ -199,7 +199,7 @@ void* web_bindings_relevant_settings_object_of_node_document(void* node)
 
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes name)
 {
-    return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(*settings_object, StringView { name });
+    return HTML::expose_experimental_interface(*settings_object, StringView { name });
 }
 
 // The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is: Chrome, Gecko, WebKit.

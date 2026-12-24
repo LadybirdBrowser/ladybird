@@ -6,6 +6,7 @@
 
 #include <LibGC/Heap.h>
 #include <LibURL/RustIntegration.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/NavigationSourceSnapshot.h>

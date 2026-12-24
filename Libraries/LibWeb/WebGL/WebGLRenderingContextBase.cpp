@@ -23,7 +23,7 @@ Gfx::DecodedImageFrame* web_webgl_texture_image_frame(HTML::HTMLImageElement*);
 
 bool web_webgl_expose_experimental_interfaces()
 {
-    return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interfaces();
+    return HTML::expose_experimental_interfaces();
 }
 
 // The frame that a texture upload from an image takes, allocated with new, or null.

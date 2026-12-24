@@ -69,7 +69,7 @@ NonnullOwnPtr<Agent> take_surrounding_agent()
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-agent
 // NB: Every agent has a thread and a heap of its own, so an object of a heap is only ever reached on the thread of its
 //     agent, and its relevant agent is the surrounding agent.
-Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const&)
+Agent& relevant_agent(Window const&)
 {
     // The relevant agent for a platform object platformObject is platformObject's relevant Realm's agent.
     // Spec Note: This pointer is not yet defined in the JavaScript specification; see tc39/ecma262#1357.

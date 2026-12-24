@@ -3040,8 +3040,7 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
     //               read without a walk from the window to that realm and back.
     if (auto const* window = as_if<HTML::Window>(*m_relevant_global_event_target))
         return window->relevant_settings_object();
-    auto& global_scope = HTML::relevant_window_or_worker_global_scope(*m_relevant_global_event_target);
-    return HTML::relevant_settings_object(global_scope);
+    return HTML::relevant_settings_object_of_global_scope(*m_relevant_global_event_target);
 }
 
 RustFfiHtmlUtf16View RustFFI::web_dom_document_encoding(Node const* node)
@@ -3966,7 +3965,7 @@ void Document::queue_navigation_timing_entry()
     // Queue document's navigation timing entry.
     // NB: The spec links "queue" to an HTML "queue a navigation PerformanceEntry" algorithm that HTML no longer
     //     defines; the intended target is Performance Timeline's "queue a PerformanceEntry".
-    HTML::relevant_window_or_worker_global_scope(*this).queue_performance_entry(*m_navigation_timing_entry);
+    HTML::queue_performance_entry(relevant_settings_object(), *m_navigation_timing_entry);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
@@ -4197,8 +4196,8 @@ void Document::queue_a_new_visibility_state_entry(HTML::VisibilityState visibili
 
     // https://w3c.github.io/performance-timeline/#dfn-queue-a-performanceentry
     auto entry = HTML::VisibilityStateEntry::create(visibility_state, timestamp);
-    window->queue_performance_entry(entry);
-    window->add_performance_entry(entry, HTML::WindowOrWorkerGlobalScopeMixin::CheckIfPerformanceBufferIsFull::Yes);
+    HTML::queue_performance_entry(window->relevant_settings_object(), entry);
+    HTML::add_performance_entry(window->relevant_settings_object(), entry, HTML::CheckIfPerformanceBufferIsFull::Yes);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
@@ -4880,12 +4879,12 @@ Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables()
 void Document::run_unloading_cleanup_steps()
 {
     // 1. Let window be document's relevant global object.
-    auto& window = HTML::relevant_window_or_worker_global_scope(*this);
+    auto& window_settings_object = relevant_settings_object();
 
     // 2. For each WebSocket object webSocket whose relevant global object is window, make disappear webSocket.
     //    If this affected any WebSocket objects, then make document unsalvageable given document and "websocket".
-    auto affected_any_web_sockets = window.make_disappear_all_web_sockets();
-    if (affected_any_web_sockets == HTML::WindowOrWorkerGlobalScopeMixin::AffectedAnyWebSockets::Yes)
+    auto affected_any_web_sockets = HTML::make_disappear_all_web_sockets(window_settings_object);
+    if (affected_any_web_sockets == HTML::AffectedAnyWebSockets::Yes)
         make_unsalvageable("websocket"_utf16);
 
     // FIXME: 3. For each WebTransport object transport whose relevant global object is window, run the context cleanup steps given transport.
@@ -4893,10 +4892,10 @@ void Document::run_unloading_cleanup_steps()
     // 4. If document's salvageable state is false, then:
     if (!m_salvageable) {
         // 1. For each EventSource object eventSource whose relevant global object is equal to window, forcibly close eventSource.
-        window.forcibly_close_all_event_sources();
+        HTML::forcibly_close_all_event_sources(window_settings_object);
 
         // 2. Clear window's map of active timers.
-        window.clear_map_of_active_timers();
+        HTML::clear_map_of_active_timers(window_settings_object);
     }
 
     // https://w3c.github.io/IndexedDB/#database-connection
@@ -4906,11 +4905,11 @@ void Document::run_unloading_cleanup_steps()
     //         making LibJS notify us of that would undoubtedly be very costly to performance. All other browsers also
     //         opt not to follow the spec exactly in regards to this, instead letting the connection stay open until
     //         GC collects it. However, we need to be proactive about this when navigating for the sake of test-web.
-    window.close_all_idb_connections();
-    web_rust_rtc_close_peer_connections(HTML::relevant_settings_object(window));
+    HTML::close_all_idb_connections(window_settings_object);
+    web_rust_rtc_close_peer_connections(window_settings_object);
 
     // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
-    HTML::clear_objects_with_pending_activity(relevant_settings_object());
+    HTML::clear_objects_with_pending_activity(window_settings_object);
 
     FileAPI::run_unloading_cleanup_steps(*this);
     fully_exit_fullscreen();

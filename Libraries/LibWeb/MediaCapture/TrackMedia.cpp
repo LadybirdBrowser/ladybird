@@ -8,7 +8,7 @@
 #include <LibAudio/RecordStream.h>
 #include <LibAudio/SampleSpecification.h>
 #include <LibGC/Heap.h>
-#include <LibGC/Weak.h>
+#include <LibGC/WeakInlines.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>

@@ -17,6 +17,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
@@ -59,6 +60,11 @@ WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
 }
 
 WorkerGlobalScope::~WorkerGlobalScope() = default;
+
+Optional<URL::Origin> WorkerGlobalScope::extract_an_origin() const
+{
+    return window_or_worker_global_scope_extract_an_origin(relevant_settings_object(*this));
+}
 
 void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {

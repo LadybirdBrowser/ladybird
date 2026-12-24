@@ -7,10 +7,11 @@
 #include <AK/Debug.h>
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
+#include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/BlackVideoSource.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
@@ -607,7 +608,7 @@ void PeerConnectionMedia::deliver_received_video_frame(u64 receiver_id, EncodedF
 
     auto captured_at = received.timing.capture_time_of(frame.rtp_timestamp, VIDEO_RTP_CLOCK_RATE, MonotonicTime::now());
 
-    HTML::TemporaryExecutionContext context(HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*m_relevant_global_object)));
+    HTML::TemporaryExecutionContext context(HTML::relevant_settings_object_of_global_scope(*m_relevant_global_object));
     // NB: The receiver's track and its clones share the source, so they all get the frame.
     RefPtr source = (*receiver)->encoded_video_source();
     if (!source)
@@ -624,9 +625,7 @@ void PeerConnectionMedia::deliver_received_video_frame(u64 receiver_id, EncodedF
 PeerConnectionMedia* web_rtc_peer_connection_media_create(HTML::EnvironmentSettingsObject& settings_object, u64 pc_id)
 {
     // NB: Only a Window has peer connections.
-    auto* global_object = HTML::global_window_or_worker_global_scope_if_any(settings_object);
-    VERIFY(global_object);
-    return PeerConnectionMedia::create(global_object->this_impl(), pc_id).ptr();
+    return PeerConnectionMedia::create(as<HTML::Window>(settings_object.global_object_impl()), pc_id).ptr();
 }
 
 void web_rtc_peer_connection_media_close(PeerConnectionMedia& media)

@@ -16,7 +16,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
@@ -39,9 +38,7 @@ namespace Web::HTML {
 // https://html.spec.whatwg.org/multipage/workers.html#the-workerglobalscope-common-interface
 // WorkerGlobalScope is the base class of each real WorkerGlobalScope that will be created when the
 // user agent runs the run a worker algorithm.
-class WEB_API WorkerGlobalScope
-    : public DOM::EventTarget
-    , public WindowOrWorkerGlobalScopeMixin {
+class WEB_API WorkerGlobalScope : public DOM::EventTarget {
     WEB_WRAPPABLE(WorkerGlobalScope, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(WorkerGlobalScope);
 
@@ -50,17 +47,13 @@ public:
 
     virtual ~WorkerGlobalScope() override;
 
-    // ^WindowOrWorkerGlobalScopeMixin
-    virtual DOM::EventTarget& this_impl() override { return *this; }
-    virtual DOM::EventTarget const& this_impl() const override { return *this; }
-
     // Following methods are from the WorkerGlobalScope IDL definition
     // https://html.spec.whatwg.org/multipage/workers.html#the-workerglobalscope-common-interface
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
     GC::Ref<WorkerGlobalScope const> self() const { return *this; }
 
-    virtual Optional<URL::Origin> extract_an_origin() const override { return window_or_worker_global_scope_extract_an_origin(); }
+    virtual Optional<URL::Origin> extract_an_origin() const override;
 
     // NB: The Rust bindings run each classic script with rethrow errors set to true. run_classic_script returns false if
     //     the script rethrew an exception, which aborts these steps and which the bindings then rethrow.

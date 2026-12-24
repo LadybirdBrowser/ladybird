@@ -27,7 +27,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/Page/Page.h>
@@ -192,7 +191,7 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
     // 5. If finalMIME is an HTML MIME type, then:
     Optional<Utf16String> charset;
     GC::Ptr<DOM::Document> document;
-    auto& global_scope = HTML::global_window_or_worker_global_scope(relevant_settings_object);
+    auto& global_scope = as<DOM::EventTarget>(relevant_settings_object.global_object_impl());
     auto& page = [&]() -> Page& {
         if (auto* window = as_if<HTML::Window>(&global_scope))
             return window->page();
@@ -209,7 +208,7 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
             charset = Utf16String::from_utf8(*final_encoding_name);
 
         // 5.2. If charset is null, prescan the first 1024 bytes of xhr’s received bytes and if that does not terminate unsuccessfully then let charset be the return value.
-        document = DOM::Document::create(page, global_scope.this_impl());
+        document = DOM::Document::create(page, global_scope);
         if (!charset.has_value())
             if (auto found_charset = HTML::run_prescan_byte_stream_algorithm(received_bytes); found_charset.has_value())
                 charset = Utf16String::from_utf8(*found_charset);
@@ -230,7 +229,7 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
 
     // 6. Otherwise, let document be a document that represents the result of running the XML parser with XML scripting support disabled on xhr’s received bytes. If that fails (unsupported character encoding, namespace well-formedness error, etc.), then return null.
     else {
-        document = DOM::Document::create<DOM::XMLDocument>(page, global_scope.this_impl(), response->url().value_or({}));
+        document = DOM::Document::create<DOM::XMLDocument>(page, global_scope, response->url().value_or({}));
         if (!Web::build_xml_document(*document, received_bytes, final_encoding_name, XMLScriptingSupport::Disabled))
             return nullptr;
     }
