@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+    @font-face { font-family: Lato; src: url("../../../Assets/Lato-Bold.ttf"); }
+    @font-face { font-family: Fira; src: url("../../../Assets/FiraCode-Latin.woff2"); }
+    @font-face { font-family: Letters; src: url("../../../Assets/FiraCode-Latin.woff2"); unicode-range: U+0-7F; size-adjust: 150%; }
+    @font-face { font-family: Marks; src: url("../../../Assets/FiraCode-Latin.woff2"); unicode-range: U+0300-036F; size-adjust: 150%; }
+    @font-face { font-family: Emoji; src: url("../../../Assets/NotoEmoji.ttf"); }
+    @font-face { font-family: Kana; src: url("../../../Assets/HalfwidthKana.ttf"); }
+    #sample { display: inline-block; white-space: pre; }
+</style>
+<span id="sample"></span>
+<svg><text id="label" y="50"></text></svg>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const cascade = "Lato, Fira";
+        const acute = "q\u0301";
+        const composed = "e\u0301";
+        const keycap = "1\uFE0F\u20E3";
+        await Promise.all(["Lato", "Fira", "Letters", "Marks", "Emoji", "Kana"].map(family =>
+            document.fonts.load("40px " + family, acute + keycap + "\uFF9E")));
+
+        function width(text, family, extra = "") {
+            sample.style.cssText = "font: 40px " + family + ";" + extra;
+            sample.textContent = text;
+            const rect = sample.getBoundingClientRect();
+            return extra.includes("vertical") ? rect.height : rect.width;
+        }
+        function check(name, actual, expected) {
+            println(name + (Math.abs(actual - expected) < 0.02 ? ": PASS" : ": " + actual + " instead of " + expected));
+        }
+        check("whole cluster", width(acute, cascade), width(acute, "Fira"));
+        check("inside a word", width("x" + acute + "x", cascade), 2 * width("x", "Lato") + width(acute, "Fira"));
+        check("precomposed", width(composed, cascade), width("\u00E9", "Lato"));
+        check("multiple marks", width(composed + "\u0300", cascade), width(composed + "\u0300", "Fira"));
+        check("space after word", width("x \u0301", cascade, "white-space: normal"), width("x", "Lato") + width(" \u0301", "Fira"));
+        check("NBSP", width("\u00A0\u0301", cascade), width("\u00A0\u0301", "Fira"));
+        check("base only", width(acute, "Letters, Fira"), width(acute, "Fira"));
+        check("mark only", width(acute, "Marks, Fira"), width(acute, "Fira"));
+        check("leading mark", width("\u0301", cascade), width("\u0301", "Fira"));
+        check("separate mark", width(acute, "Lato, Marks"), width("q", "Lato") + width("\u0301", "Marks"));
+        for (const style of ["letter-spacing: 5px", "text-transform: uppercase", "font-variant: small-caps",
+                             "writing-mode: vertical-rl", "direction: rtl"]) {
+            check(style, width(acute, cascade, style), width(acute, "Fira", style));
+        }
+        for (const code of [0x200C, 0x200D, 0x34F, 0xFE0E, 0xE0100]) {
+            check("U+" + code.toString(16), width("q" + String.fromCodePoint(code), cascade), width("q", "Lato"));
+        }
+        check("many marks", width("q" + "\u0301".repeat(700), cascade), width("q" + "\u0301".repeat(700), "Fira"));
+        check("keycap", width(keycap, "Lato, Emoji"), width(keycap, "Emoji"));
+        check("fallback keycap", width(keycap, "Lato"), width(keycap, "Emoji"));
+        check("longest prefix", width(acute + "\uFF9E", "Lato, Fira, Kana"), width(acute, "Fira") + width("\uFF9E", "Kana"));
+        const qWidth = width("q", cascade);
+        sample.innerHTML = "q<span style='color: red'>&#x301;</span>";
+        check("separate span", sample.getBoundingClientRect().width, qWidth + width("\u0301", "Fira"));
+
+        label.textContent = acute;
+        label.style.font = "40px " + cascade;
+        const length = label.getComputedTextLength();
+        label.style.font = "40px Fira";
+        check("SVG", length, label.getComputedTextLength());
+
+        const context = document.createElement("canvas").getContext("2d");
+        function draw(text, family) {
+            context.clearRect(0, 0, 300, 150);
+            context.font = "40px " + family;
+            context.fillText(text, 20, 80);
+            return context.getImageData(0, 0, 100, 100).data;
+        }
+        for (const [name, text, expected] of [["acute", acute, "Fira"], ["precomposed", composed, "Lato"], ["keycap", keycap, "Emoji"]]) {
+            const family = name === "keycap" ? "Lato, Emoji" : cascade;
+            const actual = draw(text, family);
+            const measured = context.measureText(text).width;
+            const reference = draw(name === "precomposed" ? "\u00E9" : text, expected);
+            check(name + " measureText", measured, context.measureText(text).width);
+            check(name + " fillText", actual.every((byte, i) => byte === reference[i]), true);
+        }
+    });
+</script>

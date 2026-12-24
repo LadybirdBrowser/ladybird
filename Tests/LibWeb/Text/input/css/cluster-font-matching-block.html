@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Lato; src: url("../../../Assets/Lato-Bold.ttf"); }
+    @font-face { font-family: Fira; src: url("../../../Assets/FiraCode-Latin.woff2"); }
+</style>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const text = "q\u0301";
+        await Promise.all(["Lato", "Fira"].map(name => document.fonts.load("40px " + name, text)));
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const url = await server.createEcho("GET", "/cluster-font.woff", {
+            status: 404,
+            headers: { "Access-Control-Allow-Origin": "*" },
+            wait_for_unblock: token,
+        });
+        const face = new FontFace("Blocked", 'url("' + url + '")', { display: "block" });
+        internals.setFontDisplayTime(face, 0);
+        document.fonts.add(face);
+        const context = document.createElement("canvas").getContext("2d");
+        context.font = "40px Fira";
+        const width = context.measureText(text).width;
+        context.font = "40px Lato, Blocked, Fira";
+        function hasInk() {
+            context.clearRect(0, 0, 300, 150);
+            context.fillText(text, 20, 80);
+            return context.getImageData(0, 0, 300, 150).data.some(value => value !== 0);
+        }
+        println("Fallback metrics: " + (context.measureText(text).width === width));
+        println("Ink during block: " + hasInk());
+        internals.setFontDisplayTime(face, 3000);
+        println("Ink during swap: " + hasInk());
+        const failed = face.loaded.catch(() => {});
+        await fetch(server.baseURL + "/unblock/" + token);
+        await failed;
+    });
+</script>

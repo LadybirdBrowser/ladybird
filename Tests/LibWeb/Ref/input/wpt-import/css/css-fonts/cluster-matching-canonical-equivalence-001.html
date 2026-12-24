@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>CSS Fonts Test: a decomposed cluster is drawn with the glyph for its canonically equivalent character</title>
+<link rel="help" href="https://drafts.csswg.org/css-fonts-4/#cluster-matching">
+<link rel="match" href="../../../../expected/wpt-import/css/css-fonts/cluster-matching-canonical-equivalence-001-ref.html">
+<meta name="assert" content="When a font lacks the combining marks of a decomposed cluster but supports the canonically equivalent precomposed character, that character's glyph is used for the whole cluster.">
+<link rel="stylesheet" href="../../fonts/ahem.css">
+<style>
+div {
+  font: 50px/1 Ahem;
+}
+</style>
+<p>Test passes if there are two rows of five black squares, and no letters.</p>
+<!-- Each letter is a base character followed by a combining mark. Ahem has none of the combining marks, but has every precomposed letter. -->
+<div>a&#x300;a&#x302;c&#x327;e&#x301;e&#x300;</div>
+<div>e&#x302;e&#x308;i&#x302;o&#x302;u&#x300;</div>

@@ -1,0 +1,32 @@
+whole cluster: PASS
+inside a word: PASS
+precomposed: PASS
+multiple marks: PASS
+space after word: PASS
+NBSP: PASS
+base only: PASS
+mark only: PASS
+leading mark: PASS
+separate mark: PASS
+letter-spacing: 5px: PASS
+text-transform: uppercase: PASS
+font-variant: small-caps: PASS
+writing-mode: vertical-rl: PASS
+direction: rtl: PASS
+U+200c: PASS
+U+200d: PASS
+U+34f: PASS
+U+fe0e: PASS
+U+e0100: PASS
+many marks: PASS
+keycap: PASS
+fallback keycap: PASS
+longest prefix: PASS
+separate span: PASS
+SVG: PASS
+acute measureText: PASS
+acute fillText: PASS
+precomposed measureText: PASS
+precomposed fillText: PASS
+keycap measureText: PASS
+keycap fillText: PASS

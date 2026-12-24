@@ -530,6 +530,8 @@ mod ffi {
         pub fn hb_font_set_synthetic_slant(font: *mut HbFont, slant: f32);
         pub fn hb_font_get_face(font: *mut HbFont) -> *mut HbFace;
         pub fn hb_font_get_scale(font: *mut HbFont, x_scale: *mut c_int, y_scale: *mut c_int);
+        pub fn hb_font_get_variation_glyph(font: *mut HbFont, code_point: u32, selector: u32, glyph: *mut u32)
+        -> c_int;
         pub fn hb_font_get_nominal_glyph(font: *mut HbFont, code_point: u32, glyph: *mut u32) -> c_int;
         pub fn hb_font_get_glyph_h_advance(font: *mut HbFont, glyph: u32) -> i32;
         pub fn hb_font_get_glyph_v_advance(font: *mut HbFont, glyph: u32) -> i32;
