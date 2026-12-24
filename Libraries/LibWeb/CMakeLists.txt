@@ -114,7 +114,6 @@ set(SOURCES
     DOM/StaticRange.cpp
     DOM/SubtreeInsertionScope.cpp
     DOM/Utils.cpp
-    DOM/XMLDocument.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
     Editing/EditingHistory.cpp
@@ -187,7 +186,6 @@ set(SOURCES
     HTML/History.cpp
     HTML/HistoryExecutor.cpp
     HTML/HTMLCanvasElement.cpp
-    HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp
     HTML/HTMLEmbedElement.cpp
     HTML/HTMLIFrameElement.cpp
@@ -560,6 +558,7 @@ generate_rust_ffi_headers(
         DOM/ProcessingInstruction.h
         DOM/ShadowRoot.h
         DOM/Text.h
+        DOM/XMLDocument.h
         HTML/FormAssociatedTextControlElement.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h
@@ -576,6 +575,7 @@ generate_rust_ffi_headers(
         HTML/HTMLDialogElement.h
         HTML/HTMLDirectoryElement.h
         HTML/HTMLDivElement.h
+        HTML/HTMLDocument.h
         HTML/HTMLEmbedElement.h
         HTML/HTMLElement.h
         HTML/HTMLFieldSetElement.h

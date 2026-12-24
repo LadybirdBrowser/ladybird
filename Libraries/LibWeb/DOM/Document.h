@@ -349,6 +349,13 @@ public:
     static WebIDL::ExceptionOr<GC::Ref<Document>> create_and_initialize(Type, Utf16FlyString content_type, HTML::NavigationParams const&, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery = {});
 
     [[nodiscard]] static GC::Ref<Document> create(Page&, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url = URL::about_blank());
+    template<typename T>
+    [[nodiscard]] static GC::Ref<T> create(Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url = URL::about_blank())
+    {
+        auto document = allocate_document<T>(page, relevant_global_event_target, url);
+        document->initialize_document();
+        return document;
+    }
     [[nodiscard]] static GC::Ref<Document> create_for_constructor(HTML::Window&);
     [[nodiscard]] static GC::Ref<Document> create_for_fragment_parsing(Page&, GC::Ref<EventTarget> relevant_global_event_target);
     // NB: The animations of the document die when it is swept, not when it is finalized, so that the finalizer of

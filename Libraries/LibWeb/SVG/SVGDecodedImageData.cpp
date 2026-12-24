@@ -139,7 +139,7 @@ NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page> host_page, U
     auto page_client = shared_svg_page_client_for_page(host_page);
     auto& page = page_client->page();
 
-    auto document = DOM::XMLDocument::create(page, page_client->window(), url);
+    auto document = DOM::Document::create<DOM::XMLDocument>(page, page_client->window(), url);
     document->set_content_type("image/svg+xml"_utf16_fly_string);
     document->set_encoding(Utf16String::from_utf8(encoding));
     document->set_origin(URL::Origin::create_opaque());

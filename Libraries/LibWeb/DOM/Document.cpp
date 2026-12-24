@@ -409,7 +409,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //     about base URL: navigationParams's about base URL
     //     allow declarative shadow roots: true
     //     custom element registry: A new CustomElementRegistry object.
-    auto document = HTML::HTMLDocument::create(browsing_context->page(), *window);
+    auto document = Document::create<HTML::HTMLDocument>(browsing_context->page(), *window);
     document->set_window(*window);
     document->set_document_type(type);
     document->m_content_type = move(content_type);
@@ -635,9 +635,7 @@ bool Document::browsing_context_group_has_multiple_contexts() const
 
 GC::Ref<Document> Document::create(Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url)
 {
-    auto document = allocate_document<Document>(page, relevant_global_event_target, url);
-    document->initialize_document();
-    return document;
+    return create<Document>(page, relevant_global_event_target, url);
 }
 
 GC::Ref<Document> Document::create_for_constructor(HTML::Window& window)
@@ -5596,7 +5594,7 @@ GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
         if (!m_associated_inert_template_document) {
             // 1. Let newDocument be a new Document (whose browsing context is null). This is "a Document created by
             //    this algorithm" for the purposes of the step above.
-            auto new_document = HTML::HTMLDocument::create(page(), *m_relevant_global_event_target);
+            auto new_document = Document::create<HTML::HTMLDocument>(page(), *m_relevant_global_event_target);
             new_document->m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS;
 
             // 2. If document is an HTML document, then mark newDocument as an HTML document also.
