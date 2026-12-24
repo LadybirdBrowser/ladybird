@@ -3,8 +3,8 @@
 <script>
     // This port serves HTTPS, so a fetch of an http: URL with it only succeeds if the request was upgraded to https:.
     const httpsPort = internals.getHttpsEchoServerPort();
-    const resource = `http://127.0.0.1:${httpsPort}/common/blank.html`;
-    const redirect = `https://127.0.0.1:${httpsPort}/common/redirect.py?location=${encodeURIComponent(resource)}`;
+    const resource = `http://upgrade.test:${httpsPort}/common/blank.html`;
+    const redirect = `https://upgrade.test:${httpsPort}/common/redirect.py?location=${encodeURIComponent(resource)}`;
 
     async function tryFetch(url) {
         try {

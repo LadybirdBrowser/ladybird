@@ -3,7 +3,7 @@
 <script>
     // This port serves HTTPS, so a fetch of an http: URL with it only succeeds if the request was upgraded to https:.
     // The frame enforces no policy of its own: its documents upgrade it only if they inherited ours.
-    const resource = `http://127.0.0.1:${internals.getHttpsEchoServerPort()}/common/blank.html`;
+    const resource = `http://upgrade.test:${internals.getHttpsEchoServerPort()}/common/blank.html`;
 
     const fetchSource = `
         async function tryFetch(url) {

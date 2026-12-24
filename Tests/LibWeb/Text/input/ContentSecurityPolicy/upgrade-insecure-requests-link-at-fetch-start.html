@@ -3,7 +3,7 @@
 <script>
     // This port serves HTTPS, so a fetch of an http: URL with it only succeeds if the request was upgraded to https:.
     const httpsPort = internals.getHttpsEchoServerPort();
-    const secureServer = new HTTPTestServer(`https://127.0.0.1:${httpsPort}`);
+    const secureServer = new HTTPTestServer(`https://upgrade.test:${httpsPort}`);
 
     function loadStylesheet(url) {
         return new Promise(resolve => {
@@ -24,7 +24,7 @@
             body: "",
         });
         const resource = stylesheetURL.replace("https:", "http:");
-        const redirect = `https://127.0.0.1:${httpsPort}/common/redirect.py?location=${encodeURIComponent(resource)}`;
+        const redirect = `https://upgrade.test:${httpsPort}/common/redirect.py?location=${encodeURIComponent(resource)}`;
 
         const loadStartedBeforeThePolicy = loadStylesheet(redirect);
 

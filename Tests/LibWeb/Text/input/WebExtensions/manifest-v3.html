@@ -24,10 +24,11 @@
         while (popupState !== "null") popupState = await internals.extensionPopupStateChange(popupState);
         println("action popup closed");
 
-        const probe = await loadInFrame(`${base}/probe/probe.html`);
+        const probe = await loadInFrame(`${base}/probe/probe.html#${internals.getEchoServerPort()}`);
         println(`manifest_version: ${probe.manifestVersion}`);
         println(`callback: ${probe.callback}`);
         println(`host_permissions: ${JSON.stringify(probe.hostPermissions)}`);
+        println(`Loopback fetch: ${probe.loopbackFetch}`);
         println(`action popup: ${probe.popup}`);
         println(`background: ${JSON.stringify(probe.background)}`);
         println(`contains a content script host: ${probe.containsContentScriptHost}, another host: ${probe.containsOtherHost}`);

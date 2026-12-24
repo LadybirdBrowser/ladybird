@@ -15,7 +15,7 @@
         "default_title": "Manifest V3",
         "default_popup": "popup.html"
     },
-    "host_permissions": ["http://localhost/*"],
+    "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
     "content_scripts": [{ "matches": ["*://*.content-script-host.localhost/path/*"], "js": ["content.js"] }],
     "web_accessible_resources": [
         { "resources": ["war/*"], "matches": ["http://localhost/*"] },

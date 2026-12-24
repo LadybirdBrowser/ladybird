@@ -9,11 +9,11 @@
     // a cross-site document rebuilds the about:blank document from the entry: a fetch it had in flight when the popup
     // navigated away makes it unsalvageable, and the popup is top-level, with nothing else to inherit from.
     const httpsPort = internals.getHttpsEchoServerPort();
-    const secureServer = new HTTPTestServer(`https://127.0.0.1:${httpsPort}`);
-    const resource = `http://127.0.0.1:${httpsPort}/common/blank.html`;
+    const secureServer = new HTTPTestServer(`https://upgrade.test:${httpsPort}`);
+    const resource = `http://upgrade.test:${httpsPort}/common/blank.html`;
     const token = uniqueID();
 
-    function echo(path, body, hostname = "127.0.0.1", extra = {}) {
+    function echo(path, body, hostname = "upgrade.test", extra = {}) {
         return secureServer
             .createEcho("GET", `/upgrade-insecure-requests-history-traversal/${path}`, {
                 status: 200,
@@ -29,9 +29,9 @@
     }
 
     asyncTest(async done => {
-        const heldURL = await echo(`held-${token}.html`, "", "127.0.0.1", { wait_for_unblock: token });
+        const heldURL = await echo(`held-${token}.html`, "", "upgrade.test", { wait_for_unblock: token });
         const startURL = await echo("start.html", `<script>opener.postMessage("started", "*");<\/script>`);
-        const nextURL = await echo("next.html", `<script>opener.postMessage("going back", "*"); history.back();<\/script>`, "localhost");
+        const nextURL = await echo("next.html", `<script>opener.postMessage("going back", "*"); history.back();<\/script>`, "other.test");
         const frameURL = await echo(
             "frame.html",
             `<script>
@@ -102,7 +102,7 @@
         for (const message of messages)
             println(message);
 
-        await fetch(`https://127.0.0.1:${httpsPort}/unblock/${token}`);
+        await fetch(`https://upgrade.test:${httpsPort}/unblock/${token}`);
         done();
     });
 </script>

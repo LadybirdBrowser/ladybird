@@ -4,7 +4,7 @@
 <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
 <script>
     // This port serves HTTPS, so a fetch of an http: URL with it only succeeds if the request was upgraded to https:.
-    const insecureOrigin = `http://127.0.0.1:${internals.getHttpsEchoServerPort()}`;
+    const insecureOrigin = `http://upgrade.test:${internals.getHttpsEchoServerPort()}`;
     const resource = `${insecureOrigin}/common/blank.html`;
     const redirect = `${insecureOrigin}/common/redirect.py?location=${encodeURIComponent(resource)}`;
 
@@ -47,7 +47,7 @@
 
         // A top-level form submission to another host is upgraded, unlike other top-level navigations to it.
         // NB: The policy upgrades requests to the HTTP echo server, so register the echo with the HTTPS one.
-        const secureServer = new HTTPTestServer(`https://127.0.0.1:${internals.getHttpsEchoServerPort()}`);
+        const secureServer = new HTTPTestServer(`https://upgrade.test:${internals.getHttpsEchoServerPort()}`);
         const formTargetURL = await secureServer.createEcho("GET", "/upgrade-insecure-requests/form-target.html", {
             status: 200,
             headers: { "Content-Type": "text/html" },

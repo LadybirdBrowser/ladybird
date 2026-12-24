@@ -1,0 +1,8 @@
+Fetch from 127.0.0.1: http:
+Fetch from localhost: http:
+Fetch from [::1]: http:
+Fetch from sub.localhost: http:
+Fetch from upgrade.test: https:
+Redirect to loopback: http:
+WebSocket opened: true
+iframe navigation: http:
