@@ -1,0 +1,100 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The URL of an extension has an ID in it that is unique to the profile, so no request and no document gets it as
+    // its referrer. What the extension itself sets as the Referer header of a request still goes out.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("referrer"));
+        const server = httpTestServer();
+        const host = "a.referrer.localhost";
+        const onHost = url => Object.assign(new URL(url), { hostname: host }).href;
+        const echo = async (method, name, options = {}) =>
+            onHost(
+                await server.createEcho(method, `/referrer-${name}-${id}`, {
+                    status: 200,
+                    body: "",
+                    ...options,
+                    headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...options.headers },
+                })
+            );
+        const describe = referrer =>
+            referrer
+                ? referrer
+                      .replaceAll(uuid, "<uuid>")
+                      .replaceAll(id, "<id>")
+                      .replace(/:\d+\/echo\/\w+\//, ":<port>/")
+                : "none";
+        const refererSentTo = async url => {
+            const headers = await (await fetch(server.recordedRequestHeadersURL(url), { cache: "no-store" })).json();
+            const name = Object.keys(headers).find(name => name.toLowerCase() === "referer");
+            return describe(headers[name]?.join(", "));
+        };
+
+        const answers = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            if (event.data?.answer === undefined) return;
+            answers.push(event.data.answer);
+            waiter?.();
+        });
+        const nextAnswer = async () => {
+            while (answers.length === 0) await new Promise(resolve => (waiter = resolve));
+            return answers.shift();
+        };
+
+        const page = window.open(`moz-extension://${uuid}/page.html`);
+        await nextAnswer();
+        const request = async (label, from, url, options = {}) => {
+            page.postMessage({ from, url, ...options }, "*");
+            await nextAnswer();
+            println(`${label}: ${await refererSentTo(url)}`);
+        };
+
+        await request("fetch() of the background page", "background", await echo("GET", "background-fetch"));
+        await request("XMLHttpRequest of the background page", "background", await echo("GET", "background-xhr"), {
+            kind: "xhr",
+        });
+        await request("fetch() of a page", "page", await echo("GET", "page-fetch"));
+        await request("fetch() of a page, unsafe-url", "page", await echo("GET", "page-unsafe-url"), {
+            init: { referrerPolicy: "unsafe-url" },
+        });
+        await request("fetch() of a page, POST", "page", await echo("POST", "page-post"), {
+            init: { method: "POST", body: "body" },
+        });
+        await request("fetch() of a worker", "worker", await echo("GET", "worker"));
+        await request("image", "image", await echo("GET", "image", { headers: { "Content-Type": "image/png" } }));
+        await request("style sheet", "style", await echo("GET", "style", { headers: { "Content-Type": "text/css" } }));
+
+        const target = await echo("GET", "redirect-target");
+        const redirect = await echo("GET", "redirect", { status: 302, headers: { Location: target } });
+        await request("fetch() that is redirected", "page", redirect);
+        println(`after the redirect: ${await refererSentTo(target)}`);
+
+        await request(
+            "fetch() with a Referer set by a webRequest listener",
+            "page",
+            await echo("GET", "set-by-listener")
+        );
+
+        const body = `<!DOCTYPE html><script>(opener?.opener ?? top.opener ?? opener).postMessage({ answer: document.referrer }, "*")<\/script>`;
+        const navigate = async (label, from, url) => {
+            page.postMessage({ from, url }, "*");
+            println(`${label}, document.referrer: ${describe(await nextAnswer())}`);
+            if (url.startsWith("http")) println(`${label}: ${await refererSentTo(url)}`);
+        };
+        const site = name => echo("GET", name, { headers: { "Content-Type": "text/html" }, body });
+        await navigate("own page in a frame", "frame", "page.html?report");
+        await navigate("own page in a window", "window", "page.html?report");
+        await navigate("web page in a frame", "frame", await site("frame"));
+        await navigate("web page in a window", "window", await site("window"));
+        await navigate("web page that a link leads to", "link", await site("link"));
+
+        // The content script has the referrer of the web page that it runs in.
+        const fetched = await echo("GET", "content-script");
+        page.postMessage({ request: { url: fetched } }, "*");
+        await nextAnswer();
+        println(`fetch() of a content script: ${await refererSentTo(fetched)}`);
+        page.close();
+    });
+</script>
