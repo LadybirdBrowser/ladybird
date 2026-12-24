@@ -119,9 +119,16 @@ struct ChildLists {
 ///
 /// A read of the element's geometry goes by this while the build is pending, so each way a build reaches a box
 /// outside the lists the marks ask for has an answer here.
-pub(in crate::layout) fn pending_build_keeps_boxes_of(arena: &mut LayoutNodeArena, inherited_from: &[u32]) -> bool {
+pub(in crate::layout) fn pending_build_keeps_boxes_of(
+    arena: &mut LayoutNodeArena,
+    inherited_from: &[u32],
+    checked_generation: u64,
+) -> bool {
     let marks = arena.layout_tree_update_marks();
-    if !marks.chain_allows_box_reuse(inherited_from) {
+    // The host checked the chain before asking for the box. A frame may have returned different
+    // marks or a queued write may have changed them since then.
+    let marks_generation = marks.generation();
+    if marks_generation != checked_generation && !marks.chain_allows_box_reuse(inherited_from) {
         return false;
     }
     if !marks.need_build() {
@@ -155,7 +162,6 @@ pub(in crate::layout) fn pending_build_keeps_boxes_of(arena: &mut LayoutNodeAren
     if ancestors.clone().any(|ancestor| marks.needs(ancestor)) {
         return false;
     }
-    let marks_generation = marks.generation();
     if arena.pending_build_child_lists.marks_generation != marks_generation {
         arena.pending_build_child_lists = PendingBuildChildLists {
             marks_generation,

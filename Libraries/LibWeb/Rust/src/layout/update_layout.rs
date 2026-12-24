@@ -165,12 +165,14 @@ fn committed_layout_answers_read(
     inherited_from: &[u32],
     holds: impl FnOnce(&mut LayoutNodeArena) -> bool,
 ) -> bool {
-    if !host.read_marks(|marks| marks.chain_allows_box_reuse(inherited_from)) {
+    let Some(checked_generation) =
+        host.read_marks(|marks| marks.chain_allows_box_reuse(inherited_from).then(|| marks.generation()))
+    else {
         return false;
-    }
+    };
     host.ask(read, |state| {
         let arena = state.arena_mut();
-        super::tree_builder::pending_build_keeps_boxes_of(arena, inherited_from) && holds(arena)
+        super::tree_builder::pending_build_keeps_boxes_of(arena, inherited_from, checked_generation) && holds(arena)
     })
 }
 
