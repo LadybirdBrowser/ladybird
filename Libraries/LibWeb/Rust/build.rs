@@ -777,12 +777,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "Parser".to_string(),
         "FFI".to_string(),
     ]);
-    css_config.export.include = vec![
-        "CssNumberType".to_string(),
-        "CssSyntaxToken".to_string(),
-        "CssTokenType".to_string(),
-        "FfiUtf16View".to_string(),
-    ];
+    css_config.export.include = vec!["CssNumberType".to_string(), "FfiUtf16View".to_string()];
 
     generate_ffi_header(
         css_config,

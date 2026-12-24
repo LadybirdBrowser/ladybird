@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
@@ -190,6 +191,19 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
             (ExcludeFragment::Yes, Some(fragment_start)) => self.slice(0, fragment_start),
             _ => self.as_str(),
         }
+    }
+
+    // https://url.spec.whatwg.org/#url-rendering
+    // NOTE: This does e.g. not display credentials.
+    // FIXME: Parts of the URL other than the host should have their sequences of percent-encoded bytes replaced with code points
+    //        resulting from percent-decoding those sequences converted to bytes, unless that renders those sequences invisible.
+    pub fn serialize_for_display(&self) -> Cow<'_, str> {
+        if !self.includes_credentials() {
+            return Cow::Borrowed(self.as_str());
+        }
+        let before_credentials = self.slice(0, self.components.scheme_end + 3);
+        let after_credentials = self.slice(self.components.host_start, self.end_offset());
+        Cow::Owned([before_credentials, after_credentials].concat())
     }
 
     pub fn scheme(&self) -> &str {

@@ -5,3 +5,4 @@
  */
 
 pub(crate) mod resource_loader;
+pub(crate) mod source_highlighter;

@@ -113,8 +113,9 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
     "libweb_css_syntax": (
-        {"libweb_css_parser", "libweb_rust", "ua_stylesheet_compiler"},
-        "used by the CSS parser, the LibWeb unit tests and the standalone user agent style sheet compiler",
+        {"libweb_bindings_rust", "libweb_css_parser", "libweb_rust", "ua_stylesheet_compiler"},
+        "a dependency of libweb_bindings_rust and of the CSS parser, which is one library with it, whose archive LibWeb's "
+        "library links, of the LibWeb unit tests, and of the standalone user agent style sheet compiler",
     ),
     "libweb_css_parser": (
         {"libweb_rust", "ua_stylesheet_compiler"},

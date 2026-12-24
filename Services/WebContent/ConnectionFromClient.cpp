@@ -1641,10 +1641,8 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
 void ConnectionFromClient::get_source(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto doc = page->page().local_top_level_document()) {
-            auto html = Web::highlight_source(doc->url(), doc->base_url(), doc->source().to_utf8(), Syntax::Language::HTML);
-            async_did_get_highlighted_source(page_id, move(html));
-        }
+        if (auto doc = page->page().local_top_level_document())
+            async_did_get_highlighted_source(page_id, Web::highlight_source(*doc));
     }
 }
 

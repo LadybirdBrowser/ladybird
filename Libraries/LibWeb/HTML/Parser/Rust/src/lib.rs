@@ -12,7 +12,6 @@ pub mod meta_charset_scanner;
 pub mod parser;
 pub mod preload_scanner;
 mod scan;
-pub mod syntax_highlighting;
 pub mod token;
 pub mod token_dump;
 pub mod tokenizer;

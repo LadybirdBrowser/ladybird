@@ -12,10 +12,7 @@ use ak::unicode_utils::{
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use smallvec::SmallVec;
 use std::borrow::Cow;
-use std::ffi::c_void;
 use std::ops::Range;
-#[cfg(test)]
-use std::ptr;
 use std::sync::Arc;
 
 use crate::block::Unit;
@@ -26,111 +23,10 @@ const REPLACEMENT_CHARACTER: u32 = char::REPLACEMENT_CHARACTER as u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub enum CssTokenType {
-    EndOfFile,
-    Ident,
-    Function,
-    AtKeyword,
-    Hash,
-    String,
-    BadString,
-    Url,
-    BadUrl,
-    Delim,
-    Number,
-    Percentage,
-    Dimension,
-    Whitespace,
-    CDO,
-    CDC,
-    Colon,
-    Semicolon,
-    Comma,
-    OpenSquare,
-    CloseSquare,
-    OpenParen,
-    CloseParen,
-    OpenCurly,
-    CloseCurly,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
 pub enum CssNumberType {
     Number,
     IntegerWithExplicitSign,
     Integer,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct CssSyntaxToken {
-    pub token_type: CssTokenType,
-    pub start_line: usize,
-    pub start_column: usize,
-    pub end_line: usize,
-    pub end_column: usize,
-}
-
-/// # Safety
-/// - `input` and `input_len` must point to a valid string
-/// - `ctx` must be a valid pointer to a CallbackContext
-/// - Parameters provided to `callback` must be valid pointers
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_tokenize_for_syntax_highlighting(
-    ascii_input: *const u8,
-    utf16_input: *const u16,
-    input_len: usize,
-    ctx: *mut c_void,
-    callback: unsafe extern "C" fn(ctx: *mut c_void, token: *const CssSyntaxToken),
-) {
-    let Some(input) = (unsafe { TokenizerInput::from_raw_parts(ascii_input, utf16_input, input_len) }) else {
-        return;
-    };
-    let emit = |token: CssSyntaxToken| unsafe { callback(ctx, &raw const token) };
-    match filter_code_points(input).as_input() {
-        TokenizerInput::Latin1(units) => highlight(units, emit),
-        TokenizerInput::Utf16(units) => highlight(units, emit),
-    }
-}
-
-fn highlight<U: Unit>(units: &[U], mut emit: impl FnMut(CssSyntaxToken)) {
-    for (token, range) in positioned_tokens(units) {
-        let token_type = match token.kind {
-            Kind::EndOfFile => CssTokenType::EndOfFile,
-            Kind::Ident => CssTokenType::Ident,
-            Kind::Function => CssTokenType::Function,
-            Kind::AtKeyword => CssTokenType::AtKeyword,
-            Kind::Hash => CssTokenType::Hash,
-            Kind::String => CssTokenType::String,
-            Kind::BadString => CssTokenType::BadString,
-            Kind::Url => CssTokenType::Url,
-            Kind::BadUrl => CssTokenType::BadUrl,
-            Kind::Delim => CssTokenType::Delim,
-            Kind::Number => CssTokenType::Number,
-            Kind::Percentage => CssTokenType::Percentage,
-            Kind::Dimension => CssTokenType::Dimension,
-            Kind::Whitespace | Kind::Comment => CssTokenType::Whitespace,
-            Kind::Cdo => CssTokenType::CDO,
-            Kind::Cdc => CssTokenType::CDC,
-            Kind::Colon => CssTokenType::Colon,
-            Kind::Semicolon => CssTokenType::Semicolon,
-            Kind::Comma => CssTokenType::Comma,
-            Kind::OpenSquare => CssTokenType::OpenSquare,
-            Kind::CloseSquare => CssTokenType::CloseSquare,
-            Kind::OpenParen => CssTokenType::OpenParen,
-            Kind::CloseParen => CssTokenType::CloseParen,
-            Kind::OpenCurly => CssTokenType::OpenCurly,
-            Kind::CloseCurly => CssTokenType::CloseCurly,
-        };
-        emit(CssSyntaxToken {
-            token_type,
-            start_line: range.start.line as usize,
-            start_column: range.start.column as usize,
-            end_line: range.end.line as usize,
-            end_column: range.end.column as usize,
-        });
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1307,78 +1203,5 @@ mod tests {
         assert!(matches!(storage.as_ref(), SourceStorage::Utf16(_)));
         assert_eq!(range.clone(), 0..utf16.len());
         assert_eq!(utf16_tokens[0].source.to_vec(), utf16);
-    }
-
-    #[test]
-    fn highlights_function_parentheses_and_counts_unicode_columns() {
-        let units: Vec<u16> = "𐀀/**/url(  'x')".encode_utf16().collect();
-        let mut spans = Vec::new();
-        highlight(&units, |token| {
-            spans.push((token.token_type, token.start_column, token.end_column));
-        });
-        assert_eq!(
-            spans,
-            [
-                (CssTokenType::Ident, 0, 1),
-                (CssTokenType::Whitespace, 1, 5),
-                (CssTokenType::Function, 5, 9),
-                (CssTokenType::Whitespace, 9, 11),
-                (CssTokenType::String, 11, 14),
-                (CssTokenType::CloseParen, 14, 15),
-                (CssTokenType::EndOfFile, 15, 15),
-            ]
-        );
-    }
-
-    #[test]
-    fn syntax_highlighting_tokens_only_contain_types_and_positions() {
-        let input = b"color:\r\n rgb(1 2 3)";
-        let mut tokens = Vec::<CssSyntaxToken>::new();
-
-        unsafe extern "C" fn append_token(ctx: *mut c_void, token: *const CssSyntaxToken) {
-            unsafe {
-                let tokens = &mut *ctx.cast::<Vec<CssSyntaxToken>>();
-                tokens.push(*token);
-            }
-        }
-
-        unsafe {
-            rust_css_tokenize_for_syntax_highlighting(
-                input.as_ptr(),
-                ptr::null(),
-                input.len(),
-                (&raw mut tokens).cast(),
-                append_token,
-            );
-        }
-
-        let tokens = tokens
-            .iter()
-            .map(|token| {
-                (
-                    token.token_type,
-                    token.start_line,
-                    token.start_column,
-                    token.end_line,
-                    token.end_column,
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            tokens,
-            vec![
-                (CssTokenType::Ident, 0, 0, 0, 5),
-                (CssTokenType::Colon, 0, 5, 0, 6),
-                (CssTokenType::Whitespace, 0, 6, 1, 1),
-                (CssTokenType::Function, 1, 1, 1, 5),
-                (CssTokenType::Number, 1, 5, 1, 6),
-                (CssTokenType::Whitespace, 1, 6, 1, 7),
-                (CssTokenType::Number, 1, 7, 1, 8),
-                (CssTokenType::Whitespace, 1, 8, 1, 9),
-                (CssTokenType::Number, 1, 9, 1, 10),
-                (CssTokenType::CloseParen, 1, 10, 1, 11),
-                (CssTokenType::EndOfFile, 1, 11, 1, 11),
-            ]
-        );
     }
 }
