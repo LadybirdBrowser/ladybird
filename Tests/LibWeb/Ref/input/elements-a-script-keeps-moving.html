@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/elements-a-script-keeps-moving-ref.html">
+<style>
+    body { margin: 0; }
+    .scene { position: absolute; width: 200px; height: 100px; }
+    .moving { position: absolute; left: 0; top: 20px; width: 60px; height: 60px; background: green; }
+    .inner { position: absolute; left: 10px; top: 10px; width: 20px; height: 20px; background: yellow; }
+</style>
+<div class="scene" style="left: 0; top: 0; background: lightgray">
+    <div class="moving" data-final="translateX(120px)"><div class="inner"></div></div>
+</div>
+<div class="scene" style="left: 0; top: 110px; background: lightgray">
+    <div class="moving" data-final="translateX(120px)"></div>
+    <div style="position: absolute; left: 150px; top: 0; width: 20px; height: 100px; background: blue"></div>
+</div>
+<div class="scene" style="left: 0; top: 220px; background: lightgray; overflow: hidden">
+    <div class="moving" data-final="translateX(170px)"></div>
+</div>
+<div class="scene" style="left: 0; top: 330px; background: lightgray">
+    <div class="moving" data-final="translateX(100px) scale(0.5)"><div class="inner"></div></div>
+</div>
+<div class="scene" style="left: 0; top: 440px; background: lightgray; opacity: 0.5">
+    <div class="moving" data-final="translateX(120px)"></div>
+    <div style="position: absolute; left: 150px; top: 0; width: 20px; height: 100px; background: blue"></div>
+</div>
+<script>
+    window.onload = async () => {
+        const animationFrame = () => new Promise(requestAnimationFrame);
+        const boxes = [...document.querySelectorAll(".moving")];
+        for (let step = 0; internals.compositorScrollState().transformsInMotion < boxes.length; step++) {
+            for (const box of boxes)
+                box.style.transform = `translateX(${step % 100}px)`;
+            await animationFrame();
+        }
+        for (const box of boxes)
+            box.style.transform = box.dataset.final;
+        await animationFrame();
+        await animationFrame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>

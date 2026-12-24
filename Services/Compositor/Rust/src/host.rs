@@ -88,6 +88,7 @@ pub enum ContextTimer {
     RasterScaleOfZoomSettles,
     PointerRest,
     CheckOfScrollersInUse,
+    CheckOfTransformsInMotion,
 }
 
 /// A timer of the compositor, which fires once after the delay it is set to, until it is set again.

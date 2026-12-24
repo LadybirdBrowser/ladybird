@@ -9,6 +9,7 @@
 mod frames_and_viewport;
 mod gestures_and_scrollbars;
 mod keys_and_pointer;
+mod motion_of_transforms;
 mod scroller_moves;
 mod scrolling;
 mod use_of_scrollers;
@@ -30,6 +31,7 @@ use crate::scroll_fling_controller::ScrollFlingController;
 use crate::scroll_snap_controller::{ScrollSnapController, SnapScrollStart, StepDecision};
 use crate::scrollbar_controller::{Drag, ScrollbarController};
 use crate::scrollers_in_use::ScrollersInUse;
+use crate::transforms_in_motion::TransformsInMotion;
 use crate::wheel_gesture_routing::{ResolvedLatch, WheelGestureIdAllocator, WheelGestureRouting};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::css_pixels::CssPixels;
@@ -429,6 +431,7 @@ pub struct ContextState {
     context_user_input_scroll_count: u64,
     wheel_steps_after_scroll_requests: HashMap<AsyncScrollNodeStableID, WheelStepsAfterScrollRequests>,
     scrollers_in_use: ScrollersInUse,
+    transforms_in_motion: TransformsInMotion,
     // The boxes the last frame brought, whose offsets came from that frame's snapshot.
     scroll_nodes_seeded_by_last_frame: HashSet<AsyncScrollNodeStableID>,
     scroll_offsets_differ_from_last_frame: bool,
@@ -555,6 +558,7 @@ impl ContextState {
             user_input_scroll_counts: Default::default(),
             wheel_steps_after_scroll_requests: Default::default(),
             scrollers_in_use: Default::default(),
+            transforms_in_motion: Default::default(),
             context_user_input_scroll_count: Default::default(),
             scroll_nodes_seeded_by_last_frame: Default::default(),
             scroll_offsets_differ_from_last_frame: Default::default(),
@@ -844,6 +848,7 @@ impl ContextState {
             // The frame plans layers for the scrollers now in use.
             ContextTimer::PointerRest => return self.pointer_came_to_rest(),
             ContextTimer::CheckOfScrollersInUse => return self.check_scrollers_in_use(),
+            ContextTimer::CheckOfTransformsInMotion => return self.check_transforms_in_motion(now),
             ContextTimer::CaretBlink => {
                 self.schedule_next_caret_blink(now);
                 // The frame finds what the blink changes in the content hashes of what draws each caret.
@@ -967,7 +972,9 @@ impl ContextState {
             return false;
         };
         let scroll_offsets_of_known_nodes = self.scroll_offsets_by_stable_id();
+        let previous_tree = self.scene.visual_context_tree().clone();
         self.scene.install(Rc::new(update.display_list), update.tree, now);
+        self.note_transforms_the_page_changed(previous_tree, now);
         self.keyboard_scroll_controller.forget_target();
         let previous_scroll_state = std::mem::replace(&mut self.scroll_state_snapshot, update.scroll_state_snapshot);
         self.restart_caret_blink(update.caret_blink_cycle_start_time_ns, now);
@@ -1089,6 +1096,7 @@ impl ContextState {
         if !self.scene.replace_visual_context_tree(visual_context_tree, now) {
             return false;
         }
+        self.note_transforms_the_page_changed(previous_visual_context_tree.clone(), now);
         let compositor_scroll_table_changed = previous_visual_context_tree.is_some_and(|previous| {
             previous.compositor_scroll_table()
                 != self
