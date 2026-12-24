@@ -272,7 +272,6 @@ set(SOURCES
     HTML/TokenizedFeatures.cpp
     HTML/TrackEvent.cpp
     HTML/UserNavigationInvolvement.cpp
-    HTML/UniversalGlobalScope.cpp
     HTML/VisibilityStateEntry.cpp
     HTML/WebViewHints.cpp
     HTML/Window.cpp
