@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #container { width: 10px; }
+    #first { float: right; width: 10px; height: 20px; }
+    #middle { margin-bottom: 16px; }
+    #last { float: left; width: 8px; height: 4px; }
+</style>
+<body>
+<div id="container">
+    <div id="first"></div>
+    <div id="middle"></div>
+    <div id="last"></div>
+</div>
+<div><div></div></div>
+<script>
+    internals.forceParallelLayout();
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+        println(last.getBoundingClientRect().top - first.getBoundingClientRect().top);
+        middle.style.marginBottom = "-1px";
+        println(last.getBoundingClientRect().top - first.getBoundingClientRect().top);
+    });
+</script>
