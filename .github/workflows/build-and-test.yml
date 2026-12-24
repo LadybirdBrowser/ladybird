@@ -218,12 +218,18 @@ jobs:
 
       # The out-of-memory killer can kill the shell of the flakiness check, so this has to be a step of its own.
       - name: Report memory use after a failed flakiness check
-        if: ${{ failure() && steps.flakiness.outcome == 'failure' && inputs.os_name == 'Linux' }}
+        if: ${{ failure() && steps.flakiness.outcome == 'failure' }}
         continue-on-error: true
         timeout-minutes: 1
         shell: bash
         run: |
           set +eo pipefail
+          if [ "${{ inputs.os_name }}" = "macOS" ]; then
+            sysctl hw.memsize hw.ncpu vm.loadavg vm.swapusage
+            memory_pressure
+            ps -A -m -o pid,ppid,rss,etime,args | head -n 20 | cut -c -200
+            exit 0
+          fi
           free -m
           grep -H . /sys/fs/cgroup/memory.{events,current,peak,max,swap.current,swap.peak,swap.max}
           grep -H oom_kill /proc/vmstat

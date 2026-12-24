@@ -509,8 +509,22 @@ def own_cgroups():
     return []
 
 
+# Returns how many bytes macOS can hand out without compressing or swapping anything: its free, file-backed, and purgeable
+# pages. Its inactive pages don't count, since they include memory that processes still hold.
+def macos_available_memory():
+    names = ("vm.pagesize", "vm.page_free_count", "vm.page_pageable_external_count", "vm.page_purgeable_count")
+    try:
+        output = subprocess.run(["/usr/sbin/sysctl", "-n", *names], capture_output=True, check=True, text=True).stdout
+        page_size, free, file_backed, purgeable = map(int, output.split())
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return page_size * (free + file_backed + purgeable)
+
+
 # Returns how many bytes of memory processes can still use before the machine swaps, or None where that isn't known.
 def available_memory():
+    if sys.platform == "darwin":
+        return macos_available_memory()
     try:
         meminfo = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
         available = int(meminfo["MemAvailable"].split()[0]) * 1024
@@ -578,7 +592,8 @@ class Suite:
         available = available_memory()
         if available is None or not self.memory_per_run:
             return level
-        fitting_level = min(max(int(available * SUITE_MEMORY_SHARE / self.memory_per_run), 1), level)
+        # A single run at a time wouldn't find the failures that only happen in parallel.
+        fitting_level = min(max(int(available * SUITE_MEMORY_SHARE / self.memory_per_run), 2), level)
         log(
             f"  {self.name}: a run at -j1 used up to {self.memory_per_run // 1024**2} MiB, and "
             f"{available // 1024**2} MiB is available, so "
